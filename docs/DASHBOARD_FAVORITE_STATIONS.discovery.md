@@ -86,8 +86,9 @@ The read is `WHERE organization_id = ? AND created_by = ? AND station_id = ANY(�
 
 - **A. A read-once `?favorite=true` on `/stations`.** The route's `validateSearch` accepts it, and the view seeds `usePagination`'s `initialValue` with the Favorites filter on. Toggling the filter afterwards doesn't rewrite the URL: the Settings shape in CLAUDE.md, since the one inbound link is this section.
 - **B. Two-way URL state** for the filter (the Help shape).
+- **C. No parameter.** The see-all stays "All stations" → `/stations`, and the caller turns on the page's Favorites filter if they want it.
 
-**Lean: A.** One inbound link, and the toolbar already owns the filter's state. #1081 (pins) can reuse the same param on `/portal-results`.
+**Decided: C** (user, at spec review). The toolbar already offers the filter one click away, so the dashboard link needs no new route contract.
 
 ### Decision 5 — Launch, pending and the name
 
@@ -97,7 +98,7 @@ Launch calls the shell launcher's `launch(stationId)`, so it shares the one crea
 
 ## Tradeoff comparison
 
-| | D1 router attach | D2 coalesce | D3 index | D4 read-once param | D5 shared launcher |
+| | D1 router attach | D2 coalesce | D3 index | D4 no param | D5 shared launcher |
 |---|---|---|---|---|---|
 | Spread to spec | Yes | Yes | Yes (migration) | Yes | Yes |
 | New pattern | No (`isFavorite`) | No | No | No (`?create=`) | No |
@@ -110,7 +111,7 @@ Launch calls the shell launcher's `launch(stationId)`, so it shares the one crea
 4. A migration adds `portals_org_creator_station_idx` on `(organization_id, created_by, station_id) WHERE deleted IS NULL`.
 5. A `FavoriteStations` container fills the workbench's `stations` slot. It runs `sdk.stations.list({ favorite: "true", include: "lastPortal", sortBy: "name", sortOrder: "asc", limit: 6, offset: 0 })` and renders `FavoriteStationsUI`, with the workbench's shared loading and error states.
 6. Launch calls the shell launcher's `launch(stationId)`, gated by the launcher's `gate`, with `launching` on the card whose station is being started.
-7. The section's see-all becomes "Favorite stations" → `/stations?favorite=true`. The Stations route accepts `favorite` read-once and opens with the Favorites filter on.
+7. The section's see-all stays "All stations" → `/stations`, unfiltered.
 8. Opening a portal also refreshes the station lists (`[stations, "list"]`), so a card's "Last portal" moves when you come back.
 9. Docs: the Getting Started or FAQ copy that names the dashboard picks up the favorite stations section, and the ACR's date and evaluation note get updated.
 
@@ -135,13 +136,12 @@ Launch calls the shell launcher's `launch(stationId)`, so it shares the one crea
 
 - **Favorite views and connectors on the dashboard:** out of scope in the PRD; they're in the sidebar and palette.
 - **Org-curated favorite stations:** N/A per the PRD, since favorites are personal.
-- **The pins section (#1081):** separate. It may reuse D4's `?favorite=true` on `/portal-results`.
+- **The pins section (#1081):** separate.
 - **Fixing `PortalsRepository.findManyWithStation`'s ordering** (no NULLS LAST or id tiebreaker, found in the survey): unrelated to this ticket. Worth its own bug.
 
 ## Next step
 
-`docs/DASHBOARD_FAVORITE_STATIONS.spec.md` pins the include's contract, the migration and the web wiring. `docs/DASHBOARD_FAVORITE_STATIONS.plan.md` slices it into about four commits:
+`docs/DASHBOARD_FAVORITE_STATIONS.spec.md` pins the include's contract, the migration and the web wiring. `docs/DASHBOARD_FAVORITE_STATIONS.plan.md` slices it into about three commits:
 1. Core contract and the API include, with the migration and integration tests.
-2. The Stations route's read-once `?favorite=true`.
-3. The `FavoriteStations` container in the dashboard, with Launch and the portal-open refresh.
-4. Docs.
+2. The `FavoriteStations` container in the dashboard, with Launch and the portal-open refresh.
+3. Docs.
