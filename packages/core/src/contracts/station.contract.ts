@@ -59,6 +59,12 @@ export const StationWithToolpacksSchema = StationSchema.extend({
   toolpacks: z.array(AttachedToolpackSchema).optional(),
   ...TaggedRowFields,
   ...FavoriteRowFields,
+  /**
+   * #1080: with `include=lastPortal`, when the caller last used a portal here
+   * (epoch ms: their latest portal's lastOpened, or its created if never
+   * opened), or null when they have none. Absent without the include.
+   */
+  lastPortalAt: z.number().nullable().optional(),
 });
 
 export type StationWithToolpacks = z.infer<typeof StationWithToolpacksSchema>;

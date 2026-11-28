@@ -5,7 +5,17 @@
  * org-scoped portal lookups.
  */
 
-import { eq, asc, desc, getTableColumns, type SQL } from "drizzle-orm";
+import {
+  and,
+  eq,
+  asc,
+  desc,
+  getTableColumns,
+  inArray,
+  isNull,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import { portals, stations } from "../schema/index.js";
 import { db } from "../client.js";
@@ -15,6 +25,9 @@ import {
   type ListOptions,
 } from "./base.repository.js";
 import type { PortalSelect, PortalInsert } from "../schema/zod.js";
+
+/** #1080: station ids per grouped activity read. */
+const LAST_ACTIVITY_CHUNK = 1000;
 
 export class PortalsRepository extends Repository<
   typeof portals,
@@ -102,6 +115,45 @@ export class PortalsRepository extends Repository<
       { limit, orderBy: { column: this.cols.lastOpened, direction: "desc" } },
       client
     );
+  }
+
+  /**
+   * #1080: each station's latest activity among one user's live portals in an
+   * org: MAX(COALESCE(last_opened, created)), in one grouped read. Stations
+   * with none are absent from the map. Served by
+   * `portals_org_creator_station_idx`.
+   */
+  async lastActivityByStation(
+    organizationId: string,
+    userId: string,
+    stationIds: string[],
+    client: DbClient = db
+  ): Promise<Map<string, number>> {
+    const result = new Map<string, number>();
+    if (stationIds.length === 0) return result;
+    const latest =
+      sql<number>`MAX(COALESCE(${portals.lastOpened}, ${portals.created}))`.mapWith(
+        Number
+      );
+    // A list page passes at most 100 ids; chunk anyway so a larger caller
+    // can't build an unbounded IN list.
+    for (let i = 0; i < stationIds.length; i += LAST_ACTIVITY_CHUNK) {
+      const chunk = stationIds.slice(i, i + LAST_ACTIVITY_CHUNK);
+      const rows = await (client as typeof db)
+        .select({ stationId: portals.stationId, latest })
+        .from(portals)
+        .where(
+          and(
+            eq(portals.organizationId, organizationId),
+            eq(portals.createdBy, userId),
+            inArray(portals.stationId, chunk),
+            isNull(portals.deleted)
+          )
+        )
+        .groupBy(portals.stationId);
+      for (const row of rows) result.set(row.stationId, row.latest);
+    }
+    return result;
   }
 }
 

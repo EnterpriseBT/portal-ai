@@ -226,6 +226,159 @@ describe("PortalsRepository Integration Tests", () => {
     });
   });
 
+  // ── lastActivityByStation (#1080) ─────────────────────────────
+
+  describe("lastActivityByStation", () => {
+    const ME = "user-me";
+
+    async function seedStation(organizationId = orgId): Promise<string> {
+      const id = generateId();
+      await (db as ReturnType<typeof drizzle>).insert(schema.stations).values({
+        id,
+        organizationId,
+        name: `station-${id.slice(0, 8)}`,
+        description: null,
+        toolPacks: ["data_query"],
+        created: Date.now(),
+        createdBy: "SYSTEM_TEST",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+      return id;
+    }
+
+    it("returns each station's latest activity across the user's portals", async () => {
+      const other = await seedStation();
+      await repo.create(
+        makePortal({ createdBy: ME, created: 1_000, lastOpened: 5_000 }),
+        db
+      );
+      await repo.create(
+        makePortal({ createdBy: ME, created: 2_000, lastOpened: 9_000 }),
+        db
+      );
+      await repo.create(
+        makePortal({
+          stationId: other,
+          createdBy: ME,
+          created: 3_000,
+          lastOpened: 4_000,
+        }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(
+        orgId,
+        ME,
+        [stationId, other],
+        db
+      );
+      expect(map.get(stationId)).toBe(9_000);
+      expect(map.get(other)).toBe(4_000);
+      expect(typeof map.get(stationId)).toBe("number");
+    });
+
+    it("counts a never-opened portal by its created time", async () => {
+      await repo.create(
+        makePortal({ createdBy: ME, created: 1_000, lastOpened: 2_000 }),
+        db
+      );
+      await repo.create(
+        makePortal({ createdBy: ME, created: 7_000, lastOpened: null }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(orgId, ME, [stationId], db);
+      expect(map.get(stationId)).toBe(7_000);
+    });
+
+    it("ignores another user's portals", async () => {
+      await repo.create(
+        makePortal({ createdBy: ME, created: 1_000, lastOpened: 2_000 }),
+        db
+      );
+      await repo.create(
+        makePortal({
+          createdBy: "user-other",
+          created: 1_000,
+          lastOpened: 9_000,
+        }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(orgId, ME, [stationId], db);
+      expect(map.get(stationId)).toBe(2_000);
+    });
+
+    it("ignores portals in another organization", async () => {
+      const user = createUser(`auth0|${generateId()}`);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.users)
+        .values(user as never);
+      const otherOrg = createOrganization(user.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.organizations)
+        .values(otherOrg as never);
+      await repo.create(
+        makePortal({
+          organizationId: otherOrg.id,
+          createdBy: ME,
+          created: 1_000,
+          lastOpened: 9_000,
+        }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(orgId, ME, [stationId], db);
+      expect(map.has(stationId)).toBe(false);
+    });
+
+    it("ignores soft-deleted portals", async () => {
+      await repo.create(
+        makePortal({ createdBy: ME, created: 1_000, lastOpened: 2_000 }),
+        db
+      );
+      await repo.create(
+        makePortal({
+          createdBy: ME,
+          created: 1_000,
+          lastOpened: 9_000,
+          deleted: Date.now(),
+          deletedBy: ME,
+        }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(orgId, ME, [stationId], db);
+      expect(map.get(stationId)).toBe(2_000);
+    });
+
+    it("leaves a station with no portals out of the map", async () => {
+      const empty = await seedStation();
+      await repo.create(
+        makePortal({ createdBy: ME, created: 1_000, lastOpened: 2_000 }),
+        db
+      );
+
+      const map = await repo.lastActivityByStation(
+        orgId,
+        ME,
+        [stationId, empty],
+        db
+      );
+      expect(map.has(empty)).toBe(false);
+      expect(map.size).toBe(1);
+    });
+
+    it("returns an empty map for no station ids", async () => {
+      await repo.create(makePortal({ createdBy: ME }), db);
+      const map = await repo.lastActivityByStation(orgId, ME, [], db);
+      expect(map.size).toBe(0);
+    });
+  });
+
   // ── update ─────────────────────────────────────────────────────
 
   describe("update", () => {
