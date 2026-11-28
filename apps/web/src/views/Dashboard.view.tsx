@@ -12,6 +12,7 @@ import { DeletePortalDialog } from "../components/DeletePortalDialog.component";
 import { HealthCheck } from "../components/HealthCheck.component";
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
+import { portalDeleteKeys } from "../utils/delete-invalidation.util";
 import { useToast } from "../utils/toast.context";
 
 // ── Dashboard UI (pure) ─────────────────────────────────────────────
@@ -92,7 +93,7 @@ export const DashboardView: React.FC = () => {
   const handleDeleteConfirm = useCallback(() => {
     if (!deleteTarget) return;
     deletePortal(undefined, {
-      invalidate: [queryKeys.portals.root, queryKeys.portalResults.root],
+      invalidate: portalDeleteKeys(),
       onSuccess: () => setDeleteTarget(null),
     });
   }, [deleteTarget, deletePortal]);

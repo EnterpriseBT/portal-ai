@@ -2107,10 +2107,10 @@ const options: swaggerJsdoc.Options = {
             lastPortalAt: {
               type: ["integer", "null"],
               description:
-                "#1080: with `include=lastPortal` on the list, when the " +
-                "caller last used a portal here (epoch ms: their latest " +
-                "portal's lastOpened, or its created if never opened), or " +
-                "null when they have none.",
+                "#1080: with `include=lastPortal` on the list, when one of " +
+                "the caller's own portals here was last opened (epoch ms: " +
+                "the latest lastOpened, or created for one never opened, " +
+                "over the portals they created), or null when they have none.",
               example: 1700000000000,
             },
             created: {

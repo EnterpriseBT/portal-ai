@@ -121,10 +121,25 @@ describe("PortalView gates (#690)", () => {
     const invalidate = jest.spyOn(queryClient, "invalidateQueries");
     render(<PortalView portalId="portal-1" />, { queryClient });
     await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({
-        queryKey: ["stations", "list"],
-      })
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({ queryKey: ["stations", "list"] })
+      )
     );
+    // Only lists that carry the last portal: the Stations page and the
+    // launcher's favorites show nothing the visit changed.
+    const call = invalidate.mock.calls.find(
+      ([arg]) => JSON.stringify(arg?.queryKey) === '["stations","list"]'
+    )!;
+    const { predicate } = call[0] as unknown as {
+      predicate: (q: { queryKey: unknown[] }) => boolean;
+    };
+    const matches = (params: unknown) =>
+      predicate({ queryKey: ["stations", "list", params] });
+    expect(matches({ favorite: "true", include: "lastPortal" })).toBe(true);
+    expect(matches({ include: "tags,lastPortal" })).toBe(true);
+    expect(matches({ favorite: "true", limit: 20 })).toBe(false);
+    expect(matches({ include: "tags" })).toBe(false);
+    expect(matches(undefined)).toBe(false);
   });
 
   // #783: StrictMode re-runs the effect with its refs intact; so does a

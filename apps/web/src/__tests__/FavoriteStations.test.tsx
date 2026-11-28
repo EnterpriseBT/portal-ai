@@ -144,34 +144,40 @@ describe("FavoriteStations (#1080)", () => {
     expect(screen.getByText("No portals yet")).toBeInTheDocument();
   });
 
-  it("launches through the shell launcher, showing Launching… only on that card", async () => {
+  it("launches through the shell launcher, Launching… on that card and every other gated", async () => {
     const user = userEvent.setup();
     const launch = jest.fn();
     const { rerender } = render(
       <Section launcher={launcherWith({ launch })} />
     );
-    const [first] = screen.getAllByRole("button", { name: "Launch" });
-    await user.click(first);
+    await user.click(screen.getAllByRole("button", { name: "Launch" })[0]);
     expect(launch).toHaveBeenCalledWith("s1");
 
     rerender(<Section launcher={launcherWith({ launch, pending: true })} />);
-    const cards = screen.getAllByRole("listitem");
-    expect(within(cards[0]).getByRole("button")).toHaveAccessibleDescription(
+    const [first, second] = screen.getAllByRole("button", { name: "Launch" });
+    expect(first).toHaveAccessibleDescription(
       expect.stringContaining("Launching…")
     );
-    expect(
-      within(cards[1]).getByRole("button", { name: "Launch" })
-    ).not.toHaveAttribute("aria-disabled");
+    // A second station can't start a second portal meanwhile.
+    expect(second).toHaveAttribute("aria-disabled", "true");
+    expect(second).toHaveAccessibleDescription(
+      expect.stringContaining("Starting a portal…")
+    );
+    await user.click(second);
+    expect(launch).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no card launching for a launch started elsewhere", () => {
+  it("gates every card, none Launching…, during a launch from elsewhere", () => {
     render(<Section launcher={launcherWith({ pending: true })} />);
     for (const button of screen.getAllByRole("button", { name: "Launch" })) {
-      expect(button).not.toHaveAttribute("aria-disabled");
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).toHaveAccessibleDescription(
+        expect.stringContaining("Starting a portal…")
+      );
     }
   });
 
-  it("forgets its launch once it settles, so a later launch elsewhere shows on no card", async () => {
+  it("forgets its launch once it settles, so a later launch elsewhere isn't Launching… here", async () => {
     const user = userEvent.setup();
     const launch = jest.fn();
     const { rerender } = render(
@@ -182,9 +188,13 @@ describe("FavoriteStations (#1080)", () => {
     rerender(<Section launcher={launcherWith({ launch, pending: false })} />);
     // The header's launcher starts another create.
     rerender(<Section launcher={launcherWith({ launch, pending: true })} />);
-    for (const button of screen.getAllByRole("button", { name: "Launch" })) {
-      expect(button).not.toHaveAttribute("aria-disabled");
-    }
+    const [first] = screen.getAllByRole("button", { name: "Launch" });
+    expect(first).toHaveAccessibleDescription(
+      expect.stringContaining("Starting a portal…")
+    );
+    expect(first).not.toHaveAccessibleDescription(
+      expect.stringContaining("Launching…")
+    );
   });
 
   it("gates every card's Launch by the launcher's gate", () => {

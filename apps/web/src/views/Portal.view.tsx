@@ -15,6 +15,7 @@ import { PortalHeaderMeta } from "../components/PortalHeaderMeta.component";
 import { PortalSession } from "../components/PortalSession.component";
 import { RenamePortalDialog } from "../components/RenamePortalDialog.component";
 import { sdk, queryKeys } from "../api/sdk";
+import { portalDeleteKeys } from "../utils/delete-invalidation.util";
 import { ApiError, toServerError } from "../utils/api.util";
 import { decideActionGate } from "../utils/action-gate.util";
 
@@ -79,9 +80,17 @@ export const PortalView: React.FC<PortalViewProps> = ({ portalId }) => {
           queryKey: queryKeys.portals.root,
         });
         // #1080: the dashboard's favorite station cards show the caller's
-        // last portal in each station.
+        // last portal in each station. Only lists that carry it: the
+        // Stations page and the launcher's favorites show nothing a visit
+        // changes.
         void queryClient.invalidateQueries({
           queryKey: [...queryKeys.stations.root, "list"],
+          predicate: (query) => {
+            const params = query.queryKey[2] as
+              | { include?: string }
+              | undefined;
+            return (params?.include ?? "").split(",").includes("lastPortal");
+          },
         });
       })
       .catch(() => {});
@@ -103,7 +112,7 @@ export const PortalView: React.FC<PortalViewProps> = ({ portalId }) => {
 
   const handleDeleteConfirm = useCallback(() => {
     removeMutation.mutate(undefined, {
-      invalidate: [queryKeys.portals.root, queryKeys.portalResults.root],
+      invalidate: portalDeleteKeys(),
       onSuccess: () => navigate({ to: "/" }),
     });
   }, [removeMutation, navigate]);

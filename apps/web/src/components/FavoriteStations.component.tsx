@@ -9,6 +9,7 @@ import {
   IconName,
   Stack,
   StatusMessage,
+  pendingGate,
 } from "@portalai/core/ui";
 
 import DataResult from "./DataResult.component";
@@ -126,7 +127,14 @@ export const FavoriteStations: React.FC = () => {
                 description: row.description,
               },
               lastActivity: row.lastPortalAt ?? null,
-              launchGate: launcher.gate,
+              // Any launch in flight gates every card: a second station's
+              // create isn't deduped, so it would make a second portal.
+              launchGate:
+                launcher.gate.kind === "allow" &&
+                launcher.pending &&
+                launchingId !== row.id
+                  ? pendingGate(true, "Starting a portal…")
+                  : launcher.gate,
               launching: launcher.pending && launchingId === row.id,
             }))}
             onLaunch={handleLaunch}
