@@ -17,9 +17,7 @@ import {
   FavoriteStationCardUI,
   type FavoriteStationItem,
 } from "./FavoriteStationCard.component";
-import { RouterLink } from "./RouterLink.component";
 import { sdk } from "../api/sdk";
-import { emptyListHelp } from "../utils/empty-list-help.util";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
 
 /** How many favorite stations the dashboard shows (#1080). */
@@ -32,7 +30,7 @@ export interface FavoriteStationsUIProps {
 
 /**
  * The dashboard's favorite stations (#1123): one card per starred station,
- * up to three across on a wide screen, or, with none starred, a teaching empty state saying how to add one.
+ * up to three across on a wide screen, or, with none starred, a compact empty state.
  */
 export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
   items,
@@ -40,16 +38,11 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
 }) => {
   if (items.length === 0) {
     return (
+      // Just the star and the title: the dashboard's users know favorites,
+      // and the section keeps its height small.
       <EmptyState
         icon={<Icon name={IconName.StarBorder} />}
         title="No favorite stations yet"
-        {...emptyListHelp("favorites")}
-        description="Star a station on the Stations page to launch it from here in one click."
-        action={
-          <Button component={RouterLink} href="/stations" variant="text">
-            Go to Stations
-          </Button>
-        }
       />
     );
   }

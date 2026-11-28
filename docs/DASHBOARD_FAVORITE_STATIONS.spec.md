@@ -23,7 +23,7 @@ Discovery: `docs/DASHBOARD_FAVORITE_STATIONS.discovery.md`. Issue: [#1080](https
 
 - Core: `lastPortalAt` on `StationWithToolpacksSchema`.
 - API: the include, the repository read, the attach service, OpenAPI, the index migration.
-- Web: the `FavoriteStations` container, the dashboard slot, the empty state's Stations link, the portal-open refresh.
+- Web: the `FavoriteStations` container, the dashboard slot, the compact empty state, the portal-open refresh.
 - Docs: Getting Started, the FAQ and the ACR.
 
 ### Out of scope
@@ -120,7 +120,7 @@ export const portals = pgTable("portals", { …unchanged… }, (table) => [
   - mapping each row to `FavoriteStationItem`: `{ station: { id, name, description }, lastActivity: row.lastPortalAt ?? null, launchGate: launcher.gate, launching: launcher.pending && launchingId === row.id }`.
 - Constant `export const FAVORITE_STATIONS_DASHBOARD_MAX = 6;`, in the same file.
 - `onLaunch(id)`: `setLaunchingId(id); launcher.launch(id)`, where `launcher = usePortalLauncherContext()`.
-- `FavoriteStationsUI`'s empty state gains `action`: a text `Button` with `component={RouterLink}`, `href="/stations"`, labelled "Go to Stations". Its title and description are unchanged. The story for the empty state shows it.
+- `FavoriteStationsUI`'s empty state is only the star icon and "No favorite stations yet": no description, help link or action (user decision at review, to save vertical space).
 - `apps/web/src/components/DashboardWorkbench.component.tsx` is unchanged: the stations section keeps `seeAll={{ href: "/stations", label: "All stations" }}`.
 - `apps/web/src/views/Dashboard.view.tsx`: `DashboardViewUIProps` gains `favoriteStations: React.ReactNode`, passed as the workbench's `stations`. The container renders `<FavoriteStations />`.
 
@@ -174,7 +174,7 @@ API (`cd apps/api && npm run test:integration -- --testPathPattern …`), core a
 
 ### Web section: `apps/web/src/__tests__/FavoriteStations.test.tsx`
 UI:
-- The empty state's "Go to Stations" links to `/stations`.
+- The empty state shows only its star and title (no description, link or button).
 - Axe on the empty state.
 
 Container (SDK mocked):
@@ -205,7 +205,7 @@ No migration-specific test: the index is exercised by the repository test, and `
 - [ ] Each card says "Last portal <relative time>" from the caller's own latest portal in that station (a never-opened portal counts from its creation), or "No portals yet".
 - [ ] Launch on a card starts a portal in that station and opens it. While it's starting, only that card shows "Launching…". A caller who can't create portals sees Launch gated with the reason, and a failure raises a toast through `serverErrorMessage`.
 - [ ] Starring or unstarring a station elsewhere updates the section without a reload. Opening a portal and returning updates that station's "Last portal".
-- [ ] With no favorites, the section teaches: "No favorite stations yet", plus links to the favorites FAQ and to Stations.
+- [ ] With no favorites, the section shows only a star and "No favorite stations yet".
 - [ ] While loading or on failure, the section shows the shared loading state and an inline error with Retry.
 - [ ] The section's "All stations" link opens `/stations`, unfiltered, as before.
 - [ ] `GET /api/stations?include=lastPortal` returns `lastPortalAt` per row. Without it the field is absent. It never reflects another user's or another org's portals, and the agent's `station_list` output is unchanged.
@@ -233,4 +233,4 @@ No migration-specific test: the index is exercised by the repository test, and `
 `docs/DASHBOARD_FAVORITE_STATIONS.plan.md` slices this into three TDD commits on this branch:
 1. The core field, the repository read and the index migration.
 2. The attach service, the route include and Swagger.
-3. The `FavoriteStations` container in the dashboard, with Launch, the empty state's Stations link, the portal-open refresh, and the docs and ACR.
+3. The `FavoriteStations` container in the dashboard, with Launch, the compact empty state, the portal-open refresh, and the docs and ACR.

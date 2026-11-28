@@ -50,23 +50,15 @@ describe("FavoriteStationsUI", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("teaches how to add one when there are none", async () => {
+  it("shows only the star and the title when there are none", async () => {
     const { container } = render(
       <FavoriteStationsUI items={[]} onLaunch={jest.fn()} />
     );
     expect(screen.getByText("No favorite stations yet")).toBeInTheDocument();
-    expect(screen.getByText(/Star a station/)).toBeInTheDocument();
+    expect(screen.queryByText(/Star a station/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
-    await expectNoAxeViolations(container);
-  });
-
-  it("links the empty state to Stations (#1080)", async () => {
-    const { container } = render(
-      <FavoriteStationsUI items={[]} onLaunch={jest.fn()} />
-    );
-    expect(
-      screen.getByRole("link", { name: "Go to Stations" })
-    ).toHaveAttribute("href", "/stations");
     await expectNoAxeViolations(container);
   });
 });
