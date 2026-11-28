@@ -35,6 +35,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   queryKeys: {
     portals: { root: ["portals"] },
     portalResults: { root: ["pr"] },
+    stations: { root: ["stations"] },
   },
 }));
 
@@ -107,6 +108,22 @@ describe("PortalView gates (#690)", () => {
     render(<PortalView portalId="portal-1" />, { queryClient });
     await waitFor(() =>
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["portals"] })
+    );
+  });
+
+  // #1080: the dashboard's favorite station cards read the caller's last
+  // portal, so opening one refreshes the station lists too.
+  it("refreshes the station lists once the touch resolves", async () => {
+    mockPortalsGet.mockReturnValue(
+      portalResult({ read: true, write: true, delete: true })
+    );
+    const queryClient = new QueryClient();
+    const invalidate = jest.spyOn(queryClient, "invalidateQueries");
+    render(<PortalView portalId="portal-1" />, { queryClient });
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ["stations", "list"],
+      })
     );
   });
 

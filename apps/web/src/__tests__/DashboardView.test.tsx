@@ -8,6 +8,13 @@ const defaultUIProps = {
   startBox: <form aria-label="Start a portal" />,
   healthCheck: <span>API connected — dev (local)</span>,
   recentPortals: <p>recent portals body</p>,
+  favoriteStations: (
+    <ul aria-label="Favorite stations">
+      <li>
+        <h3>Finance Close</h3>
+      </li>
+    </ul>
+  ),
   pinnedResults: <p>pinned results body</p>,
 };
 
@@ -43,12 +50,7 @@ describe("DashboardViewUI", () => {
 
   it("leaves out the sections later tickets fill", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
-    for (const name of [
-      "Favorite stations",
-      "Favorite pins",
-      "Browse by tag",
-      "Needs attention",
-    ]) {
+    for (const name of ["Favorite pins", "Browse by tag", "Needs attention"]) {
       expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument();
     }
   });
@@ -78,5 +80,30 @@ describe("DashboardViewUI", () => {
     expect(
       screen.getByTestId("workbench-recent-and-tags")
     ).not.toContainElement(form);
+  });
+
+  // #1080: the favorite stations section, in the workbench's stations slot.
+  it("renders Favorite stations under its h2, cards as h3s", async () => {
+    const { container } = render(<DashboardViewUI {...defaultUIProps} />);
+    const h2 = screen.getByRole("heading", {
+      level: 2,
+      name: "Favorite stations",
+    });
+    const card = screen.getByRole("heading", {
+      level: 3,
+      name: "Finance Close",
+    });
+    expect(
+      h2.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    await expectNoAxeViolations(container);
+  });
+
+  it("keeps the section's see-all as All stations", () => {
+    render(<DashboardViewUI {...defaultUIProps} />);
+    expect(screen.getByRole("link", { name: "All stations" })).toHaveAttribute(
+      "href",
+      "/stations"
+    );
   });
 });

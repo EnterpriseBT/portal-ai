@@ -74,9 +74,16 @@ export const PortalView: React.FC<PortalViewProps> = ({ portalId }) => {
     if (touchRequest.current === request) return;
     touchRequest.current = request;
     request
-      .then(() =>
-        queryClient.invalidateQueries({ queryKey: queryKeys.portals.root })
-      )
+      .then(() => {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.portals.root,
+        });
+        // #1080: the dashboard's favorite station cards show the caller's
+        // last portal in each station.
+        void queryClient.invalidateQueries({
+          queryKey: [...queryKeys.stations.root, "list"],
+        });
+      })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per visit; touchMutation and queryClient are stable enough and re-running on their identity would re-touch
   }, [portalId, canWrite]);
