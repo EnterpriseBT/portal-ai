@@ -203,8 +203,8 @@ No migration-specific test: the index is exercised by the repository test, and `
 
 - [ ] The dashboard shows a **Favorite stations** section listing up to 6 of the caller's favorite stations they can read, by name. Each card's title is an `h3` linking to the station.
 - [ ] Each card says "Last portal <relative time>" from the caller's own latest portal in that station (a never-opened portal counts from its creation), or "No portals yet".
-- [ ] Launch on a card starts a portal in that station and opens it. While it's starting, only that card shows "Launching…". A caller who can't create portals sees Launch gated with the reason, and a failure raises a toast through `serverErrorMessage`.
-- [ ] Starring or unstarring a station elsewhere updates the section without a reload. Opening a portal and returning updates that station's "Last portal".
+- [ ] Launch on a card starts a portal in that station and opens it. While it's starting, that card shows "Launching…" and every other card's Launch is gated with "Starting a portal…" (code review: a second station's create would make a second portal). A caller who can't create portals sees Launch gated with the reason, and a failure raises a toast through `serverErrorMessage`.
+- [ ] Starring or unstarring a station elsewhere updates the section without a reload. Opening a portal and returning updates that station's "Last portal", and deleting a portal refreshes it too.
 - [ ] With no favorites, the section shows only a star and "No favorite stations yet".
 - [ ] While loading or on failure, the section shows the shared loading state and an inline error with Retry.
 - [ ] The section's "All stations" link opens `/stations`, unfiltered, as before.
