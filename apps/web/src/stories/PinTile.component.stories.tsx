@@ -37,6 +37,18 @@ export const MapBlock: Story = {
     children: <FixtureMap />,
   },
 };
+/** #1081: content taller than the 320px body scrolls inside the tile. */
+export const TallContent: Story = {
+  args: {
+    pin: { id: "r4", title: "Variance and open inspections" },
+    children: (
+      <>
+        <FixtureChart />
+        <FixtureTable />
+      </>
+    ),
+  },
+};
 export const Loading: Story = { args: { status: "loading" } };
 /** The block failed to load; Retry asks again. */
 export const LoadError: Story = { args: { status: "error" } };

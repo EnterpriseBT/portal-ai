@@ -25,6 +25,9 @@ export type PortalResultsListParams = {
   tagIds?: string;
   /** #1072: only the caller's favorites. */
   favorite?: "true";
+  /** The list sorts only by creation (#1081: the dashboard asks newest first). */
+  sortBy?: "created";
+  sortOrder?: "asc" | "desc";
 };
 
 /** #688: the list and GET are typed by the core contracts; each pin carries

@@ -1,0 +1,97 @@
+/**
+ * #1081: a pin's content, shared by its detail page and its dashboard tile so
+ * both render it the same way: the pin's block over its live data, or the
+ * notice saying why it has none.
+ */
+const { expectNoAxeViolations, render, screen } = await import("./test-utils");
+const { registerBlockRenderer } = await import("@portalai/core");
+const { PinnedResultContentUI } =
+  await import("../components/PinnedResultContent.component");
+
+const textPin = {
+  id: "pin-text",
+  type: "text" as const,
+  // A text pin stores its markdown as a string (portal-result-pin.service).
+  content: "Revenue grew **12%** last quarter." as unknown as Record<
+    string,
+    unknown
+  >,
+  created: 1_000,
+};
+
+const chartPin = {
+  id: "pin-chart",
+  type: "d3" as const,
+  content: { program: "api.svg;", pipeline: { sql: "SELECT 1" } },
+  created: 424_242,
+};
+
+beforeAll(() => {
+  registerBlockRenderer("d3", (block, ctx) => (
+    <div data-testid="chart-stub">
+      {ctx?.blockRef?.kind === "pin"
+        ? `${ctx.blockRef.portalResultId}:${ctx.dataUpdatedAt}:${JSON.stringify(
+            (block.content as { rows?: unknown }).rows
+          )}`
+        : "no-pin-ref"}
+    </div>
+  ));
+});
+
+describe("PinnedResultContentUI", () => {
+  it("renders a text pin's markdown", async () => {
+    const { container } = render(<PinnedResultContentUI result={textPin} />);
+    // Jest stubs react-markdown to render its source (jest.config.js).
+    expect(screen.getByText(/Revenue grew \*\*12%\*\*/)).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("renders a data pin through its renderer with a pin blockRef, over an empty binding", () => {
+    render(<PinnedResultContentUI result={chartPin} />);
+    expect(screen.getByTestId("chart-stub")).toHaveTextContent(
+      "pin-chart:424242:[]"
+    );
+  });
+
+  it.each([
+    ["not-reexecutable", "pinned-not-reexecutable", /re-pin/i],
+    ["unavailable", "pinned-data-unavailable", /isn't available/],
+    ["access-lost", "pinned-definer-access-lost", /access this pin's data/],
+  ] as const)(
+    "shows the %s notice in place of the block",
+    async (refusal, testId, text) => {
+      const { container } = render(
+        <PinnedResultContentUI result={chartPin} dataRefusal={refusal} />
+      );
+      expect(screen.getByTestId(testId)).toHaveTextContent(text);
+      expect(screen.queryByTestId("chart-stub")).not.toBeInTheDocument();
+      await expectNoAxeViolations(container);
+    }
+  );
+
+  it("words access-lost in the server's message when it has one", () => {
+    render(
+      <PinnedResultContentUI
+        result={chartPin}
+        dataRefusal="access-lost"
+        dataRefusalMessage="You no longer have access to the data behind this pin."
+      />
+    );
+    expect(screen.getByTestId("pinned-definer-access-lost")).toHaveTextContent(
+      "You no longer have access to the data behind this pin."
+    );
+  });
+
+  it("uses only the built-in text for the other refusals", () => {
+    render(
+      <PinnedResultContentUI
+        result={chartPin}
+        dataRefusal="unavailable"
+        dataRefusalMessage="Something the server said"
+      />
+    );
+    expect(screen.getByTestId("pinned-data-unavailable")).toHaveTextContent(
+      "This pin's data isn't available."
+    );
+  });
+});

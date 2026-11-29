@@ -11,7 +11,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { PinnedResultCardUI } from "../components/PinnedResultsList.component";
+import { PinnedResultCardUI } from "../components/PinnedResultCard.component";
 import DataResult from "../components/DataResult.component";
 import { EmptyResults } from "../components/EmptyResults.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";

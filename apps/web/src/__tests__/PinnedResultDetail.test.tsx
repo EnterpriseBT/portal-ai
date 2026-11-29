@@ -555,6 +555,21 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
       await screen.findByTestId("pinned-not-reexecutable")
     ).toHaveTextContent(/re-pin/i);
   });
+
+  // #1081: the notice comes from the content component the dashboard's
+  // tiles share, inside the page's content section.
+  it("shows the refusal inside the page's content section", async () => {
+    currentGetQuery = sharedPin(true);
+    currentDataQuery = {
+      ...idleDataQuery(),
+      error: { code: "PORTAL_RESULT_DATA_UNAVAILABLE", message: "x" },
+    };
+    renderView();
+    const section = await screen.findByTestId("result-content");
+    expect(section).toContainElement(
+      screen.getByTestId("pinned-data-unavailable")
+    );
+  });
 });
 
 describe("PinnedResultDetailView container — remove", () => {
