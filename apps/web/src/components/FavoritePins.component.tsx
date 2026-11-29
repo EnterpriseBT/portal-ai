@@ -1,8 +1,20 @@
 import React from "react";
 
-import { CardList, EmptyState, Icon, IconName } from "@portalai/core/ui";
+import type { PortalResultListResponsePayload } from "@portalai/core/contracts";
+import {
+  Button,
+  CardList,
+  EmptyState,
+  Icon,
+  IconName,
+  Stack,
+  StatusMessage,
+} from "@portalai/core/ui";
 
+import DataResult from "./DataResult.component";
+import { FavoritePinTile } from "./FavoritePinTile.component";
 import { PinTileUI, type PinTileStatus } from "./PinTile.component";
+import { sdk } from "../api/sdk";
 import { emptyListHelp } from "../utils/empty-list-help.util";
 
 /** One favorite pin and the state of its content. */
@@ -62,5 +74,55 @@ export const FavoritePinsUI: React.FC<FavoritePinsUIProps> = ({
         )
       )}
     </CardList>
+  );
+};
+
+/**
+ * The dashboard's Favorite pins (#1081): the caller's newest favorite pins
+ * they can read, each a live tile rendering the pin as its detail page does.
+ */
+export const FavoritePins: React.FC = () => {
+  const result = sdk.portalResults.list({
+    favorite: "true",
+    sortBy: "created",
+    sortOrder: "desc",
+    limit: FAVORITE_PINS_MAX,
+    offset: 0,
+  });
+
+  return (
+    <DataResult
+      results={{ pins: result }}
+      options={{
+        pins: {
+          renderError: (error) => (
+            <Stack spacing={1} alignItems="flex-start">
+              <StatusMessage variant="error" error={error} />
+              <Button variant="text" onClick={() => void result.refetch()}>
+                Retry
+              </Button>
+            </Stack>
+          ),
+        },
+      }}
+    >
+      {(data) => {
+        const rows = (data.pins as unknown as PortalResultListResponsePayload)
+          .portalResults;
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        return (
+          <FavoritePinsUI
+            pins={rows.map((row) => ({
+              pin: { id: row.id, title: row.name },
+              status: "ready",
+            }))}
+            renderTile={(item) => {
+              const row = byId.get(item.pin.id);
+              return row ? <FavoritePinTile result={row} /> : null;
+            }}
+          />
+        );
+      }}
+    </DataResult>
   );
 };

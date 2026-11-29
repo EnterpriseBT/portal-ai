@@ -1,19 +1,15 @@
-import React, { useState, useCallback } from "react";
-
-import { Icon, IconName, PageSection, Stack } from "@portalai/core/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import React, { useState } from "react";
 
 import { DashboardStartBox } from "../components/DashboardStartBox.component";
 import { DashboardRecentPortals } from "../components/DashboardRecentPortals.component";
 import { DashboardWorkbenchUI } from "../components/DashboardWorkbench.component";
 import { FavoriteStations } from "../components/FavoriteStations.component";
-import { PinnedResultsListConnected } from "../components/PinnedResultsList.component";
+import { FavoritePins } from "../components/FavoritePins.component";
 import { DeletePortalDialog } from "../components/DeletePortalDialog.component";
 import { HealthCheck } from "../components/HealthCheck.component";
-import { sdk, queryKeys } from "../api/sdk";
+import { sdk } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { portalDeleteKeys } from "../utils/delete-invalidation.util";
-import { useToast } from "../utils/toast.context";
 
 // ── Dashboard UI (pure) ─────────────────────────────────────────────
 
@@ -26,44 +22,36 @@ export interface DashboardViewUIProps {
   recentPortals: React.ReactNode;
   /** The Favorite stations body (#1080; its container fetches). */
   favoriteStations: React.ReactNode;
-  /** Today's Pinned Results list, until #1081's favorite pin tiles. */
-  pinnedResults: React.ReactNode;
+  /** The Favorite pins body (#1081; its container fetches). */
+  favoritePins: React.ReactNode;
 }
 
 /**
  * The dashboard on the workbench layout (#1078). The start box (#1079) is
- * how a portal starts here; the header's launcher stays the shell's. Pinned
- * Results stays a section of its own after the workbench until #1081's
- * favorite pin tiles take the `pins` slot. Later children fill the other
- * slots. Pure: the container hands in each part that fetches.
+ * how a portal starts here; the header's launcher stays the shell's.
+ * Favorite stations (#1080) and favorite pin tiles (#1081) fill their slots;
+ * later children fill the others. Pure: the container hands in each part
+ * that fetches.
  */
 export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
   startBox,
   healthCheck,
   recentPortals,
   favoriteStations,
-  pinnedResults,
+  favoritePins,
 }) => (
-  <Stack spacing={4}>
-    <DashboardWorkbenchUI
-      headerContent={healthCheck}
-      start={startBox}
-      stations={favoriteStations}
-      recent={recentPortals}
-    />
-    <PageSection title="Pinned Results" icon={<Icon name={IconName.PushPin} />}>
-      {pinnedResults}
-    </PageSection>
-  </Stack>
+  <DashboardWorkbenchUI
+    headerContent={healthCheck}
+    start={startBox}
+    stations={favoriteStations}
+    pins={favoritePins}
+    recent={recentPortals}
+  />
 );
 
 // ── Container (wires hooks) ─────────────────────────────────────────
 
 export const DashboardView: React.FC = () => {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const removeMutation = sdk.portalResults.remove();
-
   // ── Delete portal ───────────────────────────────────────────
   const [deleteTarget, setDeleteTarget] = useState<{
     id: string;
@@ -77,44 +65,24 @@ export const DashboardView: React.FC = () => {
     reset: resetDelete,
   } = sdk.portals.remove(deleteTarget?.id ?? "");
 
-  const handleDeletePortal = useCallback(
-    (portalId: string, portalName: string) => {
-      resetDelete();
-      setDeleteTarget({ id: portalId, name: portalName });
-    },
-    [resetDelete]
-  );
+  // Plain functions: the React Compiler memoizes them.
+  const handleDeletePortal = (portalId: string, portalName: string) => {
+    resetDelete();
+    setDeleteTarget({ id: portalId, name: portalName });
+  };
 
-  const handleDeleteClose = useCallback(() => {
+  const handleDeleteClose = () => {
     setDeleteTarget(null);
     resetDelete();
-  }, [resetDelete]);
+  };
 
-  const handleDeleteConfirm = useCallback(() => {
+  const handleDeleteConfirm = () => {
     if (!deleteTarget) return;
     deletePortal(undefined, {
       invalidate: portalDeleteKeys(),
       onSuccess: () => setDeleteTarget(null),
     });
-  }, [deleteTarget, deletePortal]);
-
-  // #312 (closes the UNPIN_SDK_BYPASS remainder): unpin routes through the
-  // SDK; failures raise a persistent toast with Retry (Toast Pattern).
-  const handleUnpin = useCallback(
-    async function attempt(resultId: string): Promise<void> {
-      try {
-        await removeMutation.mutateAsync({ id: resultId });
-        queryClient.invalidateQueries({
-          queryKey: queryKeys.portalResults.root,
-        });
-      } catch {
-        toast.error("Could not remove this pinned result. Please try again.", {
-          action: { label: "Retry", onClick: () => void attempt(resultId) },
-        });
-      }
-    },
-    [removeMutation, queryClient, toast]
-  );
+  };
 
   return (
     <>
@@ -125,7 +93,7 @@ export const DashboardView: React.FC = () => {
           <DashboardRecentPortals onDeletePortal={handleDeletePortal} />
         }
         favoriteStations={<FavoriteStations />}
-        pinnedResults={<PinnedResultsListConnected onUnpin={handleUnpin} />}
+        favoritePins={<FavoritePins />}
       />
 
       <DeletePortalDialog

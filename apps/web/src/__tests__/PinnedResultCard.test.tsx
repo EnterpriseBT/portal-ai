@@ -6,8 +6,8 @@ type PortalResultWithIncludes =
 
 const { render, screen, fireEvent, expectNoAxeViolations } =
   await import("./test-utils");
-const { PinnedResultCardUI, PinnedResultsListUI } =
-  await import("../components/PinnedResultsList.component");
+const { PinnedResultCardUI } =
+  await import("../components/PinnedResultCard.component");
 
 const makePinnedResult = (
   overrides: Partial<PortalResultWithIncludes> = {}
@@ -50,12 +50,6 @@ const geoResult = makePinnedResult({
 });
 
 const result1 = makePinnedResult();
-const result2 = makePinnedResult({
-  id: "result-2",
-  name: "Sales Table",
-  type: "data-table",
-  created: Date.now() - 86400000, // 1 day ago
-});
 
 // ── PinnedResultCardUI ──────────────────────────────────────────────
 
@@ -197,56 +191,6 @@ describe("PinnedResultCardUI", () => {
   });
 });
 
-// ── PinnedResultsListUI ─────────────────────────────────────────────
-
-describe("PinnedResultsListUI", () => {
-  const defaultListProps = {
-    results: [result1, result2],
-    onUnpin: jest.fn(),
-  };
-
-  beforeEach(() => {
-    jest.clearAllMocks();
-  });
-
-  it("should render multiple pinned result cards", () => {
-    render(<PinnedResultsListUI {...defaultListProps} />);
-    expect(screen.getByText("Revenue Summary")).toBeInTheDocument();
-    expect(screen.getByText("Sales Table")).toBeInTheDocument();
-  });
-
-  it("should render empty-state placeholder when results is empty", () => {
-    render(<PinnedResultsListUI {...defaultListProps} results={[]} />);
-    expect(screen.getByTestId("empty-pinned-results")).toBeInTheDocument();
-    expect(screen.getByText(/No pinned results yet/)).toBeInTheDocument();
-  });
-
-  it("should render View All link", () => {
-    render(<PinnedResultsListUI {...defaultListProps} />);
-    expect(screen.getByTestId("view-all-pinned-results")).toBeInTheDocument();
-    expect(screen.getByText("View All")).toBeInTheDocument();
-  });
-
-  // #794: View All navigates, so it's a link, in a named list's footer.
-  it("links View All to the pinned results page, after a named list", () => {
-    render(<PinnedResultsListUI {...defaultListProps} />);
-    expect(screen.getByRole("link", { name: "View All" })).toHaveAttribute(
-      "href",
-      "/portal-results"
-    );
-    expect(
-      screen.getByRole("list", { name: "Pinned results" })
-    ).toBeInTheDocument();
-  });
-
-  it("should not render View All link in empty state", () => {
-    render(<PinnedResultsListUI {...defaultListProps} results={[]} />);
-    expect(
-      screen.queryByTestId("view-all-pinned-results")
-    ).not.toBeInTheDocument();
-  });
-});
-
 describe("PinnedResultCardUI gates (#690)", () => {
   it("shows Unpin on a pin the caller may delete", () => {
     render(
@@ -273,43 +217,6 @@ describe("PinnedResultCardUI gates (#690)", () => {
   });
 });
 
-describe("PinnedResultsListUI accessibility", () => {
-  it("has no axe violations with mixed pins", async () => {
-    const { container } = render(
-      <PinnedResultsListUI
-        results={[
-          result1,
-          result2,
-          d3Result,
-          makePinnedResult({
-            id: "result-geo-shared",
-            name: "Parcel Map",
-            type: "geo",
-            content: { layers: [] },
-            viewerIsDefiner: false,
-            definer: { id: "user-2", displayName: "Other User" },
-            capabilities: {
-              read: true,
-              write: false,
-              delete: false,
-              share: false,
-            },
-          }),
-        ]}
-        onUnpin={jest.fn()}
-      />
-    );
-    await expectNoAxeViolations(container);
-  });
-
-  it("has no axe violations when empty", async () => {
-    const { container } = render(
-      <PinnedResultsListUI results={[]} onUnpin={jest.fn()} />
-    );
-    await expectNoAxeViolations(container);
-  });
-});
-
 describe("PinnedResultCardUI favorites (#1072)", () => {
   it("renders its title action beside the name, outside the heading", () => {
     render(
@@ -331,5 +238,30 @@ describe("PinnedResultCardUI favorites (#1072)", () => {
     expect(
       screen.getByRole("heading", { name: result1.name })
     ).not.toContainElement(star);
+  });
+});
+
+describe("PinnedResultCardUI accessibility", () => {
+  it("has no axe violations for a shared, read-only pin", async () => {
+    const { container } = render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          id: "result-geo-shared",
+          name: "Parcel Map",
+          type: "geo",
+          content: { layers: [] },
+          viewerIsDefiner: false,
+          definer: { id: "user-2", displayName: "Other User" },
+          capabilities: {
+            read: true,
+            write: false,
+            delete: false,
+            share: false,
+          },
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    await expectNoAxeViolations(container);
   });
 });
