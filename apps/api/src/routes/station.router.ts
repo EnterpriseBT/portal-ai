@@ -19,6 +19,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { DbService } from "../services/db.service.js";
 import { FavoriteService } from "../services/favorite.service.js";
 import { PermissionService } from "../services/permission.service.js";
+import { PortalActivityService } from "../services/portal-activity.service.js";
 import { ObjectCapabilitiesService } from "../services/object-capabilities.service.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import { StationAttachmentService } from "../services/station-attachment.service.js";
@@ -371,7 +372,7 @@ async function planToolPackChanges(
  *         description: Filter stations by name (case-insensitive)
  *       - { in: query, name: tagIds, required: false, schema: { type: string }, description: "#1070: comma-separated tag ids; only objects carrying any of them. A tag the caller can't read matches nothing." }
  *       - $ref: '#/components/parameters/favoriteFilterParam'
- *       - { in: query, name: include, required: false, schema: { type: string }, description: "Comma-separated relations; `tags` attaches each row's readable tags (#1070)." }
+ *       - { in: query, name: include, required: false, schema: { type: string }, description: "Comma-separated relations: `tags` attaches each row's readable tags (#1070); `lastPortal` attaches `lastPortalAt`, the caller's latest portal activity in each station (#1080)." }
  *     responses:
  *       200:
  *         description: Stations retrieved successfully
@@ -448,9 +449,14 @@ stationRouter.get(
       // #1072: the caller's star on each row, here rather than in the shared
       // listing so the agent's tool output doesn't change.
       const starred = await FavoriteService.attach(ctx, "station", rows);
+      // #1080: the caller's own latest portal per row, for the dashboard.
+      const withActivity = includes.has("lastPortal")
+        ? await PortalActivityService.attachLastPortal(ctx, starred)
+        : starred;
 
       return HttpService.success<StationListResponsePayload>(res, {
-        stations: starred as unknown as StationListResponsePayload["stations"],
+        stations:
+          withActivity as unknown as StationListResponsePayload["stations"],
         total,
         limit,
         offset,

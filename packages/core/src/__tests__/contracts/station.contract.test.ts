@@ -7,6 +7,7 @@ import {
   StationUpdateResponsePayloadSchema,
   StationGetResponsePayloadSchema,
   AttachedToolpackSchema,
+  StationWithToolpacksSchema,
 } from "../../contracts/station.contract.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -419,6 +420,38 @@ describe("AttachedToolpackSchema on station payloads (#1063)", () => {
         ref: "org:pack-1",
         kind: "webhook",
         name: "Acme CRM",
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("lastPortalAt on station rows (#1080)", () => {
+  it("accepts the caller's latest portal time, or null with none", () => {
+    expect(
+      StationWithToolpacksSchema.safeParse({
+        ...validStation,
+        lastPortalAt: 1_700_000_000_000,
+      }).success
+    ).toBe(true);
+    expect(
+      StationWithToolpacksSchema.safeParse({
+        ...validStation,
+        lastPortalAt: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it("accepts a row without it (no include)", () => {
+    const result = StationWithToolpacksSchema.safeParse(validStation);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.lastPortalAt).toBeUndefined();
+  });
+
+  it("refuses a string", () => {
+    expect(
+      StationWithToolpacksSchema.safeParse({
+        ...validStation,
+        lastPortalAt: "yesterday",
       }).success
     ).toBe(false);
   });

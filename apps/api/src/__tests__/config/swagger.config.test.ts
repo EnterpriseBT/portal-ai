@@ -959,3 +959,32 @@ describe("swagger spec — portal create and send (#1079)", () => {
     expect(send?.responses?.["429"]?.headers?.["Retry-After"]).toBeDefined();
   });
 });
+
+describe("swagger spec — station list rows (#1080)", () => {
+  const spec = swaggerSpec as OpenApiSchemaBag;
+  const station = spec.components?.schemas?.Station as {
+    properties: Record<string, { type?: unknown; items?: unknown }>;
+    required: string[];
+  };
+
+  it("Station documents lastPortalAt, isFavorite and tags, none required", () => {
+    expect(station.properties.lastPortalAt?.type).toEqual(["integer", "null"]);
+    expect(station.properties.isFavorite?.type).toBe("boolean");
+    expect(station.properties.tags?.items).toEqual({
+      $ref: "#/components/schemas/EntityTag",
+    });
+    for (const key of ["lastPortalAt", "isFavorite", "tags"]) {
+      expect(station.required).not.toContain(key);
+    }
+  });
+
+  it("GET /api/stations names lastPortal among its includes", () => {
+    const params = (
+      spec.paths?.["/api/stations"] as {
+        get?: { parameters?: { name?: string; description?: string }[] };
+      }
+    )?.get?.parameters;
+    const include = params?.find((p) => p.name === "include");
+    expect(include?.description).toContain("`lastPortal`");
+  });
+});

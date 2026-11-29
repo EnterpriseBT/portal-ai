@@ -1,0 +1,1 @@
+CREATE INDEX "portals_org_creator_station_idx" ON "portals" USING btree ("organization_id","created_by","station_id") WHERE deleted IS NULL;

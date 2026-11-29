@@ -19,6 +19,7 @@ import {
   stationDeleteKeys,
   pinDeleteKeys,
   curatedViewDeleteKeys,
+  portalDeleteKeys,
 } from "../utils/delete-invalidation.util";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -82,6 +83,18 @@ describe("stationDeleteKeys", () => {
   });
 });
 
+// #1080: the dashboard's favorite station cards show the caller's last
+// portal in each station, so a portal delete refreshes the station lists.
+describe("portalDeleteKeys", () => {
+  it("refreshes portals, their pins and the station lists", () => {
+    expect(portalDeleteKeys()).toEqual([
+      queryKeys.portals.root,
+      queryKeys.portalResults.root,
+      [...queryKeys.stations.root, "list"],
+    ]);
+  });
+});
+
 // #1070: a deleted object's tags go with it, and the Tags page counts it.
 describe.each([
   ["connectorInstanceDeleteKeys", connectorInstanceDeleteKeys],
@@ -108,6 +121,9 @@ describe("delete calls invalidate through the shared keys", () => {
     ["views/EntityDetail.view.tsx", "connectorEntityDeleteKeys"],
     ["views/Stations.view.tsx", "stationDeleteKeys"],
     ["views/StationDetail.view.tsx", "stationDeleteKeys"],
+    ["views/Dashboard.view.tsx", "portalDeleteKeys"],
+    ["views/StationDetail.view.tsx", "portalDeleteKeys"],
+    ["views/Portal.view.tsx", "portalDeleteKeys"],
   ])("%s calls %s", (file, helper) => {
     const source = readFileSync(join(here, "..", file), "utf8");
     expect(source).toContain(`invalidate: ${helper}()`);

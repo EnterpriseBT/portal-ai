@@ -61,7 +61,9 @@ describe("portals.api", () => {
   });
 
   describe("create", () => {
-    it("sends POST to /api/portals, refreshing portals on a refusal", () => {
+    // #1080: a 404 STATION_NOT_FOUND (the station deleted under a stale
+    // favorite card) refreshes the station lists, so the card drops out.
+    it("sends POST to /api/portals, refreshing portals and stations on a refusal", () => {
       portals.create();
       expect(mockUseAuthMutation).toHaveBeenCalledWith({
         url: "/api/portals",
@@ -72,6 +74,7 @@ describe("portals.api", () => {
       };
       expect(config.onPermissionDenied.invalidate()).toEqual([
         queryKeys.portals.root,
+        queryKeys.stations.root,
       ]);
     });
   });

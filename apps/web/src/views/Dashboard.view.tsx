@@ -6,11 +6,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { DashboardStartBox } from "../components/DashboardStartBox.component";
 import { DashboardRecentPortals } from "../components/DashboardRecentPortals.component";
 import { DashboardWorkbenchUI } from "../components/DashboardWorkbench.component";
+import { FavoriteStations } from "../components/FavoriteStations.component";
 import { PinnedResultsListConnected } from "../components/PinnedResultsList.component";
 import { DeletePortalDialog } from "../components/DeletePortalDialog.component";
 import { HealthCheck } from "../components/HealthCheck.component";
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
+import { portalDeleteKeys } from "../utils/delete-invalidation.util";
 import { useToast } from "../utils/toast.context";
 
 // ── Dashboard UI (pure) ─────────────────────────────────────────────
@@ -22,6 +24,8 @@ export interface DashboardViewUIProps {
   healthCheck: React.ReactNode;
   /** The Recent portals body (its container fetches). */
   recentPortals: React.ReactNode;
+  /** The Favorite stations body (#1080; its container fetches). */
+  favoriteStations: React.ReactNode;
   /** Today's Pinned Results list, until #1081's favorite pin tiles. */
   pinnedResults: React.ReactNode;
 }
@@ -37,12 +41,14 @@ export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
   startBox,
   healthCheck,
   recentPortals,
+  favoriteStations,
   pinnedResults,
 }) => (
   <Stack spacing={4}>
     <DashboardWorkbenchUI
       headerContent={healthCheck}
       start={startBox}
+      stations={favoriteStations}
       recent={recentPortals}
     />
     <PageSection title="Pinned Results" icon={<Icon name={IconName.PushPin} />}>
@@ -87,7 +93,7 @@ export const DashboardView: React.FC = () => {
   const handleDeleteConfirm = useCallback(() => {
     if (!deleteTarget) return;
     deletePortal(undefined, {
-      invalidate: [queryKeys.portals.root, queryKeys.portalResults.root],
+      invalidate: portalDeleteKeys(),
       onSuccess: () => setDeleteTarget(null),
     });
   }, [deleteTarget, deletePortal]);
@@ -118,6 +124,7 @@ export const DashboardView: React.FC = () => {
         recentPortals={
           <DashboardRecentPortals onDeletePortal={handleDeletePortal} />
         }
+        favoriteStations={<FavoriteStations />}
         pinnedResults={<PinnedResultsListConnected onUnpin={handleUnpin} />}
       />
 

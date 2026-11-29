@@ -90,3 +90,20 @@ export function curatedViewDeleteKeys(): QueryKey[] {
     queryKeys.entityTags.root,
   ];
 }
+
+/**
+ * What a successful portal delete makes stale:
+ * - the portals;
+ * - its pinned results, which go with it (cascade);
+ * - the station lists, whose `include=lastPortal` rows (the dashboard's
+ *   favorite station cards, #1080) read the caller's latest portal.
+ *
+ * Pass it as the call's `invalidate` option (#985).
+ */
+export function portalDeleteKeys(): QueryKey[] {
+  return [
+    queryKeys.portals.root,
+    queryKeys.portalResults.root,
+    [...queryKeys.stations.root, "list"],
+  ];
+}

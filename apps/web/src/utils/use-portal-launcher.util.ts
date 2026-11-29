@@ -154,7 +154,14 @@ export function usePortalLauncher(): PortalLauncher {
   const start = (body: CreatePortalBody, from: LaunchSurface) => {
     setSurface(from);
     const request = create.mutateAsync(body, {
-      invalidate: [queryKeys.portals.root],
+      // #1080: the new portal is the caller's last portal in its station, so
+      // the dashboard's favorite station cards refresh here too: the portal
+      // page's lastOpened touch never runs if the caller leaves before it
+      // loads.
+      invalidate: [
+        queryKeys.portals.root,
+        [...queryKeys.stations.root, "list"],
+      ],
       // The chooser and the start box show a failure beside their fields;
       // the main click has nowhere to, so it toasts.
       ...(from === "launch"
