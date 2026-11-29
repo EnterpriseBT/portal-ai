@@ -120,4 +120,13 @@ describe("FavoritePinTile", () => {
       screen.getByRole("region", { name: "Q3 variance content" })
     ).toContainElement(screen.getByTestId("chart-stub"));
   });
+
+  // #1081 code review: a row's tiles share its height through the wrapper.
+  it("passes the grid row's height through to its card", () => {
+    mockInView = true;
+    render(<FavoritePinTile result={text} />);
+    const card = screen.getByTestId("pin-tile-pin-2");
+    expect(getComputedStyle(card).height).toBe("100%");
+    expect(getComputedStyle(card.parentElement!).height).toBe("100%");
+  });
 });

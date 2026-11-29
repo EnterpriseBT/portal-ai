@@ -412,7 +412,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Pinned Result",
     category: GlossaryCategory.Analytics,
     definition:
-      "A portal result you've saved for quick access from the dashboard or the pinned-results page. Any durable answer pins — text, tables, charts, and maps. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data as the person who pinned it sees it now. Share it and others see that same view; if the person who pinned it loses access to the data, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
+      "A portal result you've saved for quick access from the Pinned Results page, and from the dashboard when you star it. Any durable answer pins — text, tables, charts, and maps. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data as the person who pinned it sees it now. Share it and others see that same view; if the person who pinned it loses access to the data, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
     example:
       "Pin a quarterly-revenue chart and star it, so it shows on the dashboard with current numbers every time you open it.",
     relatedTerms: ["Portal Result", "Favorite"],

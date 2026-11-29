@@ -31,7 +31,9 @@ export const FavoritePinTile: React.FC<FavoritePinTileProps> = ({ result }) => {
   const status = !seen ? "loading" : failed ? "error" : "ready";
 
   return (
-    <Box ref={ref}>
+    // The grid stretches each item's first child to the row's height; pass
+    // it on to the card so a row's tiles line up.
+    <Box ref={ref} sx={{ height: "100%", "& > *": { height: "100%" } }}>
       <PinTileUI
         pin={{ id: result.id, title: result.name }}
         status={status}
