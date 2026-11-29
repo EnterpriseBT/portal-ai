@@ -15,7 +15,6 @@ import DataResult from "./DataResult.component";
 import { FavoritePinTile } from "./FavoritePinTile.component";
 import { PinTileUI, type PinTileStatus } from "./PinTile.component";
 import { sdk } from "../api/sdk";
-import { emptyListHelp } from "../utils/empty-list-help.util";
 
 /** One favorite pin and the state of its content. */
 export interface FavoritePinItem {
@@ -51,8 +50,8 @@ export const FavoritePinsUI: React.FC<FavoritePinsUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.PushPin} />}
         title="No favorite pins yet"
-        {...emptyListHelp("favorites")}
-        description="Star a pinned result on the Pinned results page to keep it on your dashboard."
+        // Just the icon and the title (#1081): the Pinned results page's
+        // empty state carries the help, and the dashboard keeps the space.
       />
     );
   }

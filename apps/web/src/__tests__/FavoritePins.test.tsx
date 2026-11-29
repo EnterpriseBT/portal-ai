@@ -60,12 +60,14 @@ describe("FavoritePinsUI", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("shows a teaching empty state", async () => {
+  it("shows a compact empty state", async () => {
     const { container } = render(<FavoritePinsUI pins={[]} />);
     expect(screen.getByText("No favorite pins yet")).toBeInTheDocument();
+    // #1081: only the icon and title; the Pinned results page carries the help.
+    expect(screen.queryByText(/Star a pinned result/)).not.toBeInTheDocument();
     expect(
-      screen.getByRole("link", { name: "How do favorites work?" })
-    ).toBeInTheDocument();
+      screen.queryByRole("link", { name: "How do favorites work?" })
+    ).not.toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
@@ -134,7 +136,7 @@ describe("FavoritePins (#1081)", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("teaches how to add one when there are none", () => {
+  it("shows the empty state when there are none", () => {
     mockQuery = loaded([]);
     render(<FavoritePins />);
     expect(screen.getByText("No favorite pins yet")).toBeInTheDocument();

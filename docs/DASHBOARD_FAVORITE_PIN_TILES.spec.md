@@ -258,7 +258,7 @@ Container (SDK mocked):
 - [ ] Tiles below the fold show their loading frame and make no data or map-tile request until scrolled into view. Map tiles stay within the existing tile admission gate and per-user tile rate limit.
 - [ ] A tile whose content throws shows "Couldn't load this result." with Retry, and the other tiles keep rendering.
 - [ ] Starring or unstarring a pin elsewhere updates the section without a reload. An unpinned (deleted) pin disappears.
-- [ ] With no favorite pins, the section teaches how to pin and star. While its list loads or fails, it shows the shared loading state or an inline error with Retry.
+- [ ] With no favorite pins, the section shows only its icon and "No favorite pins yet" (no description or help link: user decision at review, to save vertical space). While its list loads or fails, it shows the shared loading state or an inline error with Retry.
 - [ ] The section's "All pinned results" link opens `/portal-results`, unfiltered.
 - [ ] The dashboard has no Pinned Results list any more, and the Pinned results page and pin pages are unchanged.
 - [ ] The section and a tile of each kind pass `expectNoAxeViolations`.
