@@ -13,8 +13,6 @@ import {
 } from "@portalai/core/ui";
 import type { MetadataItem } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
-import { ContentBlockRenderer } from "@portalai/core/ui";
-import Alert from "@mui/material/Alert";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import ShareIcon from "@mui/icons-material/IosShare";
@@ -32,6 +30,7 @@ import { ShareDialog } from "../components/ShareDialog.component";
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
+import { PinnedResultContentUI } from "../components/PinnedResultContent.component";
 import { useToast } from "../utils/toast.context";
 import type { PortalResultPayload } from "../api/portal-results.api";
 import { TagsDialogUI } from "../components/TagsDialog.component";
@@ -41,48 +40,12 @@ import { useObjectTags } from "../utils/use-object-tags.util";
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-/**
- * Reconstruct a block that ContentBlockRenderer can handle. A data pin stores
- * its recipe, not rows (#640): its widget renders the live delivery from
- * `portalResults.data`, so it starts from an empty inline binding.
- */
-const toContentBlock = (
-  result: PortalResult
-): { type: string; content: unknown } => {
-  if (result.type === "text") {
-    return { type: result.type, content: result.content };
-  }
-  return { type: result.type, content: { ...result.content, rows: [] } };
-};
-
 /** Type-chip labels — one entry per durable kind (#312). */
 const TYPE_LABELS: Record<string, string> = {
   text: "Text",
   "data-table": "Table",
   d3: "Chart",
   geo: "Map",
-};
-
-/** #640: why a pin shows no data, in the words its reader may see. */
-const REFUSAL_NOTICES: Record<
-  PinDataRefusal,
-  { severity: "info" | "warning"; testId: string; text: string }
-> = {
-  "not-reexecutable": {
-    severity: "warning",
-    testId: "pinned-not-reexecutable",
-    text: "This pin can't refresh — re-pin it from a new result.",
-  },
-  "access-lost": {
-    severity: "warning",
-    testId: "pinned-definer-access-lost",
-    text: "The access this pin's data is shown with is gone, so it has no data. Re-run the prompt and pin the new result.",
-  },
-  unavailable: {
-    severity: "info",
-    testId: "pinned-data-unavailable",
-    text: "This pin's data isn't available.",
-  },
 };
 
 // ── Pure UI ─────────────────────────────────────────────────────────
@@ -141,8 +104,6 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   tagsItem,
   titleAction,
 }) => {
-  const contentBlock = toContentBlock(result);
-  const refusal = dataRefusal ? REFUSAL_NOTICES[dataRefusal] : null;
   // Naming the definer beside an unavailable pin would say whose access ended.
   const showDefiner =
     definerName != null &&
@@ -244,21 +205,11 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
         </PageHeader>
 
         <PageSection variant="outlined" data-testid="result-content">
-          {refusal ? (
-            <Alert severity={refusal.severity} data-testid={refusal.testId}>
-              {(dataRefusal === "access-lost" && dataRefusalMessage) ||
-                refusal.text}
-            </Alert>
-          ) : (
-            <Box sx={{ overflow: "auto" }}>
-              <ContentBlockRenderer
-                block={contentBlock}
-                // #640: the widget reads the pin's live data through this ref.
-                blockRef={{ kind: "pin", portalResultId: result.id }}
-                dataUpdatedAt={result.created}
-              />
-            </Box>
-          )}
+          <PinnedResultContentUI
+            result={result}
+            dataRefusal={dataRefusal}
+            dataRefusalMessage={dataRefusalMessage}
+          />
         </PageSection>
       </Stack>
     </Box>
