@@ -101,9 +101,9 @@ There's no `ErrorBoundary` anywhere in `apps/web` or `packages/core`. "A tile th
 The widgets keep their own heights, exactly as on the detail page (d3 360, geo 400, table 240 seed heights, growing to fit). Tiles sit in `FavoritePinsUI`'s 1/2/3-column `CardList`, whose cards share a row's height, and the content area scrolls horizontally if a widget is wider than the tile (the detail page's `overflow: auto`).
 
 - **A. As above.**
-- **B. Cap the tile height and scroll vertically.**
+- **B. Cap the tile body and scroll vertically inside it.**
 
-**Lean: A.** A height cap would change behaviour, for example hiding a map's controls below a scroll, which the decision rules out. Tall tiles are the accepted cost.
+**Decided: B** (user, at spec review). Tiles stay compact, and the title link opens the full-size pin. The body is capped at 320px as a named, focusable scroll region. Clipping instead would leave focusable controls (a table's paging) out of view, which fails WCAG 2.4.11. The content component is unchanged, so behaviour stays identical.
 
 ### Decision 3 — Lazy loading, and per-tile failure
 
@@ -135,7 +135,7 @@ The section calls `sdk.portalResults.list({ favorite: "true", sortBy: "created",
 
 ## Tradeoff comparison
 
-|  | D1 shared content | D2 natural size | D3 tile-owned lazy + boundary | D4 created desc | D5 remove list |
+|  | D1 shared content | D2 capped body, scrolls | D3 tile-owned lazy + boundary | D4 created desc | D5 remove list |
 |---|---|---|---|---|---|
 | Contract change | none | none | none | none | none |
 | New pattern | no (a refactor) | no | error boundary | no | no |
@@ -143,7 +143,7 @@ The section calls `sdk.portalResults.list({ favorite: "true", sortBy: "created",
 
 ## Recommendation
 
-1. Tiles render a pin exactly as its detail page does. There's no compact mode, and `ContentBlockRenderer` is unchanged.
+1. Tiles render a pin exactly as its detail page does. There's no compact mode, and `ContentBlockRenderer` is unchanged. The tile body is capped at 320px, and taller content scrolls inside it.
 2. Extract `PinnedResultContentUI` (`components/PinnedResultContent.component.tsx`), with `toContentBlock` and `REFUSAL_NOTICES` in a util both use. `PinnedResultDetailUI` renders it in place of its inline block, with no visible change.
 3. A new `FavoritePinTile` container (beside `PinTileUI`) renders `PinTileUI`:
    - in `loading` until in view;
