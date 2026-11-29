@@ -7,9 +7,9 @@
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 
-import type { TagTarget } from "@portalai/core/models";
+import type { TagTarget, TagTargetType } from "@portalai/core/models";
 
 import { EntityTagsRepository } from "../../../../db/repositories/entity-tags.repository.js";
 import { EntityTagAssignmentsRepository } from "../../../../db/repositories/entity-tag-assignments.repository.js";
@@ -572,5 +572,265 @@ describe("EntityTagAssignmentsRepository across target types (#1070)", () => {
       .from(schema.stations)
       .where(repo.taggedWithAny("station", schema.stations.id, []));
     expect(none).toHaveLength(0);
+  });
+});
+
+/**
+ * #1082: one page of the objects carrying a tag, across every type.
+ * Names: Instance, People (the entity, key "contacts"), Pipeline (the view,
+ * key "contacts_view_…"), Result (the pin), Station.
+ */
+describe("EntityTagAssignmentsRepository.findTaggedObjects (#1082)", () => {
+  let connection!: ReturnType<typeof postgres>;
+  let db!: ReturnType<typeof drizzle>;
+  let org!: PopulatedOrg;
+  let other: PopulatedOrg | undefined;
+  let tagId!: string;
+  const repo = new EntityTagAssignmentsRepository();
+  const client = () => db as DbClient;
+
+  const row = (organizationId = org.orgId) => ({
+    id: generateId(),
+    organizationId,
+    created: Date.now(),
+    createdBy: "test-system",
+    updated: null,
+    updatedBy: null,
+    deleted: null,
+    deletedBy: null,
+  });
+
+  const all = (
+    overrides: Partial<Record<TagTargetType, SQL | undefined>> = {}
+  ): Record<TagTargetType, SQL | undefined> => ({
+    entity: undefined,
+    station: undefined,
+    pin: undefined,
+    connector_instance: undefined,
+    curated_view: undefined,
+    ...overrides,
+  });
+
+  const page = { limit: 20, offset: 0 };
+
+  async function tagAll() {
+    const targets: TagTarget[] = [
+      { type: "entity", id: org.connectorEntityId },
+      { type: "station", id: org.stationId },
+      { type: "pin", id: org.portalResultId },
+      { type: "connector_instance", id: org.connectorInstanceId },
+      { type: "curated_view", id: org.curatedViewId },
+    ];
+    for (const target of targets) {
+      await repo.insertIfAbsent(target, tagId, row(), client());
+    }
+  }
+
+  async function addStation(name: string, tagged: boolean): Promise<string> {
+    const station = { ...row(), name };
+    await db.insert(schema.stations).values(station as never);
+    if (tagged) {
+      await repo.insertIfAbsent(
+        { type: "station", id: station.id },
+        tagId,
+        row(),
+        client()
+      );
+    }
+    return station.id;
+  }
+
+  beforeEach(async () => {
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL not set");
+    connection = postgres(process.env.DATABASE_URL, { max: 1 });
+    db = drizzle(connection, { schema });
+    await teardownOrg(db);
+    other = undefined;
+    org = await seedPopulatedOrg(db, "tag-objects");
+    await db
+      .delete(schema.entityTagAssignments)
+      .where(eq(schema.entityTagAssignments.organizationId, org.orgId));
+    await db
+      .update(schema.connectorEntities)
+      .set({ label: "People" })
+      .where(eq(schema.connectorEntities.id, org.connectorEntityId));
+    await db
+      .update(schema.curatedViews)
+      .set({ label: "Pipeline" })
+      .where(eq(schema.curatedViews.id, org.curatedViewId));
+    const tag = await new EntityTagsRepository().create(
+      {
+        ...row(),
+        name: `tag-${generateId().slice(0, 8)}`,
+        color: null,
+        description: null,
+      } as EntityTagInsert,
+      db as DbClient
+    );
+    tagId = tag.id;
+  });
+
+  afterEach(async () => {
+    for (const o of [org, other]) {
+      if (o) {
+        await wideTableReconcilerService.dropTable(
+          o.connectorEntityId,
+          db as DbClient
+        );
+      }
+    }
+    await teardownOrg(db);
+    await connection.end();
+  });
+
+  it("lists every type carrying the tag, and not an untagged object", async () => {
+    await tagAll();
+    await addStation("Untagged", false);
+    const result = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      page,
+      client()
+    );
+    expect(result.total).toBe(5);
+    expect(result.rows.map((r) => [r.type, r.name])).toEqual([
+      ["connector_instance", "Instance"],
+      ["entity", "People"],
+      ["curated_view", "Pipeline"],
+      ["pin", "Result"],
+      ["station", "Station"],
+    ]);
+    expect(result.rows.find((r) => r.type === "station")?.id).toBe(
+      org.stationId
+    );
+  });
+
+  it("orders ties by type then id, and pages without repeats or gaps", async () => {
+    await tagAll();
+    await addStation("Same", true);
+    await addStation("Same", true);
+    await db
+      .update(schema.portalResults)
+      .set({ name: "Same" })
+      .where(eq(schema.portalResults.id, org.portalResultId));
+    await db
+      .update(schema.connectorInstances)
+      .set({ name: "Same" })
+      .where(eq(schema.connectorInstances.id, org.connectorInstanceId));
+
+    const full = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      { limit: 100, offset: 0 },
+      client()
+    );
+    expect(full.total).toBe(7);
+    const same = full.rows.filter((r) => r.name === "Same");
+    expect(same.map((r) => r.type)).toEqual([
+      "connector_instance",
+      "pin",
+      "station",
+      "station",
+    ]);
+    expect(new Set(same.map((r) => r.id)).size).toBe(4);
+
+    const paged: string[] = [];
+    for (let offset = 0; offset < 7; offset += 2) {
+      const p = await repo.findTaggedObjects(
+        tagId,
+        org.orgId,
+        all(),
+        { limit: 2, offset },
+        client()
+      );
+      expect(p.total).toBe(7);
+      paged.push(...p.rows.map((r) => `${r.type}:${r.id}`));
+    }
+    expect(paged).toEqual(full.rows.map((r) => `${r.type}:${r.id}`));
+  });
+
+  it("leaves out a deleted object and a deleted assignment", async () => {
+    await tagAll();
+    await db
+      .update(schema.stations)
+      .set({ deleted: Date.now(), deletedBy: "test-system" } as never)
+      .where(eq(schema.stations.id, org.stationId));
+    await repo.softDeleteByTargets(
+      "pin",
+      [org.portalResultId],
+      "test-system",
+      client()
+    );
+    const result = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      page,
+      client()
+    );
+    expect(result.total).toBe(3);
+    expect(result.rows.map((r) => r.type).sort()).toEqual([
+      "connector_instance",
+      "curated_view",
+      "entity",
+    ]);
+  });
+
+  it("searches the name, and the key on entities and views", async () => {
+    await tagAll();
+    const byKey = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      { ...page, search: "CONTACTS" },
+      client()
+    );
+    expect(byKey.rows.map((r) => r.type)).toEqual(["entity", "curated_view"]);
+    expect(byKey.total).toBe(2);
+
+    const byName = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      { ...page, search: "sul" },
+      client()
+    );
+    expect(byName.rows.map((r) => r.type)).toEqual(["pin"]);
+    expect(byName.total).toBe(1);
+  });
+
+  it("drops a type the caller can't read from rows and total", async () => {
+    await tagAll();
+    const result = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all({ station: sql`false` }),
+      page,
+      client()
+    );
+    expect(result.total).toBe(4);
+    expect(result.rows.some((r) => r.type === "station")).toBe(false);
+  });
+
+  it("leaves out another org's objects carrying the tag", async () => {
+    await tagAll();
+    other = await seedPopulatedOrg(db, "tag-objects-other");
+    await repo.insertIfAbsent(
+      { type: "station", id: other.stationId },
+      tagId,
+      row(other.orgId),
+      client()
+    );
+    const result = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      page,
+      client()
+    );
+    expect(result.total).toBe(5);
+    expect(result.rows.map((r) => r.id)).not.toContain(other.stationId);
   });
 });

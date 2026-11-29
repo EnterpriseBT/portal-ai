@@ -13,6 +13,7 @@ import {
   asc,
   count,
   eq,
+  exists,
   inArray,
   isNull,
   or,
@@ -23,6 +24,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import {
   TAG_TARGET_COLUMNS,
+  TAG_TARGET_TYPES,
   type TagTarget,
   type TagTargetType,
 } from "@portalai/core/models";
@@ -364,6 +366,81 @@ export class EntityTagAssignmentsRepository extends Repository<
     return {
       rows: rows as { id: string; name: string }[],
       total: Number(n),
+    };
+  }
+
+  /**
+   * #1082: one page of the live objects carrying `tagId`, across every
+   * taggable type, each type filtered by `visible[type]` (the caller's read
+   * predicate on that type's table, `undefined` = all). Search matches the
+   * name (and, for views and entities, the key), as {@link findTargets}
+   * does. Sorted by name, type, id, so pages never repeat or skip; with the
+   * total over the same union.
+   */
+  async findTaggedObjects(
+    tagId: string,
+    organizationId: string,
+    visible: Record<TagTargetType, SQL | undefined>,
+    opts: { search?: string; limit: number; offset: number },
+    client: DbClient = db
+  ): Promise<{
+    rows: { type: TagTargetType; id: string; name: string }[];
+    total: number;
+  }> {
+    const arms = TAG_TARGET_TYPES.map((type) => {
+      const table = TARGET_TABLES[type];
+      const name: AnyPgColumn = "label" in table ? table.label : table.name;
+      const key: AnyPgColumn | undefined =
+        "key" in table ? table.key : undefined;
+      const where = and(
+        eq(table.organizationId, organizationId),
+        isNull(table.deleted),
+        visible[type],
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(entityTagAssignments)
+            .where(
+              and(
+                eq(targetColumn(type), table.id),
+                eq(entityTagAssignments.entityTagId, tagId),
+                isNull(entityTagAssignments.deleted)
+              )
+            )
+        ),
+        opts.search
+          ? key
+            ? or(
+                ilikeContains(name, opts.search),
+                ilikeContains(key, opts.search)
+              )
+            : ilikeContains(name, opts.search)
+          : undefined
+      );
+      // The type literal comes from TAG_TARGET_TYPES, never from input.
+      return sql`SELECT ${sql.raw(`'${type}'`)}::text AS type, ${table.id} AS id, ${name} AS name FROM ${table} WHERE ${where}`;
+    });
+    const union = sql.join(arms, sql` UNION ALL `);
+
+    const [rows, counted] = await Promise.all([
+      (client as typeof db).execute(sql`
+        SELECT u.type, u.id, u.name FROM (${union}) u
+        ORDER BY u.name, u.type, u.id
+        LIMIT ${opts.limit} OFFSET ${opts.offset}
+      `),
+      (client as typeof db).execute(
+        sql`SELECT count(*) AS n FROM (${union}) u`
+      ),
+    ]);
+    return {
+      rows: rows as unknown as {
+        type: TagTargetType;
+        id: string;
+        name: string;
+      }[],
+      total: Number(
+        (counted as unknown as Array<{ n: number | string }>)[0]?.n ?? 0
+      ),
     };
   }
 

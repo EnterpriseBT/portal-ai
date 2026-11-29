@@ -54,6 +54,42 @@ export type EntityTagListResponsePayload = z.infer<
   typeof EntityTagListResponsePayloadSchema
 >;
 
+// ── Objects carrying a tag (#1082) ────────────────────────────────────
+
+/**
+ * One page of the objects carrying a tag. Not strict: the web's pagination
+ * always sends `sortBy`/`sortOrder`, and this list's order is fixed (name,
+ * type, id), so other keys are dropped rather than refused.
+ */
+export const TaggedObjectListRequestQuerySchema =
+  PaginationRequestQuerySchema.pick({
+    search: true,
+    limit: true,
+    offset: true,
+  });
+
+export type TaggedObjectListRequestQuery = z.infer<
+  typeof TaggedObjectListRequestQuerySchema
+>;
+
+/** One object carrying the tag, as the caller can read it. */
+export const TaggedObjectSchema = z.object({
+  type: TagTargetTypeSchema,
+  id: z.string(),
+  name: z.string(),
+});
+
+export type TaggedObject = z.infer<typeof TaggedObjectSchema>;
+
+export const TaggedObjectListResponsePayloadSchema =
+  PaginatedResponsePayloadSchema.extend({
+    objects: z.array(TaggedObjectSchema),
+  });
+
+export type TaggedObjectListResponsePayload = z.infer<
+  typeof TaggedObjectListResponsePayloadSchema
+>;
+
 // ── Get ───────────────────────────────────────────────────────────────
 
 export const EntityTagGetResponsePayloadSchema = z.object({
