@@ -36,4 +36,24 @@ describe("FavoritePinsUI", () => {
     ).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
+
+  // #1081: the dashboard's container renders each tile itself.
+  it("renders each tile through renderTile when given", () => {
+    render(
+      <FavoritePinsUI
+        pins={[item(1), item(2)]}
+        renderTile={(it) => <p key={it.pin.id}>Custom {it.pin.title}</p>}
+      />
+    );
+    expect(screen.getByText("Custom Pin 1")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
+  });
+
+  it("renders PinTileUI by default", () => {
+    render(<FavoritePinsUI pins={[item(1)]} />);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Pin 1" })
+    ).toBeInTheDocument();
+  });
 });

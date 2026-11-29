@@ -20,6 +20,8 @@ export interface FavoritePinsUIProps {
   /** At most this many tiles are shown. */
   max?: number;
   onRetry?: (pinId: string) => void;
+  /** #1081: renders one tile; defaults to PinTileUI over the item. */
+  renderTile?: (item: FavoritePinItem) => React.ReactNode;
 }
 
 /**
@@ -30,6 +32,7 @@ export const FavoritePinsUI: React.FC<FavoritePinsUIProps> = ({
   pins,
   max = FAVORITE_PINS_MAX,
   onRetry,
+  renderTile,
 }) => {
   if (pins.length === 0) {
     return (
@@ -44,16 +47,20 @@ export const FavoritePinsUI: React.FC<FavoritePinsUIProps> = ({
 
   return (
     <CardList aria-label="Favorite pins" columns={{ xs: 1, sm: 2, md: 3 }}>
-      {pins.slice(0, max).map((item) => (
-        <PinTileUI
-          key={item.pin.id}
-          pin={item.pin}
-          status={item.status}
-          onRetry={onRetry}
-        >
-          {item.content}
-        </PinTileUI>
-      ))}
+      {pins.slice(0, max).map((item) =>
+        renderTile ? (
+          <React.Fragment key={item.pin.id}>{renderTile(item)}</React.Fragment>
+        ) : (
+          <PinTileUI
+            key={item.pin.id}
+            pin={item.pin}
+            status={item.status}
+            onRetry={onRetry}
+          >
+            {item.content}
+          </PinTileUI>
+        )
+      )}
     </CardList>
   );
 };
