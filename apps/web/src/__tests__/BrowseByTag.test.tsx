@@ -16,13 +16,13 @@ const tags = [
 const MATCHES: Record<string, TagMatch[]> = {
   t1: [
     { id: "s1", name: "Finance Close", type: "station", href: "/stations/s1" },
-    { id: "v1", name: "GL accounts", type: "view", href: "/views/v1" },
+    { id: "v1", name: "GL accounts", type: "curated_view", href: "/views/v1" },
   ],
   t2: [
     {
       id: "c1",
       name: "Inspections CSV",
-      type: "connector",
+      type: "connector_instance",
       href: "/connectors/c1",
     },
   ],
@@ -42,6 +42,49 @@ const Stateful: React.FC = () => {
 };
 
 describe("BrowseByTagUI", () => {
+  it("shows each match with its core type's icon and noun (#1082)", async () => {
+    const all: TagMatch[] = [
+      { id: "s1", name: "A", type: "station", href: "/stations/s1" },
+      { id: "p1", name: "B", type: "pin", href: "/portal-results/p1" },
+      { id: "v1", name: "C", type: "curated_view", href: "/views/v1" },
+      {
+        id: "c1",
+        name: "D",
+        type: "connector_instance",
+        href: "/connectors/c1",
+      },
+      { id: "e1", name: "E", type: "entity", href: "/entities/e1" },
+    ];
+    const { container } = render(
+      <BrowseByTagUI
+        tags={tags}
+        selectedTagId="t1"
+        onSelectTag={jest.fn()}
+        matches={all}
+      />
+    );
+    const links = within(
+      screen.getByRole("list", { name: "Tagged Finance" })
+    ).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      "AStation",
+      "BPinned result",
+      "CView",
+      "DConnector",
+      "EEntity",
+    ]);
+    const item = (i: number) => links[i].closest("li") ?? links[i];
+    expect(
+      item(0).querySelector("[data-testid='SatelliteAltIcon']")
+    ).not.toBeNull();
+    expect(item(1).querySelector("[data-testid='PushPinIcon']")).not.toBeNull();
+    expect(item(2).querySelector("[data-testid='LayersIcon']")).not.toBeNull();
+    expect(
+      item(4).querySelector("[data-testid='DataObjectIcon']")
+    ).not.toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
   it("lists each tag as a toggle with its count, in order", async () => {
     const { container } = render(<Stateful />);
     const list = screen.getByRole("list", { name: "Tags" });

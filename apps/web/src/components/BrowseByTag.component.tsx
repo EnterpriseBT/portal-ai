@@ -10,6 +10,7 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
+import type { TagTargetType } from "@portalai/core/models";
 
 import { RouterLink } from "./RouterLink.component";
 import {
@@ -17,26 +18,25 @@ import {
   type TagCountChipUIProps,
 } from "./TagCountChip.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
-
-/** The kinds of object a tag can be on. */
-export type TaggedType = "station" | "pin" | "view" | "connector" | "entity";
+import {
+  LAUNCHER_TYPE_ICON,
+  launcherTypeNoun,
+} from "../utils/launcher-items.util";
 
 /** One object that carries the selected tag. */
 export interface TagMatch {
   id: string;
   name: string;
-  type: TaggedType;
+  /** #1082: core's tag target type, as the API returns it. */
+  type: TagTargetType;
   /** The object's own page. */
   href: string;
 }
 
-/** Each type's name and icon, the same icons as the sidebar. */
-const TYPES: Record<TaggedType, { label: string; icon: IconName }> = {
-  station: { label: "Station", icon: IconName.SatelliteAlt },
-  pin: { label: "Pinned result", icon: IconName.PushPin },
-  view: { label: "View", icon: IconName.Layers },
-  connector: { label: "Connector", icon: IconName.MemoryChip },
-  entity: { label: "Entity", icon: IconName.DataObject },
+/** A type's label, capitalized: "Station", "Pinned result". */
+const typeLabel = (type: TagTargetType): string => {
+  const noun = launcherTypeNoun(type);
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
 };
 
 export interface BrowseByTagUIProps {
@@ -146,8 +146,13 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
                 id: `${match.type}-${match.id}`,
                 href: match.href,
                 primary: match.name,
-                secondary: TYPES[match.type].label,
-                icon: <Icon name={TYPES[match.type].icon} fontSize="inherit" />,
+                secondary: typeLabel(match.type),
+                icon: (
+                  <Icon
+                    name={LAUNCHER_TYPE_ICON[match.type]}
+                    fontSize="inherit"
+                  />
+                ),
               }))}
             />
           )}
