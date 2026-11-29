@@ -2091,6 +2091,28 @@ const options: swaggerJsdoc.Options = {
                 "The enabled packs with their names, in `enabledToolpacks` " +
                 "order. A custom ref whose pack no longer exists has no item.",
             },
+            tags: {
+              type: "array",
+              items: { $ref: "#/components/schemas/EntityTag" },
+              description:
+                "#1070: with `include=tags`, the tags on this station the " +
+                "caller can read.",
+            },
+            isFavorite: {
+              type: "boolean",
+              description:
+                "#1072: whether the caller has starred this station (list " +
+                "and detail reads).",
+            },
+            lastPortalAt: {
+              type: ["integer", "null"],
+              description:
+                "#1080: with `include=lastPortal` on the list, when one of " +
+                "the caller's own portals here was last opened (epoch ms: " +
+                "the latest lastOpened, or created for one never opened, " +
+                "over the portals they created), or null when they have none.",
+              example: 1700000000000,
+            },
             created: {
               type: "number",
               description: "Epoch ms",

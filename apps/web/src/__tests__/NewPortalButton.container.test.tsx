@@ -82,7 +82,10 @@ jest.unstable_mockModule("../api/sdk", () => ({
       },
     },
   },
-  queryKeys: { portals: { root: ["portals"] } },
+  queryKeys: {
+    portals: { root: ["portals"] },
+    stations: { root: ["stations"] },
+  },
 }));
 
 jest.unstable_mockModule("../utils/use-create-gate.util", () => ({
@@ -137,7 +140,7 @@ describe("NewPortalButton (#1075)", () => {
     expect(mockMutate).toHaveBeenCalledWith(
       { stationId: "s-last" },
       expect.objectContaining({
-        invalidate: [["portals"]],
+        invalidate: [["portals"], ["stations", "list"]],
         toast: { error: "Couldn't start the portal." },
       })
     );

@@ -43,7 +43,10 @@ import {
 import { sdk, queryKeys } from "../api/sdk";
 import { useBuiltinEntitlements } from "../utils/use-builtin-entitlements.util";
 import { toServerError } from "../utils/api.util";
-import { stationDeleteKeys } from "../utils/delete-invalidation.util";
+import {
+  portalDeleteKeys,
+  stationDeleteKeys,
+} from "../utils/delete-invalidation.util";
 import { decideActionGate } from "../utils/action-gate.util";
 import { toStationAttachmentItems } from "../utils/station-attachments.util";
 import { useObjectTags } from "../utils/use-object-tags.util";
@@ -165,7 +168,7 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
     if (!deleteTarget) return;
     deletePortal(undefined, {
       // A portal's pins go with it (cascade), so pins refetch too.
-      invalidate: [queryKeys.portals.root, queryKeys.portalResults.root],
+      invalidate: portalDeleteKeys(),
       onSuccess: () => setDeleteTarget(null),
     });
   };

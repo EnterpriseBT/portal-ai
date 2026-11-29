@@ -318,3 +318,133 @@ describe("the agent's station listing (#1072)", () => {
     expect(row).not.toHaveProperty("isFavorite");
   });
 });
+
+describe("include=lastPortal on the station list (#1080)", () => {
+  let connection!: ReturnType<typeof postgres>;
+  let db!: Db;
+  let fx!: TenancyFixture;
+  let alpha!: string;
+  let beta!: string;
+
+  type StationRow = Row & { lastPortalAt?: number | null };
+
+  const seedPortal = (
+    stationId: string,
+    createdBy: string,
+    created: number,
+    lastOpened: number | null
+  ) =>
+    db.insert(schema.portals).values({
+      id: generateId(),
+      organizationId: fx.orgId,
+      stationId,
+      name: `portal-${generateId().slice(0, 8)}`,
+      lastOpened,
+      created,
+      createdBy,
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+    } as never);
+
+  const favorites = async (include = "&include=lastPortal") => {
+    const res = await request(app).get(
+      `/api/stations?favorite=true&limit=100&sortBy=name&sortOrder=asc${include}`
+    );
+    expect(res.status).toBe(200);
+    return res.body.payload.stations as StationRow[];
+  };
+  const star = (id: string) =>
+    request(app).put(`/api/favorites/station/${id}`).expect(200);
+
+  beforeEach(async () => {
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL not set");
+    connection = postgres(process.env.DATABASE_URL, { max: 1 });
+    db = drizzle(connection, { schema });
+    await teardownOrg(db);
+    fx = await seedTenancyFixture(db, {
+      owner: OWNER_SUB,
+      member: MEMBER_SUB,
+      otherOwner: OTHER_SUB,
+    });
+    alpha = (await seedTagTargets(db, fx.orgId, fx.ownerId, "Alpha")).station;
+    beta = (await seedTagTargets(db, fx.orgId, fx.ownerId, "Beta")).station;
+    currentSub = OWNER_SUB;
+  });
+
+  afterEach(async () => {
+    await teardownOrg(db);
+    await connection.end();
+  });
+
+  it("gives each row the caller's latest portal time, or null with none", async () => {
+    await star(alpha);
+    await star(beta);
+    await seedPortal(alpha, fx.ownerId, 1_000, 5_000);
+    await seedPortal(alpha, fx.ownerId, 8_000, null);
+
+    const rows = await favorites();
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r.lastPortalAt]));
+    expect(byId).toEqual({ [alpha]: 8_000, [beta]: null });
+  });
+
+  it("leaves the key off without the include", async () => {
+    await star(alpha);
+    await seedPortal(alpha, fx.ownerId, 1_000, 5_000);
+    const rows = await favorites("");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).not.toHaveProperty("lastPortalAt");
+  });
+
+  it("shows a member their own activity, not the owner's", async () => {
+    await allowForUser(db, {
+      organizationId: fx.orgId,
+      userId: fx.memberId,
+      verb: "read",
+      resourceType: "station",
+    });
+    await seedPortal(alpha, fx.ownerId, 1_000, 9_000);
+    await seedPortal(alpha, fx.memberId, 1_000, 3_000);
+    await seedPortal(beta, fx.ownerId, 1_000, 9_000);
+    currentSub = MEMBER_SUB;
+    await star(alpha);
+    await star(beta);
+
+    const rows = await favorites();
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r.lastPortalAt]));
+    expect(byId).toEqual({ [alpha]: 3_000, [beta]: null });
+  });
+
+  it("doesn't list a starred station the caller can no longer read", async () => {
+    await allowForUser(db, {
+      organizationId: fx.orgId,
+      userId: fx.memberId,
+      verb: "read",
+      resourceType: "station",
+    });
+    currentSub = MEMBER_SUB;
+    await star(alpha);
+    await seedPortal(alpha, fx.memberId, 1_000, 3_000);
+    expect((await favorites()).map((r) => r.id)).toEqual([alpha]);
+
+    await denyForUser(db, {
+      organizationId: fx.orgId,
+      userId: fx.memberId,
+      verb: "read",
+      resourceType: "station",
+    });
+    expect(await favorites()).toEqual([]);
+  });
+
+  it("stays off the agent's station listing", async () => {
+    await seedPortal(alpha, fx.ownerId, 1_000, 5_000);
+    const { stations } = await StationQueryService.listForCaller(
+      { userId: fx.ownerId, organizationId: fx.orgId, roles: ["owner"] },
+      { limit: 50, offset: 0, sortBy: "created", sortOrder: "asc" }
+    );
+    const row = stations.find((s) => s.id === alpha);
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty("lastPortalAt");
+  });
+});

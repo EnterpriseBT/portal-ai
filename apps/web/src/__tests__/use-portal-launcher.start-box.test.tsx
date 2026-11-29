@@ -44,7 +44,10 @@ jest.unstable_mockModule("../api/sdk", () => ({
       }),
     },
   },
-  queryKeys: { portals: { root: ["portals"] } },
+  queryKeys: {
+    portals: { root: ["portals"] },
+    stations: { root: ["stations"] },
+  },
 }));
 
 jest.unstable_mockModule("../utils/use-create-gate.util", () => ({
@@ -84,7 +87,7 @@ beforeEach(() => {
 });
 
 describe("usePortalLauncher startBox (#1079)", () => {
-  it("creates the portal with its first question and refreshes portals", () => {
+  it("creates the portal with its first question and refreshes portals and station lists", () => {
     render(<Probe />);
     act(() =>
       launcher.startBox.onStart({
@@ -94,7 +97,10 @@ describe("usePortalLauncher startBox (#1079)", () => {
     );
     const { body, options } = lastCall();
     expect(body).toEqual({ stationId: "s1", initialMessage: "Top accounts" });
-    expect(options.invalidate).toEqual([["portals"]]);
+    // #1080: the new portal is the caller's last portal in its station, so
+    // the dashboard's favorite station cards refresh even when the caller
+    // leaves before the portal page records its open.
+    expect(options.invalidate).toEqual([["portals"], ["stations", "list"]]);
     // The box shows its own failure; it never toasts.
     expect(options.toast).toBeUndefined();
   });
