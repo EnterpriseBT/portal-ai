@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { DashboardStartBox } from "../components/DashboardStartBox.component";
 import { DashboardRecentPortals } from "../components/DashboardRecentPortals.component";
 import { DashboardWorkbenchUI } from "../components/DashboardWorkbench.component";
+import { BrowseByTag } from "../components/BrowseByTag.component";
 import { FavoriteStations } from "../components/FavoriteStations.component";
 import { FavoritePins } from "../components/FavoritePins.component";
 import { DeletePortalDialog } from "../components/DeletePortalDialog.component";
@@ -24,13 +25,15 @@ export interface DashboardViewUIProps {
   favoriteStations: React.ReactNode;
   /** The Favorite pins body (#1081; its container fetches). */
   favoritePins: React.ReactNode;
+  /** The Browse by tag body (#1082; its container fetches). */
+  browseByTag: React.ReactNode;
 }
 
 /**
  * The dashboard on the workbench layout (#1078). The start box (#1079) is
  * how a portal starts here; the header's launcher stays the shell's.
- * Favorite stations (#1080) and favorite pin tiles (#1081) fill their slots;
- * later children fill the others. Pure: the container hands in each part
+ * Favorite stations (#1080), favorite pin tiles (#1081) and Browse by tag
+ * (#1082) fill their slots; a later child fills Needs attention. Pure: the container hands in each part
  * that fetches.
  */
 export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
@@ -39,6 +42,7 @@ export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
   recentPortals,
   favoriteStations,
   favoritePins,
+  browseByTag,
 }) => (
   <DashboardWorkbenchUI
     headerContent={healthCheck}
@@ -46,6 +50,7 @@ export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
     stations={favoriteStations}
     pins={favoritePins}
     recent={recentPortals}
+    tags={browseByTag}
   />
 );
 
@@ -94,6 +99,7 @@ export const DashboardView: React.FC = () => {
         }
         favoriteStations={<FavoriteStations />}
         favoritePins={<FavoritePins />}
+        browseByTag={<BrowseByTag />}
       />
 
       <DeletePortalDialog

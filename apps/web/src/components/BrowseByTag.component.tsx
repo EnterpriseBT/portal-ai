@@ -1,7 +1,8 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 
 import {
   Box,
+  Button,
   EmptyState,
   Icon,
   IconName,
@@ -10,18 +11,31 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
+import type { EntityTagListResponsePayload } from "@portalai/core/contracts";
 import type { TagTargetType } from "@portalai/core/models";
 
+import { sdk } from "../api/sdk";
+import DataResult from "./DataResult.component";
+import {
+  PaginationToolbar,
+  usePagination,
+} from "./PaginationToolbar.component";
 import { RouterLink } from "./RouterLink.component";
+import { SyncTotal } from "./SyncTotal.component";
 import {
   TagCountChipUI,
   type TagCountChipUIProps,
 } from "./TagCountChip.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
 import {
+  detailHref,
   LAUNCHER_TYPE_ICON,
   launcherTypeNoun,
 } from "../utils/launcher-items.util";
+
+/** How many tags the dashboard shows as chips: the first by name (#1082).
+ *  Every tag is on the Tags page, which the section's "All tags" links to. */
+export const BROWSE_TAG_CHIP_LIMIT = 24;
 
 /** One object that carries the selected tag. */
 export interface TagMatch {
@@ -159,5 +173,101 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
         </Stack>
       )}
     </Stack>
+  );
+};
+
+/**
+ * The dashboard's Browse by tag on its reads (#1082): the first
+ * {@link BROWSE_TAG_CHIP_LIMIT} tags by name, each counting the objects the
+ * caller can read that carry it, and, for the pressed tag, one page of those
+ * objects with search. Pressing another tag, or the same one again, starts
+ * the list over: no search, first page.
+ */
+export const BrowseByTag: React.FC = () => {
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const tagsResult = sdk.entityTags.list({
+    include: "usage",
+    sortBy: "name",
+    sortOrder: "asc",
+    limit: BROWSE_TAG_CHIP_LIMIT,
+    offset: 0,
+  });
+  // Search and paging only: this list's order is fixed (name, type, id).
+  const pagination = usePagination({
+    defaultSortBy: "name",
+    defaultSortOrder: "asc",
+  });
+  const { queryParams } = pagination;
+  const objectsResult = sdk.entityTags.objects(
+    selectedTagId ?? "",
+    {
+      limit: Number(queryParams.limit),
+      offset: Number(queryParams.offset ?? 0),
+      ...(queryParams.search ? { search: String(queryParams.search) } : {}),
+    },
+    { enabled: selectedTagId !== null }
+  );
+
+  const handleSelectTag = (tagId: string | null) => {
+    setSelectedTagId(tagId);
+    pagination.setSearch("");
+    pagination.setOffset(0);
+  };
+
+  const objects = objectsResult.data?.objects ?? [];
+
+  return (
+    <DataResult
+      results={{ tags: tagsResult }}
+      options={{
+        tags: {
+          renderError: (error) => (
+            <Stack spacing={1} alignItems="flex-start">
+              <StatusMessage variant="error" error={error} />
+              <Button variant="text" onClick={() => void tagsResult.refetch()}>
+                Retry
+              </Button>
+            </Stack>
+          ),
+        },
+      }}
+    >
+      {(data) => {
+        const payload = data.tags as unknown as EntityTagListResponsePayload;
+        return (
+          <SyncTotal
+            total={objectsResult.data?.total}
+            setTotal={pagination.setTotal}
+          >
+            <BrowseByTagUI
+              tags={payload.entityTags.map((tag) => ({
+                tag: { id: tag.id, name: tag.name, color: tag.color },
+                count: Object.values(tag.usage ?? {}).reduce(
+                  (a, b) => a + b,
+                  0
+                ),
+              }))}
+              selectedTagId={selectedTagId}
+              onSelectTag={handleSelectTag}
+              matches={objects.map((o) => ({
+                ...o,
+                href: detailHref(o.type, o.id),
+              }))}
+              matchesStatus={
+                objectsResult.isError
+                  ? "error"
+                  : objectsResult.isLoading
+                    ? "loading"
+                    : "ready"
+              }
+              matchesToolbar={
+                <PaginationToolbar {...pagination.toolbarProps} />
+              }
+              matchesFiltered={pagination.isFiltered}
+            />
+          </SyncTotal>
+        );
+      }}
+    </DataResult>
   );
 };

@@ -22,6 +22,7 @@ const defaultUIProps = {
       </li>
     </ul>
   ),
+  browseByTag: <p>browse by tag body</p>,
 };
 
 describe("DashboardViewUI", () => {
@@ -65,11 +66,26 @@ describe("DashboardViewUI", () => {
     ).toHaveAttribute("href", "/portal-results");
   });
 
-  it("leaves out the sections later tickets fill", () => {
+  it("leaves out the section a later ticket fills", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
-    for (const name of ["Browse by tag", "Needs attention"]) {
-      expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument();
-    }
+    expect(
+      screen.queryByRole("heading", { name: "Needs attention" })
+    ).not.toBeInTheDocument();
+  });
+
+  // #1082: Browse by tag fills the workbench's tags slot.
+  it("renders Browse by tag in the workbench, linking to all tags", async () => {
+    const { container } = render(<DashboardViewUI {...defaultUIProps} />);
+    const workbench = screen.getByTestId("workbench-recent-and-tags");
+    expect(workbench).toContainElement(
+      screen.getByRole("heading", { level: 2, name: "Browse by tag" })
+    );
+    expect(workbench).toContainElement(screen.getByText("browse by tag body"));
+    expect(screen.getByRole("link", { name: "All tags" })).toHaveAttribute(
+      "href",
+      "/tags"
+    );
+    await expectNoAxeViolations(container);
   });
 
   it("does not render a default-station line", () => {

@@ -9,7 +9,10 @@ import type { FieldMappingListRequestQuery } from "@portalai/core/contracts";
 import type { EntityGroupListRequestQuery } from "@portalai/core/contracts";
 import type { EntityGroupMemberOverlapRequestQuery } from "@portalai/core/contracts";
 import type { EntityGroupResolveRequestQuery } from "@portalai/core/contracts";
-import type { EntityTagListRequestQuery } from "@portalai/core/contracts";
+import type {
+  EntityTagListRequestQuery,
+  TaggedObjectListRequestQuery,
+} from "@portalai/core/contracts";
 import type { SearchRequestQuery } from "@portalai/core/contracts";
 import type { CuratedViewListRequestQuery } from "@portalai/core/contracts";
 import type { CuratedViewRecordsRequestQuery } from "@portalai/core/contracts";
@@ -183,6 +186,9 @@ export const queryKeys = {
     list: (params?: EntityTagListRequestQuery) =>
       [...queryKeys.entityTags.root, "list", params] as const,
     get: (id: string) => [...queryKeys.entityTags.root, "get", id] as const,
+    /** #1082: one page of the objects carrying a tag. */
+    objects: (id: string, params?: TaggedObjectListRequestQuery) =>
+      [...queryKeys.entityTags.root, "objects", id, params] as const,
   },
   curatedViews: {
     root: ["curatedViews"] as const,
