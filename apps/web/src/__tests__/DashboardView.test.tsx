@@ -15,7 +15,13 @@ const defaultUIProps = {
       </li>
     </ul>
   ),
-  pinnedResults: <p>pinned results body</p>,
+  favoritePins: (
+    <ul aria-label="Favorite pins">
+      <li>
+        <h3>Q3 variance</h3>
+      </li>
+    </ul>
+  ),
 };
 
 describe("DashboardViewUI", () => {
@@ -23,34 +29,45 @@ describe("DashboardViewUI", () => {
     jest.clearAllMocks();
   });
 
-  it("renders one h1, with Recent portals in the workbench and Pinned Results after it", async () => {
+  it("renders one h1, with Recent portals in the workbench", async () => {
     const { container } = render(<DashboardViewUI {...defaultUIProps} />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(
       screen.getByRole("heading", { level: 1, name: "Dashboard" })
     ).toBeInTheDocument();
-    const h2s = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((h) => h.textContent);
-    expect(h2s.indexOf("Recent portals")).toBeGreaterThanOrEqual(0);
-    expect(h2s.indexOf("Pinned Results")).toBeGreaterThan(
-      h2s.indexOf("Recent portals")
-    );
     const workbench = screen.getByTestId("workbench-recent-and-tags");
     expect(workbench).toContainElement(
       screen.getByRole("heading", { name: "Recent portals" })
     );
     expect(workbench).toContainElement(screen.getByText("recent portals body"));
-    expect(workbench).not.toContainElement(
-      screen.getByText("pinned results body")
-    );
     expect(screen.getByText("API connected — dev (local)")).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 
+  // #1081: favorite pin tiles replace the Pinned Results list.
+  it("renders Favorite pins under its h2, tiles as h3s, and no Pinned Results list", async () => {
+    const { container } = render(<DashboardViewUI {...defaultUIProps} />);
+    const h2 = screen.getByRole("heading", { level: 2, name: "Favorite pins" });
+    const tile = screen.getByRole("heading", { level: 3, name: "Q3 variance" });
+    expect(
+      h2.compareDocumentPosition(tile) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("heading", { name: "Pinned Results" })
+    ).not.toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("links Favorite pins to all pinned results", () => {
+    render(<DashboardViewUI {...defaultUIProps} />);
+    expect(
+      screen.getByRole("link", { name: "All pinned results" })
+    ).toHaveAttribute("href", "/portal-results");
+  });
+
   it("leaves out the sections later tickets fill", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
-    for (const name of ["Favorite pins", "Browse by tag", "Needs attention"]) {
+    for (const name of ["Browse by tag", "Needs attention"]) {
       expect(screen.queryByRole("heading", { name })).not.toBeInTheDocument();
     }
   });
