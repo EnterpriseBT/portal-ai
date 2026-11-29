@@ -113,6 +113,7 @@ import {
   ShareableObjectCapabilitiesSchema,
   EntityTagListResponsePayloadSchema,
   EntityTagGetResponsePayloadSchema,
+  TaggedObjectListResponsePayloadSchema,
   EntityGroupListResponsePayloadSchema,
   EntityGroupGetResponsePayloadSchema,
   ToolpackListResponsePayloadSchema,
@@ -608,6 +609,10 @@ const capabilitiesSchemas: Record<string, unknown> = {
   ),
   EntityTagGetResponsePayload: z.toJSONSchema(
     EntityTagGetResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  TaggedObjectListResponse: z.toJSONSchema(
+    TaggedObjectListResponsePayloadSchema,
     JSON_SCHEMA_OPTS
   ),
   EntityGroupListResponse: z.toJSONSchema(

@@ -335,6 +335,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org scope + per-object resource.read tag (404)",
   },
+  "GET /api/entity-tags/{id}/objects": {
+    kind: "authorized",
+    by: "tag in org + resource.read tag (404); org filter + visibilityPredicate per type (#1082)",
+  },
   "GET /api/field-mappings": {
     kind: "authorized",
     by: "org filter + the mapping's entity readable (#829: mappings are parts of the entity)",
