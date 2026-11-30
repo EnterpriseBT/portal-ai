@@ -224,7 +224,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Tag",
     category: GlossaryCategory.Organization,
     definition:
-      "A color-coded label you attach to entities, stations, pinned results, connectors and views to group them and filter their lists. In the command palette, type # and a tag's name to find everything carrying it. With the Tags tool pack, the assistant can create, edit and delete tags and add or remove them on objects in a portal session, with your permissions.",
+      "A color-coded label you attach to entities, stations, pinned results, connectors and views to group them and filter their lists. In the command palette, type # and a tag's name to find everything carrying it; on the dashboard, Browse by tag lists your tags, and pressing one lists everything you can see that carries it. With the Tags tool pack, the assistant can create, edit and delete tags and add or remove them on objects in a portal session, with your permissions.",
     example:
       'Tag the stations, views and connectors your finance team uses with a green "Finance" tag, then filter each list to it in one click.',
     relatedTerms: [

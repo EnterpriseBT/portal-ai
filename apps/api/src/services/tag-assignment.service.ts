@@ -23,7 +23,11 @@ import {
   type TagTarget,
   type TagTargetType,
 } from "@portalai/core/models";
-import type { AssignedEntityTag, TagUsage } from "@portalai/core/contracts";
+import type {
+  AssignedEntityTag,
+  TaggedObject,
+  TagUsage,
+} from "@portalai/core/contracts";
 
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { TARGET_TABLES } from "../db/repositories/entity-tag-assignments.repository.js";
@@ -279,6 +283,54 @@ export class TagAssignmentService {
         opts
       );
     return { targets: rows.map((r) => ({ type, ...r })), total };
+  }
+
+  /**
+   * #1082: one page of the objects carrying a tag that the caller can read,
+   * across every taggable type (the dashboard's Browse by tag). The tag must
+   * be live, in the caller's org and readable, else 404 (an unreadable tag is
+   * indistinguishable from absent, as on `GET /api/entity-tags/:id`). Each
+   * type is filtered by the same read predicate its own list applies.
+   */
+  static async listTaggedObjects(
+    ctx: PermissionContext,
+    tagId: string,
+    opts: { search?: string; limit: number; offset: number }
+  ): Promise<{ objects: TaggedObject[]; total: number }> {
+    const tag = await DbService.repository.entityTags
+      .findById(tagId)
+      .catch(failedAs(ApiCode.ENTITY_TAG_FETCH_FAILED, "Failed to load tag"));
+    const set = await PermissionService.loadSet(ctx);
+    if (
+      !tag ||
+      !ObjectAccessService.readableInOrg(set, ctx.organizationId, "tag", tag)
+    ) {
+      throw tagNotFound();
+    }
+    const visible = Object.fromEntries(
+      TAG_TARGET_TYPES.map((type) => {
+        const table = TARGET_TABLES[type];
+        return [
+          type,
+          set.visibilityPredicate(type, {
+            createdByCol: table.createdBy,
+            idCol: table.id,
+          }),
+        ];
+      })
+    ) as Record<
+      TagTargetType,
+      ReturnType<PermissionSet["visibilityPredicate"]>
+    >;
+    const { rows, total } = await DbService.repository.entityTagAssignments
+      .findTaggedObjects(tagId, ctx.organizationId, visible, opts)
+      .catch(
+        failedAs(
+          ApiCode.ENTITY_TAG_FETCH_FAILED,
+          "Failed to list tagged objects"
+        )
+      );
+    return { objects: rows, total };
   }
 
   /**

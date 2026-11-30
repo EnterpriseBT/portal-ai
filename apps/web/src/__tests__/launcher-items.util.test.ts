@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 
 const { IconName } = await import("@portalai/core/ui");
 const {
+  detailHref,
   LAUNCHER_TYPE_ICON,
   launcherTypeNoun,
   paletteOptions,
@@ -17,6 +18,15 @@ describe("launcher items (#1122)", () => {
     expect(LAUNCHER_TYPE_ICON.curated_view).toBe(IconName.Layers);
     expect(launcherTypeNoun("pin")).toBe("pinned result");
     expect(launcherTypeNoun("connector_instance")).toBe("connector");
+  });
+
+  it("builds each type's detail link and encodes the id (#1082)", () => {
+    expect(detailHref("station", "s1")).toBe("/stations/s1");
+    expect(detailHref("pin", "p1")).toBe("/portal-results/p1");
+    expect(detailHref("curated_view", "v1")).toBe("/views/v1");
+    expect(detailHref("connector_instance", "c1")).toBe("/connectors/c1");
+    expect(detailHref("entity", "e1")).toBe("/entities/e1");
+    expect(detailHref("portal", "a/b c")).toBe("/portals/a%2Fb%20c");
   });
 
   it("turns groups into options: items as links, actions with their gate", () => {

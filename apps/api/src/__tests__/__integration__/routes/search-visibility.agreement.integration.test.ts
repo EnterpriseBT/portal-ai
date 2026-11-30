@@ -18,8 +18,10 @@ import request from "supertest";
 import { Request, Response, NextFunction } from "express";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { SearchResultType } from "@portalai/core/contracts";
+import { TAG_TARGET_TYPES, type TagTargetType } from "@portalai/core/models";
 
 import * as schema from "../../../db/schema/index.js";
 import {
@@ -31,7 +33,10 @@ import {
   teardownOrg,
   type TenancyFixture,
 } from "../utils/application.util.js";
-import { seedTagTargets } from "../utils/tag-targets.util.js";
+import { seedTag, seedTagTargets } from "../utils/tag-targets.util.js";
+import { EntityTagAssignmentsRepository } from "../../../db/repositories/entity-tag-assignments.repository.js";
+import { TARGET_TABLES } from "../../../db/repositories/entity-tag-assignments.repository.js";
+import type { DbClient } from "../../../db/repositories/base.repository.js";
 
 const OWNER_SUB = "auth0|search-agree-owner";
 const ADMIN_SUB = "auth0|search-agree-admin";
@@ -178,6 +183,77 @@ describe("search agrees with each list route (#1076)", () => {
           .map((r) => r.id)
           .sort();
         expect({ type, ids: fromSearch }).toEqual({ type, ids: fromList });
+      }
+    }
+  );
+
+  // #1082: the objects read of a tag on every live object in the org lists
+  // exactly what each type's own list route returns to the same caller.
+  it.each([
+    ["owner", OWNER_SUB],
+    ["admin", ADMIN_SUB],
+    ["member", MEMBER_SUB],
+  ])(
+    "for the %s, a tag's objects and every list return the same objects",
+    async (_role, sub) => {
+      const tagId = await seedTag(db, fx.orgId, fx.ownerId, "Everything");
+      await allowForUser(db, {
+        organizationId: fx.orgId,
+        userId: fx.memberId,
+        verb: "read",
+        resourceType: "tag",
+      });
+      const repo = new EntityTagAssignmentsRepository();
+      for (const type of TAG_TARGET_TYPES) {
+        const table = TARGET_TABLES[type];
+        const rows = await db
+          .select({ id: table.id })
+          .from(table)
+          .where(
+            and(eq(table.organizationId, fx.orgId), isNull(table.deleted))
+          );
+        for (const { id } of rows) {
+          await repo.insertIfAbsent(
+            { type, id },
+            tagId,
+            {
+              id: generateId(),
+              organizationId: fx.orgId,
+              created: Date.now(),
+              createdBy: "SYSTEM_TEST",
+              updated: null,
+              updatedBy: null,
+              deleted: null,
+              deletedBy: null,
+            },
+            db as DbClient
+          );
+        }
+      }
+
+      currentSub = sub;
+      const res = await request(app).get(
+        `/api/entity-tags/${tagId}/objects?limit=100`
+      );
+      expect(res.status).toBe(200);
+      const objects = res.body.payload.objects as {
+        type: TagTargetType;
+        id: string;
+      }[];
+      expect(res.body.payload.total).toBe(objects.length);
+
+      for (const type of TAG_TARGET_TYPES) {
+        const list = LISTS[type];
+        const listed = await request(app).get(`/api/${list.path}?limit=100`);
+        expect(listed.status).toBe(200);
+        const fromList = (listed.body.payload[list.key] as { id: string }[])
+          .map((row) => row.id)
+          .sort();
+        const fromTag = objects
+          .filter((o) => o.type === type)
+          .map((o) => o.id)
+          .sort();
+        expect({ type, ids: fromTag }).toEqual({ type, ids: fromList });
       }
     }
   );
