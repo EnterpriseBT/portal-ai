@@ -3,7 +3,7 @@ import { fn } from "@storybook/test";
 
 import { NewPortalButtonUI } from "../components/NewPortalButton.component";
 
-/** #1122: the header's Open Portal split button, from props. */
+/** #1122: the header's Launch Portal split button, from props. */
 const meta = {
   title: "Launcher/NewPortalButton",
   component: NewPortalButtonUI,
@@ -45,7 +45,7 @@ export const NoStation: Story = {
 
 export const Disabled: Story = {
   args: {
-    gate: { kind: "disable", reason: "Ask for access to start portals" },
+    gate: { kind: "disable", reason: "Ask for access to launch portals" },
   },
 };
 

@@ -132,7 +132,7 @@ export const CreatePortalDialog: React.FC<CreatePortalDialogProps> = ({
       submitDisabled={isPending}
       open={open}
       onClose={onClose}
-      title="Open Portal"
+      title="Launch Portal"
       maxWidth="sm"
       fullWidth
       onSubmit={handleSubmit}
@@ -150,9 +150,9 @@ export const CreatePortalDialog: React.FC<CreatePortalDialogProps> = ({
             type="button"
             variant="contained"
             onClick={handleSubmit}
-            gate={pendingGate(isPending)}
+            gate={pendingGate(isPending, "Launching…")}
           >
-            {isPending ? "Opening…" : "Open portal"}
+            {isPending ? "Launching…" : "Launch Portal"}
           </GatedButton>
         </Stack>
       }

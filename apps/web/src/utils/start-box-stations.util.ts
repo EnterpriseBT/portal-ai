@@ -24,7 +24,7 @@ type NamedStation = { id: string; name: string };
 
 /**
  * The stations the start box suggests before anything is typed (#1079),
- * grouped by why each is listed, as the header's Open Portal menu groups:
+ * grouped by why each is listed, as the header's Launch Portal menu groups:
  * 1. "Recent stations": those of the caller's most recently opened portals;
  * 2. "Favorite stations": their favorites;
  * 3. "More stations": the org's newest stations.

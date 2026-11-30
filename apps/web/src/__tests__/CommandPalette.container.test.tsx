@@ -202,8 +202,8 @@ describe("CommandPalette (container, #1076)", () => {
     );
     expect(optionNames()).toEqual(
       expect.arrayContaining([
-        "Open Portal in Ops",
-        "Open Portal in Finance",
+        "Launch Portal in Ops",
+        "Launch Portal in Finance",
         "Favorite station· station",
         "Chat· portal",
         "Q3 orders· view",
@@ -307,17 +307,31 @@ describe("CommandPalette (container, #1076)", () => {
   it("starts a portal through the shell's launcher and closes", async () => {
     const { onClose } = renderPalette();
     await userEvent.click(
-      await screen.findByRole("option", { name: "Open Portal in Finance" })
+      await screen.findByRole("option", { name: "Launch Portal in Finance" })
     );
     expect(launch).toHaveBeenCalledWith("s-fin");
     expect(onClose).toHaveBeenCalled();
+  });
+
+  // #1139: Launch Portal creates, so its actions show the rocket.
+  it("shows the rocket on its Launch Portal actions", async () => {
+    renderPalette();
+    for (const name of [
+      "Launch Portal in Finance",
+      "Launch Portal: choose station…",
+    ]) {
+      const option = await screen.findByRole("option", { name });
+      expect(
+        option.querySelector('[data-testid="RocketLaunchIcon"]')
+      ).not.toBeNull();
+    }
   });
 
   it("opens the station chooser and closes", async () => {
     const { onClose } = renderPalette();
     await userEvent.click(
       await screen.findByRole("option", {
-        name: "Open Portal: choose station…",
+        name: "Launch Portal: choose station…",
       })
     );
     expect(openChooser).toHaveBeenCalled();
@@ -381,13 +395,13 @@ describe("CommandPalette (container, #1076)", () => {
   it("blocks the launch actions while a launch is in flight", async () => {
     renderPalette(jest.fn(), { ...launcher, pending: true });
     const option = await screen.findByRole("option", {
-      name: /Open Portal in Finance/,
+      name: /Launch Portal in Finance/,
     });
     expect(option).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(option);
     expect(launch).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("option", { name: /Open Portal: choose station…/ })
+      screen.getByRole("option", { name: /Launch Portal: choose station…/ })
     ).toHaveAttribute("aria-disabled", "true");
   });
 

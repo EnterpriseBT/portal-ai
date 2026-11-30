@@ -102,12 +102,12 @@ describe("DashboardViewUI", () => {
     expect(screen.queryByText(/Default station/i)).not.toBeInTheDocument();
   });
 
-  // #1079: the start box replaces the dashboard's own Open Portal; the
+  // #1079: the start box replaces the dashboard's own Launch Portal; the
   // header's launcher stays the shell's.
-  it("has no Open Portal of its own", () => {
+  it("has no Launch Portal of its own", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
     expect(
-      screen.queryByRole("button", { name: /Open Portal/i })
+      screen.queryByRole("button", { name: /Launch Portal/i })
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

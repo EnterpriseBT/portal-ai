@@ -215,12 +215,12 @@ describe("DashboardWorkbenchUI", () => {
   it("renders the header's action and content", () => {
     render(
       <DashboardWorkbenchUI
-        headerAction={<button type="button">Open Portal</button>}
+        headerAction={<button type="button">Launch Portal</button>}
         headerContent={<p>API connected — dev (local)</p>}
       />
     );
     expect(
-      screen.getByRole("button", { name: "Open Portal" })
+      screen.getByRole("button", { name: "Launch Portal" })
     ).toBeInTheDocument();
     expect(screen.getByText("API connected — dev (local)")).toBeInTheDocument();
   });

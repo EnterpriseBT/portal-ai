@@ -204,7 +204,7 @@ describe("DashboardStartBox (#1079)", () => {
       await userEvent.click(
         screen.getByRole("button", { name: /Alpha, station/ })
       );
-      // Grouped by why each is listed, as the Open Portal menu groups.
+      // Grouped by why each is listed, as the Launch Portal menu groups.
       expect(await listedGroups()).toEqual([
         { group: "Recent stations", names: ["Alpha", "Beta"] },
         { group: "Favorite stations", names: ["Finance"] },

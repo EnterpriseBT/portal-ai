@@ -18,12 +18,12 @@ import { DateFactory } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import ShareIcon from "@mui/icons-material/IosShare";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import PushPinIcon from "@mui/icons-material/PushPin";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import DataResult from "../components/DataResult.component";
+import { RouterLink } from "../components/RouterLink.component";
 import { decideActionGate } from "../utils/action-gate.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { DeletePinnedResultDialog } from "../components/DeletePinnedResultDialog.component";
@@ -69,9 +69,8 @@ export interface PinnedResultDetailUIProps {
   /** The shared remove request (Unpin or Delete) is in flight: both actions
    *  are disabled until it settles (#789). */
   removing?: boolean;
-  onOpenPortal: (portalId: string, messageId: string | null) => void;
   /** #1127: the viewer can open the pin's source portal (a shared pin's
-   *  portal is its creator's), so "Open Source Portal" leads somewhere. */
+   *  portal is its creator's), so "Open Portal" leads somewhere. */
   canOpenPortal?: boolean;
   onNavigate: (href: string) => void;
   /** #640: whose access the pin's data shows, named only when the viewer
@@ -98,7 +97,6 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   onDeleteClick,
   onUnpin,
   removing = false,
-  onOpenPortal,
   canOpenPortal = false,
   onNavigate,
   definerName = null,
@@ -162,6 +160,7 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
               Unpin
             </GatedButton>
           }
+          linkComponent={RouterLink}
           secondaryActions={[
             // #621/#690: each action gated on the pin's server-computed
             // capabilities (owner/admin/creator, or a grant).
@@ -179,13 +178,17 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
             },
             // #1127: only when the viewer can open it; a shared pin's portal
             // is its creator's, and a dead link is a bug (#684).
+            // #1139: "Open Portal" with the portal icon, like every other
+            // way to continue a portal, and a link (it changes the route),
+            // to the message the pin came from.
             ...(result.portalId && canOpenPortal
               ? [
                   {
-                    label: "Open Source Portal",
-                    icon: <OpenInNewIcon />,
-                    onClick: () =>
-                      onOpenPortal(result.portalId!, result.messageId),
+                    label: "Open Portal",
+                    icon: <Icon name={IconName.Portal} />,
+                    href: `/portals/${result.portalId}${
+                      result.messageId ? `#${result.messageId}` : ""
+                    }`,
                   },
                 ]
               : []),
@@ -352,16 +355,6 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
     [removeMutation, portalResultId, queryClient, navigate, toast]
   );
 
-  const handleOpenPortal = useCallback(
-    (portalId: string, messageId: string | null) => {
-      navigate({
-        to: `/portals/${portalId}`,
-        ...(messageId ? { hash: messageId } : {}),
-      });
-    },
-    [navigate]
-  );
-
   const handleNavigate = useCallback(
     (href: string) => {
       navigate({ to: href });
@@ -410,7 +403,6 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               onDeleteClick={openDelete}
               onUnpin={handleUnpin}
               removing={removeMutation.isPending}
-              onOpenPortal={handleOpenPortal}
               canOpenPortal={payload?.portalResult.portalReadable ?? false}
               onNavigate={handleNavigate}
               definerName={definerName}

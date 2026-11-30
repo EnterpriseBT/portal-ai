@@ -12,7 +12,7 @@ import {
 import { WorkbenchSectionUI } from "./WorkbenchSection.component";
 
 export interface DashboardWorkbenchUIProps {
-  /** The header's trailing action, e.g. Open Portal until the start box lands. */
+  /** The header's trailing action, e.g. a page-level action (the dashboard passes none). */
   headerAction?: React.ReactNode;
   /** Shown under the title: the API health check. */
   headerContent?: React.ReactNode;

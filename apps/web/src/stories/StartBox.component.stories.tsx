@@ -35,7 +35,7 @@ export const InlineError: Story = {
 };
 export const DisabledWithReason: Story = {
   args: {
-    gate: { kind: "disable", reason: "Ask for access to start portals" },
+    gate: { kind: "disable", reason: "Ask for access to launch portals" },
   },
 };
 export const Upsell: Story = {

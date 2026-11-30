@@ -96,7 +96,7 @@ export interface PortalLauncher {
 type LaunchSurface = "launch" | "chooser" | "startBox";
 
 /**
- * The header's Open Portal launcher (#1075): which stations to offer, the
+ * The header's Launch Portal launcher (#1075): which stations to offer, the
  * gate, and the launch. The main click's station is, in order:
  * - the page's station;
  * - the station of the caller's own last-opened portal (`mine=true`), if
@@ -142,7 +142,7 @@ export function usePortalLauncher(): PortalLauncher {
     settling,
   });
 
-  const gate = useCreateGate("portal", "Ask for access to start portals");
+  const gate = useCreateGate("portal", "Ask for access to launch portals");
 
   const create = sdk.portals.create();
   const [chooserOpen, setChooserOpen] = useState(false);
@@ -165,7 +165,7 @@ export function usePortalLauncher(): PortalLauncher {
       // The chooser and the start box show a failure beside their fields;
       // the main click has nowhere to, so it toasts.
       ...(from === "launch"
-        ? { toast: { error: "Couldn't start the portal." } }
+        ? { toast: { error: "Couldn't launch the portal." } }
         : {}),
       onSuccess: (data) => {
         setChooserOpen(false);

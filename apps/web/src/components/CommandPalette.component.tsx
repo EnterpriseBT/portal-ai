@@ -174,7 +174,7 @@ const SEARCH_FAILED = "Couldn’t search. Try again.";
  * caller's 5 latest portals and other recent items; typing searches every
  * readable object type (one request per 200 ms pause, the superseded one
  * aborted); `#text` searches by tag, and `#` alone suggests tags. Actions
- * are gated like their page buttons, and Open Portal goes through the
+ * are gated like their page buttons, and Launch Portal goes through the
  * shell's one launcher. Any navigation closes it, and closing it by any
  * path (Escape, ⌘K, a pick) clears the search.
  */
@@ -286,7 +286,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   // like the header's menu; permission is heard first.
   const launchGate: ActionGate =
     launcher.gate.kind === "allow" && launcher.pending
-      ? pendingGate(true, "Starting…")
+      ? pendingGate(true, "Launching…")
       : launcher.gate;
   const launchStations = [
     ...(launcher.station ? [launcher.station] : []),
@@ -296,8 +296,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ...launchStations.map(
       (station): PaletteAction => ({
         id: `new-portal:${station.id}`,
-        label: `Open Portal in ${station.name}`,
-        icon: IconName.Portal,
+        label: `Launch Portal in ${station.name}`,
+        icon: IconName.RocketLaunch,
         gate: launchGate,
         onSelect: () => {
           onClose();
@@ -307,8 +307,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     ),
     {
       id: "choose-station",
-      label: "Open Portal: choose station…",
-      icon: IconName.Portal,
+      label: "Launch Portal: choose station…",
+      icon: IconName.RocketLaunch,
       gate: launchGate,
       onSelect: () => {
         onClose();

@@ -175,14 +175,14 @@ describe("StartBoxUI", () => {
       <StartBoxUI
         {...props({
           onStart,
-          gate: { kind: "disable", reason: "Ask for access to start portals" },
+          gate: { kind: "disable", reason: "Ask for access to launch portals" },
         })}
       />
     );
     await userEvent.type(field(), "Top accounts{Enter}");
     expect(onStart).not.toHaveBeenCalled();
     expect(start()).toHaveAccessibleDescription(
-      "Ask for access to start portals"
+      "Ask for access to launch portals"
     );
   });
 

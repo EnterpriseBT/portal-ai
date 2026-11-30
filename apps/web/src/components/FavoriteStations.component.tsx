@@ -81,7 +81,7 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
               size="small"
               variant="outlined"
               startIcon={<Icon name={IconName.RocketLaunch} />}
-              aria-label={`Launch ${station.name}`}
+              aria-label={`Launch Portal in ${station.name}`}
               gate={
                 launchGate && launchGate.kind !== "allow"
                   ? launchGate

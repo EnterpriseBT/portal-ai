@@ -31,8 +31,8 @@ export interface NewPortalButtonUIProps {
 }
 
 /**
- * The header's "Open Portal" split button (#1122; "Open Portal" like the
- * station page and dashboard since #1076). The main action names
+ * The header's "Launch Portal" split button (#1122; #1139: Launch Portal
+ * creates, with the rocket, and Open Portal opens one). The main action names
  * the station it starts a portal in; its menu offers the page's station,
  * favorite stations (or how to add some) and "Choose station…".
  *
@@ -57,7 +57,7 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
     gate && (gate.kind === "disable" || gate.kind === "upsell")
       ? gate
       : pending
-        ? pendingGate(true, "Starting…")
+        ? pendingGate(true, "Launching…")
         : undefined;
   const star = <Icon name={IconName.Star} fontSize="small" color="favorite" />;
 
@@ -66,7 +66,7 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
       ? [
           {
             id: `page:${pageStation.id}`,
-            label: `Open Portal in ${pageStation.name}`,
+            label: `Launch Portal in ${pageStation.name}`,
             section: "On this page",
             onClick: () => onLaunchIn(pageStation.id),
             gate: itemGate,
@@ -102,14 +102,14 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
 
   return (
     <SplitButton
-      label={station ? `Open Portal in ${station.name}` : "Open Portal"}
+      label={station ? `Launch Portal in ${station.name}` : "Launch Portal"}
       onClick={station ? onLaunch : onChooseStation}
       gate={gate}
       pending={pending}
-      pendingLabel="Starting…"
-      icon={IconName.Portal}
+      pendingLabel="Launching…"
+      icon={IconName.RocketLaunch}
       menuItems={menuItems}
-      menuLabel="More ways to start a portal"
+      menuLabel="More ways to launch a portal"
       layout={layout}
       size="small"
     />
@@ -122,7 +122,7 @@ export interface NewPortalButtonProps {
 }
 
 /**
- * The header's Open Portal button, wired (#1075): the shell's launcher
+ * The header's Launch Portal button, wired (#1075): the shell's launcher
  * (`PortalLauncherProvider`, #1076, shared with the command palette)
  * picks the stations, gate and launch, and "Choose station…" opens the
  * existing CreatePortalDialog through the same create, whose error shows in

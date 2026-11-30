@@ -222,7 +222,7 @@ describe("usePortalLauncher startBox (#1079)", () => {
     act(() => launcher.launch("s1"));
     rerender(<Probe />);
     expect(lastCall().options.toast).toEqual({
-      error: "Couldn't start the portal.",
+      error: "Couldn't launch the portal.",
     });
     expect(launcher.startBox.serverError).toBeNull();
   });

@@ -137,7 +137,6 @@ const defaultProps = {
   onRenameClick: jest.fn(),
   onDeleteClick: jest.fn(),
   onUnpin: jest.fn(),
-  onOpenPortal: jest.fn(),
   // #1127: the viewer can open the source portal (their own, or granted).
   canOpenPortal: true,
   onNavigate: jest.fn(),
@@ -474,40 +473,36 @@ describe("PinnedResultDetailUI", () => {
     expect(onDeleteClick).not.toHaveBeenCalled();
   });
 
-  it("should render Open Source Portal in actions menu when portalId is present", () => {
+  // #1139: "Open Portal" with the portal icon, like every way to continue a
+  // portal, and a link, since it changes the route.
+  it("should render Open Portal in actions menu when portalId is present", () => {
+    render(<PinnedResultDetailUI {...defaultProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
+    const item = screen.getByRole("menuitem", { name: "Open Portal" });
+    expect(item.tagName).toBe("A");
+    expect(item.querySelector("svg")).not.toBeNull();
+    expect(item.querySelector('[data-testid="OpenInNewIcon"]')).toBeNull();
+  });
+
+  it("should link Open Portal to the pin's portal", () => {
     render(<PinnedResultDetailUI {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     expect(
-      screen.getByRole("menuitem", { name: /Open Source Portal/i })
-    ).toBeInTheDocument();
+      screen.getByRole("menuitem", { name: "Open Portal" })
+    ).toHaveAttribute("href", "/portals/portal-1");
   });
 
-  it("should call onOpenPortal when Open Source Portal is clicked", () => {
-    const onOpenPortal = jest.fn();
-    render(
-      <PinnedResultDetailUI {...defaultProps} onOpenPortal={onOpenPortal} />
-    );
-    fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: /Open Source Portal/i })
-    );
-    expect(onOpenPortal).toHaveBeenCalledWith("portal-1", null);
-  });
-
-  it("should pass messageId to onOpenPortal when present on the result", () => {
-    const onOpenPortal = jest.fn();
+  it("should link Open Portal to the pin's message when present on the result", () => {
     render(
       <PinnedResultDetailUI
         {...defaultProps}
         result={makePinnedResult({ messageId: "msg-42", blockIndex: 0 })}
-        onOpenPortal={onOpenPortal}
       />
     );
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
-    fireEvent.click(
-      screen.getByRole("menuitem", { name: /Open Source Portal/i })
-    );
-    expect(onOpenPortal).toHaveBeenCalledWith("portal-1", "msg-42");
+    expect(
+      screen.getByRole("menuitem", { name: "Open Portal" })
+    ).toHaveAttribute("href", "/portals/portal-1#msg-42");
   });
 
   it("should call onUnpin when Unpin button is clicked", () => {
@@ -517,14 +512,14 @@ describe("PinnedResultDetailUI", () => {
     expect(onUnpin).toHaveBeenCalled();
   });
 
-  it("#1127: hides Open Source Portal when the viewer can't open that portal", () => {
+  it("#1127: hides Open Portal when the viewer can't open that portal", () => {
     render(<PinnedResultDetailUI {...defaultProps} canOpenPortal={false} />);
     expect(
-      screen.queryByRole("menuitem", { name: /Open Source Portal/i })
+      screen.queryByRole("menuitem", { name: "Open Portal" })
     ).not.toBeInTheDocument();
   });
 
-  it("should not render Open Source Portal button when portalId is null", () => {
+  it("should not render Open Portal button when portalId is null", () => {
     render(
       <PinnedResultDetailUI
         {...defaultProps}
@@ -547,7 +542,7 @@ describe("PinnedResultDetailUI", () => {
     );
     // Unpin (a delete) is hidden.
     expect(screen.queryByTestId("unpin-btn")).not.toBeInTheDocument();
-    // The actions menu carries only Open Source Portal — no Rename/Delete/Share.
+    // The actions menu carries only Open Portal — no Rename/Delete/Share.
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     expect(
       screen.queryByRole("menuitem", { name: /Rename/i })
@@ -559,7 +554,7 @@ describe("PinnedResultDetailUI", () => {
       screen.queryByRole("menuitem", { name: /Share/i })
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("menuitem", { name: /Open Source Portal/i })
+      screen.getByRole("menuitem", { name: "Open Portal" })
     ).toBeInTheDocument();
   });
 

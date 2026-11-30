@@ -16,6 +16,7 @@ import { RouterLink } from "./RouterLink.component";
 import { sdk } from "../api/sdk";
 import { decideActionGate } from "../utils/action-gate.util";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import { RECENT_PORTALS_PARAMS } from "../utils/portal-launcher.context";
 
 /** A portal row on the dashboard. */
 export interface DashboardRecentPortal {
@@ -97,19 +98,15 @@ export interface DashboardRecentPortalsProps {
 }
 
 /**
- * The caller's five most recently opened portals (#1078), each with its
+ * The caller's own five most recently opened portals (#1078, #1139), each with its
  * station, and Delete gated by the portal's own `capabilities.delete`.
  */
 export const DashboardRecentPortals: React.FC<DashboardRecentPortalsProps> = ({
   onDeletePortal,
 }) => {
-  const result = sdk.portals.list({
-    limit: DASHBOARD_RECENT_PORTALS_MAX,
-    offset: 0,
-    sortBy: "lastOpened",
-    sortOrder: "desc",
-    include: "station",
-  });
+  // #1139: the launcher's own query (the caller's own portals, by last
+  // opened, with stations), so "Recent portals" is one list everywhere.
+  const result = sdk.portals.list(RECENT_PORTALS_PARAMS);
   return (
     <DataResult results={{ portals: result }}>
       {(data) => {
