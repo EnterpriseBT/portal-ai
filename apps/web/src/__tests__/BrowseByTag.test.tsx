@@ -434,7 +434,10 @@ describe("BrowseByTag (#1082)", () => {
     await user.click(screen.getByRole("button", { name: "Finance (2)" }));
     await user.click(screen.getByRole("button", { name: "Next page" }));
     await user.click(screen.getByRole("button", { name: "Next page" }));
-    expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 });
+    // Under CI load the page-three read can land a tick after the click.
+    await waitFor(() =>
+      expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 })
+    );
 
     // Six were untagged elsewhere: page three is now past the end.
     mockObjectsQuery = ok({ objects: [], total: 19, limit: 10, offset: 20 });
