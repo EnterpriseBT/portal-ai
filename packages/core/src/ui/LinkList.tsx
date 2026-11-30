@@ -114,7 +114,14 @@ export const LinkList: React.FC<LinkListProps> = ({
                   )}
                 </Box>
                 {item.secondary && (
-                  <Typography variant="caption" color="text.secondary" noWrap>
+                  // Held to the row's width too, so a long detail under the
+                  // name at phone width ends in "…" instead of overflowing.
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    noWrap
+                    maxWidth="100%"
+                  >
                     {item.secondary}
                   </Typography>
                 )}
