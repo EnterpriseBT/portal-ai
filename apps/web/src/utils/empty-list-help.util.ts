@@ -107,12 +107,12 @@ export const EMPTY_LIST_HELP: Record<EmptyList, EmptyListCopy> = {
   // to that object's Help entry (not the favorites one).
   favoriteStations: {
     description: STATION_DESCRIPTION,
-    hint: "Star a station to keep it here.",
+    hint: "Your starred stations show here.",
     faq: "What is a Station and why do I need one?",
   },
   favoritePins: {
     description: PINNED_RESULT_DESCRIPTION,
-    hint: "Star a pinned result to show it here, live.",
+    hint: "Your starred pinned results show here, live.",
     faq: "How do I save results from a portal session?",
   },
   recentPortals: {

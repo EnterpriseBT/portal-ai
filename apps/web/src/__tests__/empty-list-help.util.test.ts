@@ -58,12 +58,17 @@ describe("EMPTY_LIST_HELP", () => {
     }
   );
 
+  // The sentence and its hint render together; keep the whole short too.
+  it.each(LISTS)("%s renders at most two short sentences", (list) => {
+    expect(emptyListHelp(list).description.length).toBeLessThanOrEqual(220);
+  });
+
   it("reuses the list page's sentence on its dashboard section (#1148)", () => {
     expect(emptyListHelp("favoriteStations").description).toBe(
-      `${EMPTY_LIST_HELP.stations.description} Star a station to keep it here.`
+      `${EMPTY_LIST_HELP.stations.description} Your starred stations show here.`
     );
     expect(emptyListHelp("favoritePins").description).toBe(
-      `${EMPTY_LIST_HELP.pinnedResults.description} Star a pinned result to show it here, live.`
+      `${EMPTY_LIST_HELP.pinnedResults.description} Your starred pinned results show here, live.`
     );
   });
 
