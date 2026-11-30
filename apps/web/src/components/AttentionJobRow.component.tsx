@@ -85,6 +85,11 @@ export interface AttentionJobRowProps {
   /** The job completed or was cancelled while shown: it no longer needs
    *  attention, so the section drops it. Called once. */
   onSettled: (jobId: string) => void;
+  /** Follow the job's stream while it's live (default true). The section
+   *  streams only its first few live rows, so open streams stay under the
+   *  browser's per-origin connection limit; the rest update on the next
+   *  visit. */
+  stream?: boolean;
 }
 
 /**
@@ -96,9 +101,10 @@ export interface AttentionJobRowProps {
 export const AttentionJobRow: React.FC<AttentionJobRowProps> = ({
   job,
   onSettled,
+  stream: follow = true,
 }) => {
   const isLive = !JobModel.isTerminalStatus(job.status);
-  const stream = sdk.jobs.stream(isLive ? job.id : null);
+  const stream = sdk.jobs.stream(isLive && follow ? job.id : null);
   const status =
     stream.jobId === job.id && stream.status ? stream.status : job.status;
   const settled = SETTLED_STATUSES.includes(status);

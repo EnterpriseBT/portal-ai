@@ -22,12 +22,14 @@
 - **Which jobs.** The caller's own jobs (`mine=true`), in two groups:
   - **Needs attention now:** `pending`, `active`, `stalled` or `awaiting_confirmation`, however old.
   - **Recent failures:** `failed` in the last **24 hours** (by `updated`).
+  - Each group is its own read (newest 50 of each), so failures the web filters out never crowd a live job out of the fetch.
   - Newest first, at most **8** rows. Older ones are on the Jobs page, which the section's see-all links to.
 - **Where it ran.** `GET /api/jobs?include=target` attaches `target: {kind: "connector_instance" | "entity", id, name} | null`. It is batch-loaded from each row's first lock scope, keeping only objects that are live, in the org, and readable by the caller (an org-scoped read under the type's `visibilityPredicate`). The row's title becomes "Connector sync on Sales CRM".
 - **Hidden rows.** A row is hidden when it has lock scopes but `target` is null: its object was deleted or is no longer readable (PRD: nothing to act on). A job with no lock scopes, such as a file parse or a SQL query, shows its type alone.
-- **Superseded failures.** A failure leaves once a later job of the same type on the same scopes **completed**. That is computed in the web from a second `mine=true&status=completed` read over the same 24 hours. There's no per-user dismiss (PRD).
+- **Superseded failures.** A failure leaves once a later job of the same type on the same scopes **completed**. That is computed in the web from a third read, the caller's newest 50 `mine=true&status=completed` jobs (the list has no date filter). A job with no lock scopes is never superseded: another run of its type is other work. The rows wait for this read too, so a superseded failure never flashes in, and its failure shows the section's error with Retry. There's no per-user dismiss (PRD).
 - **Live.**
   - `AttentionJobRow` gains its container. Like `Job.component`, it streams only while the job is live and overlays the streamed status.
+  - Only the first **3** live rows stream: each is an EventSource, and over HTTP/1.1 a browser holds 6 connections per origin. The rest update on the next visit.
   - On `completed` or `cancelled`, the row tells the section, which drops it locally. No reload, no polling, no extra cache writes. On `failed`, the row stays, now shown as failed.
   - A job that fails or starts elsewhere appears on the next dashboard visit (`refetchOnMount: "always"`, as #1082 does).
 - **Empty.** "All clear" (#1123's state), so the layout doesn't jump.
@@ -35,7 +37,7 @@
 ## Plan: 3 slices
 
 1. **Core + API: `mine` and `include=target` on the job list.**
-   - Files: `job.contract.ts` (`mine: z.literal("true").optional()`, `include`, and an optional `target` on the row schema); `jobs.router.ts` (the filter and include); a small `JobTargetService.attach(set, ctx, rows)` batch loader; `swagger.config.ts`.
+   - Files: `job.contract.ts` (`mine: z.literal("true").optional()`, `include`, and an optional `target` on the row schema); `jobs.router.ts` (the filter and include); a small `JobTargetService.attach(set, ctx, rows)` batch loader over new `findNamesByIds` finders on the connector-instance and entity repositories; `swagger.config.ts`.
    - Tests (`npm run test:integration -- --testPathPattern jobs.router`):
      - `mine` returns only the caller's jobs;
      - `target` is named for an instance job and an entity job;

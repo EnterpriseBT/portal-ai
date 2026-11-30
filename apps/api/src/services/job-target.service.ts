@@ -10,11 +10,10 @@
  * (#692): a redacted job's scopes are emptied, so it never gets a target.
  */
 
-import { and, eq, inArray, isNull } from "drizzle-orm";
-
 import type { JobTarget } from "@portalai/core/contracts";
 
-import { db } from "../db/client.js";
+import { connectorEntitiesRepo } from "../db/repositories/connector-entities.repository.js";
+import { connectorInstancesRepo } from "../db/repositories/connector-instances.repository.js";
 import { connectorEntities, connectorInstances } from "../db/schema/index.js";
 import type { PermissionContext } from "./permission.service.js";
 import type { PermissionSet } from "./permission-set.js";
@@ -38,7 +37,8 @@ function firstScope(
 }
 
 export class JobTargetService {
-  /** The rows with `target` attached: one query per kind, at most. */
+  /** The rows with `target` attached: one query per kind, at most (the
+   *  repositories' `findNamesByIds`). */
   static async attach<T extends Scoped>(
     set: PermissionSet,
     ctx: PermissionContext,
@@ -48,45 +48,23 @@ export class JobTargetService {
     const ids = (kind: JobTarget["kind"]) => [
       ...new Set(scopes.filter((s) => s?.kind === kind).map((s) => s!.id)),
     ];
-    const instanceIds = ids("connector_instance");
-    const entityIds = ids("entity");
-
     const [instances, entities] = await Promise.all([
-      instanceIds.length === 0
-        ? []
-        : db
-            .select({
-              id: connectorInstances.id,
-              name: connectorInstances.name,
-            })
-            .from(connectorInstances)
-            .where(
-              and(
-                inArray(connectorInstances.id, instanceIds),
-                eq(connectorInstances.organizationId, ctx.organizationId),
-                isNull(connectorInstances.deleted),
-                set.visibilityPredicate("connector_instance", {
-                  createdByCol: connectorInstances.createdBy,
-                  idCol: connectorInstances.id,
-                })
-              )
-            ),
-      entityIds.length === 0
-        ? []
-        : db
-            .select({ id: connectorEntities.id, name: connectorEntities.label })
-            .from(connectorEntities)
-            .where(
-              and(
-                inArray(connectorEntities.id, entityIds),
-                eq(connectorEntities.organizationId, ctx.organizationId),
-                isNull(connectorEntities.deleted),
-                set.visibilityPredicate("entity", {
-                  createdByCol: connectorEntities.createdBy,
-                  idCol: connectorEntities.id,
-                })
-              )
-            ),
+      connectorInstancesRepo.findNamesByIds(
+        ids("connector_instance"),
+        ctx.organizationId,
+        set.visibilityPredicate("connector_instance", {
+          createdByCol: connectorInstances.createdBy,
+          idCol: connectorInstances.id,
+        })
+      ),
+      connectorEntitiesRepo.findNamesByIds(
+        ids("entity"),
+        ctx.organizationId,
+        set.visibilityPredicate("entity", {
+          createdByCol: connectorEntities.createdBy,
+          idCol: connectorEntities.id,
+        })
+      ),
     ]);
     const names = {
       connector_instance: new Map(instances.map((r) => [r.id, r.name])),

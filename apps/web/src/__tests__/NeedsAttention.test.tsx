@@ -15,9 +15,27 @@ type Query = {
 const mockRefetch = jest.fn();
 let mockAttention: Query;
 let mockCompleted: Query;
+// The container reads live jobs, failures and completions separately; the
+// tests seed one attention list and the mock splits it by status.
+const byStatus = (read: Query, keep: (status: string) => boolean): Query =>
+  read.data
+    ? {
+        ...read,
+        data: {
+          ...(read.data as { jobs: { status: string }[] }),
+          jobs: (read.data as { jobs: { status: string }[] }).jobs.filter((j) =>
+            keep(j.status)
+          ),
+        },
+      }
+    : read;
 const mockList = jest.fn(
   (params: { status?: string }, _options?: unknown): Query =>
-    params.status === "completed" ? mockCompleted : mockAttention
+    params.status === "completed"
+      ? mockCompleted
+      : params.status === "failed"
+        ? byStatus(mockAttention, (s) => s === "failed")
+        : byStatus(mockAttention, (s) => s !== "failed")
 );
 const idleStream: JobStreamState = {
   jobId: null,
@@ -116,21 +134,45 @@ describe("NeedsAttention (#1083)", () => {
     mockCompleted = ok([]);
   });
 
-  it("asks for the caller's own attention jobs with their targets, and recent completions", () => {
+  it("asks separately for the caller's live jobs and failures with their targets, and their completions", () => {
     render(<NeedsAttention />);
-    const calls = mockList.mock.calls;
-    const attention = calls.find(([p]) => p.status !== "completed")!;
-    expect(attention[0]).toMatchObject({
+    const call = (status: string) =>
+      mockList.mock.calls.find(([p]) => p.status === status)!;
+    const live = call("pending,active,stalled,awaiting_confirmation");
+    expect(live[0]).toMatchObject({
       mine: "true",
-      status: "pending,active,stalled,awaiting_confirmation,failed",
       include: "target",
       sortBy: "created",
       sortOrder: "desc",
     });
-    expect(attention[1]).toMatchObject({ refetchOnMount: "always" });
-    const completed = calls.find(([p]) => p.status === "completed")!;
+    expect(live[1]).toMatchObject({ refetchOnMount: "always" });
+    expect(call("failed")[0]).toMatchObject({
+      mine: "true",
+      include: "target",
+    });
+    expect(call("failed")[1]).toMatchObject({ refetchOnMount: "always" });
+    const completed = call("completed");
     expect(completed[0]).toMatchObject({ mine: "true", sortOrder: "desc" });
+    expect(completed[0]).not.toHaveProperty("include");
     expect(completed[1]).toMatchObject({ refetchOnMount: "always" });
+  });
+
+  it("keeps an old live job however many failures are filtered out", () => {
+    mockAttention = ok([
+      ...Array.from({ length: 30 }, (_, i) =>
+        row(`stale${i}`, {
+          created: Date.now() - 30 * HOUR,
+          updated: Date.now() - 30 * HOUR,
+        })
+      ),
+      row("stuck", {
+        status: "stalled",
+        created: Date.now() - 72 * HOUR,
+        updated: Date.now() - 72 * HOUR,
+      }),
+    ]);
+    render(<NeedsAttention />);
+    expect(titles()).toEqual(["Sync on CRM stuck"]);
   });
 
   it("names where each job ran, or the type alone for a job on nothing", async () => {
@@ -161,7 +203,7 @@ describe("NeedsAttention (#1083)", () => {
       }),
     ]);
     render(<NeedsAttention />);
-    expect(titles()).toEqual(["Sync on CRM run", "Sync on CRM fresh"]);
+    expect(titles()).toEqual(["Sync on CRM fresh", "Sync on CRM run"]);
   });
 
   it("drops a job whose object is gone or unreadable", () => {
@@ -191,6 +233,68 @@ describe("NeedsAttention (#1083)", () => {
     ]);
     render(<NeedsAttention />);
     expect(titles()).toEqual(["Sync on CRM other"]);
+  });
+
+  it("never treats another run of a job on nothing as the fix", () => {
+    const unscoped = { type: "sql_query", lockScopes: [], target: null };
+    mockAttention = ok([row("q", unscoped)]);
+    mockCompleted = ok([
+      {
+        id: "other-query",
+        type: "sql_query",
+        status: "completed",
+        lockScopes: [],
+        created: Date.now(),
+      },
+    ]);
+    render(<NeedsAttention />);
+    expect(titles()).toEqual(["Query"]);
+  });
+
+  it("shows no rows until the completions load", () => {
+    mockAttention = ok([row("maybe-fixed")]);
+    mockCompleted = {
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      isSuccess: false,
+      error: null,
+      refetch: mockRefetch,
+    };
+    render(<NeedsAttention />);
+    expect(screen.queryByText("Sync on CRM maybe-fixed")).toBeNull();
+  });
+
+  it("offers Retry when the completions can't load", async () => {
+    mockAttention = ok([row("maybe-fixed")]);
+    mockCompleted = {
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      isSuccess: false,
+      error: new Error("boom"),
+      refetch: mockRefetch,
+    };
+    render(<NeedsAttention />);
+    expect(screen.queryByText("Sync on CRM maybe-fixed")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("streams only the first 3 live rows", () => {
+    mockAttention = ok(
+      Array.from({ length: 5 }, (_, i) =>
+        row(`live${i}`, {
+          status: "active",
+          created: Date.now() - i * HOUR,
+        })
+      )
+    );
+    render(<NeedsAttention />);
+    const streamed = mockStream.mock.calls
+      .map(([id]) => id)
+      .filter((id): id is string => !!id);
+    expect(new Set(streamed)).toEqual(new Set(["live0", "live1", "live2"]));
   });
 
   it("shows at most 8", () => {

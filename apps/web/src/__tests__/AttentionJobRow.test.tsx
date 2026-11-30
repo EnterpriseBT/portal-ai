@@ -86,6 +86,14 @@ describe("AttentionJobRow (#1083)", () => {
     expect(mockStreamHook).toHaveBeenLastCalledWith(null);
   });
 
+  it("doesn't stream a live job when told not to", () => {
+    render(
+      <AttentionJobRow job={running} onSettled={jest.fn()} stream={false} />
+    );
+    expect(mockStreamHook).toHaveBeenLastCalledWith(null);
+    expect(screen.getByText("Running")).toBeInTheDocument();
+  });
+
   it("shows the streamed status over the row's", () => {
     mockStream = { ...idle, jobId: "j1", status: "stalled" };
     render(<AttentionJobRow job={running} onSettled={jest.fn()} />);

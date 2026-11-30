@@ -384,6 +384,31 @@ export class ConnectorInstancesRepository extends Repository<
         )
       );
   }
+
+  /**
+   * #1083: the `id` + `name` of the live connector instances among `ids` in
+   * the org that `visible` admits (the caller's visibility predicate), to
+   * name a job's target without reading the full (encrypted) row.
+   */
+  async findNamesByIds(
+    ids: string[],
+    organizationId: string,
+    visible: SQL | undefined,
+    client: DbClient = db
+  ): Promise<{ id: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    return (client as typeof db)
+      .select({ id: connectorInstances.id, name: connectorInstances.name })
+      .from(connectorInstances)
+      .where(
+        and(
+          inArray(connectorInstances.id, ids),
+          eq(connectorInstances.organizationId, organizationId),
+          isNull(connectorInstances.deleted),
+          visible
+        )
+      );
+  }
 }
 
 /** Singleton instance. */
