@@ -26,7 +26,7 @@ const props = (overrides = {}) => ({
 
 const openMenu = async () => {
   await userEvent.click(
-    screen.getByRole("button", { name: "More ways to launch a portal" })
+    screen.getByRole("button", { name: "Open or launch a portal" })
   );
   return screen.findByRole("menu");
 };

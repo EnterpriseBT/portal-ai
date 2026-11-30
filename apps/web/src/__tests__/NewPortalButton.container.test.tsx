@@ -97,6 +97,12 @@ jest.unstable_mockModule("../api/sdk", () => ({
           error: mockCreateError,
         };
       },
+      // #1139: the start box's send, which the header never fires.
+      sendMessageTo: () => ({
+        mutateAsync: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
     },
   },
   queryKeys: {
@@ -144,7 +150,7 @@ beforeEach(() => {
 
 const openMenu = async () => {
   await userEvent.click(
-    screen.getByRole("button", { name: "More ways to launch a portal" })
+    screen.getByRole("button", { name: "Open or launch a portal" })
   );
   return screen.findByRole("menu");
 };
@@ -308,7 +314,7 @@ describe("NewPortalButton — Open Portal section (#1139)", () => {
   it("lists the launcher's recent portals under Open Portal", async () => {
     render(<Button />);
     await userEvent.click(
-      screen.getByRole("button", { name: "More ways to launch a portal" })
+      screen.getByRole("button", { name: "Open or launch a portal" })
     );
     const open = await screen.findByRole("menuitem", { name: /^Q3 review/ });
     expect(open).toHaveAttribute("href", "/portals/portal-0");
@@ -319,7 +325,7 @@ describe("NewPortalButton — Open Portal section (#1139)", () => {
     mockRecentFails = true;
     render(<Button />);
     await userEvent.click(
-      screen.getByRole("button", { name: "More ways to launch a portal" })
+      screen.getByRole("button", { name: "Open or launch a portal" })
     );
     expect(screen.queryByText("Open Portal")).toBeNull();
     expect(

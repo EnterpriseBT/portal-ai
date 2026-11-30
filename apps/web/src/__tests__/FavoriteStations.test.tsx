@@ -176,7 +176,12 @@ const launcherWith = (
     onSubmit: jest.fn(),
     serverError: null,
   },
-  startBox: { onStart: jest.fn(), onSend: jest.fn(), serverError: null },
+  startBox: {
+    onStart: jest.fn(),
+    onSend: jest.fn(),
+    sending: false,
+    serverError: null,
+  },
   ...overrides,
 });
 

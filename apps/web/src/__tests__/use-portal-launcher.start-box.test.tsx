@@ -290,9 +290,12 @@ describe("usePortalLauncher startBox.onSend (#1139)", () => {
     expect(hasPendingFirstTurn("p-7")).toBe(false);
   });
 
-  it("is pending while a send is in flight", () => {
+  // #1139 code review: a send launches nothing, so the launch controls
+  // (which read `pending`) don't say "Launching…" during one.
+  it("reports a send in flight as sending, not as a launch", () => {
     mockSendPending = true;
     render(<Probe />);
-    expect(launcher.pending).toBe(true);
+    expect(launcher.startBox.sending).toBe(true);
+    expect(launcher.pending).toBe(false);
   });
 });

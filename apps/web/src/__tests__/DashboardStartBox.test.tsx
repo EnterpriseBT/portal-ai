@@ -64,7 +64,7 @@ const launcherWith = (
     onSubmit: jest.fn(),
     serverError: null,
   },
-  startBox: { onStart, onSend: jest.fn(), serverError: null },
+  startBox: { onStart, onSend: jest.fn(), sending: false, serverError: null },
   ...overrides,
 });
 
@@ -169,6 +169,7 @@ describe("DashboardStartBox (#1079)", () => {
       startBox: {
         onStart,
         onSend: jest.fn(),
+        sending: false,
         serverError: { message: "Couldn't start", code: "PORTAL_FAILED" },
       },
     });
@@ -333,7 +334,7 @@ describe("DashboardStartBox — recent portals (#1139)", () => {
     render(
       <Box
         launcher={launcherWith({
-          startBox: { onStart, onSend, serverError: null },
+          startBox: { onStart, onSend, sending: false, serverError: null },
         })}
       />
     );
@@ -346,5 +347,26 @@ describe("DashboardStartBox — recent portals (#1139)", () => {
     await userEvent.type(field(), "And by region?{Enter}");
     expect(onSend).toHaveBeenCalledWith("p-q3", { message: "And by region?" });
     expect(onStart).not.toHaveBeenCalled();
+  });
+});
+
+describe("DashboardStartBox — a send in flight (#1139)", () => {
+  it("holds Start while the launcher sends", () => {
+    render(
+      <Box
+        launcher={launcherWith({
+          startBox: {
+            onStart,
+            onSend: jest.fn(),
+            sending: true,
+            serverError: null,
+          },
+        })}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Start" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 });

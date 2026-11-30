@@ -118,7 +118,12 @@ const launcher = {
     onSubmit: jest.fn(),
     serverError: null,
   },
-  startBox: { onStart: jest.fn(), onSend: jest.fn(), serverError: null },
+  startBox: {
+    onStart: jest.fn(),
+    onSend: jest.fn(),
+    sending: false,
+    serverError: null,
+  },
 };
 
 const auth = {

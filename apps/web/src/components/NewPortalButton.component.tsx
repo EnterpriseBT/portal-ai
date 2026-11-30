@@ -72,8 +72,10 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
 
   const menuItems: ActionMenuItem[] = [
     // #1139: continuing comes before launching. Opening a portal creates
-    // nothing, so these rows follow neither the create gate nor a launch in
-    // flight, and they're links: they change the route.
+    // nothing, so these rows follow neither a disabled create gate nor a
+    // launch in flight, and they're links: they change the route. (A hidden
+    // gate hides the whole button, but the create gate hides only for a
+    // caller who can't read portals, who has none to open.)
     ...recentPortals.map(
       (portal): ActionMenuItem => ({
         id: `portal:${portal.id}`,
@@ -131,7 +133,7 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
       pendingLabel="Launching…"
       icon={IconName.RocketLaunch}
       menuItems={menuItems}
-      menuLabel="More ways to launch a portal"
+      menuLabel="Open or launch a portal"
       linkComponent={RouterLink}
       layout={layout}
       size="small"

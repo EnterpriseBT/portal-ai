@@ -94,7 +94,7 @@ export const DashboardStartBox: React.FC = () => {
       stations={stations}
       initialStationId={station?.id ?? null}
       gate={launcher.gate}
-      pending={launcher.pending}
+      pending={launcher.pending || launcher.startBox.sending}
       serverError={started ? launcher.startBox.serverError : null}
       onStart={handleStart}
       // #1139: the caller's latest portals, to continue one instead.

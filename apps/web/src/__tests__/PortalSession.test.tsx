@@ -198,6 +198,7 @@ const makeQueryResult = (
   isLoading: false,
   isError: false,
   isSuccess: true,
+  isFetchedAfterMount: true,
   error: null,
 });
 
@@ -995,6 +996,36 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     expect(mockSendMessage).not.toHaveBeenCalled();
     // The mark is gone, so Back and Forward don't answer it again.
     expect(router.history.location.state.pendingInitialMessage).toBeUndefined();
+  });
+
+  // #1139 code review: the start box sent a question into a portal the
+  // caller viewed minutes ago. The page first renders that visit's cached
+  // messages (newest: the old answer), then the refetch with the question.
+  it("answers a question sent into a cached portal once its fresh messages load", async () => {
+    let fresh = false;
+    mockGetPortal.mockImplementation(() =>
+      fresh
+        ? pendingTurn()
+        : {
+            ...makeQueryResult([
+              makeMessage({ id: "msg-old", role: "assistant", created: 1 }),
+            ]),
+            isFetchedAfterMount: false,
+          }
+    );
+
+    const { PortalSession } =
+      await import("../components/PortalSession.component");
+    const { rerender } = render(
+      <PortalSession portalId="portal-1" />,
+      justCreated
+    );
+    await settle();
+    expect(responseStreams()).toHaveLength(0);
+
+    fresh = true;
+    rerender(<PortalSession portalId="portal-1" />);
+    await waitFor(() => expect(responseStreams()).toHaveLength(1));
   });
 
   // #1137 code review: a failed turn stores no reply, so its question stays

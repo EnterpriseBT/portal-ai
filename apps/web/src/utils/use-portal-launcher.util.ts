@@ -103,6 +103,9 @@ export interface PortalLauncher {
     /** #1139: sends the question into one of the caller's portals, then
      *  opens it to answer. Errors show in the box. */
     onSend: (portalId: string, body: SendMessageBody) => void;
+    /** #1139: a send is in flight. Not `pending`, which the launch controls
+     *  read: a send launches nothing. */
+    sending: boolean;
     /** The last start-box create's error, else null. */
     serverError: ServerError | null;
   };
@@ -278,7 +281,7 @@ export function usePortalLauncher(): PortalLauncher {
     recentPortals,
     settling,
     gate,
-    pending: create.isPending || send.isPending,
+    pending: create.isPending,
     launch,
     chooser: {
       open: chooserOpen,
@@ -292,6 +295,7 @@ export function usePortalLauncher(): PortalLauncher {
     startBox: {
       onStart,
       onSend,
+      sending: send.isPending,
       serverError:
         surface === "startBox"
           ? toServerError(startBoxVia === "send" ? send.error : create.error)
