@@ -47,6 +47,7 @@ const launcherWith = (
   station: { id: "s-last", name: "Ops" },
   pageStation: null,
   favoriteStations: [{ id: "s-fav", name: "Finance" }],
+  recentPortals: [],
   settling: false,
   gate: { kind: "allow" } as ActionGate,
   pending: false,

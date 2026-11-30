@@ -18,6 +18,8 @@ const mockMutate = jest.fn();
 const mockCreateHook = jest.fn();
 const mockReset = jest.fn();
 const mockPortalsList = jest.fn();
+// #1139: the recent-portals query failed.
+let mockRecentFails = false;
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -57,10 +59,25 @@ jest.unstable_mockModule("../api/sdk", () => ({
     portals: {
       list: (params: unknown) => {
         mockPortalsList(params);
+        if (mockRecentFails) {
+          return {
+            data: undefined,
+            isPending: false,
+            isError: true,
+            error: { message: "Boom", code: "X" },
+          };
+        }
         return {
           data: {
             portals: mockLastPortalStationId
-              ? [{ id: "portal-0", stationId: mockLastPortalStationId }]
+              ? [
+                  {
+                    id: "portal-0",
+                    name: "Q3 review",
+                    stationId: mockLastPortalStationId,
+                    stationName: "Ops",
+                  },
+                ]
               : [],
           },
           isPending: false,
@@ -117,6 +134,7 @@ beforeEach(() => {
   mockStale = {};
   mockFavorites = [{ id: "s-fav", name: "Finance" }];
   mockFavoritesPending = false;
+  mockRecentFails = false;
   mockGate = { kind: "allow" };
   mockCreateError = null;
   mockMutate.mockReset();
@@ -283,5 +301,29 @@ describe("NewPortalButton and the shared launcher (#1076)", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     expect(() => render(<Lone />)).toThrow(/PortalLauncherProvider/);
     spy.mockRestore();
+  });
+});
+
+describe("NewPortalButton — Open Portal section (#1139)", () => {
+  it("lists the launcher's recent portals under Open Portal", async () => {
+    render(<Button />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More ways to launch a portal" })
+    );
+    const open = await screen.findByRole("menuitem", { name: /^Q3 review/ });
+    expect(open).toHaveAttribute("href", "/portals/portal-0");
+    expect(open).toHaveTextContent("Ops");
+  });
+
+  it("still launches when the recent portals fail to load", async () => {
+    mockRecentFails = true;
+    render(<Button />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "More ways to launch a portal" })
+    );
+    expect(screen.queryByText("Open Portal")).toBeNull();
+    expect(
+      screen.getByRole("menuitem", { name: "Finance" })
+    ).not.toHaveAttribute("aria-disabled");
   });
 });

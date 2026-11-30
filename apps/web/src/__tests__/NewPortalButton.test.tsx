@@ -16,6 +16,11 @@ const props = (overrides = {}) => ({
   ],
   onLaunchIn: jest.fn(),
   onChooseStation: jest.fn(),
+  recentPortals: [] as {
+    id: string;
+    name: string;
+    stationName: string | null;
+  }[],
   ...overrides,
 });
 
@@ -150,5 +155,68 @@ describe("NewPortalButtonUI (#1122)", () => {
     expect(
       main.querySelector('[data-testid="RocketLaunchIcon"]')
     ).not.toBeNull();
+  });
+});
+
+describe("NewPortalButtonUI — Open Portal section (#1139)", () => {
+  const RECENT = [
+    { id: "p1", name: "Q3 review", stationName: "Sales Ops" },
+    { id: "p2", name: "Churn drivers", stationName: null },
+  ];
+
+  it("lists the caller's latest portals first, as links, under Open Portal", async () => {
+    const { baseElement } = render(
+      <NewPortalButtonUI {...props({ recentPortals: RECENT })} />
+    );
+    await openMenu();
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Q3 reviewSales Ops",
+      "Churn drivers",
+      "Launch Portal in Sales Ops",
+      "Finance Close",
+      "Field Inspections",
+      "Choose station…",
+    ]);
+    const first = screen.getByRole("menuitem", { name: /^Q3 review/ });
+    expect(first.tagName).toBe("A");
+    expect(first).toHaveAttribute("href", "/portals/p1");
+    expect(first).toHaveAccessibleDescription("Open Portal");
+    expect(first.querySelector("svg")).not.toBeNull();
+    await expectNoAxeViolations(baseElement);
+  });
+
+  it("has no Open Portal section without recent portals", async () => {
+    render(<NewPortalButtonUI {...props()} />);
+    await openMenu();
+    expect(screen.queryByText("Open Portal")).toBeNull();
+  });
+
+  it("keeps Open Portal followable while launching is blocked", async () => {
+    render(
+      <NewPortalButtonUI
+        {...props({
+          recentPortals: RECENT,
+          gate: { kind: "disable", reason: "Ask for access to launch portals" },
+        })}
+      />
+    );
+    await openMenu();
+    const open = screen.getByRole("menuitem", { name: /^Q3 review/ });
+    expect(open).toHaveAttribute("href", "/portals/p1");
+    expect(open).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByRole("menuitem", { name: "Launch Portal in Sales Ops" })
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps Open Portal followable while a launch is in flight", async () => {
+    render(
+      <NewPortalButtonUI {...props({ recentPortals: RECENT, pending: true })} />
+    );
+    await openMenu();
+    expect(
+      screen.getByRole("menuitem", { name: /^Q3 review/ })
+    ).not.toHaveAttribute("aria-disabled");
   });
 });

@@ -164,6 +164,7 @@ const launcherWith = (
   station: null,
   pageStation: null,
   favoriteStations: [],
+  recentPortals: [],
   settling: false,
   gate: { kind: "allow" } as ActionGate,
   pending: false,

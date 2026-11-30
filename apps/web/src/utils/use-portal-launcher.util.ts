@@ -62,12 +62,24 @@ const asStation = (
   row: { id: string; name: string } | null
 ): NewPortalStation | null => (row ? { id: row.id, name: row.name } : null);
 
+/** #1139: one of the caller's latest portals, to open from the header. */
+export interface RecentPortal {
+  id: string;
+  name: string;
+  /** Null when its station is gone or unreadable. */
+  stationName: string | null;
+}
+
 export interface PortalLauncher {
   /** The station the main click starts a portal in, or null to choose. */
   station: NewPortalStation | null;
   /** The current page's station, on a station's page. */
   pageStation: NewPortalStation | null;
   favoriteStations: NewPortalStation[];
+  /** #1139: the caller's own latest portals, newest first (the query the
+   *  palette and dashboard share). Empty while loading or on a failure, so
+   *  an Open Portal list is absent rather than broken. */
+  recentPortals: RecentPortal[];
   /** The main action's station is still being worked out. */
   settling: boolean;
   gate: ActionGate;
@@ -118,6 +130,13 @@ export function usePortalLauncher(): PortalLauncher {
 
   const recent = sdk.portals.list(RECENT_PORTALS_PARAMS);
   const lastStationId = recent.data?.portals[0]?.stationId;
+  const recentPortals: RecentPortal[] = (recent.data?.portals ?? []).map(
+    (portal) => ({
+      id: portal.id,
+      name: portal.name,
+      stationName: portal.stationName ?? null,
+    })
+  );
   const last = usePortalStation(lastStationId);
 
   const favorites = sdk.stations.list({
@@ -220,6 +239,7 @@ export function usePortalLauncher(): PortalLauncher {
     station,
     pageStation,
     favoriteStations,
+    recentPortals,
     settling,
     gate,
     pending: create.isPending,

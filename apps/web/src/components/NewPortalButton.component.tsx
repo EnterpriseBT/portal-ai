@@ -3,9 +3,13 @@ import React from "react";
 import { Icon, IconName, pendingGate, SplitButton } from "@portalai/core/ui";
 import type { ActionGate, ActionMenuItem } from "@portalai/core/ui";
 
-import { LAUNCHER_SETTLING_REASON } from "../utils/use-portal-launcher.util";
+import {
+  LAUNCHER_SETTLING_REASON,
+  type RecentPortal,
+} from "../utils/use-portal-launcher.util";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
 import { CreatePortalDialog } from "./CreatePortalDialog.component";
+import { RouterLink } from "./RouterLink.component";
 
 export interface NewPortalStation {
   id: string;
@@ -28,13 +32,17 @@ export interface NewPortalButtonUIProps {
   pending?: boolean;
   /** The view decides: the full label, or an icon at narrow widths. */
   layout?: "full" | "icon";
+  /** #1139: the caller's latest portals, listed first under "Open Portal".
+   *  None, no section. */
+  recentPortals?: RecentPortal[];
 }
 
 /**
  * The header's "Launch Portal" split button (#1122; #1139: Launch Portal
  * creates, with the rocket, and Open Portal opens one). The main action names
- * the station it starts a portal in; its menu offers the page's station,
- * favorite stations (or how to add some) and "Choose station…".
+ * the station it starts a portal in; its menu offers the caller's latest
+ * portals to open (#1139), then the page's station, favorite stations (or
+ * how to add some) and "Choose station…".
  *
  * A gate that blocks the main action blocks every launch in the menu too,
  * since all of them create a portal, and so does a launch in flight.
@@ -49,6 +57,7 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
   gate,
   pending = false,
   layout = "full",
+  recentPortals = [],
 }) => {
   // Every launch in the menu follows the main action: blocked by the same
   // gate, and by a launch already in flight, so a second click can't start
@@ -62,6 +71,19 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
   const star = <Icon name={IconName.Star} fontSize="small" color="favorite" />;
 
   const menuItems: ActionMenuItem[] = [
+    // #1139: continuing comes before launching. Opening a portal creates
+    // nothing, so these rows follow neither the create gate nor a launch in
+    // flight, and they're links: they change the route.
+    ...recentPortals.map(
+      (portal): ActionMenuItem => ({
+        id: `portal:${portal.id}`,
+        label: portal.name,
+        description: portal.stationName ?? undefined,
+        section: "Open Portal",
+        icon: <Icon name={IconName.Portal} fontSize="small" />,
+        href: `/portals/${portal.id}`,
+      })
+    ),
     ...(pageStation
       ? [
           {
@@ -110,6 +132,7 @@ export const NewPortalButtonUI: React.FC<NewPortalButtonUIProps> = ({
       icon={IconName.RocketLaunch}
       menuItems={menuItems}
       menuLabel="More ways to launch a portal"
+      linkComponent={RouterLink}
       layout={layout}
       size="small"
     />
@@ -151,6 +174,7 @@ export const NewPortalButton: React.FC<NewPortalButtonProps> = ({
         }
         pageStation={launcher.pageStation}
         favoriteStations={launcher.favoriteStations}
+        recentPortals={launcher.recentPortals}
         onLaunchIn={launcher.launch}
         onChooseStation={chooser.onOpen}
         gate={gate}

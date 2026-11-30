@@ -106,6 +106,7 @@ const launcher = {
     { id: "s-ops", name: "Ops" },
     { id: "s-fin", name: "Finance" },
   ],
+  recentPortals: [],
   settling: false,
   gate: { kind: "allow" } as ActionGate,
   pending: false,
