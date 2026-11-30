@@ -10,6 +10,7 @@ import {
   Box,
   CardList,
   Button,
+  GatedButton,
   Icon,
   IconName,
   MetadataList,
@@ -18,6 +19,7 @@ import {
   PageSection,
   Stack,
   Typography,
+  pendingGate,
 } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -25,6 +27,8 @@ import EditIcon from "@mui/icons-material/Edit";
 import ShareIcon from "@mui/icons-material/IosShare";
 import { useNavigate } from "@tanstack/react-router";
 import DataResult from "../components/DataResult.component";
+import { RouterLink } from "../components/RouterLink.component";
+import { usePortalLauncherContext } from "../utils/portal-launcher.context";
 import { STATION_PAGE_INCLUDE } from "../utils/portal-station.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { PortalCardUI } from "../components/PortalCard.component";
@@ -100,7 +104,23 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
     include: STATION_PAGE_INCLUDE,
   });
   useRecordRecentVisit("station", stationRead.data?.station);
-  const createPortalMutation = sdk.portals.create();
+  // #1139: Launch Portal is the shell's one create (its gate, pending state,
+  // failure toast and refreshes), and Open Portal continues the caller's
+  // latest portal here. Open leads when there is one.
+  const launcher = usePortalLauncherContext();
+  const latestPortalRead = sdk.portals.list({
+    stationId,
+    mine: "true",
+    sortBy: "lastOpened",
+    sortOrder: "desc",
+    limit: 1,
+    offset: 0,
+  });
+  const latestPortal = latestPortalRead.data?.portals[0] ?? null;
+  const launchGate =
+    launcher.gate.kind === "allow"
+      ? pendingGate(launcher.pending, "Launching…")
+      : launcher.gate;
   const updateMutation = sdk.stations.update(stationId);
   // #284: one read drives both the attached-pack chips and the edit picker.
   const {
@@ -154,16 +174,6 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
     });
   }, [deleteStationMutation, navigate]);
 
-  const handleLaunchPortal = useCallback(() => {
-    createPortalMutation.mutate(
-      { stationId },
-      {
-        invalidate: [queryKeys.portals.root],
-        onSuccess: (data) => navigate({ to: `/portals/${data.portal.id}` }),
-      }
-    );
-  }, [createPortalMutation, stationId, navigate]);
-
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
     deletePortal(undefined, {
@@ -212,16 +222,27 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
                         />
                       }
                       primaryAction={
-                        <Button
-                          variant="contained"
-                          startIcon={<Icon name={IconName.Portal} />}
-                          onClick={handleLaunchPortal}
-                          disabled={createPortalMutation.isPending}
-                        >
-                          {createPortalMutation.isPending
-                            ? "Opening..."
-                            : "Open Portal"}
-                        </Button>
+                        <Stack direction="row" spacing={1}>
+                          {latestPortal && (
+                            <Button
+                              variant="contained"
+                              component={RouterLink}
+                              href={`/portals/${latestPortal.id}`}
+                              startIcon={<Icon name={IconName.Portal} />}
+                              aria-label={`Open Portal: ${latestPortal.name}`}
+                            >
+                              Open Portal
+                            </Button>
+                          )}
+                          <GatedButton
+                            variant={latestPortal ? "outlined" : "contained"}
+                            startIcon={<Icon name={IconName.RocketLaunch} />}
+                            onClick={() => launcher.launch(stationId)}
+                            gate={launchGate}
+                          >
+                            Launch Portal
+                          </GatedButton>
+                        </Stack>
                       }
                       secondaryActions={[
                         // #621/#688: each action is gated on its server-computed
