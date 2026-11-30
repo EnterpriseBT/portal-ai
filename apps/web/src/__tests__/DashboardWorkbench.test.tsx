@@ -207,7 +207,7 @@ describe("DashboardWorkbenchUI", () => {
     const { container } = render(<DashboardWorkbenchUI {...sections(empty)} />);
     expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
     expect(
-      screen.getByRole("form", { name: "Start a portal" })
+      screen.getByRole("form", { name: "Launch a portal" })
     ).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });

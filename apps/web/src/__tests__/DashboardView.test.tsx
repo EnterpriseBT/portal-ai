@@ -5,7 +5,7 @@ const { DashboardViewUI } = await import("../views/Dashboard.view");
 
 // Pure UI: the parts that fetch come in as nodes from the container.
 const defaultUIProps = {
-  startBox: <form aria-label="Start a portal" />,
+  startBox: <form aria-label="Launch a portal" />,
   healthCheck: <span>API connected — dev (local)</span>,
   recentPortals: <p>recent portals body</p>,
   favoriteStations: (
@@ -114,7 +114,7 @@ describe("DashboardViewUI", () => {
 
   it("puts the start box in the workbench's start slot, under the h1", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
-    const form = screen.getByRole("form", { name: "Start a portal" });
+    const form = screen.getByRole("form", { name: "Launch a portal" });
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(
       h1.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
