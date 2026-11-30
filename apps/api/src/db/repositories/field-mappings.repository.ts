@@ -11,7 +11,6 @@ import {
   and,
   not,
   asc,
-  desc,
   getTableColumns,
   type SQL,
   inArray,
@@ -202,10 +201,8 @@ export class FieldMappingsRepository extends Repository<
       .where(conditions)
       .$dynamic();
 
-    if (opts.orderBy) {
-      const orderFn = opts.orderBy.direction === "desc" ? desc : asc;
-      query = query.orderBy(orderFn(opts.orderBy.column));
-    }
+    // #1142: the base ordering (NULLS LAST on a nullable column, then id).
+    if (opts.orderBy) query = query.orderBy(...this.orderClauses(opts.orderBy));
     if (opts.limit !== undefined) query = query.limit(opts.limit);
     if (opts.offset !== undefined) query = query.offset(opts.offset);
 
@@ -248,10 +245,8 @@ export class FieldMappingsRepository extends Repository<
       .where(conditions)
       .$dynamic();
 
-    if (opts.orderBy) {
-      const orderFn = opts.orderBy.direction === "desc" ? desc : asc;
-      query = query.orderBy(orderFn(opts.orderBy.column));
-    }
+    // #1142: the base ordering (NULLS LAST on a nullable column, then id).
+    if (opts.orderBy) query = query.orderBy(...this.orderClauses(opts.orderBy));
     if (opts.limit !== undefined) query = query.limit(opts.limit);
     if (opts.offset !== undefined) query = query.offset(opts.offset);
 

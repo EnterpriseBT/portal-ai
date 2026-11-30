@@ -537,7 +537,7 @@ describe("Portal Router", () => {
     });
 
     it("#1142: include=station pages ties by id, without repeats or skips", async () => {
-      const { organizationId } = await seedUserAndOrg(
+      const { organizationId, userId } = await seedUserAndOrg(
         db as ReturnType<typeof drizzle>,
         AUTH0_ID
       );
@@ -547,6 +547,8 @@ describe("Portal Router", () => {
         createPortal(organizationId, station.id, {
           name: `Never opened ${n}`,
           lastOpened: null,
+          // The caller's own, so the test doesn't lean on reading others'.
+          createdBy: userId,
         })
       );
       await (db as ReturnType<typeof drizzle>)

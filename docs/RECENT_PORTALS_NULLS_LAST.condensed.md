@@ -23,10 +23,11 @@
 **Files**
 - Edit: `apps/api/src/db/repositories/base.repository.ts` (extract `orderClauses`, `findMany` uses it).
 - Edit: `apps/api/src/db/repositories/portals.repository.ts` (`findManyWithStation` uses it).
+- Edit: the other joined finders that built their own `ORDER BY` the same way (found in review): `connector-instances.repository.ts` (1), `field-mappings.repository.ts` (2), `portal-results.repository.ts` (1).
 
 **Tests** (`npm run test:integration -- --testPathPattern …` in `apps/api`)
-- `portal.router.integration.test.ts`: with `include=station`, a never-opened portal created after two opened ones comes last in `lastOpened` desc, and the opened ones are newest first; two never-opened portals come back in `id` order across `limit=1` pages (no repeat, no skip); `mine=true&include=station` (the launcher's params) agrees.
-- `portals.repository.integration.test.ts`: `findMany` with `include: ["station"]` orders as above (the repository path the router uses).
+- `portal.router.integration.test.ts`: with `include=station`, a never-opened portal created after two opened ones comes last in `lastOpened` desc, and the opened ones are newest first; three never-opened portals come back in `id` order in the sort's direction (descending for a desc sort) across `limit=1` pages, with no repeat or skip; `mine=true&include=station` (the launcher's params) agrees.
+- `portals.repository.integration.test.ts`: `findMany` with `include: ["station"]` orders as above and matches the plain `findMany` (the repository path the router uses).
 - The existing ordering tests (#1075, #433, keyset) stay green, proving the extraction changed nothing for the plain list.
 
 ## Smoke (manual, against your dev stack)
