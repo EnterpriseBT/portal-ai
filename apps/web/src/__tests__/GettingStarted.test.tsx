@@ -27,7 +27,7 @@ const fixture: GettingStartedStep[] = [
     ctaRoute: ApplicationRoute.Stations,
   },
   {
-    title: "Open a portal",
+    title: "Launch a portal",
     description: "Launch a portal session and start asking questions.",
     ctaLabel: "Go to Stations",
     ctaRoute: ApplicationRoute.Stations,

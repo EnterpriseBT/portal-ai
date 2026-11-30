@@ -17,6 +17,19 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect: "faq:how-do-i-connect-my-first-data-source",
   },
   { query: "What is a portal?", expect: "glossary:portal" },
+  // #1139: the start entry, however a new portal is named.
+  {
+    query: "new portal",
+    expect: "faq:how-do-i-start-asking-questions-about-my-data",
+  },
+  {
+    query: "start a portal",
+    expect: "faq:how-do-i-start-asking-questions-about-my-data",
+  },
+  {
+    query: "launch a portal",
+    expect: "faq:how-do-i-start-asking-questions-about-my-data",
+  },
   { query: "How do I create a station?", expect: "glossary:station" },
   {
     query: "why can't I see any data",

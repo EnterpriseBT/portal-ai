@@ -2,6 +2,12 @@
 
 Pins the labels, the new props and types, and the one API addition that make **Launch Portal** (create, rocket) and **Open Portal** (continue, portal icon) the app's two verbs, with Open listed first. Builds on [the discovery](OPEN_PORTALS_BEFORE_LAUNCHING.discovery.md) for [#1139](https://github.com/EnterpriseBT/portal-ai/issues/1139).
 
+## As built (implementation notes)
+
+- **The picker grew portals additively.** `StationPickerUI` keeps `selectedId` and `onSelect(stationId)`, and adds `portals`, `selectedPortalId` and `onSelectPortal`, with a `PortalOption` type. That replaces the `DestinationOption` union described below, so station-only uses were left alone. The chip's "Change destination" and the popover's "Pick a destination" apply only when portals are offered.
+- **The send is `sdk.portals.sendMessageTo()`.** It is a `url: (vars) => …` mutation that names the portal per call, instead of a `sendTarget` state. It carries the same `onPermissionDenied` as `sendMessage`.
+- **The newest-row read's tests live in `portal.router.integration.test.ts`.** They are a `PortalMessagesRepository.findNewest` describe there, rather than a new repository test file.
+
 ## Key decisions (flag for review)
 
 1. **The header's Open section is rows in the existing split menu** (discovery D1-A). The button half stays create.

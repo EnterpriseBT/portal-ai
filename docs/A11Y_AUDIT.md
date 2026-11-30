@@ -143,7 +143,7 @@ Each step says what you **do** and what you should **hear**. Anything you hear t
 | Step | Do | Expect to hear |
 |---|---|---|
 | 1 | Go to Stations, open Playground | Page titles; the station's name as a heading |
-| 2 | Start a portal and send "How many customers are there?" | The message field's label; your message; the reply announced or reachable as it arrives (4.1.3), not only visible |
+| 2 | Launch a portal and send "How many customers are there?" | The message field's label; your message; the reply announced or reachable as it arrives (4.1.3), not only visible |
 | 3 | Ask for a chart ("Chart orders by month") | The chart as an image or region with a **name**, and some text alternative to its data. Silence or "frame" alone is a finding (#796) |
 | 4 | Pin the result | The pin button's name; a confirmation announced |
 | 5 | Open Pinned results and the pin | The pinned result's title as a heading; the chart's alternative again |

@@ -477,6 +477,20 @@ describe("FAQ_ENTRIES match the shipped product (#615)", () => {
     expect(FAQ_ENTRIES.some((e) => e.question === question)).toBe(true);
   });
 
+  // #1139: Launch Portal creates and Open Portal continues. A sentence that
+  // names Open Portal is about continuing, never starting a new portal.
+  it("never calls creating a portal Open Portal", () => {
+    const sentences = [
+      ...FAQ_ENTRIES.map((e) => e.answer),
+      ...GLOSSARY_ENTRIES.map((t) => `${t.definition} ${t.example ?? ""}`),
+    ].flatMap((text) => text.split(/(?<=[.!?:;])\s+/));
+    const offending = sentences.filter(
+      (sentence) =>
+        /Open Portal/.test(sentence) && /\b(start|starts|new)\b/i.test(sentence)
+    );
+    expect(offending).toEqual([]);
+  });
+
   it("only links glossary terms that exist", () => {
     const terms = new Set(GLOSSARY_ENTRIES.map((e) => e.term));
     const missing = FAQ_ENTRIES.flatMap(

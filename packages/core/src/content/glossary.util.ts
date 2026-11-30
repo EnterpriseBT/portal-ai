@@ -239,7 +239,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Favorite",
     category: GlossaryCategory.Organization,
     definition:
-      "A station, pinned result, view or connector you starred. Favorites are personal: only you see them, and starring needs only access to see the item. Each of those lists has a Favorites button, marked with a star, that shows just your favorites without changing the order. Every favorite is listed in the Favorites group in the sidebar, sorted by name, so it's one click away on any page. Favorite stations are also listed in the Open Portal menu at the top of every page, and every favorite is listed first in the command palette. Deleting an item removes it from everyone's favorites.",
+      "A station, pinned result, view or connector you starred. Favorites are personal: only you see them, and starring needs only access to see the item. Each of those lists has a Favorites button, marked with a star, that shows just your favorites without changing the order. Every favorite is listed in the Favorites group in the sidebar, sorted by name, so it's one click away on any page. Favorite stations are also listed in the Launch Portal menu at the top of every page, and every favorite is listed first in the command palette. Deleting an item removes it from everyone's favorites.",
     example:
       "Star the three stations you open every morning, then press Favorites on the Stations page to see just those.",
     relatedTerms: [
@@ -255,7 +255,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Command Palette",
     category: GlossaryCategory.System,
     definition:
-      "The search box at the top of every page, also opened with ⌘K on a Mac or Ctrl+K elsewhere. It lists your favorites, your latest portals, the items you opened recently and actions such as starting a portal or a new station, and finds stations, pinned results, views, connectors, entities and your portals by name. Start with # to find items by tag. It only ever shows what you have access to.",
+      "The search box at the top of every page, also opened with ⌘K on a Mac or Ctrl+K elsewhere. It lists your favorites, your latest portals, the items you opened recently and actions such as launching a portal or a new station, and finds stations, pinned results, views, connectors, entities and your portals by name. Start with # to find items by tag. It only ever shows what you have access to.",
     example:
       "Press Ctrl+K, type “q3” and press Enter to open the Q3 orders view, or type #finance to see everything tagged Finance.",
     relatedTerms: ["Favorite", "Tag", "Station", "Portal"],
@@ -369,9 +369,9 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Portal",
     category: GlossaryCategory.Analytics,
     definition:
-      "A chat session where you ask questions about the data in a station; the assistant answers using the station's tool packs. Start one from the dashboard with your first question, or with Open Portal at the top of any page. A portal is only as good as the data behind it: the assistant answers from the records a station has actually imported, not from general knowledge, so a station with no connected source — or one whose records haven't been imported yet — can only answer in generalities. Ask about one thing at a time, too. A narrow question routes cleanly to the right tool; a compound one gives the assistant several jobs at once and no clear place to start. A portal is private to the person who started it: anyone else sees it only if they've been granted access to portals.",
+      "A chat session where you ask questions about the data in a station; the assistant answers using the station's tool packs. Launch one from the dashboard with your first question, or with Launch Portal at the top of any page. To continue one, use Open Portal: the top of that menu, a station's page and the command palette list your latest portals, and the dashboard's start box can send a question into one. A portal is only as good as the data behind it: the assistant answers from the records a station has actually imported, not from general knowledge, so a station with no connected source — or one whose records haven't been imported yet — can only answer in generalities. Ask about one thing at a time, too. A narrow question routes cleanly to the right tool; a compound one gives the assistant several jobs at once and no clear place to start. A portal is private to the person who started it: anyone else sees it only if they've been granted access to portals.",
     example:
-      'Open a portal on the Sales station and ask, "What was last quarter\'s revenue by region?"',
+      'Launch a portal on the Sales station and ask, "What was last quarter\'s revenue by region?"',
     relatedTerms: [
       "Station",
       "Portal Message",
@@ -524,7 +524,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     definition:
       "Giving someone access to one specific object — a station, a pinned result, or a curated view — without changing their role. A station or pin can be shared read-only or read & write with a teammate or the whole team; a curated view is shared read-only, which gives access to exactly the columns and rows it shows.",
     example:
-      'Share the "Q3 Pipeline" station read-only with the sales team so they can open portals on it but not change it.',
+      'Share the "Q3 Pipeline" station read-only with the sales team so they can launch portals on it but not change it.',
     relatedTerms: ["Station", "Curated View", "Pinned Result", "Capabilities"],
   },
   {
