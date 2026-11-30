@@ -121,6 +121,30 @@ describe("BrowseByTagUI", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("holds the list's place with a placeholder until a tag is pressed (#1150)", async () => {
+    const { container } = render(<Stateful />);
+    const placeholder = screen.getByRole("heading", {
+      level: 3,
+      name: "No tag picked",
+    });
+    expect(
+      screen.getByText(
+        "Press a tag to list everything you can see that has it."
+      )
+    ).toBeInTheDocument();
+    expect(placeholder).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+
+    const finance = screen.getByRole("button", { name: "Finance (2)" });
+
+    await userEvent.click(finance);
+    expect(screen.queryByRole("heading", { name: "No tag picked" })).toBeNull();
+    await userEvent.click(finance);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No tag picked" })
+    ).toBeInTheDocument();
+  });
+
   it("lists what has a tag when it's pressed, with each type, and hides it on a second press", async () => {
     const { container } = render(<Stateful />);
     const finance = screen.getByRole("button", { name: "Finance (2)" });
