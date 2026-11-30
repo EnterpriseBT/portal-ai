@@ -62,6 +62,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
 
 const { expectNoAxeViolations, render, screen, within } =
   await import("./test-utils");
+const { expectEmptyListHelp } = await import("./empty-list-help.assert");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { NeedsAttention, NeedsAttentionUI } =
   await import("../components/NeedsAttention.component");
@@ -87,6 +88,8 @@ describe("NeedsAttentionUI", () => {
   it("says All clear with nothing waiting", async () => {
     const { container } = render(<NeedsAttentionUI jobs={[]} />);
     expect(screen.getByText("All clear")).toBeInTheDocument();
+    // #1148: its sentence and a link to Help.
+    expectEmptyListHelp("needsAttention");
     expect(screen.queryByRole("list")).toBeNull();
     await expectNoAxeViolations(container);
   });
@@ -178,10 +181,13 @@ describe("NeedsAttention (#1083)", () => {
   it("names where each job ran, or the type alone for a job on nothing", async () => {
     mockAttention = ok([
       row("a"),
+      // Older than "a" on purpose: rows sort newest first, and two
+      // Date.now() reads a millisecond apart flipped them in CI.
       row("b", {
         type: "sql_query",
         lockScopes: [],
         target: null,
+        created: Date.now() - 2 * HOUR,
       }),
     ]);
     const { container } = render(<NeedsAttention />);

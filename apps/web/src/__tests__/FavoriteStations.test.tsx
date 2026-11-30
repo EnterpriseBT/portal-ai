@@ -26,6 +26,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
 
 const { expectNoAxeViolations, render, screen, within } =
   await import("./test-utils");
+const { expectEmptyListHelp } = await import("./empty-list-help.assert");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FavoriteStations, FavoriteStationsUI } =
   await import("../components/FavoriteStations.component");
@@ -50,13 +51,14 @@ describe("FavoriteStationsUI", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("shows only the star and the title when there are none", async () => {
+  it("says how to fill an empty section and links to Help", async () => {
     const { container } = render(
       <FavoriteStationsUI items={[]} onLaunch={jest.fn()} />
     );
     expect(screen.getByText("No favorite stations yet")).toBeInTheDocument();
-    expect(screen.queryByText(/Star a station/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+    // #1148: its sentence and a link to Help, and nothing else to act on.
+    expectEmptyListHelp("favoriteStations");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
     await expectNoAxeViolations(container);

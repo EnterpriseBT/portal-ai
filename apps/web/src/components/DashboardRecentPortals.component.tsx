@@ -15,6 +15,7 @@ import DataResult from "./DataResult.component";
 import { RouterLink } from "./RouterLink.component";
 import { sdk } from "../api/sdk";
 import { decideActionGate } from "../utils/action-gate.util";
+import { emptyListHelp } from "../utils/empty-list-help.util";
 
 /** A portal row on the dashboard. */
 export interface DashboardRecentPortal {
@@ -51,9 +52,7 @@ export const DashboardRecentPortalsUI: React.FC<
       <EmptyState
         icon={<Icon name={IconName.Portal} />}
         title="No portals yet"
-        // Names no control on the page: what starts a portal here changes as
-        // the workbench fills in (#1079, #1080).
-        description="A portal is a conversation with a station's data. The ones you open most recently show here."
+        {...emptyListHelp("recentPortals")}
       />
     );
   }

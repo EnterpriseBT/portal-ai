@@ -22,6 +22,11 @@ describe("EMPTY_LIST_HELP", () => {
         "entityGroups",
         // #1072: the Favorites toggle with nothing starred.
         "favorites",
+        // #1148: the dashboard's empty sections.
+        "favoriteStations",
+        "favoritePins",
+        "recentPortals",
+        "needsAttention",
         "jobs",
         "pinnedResults",
         "stations",
@@ -43,8 +48,34 @@ describe("EMPTY_LIST_HELP", () => {
     expect(description.length).toBeLessThanOrEqual(110);
   });
 
+  // #1148: a hint is one more short sentence, held to the same rules.
+  it.each(LISTS.filter((list) => EMPTY_LIST_HELP[list].hint))(
+    "%s's hint is one short sentence",
+    (list) => {
+      const { hint } = EMPTY_LIST_HELP[list];
+      expect(hint).toMatch(/^[A-Z][^.!?]*\.$/);
+      expect(hint!.length).toBeLessThanOrEqual(110);
+    }
+  );
+
+  // The sentence and its hint render together; keep the whole short too.
+  it.each(LISTS)("%s renders at most two short sentences", (list) => {
+    expect(emptyListHelp(list).description.length).toBeLessThanOrEqual(220);
+  });
+
+  it("reuses the list page's sentence on its dashboard section (#1148)", () => {
+    expect(emptyListHelp("favoriteStations").description).toBe(
+      `${EMPTY_LIST_HELP.stations.description} Your starred stations show here.`
+    );
+    expect(emptyListHelp("favoritePins").description).toBe(
+      `${EMPTY_LIST_HELP.pinnedResults.description} Your starred pinned results show here, live.`
+    );
+  });
+
   it.each(LISTS)("%s names no role and claims no permission", (list) => {
-    expect(EMPTY_LIST_HELP[list].description).not.toMatch(
+    expect(
+      `${EMPTY_LIST_HELP[list].description} ${EMPTY_LIST_HELP[list].hint ?? ""}`
+    ).not.toMatch(
       /\b(admin|owner|member|role|permission|allowed|access|shared with you|you can)\b/i
     );
   });

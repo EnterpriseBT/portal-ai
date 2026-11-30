@@ -8,9 +8,8 @@ import {
 
 /** #1059: the empty list shows its sentence and links to its Help entry. */
 export function expectEmptyListHelp(list: EmptyList): void {
-  expect(
-    screen.getByText(EMPTY_LIST_HELP[list].description)
-  ).toBeInTheDocument();
+  // The whole text: its sentence, and the hint after it when it has one.
+  expect(screen.getByText(emptyListHelp(list).description)).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: EMPTY_LIST_HELP[list].faq })
   ).toHaveAttribute("href", emptyListHelp(list).helpLink.href);
@@ -26,5 +25,5 @@ export async function expectFilteredEmptyKeepsNoResults(
   const { default: userEvent } = await import("@testing-library/user-event");
   await userEvent.type(screen.getByRole("textbox", { name: "Search" }), "zzz");
   expect(await screen.findByText(/No results found/)).toBeInTheDocument();
-  expect(screen.queryByText(EMPTY_LIST_HELP[list].description)).toBeNull();
+  expect(screen.queryByText(emptyListHelp(list).description)).toBeNull();
 }
