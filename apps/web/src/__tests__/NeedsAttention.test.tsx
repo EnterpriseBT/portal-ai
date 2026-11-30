@@ -181,10 +181,13 @@ describe("NeedsAttention (#1083)", () => {
   it("names where each job ran, or the type alone for a job on nothing", async () => {
     mockAttention = ok([
       row("a"),
+      // Older than "a" on purpose: rows sort newest first, and two
+      // Date.now() reads a millisecond apart flipped them in CI.
       row("b", {
         type: "sql_query",
         lockScopes: [],
         target: null,
+        created: Date.now() - 2 * HOUR,
       }),
     ]);
     const { container } = render(<NeedsAttention />);
