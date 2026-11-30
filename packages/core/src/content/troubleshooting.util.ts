@@ -183,6 +183,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "offline",
     ],
   },
+  {
+    symptom: 'A pinned result shows "Couldn\'t load this result."',
+    cause:
+      "Its saved content has a shape the chart, table or map can't draw, usually because the result was pinned by an older version of the app. The pin's other details are fine, so its page still lets you unpin, rename or tag it.",
+    fix: "Press Retry. If it keeps failing, open the portal it came from and save it again, then unpin the broken one.",
+    related: [
+      { surface: "faq", title: "How do I save results from a portal session?" },
+      { surface: "glossary", title: "Pinned Result" },
+    ],
+    aliases: [
+      "chart won't render",
+      "broken chart",
+      "table won't display",
+      "couldn't load this result",
+    ],
+  },
 ];
 
 /**

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import type { PortalResult } from "@portalai/core/models";
 import {
@@ -117,14 +117,38 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
     blocked: removing ? "Removing this pin…" : undefined,
   });
   // #1144: a pin whose content can't render fails here, not the whole page.
-  // Kept per pin, so moving to another pin starts clean; Retry remounts the
-  // content (the server answered fine, so there's nothing to refetch).
-  const [failedPinId, setFailedPinId] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const contentFailed = failedPinId === result.id;
+  // The failure belongs to the content that threw: another pin, or this one
+  // refetched with new content, gets a fresh attempt. A data refusal outranks
+  // it, since the refusal replaces the content and says why. While failed,
+  // the boundary is unmounted, so Retry (clearing the failure) remounts the
+  // content; the server answered fine, so there's nothing to refetch.
+  const [failedContent, setFailedContent] = useState<unknown>(null);
+  const contentFailed =
+    failedContent !== null && failedContent === result.content && !dataRefusal;
+  // Retry unmounts itself: send focus to the content that drew, or to the
+  // next Retry if it failed again, never to the page's start (WCAG 2.4.3).
+  const retried = useRef(false);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!retried.current) return;
+    if (contentFailed) {
+      retried.current = false;
+      retryRef.current?.focus();
+      return;
+    }
+    // The boundary reports a new failure after this commit, so wait a tick:
+    // if the content throws again, this is cancelled and the branch above
+    // focuses the new Retry instead.
+    const timer = setTimeout(() => {
+      retried.current = false;
+      contentRef.current?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [contentFailed, failedContent]);
   const handleRetry = () => {
-    setFailedPinId(null);
-    setAttempt((n) => n + 1);
+    retried.current = true;
+    setFailedContent(null);
   };
 
   return (
@@ -225,22 +249,25 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
                 variant="error"
                 message="Couldn't load this result."
               />
-              <Button variant="text" onClick={handleRetry}>
+              <Button ref={retryRef} variant="text" onClick={handleRetry}>
                 Retry
               </Button>
             </Stack>
           ) : (
-            <TileErrorBoundary
-              key={result.id}
-              resetKey={attempt}
-              onError={() => setFailedPinId(result.id)}
-            >
-              <PinnedResultContentUI
-                result={result}
-                dataRefusal={dataRefusal}
-                dataRefusalMessage={dataRefusalMessage}
-              />
-            </TileErrorBoundary>
+            // Focusable only by script, as Retry's landing place.
+            <Box ref={contentRef} tabIndex={-1}>
+              <TileErrorBoundary
+                key={result.id}
+                resetKey={0}
+                onError={() => setFailedContent(result.content)}
+              >
+                <PinnedResultContentUI
+                  result={result}
+                  dataRefusal={dataRefusal}
+                  dataRefusalMessage={dataRefusalMessage}
+                />
+              </TileErrorBoundary>
+            </Box>
           )}
         </PageSection>
       </Stack>

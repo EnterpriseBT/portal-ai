@@ -18,13 +18,16 @@
 
 - **Where:** inside `PinnedResultDetailUI`'s content `PageSection`, around `PinnedResultContentUI` only. The header stays outside, so its actions keep working.
 - **What shows:** on a caught error, the section renders `StatusMessage variant="error"` "Couldn't load this result." (the tile's words) and a Retry button. Retry remounts the content (a new `resetKey`), as the tile's does; it doesn't refetch, since the server answered fine and the fault is in rendering.
-- **State:** `failed` and `attempt` are local UI state in `PinnedResultDetailUI`, which the Component File Policy allows (the state of its own interaction). They're keyed to the pin: moving to another pin starts clean (the section is keyed by `result.id`).
+- **State:** the failure is local UI state in `PinnedResultDetailUI` (the Component File Policy allows the state of its own interaction), tied to the content that threw: another pin, or this one refetched with new content, gets a fresh attempt. A data refusal outranks it (the refusal replaces the content and says why). Retry clears it, which remounts the content.
+- **Focus:** Retry unmounts itself, so focus moves on purpose: to the next Retry if the content fails again, or to the content area (focusable by script only) if it draws, never back to the page's start (WCAG 2.4.3).
+- **Help:** a troubleshooting entry, "A pinned result shows \"Couldn't load this result.\"", with its cause and fix (Retry; else save it again from its portal and unpin the broken one).
 - **The boundary:** reused unchanged in behaviour. Its log line and comment stop saying "dashboard tile": "A pinned result failed to render", and the comment names both users. A rename (`PinRenderBoundary`) was considered and dropped: two callers, both pins, and the name still reads right for a tile.
 
 ## Plan — 1 slice
 
 **Files**
-- Edit: `apps/web/src/views/PinnedResultDetail.view.tsx` (boundary + error/Retry in the content section; keyed by pin).
+- Edit: `apps/web/src/views/PinnedResultDetail.view.tsx` (boundary + error/Retry in the content section; failure tied to content; focus after Retry).
+- Edit: `packages/core/src/content/troubleshooting.util.ts` (the entry).
 - Edit: `apps/web/src/components/TileErrorBoundary.component.tsx` (log line and comment).
 
 **Tests** (`npm run test:unit -- --testPathPattern …` in `apps/web`)
@@ -37,7 +40,7 @@
 1. Pin a data-table result from a portal (or use an existing one) and note its id.
 2. Corrupt it: `update portal_results set content = jsonb_set(content, '{columns}', '5'::jsonb) where id = '<pin id>';`
 3. Open `/portal-results/<pin id>`. Expected: the page keeps its header (name, star, Unpin, More actions, tags); the content area reads "Couldn't load this result." with Retry; the tab title is the pin's name, not "500 · Portals AI".
-4. Press Retry. Expected: the error shows again (the content is still corrupt), still contained.
+4. Press Retry with the keyboard. Expected: the error shows again (the content is still corrupt), still contained, and focus is on the new Retry.
 5. Unpin from the header. Expected: it works, and the page leaves as it does for any unpin.
 6. With a healthy pin, open its page. Expected: unchanged; no error block.
 

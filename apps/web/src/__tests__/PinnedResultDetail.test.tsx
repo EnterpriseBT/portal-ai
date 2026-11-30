@@ -215,25 +215,82 @@ describe("PinnedResultDetailUI", () => {
       await expectNoAxeViolations(container);
     });
 
-    it("remounts the content on Retry", async () => {
+    it("tries again on Retry, keeping focus on the next Retry when it fails again", async () => {
       const { default: userEvent } =
         await import("@testing-library/user-event");
+      render(<PinnedResultDetailUI {...defaultProps} result={broken} />);
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      // Still broken: the error is back, and focus is on its Retry, not lost.
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
+      );
+    });
+
+    it("lands focus on the content when Retry draws it", async () => {
+      const { default: userEvent } =
+        await import("@testing-library/user-event");
+      // Content that throws until the glitch passes. (A throw-once renderer
+      // wouldn't do: React itself re-renders once after an error.)
+      let glitching = true;
+      registerBlockRenderer("flaky-1144", () => {
+        if (glitching) throw new Error("glitch");
+        return <p>Drawn</p>;
+      });
+      const flaky = makePinnedResult({
+        type: "flaky-1144" as PortalResult["type"],
+        content: { value: 1 } as unknown as PortalResult["content"],
+      });
+      render(<PinnedResultDetailUI {...defaultProps} result={flaky} />);
+      expect(
+        screen.getByText("Couldn't load this result.")
+      ).toBeInTheDocument();
+      glitching = false;
+      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      expect(screen.getByText("Drawn")).toBeInTheDocument();
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("result-content").querySelector("[tabindex='-1']")
+        ).toHaveFocus()
+      );
+    });
+
+    it("gives new content a fresh attempt without Retry", () => {
       const { rerender } = render(
         <PinnedResultDetailUI {...defaultProps} result={broken} />
       );
-      // The content is repaired meanwhile; Retry draws it.
+      expect(
+        screen.getByText("Couldn't load this result.")
+      ).toBeInTheDocument();
+      // The same pin, refetched with content that draws.
       rerender(
         <PinnedResultDetailUI
           {...defaultProps}
           result={{ ...broken, content: { columns: ["a"], rows: [{ a: 1 }] } }}
         />
       );
+      expect(screen.queryByText("Couldn't load this result.")).toBeNull();
+      expect(screen.getByText("Table")).toBeInTheDocument();
+    });
+
+    it("lets a data refusal replace the render error", () => {
+      const { rerender } = render(
+        <PinnedResultDetailUI {...defaultProps} result={broken} />
+      );
       expect(
         screen.getByText("Couldn't load this result.")
       ).toBeInTheDocument();
-      await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+      rerender(
+        <PinnedResultDetailUI
+          {...defaultProps}
+          result={broken}
+          dataRefusal="access-lost"
+          dataRefusalMessage="You no longer have access to this pin's data."
+        />
+      );
       expect(screen.queryByText("Couldn't load this result.")).toBeNull();
-      expect(screen.getByText("Table")).toBeInTheDocument();
+      expect(
+        screen.getByText("You no longer have access to this pin's data.")
+      ).toBeInTheDocument();
     });
 
     it("starts clean on another pin", () => {
