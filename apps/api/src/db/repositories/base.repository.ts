@@ -185,37 +185,41 @@ export class Repository<
       .from(this.table as any)
       .where(conditions)
       .$dynamic();
-    if (opts.orderBy) {
-      const {
-        column: orderCol,
-        direction = "asc",
-        nulls = "last",
-      } = opts.orderBy;
-      const orderFn = direction === "desc" ? desc : asc;
-      const clauses: (SQL | ReturnType<typeof asc>)[] = [];
-      const dir = direction === "desc" ? sql`DESC` : sql`ASC`;
-      const nullsAt = nulls === "first" ? sql`NULLS FIRST` : sql`NULLS LAST`;
-      if (orderCol instanceof Column && orderCol.notNull) {
-        // A NOT NULL column keeps the plain order its index serves.
-        clauses.push(orderFn(orderCol));
-      } else {
-        // A nullable column, or a raw expression, places its NULLs as asked
-        // (last by default) in both directions. Postgres would otherwise put
-        // them first in a DESC sort, so a never-opened portal led a
-        // "lastOpened desc" list (#1075).
-        clauses.push(sql`${orderCol} ${dir} ${nullsAt}`);
-      }
-      // #433: a unique trailing tiebreaker. Without it, ties come back in an
-      // undefined order and paginating over an undefined order repeats and
-      // skips rows — every list here defaults to `sortBy=created`, and
-      // low-cardinality sort keys (status, type, name) are common.
-      const idCol = this.cols.id;
-      if (idCol && orderCol !== idCol) clauses.push(orderFn(idCol));
-      query = query.orderBy(...clauses);
-    }
+    if (opts.orderBy) query = query.orderBy(...this.orderClauses(opts.orderBy));
     if (opts.limit !== undefined) query = query.limit(opts.limit);
     if (opts.offset !== undefined) query = query.offset(opts.offset);
     return (await query) as TSelect[];
+  }
+
+  /**
+   * The `ORDER BY` for a list's `orderBy` (#1142: shared by every list path,
+   * including a repository's own joined finder, so none drifts from it).
+   */
+  protected orderClauses(
+    orderBy: NonNullable<ListOptions["orderBy"]>
+  ): (SQL | ReturnType<typeof asc>)[] {
+    const { column: orderCol, direction = "asc", nulls = "last" } = orderBy;
+    const orderFn = direction === "desc" ? desc : asc;
+    const clauses: (SQL | ReturnType<typeof asc>)[] = [];
+    const dir = direction === "desc" ? sql`DESC` : sql`ASC`;
+    const nullsAt = nulls === "first" ? sql`NULLS FIRST` : sql`NULLS LAST`;
+    if (orderCol instanceof Column && orderCol.notNull) {
+      // A NOT NULL column keeps the plain order its index serves.
+      clauses.push(orderFn(orderCol));
+    } else {
+      // A nullable column, or a raw expression, places its NULLs as asked
+      // (last by default) in both directions. Postgres would otherwise put
+      // them first in a DESC sort, so a never-opened portal led a
+      // "lastOpened desc" list (#1075, #1142).
+      clauses.push(sql`${orderCol} ${dir} ${nullsAt}`);
+    }
+    // #433: a unique trailing tiebreaker. Without it, ties come back in an
+    // undefined order and paginating over an undefined order repeats and
+    // skips rows — every list here defaults to `sortBy=created`, and
+    // low-cardinality sort keys (status, type, name) are common.
+    const idCol = this.cols.id;
+    if (idCol && orderCol !== idCol) clauses.push(orderFn(idCol));
+    return clauses;
   }
 
   /** Count rows matching an optional `where` clause (soft-delete aware). */

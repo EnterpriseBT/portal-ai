@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 
@@ -154,6 +155,47 @@ describe("PortalsRepository Integration Tests", () => {
   });
 
   // ── findRecentByOrg ────────────────────────────────────────────
+
+  // #1142: the include=station path orders exactly as the plain list does.
+  describe("findMany with include station", () => {
+    it("puts never-opened portals last and breaks ties by id, with the station's name", async () => {
+      const now = Date.now();
+      const opened = await repo.create(
+        makePortal({ name: "opened", created: now - 5000, lastOpened: now }),
+        db
+      );
+      const tiedA = await repo.create(
+        makePortal({ name: "never-a", created: now, lastOpened: null }),
+        db
+      );
+      const tiedB = await repo.create(
+        makePortal({ name: "never-b", created: now, lastOpened: null }),
+        db
+      );
+      const order = {
+        orderBy: {
+          column: schema.portals.lastOpened,
+          direction: "desc" as const,
+        },
+      };
+
+      const withStation = (await repo.findMany(
+        eq(schema.portals.organizationId, orgId),
+        { ...order, include: ["station"] },
+        db
+      )) as unknown as { id: string; stationName: string | null }[];
+      const plain = await repo.findMany(
+        eq(schema.portals.organizationId, orgId),
+        order,
+        db
+      );
+
+      const ties = [tiedA.id, tiedB.id].sort().reverse();
+      expect(withStation.map((p) => p.id)).toEqual([opened.id, ...ties]);
+      expect(plain.map((p) => p.id)).toEqual(withStation.map((p) => p.id));
+      expect(withStation[0].stationName).toBe("Test Station");
+    });
+  });
 
   describe("findRecentByOrg", () => {
     it("should return portals ordered by lastOpened desc", async () => {
