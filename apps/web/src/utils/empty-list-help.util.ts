@@ -26,9 +26,19 @@ interface EmptyListCopy {
   /** One sentence: what the list holds and what it's for. Names no role and
    *  makes no claim about what the caller may do. */
   description: string;
+  /** #1148: one more sentence after it, saying how the section fills (a
+   *  dashboard section that reuses its list's description). */
+  hint?: string;
   /** The FAQ entry's question, exactly as in `FAQ_ENTRIES`. */
   faq: string;
 }
+
+/** Shared by each list's page and its dashboard section (#1148), so the two
+ *  can't drift apart. */
+const STATION_DESCRIPTION =
+  "A station bundles the views, connectors and tool packs a portal session works with.";
+const PINNED_RESULT_DESCRIPTION =
+  "A pinned result is a chart, table, map or answer kept from a portal session.";
 
 /**
  * #1059: the one place each empty list's explainer is written, so every page
@@ -38,8 +48,7 @@ interface EmptyListCopy {
  */
 export const EMPTY_LIST_HELP: Record<EmptyList, EmptyListCopy> = {
   stations: {
-    description:
-      "A station bundles the views, connectors and tool packs a portal session works with.",
+    description: STATION_DESCRIPTION,
     faq: "What is a Station and why do I need one?",
   },
   connectors: {
@@ -78,8 +87,7 @@ export const EMPTY_LIST_HELP: Record<EmptyList, EmptyListCopy> = {
     faq: "What are column definitions and why do they matter?",
   },
   pinnedResults: {
-    description:
-      "A pinned result is a chart, table, map or answer kept from a portal session.",
+    description: PINNED_RESULT_DESCRIPTION,
     faq: "How do I save results from a portal session?",
   },
   jobs: {
@@ -94,14 +102,17 @@ export const EMPTY_LIST_HELP: Record<EmptyList, EmptyListCopy> = {
       "Favorites are the items you starred, kept in reach and seen only by you.",
     faq: "How do favorites work?",
   },
-  // #1148: the dashboard's sections, each saying how it fills and linking to
-  // its object's Help entry (not the favorites one).
+  // #1148: the dashboard's sections. The favorites ones say what their
+  // object is (as its list page does), then how the section fills, and link
+  // to that object's Help entry (not the favorites one).
   favoriteStations: {
-    description: "Star a station to keep it here.",
+    description: STATION_DESCRIPTION,
+    hint: "Star a station to keep it here.",
     faq: "What is a Station and why do I need one?",
   },
   favoritePins: {
-    description: "Star a pinned result to show it here, live.",
+    description: PINNED_RESULT_DESCRIPTION,
+    hint: "Star a pinned result to show it here, live.",
     faq: "How do I save results from a portal session?",
   },
   recentPortals: {
@@ -129,7 +140,7 @@ export interface EmptyListHelpProps {
  *  `EmptyState`, so no page supplies the link or its component itself. */
 const EMPTY_LIST_HELP_PROPS = Object.fromEntries(
   (Object.keys(EMPTY_LIST_HELP) as EmptyList[]).map((list) => {
-    const { description, faq } = EMPTY_LIST_HELP[list];
+    const { description, hint, faq } = EMPTY_LIST_HELP[list];
     const hash = helpAnchorHash({
       surface: HelpTab.Faq,
       slug: contentEntrySlug(faq),
@@ -137,7 +148,7 @@ const EMPTY_LIST_HELP_PROPS = Object.fromEntries(
     return [
       list,
       {
-        description,
+        description: hint ? `${description} ${hint}` : description,
         helpLink: { href: `/help#${hash}`, label: faq },
         linkComponent: RouterLink,
       },

@@ -24,12 +24,12 @@ Writing the props inline in each component would skip the guard (a renamed FAQ b
 
 | Key | Sentence | FAQ |
 |---|---|---|
-| `favoriteStations` | "Star a station to keep it here." | "What is a Station and why do I need one?" |
-| `favoritePins` | "Star a pinned result to show it here, live." | "How do I save results from a portal session?" |
+| `favoriteStations` | the Stations page's sentence, then "Star a station to keep it here." | "What is a Station and why do I need one?" |
+| `favoritePins` | the Pinned results page's sentence, then "Star a pinned result to show it here, live." | "How do I save results from a portal session?" |
 | `recentPortals` | "A portal is a conversation with a station's data; your most recent ones show here." | "What's the difference between a portal and a portal result?" |
 | `needsAttention` | "None of your jobs are running, failed or waiting on you." (unchanged) | "What are jobs?" |
 
-Recent portals' text was two sentences and the guard allows one, so it's reworded with the same meaning. #1081's comment in `FavoritePins` is replaced by one naming #1148. The icon becomes `IconName.Warning`.
+The favorites entries reuse their list page's sentence (one shared constant each) and add a `hint` sentence; the guard holds each sentence to one, ≤110 chars. Recent portals' text was two sentences, so it's reworded as one with the same meaning. #1081's comment in `FavoritePins` is replaced by one naming #1148. The icon becomes `IconName.Warning`.
 
 ## Plan — 1 slice
 
@@ -46,7 +46,7 @@ Recent portals' text was two sentences and the guard allows one, so it's reworde
 
 ## Smoke (manual, against your dev stack)
 
-1. As a user with no favorites, portals or jobs, open the dashboard. Expected: Favorite stations reads "Star a station to keep it here." with a "What is a Station and why do I need one?" chip; Favorite pins reads "Star a pinned result to show it here, live." with a "How do I save results from a portal session?" chip.
+1. As a user with no favorites, portals or jobs, open the dashboard. Expected: Favorite stations reads "A station bundles the views, connectors and tool packs a portal session works with. Star a station to keep it here." with a "What is a Station and why do I need one?" chip; Favorite pins reads "A pinned result is a chart, table, map or answer kept from a portal session. Star a pinned result to show it here, live." with a "How do I save results from a portal session?" chip.
 2. Recent portals reads "A portal is a conversation with a station's data; your most recent ones show here." with a chip "What's the difference between a portal and a portal result?".
 3. Needs attention reads "All clear", "None of your jobs are running, failed or waiting on you." and a "What are jobs?" chip; its header shows a warning icon, not a suitcase.
 4. Click each chip. Expected: Help opens on the FAQ tab with that entry expanded and scrolled to, without a full reload.
