@@ -57,9 +57,9 @@ export type EntityTagListResponsePayload = z.infer<
 // ── Objects carrying a tag (#1082) ────────────────────────────────────
 
 /**
- * One page of the objects carrying a tag. Not strict: the web's pagination
- * always sends `sortBy`/`sortOrder`, and this list's order is fixed (name,
- * type, id), so other keys are dropped rather than refused.
+ * One page of the objects carrying a tag. Not strict: this list's order is
+ * fixed (name, type, id), so a sort or other list key a client adds is
+ * dropped rather than refused.
  */
 export const TaggedObjectListRequestQuerySchema =
   PaginationRequestQuerySchema.pick({

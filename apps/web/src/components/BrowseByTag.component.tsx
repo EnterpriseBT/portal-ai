@@ -198,15 +198,37 @@ export const BrowseByTag: React.FC = () => {
     defaultSortOrder: "asc",
   });
   const { queryParams } = pagination;
+  // The box's text clears at once but its search commits after the
+  // debounce, so a cleared box (a new tag, or the user emptying it) drops
+  // the search now rather than querying with the old one meanwhile.
+  const search =
+    pagination.search && queryParams.search
+      ? String(queryParams.search)
+      : undefined;
   const objectsResult = sdk.entityTags.objects(
     selectedTagId ?? "",
     {
-      limit: Number(queryParams.limit),
-      offset: Number(queryParams.offset ?? 0),
-      ...(queryParams.search ? { search: String(queryParams.search) } : {}),
+      limit: pagination.limit,
+      offset: pagination.offset,
+      ...(search ? { search } : {}),
     },
     { enabled: selectedTagId !== null }
   );
+
+  // Objects untagged or deleted elsewhere can leave the page past the end:
+  // step back to the last page that has any, adjusted while rendering
+  // rather than in an effect.
+  const total = objectsResult.data?.total;
+  if (
+    objectsResult.isSuccess &&
+    total !== undefined &&
+    total > 0 &&
+    pagination.offset >= total
+  ) {
+    pagination.setOffset(
+      Math.floor((total - 1) / pagination.limit) * pagination.limit
+    );
+  }
 
   const handleSelectTag = (tagId: string | null) => {
     setSelectedTagId(tagId);

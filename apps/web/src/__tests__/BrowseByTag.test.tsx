@@ -399,11 +399,31 @@ describe("BrowseByTag (#1082)", () => {
 
     await user.click(screen.getByRole("button", { name: "Unused (0)" }));
     expect(screen.getByRole("textbox", { name: /search/i })).toHaveValue("");
-    await waitFor(() => {
-      const params = objectsCalls("t2").at(-1)![1] as Record<string, unknown>;
-      expect(params.search).toBeUndefined();
-      expect(params.offset).toBe(0);
-    });
+    // Not even the first request for the new tag carries the old search,
+    // though the cleared search commits only after the debounce.
+    const t2 = objectsCalls("t2");
+    expect(t2.length).toBeGreaterThan(0);
+    for (const [, params] of t2) {
+      expect(params).not.toHaveProperty("search");
+      expect(params).toMatchObject({ offset: 0 });
+    }
+  });
+
+  it("steps back to the last page when objects leave from under it", async () => {
+    const user = userEvent.setup();
+    mockObjectsQuery = ok({ ...objectsPage, total: 25 });
+    const { rerender } = render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 });
+
+    // Six were untagged elsewhere: page three is now past the end.
+    mockObjectsQuery = ok({ objects: [], total: 19, limit: 10, offset: 20 });
+    rerender(<BrowseByTag />);
+    await waitFor(() =>
+      expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 10 })
+    );
   });
 
   it("shows a failed objects read in the list, and the chips still work", async () => {
