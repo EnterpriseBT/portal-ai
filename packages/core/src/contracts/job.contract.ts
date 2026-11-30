@@ -30,16 +30,44 @@ export const JobListRequestQuerySchema = PaginationRequestQuerySchema.extend({
   sortBy: z.enum(["created", "status", "type"]).optional().default("created"),
   status: z.string().optional(),
   type: z.string().optional(),
+  /**
+   * #1083: only the caller's own jobs, even for a caller who reads every
+   * job in the org (the dashboard's Needs attention). As portals' `mine`.
+   */
+  mine: z.literal("true").optional(),
+  /** #1083: `target` names the object each job ran on. */
+  include: z.string().optional(),
 });
 
 export type JobListRequestQuery = z.infer<typeof JobListRequestQuerySchema>;
 
 // --- Response Schemas ---
 
+/**
+ * #1083: the object a job ran on, from its first lock scope: a connector
+ * (sync, import, clear) or an entity (revalidation, geocode, transform).
+ * Only when that object is live, in the caller's org and readable to them.
+ */
+export const JobTargetSchema = z.object({
+  kind: z.enum(["connector_instance", "entity"]),
+  id: z.string(),
+  name: z.string(),
+});
+
+export type JobTarget = z.infer<typeof JobTargetSchema>;
+
 export const JobListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     /** #689: each row with the caller's capabilities (`delete` = cancel). */
-    jobs: z.array(withCapabilities(JobSchema)),
+    jobs: z.array(
+      withCapabilities(
+        JobSchema.extend({
+          /** #1083: with `include=target`; null when there's none to name
+           *  (no lock scope, or its object is gone or unreadable). */
+          target: JobTargetSchema.nullable().optional(),
+        })
+      )
+    ),
   });
 
 export type JobListResponsePayload = z.infer<

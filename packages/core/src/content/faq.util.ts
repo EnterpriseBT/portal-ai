@@ -407,7 +407,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What are jobs?",
     answer:
-      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. While a job runs, the data it works on is locked from edits, and it unlocks when the job finishes.",
+      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. The dashboard's Needs attention section shows your own jobs that are running, stalled or waiting on you, and those that failed in the last 24 hours, each naming the connector or entity it ran on and linking to the job; a job that finishes leaves the section on its own, and a failure leaves once a later run of the same work succeeds. While a job runs, the data it works on is locked from edits, and it unlocks when the job finishes.",
     category: FAQCategory.Jobs,
     relatedGlossaryTerms: ["Job", "Job Status"],
   },
@@ -421,7 +421,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "Why did my job fail?",
     answer:
-      "Open the job from the Jobs page to see the error details — the most common causes are invalid source credentials, malformed data that fails column-definition validation, network timeouts to the source, or insufficient permissions on the connector. Fix the underlying issue and re-run the job.",
+      "Open the job from the Jobs page (or from the dashboard's Needs attention, which lists your recent failures) to see the error details — the most common causes are invalid source credentials, malformed data that fails column-definition validation, network timeouts to the source, or insufficient permissions on the connector. Fix the underlying issue and re-run the job.",
     category: FAQCategory.Jobs,
     relatedGlossaryTerms: ["Job", "Job Status", "Validation Pattern"],
   },

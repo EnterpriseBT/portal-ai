@@ -18,6 +18,7 @@ import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { PermissionService } from "../services/permission.service.js";
 import { JobPayloadRedactionService } from "../services/job-payload-redaction.service.js";
 import { JobControlService } from "../services/job-control.service.js";
+import { JobTargetService } from "../services/job-target.service.js";
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 
@@ -79,6 +80,17 @@ const SORTABLE_COLUMNS: Record<JobListRequestQuery["sortBy"], Column> = {
  *         schema:
  *           type: string
  *         description: Case-insensitive search on job type or error message
+ *       - in: query
+ *         name: mine
+ *         schema:
+ *           type: string
+ *           enum: ["true"]
+ *         description: Only the caller's own jobs, even for a caller who reads every job in the organization (#1083)
+ *       - in: query
+ *         name: include
+ *         schema:
+ *           type: string
+ *         description: "Comma-separated. `target` adds each job's target: the connector or entity it ran on, named only when live and readable to the caller, otherwise null (#1083)"
  *     responses:
  *       200:
  *         description: Paginated list of jobs
@@ -151,6 +163,10 @@ jobsRouter.get(
           filters.push(inArray(jobs.type, types as never[]));
         }
       }
+      // #1083: only the caller's own jobs.
+      if (query.mine === "true") {
+        filters.push(eq(jobs.createdBy, req.application!.metadata.userId));
+      }
       if (query.search) {
         filters.push(
           or(
@@ -193,12 +209,21 @@ jobsRouter.get(
       // #692: payloads are the creator's (and owner/admin's).
       const ctx = req.application!.metadata;
       const set = await PermissionService.loadSet(ctx);
+      // #689: with the caller's capabilities (`delete` = cancel).
+      const rows = data.map((job) => ({
+        ...JobPayloadRedactionService.redact(ctx, set, job),
+        capabilities: JobControlService.capabilities(ctx, set, job),
+      }));
+      const include = (query.include ?? "")
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const result: JobListResponsePayload = {
-        // #689: with the caller's capabilities (`delete` = cancel).
-        jobs: data.map((job) => ({
-          ...JobPayloadRedactionService.redact(ctx, set, job),
-          capabilities: JobControlService.capabilities(ctx, set, job),
-        })),
+        // #1083: after redaction, so a redacted job (scopes emptied) never
+        // names its object.
+        jobs: include.includes("target")
+          ? await JobTargetService.attach(set, ctx, rows)
+          : rows,
         total,
         limit: query.limit,
         offset: query.offset,

@@ -327,6 +327,31 @@ export class ConnectorEntitiesRepository extends Repository<
       .returning();
     return updated as ConnectorEntitySelect;
   }
+
+  /**
+   * #1083: the `id` + `label` (as `name`) of the live entities among `ids`
+   * in the org that `visible` admits (the caller's visibility predicate),
+   * to name a job's target.
+   */
+  async findNamesByIds(
+    ids: string[],
+    organizationId: string,
+    visible: SQL | undefined,
+    client: DbClient = db
+  ): Promise<{ id: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    return (client as typeof db)
+      .select({ id: connectorEntities.id, name: connectorEntities.label })
+      .from(connectorEntities)
+      .where(
+        and(
+          inArray(connectorEntities.id, ids),
+          eq(connectorEntities.organizationId, organizationId),
+          isNull(connectorEntities.deleted),
+          visible
+        )
+      );
+  }
 }
 
 /** Singleton instance. */
