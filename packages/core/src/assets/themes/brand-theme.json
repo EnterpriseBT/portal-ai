@@ -523,7 +523,8 @@
         "root": {
           "borderRadius": 6,
           "fontWeight": 500,
-          "fontSize": "0.8125rem"
+          "fontSize": "0.8125rem",
+          "maxWidth": "100%"
         },
         "colorPrimary": {
           "backgroundColor": "rgba(91,63,192,0.1)",
@@ -870,7 +871,8 @@
           "borderRadius": 10,
           "border": "1px solid #e8e5f4",
           "boxShadow": "0 4px 20px rgba(26,22,48,0.1)",
-          "backgroundColor": "#ffffff"
+          "backgroundColor": "#ffffff",
+          "maxWidth": "min(480px, calc(100% - 32px))"
         },
         "list": {
           "padding": "6px"

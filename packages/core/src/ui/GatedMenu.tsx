@@ -164,6 +164,13 @@ export const GatedMenu: React.FC<GatedMenuProps> = ({
             <ListItemText
               sx={item.color ? { color: `${item.color}.main` } : undefined}
               secondary={item.description}
+              // #1139: one line each, ending in an ellipsis. A long name (a
+              // portal's, up to 120 characters) would otherwise be cut at the
+              // menu's capped width (the theme's MuiMenu paper maxWidth).
+              slotProps={{
+                primary: { noWrap: true },
+                secondary: { noWrap: true },
+              }}
             >
               {item.label}
             </ListItemText>
