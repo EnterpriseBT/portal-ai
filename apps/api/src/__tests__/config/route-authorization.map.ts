@@ -386,7 +386,7 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
   },
   "GET /api/jobs": {
     kind: "authorized",
-    by: "org filter + visibilityPredicate job; metadata/result redacted unless creator or job control (#692)",
+    by: "org filter + visibilityPredicate job; metadata/result redacted unless creator or job control (#692); include=target names only live, in-org objects under their own visibilityPredicate, after redaction (#1083)",
   },
   "GET /api/jobs/{id}": {
     kind: "authorized",

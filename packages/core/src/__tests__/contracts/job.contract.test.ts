@@ -1,5 +1,7 @@
 import {
+  JobListRequestQuerySchema,
   JobSnapshotEventSchema,
+  JobTargetSchema,
   JobUpdateEventSchema,
 } from "../../contracts/job.contract.js";
 
@@ -72,5 +74,38 @@ describe("JobUpdateEventSchema.progressDetail (#458)", () => {
       progressDetail: { processed: -1, total: null },
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("job list: mine and include=target (#1083)", () => {
+  it("accepts mine=true and leaves it unset by default", () => {
+    expect(JobListRequestQuerySchema.parse({ mine: "true" }).mine).toBe("true");
+    expect(JobListRequestQuerySchema.parse({}).mine).toBeUndefined();
+  });
+
+  it("refuses any other mine", () => {
+    expect(JobListRequestQuerySchema.safeParse({ mine: "false" }).success).toBe(
+      false
+    );
+  });
+
+  it("takes an include", () => {
+    expect(JobListRequestQuerySchema.parse({ include: "target" }).include).toBe(
+      "target"
+    );
+  });
+
+  it("parses a connector or entity target and refuses another kind", () => {
+    expect(
+      JobTargetSchema.parse({
+        kind: "connector_instance",
+        id: "c1",
+        name: "CRM",
+      })
+    ).toEqual({ kind: "connector_instance", id: "c1", name: "CRM" });
+    expect(
+      JobTargetSchema.safeParse({ kind: "station", id: "s1", name: "x" })
+        .success
+    ).toBe(false);
   });
 });

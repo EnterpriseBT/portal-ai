@@ -131,6 +131,7 @@ import {
   EntityTagAssignmentCreateResponsePayloadSchema,
   EntityTagAssignmentListResponsePayloadSchema,
   FavoriteResponsePayloadSchema,
+  JobTargetSchema,
 } from "@portalai/core/contracts";
 import {
   EntityRecordListItemSchema,
@@ -1450,6 +1451,20 @@ const options: swaggerJsdoc.Options = {
                     allOf: [
                       { $ref: "#/components/schemas/Job" },
                       withCapabilitiesRef(false),
+                      {
+                        type: "object",
+                        properties: {
+                          // #1083: with include=target.
+                          target: {
+                            description:
+                              "With include=target: the connector or entity the job ran on (its first lock scope), or null when it has none or the object is deleted or unreadable",
+                            oneOf: [
+                              { $ref: "#/components/schemas/JobTarget" },
+                              { type: "null" },
+                            ],
+                          },
+                        },
+                      },
                     ],
                   },
                 },
@@ -1457,6 +1472,7 @@ const options: swaggerJsdoc.Options = {
             },
           ],
         },
+        JobTarget: z.toJSONSchema(JobTargetSchema, JSON_SCHEMA_OPTS),
         JobGetResponse: {
           type: "object",
           required: ["job"],

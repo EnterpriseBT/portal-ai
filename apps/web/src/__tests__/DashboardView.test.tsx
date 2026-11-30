@@ -23,6 +23,7 @@ const defaultUIProps = {
     </ul>
   ),
   browseByTag: <p>browse by tag body</p>,
+  needsAttention: <p>needs attention body</p>,
 };
 
 describe("DashboardViewUI", () => {
@@ -66,11 +67,19 @@ describe("DashboardViewUI", () => {
     ).toHaveAttribute("href", "/portal-results");
   });
 
-  it("leaves out the section a later ticket fills", () => {
-    render(<DashboardViewUI {...defaultUIProps} />);
-    expect(
-      screen.queryByRole("heading", { name: "Needs attention" })
-    ).not.toBeInTheDocument();
+  // #1083: Needs attention fills the workbench's attention slot.
+  it("renders Needs attention in the workbench, linking to all jobs", async () => {
+    const { container } = render(<DashboardViewUI {...defaultUIProps} />);
+    const slot = screen.getByTestId("workbench-attention");
+    expect(slot).toContainElement(
+      screen.getByRole("heading", { level: 2, name: "Needs attention" })
+    );
+    expect(slot).toContainElement(screen.getByText("needs attention body"));
+    expect(screen.getByRole("link", { name: "All jobs" })).toHaveAttribute(
+      "href",
+      "/jobs"
+    );
+    await expectNoAxeViolations(container);
   });
 
   // #1082: Browse by tag fills the workbench's tags slot.

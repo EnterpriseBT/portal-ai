@@ -241,7 +241,10 @@ export const BrowseByTag: React.FC = () => {
 
   const handleSelectTag = (tagId: string | null) => {
     setSelectedTagId(tagId);
-    pagination.setSearch("");
+    // Only when there's a search to drop: clearing commits after the
+    // debounce, and that commit returns to page one, so an unneeded clear
+    // would undo a page turn made in the meantime.
+    if (pagination.search) pagination.setSearch("");
     pagination.setOffset(0);
   };
 
