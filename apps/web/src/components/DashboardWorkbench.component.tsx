@@ -24,13 +24,14 @@ export interface DashboardWorkbenchUIProps {
   recent?: React.ReactNode;
   tags?: React.ReactNode;
   attention?: React.ReactNode;
-  /** #1150 review only: Recent portals on the left of the first row (and
-   *  first at phone width), stations on the right. Removed once the
-   *  Storybook review picks an order. */
-  portalsFirst?: boolean;
 }
 
 const FULL = { xs: 1, md: 5 };
+const LEFT = { xs: 1, md: 3 };
+const RIGHT = { xs: 1, md: 2 };
+/** The left or right span, or the full row when its partner is absent. */
+const span = (side: typeof LEFT, partner: React.ReactNode) =>
+  partner === undefined ? FULL : side;
 
 /**
  * The dashboard workbench (#1123, #1150): the page's one `h1`, the start box
@@ -53,14 +54,7 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
   recent,
   tags,
   attention,
-  portalsFirst = false,
 }) => {
-  const LEFT = { xs: 1, md: 3 };
-  const RIGHT = { xs: 1, md: 2 };
-  /** The left or right span, or the full row when its partner is absent. */
-  const span = (side: typeof LEFT, partner: React.ReactNode) =>
-    partner === undefined ? FULL : side;
-
   return (
     <Stack spacing={4}>
       <PageHeader
@@ -75,66 +69,32 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
         {start !== undefined && (
           <PageGridItem span={FULL}>{start}</PageGridItem>
         )}
-        {portalsFirst ? (
-          <>
-            {recent !== undefined && (
-              <PageGridItem
-                span={span(LEFT, stations)}
-                data-testid="workbench-recent"
-              >
-                <WorkbenchSectionUI
-                  title="Recent portals"
-                  icon={<Icon name={IconName.Portal} />}
-                >
-                  {recent}
-                </WorkbenchSectionUI>
-              </PageGridItem>
-            )}
-            {stations !== undefined && (
-              <PageGridItem
-                span={span(RIGHT, recent)}
-                data-testid="workbench-stations"
-              >
-                <WorkbenchSectionUI
-                  title="Favorite stations"
-                  icon={<Icon name={IconName.SatelliteAlt} />}
-                  seeAll={{ href: "/stations", label: "All stations" }}
-                >
-                  {stations}
-                </WorkbenchSectionUI>
-              </PageGridItem>
-            )}
-          </>
-        ) : (
-          <>
-            {stations !== undefined && (
-              <PageGridItem
-                span={span(LEFT, recent)}
-                data-testid="workbench-stations"
-              >
-                <WorkbenchSectionUI
-                  title="Favorite stations"
-                  icon={<Icon name={IconName.SatelliteAlt} />}
-                  seeAll={{ href: "/stations", label: "All stations" }}
-                >
-                  {stations}
-                </WorkbenchSectionUI>
-              </PageGridItem>
-            )}
-            {recent !== undefined && (
-              <PageGridItem
-                span={span(RIGHT, stations)}
-                data-testid="workbench-recent"
-              >
-                <WorkbenchSectionUI
-                  title="Recent portals"
-                  icon={<Icon name={IconName.Portal} />}
-                >
-                  {recent}
-                </WorkbenchSectionUI>
-              </PageGridItem>
-            )}
-          </>
+        {stations !== undefined && (
+          <PageGridItem
+            span={span(LEFT, recent)}
+            data-testid="workbench-stations"
+          >
+            <WorkbenchSectionUI
+              title="Favorite stations"
+              icon={<Icon name={IconName.SatelliteAlt} />}
+              seeAll={{ href: "/stations", label: "All stations" }}
+            >
+              {stations}
+            </WorkbenchSectionUI>
+          </PageGridItem>
+        )}
+        {recent !== undefined && (
+          <PageGridItem
+            span={span(RIGHT, stations)}
+            data-testid="workbench-recent"
+          >
+            <WorkbenchSectionUI
+              title="Recent portals"
+              icon={<Icon name={IconName.Portal} />}
+            >
+              {recent}
+            </WorkbenchSectionUI>
+          </PageGridItem>
         )}
         {pins !== undefined && (
           <PageGridItem span={FULL}>

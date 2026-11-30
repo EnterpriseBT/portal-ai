@@ -154,14 +154,6 @@ export const LongDescriptions: Story = {
     ),
   },
 };
-/** #1150 review: Recent portals on the left, so first at phone width. */
-export const PortalsFirst: Story = {
-  args: { ...POPULATED, portalsFirst: true },
-};
-export const PortalsFirstPhone: Story = {
-  args: { ...POPULATED, portalsFirst: true },
-  ...phone,
-};
 
 export const PopulatedDark: Story = { ...dark };
 export const NewOrgDark: Story = { args: NEW_ORG, ...dark };

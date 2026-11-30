@@ -157,17 +157,6 @@ describe("DashboardWorkbenchUI", () => {
     expect(within(attention).queryByTestId("WorkIcon")).toBeNull();
   });
 
-  // #1150 review variant, removed once an order is picked.
-  it("can put Recent portals first, keeping reading order and layout together", () => {
-    render(<DashboardWorkbenchUI {...ALL} portalsFirst />);
-    const stations = screen.getByTestId("workbench-stations");
-    const recent = screen.getByTestId("workbench-recent");
-    expect(
-      recent.compareDocumentPosition(stations) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-  });
-
   it("gives a section the full row when its partner is absent", () => {
     render(
       <DashboardWorkbenchUI

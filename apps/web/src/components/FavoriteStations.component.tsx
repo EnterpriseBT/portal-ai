@@ -79,7 +79,7 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
           action: (
             <GatedButton
               size="small"
-              variant="contained"
+              variant="outlined"
               startIcon={<Icon name={IconName.RocketLaunch} />}
               aria-label={`Launch ${station.name}`}
               gate={

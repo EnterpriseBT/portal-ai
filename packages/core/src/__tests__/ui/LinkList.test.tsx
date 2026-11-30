@@ -48,6 +48,25 @@ describe("LinkList", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("keeps rows even: a row without a description holds an empty line when others have one (#1150)", async () => {
+    const { container } = render(
+      <LinkList
+        aria-label="Stations"
+        items={[
+          { id: "a", href: "/a", primary: "Alpha", description: "About alpha" },
+          { id: "b", href: "/b", primary: "Beta" },
+        ]}
+      />
+    );
+    const spacers = screen.getAllByTestId("link-list-description-spacer");
+    expect(spacers).toHaveLength(1);
+    expect(spacers[0]).toHaveAttribute("aria-hidden", "true");
+    expect(screen.getByRole("link", { name: "Beta" })).toContainElement(
+      spacers[0]
+    );
+    await expectNoAxeViolations(container);
+  });
+
   it("renders no description line without one", () => {
     render(<LinkList aria-label="Matches" items={items} />);
     // Just the name's line.
