@@ -4,6 +4,7 @@ import { DashboardStartBox } from "../components/DashboardStartBox.component";
 import { DashboardRecentPortals } from "../components/DashboardRecentPortals.component";
 import { DashboardWorkbenchUI } from "../components/DashboardWorkbench.component";
 import { BrowseByTag } from "../components/BrowseByTag.component";
+import { NeedsAttention } from "../components/NeedsAttention.component";
 import { FavoriteStations } from "../components/FavoriteStations.component";
 import { FavoritePins } from "../components/FavoritePins.component";
 import { DeletePortalDialog } from "../components/DeletePortalDialog.component";
@@ -27,13 +28,15 @@ export interface DashboardViewUIProps {
   favoritePins: React.ReactNode;
   /** The Browse by tag body (#1082; its container fetches). */
   browseByTag: React.ReactNode;
+  /** The Needs attention body (#1083; its container fetches). */
+  needsAttention: React.ReactNode;
 }
 
 /**
  * The dashboard on the workbench layout (#1078). The start box (#1079) is
  * how a portal starts here; the header's launcher stays the shell's.
- * Favorite stations (#1080), favorite pin tiles (#1081) and Browse by tag
- * (#1082) fill their slots; a later child fills Needs attention. Pure: the container hands in each part
+ * Favorite stations (#1080), favorite pin tiles (#1081), Browse by tag
+ * (#1082) and Needs attention (#1083) fill their slots. Pure: the container hands in each part
  * that fetches.
  */
 export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
@@ -43,6 +46,7 @@ export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
   favoriteStations,
   favoritePins,
   browseByTag,
+  needsAttention,
 }) => (
   <DashboardWorkbenchUI
     headerContent={healthCheck}
@@ -51,6 +55,7 @@ export const DashboardViewUI: React.FC<DashboardViewUIProps> = ({
     pins={favoritePins}
     recent={recentPortals}
     tags={browseByTag}
+    attention={needsAttention}
   />
 );
 
@@ -100,6 +105,7 @@ export const DashboardView: React.FC = () => {
         favoriteStations={<FavoriteStations />}
         favoritePins={<FavoritePins />}
         browseByTag={<BrowseByTag />}
+        needsAttention={<NeedsAttention />}
       />
 
       <DeletePortalDialog
