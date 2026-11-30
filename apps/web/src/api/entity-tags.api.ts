@@ -70,7 +70,8 @@ export const entityTags = {
    * #1082: one page of the objects carrying a tag that the caller can read
    * (the dashboard's Browse by tag). Refetched whenever it mounts: tagging,
    * untagging or deleting an object happens on other pages, and those
-   * mutations don't invalidate tag keys.
+   * mutations don't invalidate tag keys. A caller that mounts it disabled
+   * and re-keys it passes `staleTime: 0` too (BrowseByTag does).
    */
   objects: (
     id: string,

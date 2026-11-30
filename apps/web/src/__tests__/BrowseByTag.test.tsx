@@ -16,7 +16,9 @@ type Query = {
 const mockTagsRefetch = jest.fn();
 let mockTagsQuery: Query;
 let mockObjectsQuery: Query;
-const mockTagsList = jest.fn((_params: unknown) => mockTagsQuery);
+const mockTagsList = jest.fn(
+  (_params: unknown, _options?: unknown) => mockTagsQuery
+);
 const mockObjects = jest.fn(
   (_id: string, _params: unknown, _options?: unknown) => mockObjectsQuery
 );
@@ -339,13 +341,16 @@ describe("BrowseByTag (#1082)", () => {
 
   it("asks for the first 24 tags by name with usage, and shows summed counts", async () => {
     const { container } = render(<BrowseByTag />);
-    expect(mockTagsList).toHaveBeenCalledWith({
-      include: "usage",
-      sortBy: "name",
-      sortOrder: "asc",
-      limit: 24,
-      offset: 0,
-    });
+    expect(mockTagsList).toHaveBeenCalledWith(
+      {
+        include: "usage",
+        sortBy: "name",
+        sortOrder: "asc",
+        limit: 24,
+        offset: 0,
+      },
+      expect.anything()
+    );
     const chips = within(screen.getByRole("list", { name: "Tags" }))
       .getAllByRole("button")
       .map((b) => b.textContent);
@@ -372,6 +377,19 @@ describe("BrowseByTag (#1082)", () => {
       "/views/v%2F1",
     ]);
     await expectNoAxeViolations(container);
+  });
+
+  // Smoke §4: objects renamed, deleted or tagged on other pages don't
+  // invalidate tag keys, so both reads refetch on the dashboard rather than
+  // reuse a cached copy still inside the stale window.
+  it("refetches the chips on every visit and a tag's objects on every press", () => {
+    render(<BrowseByTag />);
+    expect(mockTagsList.mock.calls.at(-1)![1]).toMatchObject({
+      refetchOnMount: "always",
+    });
+    // The objects query mounts disabled and a press only changes its key,
+    // so refetchOnMount alone never fires: it must be stale at once.
+    expect(mockObjects.mock.calls.at(-1)![2]).toMatchObject({ staleTime: 0 });
   });
 
   it("keeps the chips usable while the objects load", async () => {

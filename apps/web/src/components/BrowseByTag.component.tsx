@@ -185,13 +185,19 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
  */
 export const BrowseByTag: React.FC = () => {
   const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
-  const tagsResult = sdk.entityTags.list({
-    include: "usage",
-    sortBy: "name",
-    sortOrder: "asc",
-    limit: BROWSE_TAG_CHIP_LIMIT,
-    offset: 0,
-  });
+  // Both reads refetch on the dashboard rather than reuse a cached copy
+  // inside the stale window: tagging, renaming and deleting objects happen
+  // on other pages, and those mutations don't invalidate tag keys.
+  const tagsResult = sdk.entityTags.list(
+    {
+      include: "usage",
+      sortBy: "name",
+      sortOrder: "asc",
+      limit: BROWSE_TAG_CHIP_LIMIT,
+      offset: 0,
+    },
+    { refetchOnMount: "always" }
+  );
   // Search and paging only: this list's order is fixed (name, type, id).
   const pagination = usePagination({
     defaultSortBy: "name",
@@ -212,7 +218,10 @@ export const BrowseByTag: React.FC = () => {
       offset: pagination.offset,
       ...(search ? { search } : {}),
     },
-    { enabled: selectedTagId !== null }
+    // Mounted disabled, then re-keyed by each press, so `refetchOnMount`
+    // never fires for it: stale at once, a press refetches (showing any
+    // cached page meanwhile).
+    { enabled: selectedTagId !== null, staleTime: 0 }
   );
 
   // Objects untagged or deleted elsewhere can leave the page past the end:
