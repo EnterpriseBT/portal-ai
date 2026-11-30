@@ -286,3 +286,24 @@ describe("PageHeader titleAction (#1072)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+describe("PageHeader secondary link actions (#1139)", () => {
+  it("renders an href secondary action as a link through linkComponent", async () => {
+    const TestLink = React.forwardRef<
+      HTMLAnchorElement,
+      React.AnchorHTMLAttributes<HTMLAnchorElement>
+    >((props, ref) => <a ref={ref} data-router-link="" {...props} />);
+    TestLink.displayName = "TestLink";
+    render(
+      <PageHeader
+        title="Pin"
+        linkComponent={TestLink}
+        secondaryActions={[{ label: "Open Portal", href: "/portals/p1" }]}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const item = screen.getByRole("menuitem", { name: "Open Portal" });
+    expect(item).toHaveAttribute("href", "/portals/p1");
+    expect(item).toHaveAttribute("data-router-link");
+  });
+});

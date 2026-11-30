@@ -189,4 +189,34 @@ describe("SplitButton (#1122)", () => {
     expect(main).not.toHaveTextContent("New portal");
     await expectNoAxeViolations(container);
   });
+
+  it("renders link items through its linkComponent, in the order given (#1139)", async () => {
+    const TestLink = React.forwardRef<
+      HTMLAnchorElement,
+      React.AnchorHTMLAttributes<HTMLAnchorElement>
+    >((props, ref) => <a ref={ref} data-router-link="" {...props} />);
+    TestLink.displayName = "TestLink";
+    render(
+      <SplitButton
+        label="Launch Portal"
+        onClick={jest.fn()}
+        menuLabel="More ways to launch a portal"
+        linkComponent={TestLink}
+        menuItems={[
+          { label: "Q3 review", href: "/portals/p1", section: "Open Portal" },
+          { label: "Choose station…", onClick: jest.fn() },
+        ]}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "More ways to launch a portal" })
+    );
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual([
+      "Q3 review",
+      "Choose station…",
+    ]);
+    expect(items[0]).toHaveAttribute("data-router-link");
+    expect(items[0]).toHaveAttribute("href", "/portals/p1");
+  });
 });

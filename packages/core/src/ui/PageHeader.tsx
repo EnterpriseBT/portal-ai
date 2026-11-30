@@ -28,6 +28,8 @@ export interface PageHeaderProps {
   primaryAction?: React.ReactNode;
   /** Secondary actions rendered in a dropdown menu triggered by a "more" icon button. */
   secondaryActions?: ActionMenuItem[];
+  /** Renders `href` secondary actions as links (#1139); web passes RouterLink. */
+  linkComponent?: React.ElementType;
   /** Arbitrary content rendered below the title row (metadata, chips, description, etc.). */
   children?: React.ReactNode;
   /** Spacing between the children elements below the title row. Defaults to 1. */
@@ -46,6 +48,7 @@ export const PageHeader = React.forwardRef<HTMLDivElement, PageHeaderProps>(
       titleAction,
       primaryAction,
       secondaryActions,
+      linkComponent,
       children,
       childrenSpacing = 1,
       className,
@@ -111,7 +114,10 @@ export const PageHeader = React.forwardRef<HTMLDivElement, PageHeaderProps>(
               >
                 {primaryAction}
                 {hasSecondaryActions && (
-                  <ActionsMenu items={secondaryActions ?? []} />
+                  <ActionsMenu
+                    items={secondaryActions ?? []}
+                    linkComponent={linkComponent}
+                  />
                 )}
               </Stack>
             )}

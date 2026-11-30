@@ -28,6 +28,8 @@ export interface SplitButtonProps {
   menuItems: ActionMenuItem[];
   /** The menu button's name. Defaults to "More options for {label}". */
   menuLabel?: string;
+  /** Renders the menu's `href` items (#1139); web passes its RouterLink. */
+  linkComponent?: React.ElementType;
   /**
    * The view decides (the view owns layout): `full` shows the label,
    * `icon` shows only the icon, named by `label`.
@@ -56,6 +58,7 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
   icon = IconName.Add,
   menuItems,
   menuLabel,
+  linkComponent,
   layout = "full",
   variant = "contained",
   size = "medium",
@@ -112,6 +115,7 @@ export const SplitButton: React.FC<SplitButtonProps> = ({
         open={open}
         onClose={() => setAnchorEl(null)}
         items={items}
+        linkComponent={linkComponent}
       />
     </>
   );
