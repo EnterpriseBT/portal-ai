@@ -18,6 +18,7 @@ import { invalidPayload } from "../utils/zod-issue.util.js";
 import { DbService } from "../services/db.service.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import { AgentTurnCeilingService } from "../services/agent-turn-ceiling.service.js";
+import { PortalTurnGuardService } from "../services/portal-turn-guard.service.js";
 import {
   portals,
   portalMessages,
@@ -641,6 +642,12 @@ portalRouter.delete(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: The portal's newest turn is still generating (PORTAL_TURN_IN_PROGRESS, #1139). Nothing is written or counted against the turn ceiling
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       429:
  *         description: The org's agent-turn ceiling refused the turn (AGENT_TURN_LIMITED). Nothing is written
  *         headers:
@@ -876,6 +883,19 @@ portalRouter.post(
       ) {
         return next(
           new ApiError(404, ApiCode.STATION_NOT_FOUND, "Station not found")
+        );
+      }
+
+      // #1139: one turn at a time. A send while the newest turn is still
+      // generating (another tab, or the dashboard's start box) is refused
+      // before it's written or counted against the ceiling below.
+      if (await PortalTurnGuardService.isTurnInProgress(id)) {
+        return next(
+          new ApiError(
+            409,
+            ApiCode.PORTAL_TURN_IN_PROGRESS,
+            "This portal is still answering. Wait for the reply, then send again."
+          )
         );
       }
 

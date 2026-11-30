@@ -12,14 +12,21 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 const mockSet = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockDel = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockExists = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../utils/redis.util.js", () => ({
-  getRedisClient: () => ({ set: mockSet, del: mockDel }),
+  getRedisClient: () => ({ set: mockSet, del: mockDel, exists: mockExists }),
 }));
 
 const mockFindByPortal = jest.fn<(portalId: string) => Promise<unknown[]>>();
+const mockFindNewest = jest.fn<(portalId: string) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
-    repository: { portalMessages: { findByPortal: mockFindByPortal } },
+    repository: {
+      portalMessages: {
+        findByPortal: mockFindByPortal,
+        findNewest: mockFindNewest,
+      },
+    },
   },
 }));
 
@@ -44,6 +51,8 @@ beforeEach(() => {
   mockSet.mockReset();
   mockDel.mockReset();
   mockFindByPortal.mockReset();
+  mockExists.mockReset();
+  mockFindNewest.mockReset();
 });
 
 // ── turnLockKey ──────────────────────────────────────────────────────
@@ -147,5 +156,66 @@ describe("waitForAnswer", () => {
 
     expect(answer).toBeNull();
     expect(mockFindByPortal).toHaveBeenCalledTimes(4);
+  });
+});
+
+// ── isTurnInProgress (#1139) ─────────────────────────────────────────
+
+describe("isTurnInProgress", () => {
+  it("is true while the newest user row's turn lock is held", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockResolvedValue(1);
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      true
+    );
+    expect(mockExists).toHaveBeenCalledWith("portal-turn:portal-1:msg-user-1");
+  });
+
+  it("is false when no lock is held for the newest user row", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockResolvedValue(0);
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      false
+    );
+  });
+
+  it("is false when the newest row is an answer, without asking Redis", async () => {
+    mockFindNewest.mockResolvedValue(assistantRow);
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      false
+    );
+    expect(mockExists).not.toHaveBeenCalled();
+  });
+
+  it("checks only the newest user row's key, not an older one", async () => {
+    mockFindNewest.mockResolvedValue({ ...userRow, id: "msg-user-2" });
+    mockExists.mockImplementation(async (key) =>
+      key === "portal-turn:portal-1:msg-user-1" ? 1 : 0
+    );
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      false
+    );
+  });
+
+  it("is false for a portal with no messages", async () => {
+    mockFindNewest.mockResolvedValue(null);
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      false
+    );
+    expect(mockExists).not.toHaveBeenCalled();
+  });
+
+  it("fails open (false) when Redis errors", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
+      false
+    );
   });
 });

@@ -138,6 +138,19 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "My message wasn't sent: the portal is still answering",
+    cause:
+      "A portal answers one question at a time. While the assistant is still replying to the portal's last question (in another tab, for instance), a new message to that portal is refused so the two answers don't get mixed up.",
+    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If a reply seems stuck, open the portal: it shows the reply or says it's still being answered, and after a few minutes you can send again either way.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "still answering",
+      "portal is busy",
+      "can't send a message",
+      "message refused",
+    ],
+  },
+  {
     symptom: "A portal link says “Portal not found”",
     cause:
       "Portals are private: only the person who started a portal can open it, unless someone has been granted access to portals. A link to someone else's portal answers “not found”, as does one to a portal that was deleted, whose station was deleted, or whose creator left the organization.",

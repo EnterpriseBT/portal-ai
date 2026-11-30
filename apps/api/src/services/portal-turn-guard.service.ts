@@ -68,6 +68,35 @@ export class PortalTurnGuardService {
   }
 
   /**
+   * #1139: whether a turn is being generated for the portal's newest user
+   * row, i.e. its turn lock is held. The send route refuses a new message
+   * then, so two turns can't interleave (a second tab, or the dashboard's
+   * start box sending into a portal that's still answering). An answered
+   * newest row, or none, means no turn. Fails **open** (false) on Redis
+   * trouble, like {@link acquireTurnLock}: the guard never blocks a send on
+   * Redis health. The TTL caps how long a crashed turn's lock can refuse.
+   */
+  static async isTurnInProgress(portalId: string): Promise<boolean> {
+    const newest =
+      await DbService.repository.portalMessages.findNewest(portalId);
+    if (newest?.role !== "user") return false;
+    const key = PortalTurnGuardService.turnLockKey(portalId, newest.id);
+    try {
+      const held = await withRedisTimeout(
+        getRedisClient().exists(key),
+        "EXISTS portal-turn"
+      );
+      return held === 1;
+    } catch (err) {
+      logger.warn(
+        { err, key },
+        "portal-turn lock unreadable; failing open (accepting the send)"
+      );
+      return false;
+    }
+  }
+
+  /**
    * Release a turn lock held by this caller. Best-effort: a failure is fine —
    * the TTL reaps the key. Never throws.
    */

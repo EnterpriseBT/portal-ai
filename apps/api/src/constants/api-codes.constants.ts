@@ -420,6 +420,8 @@ export enum ApiCode {
   PORTAL_INVALID_STATION = "PORTAL_INVALID_STATION",
   PORTAL_STATION_NO_TOOLS = "PORTAL_STATION_NO_TOOLS",
   PORTAL_STREAM_FAILED = "PORTAL_STREAM_FAILED",
+  /** #1139: a message sent while the portal's newest turn is still generating. */
+  PORTAL_TURN_IN_PROGRESS = "PORTAL_TURN_IN_PROGRESS",
 
   // Toolpacks
   TOOLPACK_NOT_FOUND = "TOOLPACK_NOT_FOUND",
@@ -1005,6 +1007,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
   [ApiCode.READ_STREAM_INTERRUPTED]: "Reload to refetch the cached snapshot.",
   [ApiCode.VIZ_WIDGET_NOT_FOUND]:
     "That visualization widget wasn't found, or isn't available to your organization.",
+  [ApiCode.PORTAL_TURN_IN_PROGRESS]:
+    "Wait for the current reply to finish, then send again.",
   [ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE]:
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
