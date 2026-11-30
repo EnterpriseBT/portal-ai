@@ -56,10 +56,12 @@
 
 ## Smoke (manual, against your dev stack)
 
-1. As the e2e owner, import a small CSV, then run a sync on the Sandbox connector. Expected: while each runs, Needs attention lists "… on Sandbox" as Running, linking to its job page.
-2. When the sync completes, its row leaves the section without a reload.
-3. Make a job fail: by DB, set a `connector_sync` row of yours to `failed` with `updated = now`, then reload. Expected: a Failed row with "failed … ago". Set its `updated` to 25h ago and reload: it's gone.
-4. With that failure showing, complete a later sync of the same connector. Expected: on return to the dashboard, the failure is gone (superseded).
+Sandbox can't sync, and local jobs finish too fast to watch, so steps 1–4 drive jobs by hand: insert a `jobs` row for the e2e user (`lock_scopes = ARRAY['instance:<sandbox id>']`), and finish one live the way the worker does (update the row, then publish `{jobId, status, …}` on Redis `job:events:<id>`).
+
+1. As the e2e owner, insert an `active` `connector_sync` row on Sandbox. Expected: Needs attention lists "Sync on Sandbox" as Running, linking to its job page.
+2. Set it `completed` and publish the event. Expected: its row leaves without a reload (no new `/api/jobs` request).
+3. Insert a `failed` `connector_sync` row of yours with `updated = now`, then reload. Expected: a Failed row with its relative time ("just now"). Set its `updated` to 25h ago and reload: it's gone.
+4. With a failure showing, insert a later `completed` sync on the same connector. Expected: on return to the dashboard (reload, and in-app navigation), the failure is gone (superseded).
 5. Delete the connector a failed job ran on. Expected: that row disappears; the Jobs page still lists the job.
 6. As the member, run a job of your own. Expected: the owner's section never shows the member's job, and the member's shows only theirs.
 7. With nothing qualifying, the section reads "All clear" and keeps its place in the layout.
