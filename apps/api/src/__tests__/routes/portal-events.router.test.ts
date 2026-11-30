@@ -40,6 +40,7 @@ const mockTurnLockKey = jest.fn<(p: string, m: string) => string>(
 const mockAcquire = jest.fn<() => Promise<boolean>>();
 const mockRelease = jest.fn<() => Promise<void>>();
 const mockWaitForAnswer = jest.fn<() => Promise<unknown>>();
+const mockReleaseSend = jest.fn<(portalId: string) => Promise<void>>();
 
 jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
   PortalTurnGuardService: {
@@ -47,6 +48,7 @@ jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
     acquireTurnLock: mockAcquire,
     releaseTurnLock: mockRelease,
     waitForAnswer: mockWaitForAnswer,
+    releaseSendClaim: mockReleaseSend,
   },
 }));
 
@@ -205,6 +207,20 @@ describe("fresh pending turn", () => {
     expect(mockStreamResponse).toHaveBeenCalledTimes(1);
     expect(mockReplayTurn).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  // #1139: the turn lock now covers the portal, so the send's short claim
+  // (taken when the message was posted) is handed over.
+  it("releases the send's claim once it holds the turn", async () => {
+    mockGetPortal.mockResolvedValue(pendingTurn);
+    mockAcquire.mockResolvedValue(true);
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockReleaseSend).toHaveBeenCalledTimes(1);
+    expect(mockReleaseSend.mock.invocationCallOrder[0]).toBeGreaterThan(
+      mockAcquire.mock.invocationCallOrder[0]
+    );
   });
 
   // #687: once the stream is open, an error goes out as a stream_error

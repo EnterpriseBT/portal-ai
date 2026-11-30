@@ -1357,6 +1357,90 @@ describe("Portal Router", () => {
       });
     });
 
+    // #1139 code review: the turn lock is only taken when the reply starts
+    // streaming, after the message is saved. A short per-portal claim, taken
+    // atomically with the check, covers that gap.
+    describe("a second send before the reply starts (#1139)", () => {
+      const seedPortal = async () => {
+        const { organizationId } = await seedUserAndOrg(
+          db as ReturnType<typeof drizzle>,
+          AUTH0_ID
+        );
+        const station = createStation(organizationId);
+        await insertStation(db as ReturnType<typeof drizzle>, station);
+        const portal = createPortal(organizationId, station.id);
+        await (db as ReturnType<typeof drizzle>)
+          .insert(portals)
+          .values(portal as never);
+        return portal;
+      };
+      const claimKey = (portalId: string) => `portal-send:${portalId}`;
+      const portalIds: string[] = [];
+      afterEach(async () => {
+        if (portalIds.length) {
+          await getRedisClient().del(...portalIds.map(claimKey));
+        }
+        portalIds.length = 0;
+        jest.restoreAllMocks();
+      });
+
+      it("refuses the second of two sends, keeping one message", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(200);
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second" })
+          .expect(409);
+
+        expect(res.body.code).toBe(ApiCode.PORTAL_TURN_IN_PROGRESS);
+        const rows = await (db as ReturnType<typeof drizzle>)
+          .select()
+          .from(portalMessages)
+          .where(eq(portalMessages.portalId, portal.id));
+        expect(rows).toHaveLength(1);
+      });
+
+      it("accepts a send once the reply took over the claim", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(200);
+        await PortalTurnGuardService.releaseSendClaim(portal.id);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second" })
+          .expect(200);
+      });
+
+      it("releases the claim when the turn ceiling refuses the send", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+        jest
+          .spyOn(AgentTurnCeilingService, "checkAdmission")
+          .mockResolvedValue({
+            allowed: false,
+            retryAfterSeconds: 30,
+          } as never);
+        jest
+          .spyOn(AgentTurnCeilingService, "refusalMessage")
+          .mockReturnValue("Too many");
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(429);
+        expect(await getRedisClient().exists(claimKey(portal.id))).toBe(0);
+      });
+    });
+
     describe("PortalMessagesRepository.findNewest (#1139)", () => {
       it("returns the newest row, breaking a created tie by id", async () => {
         const { organizationId } = await seedUserAndOrg(

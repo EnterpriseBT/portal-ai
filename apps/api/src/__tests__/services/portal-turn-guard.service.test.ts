@@ -39,7 +39,7 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
-const { PortalTurnGuardService, TURN_LOCK_TTL_MS } =
+const { PortalTurnGuardService, TURN_LOCK_TTL_MS, SEND_CLAIM_TTL_MS } =
   await import("../../services/portal-turn-guard.service.js");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
@@ -217,5 +217,44 @@ describe("isTurnInProgress", () => {
     expect(await PortalTurnGuardService.isTurnInProgress("portal-1")).toBe(
       false
     );
+  });
+});
+
+// ── send claim (#1139) ───────────────────────────────────────────────
+
+describe("claimSend / releaseSendClaim", () => {
+  it("claims the portal for one send at a time (SET NX PX)", async () => {
+    mockSet.mockResolvedValue("OK");
+
+    expect(await PortalTurnGuardService.claimSend("portal-1")).toBe(true);
+    expect(mockSet).toHaveBeenCalledWith(
+      "portal-send:portal-1",
+      "1",
+      "PX",
+      SEND_CLAIM_TTL_MS,
+      "NX"
+    );
+    expect(SEND_CLAIM_TTL_MS).toBe(30_000);
+  });
+
+  it("refuses a second send while the claim is held", async () => {
+    mockSet.mockResolvedValue(null);
+
+    expect(await PortalTurnGuardService.claimSend("portal-1")).toBe(false);
+  });
+
+  it("fails open (claims) when Redis errors", async () => {
+    mockSet.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    expect(await PortalTurnGuardService.claimSend("portal-1")).toBe(true);
+  });
+
+  it("releases the claim, never throwing", async () => {
+    mockDel.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    await expect(
+      PortalTurnGuardService.releaseSendClaim("portal-1")
+    ).resolves.toBeUndefined();
+    expect(mockDel).toHaveBeenCalledWith("portal-send:portal-1");
   });
 });

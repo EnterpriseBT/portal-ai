@@ -7,6 +7,11 @@ Pins the labels, the new props and types, and the one API addition that make **L
 - **The picker grew portals additively.** `StationPickerUI` keeps `selectedId` and `onSelect(stationId)`, and adds `portals`, `selectedPortalId` and `onSelectPortal`, with a `PortalOption` type. That replaces the `DestinationOption` union described below, so station-only uses were left alone. The chip's "Change destination" and the popover's "Pick a destination" apply only when portals are offered.
 - **The send is `sdk.portals.sendMessageTo()`.** It is a `url: (vars) => …` mutation that names the portal per call, instead of a `sendTarget` state. It carries the same `onPermissionDenied` as `sendMessage`.
 - **The newest-row read's tests live in `portal.router.integration.test.ts`.** They are a `PortalMessagesRepository.findNewest` describe there, rather than a new repository test file.
+- **Code review closed the send gap (#1154).** The race window that "Risks & rollback" accepted is now closed. `POST /:id/messages` also claims `portal-send:<portalId>` with an atomic `SET NX` (`SEND_CLAIM_TTL_MS`, 30s). A send that can't claim gets the same 409. A send that writes nothing (a 429, an error) releases the claim, and the stream route releases it once it holds the turn lock. Like the turn guard, it lets the send through when Redis is down.
+- **Code review: other fixes.**
+  - The portal page answers a handed-over question only from messages fetched on this visit (`isFetchedAfterMount`), never from a cached copy.
+  - A start-box send is `startBox.sending`, not `pending`, so the launch controls don't say "Launching…" during one.
+  - The header menu is named "Open or launch a portal".
 
 ## Key decisions (flag for review)
 
