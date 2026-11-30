@@ -1,8 +1,9 @@
-import React, { useState, useCallback } from "react";
+import React, { useCallback, useRef, useState } from "react";
 
 import type { PortalResult } from "@portalai/core/models";
 import {
   Box,
+  Button,
   GatedButton,
   Icon,
   IconName,
@@ -10,6 +11,7 @@ import {
   PageHeader,
   PageSection,
   Stack,
+  StatusMessage,
 } from "@portalai/core/ui";
 import type { MetadataItem } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
@@ -31,6 +33,7 @@ import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
 import { PinnedResultContentUI } from "../components/PinnedResultContent.component";
+import { TileErrorBoundary } from "../components/TileErrorBoundary.component";
 import { useToast } from "../utils/toast.context";
 import type { PortalResultPayload } from "../api/portal-results.api";
 import { TagsDialogUI } from "../components/TagsDialog.component";
@@ -113,6 +116,24 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
     allowed: canDelete,
     blocked: removing ? "Removing this pin…" : undefined,
   });
+  // #1144: a pin whose content can't render fails here, not the whole page.
+  // The failure belongs to the content that threw: another pin, or this one
+  // refetched with new content, gets a fresh attempt. A data refusal outranks
+  // it, since the refusal replaces the content and says why. While failed,
+  // the boundary is unmounted, so Retry (clearing the failure) remounts the
+  // content; the server answered fine, so there's nothing to refetch.
+  const [failedContent, setFailedContent] = useState<unknown>(null);
+  const contentFailed =
+    failedContent !== null && failedContent === result.content && !dataRefusal;
+  // Retry unmounts itself, and whether the content then draws isn't known
+  // until its data arrives. So focus moves first to the section around both
+  // outcomes, which never unmounts: it's never lost to the page's start
+  // (WCAG 2.4.3), and the next Tab reaches Retry or the content.
+  const sectionRef = useRef<HTMLDivElement>(null);
+  const handleRetry = () => {
+    sectionRef.current?.focus();
+    setFailedContent(null);
+  };
 
   return (
     <Box>
@@ -205,11 +226,38 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
         </PageHeader>
 
         <PageSection variant="outlined" data-testid="result-content">
-          <PinnedResultContentUI
-            result={result}
-            dataRefusal={dataRefusal}
-            dataRefusalMessage={dataRefusalMessage}
-          />
+          {/* Focusable only by script, as Retry's landing place. */}
+          <Box
+            ref={sectionRef}
+            tabIndex={-1}
+            role="region"
+            aria-label={`${result.name} content`}
+          >
+            {contentFailed ? (
+              // The dashboard tile's words for the same failure (#1081).
+              <Stack spacing={1} alignItems="flex-start">
+                <StatusMessage
+                  variant="error"
+                  message="Couldn't load this result."
+                />
+                <Button variant="text" onClick={handleRetry}>
+                  Retry
+                </Button>
+              </Stack>
+            ) : (
+              <TileErrorBoundary
+                key={result.id}
+                resetKey={0}
+                onError={() => setFailedContent(result.content)}
+              >
+                <PinnedResultContentUI
+                  result={result}
+                  dataRefusal={dataRefusal}
+                  dataRefusalMessage={dataRefusalMessage}
+                />
+              </TileErrorBoundary>
+            )}
+          </Box>
         </PageSection>
       </Stack>
     </Box>
