@@ -66,6 +66,10 @@ describe("FavoritePinsUI", () => {
     expect(screen.getByText("No favorite pins yet")).toBeInTheDocument();
     // #1148: its sentence and a link to Help.
     expectEmptyListHelp("favoritePins");
+    // #1150: under the section's h2, not beside it.
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No favorite pins yet" })
+    ).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });
 

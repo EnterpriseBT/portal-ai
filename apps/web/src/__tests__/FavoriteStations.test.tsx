@@ -39,16 +39,87 @@ const items = [
 ];
 
 describe("FavoriteStationsUI", () => {
-  it("lists one card per favorite station", async () => {
+  it("lists one row per favorite station (#1150)", async () => {
     const { container } = render(
       <FavoriteStationsUI items={items} onLaunch={jest.fn()} />
     );
     const list = screen.getByRole("list", { name: "Favorite stations" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
     expect(
-      screen.getByRole("link", { name: "Field Inspections" })
+      screen.getByRole("link", { name: /^Field Inspections/ })
     ).toHaveAttribute("href", "/stations/s2");
+    // Rows, not cards: no heading per station.
+    expect(screen.queryByRole("heading", { level: 3 })).toBeNull();
     await expectNoAxeViolations(container);
+  });
+
+  it("shows a description on one line with its full text as the tooltip, and the last portal", () => {
+    const long =
+      "GL accounts, journal entries, the close calendar and every reconciliation the team runs at month end.";
+    render(
+      <FavoriteStationsUI
+        items={[
+          {
+            station: { id: "s1", name: "Finance Close", description: long },
+            lastActivity: Date.now() - 2 * 3600_000,
+          },
+        ]}
+        onLaunch={jest.fn()}
+      />
+    );
+    expect(screen.getByText(long)).toHaveAttribute("title", long);
+    expect(screen.getByText(/^Last portal /)).toBeInTheDocument();
+  });
+
+  it("names Launch by its station, beside the link rather than in it", async () => {
+    const onLaunch = jest.fn();
+    const { default: userEvent } = await import("@testing-library/user-event");
+    render(<FavoriteStationsUI items={items} onLaunch={onLaunch} />);
+    const launch = screen.getByRole("button", {
+      name: "Launch Field Inspections",
+    });
+    expect(launch).toHaveTextContent("Launch");
+    expect(
+      screen.getByRole("link", { name: /^Field Inspections/ })
+    ).not.toContainElement(launch);
+    await userEvent.click(launch);
+    expect(onLaunch).toHaveBeenCalledWith("s2");
+  });
+
+  it("renders a launch gate's reason, and no Launch on hide", () => {
+    render(
+      <FavoriteStationsUI
+        items={[
+          {
+            ...items[0],
+            launchGate: {
+              kind: "disable",
+              reason: "Ask for access to start portals",
+            },
+          },
+          { ...items[1], launchGate: { kind: "hide" } },
+        ]}
+        onLaunch={jest.fn()}
+      />
+    );
+    const launch = screen.getByRole("button", { name: "Launch Finance Close" });
+    expect(launch).toHaveAttribute("aria-disabled", "true");
+    expect(launch).toHaveAccessibleDescription(
+      expect.stringContaining("Ask for access to start portals")
+    );
+    expect(
+      screen.queryByRole("button", { name: "Launch Field Inspections" })
+    ).toBeNull();
+  });
+
+  it("puts its empty title under the section's h2 (#1150)", () => {
+    render(<FavoriteStationsUI items={[]} onLaunch={jest.fn()} />);
+    expect(
+      screen.getByRole("heading", {
+        level: 3,
+        name: "No favorite stations yet",
+      })
+    ).toBeInTheDocument();
   });
 
   it("says how to fill an empty section and links to Help", async () => {
@@ -132,23 +203,23 @@ describe("FavoriteStations (#1080)", () => {
     });
   });
 
-  it("shows each card's last portal, or that there is none", () => {
+  it("shows each row's last portal, or that there is none", () => {
     render(<Section launcher={launcherWith()} />);
     expect(screen.getByText("Last portal 2h ago")).toBeInTheDocument();
     expect(screen.getByText("No portals yet")).toBeInTheDocument();
   });
 
-  it("launches through the shell launcher, Launching… on that card and every other gated", async () => {
+  it("launches through the shell launcher, Launching… on that row and every other gated", async () => {
     const user = userEvent.setup();
     const launch = jest.fn();
     const { rerender } = render(
       <Section launcher={launcherWith({ launch })} />
     );
-    await user.click(screen.getAllByRole("button", { name: "Launch" })[0]);
+    await user.click(screen.getAllByRole("button", { name: /^Launch / })[0]);
     expect(launch).toHaveBeenCalledWith("s1");
 
     rerender(<Section launcher={launcherWith({ launch, pending: true })} />);
-    const [first, second] = screen.getAllByRole("button", { name: "Launch" });
+    const [first, second] = screen.getAllByRole("button", { name: /^Launch / });
     expect(first).toHaveAccessibleDescription(
       expect.stringContaining("Launching…")
     );
@@ -161,9 +232,9 @@ describe("FavoriteStations (#1080)", () => {
     expect(launch).toHaveBeenCalledTimes(1);
   });
 
-  it("gates every card, none Launching…, during a launch from elsewhere", () => {
+  it("gates every row, none Launching…, during a launch from elsewhere", () => {
     render(<Section launcher={launcherWith({ pending: true })} />);
-    for (const button of screen.getAllByRole("button", { name: "Launch" })) {
+    for (const button of screen.getAllByRole("button", { name: /^Launch / })) {
       expect(button).toHaveAttribute("aria-disabled", "true");
       expect(button).toHaveAccessibleDescription(
         expect.stringContaining("Starting a portal…")
@@ -177,12 +248,12 @@ describe("FavoriteStations (#1080)", () => {
     const { rerender } = render(
       <Section launcher={launcherWith({ launch })} />
     );
-    await user.click(screen.getAllByRole("button", { name: "Launch" })[0]);
+    await user.click(screen.getAllByRole("button", { name: /^Launch / })[0]);
     rerender(<Section launcher={launcherWith({ launch, pending: true })} />);
     rerender(<Section launcher={launcherWith({ launch, pending: false })} />);
     // The header's launcher starts another create.
     rerender(<Section launcher={launcherWith({ launch, pending: true })} />);
-    const [first] = screen.getAllByRole("button", { name: "Launch" });
+    const [first] = screen.getAllByRole("button", { name: /^Launch / });
     expect(first).toHaveAccessibleDescription(
       expect.stringContaining("Starting a portal…")
     );
@@ -191,7 +262,7 @@ describe("FavoriteStations (#1080)", () => {
     );
   });
 
-  it("gates every card's Launch by the launcher's gate", () => {
+  it("gates every row's Launch by the launcher's gate", () => {
     render(
       <Section
         launcher={launcherWith({
@@ -202,7 +273,7 @@ describe("FavoriteStations (#1080)", () => {
         })}
       />
     );
-    for (const button of screen.getAllByRole("button", { name: "Launch" })) {
+    for (const button of screen.getAllByRole("button", { name: /^Launch / })) {
       expect(button).toHaveAttribute("aria-disabled", "true");
       expect(button).toHaveAccessibleDescription(
         expect.stringContaining("Ask for access to create portals")

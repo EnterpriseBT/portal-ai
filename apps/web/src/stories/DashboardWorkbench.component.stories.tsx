@@ -19,6 +19,7 @@ import { StartBoxUI } from "../components/StartBox.component";
 import {
   ATTENTION_JOBS,
   FAVORITE_STATIONS,
+  FAVORITE_STATIONS_LONG,
   RECENT_PORTALS,
   STATIONS,
 } from "./dashboard-fixtures";
@@ -141,8 +142,26 @@ const phone = { parameters: { viewport: { defaultViewport: "mobile1" } } };
 export const Populated: Story = {};
 export const NewOrg: Story = { args: NEW_ORG };
 export const Mixed: Story = { args: MIXED };
-/** The bottom row stacks at phone width. */
+/** Every row stacks at phone width, in reading order: stations, portals,
+ *  pins, tags, attention. */
 export const Phone: Story = { ...phone };
+/** #1150: long station descriptions keep every row one height. */
+export const LongDescriptions: Story = {
+  args: {
+    ...POPULATED,
+    stations: (
+      <FavoriteStationsUI items={FAVORITE_STATIONS_LONG} onLaunch={fn()} />
+    ),
+  },
+};
+/** #1150 review: Recent portals on the left, so first at phone width. */
+export const PortalsFirst: Story = {
+  args: { ...POPULATED, portalsFirst: true },
+};
+export const PortalsFirstPhone: Story = {
+  args: { ...POPULATED, portalsFirst: true },
+  ...phone,
+};
 
 export const PopulatedDark: Story = { ...dark };
 export const NewOrgDark: Story = { args: NEW_ORG, ...dark };

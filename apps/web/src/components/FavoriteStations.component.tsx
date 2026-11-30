@@ -3,20 +3,20 @@ import React, { useState } from "react";
 import type { StationListResponsePayload } from "@portalai/core/contracts";
 import {
   Button,
-  CardList,
   EmptyState,
+  GatedButton,
   Icon,
   IconName,
+  LinkList,
   Stack,
   StatusMessage,
   pendingGate,
+  type ActionGate,
 } from "@portalai/core/ui";
+import { DateFactory } from "@portalai/core/utils";
 
 import DataResult from "./DataResult.component";
-import {
-  FavoriteStationCardUI,
-  type FavoriteStationItem,
-} from "./FavoriteStationCard.component";
+import { RouterLink } from "./RouterLink.component";
 import { sdk } from "../api/sdk";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
 import { emptyListHelp } from "../utils/empty-list-help.util";
@@ -24,14 +24,27 @@ import { emptyListHelp } from "../utils/empty-list-help.util";
 /** How many favorite stations the dashboard shows (#1080). */
 export const FAVORITE_STATIONS_DASHBOARD_MAX = 6;
 
+/** One favorite station on the dashboard. */
+export interface FavoriteStationItem {
+  station: { id: string; name: string; description?: string | null };
+  /** When the caller last opened a portal in it (epoch ms), or null. */
+  lastActivity: number | null;
+  /** Whether the caller may launch a portal here. Omitted = allow. */
+  launchGate?: ActionGate;
+  /** A launch from this row is in flight. */
+  launching?: boolean;
+}
+
 export interface FavoriteStationsUIProps {
   items: FavoriteStationItem[];
   onLaunch: (stationId: string) => void;
 }
 
 /**
- * The dashboard's favorite stations (#1123): one card per starred station,
- * up to three across on a wide screen, or, with none starred, a compact empty state.
+ * The dashboard's favorite stations (#1150): one compact row per starred
+ * station, its name linking to the station, its description cut to one line,
+ * its last portal, and Launch beside the link (named by its station, as row
+ * actions are, #794). With none starred, the section's empty state.
  */
 export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
   items,
@@ -43,21 +56,45 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.StarBorder} />}
         title="No favorite stations yet"
+        headingLevel={3}
         {...emptyListHelp("favoriteStations")}
       />
     );
   }
 
   return (
-    <CardList aria-label="Favorite stations" columns={{ xs: 1, sm: 2, md: 3 }}>
-      {items.map((item) => (
-        <FavoriteStationCardUI
-          key={item.station.id}
-          {...item}
-          onLaunch={onLaunch}
-        />
-      ))}
-    </CardList>
+    <LinkList
+      aria-label="Favorite stations"
+      linkComponent={RouterLink}
+      items={items.map(
+        ({ station, lastActivity, launchGate, launching = false }) => ({
+          id: station.id,
+          href: `/stations/${station.id}`,
+          primary: station.name,
+          description: station.description || undefined,
+          secondary:
+            lastActivity === null
+              ? "No portals yet"
+              : `Last portal ${DateFactory.relativeTime(lastActivity)}`,
+          action: (
+            <GatedButton
+              size="small"
+              variant="contained"
+              startIcon={<Icon name={IconName.RocketLaunch} />}
+              aria-label={`Launch ${station.name}`}
+              gate={
+                launchGate && launchGate.kind !== "allow"
+                  ? launchGate
+                  : pendingGate(launching, "Launching…")
+              }
+              onClick={() => onLaunch(station.id)}
+            >
+              Launch
+            </GatedButton>
+          ),
+        })
+      )}
+    />
   );
 };
 
@@ -65,7 +102,7 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
  * The dashboard's Favorite stations (#1080): the caller's first six starred
  * stations they can read, by name, each with their own last portal there.
  * Launch goes through the shell's one launcher (one create, its gate and its
- * failure toast); "Launching…" shows only on the card that started it, since
+ * failure toast); "Launching…" shows only on the row that started it, since
  * the launcher's pending state is shared by every path.
  */
 export const FavoriteStations: React.FC = () => {
@@ -80,7 +117,7 @@ export const FavoriteStations: React.FC = () => {
     offset: 0,
   });
 
-  // A finished launch releases its card, so a later launch from another path
+  // A finished launch releases its row, so a later launch from another path
   // never shows here. Adjusted while rendering when `pending` changes (React's
   // "storing information from previous renders"), not in an effect.
   const [wasPending, setWasPending] = useState(launcher.pending);
@@ -121,7 +158,7 @@ export const FavoriteStations: React.FC = () => {
                 description: row.description,
               },
               lastActivity: row.lastPortalAt ?? null,
-              // Any launch in flight gates every card: a second station's
+              // Any launch in flight gates every row: a second station's
               // create isn't deduped, so it would make a second portal.
               launchGate:
                 launcher.gate.kind === "allow" &&

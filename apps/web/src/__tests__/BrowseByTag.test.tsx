@@ -262,7 +262,9 @@ describe("BrowseByTagUI", () => {
     const { container } = render(
       <BrowseByTagUI tags={[]} selectedTagId={null} onSelectTag={jest.fn()} />
     );
-    expect(screen.getByText("No tags yet")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No tags yet" })
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "How do tags work?" })
     ).toBeInTheDocument();

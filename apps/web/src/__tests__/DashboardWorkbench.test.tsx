@@ -116,8 +116,8 @@ describe("DashboardWorkbenchUI", () => {
       screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)
     ).toEqual([
       "Favorite stations",
-      "Favorite pins",
       "Recent portals",
+      "Favorite pins",
       "Browse by tag",
       "Needs attention",
     ]);
@@ -125,20 +125,29 @@ describe("DashboardWorkbenchUI", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("puts Browse by tag under Recent portals, and Needs attention beside both", () => {
+  // #1150: stations and portals first, side by side; tags and attention last.
+  it("puts Recent portals beside Favorite stations, above the pins", () => {
     render(<DashboardWorkbenchUI {...ALL} />);
     const h2 = (name: string) =>
       screen.getByRole("heading", { level: 2, name });
-    const left = screen.getByTestId("workbench-recent-and-tags");
-    const right = screen.getByTestId("workbench-attention");
-    expect(left).toContainElement(h2("Recent portals"));
-    expect(left).toContainElement(h2("Browse by tag"));
-    expect(right).toContainElement(h2("Needs attention"));
-    expect(right).not.toContainElement(h2("Recent portals"));
-    // Reading order follows the layout: the left column, then the right.
+    const stations = screen.getByTestId("workbench-stations");
+    const recent = screen.getByTestId("workbench-recent");
+    expect(stations).toContainElement(h2("Favorite stations"));
+    expect(recent).toContainElement(h2("Recent portals"));
+    const follows = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // Reading order follows the layout: left, then right, row by row.
+    expect(follows(stations, recent)).toBe(true);
+    expect(follows(recent, h2("Favorite pins"))).toBe(true);
     expect(
-      left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+      follows(h2("Favorite pins"), screen.getByTestId("workbench-tags"))
+    ).toBe(true);
+    expect(
+      follows(
+        screen.getByTestId("workbench-tags"),
+        screen.getByTestId("workbench-attention")
+      )
+    ).toBe(true);
   });
 
   it("marks Needs attention with a warning icon (#1148)", () => {
@@ -148,9 +157,27 @@ describe("DashboardWorkbenchUI", () => {
     expect(within(attention).queryByTestId("WorkIcon")).toBeNull();
   });
 
-  it("gives Needs attention the full row when the left column is empty", () => {
-    render(<DashboardWorkbenchUI attention={body("attention")} />);
-    expect(screen.queryByTestId("workbench-recent-and-tags")).toBeNull();
+  // #1150 review variant, removed once an order is picked.
+  it("can put Recent portals first, keeping reading order and layout together", () => {
+    render(<DashboardWorkbenchUI {...ALL} portalsFirst />);
+    const stations = screen.getByTestId("workbench-stations");
+    const recent = screen.getByTestId("workbench-recent");
+    expect(
+      recent.compareDocumentPosition(stations) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("gives a section the full row when its partner is absent", () => {
+    render(
+      <DashboardWorkbenchUI
+        recent={body("recent")}
+        attention={body("attention")}
+      />
+    );
+    expect(screen.queryByTestId("workbench-stations")).toBeNull();
+    expect(screen.queryByTestId("workbench-tags")).toBeNull();
+    expect(screen.getByTestId("workbench-recent")).toBeInTheDocument();
     expect(screen.getByTestId("workbench-attention")).toBeInTheDocument();
   });
 

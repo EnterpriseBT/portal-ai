@@ -24,18 +24,25 @@ export interface DashboardWorkbenchUIProps {
   recent?: React.ReactNode;
   tags?: React.ReactNode;
   attention?: React.ReactNode;
+  /** #1150 review only: Recent portals on the left of the first row (and
+   *  first at phone width), stations on the right. Removed once the
+   *  Storybook review picks an order. */
+  portalsFirst?: boolean;
 }
 
 const FULL = { xs: 1, md: 5 };
 
 /**
- * The dashboard workbench (#1123): the page's one `h1`, the start box (a
- * named form, so it needs no heading of its own), then the sections as
- * `h2`s. Favorite stations and pins take full rows. Below them, Recent
- * portals with Browse by tag under it fill the left three fifths, and Needs
- * attention runs down the right beside both. Everything stacks at phone
- * width, in that reading order. Sections that show favorites link to their
- * list's page (#1078); Recent portals has no list page.
+ * The dashboard workbench (#1123, #1150): the page's one `h1`, the start box
+ * (a named form, so it needs no heading of its own), then the sections as
+ * `h2`s. Favorite stations (left three fifths) and Recent portals (right two
+ * fifths) share the first row, since a portal runs on a station and those
+ * are the sections used most. Favorite pins takes the next full row. Browse
+ * by tag (left) and Needs attention (right) share the last. A row whose
+ * partner is absent takes the full width. Everything stacks at phone width
+ * in reading order: left, then right, row by row. Sections that show
+ * favorites link to their list's page (#1078); Recent portals has no list
+ * page.
  */
 export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
   headerAction,
@@ -46,9 +53,13 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
   recent,
   tags,
   attention,
+  portalsFirst = false,
 }) => {
-  const hasLeft = recent !== undefined || tags !== undefined;
-  const hasRight = attention !== undefined;
+  const LEFT = { xs: 1, md: 3 };
+  const RIGHT = { xs: 1, md: 2 };
+  /** The left or right span, or the full row when its partner is absent. */
+  const span = (side: typeof LEFT, partner: React.ReactNode) =>
+    partner === undefined ? FULL : side;
 
   return (
     <Stack spacing={4}>
@@ -64,16 +75,66 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
         {start !== undefined && (
           <PageGridItem span={FULL}>{start}</PageGridItem>
         )}
-        {stations !== undefined && (
-          <PageGridItem span={FULL}>
-            <WorkbenchSectionUI
-              title="Favorite stations"
-              icon={<Icon name={IconName.SatelliteAlt} />}
-              seeAll={{ href: "/stations", label: "All stations" }}
-            >
-              {stations}
-            </WorkbenchSectionUI>
-          </PageGridItem>
+        {portalsFirst ? (
+          <>
+            {recent !== undefined && (
+              <PageGridItem
+                span={span(LEFT, stations)}
+                data-testid="workbench-recent"
+              >
+                <WorkbenchSectionUI
+                  title="Recent portals"
+                  icon={<Icon name={IconName.Portal} />}
+                >
+                  {recent}
+                </WorkbenchSectionUI>
+              </PageGridItem>
+            )}
+            {stations !== undefined && (
+              <PageGridItem
+                span={span(RIGHT, recent)}
+                data-testid="workbench-stations"
+              >
+                <WorkbenchSectionUI
+                  title="Favorite stations"
+                  icon={<Icon name={IconName.SatelliteAlt} />}
+                  seeAll={{ href: "/stations", label: "All stations" }}
+                >
+                  {stations}
+                </WorkbenchSectionUI>
+              </PageGridItem>
+            )}
+          </>
+        ) : (
+          <>
+            {stations !== undefined && (
+              <PageGridItem
+                span={span(LEFT, recent)}
+                data-testid="workbench-stations"
+              >
+                <WorkbenchSectionUI
+                  title="Favorite stations"
+                  icon={<Icon name={IconName.SatelliteAlt} />}
+                  seeAll={{ href: "/stations", label: "All stations" }}
+                >
+                  {stations}
+                </WorkbenchSectionUI>
+              </PageGridItem>
+            )}
+            {recent !== undefined && (
+              <PageGridItem
+                span={span(RIGHT, stations)}
+                data-testid="workbench-recent"
+              >
+                <WorkbenchSectionUI
+                  title="Recent portals"
+                  icon={<Icon name={IconName.Portal} />}
+                >
+                  {recent}
+                </WorkbenchSectionUI>
+              </PageGridItem>
+            )}
+          </>
         )}
         {pins !== undefined && (
           <PageGridItem span={FULL}>
@@ -86,35 +147,23 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
             </WorkbenchSectionUI>
           </PageGridItem>
         )}
-        {hasLeft && (
+        {tags !== undefined && (
           <PageGridItem
-            span={hasRight ? { xs: 1, md: 3 } : FULL}
-            data-testid="workbench-recent-and-tags"
+            span={span(LEFT, attention)}
+            data-testid="workbench-tags"
           >
-            <Stack spacing={3}>
-              {recent !== undefined && (
-                <WorkbenchSectionUI
-                  title="Recent portals"
-                  icon={<Icon name={IconName.Portal} />}
-                >
-                  {recent}
-                </WorkbenchSectionUI>
-              )}
-              {tags !== undefined && (
-                <WorkbenchSectionUI
-                  title="Browse by tag"
-                  icon={<Icon name={IconName.Label} />}
-                  seeAll={{ href: "/tags", label: "All tags" }}
-                >
-                  {tags}
-                </WorkbenchSectionUI>
-              )}
-            </Stack>
+            <WorkbenchSectionUI
+              title="Browse by tag"
+              icon={<Icon name={IconName.Label} />}
+              seeAll={{ href: "/tags", label: "All tags" }}
+            >
+              {tags}
+            </WorkbenchSectionUI>
           </PageGridItem>
         )}
-        {hasRight && (
+        {attention !== undefined && (
           <PageGridItem
-            span={hasLeft ? { xs: 1, md: 2 } : FULL}
+            span={span(RIGHT, tags)}
             data-testid="workbench-attention"
           >
             <WorkbenchSectionUI

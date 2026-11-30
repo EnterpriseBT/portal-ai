@@ -46,6 +46,10 @@ describe("DashboardRecentPortalsUI", () => {
     expect(screen.getByText("No portals yet")).toBeInTheDocument();
     // #1148: its sentence and a link to Help.
     expectEmptyListHelp("recentPortals");
+    // #1150: under the section's h2, not beside it.
+    expect(
+      screen.getByRole("heading", { level: 3, name: "No portals yet" })
+    ).toBeInTheDocument();
     // It names no control the page may not have yet (#1079, #1080).
     expect(screen.queryByText(/Ask a question above/)).not.toBeInTheDocument();
     await expectNoAxeViolations(container);

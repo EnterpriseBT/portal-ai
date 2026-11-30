@@ -101,6 +101,7 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.Label} />}
         title="No tags yet"
+        headingLevel={3}
         {...emptyListHelp("tags")}
       />
     );

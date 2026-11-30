@@ -48,13 +48,12 @@ export const LinkList: React.FC<LinkListProps> = ({
 }) => (
   <List aria-label={ariaLabel} id={id} disablePadding dense>
     {items.map((item, i) => (
-      <ListItem
-        key={item.id}
-        disablePadding
-        divider={i < items.length - 1}
-        secondaryAction={item.action}
-      >
-        <ListItemButton component={linkComponent} href={item.href}>
+      <ListItem key={item.id} disablePadding divider={i < items.length - 1}>
+        <ListItemButton
+          component={linkComponent}
+          href={item.href}
+          sx={{ flex: 1, minWidth: 0 }}
+        >
           <Stack
             direction="row"
             spacing={1.5}
@@ -95,6 +94,13 @@ export const LinkList: React.FC<LinkListProps> = ({
             )}
           </Stack>
         </ListItemButton>
+        {/* #1150: in the row's flow, not MUI's absolutely placed
+            secondaryAction, whose 48px slot fits only an icon button. */}
+        {item.action && (
+          <Box display="flex" alignItems="center" flexShrink={0} px={1}>
+            {item.action}
+          </Box>
+        )}
       </ListItem>
     ))}
   </List>

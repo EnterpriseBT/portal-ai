@@ -42,6 +42,7 @@ export const NeedsAttentionUI: React.FC<NeedsAttentionUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.CheckCircle} />}
         title="All clear"
+        headingLevel={3}
         {...emptyListHelp("needsAttention")}
       />
     );

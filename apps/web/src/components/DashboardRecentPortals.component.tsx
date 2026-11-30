@@ -52,6 +52,7 @@ export const DashboardRecentPortalsUI: React.FC<
       <EmptyState
         icon={<Icon name={IconName.Portal} />}
         title="No portals yet"
+        headingLevel={3}
         {...emptyListHelp("recentPortals")}
       />
     );
