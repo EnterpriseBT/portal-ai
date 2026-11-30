@@ -52,6 +52,7 @@ export const FavoritePinsUI: React.FC<FavoritePinsUIProps> = ({
         icon={<Icon name={IconName.PushPin} />}
         title="No favorite pins yet"
         // #1148: how the section fills, and a link to Help.
+        headingLevel={3}
         {...emptyListHelp("favoritePins")}
       />
     );

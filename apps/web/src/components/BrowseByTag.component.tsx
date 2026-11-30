@@ -101,11 +101,13 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.Label} />}
         title="No tags yet"
+        headingLevel={3}
         {...emptyListHelp("tags")}
       />
     );
   }
 
+  const tagsHelp = emptyListHelp("tags");
   const handleToggle = (tagId: string) =>
     onSelectTag(tagId === selectedTagId ? null : tagId);
 
@@ -130,6 +132,20 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
           </Box>
         ))}
       </Stack>
+      {!selected && (
+        // #1150: the list's place holds a block like the other sections'
+        // empty states, so the section isn't bare beside Needs attention.
+        <Box>
+          <EmptyState
+            icon={<Icon name={IconName.Label} />}
+            title="No tag picked"
+            description="Press a tag to list everything you can see that has it."
+            headingLevel={3}
+            helpLink={tagsHelp.helpLink}
+            linkComponent={tagsHelp.linkComponent}
+          />
+        </Box>
+      )}
       {selected && (
         <Stack id={listId} spacing={1}>
           {matchesToolbar}

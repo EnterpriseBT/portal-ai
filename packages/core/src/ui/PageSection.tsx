@@ -25,6 +25,9 @@ export interface PageSectionProps {
   spacing?: number;
   /** Optional padding applied inside the section (useful with "outlined" variant). */
   padding?: number;
+  /** #1150: fill the height of its grid cell, so sections side by side in a
+   *  row share one height (the shorter one's content stays at the top). */
+  fillHeight?: boolean;
   className?: string;
   [key: `data-${string}`]: string;
 }
@@ -40,6 +43,7 @@ export const PageSection = React.forwardRef<HTMLDivElement, PageSectionProps>(
       variant = "outlined",
       spacing = 2,
       padding,
+      fillHeight = false,
       className,
       ...rest
     },
@@ -118,7 +122,10 @@ export const PageSection = React.forwardRef<HTMLDivElement, PageSectionProps>(
           ref={ref}
           variant="outlined"
           className={className}
-          sx={{ p: padding ?? 2.5 }}
+          sx={{
+            p: padding ?? 2.5,
+            ...(fillHeight && { height: "100%", boxSizing: "border-box" }),
+          }}
           {...rest}
         >
           {content}
@@ -127,7 +134,12 @@ export const PageSection = React.forwardRef<HTMLDivElement, PageSectionProps>(
     }
 
     return (
-      <Box ref={ref} className={className} {...rest}>
+      <Box
+        ref={ref}
+        className={className}
+        sx={fillHeight ? { height: "100%" } : undefined}
+        {...rest}
+      >
         {content}
       </Box>
     );

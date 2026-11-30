@@ -1,5 +1,5 @@
 import type { StationOption } from "../components/StationPicker.component";
-import type { FavoriteStationItem } from "../components/FavoriteStationCard.component";
+import type { FavoriteStationItem } from "../components/FavoriteStations.component";
 import type { DashboardRecentPortal } from "../components/DashboardRecentPortals.component";
 import type { TagCountChipUIProps } from "../components/TagCountChip.component";
 import type { AttentionJob } from "../components/AttentionJobRow.component";
@@ -42,6 +42,21 @@ export const FAVORITE_STATIONS: FavoriteStationItem[] = [
     lastActivity: null,
   },
 ];
+
+/** #1150: descriptions long enough to be cut, to check rows keep one height. */
+export const FAVORITE_STATIONS_LONG: FavoriteStationItem[] =
+  FAVORITE_STATIONS.map((item, i) =>
+    i % 2 === 0
+      ? {
+          ...item,
+          station: {
+            ...item.station,
+            description:
+              "GL accounts, journal entries, the close calendar, intercompany eliminations and every reconciliation the team signs off at month end.",
+          },
+        }
+      : item
+  );
 
 export const RECENT_PORTALS: DashboardRecentPortal[] = [
   {

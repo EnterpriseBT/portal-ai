@@ -90,6 +90,10 @@ describe("NeedsAttentionUI", () => {
     expect(screen.getByText("All clear")).toBeInTheDocument();
     // #1148: its sentence and a link to Help.
     expectEmptyListHelp("needsAttention");
+    // #1150: under the section's h2, not beside it.
+    expect(
+      screen.getByRole("heading", { level: 3, name: "All clear" })
+    ).toBeInTheDocument();
     expect(screen.queryByRole("list")).toBeNull();
     await expectNoAxeViolations(container);
   });

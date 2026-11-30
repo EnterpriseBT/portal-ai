@@ -11,7 +11,7 @@ const defaultUIProps = {
   favoriteStations: (
     <ul aria-label="Favorite stations">
       <li>
-        <h3>Finance Close</h3>
+        <a href="/stations/s1">Finance Close</a>
       </li>
     </ul>
   ),
@@ -37,7 +37,7 @@ describe("DashboardViewUI", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Dashboard" })
     ).toBeInTheDocument();
-    const workbench = screen.getByTestId("workbench-recent-and-tags");
+    const workbench = screen.getByTestId("workbench-recent");
     expect(workbench).toContainElement(
       screen.getByRole("heading", { name: "Recent portals" })
     );
@@ -85,7 +85,7 @@ describe("DashboardViewUI", () => {
   // #1082: Browse by tag fills the workbench's tags slot.
   it("renders Browse by tag in the workbench, linking to all tags", async () => {
     const { container } = render(<DashboardViewUI {...defaultUIProps} />);
-    const workbench = screen.getByTestId("workbench-recent-and-tags");
+    const workbench = screen.getByTestId("workbench-tags");
     expect(workbench).toContainElement(
       screen.getByRole("heading", { level: 2, name: "Browse by tag" })
     );
@@ -119,24 +119,20 @@ describe("DashboardViewUI", () => {
     expect(
       h1.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    expect(
-      screen.getByTestId("workbench-recent-and-tags")
-    ).not.toContainElement(form);
+    expect(screen.getByTestId("workbench-stations")).not.toContainElement(form);
   });
 
-  // #1080: the favorite stations section, in the workbench's stations slot.
-  it("renders Favorite stations under its h2, cards as h3s", async () => {
+  // #1080: the favorite stations section, in the workbench's stations slot
+  // (#1150: rows of links, not h3 cards).
+  it("renders Favorite stations under its h2", async () => {
     const { container } = render(<DashboardViewUI {...defaultUIProps} />);
     const h2 = screen.getByRole("heading", {
       level: 2,
       name: "Favorite stations",
     });
-    const card = screen.getByRole("heading", {
-      level: 3,
-      name: "Finance Close",
-    });
+    const row = screen.getByRole("link", { name: "Finance Close" });
     expect(
-      h2.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+      h2.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     await expectNoAxeViolations(container);
   });
