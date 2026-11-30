@@ -814,6 +814,42 @@ describe("EntityTagAssignmentsRepository.findTaggedObjects (#1082)", () => {
     expect(result.rows.some((r) => r.type === "station")).toBe(false);
   });
 
+  // An assignment row stamped with this org but pointing at another org's
+  // object (never written by the API, which checks the target's org) must
+  // not reach a count or a list: both check the object's own org.
+  it("never counts or lists another org's object behind a row stamped with this org", async () => {
+    await tagAll();
+    other = await seedPopulatedOrg(db, "tag-objects-forged");
+    await db.insert(schema.entityTagAssignments).values({
+      ...row(),
+      connectorEntityId: null,
+      stationId: other.stationId,
+      portalResultId: null,
+      connectorInstanceId: null,
+      curatedViewId: null,
+      entityTagId: tagId,
+    } as never);
+
+    const counts = await repo.countObjectsByTag(
+      "station",
+      [tagId],
+      org.orgId,
+      undefined,
+      client()
+    );
+    expect(counts.get(tagId)).toBe(1);
+
+    const listed = await repo.findTaggedObjects(
+      tagId,
+      org.orgId,
+      all(),
+      page,
+      client()
+    );
+    expect(listed.total).toBe(5);
+    expect(listed.rows.map((r) => r.id)).not.toContain(other.stationId);
+  });
+
   it("leaves out another org's objects carrying the tag", async () => {
     await tagAll();
     other = await seedPopulatedOrg(db, "tag-objects-other");

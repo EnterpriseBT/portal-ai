@@ -315,6 +315,9 @@ export class EntityTagAssignmentsRepository extends Repository<
         and(
           inArray(entityTagAssignments.entityTagId, tagIds),
           eq(entityTagAssignments.organizationId, organizationId),
+          // The object itself must be in the org: a count never includes an
+          // object outside it, whatever org the assignment row carries.
+          eq(table.organizationId, organizationId),
           isNull(entityTagAssignments.deleted),
           isNull(table.deleted),
           visible
