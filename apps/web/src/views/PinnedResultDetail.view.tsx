@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 
 import type { PortalResult } from "@portalai/core/models";
 import {
@@ -125,29 +125,13 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   const [failedContent, setFailedContent] = useState<unknown>(null);
   const contentFailed =
     failedContent !== null && failedContent === result.content && !dataRefusal;
-  // Retry unmounts itself: send focus to the content that drew, or to the
-  // next Retry if it failed again, never to the page's start (WCAG 2.4.3).
-  const retried = useRef(false);
-  const retryRef = useRef<HTMLButtonElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!retried.current) return;
-    if (contentFailed) {
-      retried.current = false;
-      retryRef.current?.focus();
-      return;
-    }
-    // The boundary reports a new failure after this commit, so wait a tick:
-    // if the content throws again, this is cancelled and the branch above
-    // focuses the new Retry instead.
-    const timer = setTimeout(() => {
-      retried.current = false;
-      contentRef.current?.focus();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [contentFailed, failedContent]);
+  // Retry unmounts itself, and whether the content then draws isn't known
+  // until its data arrives. So focus moves first to the section around both
+  // outcomes, which never unmounts: it's never lost to the page's start
+  // (WCAG 2.4.3), and the next Tab reaches Retry or the content.
+  const sectionRef = useRef<HTMLDivElement>(null);
   const handleRetry = () => {
-    retried.current = true;
+    sectionRef.current?.focus();
     setFailedContent(null);
   };
 
@@ -242,20 +226,25 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
         </PageHeader>
 
         <PageSection variant="outlined" data-testid="result-content">
-          {contentFailed ? (
-            // The dashboard tile's words for the same failure (#1081).
-            <Stack spacing={1} alignItems="flex-start">
-              <StatusMessage
-                variant="error"
-                message="Couldn't load this result."
-              />
-              <Button ref={retryRef} variant="text" onClick={handleRetry}>
-                Retry
-              </Button>
-            </Stack>
-          ) : (
-            // Focusable only by script, as Retry's landing place.
-            <Box ref={contentRef} tabIndex={-1}>
+          {/* Focusable only by script, as Retry's landing place. */}
+          <Box
+            ref={sectionRef}
+            tabIndex={-1}
+            role="region"
+            aria-label={`${result.name} content`}
+          >
+            {contentFailed ? (
+              // The dashboard tile's words for the same failure (#1081).
+              <Stack spacing={1} alignItems="flex-start">
+                <StatusMessage
+                  variant="error"
+                  message="Couldn't load this result."
+                />
+                <Button variant="text" onClick={handleRetry}>
+                  Retry
+                </Button>
+              </Stack>
+            ) : (
               <TileErrorBoundary
                 key={result.id}
                 resetKey={0}
@@ -267,8 +256,8 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
                   dataRefusalMessage={dataRefusalMessage}
                 />
               </TileErrorBoundary>
-            </Box>
-          )}
+            )}
+          </Box>
         </PageSection>
       </Stack>
     </Box>

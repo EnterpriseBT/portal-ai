@@ -215,15 +215,17 @@ describe("PinnedResultDetailUI", () => {
       await expectNoAxeViolations(container);
     });
 
-    it("tries again on Retry, keeping focus on the next Retry when it fails again", async () => {
+    it("tries again on Retry, keeping focus in the section when it fails again", async () => {
       const { default: userEvent } =
         await import("@testing-library/user-event");
       render(<PinnedResultDetailUI {...defaultProps} result={broken} />);
       await userEvent.click(screen.getByRole("button", { name: "Retry" }));
-      // Still broken: the error is back, and focus is on its Retry, not lost.
-      await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Retry" })).toHaveFocus()
-      );
+      // Still broken: the error is back, and focus stayed in the section
+      // (not lost to the page), with Retry its next Tab.
+      expect(
+        screen.getByRole("region", { name: "Revenue Summary content" })
+      ).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
     });
 
     it("lands focus on the content when Retry draws it", async () => {
@@ -247,11 +249,9 @@ describe("PinnedResultDetailUI", () => {
       glitching = false;
       await userEvent.click(screen.getByRole("button", { name: "Retry" }));
       expect(screen.getByText("Drawn")).toBeInTheDocument();
-      await waitFor(() =>
-        expect(
-          screen.getByTestId("result-content").querySelector("[tabindex='-1']")
-        ).toHaveFocus()
-      );
+      expect(
+        screen.getByRole("region", { name: "Revenue Summary content" })
+      ).toHaveFocus();
     });
 
     it("gives new content a fresh attempt without Retry", () => {
