@@ -170,10 +170,10 @@ const TAG_SUGGESTIONS = 8;
 const SEARCH_FAILED = "Couldn’t search. Try again.";
 
 /**
- * The command palette, wired (#1076). Home shows Actions, Favorites, the
- * caller's 5 latest portals and other recent items; typing searches every
- * readable object type (one request per 200 ms pause, the superseded one
- * aborted); `#text` searches by tag, and `#` alone suggests tags. Actions
+ * The command palette, wired (#1076). Home shows the caller's 5 latest
+ * portals first (#1139), then Actions, Favorites and other recent items;
+ * typing searches every readable object type, portals first (one request
+ * per 200 ms pause, the superseded one aborted); `#text` searches by tag, and `#` alone suggests tags. Actions
  * are gated like their page buttons, and Launch Portal goes through the
  * shell's one launcher. Any navigation closes it, and closing it by any
  * path (Escape, ⌘K, a pick) clears the search.
@@ -358,8 +358,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   let loading = false;
   let errorMessage: string | null = null;
   if (home) {
-    // The caller's latest portals, newest first, so an existing chat opens
-    // in one step; other recent items follow, newest first.
+    // #1139: the caller's latest portals lead, newest first, so continuing
+    // a chat is the default (Enter opens the newest) and launching a new
+    // one comes after. Other recent items follow, newest first.
     const recentPortalEntries = (recentPortals.data?.portals ?? []).map(
       (p): PaletteEntry => ({
         kind: "item",
@@ -367,9 +368,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       })
     );
     groups.push(
+      { label: "Recent portals", entries: recentPortalEntries },
       { label: "Actions", entries: actionEntries("") },
       { label: "Favorites", entries: items(favorites.data?.results) },
-      { label: "Recent portals", entries: recentPortalEntries },
       {
         label: "Recent",
         entries: items(recentResults.slice(0, RECENT_SHOWN)),
@@ -381,12 +382,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       errorMessage = "Couldn’t load everything here. Try again.";
     }
   } else if (parsed.mode === "search") {
-    groups.push({ label: "Actions", entries: actionEntries(parsed.text) });
+    // #1139: matching portals lead, as Recent portals lead the home view;
+    // the other types follow Actions in their usual order.
+    const typeGroup = (type: (typeof SEARCH_RESULT_TYPES)[number]) => ({
+      label: RESULT_GROUP_LABEL[type],
+      entries: items(results.data?.results.filter((r) => r.type === type)),
+    });
+    groups.push(typeGroup("portal"), {
+      label: "Actions",
+      entries: actionEntries(parsed.text),
+    });
     for (const type of SEARCH_RESULT_TYPES) {
-      groups.push({
-        label: RESULT_GROUP_LABEL[type],
-        entries: items(results.data?.results.filter((r) => r.type === type)),
-      });
+      if (type !== "portal") groups.push(typeGroup(type));
     }
     loading = results.isLoading;
     if (results.isError) errorMessage = SEARCH_FAILED;

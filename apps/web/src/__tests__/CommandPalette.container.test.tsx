@@ -185,7 +185,8 @@ beforeEach(() => {
 });
 
 describe("CommandPalette (container, #1076)", () => {
-  it("shows Actions, Favorites, Recent portals and Recent at home, and passes axe", async () => {
+  // #1139: continuing a portal comes first.
+  it("shows Recent portals, Actions, Favorites and Recent at home, and passes axe", async () => {
     localStorage.setItem(
       KEY,
       JSON.stringify([{ type: "curated_view", id: "v1", visitedAt: 100 }])
@@ -195,9 +196,9 @@ describe("CommandPalette (container, #1076)", () => {
     renderPalette();
     await waitFor(() =>
       expect(groupNames()).toEqual([
+        "Recent portals",
         "Actions",
         "Favorites",
-        "Recent portals",
         "Recent",
       ])
     );
@@ -211,6 +212,40 @@ describe("CommandPalette (container, #1076)", () => {
       ])
     );
     await expectNoAxeViolations(screen.getByRole("dialog"));
+  });
+
+  it("leads with Actions at home when the caller has no portals (#1139)", async () => {
+    mockPortals = [];
+    renderPalette();
+    await waitFor(() => expect(groupNames()[0]).toBe("Actions"));
+    expect(groupNames()).not.toContain("Recent portals");
+  });
+
+  it("makes the newest portal Enter's target at home (#1139)", async () => {
+    mockPortals = [
+      { id: "p-new", name: "Newest chat", lastOpened: 300 },
+      { id: "p-old", name: "Older chat", lastOpened: 100 },
+    ];
+    renderPalette();
+    const newest = await screen.findByRole("option", { name: /Newest chat/ });
+    await waitFor(() =>
+      expect(screen.getByRole("combobox")).toHaveAttribute(
+        "aria-activedescendant",
+        newest.id
+      )
+    );
+  });
+
+  it("ranks Portals above Actions in a search (#1139)", async () => {
+    mockResults = [
+      result("station", "s1", "Launch site"),
+      result("portal", "p1", "Launch plan"),
+    ];
+    renderPalette();
+    await typeQuery("launch");
+    await waitFor(() =>
+      expect(groupNames()).toEqual(["Portals", "Actions", "Stations"])
+    );
   });
 
   it("lists the latest portals newest first, each opening its portal", async () => {
@@ -263,7 +298,8 @@ describe("CommandPalette (container, #1076)", () => {
     await typeQuery("sal");
     const searches = mockSearchCalls.filter((p) => p.q !== undefined);
     expect(searches.map((p) => p.q)).toEqual(["sal"]);
-    await waitFor(() => expect(groupNames()).toEqual(["Stations", "Portals"]));
+    // #1139: Portals lead a search, as Recent portals lead the home view.
+    await waitFor(() => expect(groupNames()).toEqual(["Portals", "Stations"]));
     await expectNoAxeViolations(screen.getByRole("dialog"));
   });
 
