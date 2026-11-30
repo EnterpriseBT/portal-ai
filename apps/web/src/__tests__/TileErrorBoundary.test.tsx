@@ -74,7 +74,7 @@ describe("TileErrorBoundary", () => {
       </TileErrorBoundary>
     );
     const own = consoleError.mock.calls.filter(
-      ([first]: unknown[]) => first === "Dashboard tile failed to render"
+      ([first]: unknown[]) => first === "A pinned result failed to render"
     );
     expect(own).toHaveLength(1);
     expect(own[0]).toHaveLength(2);

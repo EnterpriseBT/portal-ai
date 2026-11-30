@@ -13,9 +13,10 @@ interface TileErrorBoundaryState {
 }
 
 /**
- * Contains a render error in one dashboard tile (#1081), so the other tiles
- * keep rendering. It renders nothing once failed: its owner shows the error
- * and offers Retry, which changes `resetKey`.
+ * Contains a render error in a pinned result's content: one dashboard tile
+ * (#1081), so the other tiles keep rendering, or a pin's detail page (#1144),
+ * so its header and actions stay. It renders nothing once failed: its owner
+ * shows the error and offers Retry, which changes `resetKey`.
  *
  * A class because only a class can catch a render error. Pure: it reaches
  * nothing outside itself.
@@ -31,8 +32,8 @@ export class TileErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error): void {
-    // The error only: a tile's props can carry the pin's content.
-    console.error("Dashboard tile failed to render", error);
+    // The error only: the props can carry the pin's content.
+    console.error("A pinned result failed to render", error);
     this.props.onError();
   }
 

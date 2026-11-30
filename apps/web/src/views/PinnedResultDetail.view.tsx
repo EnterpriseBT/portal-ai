@@ -3,6 +3,7 @@ import React, { useState, useCallback } from "react";
 import type { PortalResult } from "@portalai/core/models";
 import {
   Box,
+  Button,
   GatedButton,
   Icon,
   IconName,
@@ -10,6 +11,7 @@ import {
   PageHeader,
   PageSection,
   Stack,
+  StatusMessage,
 } from "@portalai/core/ui";
 import type { MetadataItem } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
@@ -31,6 +33,7 @@ import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
 import { PinnedResultContentUI } from "../components/PinnedResultContent.component";
+import { TileErrorBoundary } from "../components/TileErrorBoundary.component";
 import { useToast } from "../utils/toast.context";
 import type { PortalResultPayload } from "../api/portal-results.api";
 import { TagsDialogUI } from "../components/TagsDialog.component";
@@ -113,6 +116,16 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
     allowed: canDelete,
     blocked: removing ? "Removing this pin…" : undefined,
   });
+  // #1144: a pin whose content can't render fails here, not the whole page.
+  // Kept per pin, so moving to another pin starts clean; Retry remounts the
+  // content (the server answered fine, so there's nothing to refetch).
+  const [failedPinId, setFailedPinId] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const contentFailed = failedPinId === result.id;
+  const handleRetry = () => {
+    setFailedPinId(null);
+    setAttempt((n) => n + 1);
+  };
 
   return (
     <Box>
@@ -205,11 +218,30 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
         </PageHeader>
 
         <PageSection variant="outlined" data-testid="result-content">
-          <PinnedResultContentUI
-            result={result}
-            dataRefusal={dataRefusal}
-            dataRefusalMessage={dataRefusalMessage}
-          />
+          {contentFailed ? (
+            // The dashboard tile's words for the same failure (#1081).
+            <Stack spacing={1} alignItems="flex-start">
+              <StatusMessage
+                variant="error"
+                message="Couldn't load this result."
+              />
+              <Button variant="text" onClick={handleRetry}>
+                Retry
+              </Button>
+            </Stack>
+          ) : (
+            <TileErrorBoundary
+              key={result.id}
+              resetKey={attempt}
+              onError={() => setFailedPinId(result.id)}
+            >
+              <PinnedResultContentUI
+                result={result}
+                dataRefusal={dataRefusal}
+                dataRefusalMessage={dataRefusalMessage}
+              />
+            </TileErrorBoundary>
+          )}
         </PageSection>
       </Stack>
     </Box>
