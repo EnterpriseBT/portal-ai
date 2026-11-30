@@ -207,6 +207,14 @@ describe("EmptyState Component", () => {
       screen.getByRole("heading", { level: 2, name: "No stations yet" })
     ).toBeInTheDocument();
   });
+  it("takes a lower heading level inside a section (#1150)", () => {
+    render(<EmptyState title="All clear" headingLevel={3} />);
+    expect(
+      screen.getByRole("heading", { level: 3, name: "All clear" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+  });
+
   it("has no axe violations", async () => {
     const { container } = render(
       <EmptyState

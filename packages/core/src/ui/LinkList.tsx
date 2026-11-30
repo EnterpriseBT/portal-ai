@@ -13,6 +13,9 @@ export interface LinkListItem {
   primary: string;
   /** A short detail at the trailing edge: a type, a station, a time. */
   secondary?: string;
+  /** #1150: a second line under the name, cut to one line with an ellipsis
+   *  so every row keeps one height; the full text is its tooltip. */
+  description?: string;
   /** A decorative icon before the name. Say what it means in `secondary`. */
   icon?: React.ReactNode;
   /** A control at the row's end, beside its link rather than inside it
@@ -33,8 +36,9 @@ export interface LinkListProps {
 /**
  * A compact list of links, one line each (#1123): an optional icon, the name,
  * a short detail at the trailing edge, and an optional row action after the
- * link (#1078). For lists where a card per item would waste space, like the
- * dashboard's recent portals.
+ * link (#1078). An item may add a one-line description under its name
+ * (#1150). For lists where a card per item would waste space, like the
+ * dashboard's recent portals and favorite stations.
  */
 export const LinkList: React.FC<LinkListProps> = ({
   "aria-label": ariaLabel,
@@ -72,6 +76,17 @@ export const LinkList: React.FC<LinkListProps> = ({
               <Typography variant="body2" noWrap>
                 {item.primary}
               </Typography>
+              {item.description && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  component="p"
+                  noWrap
+                  title={item.description}
+                >
+                  {item.description}
+                </Typography>
+              )}
             </Box>
             {item.secondary && (
               <Typography variant="caption" color="text.secondary" noWrap>

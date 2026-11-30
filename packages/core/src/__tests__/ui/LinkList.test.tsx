@@ -29,6 +29,33 @@ describe("LinkList", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("shows a description under the name, one line, its full text as the tooltip (#1150)", async () => {
+    const long =
+      "A long description that would wrap onto several lines in a narrow column";
+    const { container } = render(
+      <LinkList
+        aria-label="Stations"
+        items={[
+          { id: "s", href: "/s", primary: "Playground", description: long },
+        ]}
+      />
+    );
+    const line = screen.getByText(long);
+    expect(line).toHaveAttribute("title", long);
+    // MUI's noWrap: one line, cut with an ellipsis.
+    expect(line.className).toMatch(/noWrap/);
+    expect(screen.getByRole("link")).toHaveTextContent(`Playground${long}`);
+    await expectNoAxeViolations(container);
+  });
+
+  it("renders no description line without one", () => {
+    render(<LinkList aria-label="Matches" items={items} />);
+    // Just the name's line.
+    expect(screen.getAllByRole("link")[1].querySelectorAll("p")).toHaveLength(
+      1
+    );
+  });
+
   it("hides the decorative icon from assistive tech", () => {
     render(<LinkList aria-label="Matches" items={items} />);
     expect(screen.getByTestId("icon-a").parentElement).toHaveAttribute(

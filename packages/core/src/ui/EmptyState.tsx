@@ -21,6 +21,10 @@ export interface EmptyStateProps {
   helpLink?: { href: string; label: string };
   /** The app's router link for `helpLink` (core can't import the router). */
   linkComponent?: React.ElementType;
+  /** #1150: the title's heading level. 2 directly under a page's `h1` (the
+   *  default); 3 inside a section that has its own `h2`, like the
+   *  dashboard's. */
+  headingLevel?: 2 | 3 | 4;
   /** Optional call-to-action rendered below the description (e.g. a Button). */
   action?: React.ReactNode;
   className?: string;
@@ -35,6 +39,7 @@ export const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
       description,
       helpLink,
       linkComponent,
+      headingLevel = 2,
       action,
       className,
       ...rest
@@ -68,11 +73,12 @@ export const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
               {icon}
             </Box>
           )}
-          {/* #794: the title sits directly under the page's h1, so it's an
-            h2 (h6 broke heading order); it keeps the h6 look. */}
+          {/* #794: under the page's h1 the title is an h2 (h6 broke heading
+            order); inside a section it's one level below (#1150). It keeps
+            the h6 look either way. */}
           <MuiTypography
             variant="h6"
-            component="h2"
+            component={`h${headingLevel}`}
             color="text.secondary"
             textAlign="center"
           >
