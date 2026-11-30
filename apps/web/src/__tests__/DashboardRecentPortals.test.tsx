@@ -2,6 +2,7 @@ import { jest } from "@jest/globals";
 
 const { expectNoAxeViolations, render, screen, within } =
   await import("./test-utils");
+const { expectEmptyListHelp } = await import("./empty-list-help.assert");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { DashboardRecentPortalsUI } =
   await import("../components/DashboardRecentPortals.component");
@@ -43,9 +44,8 @@ describe("DashboardRecentPortalsUI", () => {
   it("shows a teaching empty state", async () => {
     const { container } = render(<DashboardRecentPortalsUI portals={[]} />);
     expect(screen.getByText("No portals yet")).toBeInTheDocument();
-    expect(
-      screen.getByText(/The ones you open most recently show here/)
-    ).toBeInTheDocument();
+    // #1148: its sentence and a link to Help.
+    expectEmptyListHelp("recentPortals");
     // It names no control the page may not have yet (#1079, #1080).
     expect(screen.queryByText(/Ask a question above/)).not.toBeInTheDocument();
     await expectNoAxeViolations(container);

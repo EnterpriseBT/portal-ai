@@ -22,6 +22,11 @@ describe("EMPTY_LIST_HELP", () => {
         "entityGroups",
         // #1072: the Favorites toggle with nothing starred.
         "favorites",
+        // #1148: the dashboard's empty sections.
+        "favoriteStations",
+        "favoritePins",
+        "recentPortals",
+        "needsAttention",
         "jobs",
         "pinnedResults",
         "stations",

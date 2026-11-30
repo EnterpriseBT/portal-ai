@@ -30,6 +30,7 @@ jest.unstable_mockModule("../components/FavoritePinTile.component", () => ({
 
 const { expectNoAxeViolations, render, screen, within } =
   await import("./test-utils");
+const { expectEmptyListHelp } = await import("./empty-list-help.assert");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FavoritePins, FavoritePinsUI } =
   await import("../components/FavoritePins.component");
@@ -60,14 +61,11 @@ describe("FavoritePinsUI", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("shows a compact empty state", async () => {
+  it("says how to fill an empty section and links to Help", async () => {
     const { container } = render(<FavoritePinsUI pins={[]} />);
     expect(screen.getByText("No favorite pins yet")).toBeInTheDocument();
-    // #1081: only the icon and title; the Pinned results page carries the help.
-    expect(screen.queryByText(/Star a pinned result/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("link", { name: "How do favorites work?" })
-    ).not.toBeInTheDocument();
+    // #1148: its sentence and a link to Help.
+    expectEmptyListHelp("favoritePins");
     await expectNoAxeViolations(container);
   });
 

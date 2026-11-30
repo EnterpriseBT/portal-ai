@@ -19,6 +19,7 @@ import {
 } from "./FavoriteStationCard.component";
 import { sdk } from "../api/sdk";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
+import { emptyListHelp } from "../utils/empty-list-help.util";
 
 /** How many favorite stations the dashboard shows (#1080). */
 export const FAVORITE_STATIONS_DASHBOARD_MAX = 6;
@@ -38,11 +39,11 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
 }) => {
   if (items.length === 0) {
     return (
-      // Just the star and the title: the dashboard's users know favorites,
-      // and the section keeps its height small.
+      // #1148: how the section fills, and a link to Help.
       <EmptyState
         icon={<Icon name={IconName.StarBorder} />}
         title="No favorite stations yet"
+        {...emptyListHelp("favoriteStations")}
       />
     );
   }

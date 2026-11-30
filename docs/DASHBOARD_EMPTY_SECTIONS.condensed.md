@@ -20,12 +20,12 @@
 
 ## Decision — four dashboard entries in `EMPTY_LIST_HELP`
 
-Writing the props inline in each component would skip the guard (a renamed FAQ becomes a dead chip). The existing `favorites` entry reads the same on both sections and says nothing about how to fill them. So: add four keys to `EmptyList`, named for the section, and have each placeholder spread `emptyListHelp(<key>)`.
+Writing the props inline in each component would skip the guard (a renamed FAQ becomes a dead chip). The existing `favorites` entry reads the same on both sections and says nothing about how to fill them. Each chip asks about its section's object (a station, a pinned result), not about favorites. So: add four keys to `EmptyList`, named for the section, and have each placeholder spread `emptyListHelp(<key>)`.
 
 | Key | Sentence | FAQ |
 |---|---|---|
-| `favoriteStations` | "Star a station to keep it here." | "How do favorites work?" |
-| `favoritePins` | "Star a pinned result to show it here, live." | "How do favorites work?" |
+| `favoriteStations` | "Star a station to keep it here." | "What is a Station and why do I need one?" |
+| `favoritePins` | "Star a pinned result to show it here, live." | "How do I save results from a portal session?" |
 | `recentPortals` | "A portal is a conversation with a station's data; your most recent ones show here." | "What's the difference between a portal and a portal result?" |
 | `needsAttention` | "None of your jobs are running, failed or waiting on you." (unchanged) | "What are jobs?" |
 
@@ -46,7 +46,7 @@ Recent portals' text was two sentences and the guard allows one, so it's reworde
 
 ## Smoke (manual, against your dev stack)
 
-1. As a user with no favorites, portals or jobs, open the dashboard. Expected: Favorite stations reads "Star a station to keep it here." with a "How do favorites work?" chip; Favorite pins reads "Star a pinned result to show it here, live." with the same chip.
+1. As a user with no favorites, portals or jobs, open the dashboard. Expected: Favorite stations reads "Star a station to keep it here." with a "What is a Station and why do I need one?" chip; Favorite pins reads "Star a pinned result to show it here, live." with a "How do I save results from a portal session?" chip.
 2. Recent portals reads "A portal is a conversation with a station's data; your most recent ones show here." with a chip "What's the difference between a portal and a portal result?".
 3. Needs attention reads "All clear", "None of your jobs are running, failed or waiting on you." and a "What are jobs?" chip; its header shows a warning icon, not a suitcase.
 4. Click each chip. Expected: Help opens on the FAQ tab with that entry expanded and scrolled to, without a full reload.

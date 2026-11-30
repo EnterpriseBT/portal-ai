@@ -18,6 +18,7 @@ import {
   type AttentionJob,
 } from "./AttentionJobRow.component";
 import DataResult from "./DataResult.component";
+import { emptyListHelp } from "../utils/empty-list-help.util";
 
 export interface NeedsAttentionUIProps {
   /** Running, stalled, waiting or failed jobs, most recent first. */
@@ -41,7 +42,7 @@ export const NeedsAttentionUI: React.FC<NeedsAttentionUIProps> = ({
       <EmptyState
         icon={<Icon name={IconName.CheckCircle} />}
         title="All clear"
-        description="None of your jobs are running, failed or waiting on you."
+        {...emptyListHelp("needsAttention")}
       />
     );
   }

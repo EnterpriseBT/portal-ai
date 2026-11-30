@@ -119,7 +119,7 @@ export const DashboardWorkbenchUI: React.FC<DashboardWorkbenchUIProps> = ({
           >
             <WorkbenchSectionUI
               title="Needs attention"
-              icon={<Icon name={IconName.Work} />}
+              icon={<Icon name={IconName.Warning} />}
               seeAll={{ href: "/jobs", label: "All jobs" }}
             >
               {attention}

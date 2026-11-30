@@ -15,7 +15,12 @@ export type EmptyList =
   | "columnDefinitions"
   | "pinnedResults"
   | "jobs"
-  | "favorites";
+  | "favorites"
+  // #1148: the dashboard's empty sections.
+  | "favoriteStations"
+  | "favoritePins"
+  | "recentPortals"
+  | "needsAttention";
 
 interface EmptyListCopy {
   /** One sentence: what the list holds and what it's for. Names no role and
@@ -88,6 +93,27 @@ export const EMPTY_LIST_HELP: Record<EmptyList, EmptyListCopy> = {
     description:
       "Favorites are the items you starred, kept in reach and seen only by you.",
     faq: "How do favorites work?",
+  },
+  // #1148: the dashboard's sections, each saying how it fills and linking to
+  // its object's Help entry (not the favorites one).
+  favoriteStations: {
+    description: "Star a station to keep it here.",
+    faq: "What is a Station and why do I need one?",
+  },
+  favoritePins: {
+    description: "Star a pinned result to show it here, live.",
+    faq: "How do I save results from a portal session?",
+  },
+  recentPortals: {
+    // Names no control on the page: what starts a portal on the dashboard
+    // changes as the workbench fills in (#1079, #1080).
+    description:
+      "A portal is a conversation with a station's data; your most recent ones show here.",
+    faq: "What's the difference between a portal and a portal result?",
+  },
+  needsAttention: {
+    description: "None of your jobs are running, failed or waiting on you.",
+    faq: "What are jobs?",
   },
 };
 

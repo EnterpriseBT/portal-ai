@@ -1,4 +1,5 @@
-const { expectNoAxeViolations, render, screen } = await import("./test-utils");
+const { expectNoAxeViolations, render, screen, within } =
+  await import("./test-utils");
 const { DashboardWorkbenchUI } =
   await import("../components/DashboardWorkbench.component");
 const { BrowseByTagUI } = await import("../components/BrowseByTag.component");
@@ -138,6 +139,13 @@ describe("DashboardWorkbenchUI", () => {
     expect(
       left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+  });
+
+  it("marks Needs attention with a warning icon (#1148)", () => {
+    render(<DashboardWorkbenchUI {...ALL} />);
+    const attention = screen.getByTestId("workbench-attention");
+    expect(within(attention).getByTestId("WarningIcon")).toBeInTheDocument();
+    expect(within(attention).queryByTestId("WorkIcon")).toBeNull();
   });
 
   it("gives Needs attention the full row when the left column is empty", () => {
