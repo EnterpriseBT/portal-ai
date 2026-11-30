@@ -4,6 +4,7 @@ import { sdk } from "../api/sdk";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
 import {
   SUGGESTED_STATIONS_LIMIT,
+  suggestPortals,
   suggestStations,
 } from "../utils/start-box-stations.util";
 import { useDebouncedValue } from "../utils/use-debounced-value.util";
@@ -19,7 +20,8 @@ export const STATION_SEARCH_LIMIT = 10;
  * The dashboard's start box (#1079): `StartBoxUI` wired to the shell's one
  * portal launcher, so a start shares the header's create (one in-flight
  * request, one pending state). Before anything is typed it suggests up to
- * five stations (see `suggestStations`), preselecting the launcher's; once
+ * five stations (see `suggestStations`), preselecting the launcher's, and
+ * up to three of the caller's latest portals to continue in (#1139); once
  * a query is typed it searches every station the caller can read.
  */
 export const DashboardStartBox: React.FC = () => {
@@ -31,6 +33,10 @@ export const DashboardStartBox: React.FC = () => {
   const handleStart: typeof launcher.startBox.onStart = (body) => {
     setStarted(true);
     launcher.startBox.onStart(body);
+  };
+  const handleSend: typeof launcher.startBox.onSend = (portalId, body) => {
+    setStarted(true);
+    launcher.startBox.onSend(portalId, body);
   };
 
   const [query, setQuery] = useState("");
@@ -91,6 +97,9 @@ export const DashboardStartBox: React.FC = () => {
       pending={launcher.pending}
       serverError={started ? launcher.startBox.serverError : null}
       onStart={handleStart}
+      // #1139: the caller's latest portals, to continue one instead.
+      portals={suggestPortals(recent.data?.portals ?? [])}
+      onSend={handleSend}
       stationSearch={{
         query,
         onQueryChange: setQuery,

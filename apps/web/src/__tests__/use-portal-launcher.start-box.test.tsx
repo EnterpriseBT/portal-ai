@@ -23,6 +23,15 @@ let mockSettle: {
 const mockMutate =
   jest.fn<(body: unknown, options: MutateOptions) => Promise<unknown>>();
 const mockReset = jest.fn();
+// #1139: the start box's send into an existing portal.
+let mockSendError: { message: string; code: string } | null;
+let mockSendPending: boolean;
+let mockSendSettle: {
+  resolve: (data: unknown) => void;
+  reject: (e: unknown) => void;
+};
+const mockSend =
+  jest.fn<(vars: unknown, options: MutateOptions) => Promise<unknown>>();
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -41,6 +50,11 @@ jest.unstable_mockModule("../api/sdk", () => ({
         reset: mockReset,
         isPending: false,
         error: mockCreateError,
+      }),
+      sendMessageTo: () => ({
+        mutateAsync: mockSend,
+        isPending: mockSendPending,
+        error: mockSendError,
       }),
     },
   },
@@ -83,6 +97,15 @@ beforeEach(() => {
       })
   );
   mockReset.mockReset();
+  mockSendError = null;
+  mockSendPending = false;
+  mockSend.mockReset();
+  mockSend.mockImplementation(
+    () =>
+      new Promise((resolve, reject) => {
+        mockSendSettle = { resolve, reject };
+      })
+  );
   sessionStorage.clear();
 });
 
@@ -225,5 +248,51 @@ describe("usePortalLauncher startBox (#1079)", () => {
       error: "Couldn't launch the portal.",
     });
     expect(launcher.startBox.serverError).toBeNull();
+  });
+});
+
+describe("usePortalLauncher startBox.onSend (#1139)", () => {
+  it("sends the question into the portal, then opens it to answer", async () => {
+    const { router } = render(<Probe />);
+    act(() => launcher.startBox.onSend("p-5", { message: "And by region?" }));
+    const [vars, options] = mockSend.mock.calls.at(-1)!;
+    expect(vars).toEqual({ portalId: "p-5", message: "And by region?" });
+    expect(options.toast).toBeUndefined();
+    act(() => options.onSuccess!(undefined));
+    await waitFor(() =>
+      expect(router.history.location.pathname).toBe("/portals/p-5")
+    );
+    expect(router.history.location.state.pendingInitialMessage).toBe(true);
+    expect(mockMutate).not.toHaveBeenCalled();
+  });
+
+  it("remembers the sent question for its portal from the request", async () => {
+    const { unmount } = render(<Probe />);
+    act(() => launcher.startBox.onSend("p-6", { message: "And by region?" }));
+    unmount();
+    await act(async () => mockSendSettle.resolve(undefined));
+    expect(hasPendingFirstTurn("p-6")).toBe(true);
+  });
+
+  it("shows a refused send in the box, remembering nothing", async () => {
+    mockSendError = {
+      message:
+        "This portal is still answering. Wait for the reply, then send again.",
+      code: "PORTAL_TURN_IN_PROGRESS",
+    };
+    render(<Probe />);
+    act(() => launcher.startBox.onSend("p-7", { message: "And by region?" }));
+    await act(async () => mockSendSettle.reject(new Error("409")));
+    expect(launcher.startBox.serverError).toEqual(
+      expect.objectContaining({ code: "PORTAL_TURN_IN_PROGRESS" })
+    );
+    expect(launcher.chooser.serverError).toBeNull();
+    expect(hasPendingFirstTurn("p-7")).toBe(false);
+  });
+
+  it("is pending while a send is in flight", () => {
+    mockSendPending = true;
+    render(<Probe />);
+    expect(launcher.pending).toBe(true);
   });
 });

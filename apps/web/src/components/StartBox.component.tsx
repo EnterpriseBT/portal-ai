@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 
 import {
+  SendMessageBodySchema,
   StartPortalBodySchema,
+  type SendMessageBody,
   type StartPortalBody,
 } from "@portalai/core/contracts";
 
@@ -20,6 +22,7 @@ import {
 import { FormAlert } from "./FormAlert.component";
 import {
   StationPickerUI,
+  type PortalOption,
   type StationOption,
   type StationSearch,
 } from "./StationPicker.component";
@@ -46,11 +49,17 @@ export interface StartBoxUIProps {
   onStart: (body: StartPortalBody) => void;
   /** #1079: search every station the caller can see, not only `stations`. */
   stationSearch?: StationSearch;
+  /** #1139: the caller's recent portals to continue in, listed first. */
+  portals?: PortalOption[];
+  /** #1139: the question for a picked portal, already validated. */
+  onSend?: (portalId: string, body: SendMessageBody) => void;
 }
 
 /**
  * The dashboard's start box (#1123): one line to type a question into, with
- * the station chip and Start inside the same field. The prompt and station
+ * the station chip and Start inside the same field. With `portals`
+ * (#1139) the chip picks a destination: a station launches a new portal
+ * with the question, and a recent portal is sent the question instead. The prompt and station
  * are this box's own interaction state, so a failed start keeps what was
  * typed. Enter starts and Shift+Enter adds a line. Start says why it can't
  * run: the caller's gate first, then a start in flight, then a missing
@@ -65,6 +74,8 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
   serverError,
   onStart,
   stationSearch,
+  portals = [],
+  onSend,
 }) => {
   const [prompt, setPrompt] = useState("");
   const [touched, setTouched] = useState(false);
@@ -75,6 +86,10 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
   // station" and is never sent. A pick is kept with its option (#1079): one
   // found by search stays named after the query moves on.
   const [picked, setPicked] = useState<StationOption | null>(null);
+  // #1139: a picked portal, while it's still offered; it wins over any
+  // station until a station is picked again. Never preselected.
+  const [pickedPortalId, setPickedPortalId] = useState<string | null>(null);
+  const portal = portals.find((p) => p.id === pickedPortalId) ?? null;
   // #1137 adversarial walk: after the create answers, the dashboard stays on
   // screen until the new portal's page loads, and dedupe only covers a
   // request still in flight. So a start holds Start until the box goes or
@@ -90,15 +105,20 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
   const stationId = known.some((s) => s.id === candidate) ? candidate : null;
 
   // Re-validated as the prompt changes, so an error clears once it fits.
-  // Shown only after the field is left or the form submitted.
-  const validation = validateWithSchema(StartPortalBodySchema, {
+  // Shown only after the field is left or the form submitted. A portal is
+  // sent a message; a station gets a new portal with its first one.
+  const startValidation = validateWithSchema(StartPortalBodySchema, {
     stationId: stationId ?? "",
     initialMessage: prompt,
   });
+  const sendValidation = validateWithSchema(SendMessageBodySchema, {
+    message: prompt,
+  });
+  const validation = portal ? sendValidation : startValidation;
   const errors: FormErrors = validation.success ? {} : validation.errors;
   const promptError =
     (touched || submitted) && prompt.trim() !== ""
-      ? (errors.initialMessage ?? null)
+      ? ((portal ? errors.message : errors.initialMessage) ?? null)
       : null;
 
   const handlePick = (id: string) => {
@@ -106,23 +126,35 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
       known.find((s) => s.id === id) ??
       stationSearch?.results.find((s) => s.id === id) ??
       null;
-    if (option) setPicked(option);
+    if (option) {
+      setPicked(option);
+      setPickedPortalId(null);
+    }
   };
+  const handlePickPortal = (portalId: string) => setPickedPortalId(portalId);
 
+  // The create gate is about launching: sending into a portal the caller
+  // already has creates nothing, so it isn't gated by it (#1139).
   const startGate: ActionGate =
-    gate && gate.kind !== "allow"
+    !portal && gate && gate.kind !== "allow"
       ? gate
       : holding
-        ? pendingGate(true, "Starting…")
-        : !stationId
-          ? { kind: "disable", reason: "Pick a station to start" }
+        ? pendingGate(true, portal ? "Sending…" : "Launching…")
+        : !portal && !stationId
+          ? {
+              kind: "disable",
+              reason:
+                portals.length > 0
+                  ? "Pick a station or portal to start"
+                  : "Pick a station to start",
+            }
           : !prompt.trim()
             ? { kind: "disable", reason: "Type a question to start" }
             : ALLOW;
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (startGate.kind !== "allow" || !stationId) return;
+    if (startGate.kind !== "allow" || (!portal && !stationId)) return;
     setSubmitted(true);
     if (!validation.success) {
       // After the error renders, so its aria-invalid is there to find. The
@@ -132,7 +164,11 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
       return;
     }
     setLaunched(true);
-    onStart(validation.data);
+    if (portal && sendValidation.success) {
+      onSend?.(portal.id, sendValidation.data);
+    } else if (startValidation.success) {
+      onStart(startValidation.data);
+    }
   };
 
   // A multiline field never submits on Enter by itself, so Enter asks the
@@ -150,7 +186,7 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
   };
 
   return (
-    <Box component="form" onSubmit={handleSubmit} aria-label="Start a portal">
+    <Box component="form" onSubmit={handleSubmit} aria-label="Launch a portal">
       <Stack spacing={1}>
         <Composer
           aria-label="Ask a question"
@@ -168,6 +204,9 @@ export const StartBoxUI: React.FC<StartBoxUIProps> = ({
                 selectedId={stationId}
                 onSelect={handlePick}
                 search={stationSearch}
+                portals={portals}
+                selectedPortalId={portal?.id ?? null}
+                onSelectPortal={handlePickPortal}
               />
               <GatedButton
                 type="submit"

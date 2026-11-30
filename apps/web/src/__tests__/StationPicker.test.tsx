@@ -244,3 +244,126 @@ describe("StationPickerUI", () => {
     });
   });
 });
+
+describe("StationPickerUI — recent portals (#1139)", () => {
+  const PORTALS = [
+    { id: "p1", name: "Q3 review", stationName: "Finance Close" },
+    { id: "p2", name: "Backlog", stationName: "Field Inspections" },
+  ];
+  const search = (overrides = {}) => ({
+    query: "",
+    onQueryChange: jest.fn(),
+    results: [],
+    searching: false,
+    ...overrides,
+  });
+
+  it("asks for a station or portal, and lists the portals first with their stations", async () => {
+    render(
+      <StationPickerUI
+        stations={STATIONS}
+        portals={PORTALS}
+        selectedId={null}
+        onSelect={jest.fn()}
+        onSelectPortal={jest.fn()}
+        search={search()}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Pick a station or portal" })
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Pick a destination",
+    });
+    const options = within(dialog).getAllByRole("option");
+    expect(options[0]).toHaveTextContent("Q3 review");
+    expect(options[0]).toHaveAccessibleDescription("Finance Close");
+    expect(options[1]).toHaveTextContent("Backlog");
+    expect(options[2]).toHaveTextContent("Customer Success");
+    expect(
+      within(dialog).getByText("2 portals, 3 stations")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(dialog);
+  });
+
+  it("picks a portal", async () => {
+    const onSelect = jest.fn();
+    const onSelectPortal = jest.fn();
+    render(
+      <StationPickerUI
+        stations={STATIONS}
+        portals={PORTALS}
+        selectedId={null}
+        onSelect={onSelect}
+        onSelectPortal={onSelectPortal}
+        search={search()}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Pick a station or portal" })
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Backlog/ })
+    );
+    expect(onSelectPortal).toHaveBeenCalledWith("p2");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("names a chosen portal on its chip", () => {
+    render(
+      <StationPickerUI
+        stations={STATIONS}
+        portals={PORTALS}
+        selectedId={null}
+        selectedPortalId="p1"
+        onSelect={jest.fn()}
+        onSelectPortal={jest.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Q3 review, portal. Change destination",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("names a chosen station as a destination when portals are offered", () => {
+    render(
+      <StationPickerUI
+        stations={STATIONS}
+        portals={PORTALS}
+        selectedId="s1"
+        onSelect={jest.fn()}
+        onSelectPortal={jest.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("button", {
+        name: "Finance Close, station. Change destination",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("searches stations only once a query is typed", async () => {
+    render(
+      <StationPickerUI
+        stations={STATIONS}
+        portals={PORTALS}
+        selectedId={null}
+        onSelect={jest.fn()}
+        onSelectPortal={jest.fn()}
+        search={search({
+          query: "fin",
+          results: [{ id: "s1", name: "Finance Close", favorite: true }],
+        })}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Pick a station or portal" })
+    );
+    const dialog = await screen.findByRole("dialog");
+    const options = within(dialog).getAllByRole("option");
+    expect(options).toHaveLength(1);
+    expect(options[0]).toHaveTextContent("Finance Close");
+  });
+});

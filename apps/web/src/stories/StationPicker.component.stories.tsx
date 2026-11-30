@@ -53,3 +53,23 @@ export const Searching: Story = {
 export const NoMatch: Story = {
   args: { selectedId: null, search: { ...search, query: "zz" } },
 };
+
+const PORTALS = [
+  { id: "p1", name: "Q3 pipeline review", stationName: "Finance Close" },
+  { id: "p2", name: "Inspection backlog", stationName: "Field Inspections" },
+];
+
+/** #1139: recent portals lead, to continue one instead of launching. */
+export const WithRecentPortals: Story = {
+  args: { selectedId: null, search, portals: PORTALS, onSelectPortal: fn() },
+};
+
+/** #1139: a portal chosen as the destination. */
+export const PortalSelected: Story = {
+  args: {
+    selectedId: "s1",
+    selectedPortalId: "p1",
+    portals: PORTALS,
+    onSelectPortal: fn(),
+  },
+};

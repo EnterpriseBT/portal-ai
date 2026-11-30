@@ -166,7 +166,7 @@ describe("StartBoxUI", () => {
     await userEvent.type(field(), "Top accounts{Enter}");
     await userEvent.click(start());
     expect(onStart).not.toHaveBeenCalled();
-    expect(start()).toHaveAccessibleDescription("Starting…");
+    expect(start()).toHaveAccessibleDescription("Launching…");
   });
 
   it("puts the caller's gate ahead of the box's own reasons", async () => {
@@ -322,5 +322,110 @@ describe("StartBoxUI", () => {
       stationId: "s9",
       initialMessage: "Top accounts",
     });
+  });
+});
+
+describe("StartBoxUI — continue in a recent portal (#1139)", () => {
+  const PORTALS = [
+    { id: "p1", name: "Q3 review", stationName: "Finance Close" },
+  ];
+  const pickPortal = async () => {
+    await userEvent.click(
+      screen.getByRole("button", { name: /Finance Close, station/ })
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /Q3 review/ })
+    );
+  };
+
+  it("is named Launch a portal", () => {
+    render(<StartBoxUI {...props()} />);
+    expect(
+      screen.getByRole("form", { name: "Launch a portal" })
+    ).toBeInTheDocument();
+  });
+
+  it("sends the question into a picked portal on Enter", async () => {
+    const onStart = jest.fn();
+    const onSend = jest.fn();
+    render(<StartBoxUI {...props({ onStart, onSend, portals: PORTALS })} />);
+    await pickPortal();
+    expect(
+      screen.getByRole("button", {
+        name: "Q3 review, portal. Change destination",
+      })
+    ).toBeInTheDocument();
+    await userEvent.type(field(), "  And by region?{Enter}");
+    expect(onSend).toHaveBeenCalledWith("p1", { message: "And by region?" });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("still launches in a picked station", async () => {
+    const onStart = jest.fn();
+    const onSend = jest.fn();
+    render(<StartBoxUI {...props({ onStart, onSend, portals: PORTALS })} />);
+    await userEvent.type(field(), "Top accounts{Enter}");
+    expect(onStart).toHaveBeenCalledWith({
+      stationId: "s1",
+      initialMessage: "Top accounts",
+    });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("sends into a portal for a caller who can't launch", async () => {
+    const onSend = jest.fn();
+    render(
+      <StartBoxUI
+        {...props({
+          onSend,
+          portals: PORTALS,
+          gate: { kind: "disable", reason: "Ask for access to launch portals" },
+        })}
+      />
+    );
+    await pickPortal();
+    await userEvent.type(field(), "And by region?{Enter}");
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Sending… while a send is in flight", async () => {
+    const onSend = jest.fn();
+    const { rerender } = render(
+      <StartBoxUI {...props({ onSend, portals: PORTALS })} />
+    );
+    await pickPortal();
+    await userEvent.type(field(), "And by region?{Enter}");
+    rerender(
+      <StartBoxUI {...props({ onSend, portals: PORTALS, pending: true })} />
+    );
+    expect(start()).toHaveAccessibleDescription("Sending…");
+  });
+
+  it("keeps the question and shows a refused send", async () => {
+    const onSend = jest.fn();
+    const { rerender } = render(
+      <StartBoxUI {...props({ onSend, portals: PORTALS })} />
+    );
+    await pickPortal();
+    await userEvent.type(field(), "And by region?{Enter}");
+    rerender(
+      <StartBoxUI
+        {...props({
+          onSend,
+          portals: PORTALS,
+          serverError: {
+            message:
+              "This portal is still answering. Wait for the reply, then send again.",
+            code: "PORTAL_TURN_IN_PROGRESS",
+          },
+        })}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This portal is still answering"
+    );
+    expect(field()).toHaveValue("And by region?");
+    expect(start()).not.toHaveAttribute("aria-disabled");
+    await expectNoAxeViolations(document.body);
   });
 });

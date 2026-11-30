@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type {
   CreatePortalBody,
+  SendMessageBody,
   StartPortalBody,
 } from "@portalai/core/contracts";
 import type { ActionGate } from "@portalai/core/ui";
@@ -99,6 +100,9 @@ export interface PortalLauncher {
   startBox: {
     /** Starts a portal with its first question. Errors show in the box. */
     onStart: (body: StartPortalBody) => void;
+    /** #1139: sends the question into one of the caller's portals, then
+     *  opens it to answer. Errors show in the box. */
+    onSend: (portalId: string, body: SendMessageBody) => void;
     /** The last start-box create's error, else null. */
     serverError: ServerError | null;
   };
@@ -164,6 +168,10 @@ export function usePortalLauncher(): PortalLauncher {
   const gate = useCreateGate("portal", "Ask for access to launch portals");
 
   const create = sdk.portals.create();
+  // #1139: the start box's other path, a question into an existing portal.
+  const send = sdk.portals.sendMessageTo();
+  // Which of the start box's requests ran last, so its error is that one's.
+  const [startBoxVia, setStartBoxVia] = useState<"create" | "send">("create");
   const [chooserOpen, setChooserOpen] = useState(false);
   const [surface, setSurface] = useState<LaunchSurface | null>(null);
 
@@ -224,7 +232,35 @@ export function usePortalLauncher(): PortalLauncher {
   };
   const launch = (stationId: string) => start({ stationId }, "launch");
   const onSubmit = (body: CreatePortalBody) => start(body, "chooser");
-  const onStart = (body: StartPortalBody) => start(body, "startBox");
+  const onStart = (body: StartPortalBody) => {
+    setStartBoxVia("create");
+    start(body, "startBox");
+  };
+  const onSend = (portalId: string, body: SendMessageBody) => {
+    setSurface("startBox");
+    setStartBoxVia("send");
+    const request = send.mutateAsync(
+      { portalId, ...body },
+      {
+        // The portal page reads its messages fresh; its list rows refresh.
+        invalidate: [queryKeys.portals.root],
+        // The portal answers its newest question when it opens, as after a
+        // start (#1079). The box shows a failure itself; it never toasts.
+        onSuccess: () => {
+          navigate({
+            to: `/portals/${portalId}`,
+            state: { pendingInitialMessage: true as const },
+          });
+        },
+      }
+    );
+    // From the request's promise, as for a start (#1137): the question is
+    // remembered even when the caller left before the send answered.
+    request.then(
+      () => rememberPendingFirstTurn(portalId),
+      () => {}
+    );
+  };
   // A failure from another path mustn't greet the dialog when it opens.
   const onOpen = () => {
     create.reset();
@@ -242,7 +278,7 @@ export function usePortalLauncher(): PortalLauncher {
     recentPortals,
     settling,
     gate,
-    pending: create.isPending,
+    pending: create.isPending || send.isPending,
     launch,
     chooser: {
       open: chooserOpen,
@@ -255,7 +291,11 @@ export function usePortalLauncher(): PortalLauncher {
     },
     startBox: {
       onStart,
-      serverError: surface === "startBox" ? toServerError(create.error) : null,
+      onSend,
+      serverError:
+        surface === "startBox"
+          ? toServerError(startBoxVia === "send" ? send.error : create.error)
+          : null,
     },
   };
 }
