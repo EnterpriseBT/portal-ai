@@ -67,6 +67,15 @@ Sandbox can't sync, and local jobs finish too fast to watch, so steps 1–4 driv
 7. With nothing qualifying, the section reads "All clear" and keeps its place in the layout.
 8. `GET /api/jobs?mine=true&include=target` as the member returns only their rows, each `target` named or null. Another creator's job never appears.
 
+## Adversarial
+
+Jobs are seeded as in Smoke. Tags: agent-walkable (default), `— backend` (API or DB, outside the browser). Categories §3 (concurrency) and §7 (misuse) are N/A: the section is read-only, and its one race (a stream event against a refetch) is A8.
+
+- **§1 Boundary.** A1 `?mine=false`, `?mine=TRUE`, `?mine=` → `400 JOB_INVALID_QUERY`, never a widened list — backend. A2 `?include=target,bogus` and `?include=` → no 500; unknown values ignored, `target` only when asked — backend. A3 10 live jobs of yours → 8 rows, newest first, and only 3 open job streams.
+- **§2 Malformed.** A4 lock scopes `instance:`, `bogus:x` and `instance:' OR 1=1 --` → `target` null, no 500, and the row is left out. A5 a connector named `<img src=x onerror=alert(1)>` → the row shows that text literally; nothing runs.
+- **§4/§5 Auth & tenancy.** A6 the member's own job whose scope names the owner's private connector → `target` null, no name in the response, no row. A7 the member's job naming a connector in another org → `target` null, no row — backend.
+- **§6 Lifecycle.** A8 a live row whose stream sends `failed` → the row stays, as Failed. A9 a failure with a completion of the same work created *before* it → not superseded, still shown. A10 a `stalled` job created 10 days ago → still shown. A11 an entity-scoped job whose entity is soft-deleted → no row.
+
 ## Out of scope
 
 - Jobs other people ran on your objects (a cross-object read; dropped from scope 2026-11-30).
