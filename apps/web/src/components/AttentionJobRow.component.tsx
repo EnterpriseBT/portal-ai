@@ -1,15 +1,17 @@
-import React from "react";
+import React, { useEffect, useRef } from "react";
 
 import Chip from "@mui/material/Chip";
 
 import {
   JOB_TYPE_LABELS,
+  JobModel,
   type JobStatus,
   type JobType,
 } from "@portalai/core/models";
 import { DetailCard, Stack, Typography } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
 
+import { sdk } from "../api/sdk";
 import { RouterLink } from "./RouterLink.component";
 
 /** A job that needs the caller's attention. */
@@ -32,6 +34,9 @@ const STATUS_LABELS: Record<JobStatus, string> = {
   cancelled: "Cancelled",
   awaiting_confirmation: "Needs confirmation",
 };
+
+/** Statuses that mean the job no longer needs attention (#1083). */
+const SETTLED_STATUSES: readonly JobStatus[] = ["completed", "cancelled"];
 
 const STATUS_COLORS: Partial<Record<JobStatus, "error" | "warning" | "info">> =
   {
@@ -72,5 +77,50 @@ export const AttentionJobRowUI: React.FC<AttentionJobRowUIProps> = ({
         </Typography>
       </Stack>
     </DetailCard>
+  );
+};
+
+export interface AttentionJobRowProps {
+  job: AttentionJob;
+  /** The job completed or was cancelled while shown: it no longer needs
+   *  attention, so the section drops it. Called once. */
+  onSettled: (jobId: string) => void;
+}
+
+/**
+ * The row on its job's live stream (#1083), as the Jobs page's rows are
+ * (`JobDataStream`): streamed only while the job is live, its status
+ * overlaid. A job that fails stays, now failed; one that completes or is
+ * cancelled is reported so the section drops it, with no reload or polling.
+ */
+export const AttentionJobRow: React.FC<AttentionJobRowProps> = ({
+  job,
+  onSettled,
+}) => {
+  const isLive = !JobModel.isTerminalStatus(job.status);
+  const stream = sdk.jobs.stream(isLive ? job.id : null);
+  const status =
+    stream.jobId === job.id && stream.status ? stream.status : job.status;
+  const settled = SETTLED_STATUSES.includes(status);
+
+  const reported = useRef(false);
+  useEffect(() => {
+    if (settled && !reported.current) {
+      reported.current = true;
+      onSettled(job.id);
+    }
+  }, [settled, job.id, onSettled]);
+
+  return (
+    <AttentionJobRowUI
+      job={{
+        ...job,
+        status,
+        updated:
+          status !== job.status && stream.completedAt
+            ? stream.completedAt
+            : job.updated,
+      }}
+    />
   );
 };
