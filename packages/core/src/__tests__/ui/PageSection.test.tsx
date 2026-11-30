@@ -271,6 +271,37 @@ describe("PageSection Component", () => {
   });
 });
 
+describe("PageSection fillHeight (#1150)", () => {
+  it("fills its cell's height when asked, in either variant", () => {
+    const { rerender } = render(
+      <PageSection title="Stations" fillHeight data-testid="section">
+        <p>body</p>
+      </PageSection>
+    );
+    expect(screen.getByTestId("section")).toHaveStyle({ height: "100%" });
+    rerender(
+      <PageSection
+        title="Stations"
+        variant="divider"
+        fillHeight
+        data-testid="section"
+      >
+        <p>body</p>
+      </PageSection>
+    );
+    expect(screen.getByTestId("section")).toHaveStyle({ height: "100%" });
+  });
+
+  it("keeps its own height by default", () => {
+    render(
+      <PageSection title="Stations" data-testid="section">
+        <p>body</p>
+      </PageSection>
+    );
+    expect(screen.getByTestId("section")).not.toHaveStyle({ height: "100%" });
+  });
+});
+
 describe("PageSection accessibility", () => {
   it("has no axe violations", async () => {
     const { container } = render(

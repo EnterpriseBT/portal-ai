@@ -20,7 +20,8 @@ export interface WorkbenchSectionUIProps {
 /**
  * One dashboard workbench section (#1123): a titled `PageSection` with an
  * optional "see all" link at the trailing edge of its title row. The link
- * navigates, so it renders through the router as a link, not a button.
+ * navigates, so it renders through the router as a link, not a button. It
+ * fills its grid cell, so sections side by side share one height (#1150).
  */
 export const WorkbenchSectionUI: React.FC<WorkbenchSectionUIProps> = ({
   title,
@@ -32,6 +33,7 @@ export const WorkbenchSectionUI: React.FC<WorkbenchSectionUIProps> = ({
   <PageSection
     title={title}
     icon={icon}
+    fillHeight
     primaryAction={
       seeAll ? (
         <Button

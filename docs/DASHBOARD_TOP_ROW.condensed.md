@@ -23,6 +23,14 @@
 
 **Empty-state headings.** `EmptyState` gains `headingLevel?: 2 | 3 | 4` (default 2, as `DetailCard` has one). Every dashboard section's empty state passes 3: Favorite stations, Favorite pins, Recent portals, Browse by tag, Needs attention.
 
+## Review outcome (Storybook, slice 2)
+
+- Stations stay first: left on desktop, first at phone width. The temporary `portalsFirst` variant is removed.
+- At phone width a `LinkList` row's trailing detail drops under the name, so names aren't cut.
+- Rows stay even without a fixed height: when any row has a description, a row without one holds an empty line.
+- Launch is outlined.
+- Sections side by side share one height: `PageSection` gains `fillHeight`, which `WorkbenchSectionUI` always passes, so in both shared rows the shorter section stretches to match (its content stays at the top).
+
 ## Plan — 3 slices
 
 1. **Core.** `LinkList` item `description` (clamped, `title`), `EmptyState` `headingLevel`. Tests: `packages/core/src/__tests__/ui/LinkList.test.tsx` (second line, title, clamp style present, axe), the `EmptyState` test (level 2 default, 3 when passed). Rebuild core.
@@ -32,12 +40,12 @@
 ## Smoke (manual, against your dev stack)
 
 1. At desktop width, open the dashboard with a few favorite stations and portals. Expected: under the Start box, Favorite stations (left) and Recent portals (right) are both visible without scrolling.
-2. Each station row shows its name (a link to the station), a one-line description, "Last portal …" and Launch. A station with a long description has the same row height, ends in "…", and shows the full text on hover.
+2. Each station row shows its name (a link to the station), a one-line description, "Last portal …" and an outlined Launch. A station with a long description, or none, has the same row height; a long one ends in "…" and shows the full text on hover. The two sections in each shared row end at the same height.
 3. Launch from a row. Expected: it reads "Launching…" and opens a portal in that station. With launching refused, the button stays focusable and gives the reason.
 4. Below: Favorite pins full width, then Browse by tag (left) and Needs attention (right).
 5. Delete a portal from Recent portals and unfavorite a station. Expected: both sections update without a reload.
 6. With no favorites, portals, tags or jobs, a screen reader's headings list shows each section's `h2` with its empty title as an `h3` under it.
-7. At 390px wide: one column, in the order the review chose; no horizontal scroll.
+7. At 390px wide: one column (start, stations, portals, pins, tags, attention); station and portal names aren't cut, with the trailing detail under the name; no horizontal scroll.
 
 ## Out of scope
 
