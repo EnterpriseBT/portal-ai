@@ -10,6 +10,8 @@ import type {
   EntityTagListResponsePayload,
   EntityTagUpdateRequestBody,
   EntityTagUpdateResponsePayload,
+  TaggedObjectListRequestQuery,
+  TaggedObjectListResponsePayload,
 } from "@portalai/core/contracts";
 import type { EntityTag } from "@portalai/core/models";
 import { useInfiniteFilterOptions } from "@portalai/core/ui";
@@ -62,6 +64,25 @@ export const entityTags = {
       buildUrl(`${ENTITY_TAGS_URL}/${encodeURIComponent(id)}`),
       undefined,
       options
+    ),
+
+  /**
+   * #1082: one page of the objects carrying a tag that the caller can read
+   * (the dashboard's Browse by tag). Refetched whenever it mounts: tagging,
+   * untagging or deleting an object happens on other pages, and those
+   * mutations don't invalidate tag keys. A caller that mounts it disabled
+   * and re-keys it passes `staleTime: 0` too (BrowseByTag does).
+   */
+  objects: (
+    id: string,
+    params?: TaggedObjectListRequestQuery,
+    options?: QueryOptions<TaggedObjectListResponsePayload>
+  ) =>
+    useAuthQuery<TaggedObjectListResponsePayload>(
+      queryKeys.entityTags.objects(id, params),
+      buildUrl(`${ENTITY_TAGS_URL}/${encodeURIComponent(id)}/objects`, params),
+      undefined,
+      { refetchOnMount: "always", ...options }
     ),
 
   create: () =>

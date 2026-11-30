@@ -8,6 +8,8 @@ import {
   type EntityTagCreateResponsePayload,
   EntityTagUpdateRequestBodySchema,
   type EntityTagUpdateResponsePayload,
+  TaggedObjectListRequestQuerySchema,
+  type TaggedObjectListResponsePayload,
 } from "@portalai/core/contracts";
 import { createLogger } from "../utils/logger.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
@@ -18,6 +20,7 @@ import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { PermissionService } from "../services/permission.service.js";
 import { ObjectCapabilitiesService } from "../services/object-capabilities.service.js";
 import { EntityTagService } from "../services/entity-tag.service.js";
+import { TagAssignmentService } from "../services/tag-assignment.service.js";
 import type { Request } from "../types/request.js";
 
 const logger = createLogger({ module: "entity-tag" });
@@ -243,6 +246,123 @@ entityTagRouter.get(
               error instanceof Error
                 ? error.message
                 : "Failed to fetch entity tag"
+            )
+      );
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/entity-tags/{id}/objects:
+ *   get:
+ *     tags:
+ *       - Entity Tags
+ *     summary: List the objects carrying a tag
+ *     description: >
+ *       One page of the objects carrying the tag, across every taggable type
+ *       (stations, pinned results, views, connectors and entities), counting
+ *       only objects the caller can read. Sorted by name, then type, then id.
+ *       An unknown, deleted, other-organization or unreadable tag is a 404.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Entity tag ID
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 100
+ *           default: 20
+ *       - in: query
+ *         name: offset
+ *         schema:
+ *           type: integer
+ *           minimum: 0
+ *           default: 0
+ *       - in: query
+ *         name: search
+ *         schema:
+ *           type: string
+ *         description: Case-insensitive match on the object's name, and on the key of views and entities
+ *     responses:
+ *       200:
+ *         description: A page of the tagged objects the caller can read
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/TaggedObjectListResponse'
+ *       400:
+ *         description: Invalid query
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: Entity tag not found
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+entityTagRouter.get(
+  "/:id/objects",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    const parsedQuery = TaggedObjectListRequestQuerySchema.safeParse(req.query);
+    if (!parsedQuery.success) {
+      return next(
+        invalidPayload(
+          ApiCode.ENTITY_TAG_INVALID_QUERY,
+          "Invalid tagged object query",
+          parsedQuery.error
+        )
+      );
+    }
+    try {
+      const { id } = req.params;
+      const { limit, offset, search } = parsedQuery.data;
+      logger.info({ id }, "GET /api/entity-tags/:id/objects called");
+      const { objects, total } = await TagAssignmentService.listTaggedObjects(
+        req.application!.metadata,
+        id,
+        { search, limit, offset }
+      );
+      return HttpService.success<TaggedObjectListResponsePayload>(res, {
+        objects,
+        total,
+        limit,
+        offset,
+      });
+    } catch (error) {
+      logger.error({ error }, "Failed to list tagged objects");
+      return next(
+        error instanceof ApiError
+          ? error
+          : new ApiError(
+              500,
+              ApiCode.ENTITY_TAG_FETCH_FAILED,
+              error instanceof Error
+                ? error.message
+                : "Failed to list tagged objects"
             )
       );
     }

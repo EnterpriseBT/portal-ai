@@ -4,10 +4,34 @@ import { jest } from "@jest/globals";
 
 import type { TagMatch } from "../components/BrowseByTag.component";
 
-const { expectNoAxeViolations, render, screen, within } =
+// #1082: the container's two reads. The UI tests never touch them.
+type Query = {
+  data?: unknown;
+  isLoading: boolean;
+  isError: boolean;
+  isSuccess: boolean;
+  error: Error | null;
+  refetch: () => void;
+};
+const mockTagsRefetch = jest.fn();
+let mockTagsQuery: Query;
+let mockObjectsQuery: Query;
+const mockTagsList = jest.fn(
+  (_params: unknown, _options?: unknown) => mockTagsQuery
+);
+const mockObjects = jest.fn(
+  (_id: string, _params: unknown, _options?: unknown) => mockObjectsQuery
+);
+
+jest.unstable_mockModule("../api/sdk", () => ({
+  sdk: { entityTags: { list: mockTagsList, objects: mockObjects } },
+}));
+
+const { expectNoAxeViolations, render, screen, waitFor, within } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { BrowseByTagUI } = await import("../components/BrowseByTag.component");
+const { BrowseByTag, BrowseByTagUI } =
+  await import("../components/BrowseByTag.component");
 
 const tags = [
   { tag: { id: "t1", name: "Finance", color: "#2e7d32" }, count: 2 },
@@ -16,13 +40,13 @@ const tags = [
 const MATCHES: Record<string, TagMatch[]> = {
   t1: [
     { id: "s1", name: "Finance Close", type: "station", href: "/stations/s1" },
-    { id: "v1", name: "GL accounts", type: "view", href: "/views/v1" },
+    { id: "v1", name: "GL accounts", type: "curated_view", href: "/views/v1" },
   ],
   t2: [
     {
       id: "c1",
       name: "Inspections CSV",
-      type: "connector",
+      type: "connector_instance",
       href: "/connectors/c1",
     },
   ],
@@ -42,6 +66,49 @@ const Stateful: React.FC = () => {
 };
 
 describe("BrowseByTagUI", () => {
+  it("shows each match with its core type's icon and noun (#1082)", async () => {
+    const all: TagMatch[] = [
+      { id: "s1", name: "A", type: "station", href: "/stations/s1" },
+      { id: "p1", name: "B", type: "pin", href: "/portal-results/p1" },
+      { id: "v1", name: "C", type: "curated_view", href: "/views/v1" },
+      {
+        id: "c1",
+        name: "D",
+        type: "connector_instance",
+        href: "/connectors/c1",
+      },
+      { id: "e1", name: "E", type: "entity", href: "/entities/e1" },
+    ];
+    const { container } = render(
+      <BrowseByTagUI
+        tags={tags}
+        selectedTagId="t1"
+        onSelectTag={jest.fn()}
+        matches={all}
+      />
+    );
+    const links = within(
+      screen.getByRole("list", { name: "Tagged Finance" })
+    ).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual([
+      "AStation",
+      "BPinned result",
+      "CView",
+      "DConnector",
+      "EEntity",
+    ]);
+    const item = (i: number) => links[i].closest("li") ?? links[i];
+    expect(
+      item(0).querySelector("[data-testid='SatelliteAltIcon']")
+    ).not.toBeNull();
+    expect(item(1).querySelector("[data-testid='PushPinIcon']")).not.toBeNull();
+    expect(item(2).querySelector("[data-testid='LayersIcon']")).not.toBeNull();
+    expect(
+      item(4).querySelector("[data-testid='DataObjectIcon']")
+    ).not.toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
   it("lists each tag as a toggle with its count, in order", async () => {
     const { container } = render(<Stateful />);
     const list = screen.getByRole("list", { name: "Tags" });
@@ -199,6 +266,204 @@ describe("BrowseByTagUI", () => {
     expect(
       screen.getByRole("link", { name: "How do tags work?" })
     ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+});
+
+// ── Container (#1082) ────────────────────────────────────────────────
+
+const ok = (data: unknown): Query => ({
+  data,
+  isLoading: false,
+  isError: false,
+  isSuccess: true,
+  error: null,
+  refetch: mockTagsRefetch,
+});
+
+const failed = (): Query => ({
+  data: undefined,
+  isLoading: false,
+  isError: true,
+  isSuccess: false,
+  error: new Error("boom"),
+  refetch: mockTagsRefetch,
+});
+
+const tagRow = (id: string, name: string, usage: Record<string, number>) => ({
+  id,
+  name,
+  color: null,
+  usage: {
+    entity: 0,
+    station: 0,
+    pin: 0,
+    connector_instance: 0,
+    curated_view: 0,
+    ...usage,
+  },
+});
+
+const objectsPage = {
+  objects: [
+    { type: "station", id: "s1", name: "Finance Close" },
+    { type: "curated_view", id: "v/1", name: "GL accounts" },
+  ],
+  total: 2,
+  limit: 10,
+  offset: 0,
+};
+
+/** The objects call made for `tagId`, most recent last. */
+const objectsCalls = (tagId: string) =>
+  mockObjects.mock.calls.filter(
+    ([id, , options]) =>
+      id === tagId &&
+      (options as { enabled?: boolean } | undefined)?.enabled !== false
+  );
+
+describe("BrowseByTag (#1082)", () => {
+  beforeEach(() => {
+    mockTagsList.mockClear();
+    mockObjects.mockClear();
+    mockTagsRefetch.mockClear();
+    mockTagsQuery = ok({
+      entityTags: [
+        tagRow("t1", "Finance", { station: 1, curated_view: 1 }),
+        tagRow("t2", "Unused", {}),
+      ],
+      total: 2,
+      limit: 24,
+      offset: 0,
+    });
+    mockObjectsQuery = ok(objectsPage);
+  });
+
+  it("asks for the first 24 tags by name with usage, and shows summed counts", async () => {
+    const { container } = render(<BrowseByTag />);
+    expect(mockTagsList).toHaveBeenCalledWith(
+      {
+        include: "usage",
+        sortBy: "name",
+        sortOrder: "asc",
+        limit: 24,
+        offset: 0,
+      },
+      expect.anything()
+    );
+    const chips = within(screen.getByRole("list", { name: "Tags" }))
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+    expect(chips).toEqual(["Finance (2)", "Unused (0)"]);
+    // Nothing selected: the objects read stays off.
+    expect(objectsCalls("t1")).toHaveLength(0);
+    await expectNoAxeViolations(container);
+  });
+
+  it("lists only the pressed tag's objects, linking each to its page", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    const [id, params] = objectsCalls("t1").at(-1)!;
+    expect(id).toBe("t1");
+    expect(params).toMatchObject({ offset: 0 });
+    expect(params).not.toHaveProperty("search");
+    expect(mockObjects.mock.calls.some(([id]) => id === "t2")).toBe(false);
+    const links = within(
+      screen.getByRole("list", { name: "Tagged Finance" })
+    ).getAllByRole("link");
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      "/stations/s1",
+      "/views/v%2F1",
+    ]);
+    await expectNoAxeViolations(container);
+  });
+
+  // Smoke §4: objects renamed, deleted or tagged on other pages don't
+  // invalidate tag keys, so both reads refetch on the dashboard rather than
+  // reuse a cached copy still inside the stale window.
+  it("refetches the chips on every visit and a tag's objects on every press", () => {
+    render(<BrowseByTag />);
+    expect(mockTagsList.mock.calls.at(-1)![1]).toMatchObject({
+      refetchOnMount: "always",
+    });
+    // The objects query mounts disabled and a press only changes its key,
+    // so refetchOnMount alone never fires: it must be stale at once.
+    expect(mockObjects.mock.calls.at(-1)![2]).toMatchObject({ staleTime: 0 });
+  });
+
+  it("keeps the chips usable while the objects load", async () => {
+    const user = userEvent.setup();
+    mockObjectsQuery = { ...ok(undefined), isLoading: true, isSuccess: false };
+    render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    expect(
+      screen.getByText("Loading items tagged Finance…")
+    ).toBeInTheDocument();
+    const unused = screen.getByRole("button", { name: "Unused (0)" });
+    expect(unused).not.toHaveAttribute("aria-disabled", "true");
+    await user.click(unused);
+    expect(unused).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("sends the search, and starts the next tag without it", async () => {
+    const user = userEvent.setup();
+    render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    await user.type(screen.getByRole("textbox", { name: /search/i }), "gl");
+    await waitFor(() =>
+      expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ search: "gl" })
+    );
+
+    await user.click(screen.getByRole("button", { name: "Unused (0)" }));
+    expect(screen.getByRole("textbox", { name: /search/i })).toHaveValue("");
+    // Not even the first request for the new tag carries the old search,
+    // though the cleared search commits only after the debounce.
+    const t2 = objectsCalls("t2");
+    expect(t2.length).toBeGreaterThan(0);
+    for (const [, params] of t2) {
+      expect(params).not.toHaveProperty("search");
+      expect(params).toMatchObject({ offset: 0 });
+    }
+  });
+
+  it("steps back to the last page when objects leave from under it", async () => {
+    const user = userEvent.setup();
+    mockObjectsQuery = ok({ ...objectsPage, total: 25 });
+    const { rerender } = render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 });
+
+    // Six were untagged elsewhere: page three is now past the end.
+    mockObjectsQuery = ok({ objects: [], total: 19, limit: 10, offset: 20 });
+    rerender(<BrowseByTag />);
+    await waitFor(() =>
+      expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 10 })
+    );
+  });
+
+  it("shows a failed objects read in the list, and the chips still work", async () => {
+    const user = userEvent.setup();
+    mockObjectsQuery = failed();
+    render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    expect(
+      screen.getByText("Couldn't load the items tagged Finance.")
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    expect(
+      screen.queryByText("Couldn't load the items tagged Finance.")
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers Retry when the tags can't load", async () => {
+    const user = userEvent.setup();
+    mockTagsQuery = failed();
+    const { container } = render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(mockTagsRefetch).toHaveBeenCalled();
     await expectNoAxeViolations(container);
   });
 });

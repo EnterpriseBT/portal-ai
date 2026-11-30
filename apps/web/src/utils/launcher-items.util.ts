@@ -86,13 +86,18 @@ const DETAIL_ROUTE: Record<LauncherItemType, string> = {
   portal: "/portals",
 };
 
+/** An object's detail page (#1082: also Browse by tag's links). */
+export function detailHref(type: LauncherItemType, id: string): string {
+  return `${DETAIL_ROUTE[type]}/${encodeURIComponent(id)}`;
+}
+
 /** A search result as a palette item linking to its detail page. */
 export function toLauncherItem(result: SearchResult): LauncherItem {
   return {
     id: result.id,
     type: result.type,
     name: result.name,
-    href: `${DETAIL_ROUTE[result.type]}/${encodeURIComponent(result.id)}`,
+    href: detailHref(result.type, result.id),
     tags: result.tags,
   };
 }

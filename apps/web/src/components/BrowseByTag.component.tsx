@@ -1,7 +1,8 @@
-import React, { useEffect, useId } from "react";
+import React, { useEffect, useId, useState } from "react";
 
 import {
   Box,
+  Button,
   EmptyState,
   Icon,
   IconName,
@@ -10,33 +11,46 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
+import type { EntityTagListResponsePayload } from "@portalai/core/contracts";
+import type { TagTargetType } from "@portalai/core/models";
 
+import { sdk } from "../api/sdk";
+import DataResult from "./DataResult.component";
+import {
+  PaginationToolbar,
+  usePagination,
+} from "./PaginationToolbar.component";
 import { RouterLink } from "./RouterLink.component";
+import { SyncTotal } from "./SyncTotal.component";
 import {
   TagCountChipUI,
   type TagCountChipUIProps,
 } from "./TagCountChip.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import {
+  detailHref,
+  LAUNCHER_TYPE_ICON,
+  launcherTypeNoun,
+} from "../utils/launcher-items.util";
 
-/** The kinds of object a tag can be on. */
-export type TaggedType = "station" | "pin" | "view" | "connector" | "entity";
+/** How many tags the dashboard shows as chips: the first by name (#1082).
+ *  Every tag is on the Tags page, which the section's "All tags" links to. */
+export const BROWSE_TAG_CHIP_LIMIT = 24;
 
 /** One object that carries the selected tag. */
 export interface TagMatch {
   id: string;
   name: string;
-  type: TaggedType;
+  /** #1082: core's tag target type, as the API returns it. */
+  type: TagTargetType;
   /** The object's own page. */
   href: string;
 }
 
-/** Each type's name and icon, the same icons as the sidebar. */
-const TYPES: Record<TaggedType, { label: string; icon: IconName }> = {
-  station: { label: "Station", icon: IconName.SatelliteAlt },
-  pin: { label: "Pinned result", icon: IconName.PushPin },
-  view: { label: "View", icon: IconName.Layers },
-  connector: { label: "Connector", icon: IconName.MemoryChip },
-  entity: { label: "Entity", icon: IconName.DataObject },
+/** A type's label, capitalized: "Station", "Pinned result". */
+const typeLabel = (type: TagTargetType): string => {
+  const noun = launcherTypeNoun(type);
+  return noun.charAt(0).toUpperCase() + noun.slice(1);
 };
 
 export interface BrowseByTagUIProps {
@@ -146,13 +160,145 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
                 id: `${match.type}-${match.id}`,
                 href: match.href,
                 primary: match.name,
-                secondary: TYPES[match.type].label,
-                icon: <Icon name={TYPES[match.type].icon} fontSize="inherit" />,
+                secondary: typeLabel(match.type),
+                icon: (
+                  <Icon
+                    name={LAUNCHER_TYPE_ICON[match.type]}
+                    fontSize="inherit"
+                  />
+                ),
               }))}
             />
           )}
         </Stack>
       )}
     </Stack>
+  );
+};
+
+/**
+ * The dashboard's Browse by tag on its reads (#1082): the first
+ * {@link BROWSE_TAG_CHIP_LIMIT} tags by name, each counting the objects the
+ * caller can read that carry it, and, for the pressed tag, one page of those
+ * objects with search. Pressing another tag, or the same one again, starts
+ * the list over: no search, first page.
+ */
+export const BrowseByTag: React.FC = () => {
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  // Both reads refetch on the dashboard rather than reuse a cached copy
+  // inside the stale window: tagging, renaming and deleting objects happen
+  // on other pages, and those mutations don't invalidate tag keys.
+  const tagsResult = sdk.entityTags.list(
+    {
+      include: "usage",
+      sortBy: "name",
+      sortOrder: "asc",
+      limit: BROWSE_TAG_CHIP_LIMIT,
+      offset: 0,
+    },
+    { refetchOnMount: "always" }
+  );
+  // Search and paging only: this list's order is fixed (name, type, id).
+  const pagination = usePagination({
+    defaultSortBy: "name",
+    defaultSortOrder: "asc",
+  });
+  const { queryParams } = pagination;
+  // The box's text clears at once but its search commits after the
+  // debounce, so a cleared box (a new tag, or the user emptying it) drops
+  // the search now rather than querying with the old one meanwhile.
+  const search =
+    pagination.search && queryParams.search
+      ? String(queryParams.search)
+      : undefined;
+  const objectsResult = sdk.entityTags.objects(
+    selectedTagId ?? "",
+    {
+      limit: pagination.limit,
+      offset: pagination.offset,
+      ...(search ? { search } : {}),
+    },
+    // Mounted disabled, then re-keyed by each press, so `refetchOnMount`
+    // never fires for it: stale at once, a press refetches (showing any
+    // cached page meanwhile).
+    { enabled: selectedTagId !== null, staleTime: 0 }
+  );
+
+  // Objects untagged or deleted elsewhere can leave the page past the end:
+  // step back to the last page that has any, adjusted while rendering
+  // rather than in an effect.
+  const total = objectsResult.data?.total;
+  if (
+    objectsResult.isSuccess &&
+    total !== undefined &&
+    total > 0 &&
+    pagination.offset >= total
+  ) {
+    pagination.setOffset(
+      Math.floor((total - 1) / pagination.limit) * pagination.limit
+    );
+  }
+
+  const handleSelectTag = (tagId: string | null) => {
+    setSelectedTagId(tagId);
+    pagination.setSearch("");
+    pagination.setOffset(0);
+  };
+
+  const objects = objectsResult.data?.objects ?? [];
+
+  return (
+    <DataResult
+      results={{ tags: tagsResult }}
+      options={{
+        tags: {
+          renderError: (error) => (
+            <Stack spacing={1} alignItems="flex-start">
+              <StatusMessage variant="error" error={error} />
+              <Button variant="text" onClick={() => void tagsResult.refetch()}>
+                Retry
+              </Button>
+            </Stack>
+          ),
+        },
+      }}
+    >
+      {(data) => {
+        const payload = data.tags as unknown as EntityTagListResponsePayload;
+        return (
+          <SyncTotal
+            total={objectsResult.data?.total}
+            setTotal={pagination.setTotal}
+          >
+            <BrowseByTagUI
+              tags={payload.entityTags.map((tag) => ({
+                tag: { id: tag.id, name: tag.name, color: tag.color },
+                count: Object.values(tag.usage ?? {}).reduce(
+                  (a, b) => a + b,
+                  0
+                ),
+              }))}
+              selectedTagId={selectedTagId}
+              onSelectTag={handleSelectTag}
+              matches={objects.map((o) => ({
+                ...o,
+                href: detailHref(o.type, o.id),
+              }))}
+              matchesStatus={
+                objectsResult.isError
+                  ? "error"
+                  : objectsResult.isLoading
+                    ? "loading"
+                    : "ready"
+              }
+              matchesToolbar={
+                <PaginationToolbar {...pagination.toolbarProps} />
+              }
+              matchesFiltered={pagination.isFiltered}
+            />
+          </SyncTotal>
+        );
+      }}
+    </DataResult>
   );
 };

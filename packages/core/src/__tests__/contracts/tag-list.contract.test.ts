@@ -5,6 +5,8 @@ import {
   PortalResultListRequestQuerySchema,
   StationListRequestQuerySchema,
   StationWithToolpacksSchema,
+  TaggedObjectListRequestQuerySchema,
+  TaggedObjectListResponsePayloadSchema,
 } from "../../contracts/index.js";
 
 const QUERIES = [
@@ -49,5 +51,45 @@ describe("tagged list rows (#1070)", () => {
     expect(CuratedViewListItemSchema.shape.tags.parse(undefined)).toBe(
       undefined
     );
+  });
+});
+
+describe("tagged object list (#1082)", () => {
+  it("defaults limit to 20 and offset to 0", () => {
+    const parsed = TaggedObjectListRequestQuerySchema.parse({});
+    expect(parsed).toEqual({ limit: 20, offset: 0 });
+  });
+
+  it("caps limit at 100", () => {
+    expect(
+      TaggedObjectListRequestQuerySchema.parse({ limit: "500" }).limit
+    ).toBe(100);
+  });
+
+  it("accepts sortBy and sortOrder and drops them", () => {
+    const parsed = TaggedObjectListRequestQuerySchema.parse({
+      sortBy: "name",
+      sortOrder: "asc",
+      search: "fin",
+    });
+    expect(parsed).toEqual({ limit: 20, offset: 0, search: "fin" });
+  });
+
+  it("parses the payload and refuses an unknown type", () => {
+    const payload = {
+      objects: [{ type: "station", id: "s1", name: "Ops" }],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    };
+    expect(
+      TaggedObjectListResponsePayloadSchema.parse(payload).objects
+    ).toHaveLength(1);
+    expect(
+      TaggedObjectListResponsePayloadSchema.safeParse({
+        ...payload,
+        objects: [{ type: "portal", id: "p1", name: "x" }],
+      }).success
+    ).toBe(false);
   });
 });
