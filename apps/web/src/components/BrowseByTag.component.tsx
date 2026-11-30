@@ -140,6 +140,8 @@ export const BrowseByTagUI: React.FC<BrowseByTagUIProps> = ({
             title="No tag picked"
             description="Press a tag to list everything you can see that has it."
             headingLevel={3}
+            helpLink={emptyListHelp("tags").helpLink}
+            linkComponent={emptyListHelp("tags").linkComponent}
           />
         </Box>
       )}

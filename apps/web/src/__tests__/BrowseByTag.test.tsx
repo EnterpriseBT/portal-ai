@@ -133,6 +133,10 @@ describe("BrowseByTagUI", () => {
       )
     ).toBeInTheDocument();
     expect(placeholder).toBeInTheDocument();
+    // The same Help entry as the section's own empty state.
+    expect(
+      screen.getByRole("link", { name: "How do tags work?" })
+    ).toHaveAttribute("href", "/help#faq-entry-how-do-tags-work");
     await expectNoAxeViolations(container);
 
     const finance = screen.getByRole("button", { name: "Finance (2)" });
