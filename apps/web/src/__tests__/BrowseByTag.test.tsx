@@ -27,7 +27,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   sdk: { entityTags: { list: mockTagsList, objects: mockObjects } },
 }));
 
-const { expectNoAxeViolations, render, screen, waitFor, within } =
+const { act, expectNoAxeViolations, render, screen, waitFor, within } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { BrowseByTag, BrowseByTagUI } =
@@ -434,10 +434,7 @@ describe("BrowseByTag (#1082)", () => {
     await user.click(screen.getByRole("button", { name: "Finance (2)" }));
     await user.click(screen.getByRole("button", { name: "Next page" }));
     await user.click(screen.getByRole("button", { name: "Next page" }));
-    // Under CI load the page-three read can land a tick after the click.
-    await waitFor(() =>
-      expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 })
-    );
+    expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 20 });
 
     // Six were untagged elsewhere: page three is now past the end.
     mockObjectsQuery = ok({ objects: [], total: 19, limit: 10, offset: 20 });
@@ -445,6 +442,17 @@ describe("BrowseByTag (#1082)", () => {
     await waitFor(() =>
       expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 10 })
     );
+  });
+
+  it("keeps a page turned right after pressing a tag", async () => {
+    const user = userEvent.setup();
+    mockObjectsQuery = ok({ ...objectsPage, total: 25 });
+    render(<BrowseByTag />);
+    await user.click(screen.getByRole("button", { name: "Finance (2)" }));
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    // Past the search debounce: nothing returns the list to page one.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(objectsCalls("t1").at(-1)![1]).toMatchObject({ offset: 10 });
   });
 
   it("shows a failed objects read in the list, and the chips still work", async () => {
