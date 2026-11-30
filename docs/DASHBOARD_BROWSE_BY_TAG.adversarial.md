@@ -60,9 +60,12 @@ The change is a new read that spans five object types under per-type visibility,
 - [ ] Give a tagged station a 120-character name — expected SAFE: the row wraps or truncates inside the section, with no horizontal page scroll at 375px width.
 
 ## Findings
+
+Walked 2026-11-30 against `0e12104c` (with the freshness fix `241f25d5`): 26 probes, 26 held, 0 mismatch, 0 could-not-automate. Evidence: `packages/e2e/test-results/adversarial-walk-DASHBOARD_BROWSE_BY_TAG.md` (git-ignored).
+
 | Probe | Observed | Severity | Disposition |
 |---|---|---|---|
-| _(filled during the walk; empty when every probe held)_ | | | |
+| §5: a DB-inserted assignment stamped with this org pointing at another org's station | The objects list ignored it (total 4), but #1070's usage count (`countObjectsByTag`, the chip count) counted it: `station: 4` for 3 real stations. Not reachable through the API, which checks the target's org on every assign | low (pre-existing, #1070) | fixed-in-PR (`9208b460`: the count also requires the object's own `organization_id`; a repository test reproduces the forged row) |
 
 ## Sign-off
 - [ ] Every probe walked; findings resolved or waived-with-reason
