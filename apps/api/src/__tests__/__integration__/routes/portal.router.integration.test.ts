@@ -493,6 +493,84 @@ describe("Portal Router", () => {
       ).toEqual(["Opened"]);
     });
 
+    // #1142: include=station took its own path, with no NULLS LAST and no
+    // tiebreaker; the dashboard and the launcher both ask for it.
+    it("#1142: include=station puts never-opened portals last, opened ones newest first", async () => {
+      const { organizationId, userId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const older = createPortal(organizationId, station.id, {
+        name: "Opened earlier",
+        lastOpened: now - 60_000,
+        createdBy: userId,
+      });
+      const newer = createPortal(organizationId, station.id, {
+        name: "Opened last",
+        lastOpened: now,
+        createdBy: userId,
+      });
+      // Created after both: by creation time it would lead.
+      const neverOpened = createPortal(organizationId, station.id, {
+        name: "Never opened",
+        lastOpened: null,
+        created: now + 60_000,
+        createdBy: userId,
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values([neverOpened as never, older as never, newer as never]);
+
+      for (const query of [
+        "sortBy=lastOpened&sortOrder=desc&include=station",
+        // The launcher's and the palette's params (RECENT_PORTALS_PARAMS).
+        "mine=true&sortBy=lastOpened&sortOrder=desc&include=station",
+      ]) {
+        const res = await request(app).get(`/api/portals?${query}`).expect(200);
+        expect(
+          res.body.payload.portals.map((p: { name: string }) => p.name)
+        ).toEqual(["Opened last", "Opened earlier", "Never opened"]);
+        expect(res.body.payload.portals[0].stationName).toBe(station.name);
+      }
+    });
+
+    it("#1142: include=station pages ties by id, without repeats or skips", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const tied = [1, 2, 3].map((n) =>
+        createPortal(organizationId, station.id, {
+          name: `Never opened ${n}`,
+          lastOpened: null,
+        })
+      );
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(tied as never[]);
+
+      const seen: string[] = [];
+      for (const offset of [0, 1, 2]) {
+        const res = await request(app)
+          .get(
+            `/api/portals?sortBy=lastOpened&sortOrder=desc&include=station&limit=1&offset=${offset}`
+          )
+          .expect(200);
+        seen.push(res.body.payload.portals[0].id);
+      }
+      // The tiebreaker runs in the sort's direction.
+      expect(seen).toEqual(
+        tied
+          .map((p) => p.id)
+          .sort()
+          .reverse()
+      );
+    });
+
     it("#1075: mine=true returns only the caller's own portals", async () => {
       const { organizationId, userId } = await seedUserAndOrg(
         db as ReturnType<typeof drizzle>,
