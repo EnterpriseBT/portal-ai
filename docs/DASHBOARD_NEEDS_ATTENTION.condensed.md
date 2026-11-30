@@ -1,0 +1,70 @@
+# Dashboard needs attention — Condensed design (#1083)
+
+**Issue:** [EnterpriseBT/portal-ai#1083](https://github.com/EnterpriseBT/portal-ai/issues/1083) · Feature · **small / condensed** (discovery, spec, plan and smoke in one doc). Child of epic #1085, on `feat/1083-dashboard-needs-attention` off `epic/dashboard-redesign`.
+
+**Why.** Failed imports and syncs, and jobs still running, show only on the Jobs page or the affected object's page. The dashboard's Needs attention section lists **the caller's own** such jobs, each naming what ran and where, and linking to the job. Scope was narrowed on 2026-11-30 from "mine plus jobs on my objects" to "mine". The broader scope needed a new cross-object read; this needs only two additive list options that already have precedents.
+
+**Packages.** Web wires #1123's component. Core and API gain `mine` and `include=target` on the job list; both are additive, and both follow existing patterns.
+
+## Current shape
+
+| Piece | Location | Note |
+|---|---|---|
+| Job list | `apps/api/src/routes/jobs.router.ts:108` | Filters by org, `status` (comma list), `type`, `search` and job visibility. Payloads are redacted to the creator (#692). No owner filter, no target names |
+| List query | `packages/core/src/contracts/job.contract.ts:29` | `JobListRequestQuerySchema`: `sortBy`, `status`, `type` |
+| `mine` precedent | `packages/core/src/contracts/portal.contract.ts:36` | `mine: z.literal("true")`, which the router turns into `createdBy = userId` (#1075) |
+| What a job ran on | `packages/core/src/models/job.model.ts:884` | `jobs.lock_scopes`: `instance:<id>` (sync, import, clear) or `entity:<id>` (revalidation, geocode, transform). Others lock nothing. Metadata holds ids only |
+| Live status | `apps/web/src/components/Job.component.tsx:60` | A row opens `sdk.jobs.stream(id)` only while its job is live, and overlays the streamed status |
+| The UI (#1123) | `apps/web/src/components/NeedsAttention.component.tsx`, `AttentionJobRow.component.tsx` | `AttentionJob {id, type, status, where, updated}`; an "All clear" empty state; rows link to `/jobs/:id` |
+
+## Decision: what counts, and how it stays live
+
+- **Which jobs.** The caller's own jobs (`mine=true`), in two groups:
+  - **Needs attention now:** `pending`, `active`, `stalled` or `awaiting_confirmation`, however old.
+  - **Recent failures:** `failed` in the last **24 hours** (by `updated`).
+  - Newest first, at most **8** rows. Older ones are on the Jobs page, which the section's see-all links to.
+- **Where it ran.** `GET /api/jobs?include=target` attaches `target: {kind: "connector_instance" | "entity", id, name} | null`. It is batch-loaded from each row's first lock scope, keeping only objects that are live, in the org, and readable by the caller (an org-scoped read under the type's `visibilityPredicate`). The row's title becomes "Connector sync on Sales CRM".
+- **Hidden rows.** A row is hidden when it has lock scopes but `target` is null: its object was deleted or is no longer readable (PRD: nothing to act on). A job with no lock scopes, such as a file parse or a SQL query, shows its type alone.
+- **Superseded failures.** A failure leaves once a later job of the same type on the same scopes **completed**. That is computed in the web from a second `mine=true&status=completed` read over the same 24 hours. There's no per-user dismiss (PRD).
+- **Live.**
+  - `AttentionJobRow` gains its container. Like `Job.component`, it streams only while the job is live and overlays the streamed status.
+  - On `completed` or `cancelled`, the row tells the section, which drops it locally. No reload, no polling, no extra cache writes. On `failed`, the row stays, now shown as failed.
+  - A job that fails or starts elsewhere appears on the next dashboard visit (`refetchOnMount: "always"`, as #1082 does).
+- **Empty.** "All clear" (#1123's state), so the layout doesn't jump.
+
+## Plan: 3 slices
+
+1. **Core + API: `mine` and `include=target` on the job list.**
+   - Files: `job.contract.ts` (`mine: z.literal("true").optional()`, `include`, and an optional `target` on the row schema); `jobs.router.ts` (the filter and include); a small `JobTargetService.attach(set, ctx, rows)` batch loader; `swagger.config.ts`.
+   - Tests (`npm run test:integration -- --testPathPattern jobs.router`):
+     - `mine` returns only the caller's jobs;
+     - `target` is named for an instance job and an entity job;
+     - `target` is null for a deleted object, for an object the caller can't read, and for another org's object behind a forged scope;
+     - another creator's payload stays redacted.
+   - Core: `npm run test:unit -- --testPathPattern job.contract`.
+2. **Web: the `AttentionJobRow` container.**
+   - Files: `AttentionJobRow.component.tsx` (the container: stream while live, overlay status, `onSettled`).
+   - Tests (`npm run test:unit -- --testPathPattern AttentionJobRow`): it streams only when live; a completed stream calls `onSettled`; a failed one stays and shows "Failed"; axe.
+3. **Web: the `NeedsAttention` container and the dashboard slot.**
+   - Files: `NeedsAttention.component.tsx` (the two reads, window, cap, the hide and supersede rules, the dropped set); `jobs.api.ts`; `Dashboard.view.tsx` (`needsAttention` prop into the workbench's attention slot); `getting-started.util.ts` or `faq.util.ts` copy; the ACR note.
+   - Tests (`NeedsAttention.test.tsx`, `DashboardView.test.tsx`), with the SDK mocked:
+     - asks for `mine=true` with both status lists and `include=target`;
+     - drops failures older than 24h, superseded failures, and rows whose target is gone;
+     - caps at 8; "All clear"; a settled row leaves; axe.
+
+## Smoke (manual, against your dev stack)
+
+1. As the e2e owner, import a small CSV, then run a sync on the Sandbox connector. Expected: while each runs, Needs attention lists "… on Sandbox" as Running, linking to its job page.
+2. When the sync completes, its row leaves the section without a reload.
+3. Make a job fail: by DB, set a `connector_sync` row of yours to `failed` with `updated = now`, then reload. Expected: a Failed row with "failed … ago". Set its `updated` to 25h ago and reload: it's gone.
+4. With that failure showing, complete a later sync of the same connector. Expected: on return to the dashboard, the failure is gone (superseded).
+5. Delete the connector a failed job ran on. Expected: that row disappears; the Jobs page still lists the job.
+6. As the member, run a job of your own. Expected: the owner's section never shows the member's job, and the member's shows only theirs.
+7. With nothing qualifying, the section reads "All clear" and keeps its place in the layout.
+8. `GET /api/jobs?mine=true&include=target` as the member returns only their rows, each `target` named or null. Another creator's job never appears.
+
+## Out of scope
+
+- Jobs other people ran on your objects (a cross-object read; dropped from scope 2026-11-30).
+- Per-user dismiss, notifications, email, and retrying from the dashboard.
+- An org-wide job event stream. New failures show on the next visit.
