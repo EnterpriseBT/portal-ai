@@ -7,7 +7,7 @@ import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
+import { AGENT_AUDIT, TEAM_TARGET } from "../rbac/rbac-tool.util.js";
 import { runViewTool, viewCardItems } from "./curated-view-tool.util.js";
 
 const InputSchema = z
@@ -53,7 +53,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
           const items = await viewCardItems(ctx, [curatedViewId]);
           const targetFor = (principalLabel: string) =>
             grantee.type === "team"
-              ? { entity: principalLabel }
+              ? { ...TEAM_TARGET }
               : { entity: "member", label: principalLabel };
           if (access !== "none") {
             const grant = await GrantService.share(

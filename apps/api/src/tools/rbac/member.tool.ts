@@ -80,7 +80,7 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
             AGENT_AUDIT
           )) as { roleSlugs?: string[] };
           // #1156: a card listing the member's roles now.
-          const slugs = result.roleSlugs ?? roleSlugs;
+          const slugs = [...new Set(result.roleSlugs ?? roleSlugs)];
           const [roles, members] = await Promise.all([
             ControlPlaneLabels.rolesBySlug(ctx.organizationId, slugs),
             ControlPlaneLabels.users([userId]),
@@ -124,7 +124,7 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
             AGENT_AUDIT
           )) as { groupIds?: string[] };
           // #1156: a card listing the member's groups now.
-          const ids = result.groupIds ?? groupIds;
+          const ids = [...new Set(result.groupIds ?? groupIds)];
           const [groups, members] = await Promise.all([
             ControlPlaneLabels.groups(ctx.organizationId, ids),
             ControlPlaneLabels.users([userId]),

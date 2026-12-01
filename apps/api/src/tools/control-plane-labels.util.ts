@@ -4,6 +4,7 @@ import type { MutationRef } from "@portalai/core/contracts";
 import type { TagTarget } from "@portalai/core/models";
 
 import { DbService } from "../services/db.service.js";
+import { TEAM_TARGET } from "./rbac/rbac-tool.util.js";
 import {
   connectorEntities,
   connectorInstances,
@@ -233,22 +234,21 @@ export class ControlPlaneLabels {
     return { label: id };
   }
 
-  /** A share's principal: a member's email, or a role's name. */
+  /**
+   * A share's principal: a member by email, or the team. A share grants only
+   * to a member or to the org's base member role (a synthetic `sysrole:` id,
+   * not a roles row), which GrantService shows as the team.
+   */
   static async principal(
-    organizationId: string,
+    _organizationId: string,
     type: string,
     id: string
-  ): Promise<{ entity: string; label: string }> {
+  ): Promise<{ entity: string; label?: string }> {
     if (type === "user") {
       const names = await ControlPlaneLabels.users([id]);
       return { entity: "member", label: names.get(id) ?? id };
     }
-    if (type === "role") {
-      const [row] = await DbService.repository.roles.findMany(
-        and(eq(roles.organizationId, organizationId), eq(roles.id, id))
-      );
-      return { entity: "role", label: row?.name ?? id };
-    }
+    if (type === "role") return { ...TEAM_TARGET };
     return { entity: type, label: id };
   }
 

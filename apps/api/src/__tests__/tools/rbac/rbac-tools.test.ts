@@ -111,6 +111,7 @@ describe("rbac_management tools (#629)", () => {
       operation: "created",
       entity: "policy",
       items: [{ entityId: "pol_9", label: "P" }],
+      policy: { id: "pol_9", name: "P" },
     });
   });
 
@@ -240,13 +241,15 @@ describe("rbac_management tools (#629)", () => {
       sourceIp: null,
       userAgent: "portal-agent",
     });
-    // #1156: a change card; a team share's target reads "The team".
+    // #1156: a change card; a team share's target reads "the team", and the
+    // grant stays for the agent.
     expect(r).toEqual({
       success: true,
       operation: "shared",
       entity: "station",
       items: [{ entityId: "st_1", label: "st_1" }],
-      target: { entity: "The team" },
+      target: { entity: "the team" },
+      grant: { id: "g_1", principalLabel: "The team" },
     });
   });
 

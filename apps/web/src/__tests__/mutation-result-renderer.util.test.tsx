@@ -63,6 +63,22 @@ describe("registerMutationResultRenderer (#1156)", () => {
     );
   });
 
+  it("still renders a record card saved with more items than the cap", () => {
+    const old = {
+      type: "mutation-result",
+      operation: "created",
+      entity: "record",
+      count: 80,
+      items: Array.from({ length: 80 }, (_, i) => ({ entityId: `r-${i}` })),
+    };
+    render(
+      <ContentBlockRenderer
+        block={{ type: "mutation-result", content: old } as never}
+      />
+    );
+    expect(screen.getByText("80 records")).toBeInTheDocument();
+  });
+
   it("renders nothing for content that isn't a mutation result", () => {
     const { container } = render(
       <ContentBlockRenderer

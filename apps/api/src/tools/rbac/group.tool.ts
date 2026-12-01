@@ -156,17 +156,20 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
             userIds,
             AGENT_AUDIT
           );
-          // #1156: a card listing the group's members now (none: no card).
-          const members = await ControlPlaneLabels.users(userIds);
+          // #1156: a card listing the group's members now (none: no card),
+          // each once even if the input repeats one.
+          const unique = [...new Set(userIds)];
+          const members = await ControlPlaneLabels.users(unique);
           return {
             success: true as const,
             operation: "set" as const,
             entity: "member",
-            items: userIds.map((userId) => ({
+            items: unique.map((userId) => ({
               entityId: userId,
               label: members.get(userId) ?? userId,
             })),
             target: { entity: "group", label: group.name },
+            group,
           };
         }),
     });

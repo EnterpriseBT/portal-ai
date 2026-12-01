@@ -25,6 +25,7 @@ import {
   MutationOperationSchema,
   MutationToolResultSchema,
   MUTATION_ITEM_CAP,
+  capMutationResultContent,
 } from "../../contracts/portal.contract.js";
 
 // #688: list and get rows carry the caller's capabilities.
@@ -927,5 +928,64 @@ describe("MutationToolResultSchema (#1156)", () => {
         items: [{ entityId: "r-1" }],
       }).success
     ).toBe(false);
+  });
+});
+
+describe("capMutationResultContent (#1156)", () => {
+  const items = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ entityId: `r-${i}` }));
+
+  it("trims a stored card saved before the cap, keeping its true count", () => {
+    const old = {
+      type: "mutation-result",
+      operation: "created",
+      entity: "record",
+      count: 80,
+      items: items(80),
+    };
+    const capped = capMutationResultContent(old) as typeof old;
+    expect(capped.items).toHaveLength(MUTATION_ITEM_CAP);
+    expect(capped.count).toBe(80);
+    expect(MutationResultContentBlockSchema.safeParse(capped).success).toBe(
+      true
+    );
+  });
+
+  it("sets count from the items when an old card had none", () => {
+    const capped = capMutationResultContent({
+      type: "mutation-result",
+      operation: "deleted",
+      entity: "record",
+      items: items(70),
+    }) as { count: number; items: unknown[] };
+    expect(capped.count).toBe(70);
+    expect(capped.items).toHaveLength(MUTATION_ITEM_CAP);
+  });
+
+  it("trims the no-change and not-done lists too", () => {
+    const capped = capMutationResultContent({
+      type: "mutation-result",
+      operation: "attached",
+      entity: "curated view",
+      count: 2,
+      items: items(2),
+      unchanged: Array.from({ length: 60 }, () => ({
+        label: "x",
+        reason: "already attached",
+      })),
+    }) as { unchanged: unknown[] };
+    expect(capped.unchanged).toHaveLength(MUTATION_ITEM_CAP);
+  });
+
+  it("returns anything else unchanged", () => {
+    const small = {
+      type: "mutation-result",
+      operation: "created",
+      entity: "record",
+      item: { entityId: "r-1" },
+    };
+    expect(capMutationResultContent(small)).toBe(small);
+    expect(capMutationResultContent(null)).toBeNull();
+    expect(capMutationResultContent("x")).toBe("x");
   });
 });

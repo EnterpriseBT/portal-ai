@@ -130,6 +130,17 @@ async function expectCrudCards(
   const build = (T: ToolClass, ...args: unknown[]) =>
     (new T().build as (...a: unknown[]) => unknown)(...args);
 
+  // The saved object stays in the result for the agent's next call: a
+  // role's slug feeds member_set_roles (#1156 code review).
+  expect(await exec(build(Create, ctx, null), body)).toMatchObject({
+    [entity]: { id: `${entity}-1`, name: "Readers" },
+  });
+  expect(
+    await exec(build(Update, ctx), { id: `${entity}-1`, ...body })
+  ).toMatchObject({ [entity]: { id: `${entity}-1`, name: "Readers 2" } });
+  expect(await exec(build(Delete, ctx), { id: `${entity}-1` })).toMatchObject({
+    id: `${entity}-1`,
+  });
   expectCard(await exec(build(Create, ctx, null), body), {
     operation: "created",
     entity,
@@ -210,7 +221,35 @@ describe("rbac_management relationship results (#1156)", () => {
         { entityId: "u-3", label: "cy@example.com" },
       ],
       target: { entity: "group", label: "Analysts" },
+      group: { id: "g-1", name: "Analysts" },
     });
+  });
+
+  it("lists a repeated id once on each set card", async () => {
+    groupSetMembers.mockResolvedValue({ id: "g-1", name: "Analysts" });
+    const members = (await exec(new GroupSetMembersTool().build(ctx), {
+      id: "g-1",
+      userIds: ["u-2", "u-2", "u-3"],
+    })) as { items: { entityId: string }[] };
+    expect(members.items.map((i) => i.entityId)).toEqual(["u-2", "u-3"]);
+
+    setMemberRoles.mockResolvedValue({ roleSlugs: ["member", "member"] });
+    labels.rolesBySlug.mockResolvedValue(
+      new Map([["member", { id: "r-m", name: "member" }]])
+    );
+    const roles = (await exec(new MemberSetRolesTool().build(ctx), {
+      userId: "u-2",
+      roleSlugs: ["member", "member"],
+    })) as { items: { entityId: string }[] };
+    expect(roles.items).toHaveLength(1);
+
+    setGroupsForUser.mockResolvedValue({ groupIds: ["g-1", "g-1"] });
+    labels.groups.mockResolvedValue(new Map([["g-1", "Analysts"]]));
+    const groups = (await exec(new MemberSetGroupsTool().build(ctx), {
+      userId: "u-2",
+      groupIds: ["g-1", "g-1"],
+    })) as { items: { entityId: string }[] };
+    expect(groups.items).toHaveLength(1);
   });
 
   it("member_set_roles sets the member's roles, the member as target", async () => {
@@ -287,7 +326,37 @@ describe("rbac_management relationship results (#1156)", () => {
         },
       ],
       target: { entity: "member", label: "bo@example.com" },
+      // The grant stays for the agent: its id feeds grant_revoke.
+      grant: {
+        id: "gr-1",
+        principalType: "user",
+        principalId: "u-2",
+        principalLabel: "bo@example.com",
+        access: "read",
+      },
     });
+  });
+
+  it("grant_share with the team names it 'the team', as a revoke does", async () => {
+    grantShare.mockResolvedValue({
+      id: "gr-2",
+      principalType: "role",
+      principalId: "sysrole:org-1:member",
+      principalLabel: "The team",
+      access: "read",
+    });
+    labels.resource.mockResolvedValue({
+      label: "Sales",
+      ref: { type: "station", id: "s-1" },
+    });
+    const r = await exec(new GrantShareTool().build(ctx), {
+      resourceType: "station",
+      resourceId: "s-1",
+      grantee: { type: "team" },
+      access: "read",
+    });
+    expect(r).toMatchObject({ target: { entity: "the team" } });
+    expect((r as { target: { label?: string } }).target.label).toBeUndefined();
   });
 
   it("grant_revoke revokes the share, read before it's removed", async () => {

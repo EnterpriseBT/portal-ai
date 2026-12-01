@@ -306,12 +306,15 @@ export function narrationStepPrep(system: string) {
     // #1156: change cards get their own reminder; other blocks keep theirs.
     const blocks = shown.filter((b) => !b.card).map((b) => b.toolName);
     const cards = shown.filter((b) => b.card).map((b) => b.toolName);
+    // "Other" results are the ones that rendered nothing: each reminder
+    // covers its own kind, so neither invites relaying the other's.
+    const hadPlainResults = calls > shown.length;
     const reminders: string[] = [];
     if (blocks.length > 0) {
-      reminders.push(renderedBlockReminder(blocks, calls > blocks.length));
+      reminders.push(renderedBlockReminder(blocks, hadPlainResults));
     }
     if (cards.length > 0) {
-      reminders.push(changeCardReminder(cards, calls > cards.length));
+      reminders.push(changeCardReminder(cards, hadPlainResults));
     }
     reminders.push(NEXT_TOOL_REMINDER);
     return { system: [system, ...reminders].join("\n\n") };

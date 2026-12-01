@@ -325,6 +325,29 @@ describe("MutationResultBlock", () => {
       ).not.toBeInTheDocument();
     });
 
+    it("shows each listed row's summary, such as the tags it gained", () => {
+      render(
+        <MutationResultBlock
+          content={{
+            type: "mutation-result",
+            operation: "assigned",
+            entity: "entity",
+            count: 2,
+            items: [
+              {
+                entityId: "e-1",
+                label: "Accounts",
+                summary: { tags: ["Finance", "Q3"] },
+              },
+              { entityId: "e-2", label: "Orders", summary: { tags: ["Q3"] } },
+            ],
+          }}
+        />
+      );
+      expect(screen.getByText("(tags: Finance, Q3)")).toBeInTheDocument();
+      expect(screen.getByText("(tags: Q3)")).toBeInTheDocument();
+    });
+
     it("lists no items for an unlabelled bulk result, as before", () => {
       render(
         <MutationResultBlock

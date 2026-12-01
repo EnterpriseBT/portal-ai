@@ -163,9 +163,23 @@ export const MutationResultBlock: React.FC<MutationResultBlockProps> = ({
       )}
       {listedItems.length > 0 && (
         <Box component="ul" sx={LIST_SX}>
-          {listedItems.map((item) => (
-            <Typography key={item.entityId} variant="body2" component="li">
+          {listedItems.map((item, i) => (
+            // Keyed by position: an id can repeat in a tool's input.
+            <Typography
+              key={`${i}:${item.entityId}`}
+              variant="body2"
+              component="li"
+            >
               {renderName(item.label ?? item.entityId, item.ref)}
+              {item.summary && formatSummary(item.summary) && (
+                <Typography
+                  variant="body2"
+                  component="span"
+                  sx={{ color: "text.secondary", ml: 1 }}
+                >
+                  ({formatSummary(item.summary)})
+                </Typography>
+              )}
             </Typography>
           ))}
           {more > 0 && (

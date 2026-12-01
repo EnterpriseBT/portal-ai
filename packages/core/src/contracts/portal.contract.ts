@@ -475,6 +475,32 @@ export function isBulkMutationResult(
   return "items" in block;
 }
 
+/**
+ * A stored `mutation-result` card trimmed to {@link MUTATION_ITEM_CAP} (#1156).
+ * Cards saved before the cap (an `entity_record_*` call takes 100 items) hold
+ * more items than the schema allows; trimming them, with `count` keeping the
+ * true total, lets them render "and N more" instead of failing the parse and
+ * vanishing from the transcript. Anything else is returned as is.
+ */
+export function capMutationResultContent(content: unknown): unknown {
+  if (!content || typeof content !== "object") return content;
+  const c = content as Record<string, unknown>;
+  const over = (v: unknown): v is unknown[] =>
+    Array.isArray(v) && v.length > MUTATION_ITEM_CAP;
+  if (!over(c.items) && !over(c.unchanged) && !over(c.refused)) return content;
+  const out: Record<string, unknown> = { ...c };
+  if (Array.isArray(c.items)) {
+    const total = typeof c.count === "number" ? c.count : c.items.length;
+    out.count = Math.max(total, c.items.length);
+    out.items = c.items.slice(0, MUTATION_ITEM_CAP);
+  }
+  for (const key of ["unchanged", "refused"] as const) {
+    const list = c[key];
+    if (over(list)) out[key] = list.slice(0, MUTATION_ITEM_CAP);
+  }
+  return out;
+}
+
 // ── SSE Event Payloads ────────────────────────────────────────────────
 
 export const DeltaEventSchema = z.object({

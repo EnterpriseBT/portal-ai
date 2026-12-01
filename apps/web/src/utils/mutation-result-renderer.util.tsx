@@ -1,6 +1,7 @@
 import { MutationResultBlock, registerBlockRenderer } from "@portalai/core";
 import {
   MutationResultContentBlockSchema,
+  capMutationResultContent,
   type MutationRef,
 } from "@portalai/core/contracts";
 
@@ -31,11 +32,15 @@ export function mutationRefHref(ref: MutationRef): string | null {
 /**
  * Registers the web's renderer for `mutation-result` blocks (#1156), so their
  * items and targets link through the router (core can't import it). Content
- * that isn't a valid mutation result renders nothing. Idempotent.
+ * that isn't a valid mutation result renders nothing; a card saved before
+ * the item cap is trimmed to it first. Idempotent.
  */
 export function registerMutationResultRenderer(): void {
   registerBlockRenderer("mutation-result", (block) => {
-    const parsed = MutationResultContentBlockSchema.safeParse(block.content);
+    // A card saved before the item cap is trimmed, not dropped.
+    const parsed = MutationResultContentBlockSchema.safeParse(
+      capMutationResultContent(block.content)
+    );
     if (!parsed.success) return null;
     return (
       <MutationResultBlock

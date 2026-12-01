@@ -9,7 +9,7 @@ import {
 import { Tool } from "../../types/tools.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, runRbac } from "./rbac-tool.util.js";
+import { AGENT_AUDIT, TEAM_TARGET, runRbac } from "./rbac-tool.util.js";
 import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 /** #1156: how a shared resource reads on a card. */
@@ -59,8 +59,10 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
             items: [{ entityId: req.resourceId, ...resource }],
             target:
               req.grantee.type === "team"
-                ? { entity: grant.principalLabel }
+                ? { ...TEAM_TARGET }
                 : { entity: "member", label: grant.principalLabel },
+            // The grant stays for the agent: its id feeds grant_revoke.
+            grant,
           };
         }),
     });

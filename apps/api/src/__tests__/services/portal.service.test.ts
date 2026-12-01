@@ -3194,8 +3194,20 @@ describe("narrationStepPrep (#1102)", () => {
     );
   });
 
+  // #1156 code review: neither reminder counts the other's results as
+  // "other results" to relay, which would invite the recap the card forbids.
   it("a step with a card and a table gets one reminder for each", () => {
     expect(after([CARD("curated_view_attach"), TABLE])).toEqual(
+      withReminders(
+        renderedBlockReminder(["sql_query"], false),
+        changeCardReminder(["curated_view_attach"], false),
+        NEXT_TOOL_REMINDER
+      )
+    );
+  });
+
+  it("with a card, a table and a plain result, both reminders leave the plain one to relay", () => {
+    expect(after([CARD("curated_view_attach"), TABLE, SCALAR])).toEqual(
       withReminders(
         renderedBlockReminder(["sql_query"], true),
         changeCardReminder(["curated_view_attach"], true),

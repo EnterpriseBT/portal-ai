@@ -62,19 +62,29 @@ export async function runRbac<T>(
 }
 
 /**
+ * How a change card names the whole team as a share's grantee: "Shared view X
+ * with the team". A share's role principal is always the team (#1156).
+ */
+export const TEAM_TARGET = { entity: "the team" } as const;
+
+/**
  * #1156: the standard result for a create, update or delete of a named
  * control-plane object, which the portal renders as a `mutation-result` card.
  * Roles, policies and groups have no detail page, so the item carries no ref.
+ * The saved object stays in the result under its entity's name (`role`,
+ * `policy`, `group`), as before the card, since the agent's next call may
+ * need it (a role's slug for member_set_roles); a delete keeps its `id`.
  */
-export function objectMutationResult(
-  operation: "created" | "updated" | "deleted",
-  entity: string,
-  object: { id: string; name?: string | null }
-) {
-  return {
+export function objectMutationResult<
+  T extends { id: string; name?: string | null },
+>(operation: "created" | "updated" | "deleted", entity: string, object: T) {
+  const card = {
     success: true as const,
     operation,
     entity,
     items: [{ entityId: object.id, label: object.name || object.id }],
   };
+  return operation === "deleted"
+    ? { ...card, id: object.id }
+    : { ...card, [entity]: object };
 }

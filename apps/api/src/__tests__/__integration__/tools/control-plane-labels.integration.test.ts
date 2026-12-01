@@ -56,17 +56,15 @@ describe("ControlPlaneLabels (#1156)", () => {
     expect(mine.get("member")?.id).not.toBe(theirs.get("member")?.id);
   });
 
-  it("doesn't name another org's role as a principal", async () => {
-    const theirs = await ControlPlaneLabels.rolesBySlug(fx.otherOrgId, [
-      "member",
-    ]);
-    const roleId = theirs.get("member")!.id;
+  it("names a role principal 'the team', the only role a share grants to", async () => {
+    // A share's role principal is the synthetic sysrole id, never a roles row.
     expect(
-      await ControlPlaneLabels.principal(fx.orgId, "role", roleId)
-    ).toEqual({ entity: "role", label: roleId });
-    expect(
-      (await ControlPlaneLabels.principal(fx.otherOrgId, "role", roleId)).label
-    ).not.toBe(roleId);
+      await ControlPlaneLabels.principal(
+        fx.orgId,
+        "role",
+        `sysrole:${fx.orgId}:member`
+      )
+    ).toEqual({ entity: "the team" });
   });
 
   it("falls back to the id for a resource it can't find", async () => {
