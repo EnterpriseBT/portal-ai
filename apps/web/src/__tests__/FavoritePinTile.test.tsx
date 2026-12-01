@@ -82,6 +82,19 @@ describe("FavoritePinTile", () => {
     expect(mockData).toHaveBeenCalledWith("pin-2", { enabled: false });
   });
 
+  // #1138: the tile sits under the dashboard section's h2, so an answer's
+  // markdown headings start at h3.
+  it("starts the pin's headings at h3", () => {
+    mockInView = true;
+    registerBlockRenderer("heading-probe", (_block, ctx) => (
+      <div data-testid="heading-base">{String(ctx?.headingBase)}</div>
+    ));
+    render(
+      <FavoritePinTile result={{ ...chart, type: "heading-probe" as never }} />
+    );
+    expect(screen.getByTestId("heading-base")).toHaveTextContent("3");
+  });
+
   it("keeps its content after scrolling away", () => {
     mockInView = true;
     const { rerender } = render(<FavoritePinTile result={chart} />);

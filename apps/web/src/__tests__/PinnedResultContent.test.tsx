@@ -39,6 +39,20 @@ beforeAll(() => {
 });
 
 describe("PinnedResultContentUI", () => {
+  // #1138: a tile under a section's h2 starts its answer's headings at h3.
+  it("passes a heading base to the pin's block", () => {
+    registerBlockRenderer("heading-probe", (_block, ctx) => (
+      <div data-testid="heading-base">{String(ctx?.headingBase)}</div>
+    ));
+    render(
+      <PinnedResultContentUI
+        result={{ ...chartPin, type: "heading-probe" as never }}
+        headingBase={3}
+      />
+    );
+    expect(screen.getByTestId("heading-base")).toHaveTextContent("3");
+  });
+
   it("renders a text pin's markdown", async () => {
     const { container } = render(<PinnedResultContentUI result={textPin} />);
     // Jest stubs react-markdown to render its source (jest.config.js).

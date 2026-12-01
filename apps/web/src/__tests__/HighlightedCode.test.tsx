@@ -94,6 +94,28 @@ describe("HighlightedCode", () => {
     expect(screen.queryByTestId("hc-no-copy-copy")).not.toBeInTheDocument();
   });
 
+  // #1138: the fence languages agents write most, beyond the original five.
+  it.each([
+    ["sql", "SELECT name FROM users WHERE id = 1;", "SELECT"],
+    ["bash", "if [ -f x ]; then echo ok; fi", "if"],
+    ["yaml", "name: portal\nreplicas: 2", null],
+  ] as const)("highlights %s", (language, code, keyword) => {
+    render(
+      <HighlightedCode
+        label="Snippet"
+        code={code}
+        language={language}
+        data-testid={`hc-${language}`}
+      />
+    );
+    const block = screen.getByTestId(`hc-${language}`);
+    expect(block.textContent).toBe(code);
+    expect(block.querySelector("[class^='hljs-']")).not.toBeNull();
+    if (keyword) {
+      expect(block.querySelector(".hljs-keyword")?.textContent).toBe(keyword);
+    }
+  });
+
   it("falls back to plain text for an unsupported language", () => {
     // The HighlightLanguage type is the public contract, but at runtime
     // a string we don't recognise should degrade gracefully rather than

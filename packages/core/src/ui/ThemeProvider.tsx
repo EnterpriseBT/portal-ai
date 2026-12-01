@@ -122,6 +122,30 @@ export function codeBlockRules(
   };
 }
 
+/**
+ * #1138: the palette-derived rules for `Markdown`'s native elements: the
+ * quote's rule and text, inline code on the code palette (held at AA in
+ * `theme-contrast.test.ts`), and table and thematic-break borders. Literal
+ * values (spacing, shapes) live in the theme JSONs under the same
+ * selectors; the two merge.
+ */
+export function markdownRules(
+  palette: Palette
+): Record<string, Record<string, unknown>> {
+  return {
+    "[data-markdown] blockquote": {
+      borderLeft: `3px solid ${palette.divider}`,
+      color: palette.text.secondary,
+    },
+    "[data-markdown] code:not(pre code)": {
+      backgroundColor: palette.code.background,
+      color: palette.code.text,
+    },
+    "[data-markdown] .MuiTableCell-root": { borderColor: palette.divider },
+    "[data-markdown] hr": { borderColor: palette.divider },
+  };
+}
+
 /** A `[data-sheet-part]` selector, optionally narrowed to one `data-kind`. */
 const part = (name: string, kind?: string) =>
   // The attribute twice: 0,2,0 outranks an sx or MUI root class (0,1,0)
@@ -348,6 +372,7 @@ export function a11yComponents(palette: Palette): ThemeOptions {
             outlineOffset: -FOCUS_RING_WIDTH,
           }),
           ...mapPopupRules(palette),
+          ...markdownRules(palette),
         },
       },
       MuiButtonBase: {

@@ -1,12 +1,11 @@
 import React from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
 import type {
   PortalMessageBlock,
   MutationResultContentBlock,
 } from "../contracts/portal.contract.js";
 import { DataTableBlock } from "./DataTableBlock.js";
+import { Markdown, type MarkdownHeadingBase } from "./Markdown.js";
 import { MutationResultBlock } from "./MutationResultBlock.js";
 
 // ── Renderer registry (#121 child H) ────────────────────────────────
@@ -46,6 +45,9 @@ export interface BlockRenderContext {
    *  a freshness clock (#270) so a just-minted widget isn't auto-refreshed
    *  while a reopened one is. */
   dataUpdatedAt?: number;
+  /** #1138: the level a text block's markdown `#` renders at (default 2):
+   *  3 where the block sits under a section's h2 (a dashboard pin tile). */
+  headingBase?: MarkdownHeadingBase;
 }
 
 /** Renders one display block. Returns null when there's nothing to show. */
@@ -54,10 +56,13 @@ export type BlockRenderer = (
   ctx?: BlockRenderContext
 ) => React.ReactNode;
 
-const renderText: BlockRenderer = (block) => (
-  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-    {String(block.content ?? "")}
-  </ReactMarkdown>
+// #1138: through the themed Markdown, so an answer's headings start at h2
+// and every element takes the theme.
+const renderText: BlockRenderer = (block, ctx) => (
+  <Markdown
+    source={String(block.content ?? "")}
+    headingBase={ctx?.headingBase}
+  />
 );
 
 const renderDataTable: BlockRenderer = (block) => {
@@ -106,14 +111,17 @@ export interface ContentBlockRendererProps {
   blockRef?: BlockRenderContext["blockRef"];
   /** Threaded as `ctx.dataUpdatedAt` (#270) — the block's data timestamp. */
   dataUpdatedAt?: number;
+  /** Threaded as `ctx.headingBase` (#1138). */
+  headingBase?: MarkdownHeadingBase;
 }
 
 export const ContentBlockRenderer: React.FC<ContentBlockRendererProps> = ({
   block,
   blockRef,
   dataUpdatedAt,
+  headingBase,
 }) => {
   const renderer = blockRenderers.get(block.type);
   if (!renderer) return null;
-  return <>{renderer(block, { blockRef, dataUpdatedAt })}</>;
+  return <>{renderer(block, { blockRef, dataUpdatedAt, headingBase })}</>;
 };

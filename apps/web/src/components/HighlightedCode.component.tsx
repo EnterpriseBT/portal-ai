@@ -13,6 +13,9 @@ import typescript from "highlight.js/lib/languages/typescript";
 import python from "highlight.js/lib/languages/python";
 import csharp from "highlight.js/lib/languages/csharp";
 import json from "highlight.js/lib/languages/json";
+import sql from "highlight.js/lib/languages/sql";
+import bash from "highlight.js/lib/languages/bash";
+import yaml from "highlight.js/lib/languages/yaml";
 
 import { useScrollOverflow } from "../utils/use-scroll-overflow.util";
 
@@ -24,13 +27,20 @@ hljs.registerLanguage("typescript", typescript);
 hljs.registerLanguage("python", python);
 hljs.registerLanguage("csharp", csharp);
 hljs.registerLanguage("json", json);
+// #1138: the fence languages agents write most in portal answers.
+hljs.registerLanguage("sql", sql);
+hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("yaml", yaml);
 
 export type HighlightLanguage =
   | "typescript"
   | "javascript"
   | "python"
   | "csharp"
-  | "json";
+  | "json"
+  | "sql"
+  | "bash"
+  | "yaml";
 
 export interface HighlightedCodeProps {
   /** Source code to render. */
@@ -119,10 +129,10 @@ export const HighlightedCode: React.FC<HighlightedCodeProps> = ({
         role={scrolls ? "region" : undefined}
         aria-label={scrolls ? label : undefined}
         tabIndex={scrolls ? 0 : undefined}
+        // #1138: its font is the theme's (Space Mono, the [data-code-block]
+        // rule), as is every code block's.
         sx={{
           fontSize,
-          fontFamily:
-            'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
           borderRadius: 0.5,
           p: 1.5,
           // Reserve room on the right so a long unbroken line doesn't

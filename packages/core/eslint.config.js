@@ -97,7 +97,18 @@ export default [
       "src/stories/**",
     ],
     plugins: { "jsx-a11y": jsxA11y },
-    rules: jsxA11y.flatConfigs.strict.rules,
+    rules: {
+      ...jsxA11y.flatConfigs.strict.rules,
+      // A scrollable box is a tab stop so a keyboard can scroll it (WCAG
+      // 2.1.1; axe's scrollable-region-focusable), and a named region is
+      // the role that carries it: Markdown's tables and code blocks
+      // (#1138), as web's HighlightedCode (#799). Strict allows only
+      // tabpanel by default.
+      "jsx-a11y/no-noninteractive-tabindex": [
+        "error",
+        { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true },
+      ],
+    },
     settings: {
       "jsx-a11y": {
         polymorphicPropName: "component",

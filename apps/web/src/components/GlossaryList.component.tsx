@@ -1,7 +1,6 @@
 import React from "react";
-import ReactMarkdown from "react-markdown";
 
-import { Box, Stack, Typography } from "@portalai/core/ui";
+import { Box, Markdown, Stack, Typography } from "@portalai/core/ui";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
@@ -14,57 +13,6 @@ import {
   contentEntrySlug,
   type GlossaryEntry,
 } from "@portalai/core/content";
-
-/**
- * Render a glossary `definition` or `example` string with markdown
- * support — backticks become inline `<code>` spans, fenced ``` blocks
- * become monospace `<pre>` blocks. Paragraph styling matches the
- * surrounding MUI Typography body2 so prose entries look unchanged.
- */
-const GlossaryProse: React.FC<{ source: string; italic?: boolean }> = ({
-  source,
-  italic = false,
-}) => (
-  <Box
-    sx={{
-      ...(italic ? { fontStyle: "italic" } : {}),
-      // Tighten the default markdown spacing so a one-paragraph
-      // definition reads like a single Typography.body2 line.
-      "& p": {
-        margin: 0,
-        font: "inherit",
-        fontSize: "0.875rem",
-        lineHeight: 1.43,
-      },
-      "& p + p": { marginTop: "0.75em" },
-      "& code": {
-        fontFamily: "monospace",
-        fontSize: "0.85em",
-        backgroundColor: "action.hover",
-        borderRadius: 0.5,
-        padding: "0.1em 0.35em",
-      },
-      "& pre": {
-        fontFamily: "monospace",
-        fontSize: "0.8125rem",
-        backgroundColor: "action.hover",
-        borderRadius: 1,
-        padding: 1,
-        margin: "0.5em 0 0",
-        overflowX: "auto",
-        whiteSpace: "pre",
-      },
-      "& pre code": {
-        backgroundColor: "transparent",
-        padding: 0,
-        fontSize: "inherit",
-      },
-      "& strong": { fontStyle: "normal" },
-    }}
-  >
-    <ReactMarkdown>{source}</ReactMarkdown>
-  </Box>
-);
 
 export interface GlossaryListProps {
   entries: GlossaryEntry[];
@@ -135,7 +83,9 @@ export const GlossaryList: React.FC<GlossaryListProps> = ({
 
             <AccordionDetails>
               <Stack spacing={1.5}>
-                <GlossaryProse source={entry.definition} />
+                {/* #1138: the themed Markdown, compact like the body2
+                    text around it; the theme styles it, not an sx. */}
+                <Markdown source={entry.definition} density="compact" />
 
                 {entry.example && (
                   <Box>
@@ -146,7 +96,11 @@ export const GlossaryList: React.FC<GlossaryListProps> = ({
                     >
                       Example
                     </Typography>
-                    <GlossaryProse source={entry.example} italic />
+                    <Markdown
+                      source={entry.example}
+                      density="compact"
+                      tone="example"
+                    />
                   </Box>
                 )}
 
