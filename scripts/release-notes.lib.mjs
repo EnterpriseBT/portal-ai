@@ -76,7 +76,8 @@ export class EntryError extends Error {
 
 /** Parse one entry's text. Throws `EntryError` on a malformed one. */
 export function parseEntry(text, fileName) {
-  const normalized = text.replace(/\r\n/g, "\n");
+  // A leading UTF-8 BOM (some Windows editors add one) isn't part of the note.
+  const normalized = text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(normalized);
   if (!match) {
     throw new EntryError(fileName, "missing the `---` frontmatter block");
@@ -87,6 +88,9 @@ export function parseEntry(text, fileName) {
     if (!line) continue;
     const kv = /^([a-z]+):\s*(.*)$/.exec(line);
     if (!kv) throw new EntryError(fileName, `unreadable frontmatter line "${raw}"`);
+    if (kv[1] in fields) {
+      throw new EntryError(fileName, `frontmatter sets "${kv[1]}" more than once`);
+    }
     fields[kv[1]] = kv[2].trim();
   }
   const unknown = Object.keys(fields).filter((k) => k !== "kind");
@@ -186,11 +190,11 @@ export function checkBranch({ changes, entries }) {
   }
 
   const changed = changes.map((c) => c.path);
-  // Only a note this branch adds (or renames in) is its own. Editing a note
-  // already on main, another PR's, doesn't stand in for one.
+  // Only a note this branch adds is its own. Editing, renaming or copying a
+  // note already on main (another PR's) doesn't stand in for one; a note the
+  // branch added and later renamed still diffs as added from the merge base.
   const addedEntry = changes.some(
-    (c) => (c.status === "A" || c.status === "R" || c.status === "C") &&
-      isEntryPath(c.path)
+    (c) => c.status === "A" && isEntryPath(c.path)
   );
   if (requiresEntry(changed) && !addedEntry) {
     const shipped = changed.filter((f) => f !== DATA_FILE && isShippedSource(f));
@@ -224,6 +228,13 @@ export function compareVersions(a, b) {
 }
 
 // ── Compile ─────────────────────────────────────────────────────────────────
+
+/** "2026-12-10" → true; "2026-13-45" or "2026-02-30" → false. */
+export function isCalendarDate(date) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) return false;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
 
 /**
  * One version's record from its entries, or null when none is user-visible.
@@ -300,8 +311,8 @@ export function compile({ root, version, date, amend = false }) {
   if (!parseVersion(version) || !version.startsWith("v")) {
     throw new Error(`--version must be a tag like v1.4.0, got "${version}"`);
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-    throw new Error(`--date must be YYYY-MM-DD, got "${date}"`);
+  if (!isCalendarDate(date)) {
+    throw new Error(`--date must be a real YYYY-MM-DD date, got "${date}"`);
   }
   const files = readEntries(root);
   const parsed = [];

@@ -179,6 +179,36 @@ describe("UsersRepository Integration Tests", () => {
       );
     });
 
+    it("raises over a malformed stored mark instead of failing", async () => {
+      const user = await freshUser();
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.users)
+        .set({ releaseNotesSeenVersion: "garbage" })
+        .where(eq(schema.users.id, user.id));
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+      // Dots that aren't dots: the shape check must not let this reach the cast.
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.users)
+        .set({ releaseNotesSeenVersion: "1x2x3" })
+        .where(eq(schema.users.id, user.id));
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("compares version parts past the 32-bit integer range", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "3000000000.0.0", db);
+      expect(
+        await repo.raiseReleaseNotesSeen(user.id, "2999999999.9.9", db)
+      ).toBe("3000000000.0.0");
+      expect(
+        await repo.raiseReleaseNotesSeen(user.id, "3000000001.0.0", db)
+      ).toBe("3000000001.0.0");
+    });
+
     it("returns null for an unknown user", async () => {
       expect(
         await repo.raiseReleaseNotesSeen(generateId(), "1.4.0", db)

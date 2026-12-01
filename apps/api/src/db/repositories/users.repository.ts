@@ -79,9 +79,11 @@ export class UsersRepository extends Repository<
    * and return the stored mark afterwards (null when the user doesn't exist).
    *
    * One conditional UPDATE, so two tabs acknowledging at once can't lower it:
-   * versions compare as `int[]` (`1.10.0` after `1.9.0`), not as text. The
-   * cast is safe because this is the column's only writer and the route
-   * validates `MAJOR.MINOR.PATCH` first.
+   * versions compare as `numeric[]` (`1.10.0` after `1.9.0`, and no 32-bit
+   * overflow), not as text. The route validates `MAJOR.MINOR.PATCH` before
+   * this runs. A stored mark that isn't a version (only a direct DB edit can
+   * write one) counts as unset, inside a `CASE` so it's never cast: Postgres
+   * doesn't promise to short-circuit an `OR`.
    */
   async raiseReleaseNotesSeen(
     userId: string,
@@ -99,7 +101,12 @@ export class UsersRepository extends Repository<
         and(
           eq(users.id, userId),
           this.notDeleted(),
-          sql`(${users.releaseNotesSeenVersion} IS NULL OR string_to_array(${users.releaseNotesSeenVersion}, '.')::int[] < string_to_array(${version}, '.')::int[])`
+          sql`CASE
+            WHEN ${users.releaseNotesSeenVersion} IS NULL
+              OR ${users.releaseNotesSeenVersion} !~ '^[0-9]+[.][0-9]+[.][0-9]+$' THEN true
+            ELSE string_to_array(${users.releaseNotesSeenVersion}, '.')::numeric[]
+              < string_to_array(${version}, '.')::numeric[]
+          END`
         )
       )
       .returning({ mark: users.releaseNotesSeenVersion });

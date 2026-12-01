@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import {
   compareReleaseVersions,
   latestReleaseNote,
+  parseReleaseVersion,
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
 
@@ -24,7 +25,8 @@ export interface ReleaseArrivalInput {
  * With none, announce it when it was released on or after the day the user
  * joined, so a new user isn't shown older releases while an existing user
  * still sees the first release that ships notes. A mark newer than this build
- * (a residency rollback) or a malformed one announces nothing.
+ * (a residency rollback) announces nothing. A mark that isn't a version (only
+ * a direct DB edit writes one) counts as unset, as the API treats it.
  */
 export function computeReleaseArrival({
   latest,
@@ -32,14 +34,10 @@ export function computeReleaseArrival({
   userCreatedMs,
 }: ReleaseArrivalInput): string | null {
   if (!latest) return null;
-  if (seenVersion !== null) {
-    try {
-      return compareReleaseVersions(latest.version, seenVersion) > 0
-        ? latest.version
-        : null;
-    } catch {
-      return null;
-    }
+  if (seenVersion !== null && parseReleaseVersion(seenVersion)) {
+    return compareReleaseVersions(latest.version, seenVersion) > 0
+      ? latest.version
+      : null;
   }
   if (userCreatedMs === null) return null;
   const joined = new Date(userCreatedMs).toISOString().slice(0, 10);

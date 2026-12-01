@@ -36,6 +36,6 @@ Write for the person using the app, not for a contributor:
 
 ## What enforces it
 
-`npm run lint:release-notes`, a step in the `Unit Tests` check, diffs the branch against its merge base with `main`. It fails when non-test source under `apps/web/src`, `apps/api/src`, `packages/core/src` or `packages/spreadsheet-parsing/src` changed and no file here was added or edited. It also validates every file here.
+`npm run lint:release-notes`, a step in the `Unit Tests` check, diffs the branch against its merge base with `main`. It fails when non-test source under `apps/web/src`, `apps/api/src`, `packages/core/src` or `packages/spreadsheet-parsing/src` changed and the branch added no file here (editing, renaming or copying another PR's note doesn't count). It also validates every file here.
 
 At release, `deploy-prod` refuses a tag that still has non-`none` files here, because it means the release-prep PR wasn't merged before the tag. See `docs/PROD_DEPLOY.runbook.md`.

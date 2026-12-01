@@ -79,7 +79,7 @@ describe("computeReleaseArrival", () => {
     ).toBeNull();
   });
 
-  it("announces nothing with no releases, no join date, or a malformed mark", () => {
+  it("announces nothing with no releases or no join date", () => {
     expect(
       computeReleaseArrival({
         latest: undefined,
@@ -90,11 +90,21 @@ describe("computeReleaseArrival", () => {
     expect(
       computeReleaseArrival({ latest, seenVersion: null, userCreatedMs: null })
     ).toBeNull();
+  });
+
+  it("treats a malformed mark as unset, falling back to the join date", () => {
     expect(
       computeReleaseArrival({
         latest,
         seenVersion: "not-a-version",
         userCreatedMs: ms("2026-01-01T00:00:00Z"),
+      })
+    ).toBe("1.4.0");
+    expect(
+      computeReleaseArrival({
+        latest,
+        seenVersion: "not-a-version",
+        userCreatedMs: ms("2026-12-11T00:00:00Z"),
       })
     ).toBeNull();
   });

@@ -164,6 +164,12 @@ const CASES = [
   ["parse: missing frontmatter throws", () => throws(() => parseEntry("Just text.\n", "a.md"))],
   ["parse: unknown kind throws", () => throws(() => parseEntry(entry("chore", "X."), "a.md"))],
   ["parse: unknown key throws", () => throws(() => parseEntry("---\nkind: fix\nissue: 12\n---\nX.\n", "a.md"))],
+  ["parse: a duplicate frontmatter key throws", () =>
+    throws(() => parseEntry("---\nkind: feature\nkind: fix\n---\nX.\n", "a.md"))],
+  ["parse: a leading UTF-8 BOM is ignored", () =>
+    parseEntry("\uFEFF" + entry("fix", "Maps load again."), "a.md").kind === "fix"],
+  ["parse: CRLF line endings work", () =>
+    parseEntry("---\r\nkind: fix\r\n---\r\nMaps load.\r\n", "a.md").body === "Maps load."],
   ["parse: none with an empty body", () => {
     const e = parseEntry(entry("none"), "a.md");
     return e.kind === "none" && e.body === "" && validateEntry(e).length === 0;
@@ -212,6 +218,16 @@ const CASES = [
       changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "A", path: `${UNRELEASED_DIR}/2-b.md` }],
       entries: [{ file: `${UNRELEASED_DIR}/2-b.md`, text: entry("none", "Internal refactor.") }],
     }).length === 0],
+  ["check: renaming another PR's entry doesn't count", () =>
+    checkBranch({
+      changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "R", path: `${UNRELEASED_DIR}/9999-mine.md` }],
+      entries: [{ file: `${UNRELEASED_DIR}/9999-mine.md`, text: entry("update", GOOD) }],
+    }).length === 1],
+  ["check: copying another PR's entry doesn't count", () =>
+    checkBranch({
+      changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "C", path: `${UNRELEASED_DIR}/9999-copy.md` }],
+      entries: [{ file: `${UNRELEASED_DIR}/9999-copy.md`, text: entry("update", GOOD) }],
+    }).length === 1],
   ["check: editing another PR's existing entry doesn't count", () =>
     checkBranch({
       changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "M", path: `${UNRELEASED_DIR}/1127-x.md` }],
@@ -294,6 +310,12 @@ const CASES = [
     const root = tmpRepo({ "9-late.md": entry("fix", "Maps load again.") }, [RECORD_140]);
     return throws(() => compile({ root, version: "v1.5.0", date: "2026-12-12", amend: true })) &&
       throws(() => compile({ root: tmpRepo({}), version: "v1.4.0", date: "2026-12-12", amend: true }));
+  }],
+  ["compile: refuses a date that isn't on the calendar", () => {
+    const root = tmpRepo({ "1-a.md": entry("feature", GOOD) });
+    return throws(() => compile({ root, version: "v1.4.0", date: "2026-13-45" })) &&
+      throws(() => compile({ root, version: "v1.4.0", date: "2026-02-30" })) &&
+      fs.existsSync(path.join(root, UNRELEASED_DIR, "1-a.md"));
   }],
   ["compile: refuses a version without the v prefix", () =>
     throws(() => compile({ root: tmpRepo({}), version: "1.4.0", date: "2026-12-10" }))],
