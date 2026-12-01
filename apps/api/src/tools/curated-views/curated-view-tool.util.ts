@@ -88,19 +88,27 @@ export async function runViewTool<T>(
 /** #1156: a curated view's link target on a change card. */
 export const viewRef = (id: string) => ({ type: "curated_view", id }) as const;
 
-/** #1156: the named, linked items for a change card over curated views. */
+/** How a change card shows a view the caller can't read: no name, no link. */
+export const UNREADABLE_VIEW_LABEL = "a view you can't read";
+
+/**
+ * #1156: the items for a change card over curated views: named and linked
+ * when the caller can read the view, otherwise {@link UNREADABLE_VIEW_LABEL}
+ * with no link.
+ */
 export async function viewCardItems(
   ctx: PermissionContext,
   ids: string[]
 ): Promise<
-  { entityId: string; label: string; ref: { type: string; id: string } }[]
+  { entityId: string; label: string; ref?: { type: string; id: string } }[]
 > {
-  const labels = await ControlPlaneLabels.views(ctx.organizationId, ids);
-  return ids.map((id) => ({
-    entityId: id,
-    label: labels.get(id) ?? id,
-    ref: viewRef(id),
-  }));
+  const labels = await ControlPlaneLabels.views(ctx, ids);
+  return ids.map((id) => {
+    const label = labels.get(id);
+    return label === undefined
+      ? { entityId: id, label: UNREADABLE_VIEW_LABEL }
+      : { entityId: id, label, ref: viewRef(id) };
+  });
 }
 
 /** #1156: the station an attach or detach names as its target. */

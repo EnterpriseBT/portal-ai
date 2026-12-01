@@ -9,6 +9,7 @@ import postgres from "postgres";
 
 import * as schema from "../../../db/schema/index.js";
 import { ControlPlaneLabels } from "../../../tools/control-plane-labels.util.js";
+import type { PermissionContext } from "../../../services/permission.service.js";
 import {
   generateId,
   seedTenancyFixture,
@@ -74,9 +75,12 @@ describe("ControlPlaneLabels (#1156)", () => {
     expect(
       await ControlPlaneLabels.resource(fx.orgId, "pin", "missing")
     ).toEqual({ label: "missing" });
-    expect((await ControlPlaneLabels.views(fx.orgId, ["missing"])).size).toBe(
-      0
-    );
+    const owner: PermissionContext = {
+      userId: fx.ownerId,
+      organizationId: fx.orgId,
+      roles: ["owner"],
+    };
+    expect((await ControlPlaneLabels.views(owner, ["missing"])).size).toBe(0);
   });
 
   it("names no tag or object it can't find in the org, and links no pin", async () => {

@@ -868,6 +868,58 @@ describe("view_management tools — integration (#645)", () => {
       expect(await attachedTo(stationId)).toHaveLength(0);
     });
 
+    // #1156 adversarial walk: a member who may edit a station detached a
+    // view they can't read, and the card's No change list named it.
+    it("a detach names no view the caller can't read, attached or not", async () => {
+      const attached = await createView({ label: "Secret attached" });
+      const loose = await createView({ label: "Secret loose" });
+      expect(
+        (await asOwner("curated_view_attach", { curatedViewIds: [attached] }))
+          .error
+      ).toBeUndefined();
+      await GrantService.share(
+        { userId: ownerId, organizationId: orgId, roles: ["owner"] },
+        {
+          resourceType: "station",
+          resourceId: stationId,
+          grantee: { type: "user", userId: memberId },
+          access: "read-write",
+        },
+        { sourceIp: null, userAgent: "test" }
+      );
+
+      const r = await asMember("curated_view_detach", {
+        curatedViewIds: [attached, loose],
+      });
+      expect(r.error).toBeUndefined();
+      expect(await attachedTo(stationId)).toHaveLength(0);
+      expect(JSON.stringify(r)).not.toMatch(/Secret (attached|loose)/);
+      expect(r).toMatchObject({
+        operation: "detached",
+        items: [{ entityId: attached, label: "a view you can't read" }],
+        unchanged: [{ label: "a view you can't read", reason: "not attached" }],
+      });
+      const card = r as unknown as {
+        items: { ref?: unknown }[];
+        unchanged: { ref?: unknown }[];
+      };
+      expect(card.items[0].ref).toBeUndefined();
+      expect(card.unchanged[0].ref).toBeUndefined();
+
+      // The owner, who can read both, still sees their names.
+      const again = await asOwner("curated_view_detach", {
+        curatedViewIds: [loose],
+      });
+      expect(again).toMatchObject({
+        unchanged: [
+          {
+            label: "Secret loose",
+            ref: { type: "curated_view", id: loose },
+          },
+        ],
+      });
+    });
+
     it("an unreadable station or view is not found", async () => {
       const viewId = await createView();
       // The member can't read the owner's station.

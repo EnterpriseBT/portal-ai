@@ -36,9 +36,7 @@ export class CuratedViewDeleteTool extends Tool<typeof InputSchema> {
         runViewTool(ApiCode.CURATED_VIEW_DELETE_FAILED, async () => {
           const { curatedViewId } = this.validate(input);
           // #1156: named before it's gone; a deleted view has no link.
-          const labels = await ControlPlaneLabels.views(ctx.organizationId, [
-            curatedViewId,
-          ]);
+          const labels = await ControlPlaneLabels.views(ctx, [curatedViewId]);
           const deleted = await CuratedViewService.delete(ctx, curatedViewId);
           return {
             success: true as const,

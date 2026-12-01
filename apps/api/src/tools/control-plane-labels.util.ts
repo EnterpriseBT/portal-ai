@@ -4,6 +4,10 @@ import type { MutationRef } from "@portalai/core/contracts";
 import type { TagTarget } from "@portalai/core/models";
 
 import { DbService } from "../services/db.service.js";
+import {
+  PermissionService,
+  type PermissionContext,
+} from "../services/permission.service.js";
 import { TEAM_TARGET } from "./rbac/rbac-tool.util.js";
 import {
   connectorEntities,
@@ -73,20 +77,34 @@ export class ControlPlaneLabels {
     return out;
   }
 
-  /** curated view id → label, within the caller's organization. */
+  /**
+   * curated view id → label, for the views the caller can read. A view they
+   * can't read (or one that's gone) is left out, so a card never names it:
+   * a detach needs only write on the station, not read on the view, and the
+   * agent's answer can travel further than the user who asked (the same rule
+   * as `StationAttachmentService.listViewsForStations`).
+   */
   static async views(
-    organizationId: string,
+    ctx: PermissionContext,
     ids: string[]
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (ids.length === 0) return out;
-    const rows = await DbService.repository.curatedViews.findMany(
-      and(
-        eq(curatedViews.organizationId, organizationId),
-        inArray(curatedViews.id, ids)
-      )
-    );
-    for (const row of rows) out.set(row.id, row.label);
+    const [rows, set] = await Promise.all([
+      DbService.repository.curatedViews.findSummariesByIds(
+        ids,
+        ctx.organizationId
+      ),
+      PermissionService.loadSet(ctx),
+    ]);
+    for (const row of rows) {
+      const readable = set.can("resource.read", {
+        type: "curated_view",
+        id: row.id,
+        createdBy: row.createdBy,
+      });
+      if (readable) out.set(row.id, row.label);
+    }
     return out;
   }
 

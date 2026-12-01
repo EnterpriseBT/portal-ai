@@ -1066,4 +1066,28 @@ describe("view_management change cards (#1156)", () => {
       unchanged: [{ label: "View v9", reason: "not attached" }],
     });
   });
+
+  it("names no view the caller can't read, and links none", async () => {
+    // views() returns only what the caller may read: here, nothing.
+    viewLabels.mockResolvedValue(new Map());
+    detachViews.mockResolvedValue({
+      stationId: "st-1",
+      removed: ["v1"],
+      notAttached: ["v9"],
+    });
+    const r = (await exec(new CuratedViewDetachTool().build(ctx, SESSION), {
+      curatedViewIds: ["v1", "v9"],
+      stationId: "st-1",
+    })) as {
+      items: { entityId: string; label: string; ref?: unknown }[];
+      unchanged: { label: string; ref?: unknown }[];
+    };
+    expect(viewLabels).toHaveBeenCalledWith(ctx, ["v1"]);
+    expect(r.items).toEqual([
+      { entityId: "v1", label: "a view you can't read" },
+    ]);
+    expect(r.unchanged).toEqual([
+      { label: "a view you can't read", reason: "not attached" },
+    ]);
+  });
 });
