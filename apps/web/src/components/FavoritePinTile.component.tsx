@@ -43,7 +43,8 @@ export const FavoritePinTile: React.FC<FavoritePinTileProps> = ({ result }) => {
         }}
       >
         <TileErrorBoundary resetKey={attempt} onError={() => setFailed(true)}>
-          <PinnedResultContent result={result} />
+          {/* #1138: under the section's h2, an answer's # is an h3. */}
+          <PinnedResultContent result={result} headingBase={3} />
         </TileErrorBoundary>
       </PinTileUI>
     </Box>

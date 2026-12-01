@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "../axe.util";
 
-const { Markdown, registerMarkdownCodeRenderer } =
+const { Markdown, registerMarkdownCodeRenderer, hasMarkdownCodeRenderer } =
   await import("../../ui/Markdown");
 const { MARKDOWN_ALL_ELEMENTS } =
   await import("../../stories/markdown-fixtures");
@@ -295,6 +295,12 @@ describe("Markdown (#1138)", () => {
         language: null,
         label: "Code: indented",
       });
+    });
+
+    it("reports whether a renderer is registered", () => {
+      expect(hasMarkdownCodeRenderer()).toBe(false);
+      registerMarkdownCodeRenderer(() => null);
+      expect(hasMarkdownCodeRenderer()).toBe(true);
     });
 
     it("falls back to its own block once the renderer is cleared", () => {

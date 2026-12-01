@@ -92,6 +92,11 @@ export function registerMarkdownCodeRenderer(
   codeRenderer = renderer;
 }
 
+/** Whether a code-block renderer is registered (as `hasBlockRenderer`). */
+export function hasMarkdownCodeRenderer(): boolean {
+  return codeRenderer !== null;
+}
+
 /** The parts of a syntax-tree node read here (hast, structurally). */
 interface TreeNode {
   type: string;

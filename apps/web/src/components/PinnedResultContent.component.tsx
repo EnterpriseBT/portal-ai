@@ -1,7 +1,11 @@
 import React from "react";
 
 import type { PortalResult } from "@portalai/core/models";
-import { Box, ContentBlockRenderer } from "@portalai/core/ui";
+import {
+  Box,
+  ContentBlockRenderer,
+  type MarkdownHeadingBase,
+} from "@portalai/core/ui";
 import Alert from "@mui/material/Alert";
 
 import { sdk } from "../api/sdk";
@@ -15,6 +19,8 @@ export interface PinnedResultContentUIProps {
   /** The server's wording for the refusal, which knows whether the viewer is
    *  the definer. Used for "access-lost"; the others keep the built-in text. */
   dataRefusalMessage?: string | null;
+  /** #1138: where a text pin's markdown headings start (default h2). */
+  headingBase?: MarkdownHeadingBase;
 }
 
 /**
@@ -26,6 +32,7 @@ export const PinnedResultContentUI: React.FC<PinnedResultContentUIProps> = ({
   result,
   dataRefusal = null,
   dataRefusalMessage = null,
+  headingBase,
 }) => {
   const refusal = dataRefusal ? REFUSAL_NOTICES[dataRefusal] : null;
   if (refusal) {
@@ -42,6 +49,7 @@ export const PinnedResultContentUI: React.FC<PinnedResultContentUIProps> = ({
         // #640: the widget reads the pin's live data through this ref.
         blockRef={{ kind: "pin", portalResultId: result.id }}
         dataUpdatedAt={result.created}
+        headingBase={headingBase}
       />
     </Box>
   );
@@ -49,6 +57,8 @@ export const PinnedResultContentUI: React.FC<PinnedResultContentUIProps> = ({
 
 export interface PinnedResultContentProps {
   result: PinnedResultContentUIProps["result"];
+  /** #1138: threaded to the content's text block. */
+  headingBase?: PinnedResultContentUIProps["headingBase"];
 }
 
 /**
@@ -57,6 +67,7 @@ export interface PinnedResultContentProps {
  */
 export const PinnedResultContent: React.FC<PinnedResultContentProps> = ({
   result,
+  headingBase,
 }) => {
   const pinData = sdk.portalResults.data(result.id, {
     enabled: result.type !== "text",
@@ -66,6 +77,7 @@ export const PinnedResultContent: React.FC<PinnedResultContentProps> = ({
       result={result}
       dataRefusal={pinDataRefusal(pinData.error)}
       dataRefusalMessage={pinData.error?.message ?? null}
+      headingBase={headingBase}
     />
   );
 };
