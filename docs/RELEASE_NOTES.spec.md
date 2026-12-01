@@ -217,9 +217,10 @@ When no row is returned, it reads the current mark. The cast is safe because the
   - New `TAB_VERSION_HISTORY = 4`, a tab labelled **Version history**, and a `releaseNotes: readonly ReleaseNoteRecord[]` UI prop.
   - The search bar is hidden on this tab.
   - The container acknowledges the pending arrival when the resolved tab is Version history, through context `openNotes`, which uses `mutateAsync`.
-- **`components/VersionHistory.component.tsx`** (new, pure UI) exports `VersionHistoryUI`. Its props are `{ records, registerEntryRef?: (slug, el) => void }`, the same anchor pattern as the other Help lists.
-  - One `section` per version, named by its heading, with `id="version-history-entry-<slug>"`. The tab's own `PageSection` is the `h2`, so a version is an `h3` ("Version 1.4.0") with its date in a `time` element.
-  - Groups render in the order New features, Updates, Bug fixes, as `h4` plus a list. An empty group is omitted.
+- **`components/VersionHistory.component.tsx`** (new, pure UI) exports `VersionHistoryUI`. Its props are `{ records, expandedSlugs, onToggleEntry, registerEntryRef? }`: expansion is controlled by Help's shared `expandedSlugs`, the same pattern as the other Help lists.
+  - One accordion per version, `id="version-history-entry-<slug>"`. Its summary (MUI's `h3`) reads "Version 1.4.0", the date in a `time` element, and a "Latest" chip on the newest.
+  - **The newest version starts expanded.** `HelpViewUI` seeds `expandedSlugs` with it, plus any anchored version. The rest start collapsed.
+  - Inside, groups render in the order New features, Updates, Bug fixes, each an `h4` with an icon over an unbulleted list (one row per note, divided). An empty group is omitted.
   - An anchored version scrolls into view through Help's existing anchor effect.
   - Empty state: "No release notes yet."
 - **`SidebarNav.component.tsx`.** The App version modal gains a "Version history" router link to `/help?tab=version-history`.

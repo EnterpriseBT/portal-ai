@@ -89,6 +89,13 @@ const releaseNotesFixture: ReleaseNoteRecord[] = [
     updates: [],
     fixes: ["Charts load again after a sync."],
   },
+  {
+    version: "1.3.1",
+    date: "2026-11-25",
+    features: [],
+    updates: [],
+    fixes: ["Station names no longer truncate."],
+  },
 ];
 
 beforeEach(() => {
@@ -224,12 +231,14 @@ describe("HelpViewUI", () => {
     renderUI();
     await user.click(screen.getByRole("tab", { name: "Version history" }));
 
+    // The newest version opens by default; older ones start collapsed.
     expect(
-      screen.getByRole("heading", { name: "Version 1.4.0" })
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /^Version 1\.4\.0/ })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Charts load again after a sync.")).toBeVisible();
     expect(
-      screen.getByText("Charts load again after a sync.")
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: /^Version 1\.3\.1/ })
+    ).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByPlaceholderText("Search help")
     ).not.toBeInTheDocument();
@@ -630,9 +639,21 @@ describe("HelpViewUI (entry anchors)", () => {
       screen.getByRole("tab", { name: "Version history" })
     ).toHaveAttribute("aria-selected", "true");
     expect(
-      screen.getByRole("region", { name: "Version 1.4.0" })
+      screen.getByTestId("version-history-entry-1-4-0")
     ).toBeInTheDocument();
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("opens an anchored older version alongside the newest (#1128)", () => {
+    renderControlled({
+      tabIndex: HELP_TAB_INDEX[HelpTab.VersionHistory],
+      anchor: { surface: HelpTab.VersionHistory, slug: "1-3-1" },
+    });
+
+    expect(
+      screen.getByRole("button", { name: /^Version 1\.3\.1/ })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Station names no longer truncate.")).toBeVisible();
   });
 
   it("expands and scrolls to the anchored troubleshooting entry (#1049)", () => {

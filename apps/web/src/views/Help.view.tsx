@@ -50,6 +50,7 @@ import {
   type TroubleshootingEntry,
   filterTroubleshooting,
   RELEASE_NOTES,
+  releaseVersionSlug,
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
 import { withPageRoutes } from "../utils/glossary-routes.util";
@@ -141,10 +142,16 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
 
   const [searchQuery, setSearchQuery] = useState("");
 
-  /** Open accordions, seeded from the anchor and then owned by the user. */
-  const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(() =>
-    anchor ? new Set([anchor.slug]) : new Set()
-  );
+  /**
+   * Open accordions, seeded from the anchor and then owned by the user. The
+   * newest release starts open on Version history (#1128).
+   */
+  const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(() => {
+    const open = new Set<string>();
+    if (anchor) open.add(anchor.slug);
+    if (releaseNotes[0]) open.add(releaseVersionSlug(releaseNotes[0].version));
+    return open;
+  });
 
   // Re-seed only when the anchor itself changes. Seeding on every render would
   // stomp whatever the reader has opened by hand since arriving.
@@ -443,6 +450,8 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           <PageSection title="Version history" variant="divider">
             <VersionHistoryUI
               records={releaseNotes}
+              expandedSlugs={expandedSlugs}
+              onToggleEntry={handleToggleEntry}
               registerEntryRef={registerVersionHistoryEntryRef}
             />
           </PageSection>

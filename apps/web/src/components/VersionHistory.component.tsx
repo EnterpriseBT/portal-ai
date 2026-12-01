@@ -1,22 +1,36 @@
 import React from "react";
 
-import { Box, Stack, Typography } from "@portalai/core/ui";
+import { Stack, Typography } from "@portalai/core/ui";
 import {
   releaseVersionSlug,
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
+import Accordion from "@mui/material/Accordion";
+import AccordionDetails from "@mui/material/AccordionDetails";
+import AccordionSummary from "@mui/material/AccordionSummary";
+import Chip from "@mui/material/Chip";
+import List from "@mui/material/List";
+import ListItem from "@mui/material/ListItem";
+import ListItemText from "@mui/material/ListItemText";
+import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import BuildOutlinedIcon from "@mui/icons-material/BuildOutlined";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import UpdateOutlinedIcon from "@mui/icons-material/UpdateOutlined";
 
 export interface VersionHistoryUIProps {
   /** Newest first, as `RELEASE_NOTES` holds them. */
   records: readonly ReleaseNoteRecord[];
-  /** Registers each version's section for `#version-history-entry-<slug>`. */
+  /** Version slugs ("1-4-0") whose section is open. Controlled (#365). */
+  expandedSlugs: ReadonlySet<string>;
+  onToggleEntry: (slug: string) => void;
+  /** Registers each version for `#version-history-entry-<slug>`. */
   registerEntryRef?: (slug: string, el: HTMLElement | null) => void;
 }
 
 const GROUPS = [
-  { key: "features", label: "New features" },
-  { key: "updates", label: "Updates" },
-  { key: "fixes", label: "Bug fixes" },
+  { key: "features", label: "New features", Icon: AutoAwesomeOutlinedIcon },
+  { key: "updates", label: "Updates", Icon: UpdateOutlinedIcon },
+  { key: "fixes", label: "Bug fixes", Icon: BuildOutlinedIcon },
 ] as const;
 
 /** "2026-12-10" → "December 10, 2026", read as the UTC date it names. */
@@ -31,11 +45,14 @@ function formatReleaseDate(date: string): string {
 }
 
 /**
- * Help → Version history (#1128): every release's notes, newest first. Sits
- * under the tab's `h2`, so a version is an `h3` and each group an `h4`.
+ * Help → Version history (#1128): every release's notes, newest first, one
+ * collapsible section per version. The accordion's summary is its `h3` (MUI
+ * wraps it in one); each group of notes is an `h4` over an unbulleted list.
  */
 export const VersionHistoryUI: React.FC<VersionHistoryUIProps> = ({
   records,
+  expandedSlugs,
+  onToggleEntry,
   registerEntryRef,
 }) => {
   if (records.length === 0) {
@@ -47,45 +64,80 @@ export const VersionHistoryUI: React.FC<VersionHistoryUIProps> = ({
   }
 
   return (
-    <Stack spacing={4}>
-      {records.map((record) => {
+    <Stack spacing={1}>
+      {records.map((record, index) => {
         const slug = releaseVersionSlug(record.version);
-        const headingId = `version-history-${slug}-heading`;
+        const id = `version-history-entry-${slug}`;
         return (
-          <Box
+          <Accordion
             key={record.version}
-            component="section"
-            id={`version-history-entry-${slug}`}
-            aria-labelledby={headingId}
+            id={id}
+            data-testid={id}
+            expanded={expandedSlugs.has(slug)}
+            onChange={() => onToggleEntry(slug)}
             ref={(el: HTMLElement | null) => registerEntryRef?.(slug, el)}
           >
-            <Stack spacing={1}>
-              <Typography variant="h3" component="h3" id={headingId}>
-                Version {record.version}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                <time dateTime={record.date}>
-                  {formatReleaseDate(record.date)}
-                </time>
-              </Typography>
-              {GROUPS.filter((group) => record[group.key].length > 0).map(
-                (group) => (
-                  <Box key={group.key}>
-                    <Typography variant="h4" component="h4">
-                      {group.label}
-                    </Typography>
-                    <Box component="ul">
-                      {record[group.key].map((note) => (
-                        <Typography key={note} component="li" variant="body1">
-                          {note}
+            <AccordionSummary
+              id={`${id}-header`}
+              aria-controls={`${id}-content`}
+              expandIcon={<ExpandMoreIcon />}
+            >
+              <Stack
+                direction="row"
+                spacing={1.5}
+                alignItems="center"
+                flexWrap="wrap"
+              >
+                <Typography variant="subtitle1" component="span">
+                  Version {record.version}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  component="span"
+                >
+                  <time dateTime={record.date}>
+                    {formatReleaseDate(record.date)}
+                  </time>
+                </Typography>
+                {index === 0 && (
+                  <Chip
+                    label="Latest"
+                    size="small"
+                    color="primary"
+                    variant="outlined"
+                  />
+                )}
+              </Stack>
+            </AccordionSummary>
+            <AccordionDetails>
+              <Stack spacing={2.5}>
+                {GROUPS.filter((group) => record[group.key].length > 0).map(
+                  ({ key, label, Icon }) => (
+                    <Stack key={key} spacing={0.5}>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Icon fontSize="small" color="primary" />
+                        <Typography variant="subtitle2" component="h4">
+                          {label}
                         </Typography>
-                      ))}
-                    </Box>
-                  </Box>
-                )
-              )}
-            </Stack>
-          </Box>
+                      </Stack>
+                      <List dense disablePadding>
+                        {record[key].map((note, i) => (
+                          <ListItem
+                            key={note}
+                            disableGutters
+                            divider={i < record[key].length - 1}
+                          >
+                            <ListItemText primary={note} />
+                          </ListItem>
+                        ))}
+                      </List>
+                    </Stack>
+                  )
+                )}
+              </Stack>
+            </AccordionDetails>
+          </Accordion>
         );
       })}
     </Stack>
