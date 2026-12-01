@@ -68,8 +68,12 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
+      # Full history: lint:release-notes diffs the branch from its merge base
+      # with origin/main (#1128).
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Setup
         uses: ./.github/actions/setup
@@ -140,6 +144,12 @@ jobs:
       # Self-tests its rule against embedded fixtures before the real tree.
       - name: Check migrations for unacknowledged destructive DDL
         run: npm run lint:migrations
+
+      # A branch that changes shipped source carries a release note, or an
+      # explicit `kind: none` (#1128). Self-tests its rules, then checks the
+      # branch's diff from its merge base and every unreleased entry.
+      - name: Check this branch carries a release-note entry
+        run: npm run lint:release-notes
 
       # Every unit suite but web's, which runs sharded below.
       - name: Run unit tests (all packages but web)

@@ -4,6 +4,7 @@ import type { GettingStartedStep } from "../utils/getting-started.util";
 import type { GlossaryEntry } from "@portalai/core/content";
 import type { FAQEntry } from "@portalai/core/content";
 import type { TroubleshootingEntry } from "@portalai/core/content";
+import type { ReleaseNoteRecord } from "@portalai/core/content";
 import type {
   GlossaryCategory as GlossaryCategoryValue,
   FAQCategory as FAQCategoryValue,
@@ -80,6 +81,23 @@ const troubleshootingFixture: TroubleshootingEntry[] = [
   },
 ];
 
+const releaseNotesFixture: ReleaseNoteRecord[] = [
+  {
+    version: "1.4.0",
+    date: "2026-12-10",
+    features: ["You can now pin a chart to a station."],
+    updates: [],
+    fixes: ["Charts load again after a sync."],
+  },
+  {
+    version: "1.3.1",
+    date: "2026-11-25",
+    features: [],
+    updates: [],
+    fixes: ["Station names no longer truncate."],
+  },
+];
+
 beforeEach(() => {
   // jsdom doesn't implement scrollIntoView; stub it.
   Element.prototype.scrollIntoView =
@@ -132,6 +150,7 @@ const ControlledHelpHarness: React.FC<{
       glossaryEntries={glossaryFixture}
       faqEntries={faqFixture}
       troubleshootingEntries={troubleshootingFixture}
+      releaseNotes={releaseNotesFixture}
       onNavigate={onNavigate}
       tabIndex={HELP_TAB_INDEX[tab]}
       glossaryCategory={glossaryCategory}
@@ -176,6 +195,7 @@ const renderControlled = (
       glossaryEntries={glossaryFixture}
       faqEntries={faqFixture}
       troubleshootingEntries={troubleshootingFixture}
+      releaseNotes={releaseNotesFixture}
       onNavigate={jest.fn()}
       tabIndex={0}
       glossaryCategory={null}
@@ -191,7 +211,7 @@ const renderControlled = (
 // ── 5.1 — HelpViewUI ────────────────────────────────────────────────
 
 describe("HelpViewUI", () => {
-  it("renders four tabs labeled 'Getting Started', 'Glossary', 'FAQ', 'Troubleshooting'", () => {
+  it("renders five tabs labeled 'Getting Started', 'Glossary', 'FAQ', 'Troubleshooting', 'Version history'", () => {
     renderUI();
     expect(
       screen.getByRole("tab", { name: "Getting Started" })
@@ -201,6 +221,27 @@ describe("HelpViewUI", () => {
     expect(
       screen.getByRole("tab", { name: "Troubleshooting" })
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Version history" })
+    ).toBeInTheDocument();
+  });
+
+  it("clicking the Version history tab lists each release's notes, with no search bar (#1128)", async () => {
+    const user = userEvent.setup();
+    renderUI();
+    await user.click(screen.getByRole("tab", { name: "Version history" }));
+
+    // The newest version opens by default; older ones start collapsed.
+    expect(
+      screen.getByRole("button", { name: /^Version 1\.4\.0/ })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Charts load again after a sync.")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /^Version 1\.3\.1/ })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByPlaceholderText("Search help")
+    ).not.toBeInTheDocument();
   });
 
   it("Getting Started is the default active tab", () => {
@@ -528,7 +569,93 @@ describe("HelpView container", () => {
 
 // ── 5.1c — Entry anchors (#365) ─────────────────────────────────────
 
+describe("HelpView container (release notes, #1128)", () => {
+  it("acknowledges a pending release notice when the Version history tab opens", async () => {
+    const { UpdateNoticeContext } =
+      await import("../utils/update-notice.context");
+    const openNotes = jest.fn();
+    render(
+      <UpdateNoticeContext.Provider
+        value={{
+          open: true,
+          notice: {
+            kind: "release-arrival",
+            release: "1.4.0",
+            notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+          },
+          dismiss: jest.fn(),
+          openNotes,
+        }}
+      >
+        <HelpView />
+      </UpdateNoticeContext.Provider>,
+      { initialEntry: "/help?tab=version-history" }
+    );
+
+    expect(
+      await screen.findByRole("tab", { name: "Version history" })
+    ).toHaveAttribute("aria-selected", "true");
+    expect(openNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the notice alone on another tab", async () => {
+    const { UpdateNoticeContext } =
+      await import("../utils/update-notice.context");
+    const openNotes = jest.fn();
+    render(
+      <UpdateNoticeContext.Provider
+        value={{
+          open: true,
+          notice: {
+            kind: "release-arrival",
+            release: "1.4.0",
+            notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+          },
+          dismiss: jest.fn(),
+          openNotes,
+        }}
+      >
+        <HelpView />
+      </UpdateNoticeContext.Provider>,
+      { initialEntry: "/help?tab=faq" }
+    );
+
+    expect(await screen.findByRole("tab", { name: "FAQ" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(openNotes).not.toHaveBeenCalled();
+  });
+});
+
 describe("HelpViewUI (entry anchors)", () => {
+  it("scrolls to the anchored version on the Version history tab (#1128)", () => {
+    renderControlled({
+      tabIndex: HELP_TAB_INDEX[HelpTab.VersionHistory],
+      anchor: { surface: HelpTab.VersionHistory, slug: "1-4-0" },
+    });
+
+    expect(
+      screen.getByRole("tab", { name: "Version history" })
+    ).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByTestId("version-history-entry-1-4-0")
+    ).toBeInTheDocument();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("opens an anchored older version alongside the newest (#1128)", () => {
+    renderControlled({
+      tabIndex: HELP_TAB_INDEX[HelpTab.VersionHistory],
+      anchor: { surface: HelpTab.VersionHistory, slug: "1-3-1" },
+    });
+
+    expect(
+      screen.getByRole("button", { name: /^Version 1\.3\.1/ })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Station names no longer truncate.")).toBeVisible();
+  });
+
   it("expands and scrolls to the anchored troubleshooting entry (#1049)", () => {
     renderControlled({
       tabIndex: HELP_TAB_INDEX[HelpTab.Troubleshooting],

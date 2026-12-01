@@ -29,6 +29,8 @@ npm run format           # Prettier across monorepo
 npm run type-check       # TypeScript validation
 npm run test             # Jest tests across monorepo
 npm run storybook        # Storybook (core :7006, web :7007)
+npm run lint:release-notes                         # This branch carries a release note (#1128)
+npm run release-notes:compile -- --version vX.Y.Z  # Release-prep: compile the notes into core
 ```
 
 ### Formatting enforcement
@@ -273,7 +275,7 @@ The provider (`providers/Toast.provider.tsx`) is mounted once in `Application.pr
 | Never | The **system** never auto-dismisses an error to make room. Only the user may discard an unread one. |
 | No provider | `useToast()` returns no-ops rather than throwing — a missing notification must never break the feature that raised it. |
 
-**Polling and progress are not toast surfaces.** A toast reports the outcome of an action the user just took. `UpdateBanner.component.tsx` (a polled condition, no action behind it) and `ConnectorInstanceSyncFeedback.component.tsx` (progress through phases) keep their own `Snackbar` and say so in-file. They are **recorded exceptions, not precedents** — a new local `Snackbar` is a bug, not a style choice.
+**Polling and progress are not toast surfaces.** A toast reports the outcome of an action the user just took. `UpdateBanner.component.tsx` (the app's version changed: a polled "new version available", or #1128's once-per-user "Version X has new release notes"; no action behind either) and `ConnectorInstanceSyncFeedback.component.tsx` (progress through phases) keep their own `Snackbar` and say so in-file. They are **recorded exceptions, not precedents** — a new local `Snackbar` is a bug, not a style choice.
 
 ## Accessibility Requirements (apps/web)
 
@@ -639,7 +641,7 @@ For a new addressable view, follow the Help shape (`utils/routes.util.ts` → `H
 - **Read the location, not the match.** The container reads `useRouterState({select: s => s.location.search})`. `useSearch({from: …})` and `useSearch({strict: false})` both require a route match, so the view crashes anywhere it renders off-route — including the shared test router, which registers no file routes.
 - **`to` is a string literal, never the `ApplicationRoute` enum**, wherever a typed `search` is passed — the enum member type defeats TanStack's search-param inference. Pair a router `Link` with `MuiLink component="span"`; `component={Link}` erases the generic. Both recorded in `UpgradeLink.component.tsx`.
 - **History intent:** a tab/destination change **pushes**; an exploratory filter (category chip) **replaces**, so toggling doesn't bury the previous view behind repeated back presses.
-- **Entry anchors** are `#<surface>-entry-<slug>`, slugged by `contentEntrySlug` from `@portalai/core/content` — the same function the API uses to build Help links, because a slug in a URL is a contract, not a display detail. An anchor is the most specific address there is: it outranks both the tab param and any category filter that would hide its entry.
+- **Entry anchors** are `#<surface>-entry-<slug>`, slugged by `contentEntrySlug` from `@portalai/core/content` — the same function the API uses to build Help links, because a slug in a URL is a contract, not a display detail. Help → Version history (#1128) anchors a release as `#version-history-entry-<slug>`, slugged by `releaseVersionSlug` (`1.4.0` → `1-4-0`); the update banner's See what's new links there. An anchor is the most specific address there is: it outranks both the tab param and any category filter that would hide its entry.
 - Sections reached by anchor must be **controlled** (`expanded` + `onToggle`), not `defaultExpanded` — an already-mounted accordion ignores a later expansion request, which reads as a link that scrolls to a closed entry.
 
 The Help **search box** is deliberately *not* in the URL: user-typed text brings debounce and history-spam decisions, and no user text, entity id, or org id belongs in a shareable address.
@@ -716,7 +718,7 @@ Every non-trivial change lives on **one branch** with **one PR**. The artifacts 
 | 7. Smoke | `docs/<SLUG>.smoke.md` — acceptance walkthrough mapped from the spec's criteria; automatable steps agent-walked via `/smoke-walk`, the rest manual (see "The merge gate"). | After implementation, before merge. Condensed tickets embed it in the single doc |
 | 8. Adversarial | `docs/<SLUG>.adversarial.md` — edge-case / misuse probes; automatable probes walked via `/smoke-walk`, the rest manual. | After smoke, before merge (per the coverage matrix) |
 
-Each phase has a skill that executes it deterministically: `/ticket` → `/discovery` → `/spec` → `/plan` → implementation → `/code-review` → `/security-review` → `/smoke` → `/adversarial-review` (`/code-review` and `/security-review` are Claude Code built-ins; `/smoke-walk` walks both the smoke and adversarial checklists), with `/epic` coordinating multi-ticket parents. **Implementation only starts after discovery/spec/plan are reviewed and confirmed** — the skills draft, the user confirms, then code lands.
+Each phase has a skill that executes it deterministically: `/ticket` → `/discovery` → `/spec` → `/plan` → implementation → `/code-review` → `/security-review` → `/smoke` → `/adversarial-review` (`/code-review` and `/security-review` are Claude Code built-ins; `/smoke-walk` walks both the smoke and adversarial checklists), with `/epic` coordinating multi-ticket parents and `/release` cutting a prod release (it compiles the users' release notes first, #1128). **Implementation only starts after discovery/spec/plan are reviewed and confirmed** — the skills draft, the user confirms, then code lands.
 
 Branch naming follows the work, not the artifact, and carries the ticket number for at-a-glance readability: `<type>/<issue-number>-<slug>` — `feat/123-some-feature` for new functionality, `fix/789-some-bugfix` for bug fixes, `chore/<n>-<slug>` / `docs/<n>-<slug>` / `test/<n>-<slug>` for everything else. The number is bare — no `#`, no brackets (brackets are a glob to the shell). The discovery/spec/plan commits live on this same branch — there is **no** `docs/<n>-<slug>-discovery` or `docs/<n>-<slug>-spec` interim branch.
 
@@ -822,6 +824,16 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
   ```
   Reference the originating issue with `Closes #N` so it auto-closes on merge.
 - `deleteBranchOnMerge` is **off** on the repo — always pass `--delete-branch` to `gh pr merge` so the remote branch is removed.
+- **Every PR that changes shipped source carries a release note (#1128).** It adds `release-notes/unreleased/<issue>-<slug>.md` with `kind: feature | update | fix` and a sentence in the user's terms, or `kind: none` when nothing changes for users. `lint:release-notes` (in `Unit Tests`) fails a branch whose non-test source under `apps/web/src`, `apps/api/src`, `packages/core/src` or `packages/spreadsheet-parsing/src` changed without one, and an entry naming an issue number, a path, a URL or a role. The format and the copy rules are in `release-notes/unreleased/README.md`.
+
+### Release notes (#1128)
+
+Users read what changed under **Help → Version history**, and the update banner tells each signed-in user once per release that a version has new notes.
+
+- **Per PR:** the entry above. It's part of the change and reviewed in its diff.
+- **Per release: `/release [vX.Y.Z]`** (`.claude/skills/release/SKILL.md`) runs the whole procedure, and an agent asked to cut, tag or ship a release uses it. Before tagging, a **release-prep PR** runs `npm run release-notes:compile -- --version vX.Y.Z`. That writes the version's record into `packages/core/src/content/release-notes.data.ts` (generated, never hand-edited) and deletes the entries. Edit the copy in that PR, merge it, then tag. A note that merges after the prep PR but before the tag goes in with `--amend` (same version, never a tagged one). A release whose entries are all `none` gets no record and no notice. `deploy-prod`'s `release-notes-preflight` job refuses a tag whose tree still holds user-visible entries, or whose compiled notes are for a newer version than the tag. Runbook: `docs/PROD_DEPLOY.runbook.md`.
+- **Bundled, not served:** the records ship in the web bundle and the API image from one commit, so a residency install shows notes up to its own version and calls nothing.
+- **Seen once:** `users.release_notes_seen_version` only rises (`UsersRepository.raiseReleaseNotesSeen`). The notice reads it through `GET /api/profile/release-notes`, a DB-only read, never `GET /api/profile`, which calls Auth0's rate-limited `/userinfo` on every request. With no mark, the user's `created` date stands in, so a new user isn't shown releases from before they joined. The banner's arrival lives in the root route, which never remounts.
 
 ### The merge gate
 
@@ -901,6 +913,7 @@ Use that `required_status_checks` sub-resource, **not** `PUT …/protection`: th
 - `packages/core/src/content/troubleshooting.util.ts` (#1049) — symptom / cause / fix entries for when something goes wrong, on Help's Troubleshooting tab. **In-app only**: the marketing site doesn't render them. Name the permission a refusal needs, never a role.
 - **Help search** (`packages/core/src/content/help-search.util.ts`, #1049) ranks all three for both Help's search box and the `platform_help` tool, so an entry is findable by the words people use. A phrasing that misses gets an `aliases` entry (a content edit), and the findability tests (`help-findability.test.ts`: every entry first for its own title, the paraphrase set in the top 3) prove it. A new entry is covered automatically.
 - `apps/web/src/utils/getting-started.util.ts` — onboarding steps + CTAs
+- `release-notes/unreleased/*.md` (#1128) — this PR's user-facing release note, compiled at release into Help's Version history tab. Same copy rules as the rest of Help: the user's words, no internal detail, no role names
 
 **Customer-facing marketing site** (`apps/site`)
 - `src/pages/*.astro` and `src/lib/use-cases.ts` — what the product does, plans, terms and privacy. A claim here is a public promise: say what ships, never a roadmap item. The `/security/` page's claims carry code evidence checked by `security-controls.test.ts`; pricing reads the public site-config snapshot
@@ -938,6 +951,7 @@ Use that `required_status_checks` sub-resource, **not** `PUT …/protection`: th
 | the custom-tool wire/capability contract | `CUSTOM_TOOLPACK_INTEGRATION.md` + `RegisterToolpackDialog` |
 | an **egress vector** — a tool that makes a third-party network call, its egress env var (`ANTHROPIC_BASE_URL`/`TAVILY_API_KEY`/`GEOCODING_API_KEY`/a new one), or a subprocessor/telemetry behavior | `docs/DEPLOYMENT_SECURITY_REVIEW.md` (egress §1 + subprocessor §2 + telemetry §3, and the SaaS baseline), and `SUBPROCESSORS` in `packages/core/src/content/subprocessors.util.ts` — the public list the marketing site's `/security/` and privacy pages render (#613). `subprocessor-egress-parity.test.ts` (api) fails CI until every env var the API reads is classified as a subprocessor or internal, and `subprocessor-browser-egress.guard.test.ts` (web) does the same for every external host and `VITE_*` var the browser app uses (map tiles, Google's picker, Auth0), so a new one forces the question |
 | a new page or route, a new interactive pattern, a change to keyboard/focus/announcement behavior, a new third-party hosted step, a change to the accessibility checks, or a fix to an issue an ACR row cites | `docs/ACCESSIBILITY_CONFORMANCE_REPORT.md`: the affected criteria rows, its evaluation methods and its report date; walk the change against `docs/A11Y_AUDIT.md`'s scripts where a row's evidence is a walk |
+| anything a user can see change: a feature, a behaviour, a fix | this PR's `release-notes/unreleased/` entry (`kind: none` only when nothing changes for users) |
 | a convention, script, or setup step | the relevant `README.md` / `docs/*.md` / `CLAUDE.md` |
 
 The pinning tests (`builtin-toolpacks.test.ts`, `builtin-toolpack-schema-parity.test.ts`, `system.prompt.test.ts`, `glossary.util.test.ts`, `faq.util.test.ts`) and the permission-copy guards (which also scan the durable `docs/`) catch some drift — but not semantic drift or most prose. The check is yours, not the test suite's.

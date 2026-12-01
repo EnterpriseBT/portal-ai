@@ -5,7 +5,7 @@
  * such as lookup by Auth0 subject ID and upsert-on-login.
  */
 
-import { eq, and, isNull } from "drizzle-orm";
+import { eq, and, isNull, sql } from "drizzle-orm";
 import { users } from "../schema/index.js";
 import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
@@ -72,6 +72,52 @@ export class UsersRepository extends Repository<
       );
     }
     return { user: existing, created: false };
+  }
+
+  /**
+   * Raise the user's release-notes mark to `version` (#1128), never lower it,
+   * and return the stored mark afterwards (null when the user doesn't exist).
+   *
+   * One conditional UPDATE, so two tabs acknowledging at once can't lower it:
+   * versions compare as `numeric[]` (`1.10.0` after `1.9.0`, and no 32-bit
+   * overflow), not as text. The route validates `MAJOR.MINOR.PATCH` before
+   * this runs. A stored mark that isn't a version (only a direct DB edit can
+   * write one) counts as unset, inside a `CASE` so it's never cast: Postgres
+   * doesn't promise to short-circuit an `OR`.
+   */
+  async raiseReleaseNotesSeen(
+    userId: string,
+    version: string,
+    client: DbClient = db
+  ): Promise<string | null> {
+    const [raised] = await (client as typeof db)
+      .update(this.table)
+      .set({
+        releaseNotesSeenVersion: version,
+        updated: Date.now(),
+        updatedBy: userId,
+      })
+      .where(
+        and(
+          eq(users.id, userId),
+          this.notDeleted(),
+          sql`CASE
+            WHEN ${users.releaseNotesSeenVersion} IS NULL
+              OR ${users.releaseNotesSeenVersion} !~ '^[0-9]+[.][0-9]+[.][0-9]+$' THEN true
+            ELSE string_to_array(${users.releaseNotesSeenVersion}, '.')::numeric[]
+              < string_to_array(${version}, '.')::numeric[]
+          END`
+        )
+      )
+      .returning({ mark: users.releaseNotesSeenVersion });
+    if (raised) return raised.mark;
+
+    const [current] = await (client as typeof db)
+      .select({ mark: users.releaseNotesSeenVersion })
+      .from(this.table)
+      .where(and(eq(users.id, userId), this.notDeleted()))
+      .limit(1);
+    return current?.mark ?? null;
   }
 
   /** Find a user by email address. */

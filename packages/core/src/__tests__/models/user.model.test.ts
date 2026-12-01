@@ -196,4 +196,36 @@ describe("UserModelFactory", () => {
       expect(model.parse().lastLoginSession).toBeNull();
     });
   });
+
+  // ── releaseNotesSeenVersion (#1128) ──────────────────────────────
+  describe("releaseNotesSeenVersion", () => {
+    const factory = () =>
+      new UserModelFactory({ coreModelFactory: buildCoreModelFactory() });
+
+    const baseUser = (extra: Record<string, unknown> = {}) => ({
+      auth0Id: "auth0|123",
+      email: "t@t.com",
+      name: "T",
+      picture: null,
+      lastLogin: null,
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+      ...extra,
+    });
+
+    it("round-trips a version through parse", () => {
+      const model = factory().create("system");
+      model.update(baseUser({ releaseNotesSeenVersion: "1.4.0" }));
+      expect(model.parse().releaseNotesSeenVersion).toBe("1.4.0");
+    });
+
+    it("defaults to null when omitted — no creation-site breakage", () => {
+      const model = factory().create("system");
+      model.update(baseUser());
+      expect(model.validate().success).toBe(true);
+      expect(model.parse().releaseNotesSeenVersion).toBeNull();
+    });
+  });
 });

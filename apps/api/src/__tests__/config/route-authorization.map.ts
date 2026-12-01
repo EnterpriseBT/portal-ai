@@ -470,6 +470,19 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     reason:
       "the caller's own Auth0 profile + user row, resolved from the caller's own bearer token",
   },
+  "GET /api/profile/release-notes": {
+    kind: "exempt",
+    reason:
+      "the caller's own user row, resolved from the caller's own bearer token (#1128)",
+  },
+  "PUT /api/profile/release-notes-seen": {
+    kind: "exempt",
+    reason:
+      "the caller's own user row, resolved from the caller's own bearer token (#1128)",
+    locks: {
+      none: "a per-user release-notes mark; no job reads or writes users",
+    },
+  },
   "POST /api/public/sso-discovery": {
     kind: "exempt",
     reason:

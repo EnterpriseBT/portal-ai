@@ -18,6 +18,8 @@
 		"lint:review-chain": "node scripts/check-review-chain.mjs",
 		"lint:migrations": "node scripts/check-migrations.mjs",
 		"lint:helm": "node scripts/check-helm.mjs",
+		"lint:release-notes": "node scripts/release-notes.mjs --self-test && node scripts/release-notes.mjs check",
+		"release-notes:compile": "node scripts/release-notes.mjs compile",
 		"format": "turbo run format",
 		"format:check": "turbo run format:check",
 		"type-check": "turbo run type-check",

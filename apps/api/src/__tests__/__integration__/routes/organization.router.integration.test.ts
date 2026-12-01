@@ -90,6 +90,7 @@ describe("Organization Router", () => {
       name: "Jane Doe",
       lastLogin: now,
       lastLoginSession: null,
+      releaseNotesSeenVersion: null,
       picture: "https://example.com/avatar.png",
       created: now,
       createdBy: "SYSTEM_TEST",

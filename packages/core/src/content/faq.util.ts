@@ -125,6 +125,21 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Subscription Plan", "Tool Pack"],
   },
+  {
+    question: "How do I find out what changed in a new version?",
+    answer:
+      "Open Help → Version history. It lists every version's notes, newest first, grouped into new features, updates and bug fixes. After an update, a notice at the bottom of the page tells you a version has new release notes; choose \"See what's new\" to read its notes. The notice shows once per version, and dismissing it or opening the notes stops it on every device you use.",
+    category: FAQCategory.GettingStarted,
+    // #1128: however people ask what's new.
+    aliases: [
+      "release notes",
+      "changelog",
+      "what's new",
+      "version history",
+      "new features",
+      "updates",
+    ],
+  },
 
   // Working with Data
   {

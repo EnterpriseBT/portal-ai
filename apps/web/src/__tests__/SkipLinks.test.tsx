@@ -87,7 +87,14 @@ describe("SkipLinks — notifications (#797)", () => {
 
   it("offers the notifications while the update notice is up", () => {
     render(
-      <UpdateNoticeContext.Provider value={{ open: true, dismiss: () => {} }}>
+      <UpdateNoticeContext.Provider
+        value={{
+          open: true,
+          notice: { kind: "update-available", release: null },
+          dismiss: () => {},
+          openNotes: () => {},
+        }}
+      >
         <SkipLinks />
       </UpdateNoticeContext.Provider>
     );

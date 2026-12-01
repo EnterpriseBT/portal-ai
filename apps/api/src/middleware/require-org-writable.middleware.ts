@@ -14,10 +14,16 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /**
  * Mounting-relative path prefixes exempt from the write-gate even for a
- * mutating method (e.g. an action that must work while read-only). Empty today;
- * add a prefix here rather than loosening the gate.
+ * mutating method (e.g. an action that must work while read-only). Add a
+ * prefix here rather than loosening the gate.
+ *
+ * - `/profile/release-notes-seen` (#1128): the caller's own "I've seen these
+ *   notes" mark. It writes no org data, and gating it would re-show the
+ *   release notice on every load for every member of a read-only org.
  */
-const WRITABLE_EXEMPT_PREFIXES: readonly string[] = [];
+const WRITABLE_EXEMPT_PREFIXES: readonly string[] = [
+  "/profile/release-notes-seen",
+];
 
 /**
  * Enforce the marketplace read-only degradation (#568). When an org's

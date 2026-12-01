@@ -3,8 +3,13 @@ import userEvent from "@testing-library/user-event";
 
 // ── Mocks ───────────────────────────────────────────────────────────
 
-const mockUseAppVersion =
-  jest.fn<() => { updateAvailable: boolean; dismiss: () => void }>();
+const mockUseAppVersion = jest.fn<
+  () => {
+    updateAvailable: boolean;
+    latestRelease?: string | null;
+    dismiss: () => void;
+  }
+>();
 
 jest.unstable_mockModule("../utils/app-version.util", () => ({
   useAppVersion: mockUseAppVersion,
@@ -25,10 +30,16 @@ const renderBanner = () =>
 
 // ── UpdateBannerUI (pure) ───────────────────────────────────────────
 
+const UPDATE = { kind: "update-available", release: null } as const;
+
 describe("UpdateBannerUI", () => {
   it("renders the alert with reload and dismiss buttons when open", () => {
     render(
-      <UpdateBannerUI open={true} onReload={jest.fn()} onDismiss={jest.fn()} />
+      <UpdateBannerUI
+        notice={UPDATE}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+      />
     );
 
     expect(screen.getByText("A new version is available.")).toBeInTheDocument();
@@ -36,9 +47,27 @@ describe("UpdateBannerUI", () => {
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
   });
 
-  it("does not render the alert when open is false", () => {
+  it("names the release and its notes when the new build is one (#1128)", () => {
     render(
-      <UpdateBannerUI open={false} onReload={jest.fn()} onDismiss={jest.fn()} />
+      <UpdateBannerUI
+        notice={{ kind: "update-available", release: "1.4.0" }}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText("Version 1.4.0 is available. Reload to see what's new.")
+    ).toBeInTheDocument();
+  });
+
+  it("does not render the alert with no notice", () => {
+    render(
+      <UpdateBannerUI
+        notice={null}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+      />
     );
 
     expect(
@@ -50,7 +79,11 @@ describe("UpdateBannerUI", () => {
     const user = userEvent.setup();
     const onReload = jest.fn();
     render(
-      <UpdateBannerUI open={true} onReload={onReload} onDismiss={jest.fn()} />
+      <UpdateBannerUI
+        notice={UPDATE}
+        onReload={onReload}
+        onDismiss={jest.fn()}
+      />
     );
 
     await user.click(screen.getByRole("button", { name: "Reload" }));
@@ -61,7 +94,11 @@ describe("UpdateBannerUI", () => {
     const user = userEvent.setup();
     const onDismiss = jest.fn();
     render(
-      <UpdateBannerUI open={true} onReload={jest.fn()} onDismiss={onDismiss} />
+      <UpdateBannerUI
+        notice={UPDATE}
+        onReload={jest.fn()}
+        onDismiss={onDismiss}
+      />
     );
 
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
@@ -70,11 +107,93 @@ describe("UpdateBannerUI", () => {
 
   it("has no axe violations when open", async () => {
     render(
-      <UpdateBannerUI open={true} onReload={jest.fn()} onDismiss={jest.fn()} />
+      <UpdateBannerUI
+        notice={UPDATE}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+      />
     );
     // The notice portals into the Notifications region, outside `container`.
     expect(
       await screen.findByText("A new version is available.")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+});
+
+// ── UpdateBannerUI: release arrival (#1128) ─────────────────────────
+
+const ARRIVAL = {
+  kind: "release-arrival",
+  release: "1.4.0",
+  notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+} as const;
+
+describe("UpdateBannerUI (release arrival, #1128)", () => {
+  it("says which version the user is on, with See what's new and Dismiss", () => {
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={jest.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText("Version 1.4.0 has new release notes.")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reload" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("links See what's new to the version's notes and reports opening them", async () => {
+    const user = userEvent.setup();
+    const onOpenNotes = jest.fn();
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={onOpenNotes}
+      />
+    );
+
+    const link = screen.getByRole("link", { name: "See what's new" });
+    expect(link).toHaveAttribute("href", ARRIVAL.notesHref);
+    await user.click(link);
+    expect(onOpenNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onDismiss from Dismiss", async () => {
+    const user = userEvent.setup();
+    const onDismiss = jest.fn();
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={onDismiss}
+        onOpenNotes={jest.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no axe violations, inside the Notifications region's status", async () => {
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={jest.fn()}
+      />
+    );
+    expect(
+      await screen.findByText("Version 1.4.0 has new release notes.")
     ).toBeInTheDocument();
     await expectNoAxeViolations(document.body);
   });
@@ -91,6 +210,19 @@ describe("UpdateBanner", () => {
 
     renderBanner();
     expect(screen.getByText("A new version is available.")).toBeInTheDocument();
+  });
+
+  it("names the polled build's release (#1128)", () => {
+    mockUseAppVersion.mockReturnValue({
+      updateAvailable: true,
+      latestRelease: "1.4.0",
+      dismiss: jest.fn(),
+    });
+
+    renderBanner();
+    expect(
+      screen.getByText("Version 1.4.0 is available. Reload to see what's new.")
+    ).toBeInTheDocument();
   });
 
   it("does not render the banner when no update is available", () => {

@@ -33,9 +33,18 @@ jest.unstable_mockModule(
   () => ({
     usersRepo: {
       findByAuth0Id: jest.fn(),
+      raiseReleaseNotesSeen: jest.fn(),
     },
   })
 );
+
+// #1128: which versions have notes is core's bundled data, empty until the
+// first release compiles; the route asks through this seam.
+jest.unstable_mockModule("../../../services/release-notes.service.js", () => ({
+  ReleaseNotesService: {
+    isKnownVersion: jest.fn(),
+  },
+}));
 
 const { Auth0Service } = await import("../../../services/auth0.service.js");
 const { usersRepo } =
@@ -44,6 +53,29 @@ const { app } = await import("../../../app.js");
 const { ApiError } = await import("../../../services/http.service.js");
 const mockedAuth0Service = Auth0Service as jest.Mocked<typeof Auth0Service>;
 const mockedUsersRepo = usersRepo as jest.Mocked<typeof usersRepo>;
+const { ReleaseNotesService } =
+  await import("../../../services/release-notes.service.js");
+const mockedReleaseNotes = ReleaseNotesService as jest.Mocked<
+  typeof ReleaseNotesService
+>;
+
+const dbUser = (overrides: Record<string, unknown> = {}) => ({
+  id: "user-1",
+  auth0Id: "kc-user",
+  email: "test@example.com",
+  name: "Test User",
+  picture: null,
+  lastLogin: 1706000000000,
+  lastLoginSession: null,
+  releaseNotesSeenVersion: null,
+  created: 1700000000000,
+  createdBy: "system",
+  updated: null,
+  updatedBy: null,
+  deleted: null,
+  deletedBy: null,
+  ...overrides,
+});
 
 const mockProfile: Auth0UserProfile = {
   sub: "auth0|user123",
@@ -123,6 +155,7 @@ describe("Profile Router", () => {
           picture: mockProfile.picture ?? null,
           lastLogin: 1706000000000,
           lastLoginSession: null,
+          releaseNotesSeenVersion: null,
           created: Date.now(),
           createdBy: "system",
           updated: null,
@@ -231,6 +264,138 @@ describe("Profile Router", () => {
         expect(res.body.success).toBe(false);
         expect(res.body.code).toBe(ApiCode.PROFILE_FETCH_FAILED);
       });
+    });
+  });
+
+  describe("GET /api/profile/release-notes (#1128)", () => {
+    const get = () =>
+      request(app)
+        .get("/api/profile/release-notes")
+        .set("x-test-iss", "https://tenant.example/");
+
+    it("returns the caller's created time and release-notes mark", async () => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(
+        dbUser({ releaseNotesSeenVersion: "1.3.1" }) as never
+      );
+
+      const res = await get();
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload).toEqual({
+        created: 1700000000000,
+        releaseNotesSeenVersion: "1.3.1",
+      });
+      expect(mockedUsersRepo.findByAuth0Id).toHaveBeenCalledWith("kc-user");
+    });
+
+    it("never calls the identity provider", async () => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(dbUser() as never);
+
+      await get();
+
+      expect(mockedAuth0Service.getAuth0UserProfile).not.toHaveBeenCalled();
+    });
+
+    it("returns nulls when the user row doesn't exist yet", async () => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(undefined);
+
+      const res = await get();
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload).toEqual({
+        created: null,
+        releaseNotesSeenVersion: null,
+      });
+    });
+
+    it("answers 401 with no authenticated subject", async () => {
+      const res = await request(app).get("/api/profile/release-notes");
+
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe(ApiCode.PROFILE_MISSING_TOKEN);
+    });
+  });
+
+  describe("PUT /api/profile/release-notes-seen (#1128)", () => {
+    const put = () =>
+      request(app)
+        .put("/api/profile/release-notes-seen")
+        .set("x-test-iss", "https://tenant.example/");
+
+    beforeEach(() => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(dbUser() as never);
+      mockedReleaseNotes.isKnownVersion.mockReturnValue(true);
+      mockedUsersRepo.raiseReleaseNotesSeen.mockResolvedValue("1.4.0");
+    });
+
+    it("raises the caller's own mark and returns it", async () => {
+      const res = await put().send({ version: "1.4.0" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload).toEqual({ releaseNotesSeenVersion: "1.4.0" });
+      expect(mockedUsersRepo.findByAuth0Id).toHaveBeenCalledWith("kc-user");
+      expect(mockedUsersRepo.raiseReleaseNotesSeen).toHaveBeenCalledTimes(1);
+      expect(mockedUsersRepo.raiseReleaseNotesSeen).toHaveBeenCalledWith(
+        "user-1",
+        "1.4.0"
+      );
+    });
+
+    it("returns the stored mark when the version is older (no lowering)", async () => {
+      mockedUsersRepo.raiseReleaseNotesSeen.mockResolvedValue("1.5.0");
+
+      const res = await put().send({ version: "1.4.0" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.releaseNotesSeenVersion).toBe("1.5.0");
+    });
+
+    it("refuses a version with no release notes", async () => {
+      mockedReleaseNotes.isKnownVersion.mockReturnValue(false);
+
+      const res = await put().send({ version: "9.9.9" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.PROFILE_RELEASE_UNKNOWN);
+      expect(mockedUsersRepo.raiseReleaseNotesSeen).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["a malformed version", { version: "v1.4" }],
+      ["a missing version", {}],
+      ["an unknown key", { version: "1.4.0", userId: "someone-else" }],
+    ])("refuses %s as an invalid payload", async (_label, body) => {
+      const res = await put().send(body);
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.PROFILE_INVALID_PAYLOAD);
+      expect(mockedUsersRepo.raiseReleaseNotesSeen).not.toHaveBeenCalled();
+    });
+
+    it("refuses a body that isn't JSON", async () => {
+      const res = await put()
+        .set("Content-Type", "text/plain")
+        .send("version=1.4.0");
+
+      expect(res.status).toBe(415);
+    });
+
+    it("answers 404 when the caller has no user row", async () => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(undefined);
+
+      const res = await put().send({ version: "1.4.0" });
+
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.PROFILE_USER_NOT_FOUND);
+    });
+
+    it("answers 401 with no authenticated subject", async () => {
+      const res = await request(app)
+        .put("/api/profile/release-notes-seen")
+        .send({ version: "1.4.0" });
+
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe(ApiCode.PROFILE_MISSING_TOKEN);
     });
   });
 });

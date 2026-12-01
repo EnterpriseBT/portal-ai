@@ -31,6 +31,8 @@ export const queryKeys = {
   auth: {
     root: ["auth"] as const,
     profile: () => [...queryKeys.auth.root, "profile"] as const,
+    /** #1128: the caller's release-notes state (DB only, no Auth0 call). */
+    releaseNotes: () => [...queryKeys.auth.root, "release-notes"] as const,
   },
   organizations: {
     root: ["organizations"] as const,

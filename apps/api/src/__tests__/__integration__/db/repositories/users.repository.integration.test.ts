@@ -129,4 +129,90 @@ describe("UsersRepository Integration Tests", () => {
     const live = await repo.findByAuth0Id(auth0Id, db);
     expect(live?.id).toBe(user.id);
   });
+
+  // ── #1128: the release-notes "seen" mark only moves forward ─────────
+
+  describe("raiseReleaseNotesSeen", () => {
+    const freshUser = async () =>
+      (await repo.findOrCreateByAuth0Id(createUser(sub()) as never, db)).user;
+
+    it("raises a NULL mark to the version", async () => {
+      const user = await freshUser();
+      expect(user.releaseNotesSeenVersion ?? null).toBeNull();
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db)).toBe(
+        "1.4.0"
+      );
+    });
+
+    it("raises the mark to a newer version", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("never lowers the mark, and returns the stored one", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("is idempotent for an equal version", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("compares numerically: 1.10.0 is newer than 1.9.0", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.9.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.10.0", db)).toBe(
+        "1.10.0"
+      );
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.9.5", db)).toBe(
+        "1.10.0"
+      );
+    });
+
+    it("raises over a malformed stored mark instead of failing", async () => {
+      const user = await freshUser();
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.users)
+        .set({ releaseNotesSeenVersion: "garbage" })
+        .where(eq(schema.users.id, user.id));
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+      // Dots that aren't dots: the shape check must not let this reach the cast.
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.users)
+        .set({ releaseNotesSeenVersion: "1x2x3" })
+        .where(eq(schema.users.id, user.id));
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("compares version parts past the 32-bit integer range", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "3000000000.0.0", db);
+      expect(
+        await repo.raiseReleaseNotesSeen(user.id, "2999999999.9.9", db)
+      ).toBe("3000000000.0.0");
+      expect(
+        await repo.raiseReleaseNotesSeen(user.id, "3000000001.0.0", db)
+      ).toBe("3000000001.0.0");
+    });
+
+    it("returns null for an unknown user", async () => {
+      expect(
+        await repo.raiseReleaseNotesSeen(generateId(), "1.4.0", db)
+      ).toBeNull();
+    });
+  });
 });

@@ -4,15 +4,26 @@ const POLL_INTERVAL_MS = 60_000;
 
 interface AppVersionState {
   updateAvailable: boolean;
+  /** #1128: the newer build's release ("1.4.0"), null when it isn't one. */
+  latestRelease: string | null;
   dismiss: () => void;
 }
 
-async function fetchVersion(): Promise<string | null> {
+interface BuildStamp {
+  version: string;
+  release: string | null;
+}
+
+async function fetchVersion(): Promise<BuildStamp | null> {
   try {
     const res = await fetch("/version.json", { cache: "no-cache" });
     if (!res.ok) return null;
     const data = await res.json();
-    return data.version ?? null;
+    if (typeof data.version !== "string") return null;
+    return {
+      version: data.version,
+      release: typeof data.release === "string" ? data.release : null,
+    };
   } catch {
     return null;
   }
@@ -23,12 +34,13 @@ export function useAppVersion(
 ): AppVersionState {
   const [initialVersion, setInitialVersion] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [latestRelease, setLatestRelease] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   // Capture the version at mount time
   useEffect(() => {
-    fetchVersion().then((v) => {
-      if (v) setInitialVersion(v);
+    fetchVersion().then((stamp) => {
+      if (stamp) setInitialVersion(stamp.version);
     });
   }, []);
 
@@ -38,8 +50,9 @@ export function useAppVersion(
 
     const id = setInterval(async () => {
       const latest = await fetchVersion();
-      if (latest && latest !== initialVersion) {
+      if (latest && latest.version !== initialVersion) {
         setUpdateAvailable(true);
+        setLatestRelease(latest.release);
       }
     }, pollInterval);
 
@@ -50,6 +63,7 @@ export function useAppVersion(
 
   return {
     updateAvailable: updateAvailable && !dismissed,
+    latestRelease,
     dismiss,
   };
 }

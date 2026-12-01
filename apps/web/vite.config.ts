@@ -5,7 +5,10 @@ import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 
-import { resolveBuildVersion } from "./src/utils/build-version.util";
+import {
+  resolveBuildRelease,
+  resolveBuildVersion,
+} from "./src/utils/build-version.util";
 import { ROUTER_OPTIONS } from "./scripts/router-options.mjs";
 
 /**
@@ -41,6 +44,12 @@ function serveCatalogs(): PluginOption {
  */
 function versionJson(): PluginOption {
   const buildHash = resolveBuildVersion(process.env);
+  // #1128: the release a prod build is ("1.4.0"), or null, so the banner can
+  // name the version that's available.
+  const body = JSON.stringify({
+    version: buildHash,
+    release: resolveBuildRelease(process.env),
+  });
 
   return {
     name: "version-json",
@@ -48,14 +57,14 @@ function versionJson(): PluginOption {
       server.middlewares.use("/version.json", (_req, res) => {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "no-cache");
-        res.end(JSON.stringify({ version: buildHash }));
+        res.end(body);
       });
     },
     generateBundle() {
       this.emitFile({
         type: "asset",
         fileName: "version.json",
-        source: JSON.stringify({ version: buildHash }),
+        source: body,
       });
     },
   };

@@ -58,6 +58,23 @@ describe("useAppVersion", () => {
     expect(result.current.updateAvailable).toBe(true);
   });
 
+  it("reports the polled build's release, once a newer build is found (#1128)", async () => {
+    const fetchMock = mockFetchJson("v1");
+
+    const { result } = renderHook(() => useAppVersion(1000));
+    await act(() => jest.advanceTimersByTimeAsync(0));
+    expect(result.current.latestRelease).toBeNull();
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({ version: "v2", release: "1.4.0" }),
+    } as Response);
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+
+    expect(result.current.updateAvailable).toBe(true);
+    expect(result.current.latestRelease).toBe("1.4.0");
+  });
+
   it("stays false when the version has not changed", async () => {
     const fetchMock = mockFetchJson("v1");
 

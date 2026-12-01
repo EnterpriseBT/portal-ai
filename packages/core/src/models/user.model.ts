@@ -19,6 +19,8 @@ export const UserSchema = CoreSchema.extend({
   // type `string | null` (matching the Drizzle `UserSelect`) while letting every
   // existing creation site omit it — it parses to null rather than failing.
   lastLoginSession: z.string().nullable().default(null),
+  /** #1128: newest release whose notes the user has seen; null until then. */
+  releaseNotesSeenVersion: z.string().nullable().default(null),
 });
 
 export type User = z.infer<typeof UserSchema>;

@@ -7,6 +7,7 @@ import {
   IconName,
   Modal,
 } from "@portalai/core/ui";
+import MuiLink from "@mui/material/Link";
 import type { NavPageId } from "@portalai/core/models";
 import { NAV_PAGE_IDS } from "@portalai/core/models";
 import { useLayout } from "../utils";
@@ -18,6 +19,7 @@ import { useRouter } from "@tanstack/react-router";
 import { ApplicationRoute } from "../utils/routes.util";
 import { sdk } from "../api/sdk";
 import { SidebarNavToggle } from "./SidebarNavToggle.component";
+import { RouterLink } from "./RouterLink.component";
 
 export interface SidebarNavItemDef {
   route: ApplicationRoute;
@@ -328,6 +330,14 @@ export const SidebarNav = () => {
               {import.meta.env?.VITE_APP_VERSION ?? "dev"} (
               {import.meta.env?.VITE_APP_SHA ?? "local"})
             </Box>
+            {/* #1128: what changed in this version and the ones before. */}
+            <MuiLink
+              component={RouterLink}
+              href="/help?tab=version-history"
+              onClick={() => setVersionOpen(false)}
+            >
+              Version history
+            </MuiLink>
           </Modal>
         </>
       }

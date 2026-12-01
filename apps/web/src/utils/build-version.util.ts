@@ -28,3 +28,17 @@ export function resolveBuildVersion(
   const sha = env.VITE_APP_SHA?.trim();
   return sha ? sha : LOCAL_FALLBACK;
 }
+
+/**
+ * The release a build is (#1128): "1.4.0" when `VITE_APP_VERSION` is a
+ * release tag (`v1.4.0`, set by deploy-prod and the residency image build),
+ * and null otherwise. App-dev stamps a commit SHA there and local stamps
+ * nothing, so neither names a release. `version.json` carries it so the
+ * update banner can say which version is available.
+ */
+export function resolveBuildRelease(
+  env: Record<string, string | undefined>
+): string | null {
+  const match = /^v(\d+\.\d+\.\d+)$/.exec(env.VITE_APP_VERSION?.trim() ?? "");
+  return match ? match[1] : null;
+}

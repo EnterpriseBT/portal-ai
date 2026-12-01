@@ -112,6 +112,7 @@ Sequencing rationale — <one line per slice on why it sits where it does; call 
 - **Map to the spec, don't re-derive it.** Cite the spec's test-plan case numbers and Files-touched entries. The plan is a sequencing of the contract, not a second contract.
 - **Same branch, commit-per-slice.** The plan does not create branches or PRs. Each slice is a commit on the branch discovery created; the PR (opened around discovery) grows commit-by-commit.
 - **Flag doc-sync work as an explicit slice or cross-slice note** when the change touches a documented capability (tool descriptions, help/glossary, READMEs, CLAUDE.md) — stale docs are a bug in the same PR.
+- **Name the release note (#1128).** The first slice that changes shipped source (`apps/web/src`, `apps/api/src`, `packages/core/src`, `packages/spreadsheet-parsing/src`, tests aside) adds `release-notes/unreleased/<issue>-<slug>.md`: `kind: feature | update | fix` with a sentence in the user's terms, or `kind: none` when nothing changes for users. Put it in that slice's **Files**, so `lint:release-notes` never fails the branch. Format and copy rules: `release-notes/unreleased/README.md`.
 
 ### 5. Hand off to the user
 

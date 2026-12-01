@@ -49,7 +49,7 @@ describe("FAQ_CATEGORY_LABELS", () => {
 
 describe("FAQ_ENTRIES", () => {
   const expectedQuestions = [
-    // Getting Started (8 — billing #176 added 3, entitlements #214 added 1)
+    // Getting Started (10 — billing #176 added 3, entitlements #214 added 1, release notes #1128 added 1)
     "What is Portals AI and what can I do with it?",
     "How do I connect my first data source?",
     "What is a Station and why do I need one?",
@@ -59,6 +59,7 @@ describe("FAQ_ENTRIES", () => {
     "Who can manage billing?",
     "My plan says it's managed — what does that mean?",
     "Why is a toolpack marked “Inactive on your plan”?",
+    "How do I find out what changed in a new version?",
     // Working with Data (6 — #1009 added 1)
     "What's the difference between a connector and an entity?",
     "What are column definitions and why do they matter?",
@@ -88,8 +89,8 @@ describe("FAQ_ENTRIES", () => {
     "Why did my job fail?",
   ];
 
-  it("includes every question listed in the audit doc (32 total)", () => {
-    expect(expectedQuestions).toHaveLength(32);
+  it("includes every question listed in the audit doc (33 total)", () => {
+    expect(expectedQuestions).toHaveLength(33);
     for (const question of expectedQuestions) {
       const match = FAQ_ENTRIES.find((e) => e.question === question);
       expect(match).toBeDefined();

@@ -132,6 +132,9 @@ import {
   EntityTagAssignmentListResponsePayloadSchema,
   FavoriteResponsePayloadSchema,
   JobTargetSchema,
+  AcknowledgeReleaseNotesBodySchema,
+  AcknowledgeReleaseNotesResponseSchema,
+  ReleaseNotesStateResponseSchema,
 } from "@portalai/core/contracts";
 import {
   EntityRecordListItemSchema,
@@ -340,6 +343,19 @@ const domainModelSchemas: Record<string, unknown> = {
   ),
   FavoriteResponsePayload: z.toJSONSchema(
     FavoriteResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1128
+  AcknowledgeReleaseNotesBody: z.toJSONSchema(
+    AcknowledgeReleaseNotesBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AcknowledgeReleaseNotesResponse: z.toJSONSchema(
+    AcknowledgeReleaseNotesResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  ReleaseNotesStateResponse: z.toJSONSchema(
+    ReleaseNotesStateResponseSchema,
     JSON_SCHEMA_OPTS
   ),
   TagAssignmentDeleteResponsePayload: {

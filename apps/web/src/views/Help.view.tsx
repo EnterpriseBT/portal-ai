@@ -27,6 +27,7 @@ import { GettingStarted } from "../components/GettingStarted.component";
 import { GlossaryList } from "../components/GlossaryList.component";
 import { FAQList } from "../components/FAQList.component";
 import { TroubleshootingListUI } from "../components/TroubleshootingList.component";
+import { VersionHistoryUI } from "../components/VersionHistory.component";
 import { HelpSearchBar } from "../components/HelpSearchBar.component";
 import {
   GETTING_STARTED_STEPS,
@@ -48,8 +49,12 @@ import {
   TROUBLESHOOTING_ENTRIES,
   type TroubleshootingEntry,
   filterTroubleshooting,
+  RELEASE_NOTES,
+  releaseVersionSlug,
+  type ReleaseNoteRecord,
 } from "@portalai/core/content";
 import { withPageRoutes } from "../utils/glossary-routes.util";
+import { useUpdateNotice } from "../utils/update-notice.context";
 import { orderBySearch } from "../utils/help-search-order.util";
 import {
   HelpTab,
@@ -68,6 +73,7 @@ const TAB_GETTING_STARTED = 0;
 const TAB_GLOSSARY = 1;
 const TAB_FAQ = 2;
 const TAB_TROUBLESHOOTING = 3;
+const TAB_VERSION_HISTORY = 4;
 
 /** The shared glossary (`@portalai/core/content`) carries no in-app routes —
  *  they'd be meaningless on the public marketing site. Graft them back on
@@ -82,8 +88,10 @@ export interface HelpViewUIProps {
   faqEntries: FAQEntry[];
   /** #1049: Help's Troubleshooting tab. */
   troubleshootingEntries: TroubleshootingEntry[];
+  /** #1128: Help's Version history tab, newest first. */
+  releaseNotes: readonly ReleaseNoteRecord[];
   onNavigate: (route: string) => void;
-  /** Resolved tab index (0–3). The URL is the source of truth (#365). */
+  /** Resolved tab index (0–4). The URL is the source of truth (#365). */
   tabIndex: number;
   /** Active chip on each tab; `null` is the "All" chip. */
   glossaryCategory: GlossaryCategory | null;
@@ -101,6 +109,7 @@ const TAB_SLUG_BY_INDEX: Record<number, HelpTab> = {
   [TAB_GLOSSARY]: HelpTab.Glossary,
   [TAB_FAQ]: HelpTab.Faq,
   [TAB_TROUBLESHOOTING]: HelpTab.Troubleshooting,
+  [TAB_VERSION_HISTORY]: HelpTab.VersionHistory,
 };
 
 export const HelpViewUI: React.FC<HelpViewUIProps> = ({
@@ -108,6 +117,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
   glossaryEntries,
   faqEntries,
   troubleshootingEntries,
+  releaseNotes,
   onNavigate,
   tabIndex,
   glossaryCategory,
@@ -132,10 +142,16 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
 
   const [searchQuery, setSearchQuery] = useState("");
 
-  /** Open accordions, seeded from the anchor and then owned by the user. */
-  const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(() =>
-    anchor ? new Set([anchor.slug]) : new Set()
-  );
+  /**
+   * Open accordions, seeded from the anchor and then owned by the user. The
+   * newest release starts open on Version history (#1128).
+   */
+  const [expandedSlugs, setExpandedSlugs] = useState<Set<string>>(() => {
+    const open = new Set<string>();
+    if (anchor) open.add(anchor.slug);
+    if (releaseNotes[0]) open.add(releaseVersionSlug(releaseNotes[0].version));
+    return open;
+  });
 
   // Re-seed only when the anchor itself changes. Seeding on every render would
   // stomp whatever the reader has opened by hand since arriving.
@@ -181,6 +197,10 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
   );
   const registerTroubleshootingEntryRef = useMemo(
     () => registerEntryRef(HelpTab.Troubleshooting),
+    [registerEntryRef]
+  );
+  const registerVersionHistoryEntryRef = useMemo(
+    () => registerEntryRef(HelpTab.VersionHistory),
     [registerEntryRef]
   );
 
@@ -272,7 +292,10 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
     [onNavigateToEntry]
   );
 
-  const showSearch = value !== TAB_GETTING_STARTED;
+  // Search covers the glossary, FAQ and troubleshooting entries. Getting
+  // Started and Version history (#1128) are read in order, not searched.
+  const showSearch =
+    value !== TAB_GETTING_STARTED && value !== TAB_VERSION_HISTORY;
 
   return (
     <Box>
@@ -289,6 +312,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           <Tab label="Glossary" {...getTabProps(TAB_GLOSSARY)} />
           <Tab label="FAQ" {...getTabProps(TAB_FAQ)} />
           <Tab label="Troubleshooting" {...getTabProps(TAB_TROUBLESHOOTING)} />
+          <Tab label="Version history" {...getTabProps(TAB_VERSION_HISTORY)} />
         </Tabs>
 
         {showSearch && (
@@ -421,6 +445,17 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
             )}
           </PageSection>
         </TabPanel>
+
+        <TabPanel {...getTabPanelProps(TAB_VERSION_HISTORY)}>
+          <PageSection title="Version history" variant="divider">
+            <VersionHistoryUI
+              records={releaseNotes}
+              expandedSlugs={expandedSlugs}
+              onToggleEntry={handleToggleEntry}
+              registerEntryRef={registerVersionHistoryEntryRef}
+            />
+          </PageSection>
+        </TabPanel>
       </Stack>
     </Box>
   );
@@ -460,6 +495,14 @@ export const HelpView: React.FC = () => {
     search.tab === HelpTab.Faq
       ? ((search.category as FAQCategory | undefined) ?? null)
       : null;
+
+  // #1128: opening Version history reads the release notice, so it stops.
+  const { notice, openNotes } = useUpdateNotice();
+  const onVersionHistory = tabIndex === TAB_VERSION_HISTORY;
+  const arrivalPending = notice?.kind === "release-arrival";
+  useEffect(() => {
+    if (onVersionHistory && arrivalPending) openNotes();
+  }, [onVersionHistory, arrivalPending, openNotes]);
 
   const handleNavigate = useCallback(
     (route: string) => {
@@ -511,6 +554,7 @@ export const HelpView: React.FC = () => {
       glossaryEntries={GLOSSARY_ENTRIES_WITH_ROUTES}
       faqEntries={FAQ_ENTRIES}
       troubleshootingEntries={TROUBLESHOOTING_ENTRIES}
+      releaseNotes={RELEASE_NOTES}
       onNavigate={handleNavigate}
       tabIndex={tabIndex}
       glossaryCategory={glossaryCategory}

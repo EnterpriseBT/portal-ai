@@ -4,7 +4,6 @@ import { RouterProvider } from "@tanstack/react-router";
 
 import { router } from "./router";
 import { ApplicationProvider } from "./providers/Application.provider";
-import { UpdateBanner } from "./components/UpdateBanner.component";
 import { UpdateNoticeProvider } from "./utils/update-notice.context";
 
 // #884: a completed login navigates (replace) through the router; the session
@@ -16,8 +15,9 @@ export const Application: React.FC = () => {
   return (
     <ApplicationProvider onLoginReturn={returnAfterLogin}>
       <UpdateNoticeProvider>
+        {/* The update banner renders in the root route (#1128), inside the
+            router, so its See what's new is a router link. */}
         <RouterProvider router={router} />
-        <UpdateBanner />
       </UpdateNoticeProvider>
     </ApplicationProvider>
   );

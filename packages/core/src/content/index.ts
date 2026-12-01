@@ -14,6 +14,7 @@ export * from "./glossary.util.js";
 export * from "./faq.util.js";
 export * from "./help-url.util.js";
 export * from "./help-search.util.js";
+export * from "./release-notes.util.js";
 export * from "./station-attachments.util.js";
 export * from "./subprocessors.util.js";
 export * from "./troubleshooting.util.js";
