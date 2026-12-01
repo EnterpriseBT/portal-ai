@@ -31,7 +31,7 @@ This spec pins three things:
 - The guard that ties `mutate` tools to a block kind.
 - `resolveDisplayBlock`'s mutation-result arm.
 - The core `MutationResultBlock` rendering, and the web renderer with `RouterLink` and a `ref` → route map.
-- The 25 tools listed under Surface → Tools: results, descriptions and mirrors.
+- The 27 tools listed under Surface → Tools: results, descriptions and mirrors.
 - `system.prompt.ts` block lists and framing.
 
 ### Out of scope
