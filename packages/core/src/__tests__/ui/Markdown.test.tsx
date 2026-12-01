@@ -5,11 +5,13 @@
  */
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
+import { jest } from "@jest/globals";
 import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "../axe.util";
 
-const { Markdown } = await import("../../ui/Markdown");
+const { Markdown, registerMarkdownCodeRenderer } =
+  await import("../../ui/Markdown");
 
 const root = (container: HTMLElement) =>
   container.querySelector("[data-markdown]") as HTMLElement;
@@ -193,6 +195,110 @@ describe("Markdown (#1138)", () => {
     const code = container.querySelector("p code");
     expect(code).toHaveTextContent("npm test");
     expect(code).toHaveClass("MuiTypography-monospace");
+  });
+
+  describe("code blocks", () => {
+    afterEach(() => registerMarkdownCodeRenderer(null));
+
+    it("renders a fenced block as a focusable region named by its language", () => {
+      const { container } = render(
+        <Markdown source={"```sql\nselect 1;\n```"} />
+      );
+      const region = screen.getByRole("region", { name: "Code: sql" });
+      expect(region.tagName).toBe("PRE");
+      expect(region).toHaveAttribute("data-code-block");
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(region).toHaveTextContent("select 1;");
+      // A fence's code isn't styled as inline code.
+      expect(
+        container.querySelector("pre .MuiTypography-monospace")
+      ).toBeNull();
+    });
+
+    it("hands a fenced block to the registered renderer", () => {
+      const renderer = jest.fn(({ code }: { code: string }) => (
+        <div data-testid="highlighted">{code}</div>
+      ));
+      registerMarkdownCodeRenderer(renderer);
+      render(<Markdown source={"```sql\nselect 1;\nselect 2;\n```"} />);
+      expect(renderer).toHaveBeenCalledWith({
+        code: "select 1;\nselect 2;",
+        language: "sql",
+        label: "Code: sql",
+      });
+      expect(screen.getByTestId("highlighted")).toBeInTheDocument();
+    });
+
+    it("gives a fence with no language, or an indented block, a plain label", () => {
+      const renderer = jest.fn(() => null);
+      registerMarkdownCodeRenderer(renderer);
+      render(<Markdown source={"```\nplain\n```\n\n    indented"} />);
+      expect(renderer).toHaveBeenNthCalledWith(1, {
+        code: "plain",
+        language: null,
+        label: "Code",
+      });
+      expect(renderer).toHaveBeenNthCalledWith(2, {
+        code: "indented",
+        language: null,
+        label: "Code",
+      });
+    });
+
+    it("falls back to its own block once the renderer is cleared", () => {
+      registerMarkdownCodeRenderer(() => <div data-testid="highlighted" />);
+      registerMarkdownCodeRenderer(null);
+      render(<Markdown source={"```\nx\n```"} />);
+      expect(screen.queryByTestId("highlighted")).toBeNull();
+      expect(screen.getByRole("region", { name: "Code" })).toBeInTheDocument();
+    });
+  });
+
+  describe("tables", () => {
+    const TABLE = [
+      "| Name | Count |",
+      "|:-----|------:|",
+      "| A    |     1 |",
+      "| B    |     2 |",
+    ].join("\n");
+
+    it("scrolls inside a focusable region named by its first header", () => {
+      render(<Markdown source={TABLE} />);
+      const region = screen.getByRole("region", { name: "Table: Name" });
+      expect(region).toHaveAttribute("tabindex", "0");
+      expect(within(region).getByRole("table")).toHaveClass("MuiTable-root");
+    });
+
+    it("renders header cells as column headers", () => {
+      render(<Markdown source={TABLE} />);
+      const headers = screen.getAllByRole("columnheader");
+      expect(headers.map((h) => h.textContent)).toEqual(["Name", "Count"]);
+      headers.forEach((h) => {
+        expect(h.tagName).toBe("TH");
+        expect(h).toHaveAttribute("scope", "col");
+      });
+    });
+
+    it("honours column alignment", () => {
+      render(<Markdown source={TABLE} />);
+      const cells = screen.getAllByRole("cell");
+      expect(cells[1]).toHaveClass("MuiTableCell-alignRight");
+      expect(cells[0]).toHaveClass("MuiTableCell-alignLeft");
+    });
+
+    it("renders a table with missing cells", () => {
+      render(
+        <Markdown
+          source={"| a | b | c |\n|---|---|---|\n| 1 |\n| 1 | 2 | 3 | 4 |"}
+        />
+      );
+      expect(screen.getAllByRole("row")).toHaveLength(3);
+    });
+  });
+
+  it("renders a thematic break as a divider", () => {
+    const { container } = render(<Markdown source={"above\n\n---\n\nbelow"} />);
+    expect(container.querySelector("hr")).toHaveClass("MuiDivider-root");
   });
 
   it("marks its root with its density and tone for the theme", () => {

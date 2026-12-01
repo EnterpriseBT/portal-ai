@@ -2,7 +2,14 @@ import React, { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Box from "@mui/material/Box";
+import Divider from "@mui/material/Divider";
 import Link from "@mui/material/Link";
+import Table from "@mui/material/Table";
+import TableBody from "@mui/material/TableBody";
+import TableCell from "@mui/material/TableCell";
+import TableContainer from "@mui/material/TableContainer";
+import TableHead from "@mui/material/TableHead";
+import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 
 import { VisuallyHidden } from "./VisuallyHidden.js";
@@ -52,6 +59,108 @@ export function isExternalHref(
 }
 
 const HEADING_DEPTHS = [1, 2, 3, 4, 5, 6] as const;
+
+// ── Code blocks (#1138) ─────────────────────────────────────────────
+
+export interface MarkdownCodeProps {
+  /** The block's text, its trailing newline trimmed. */
+  code: string;
+  /** The fence's language, lowercased, else null (indented or unlabelled). */
+  language: string | null;
+  /** "Code" or "Code: <language>": names the block's scroll region. */
+  label: string;
+}
+
+/** Renders a fenced or indented code block (web: syntax highlighting). */
+export type MarkdownCodeRenderer = (
+  props: MarkdownCodeProps
+) => React.ReactNode;
+
+let codeRenderer: MarkdownCodeRenderer | null = null;
+
+/**
+ * Register (or, with null, clear) the renderer for code blocks, as
+ * `registerBlockRenderer` does for blocks: core can't import web's
+ * highlighter, so web registers it at bootstrap. Without one, a block
+ * renders as a themed `pre[data-code-block]` region.
+ */
+export function registerMarkdownCodeRenderer(
+  renderer: MarkdownCodeRenderer | null
+): void {
+  codeRenderer = renderer;
+}
+
+/** The parts of a syntax-tree node read here (hast, structurally). */
+interface TreeNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: { className?: unknown };
+  children?: TreeNode[];
+}
+
+/** A node's text, depth first. */
+function treeText(node: TreeNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(treeText).join("");
+}
+
+/** The first descendant element with `tagName`, depth first. */
+function findTag(
+  node: TreeNode | undefined,
+  tag: string
+): TreeNode | undefined {
+  for (const child of node?.children ?? []) {
+    if (child.tagName === tag) return child;
+    const found = findTag(child, tag);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** A `pre`'s code, its language (from `language-*`) and its region name. */
+function codeBlockProps(pre: TreeNode | undefined): MarkdownCodeProps {
+  const code = findTag(pre, "code");
+  const classes = code?.properties?.className;
+  const languageClass = (Array.isArray(classes) ? classes : [])
+    .map(String)
+    .find((c) => c.startsWith("language-"));
+  const language = languageClass
+    ? languageClass.slice("language-".length).toLowerCase()
+    : null;
+  return {
+    code: treeText(code).replace(/\n$/, ""),
+    language,
+    label: language ? `Code: ${language}` : "Code",
+  };
+}
+
+const CodeBlock: React.FC<MarkdownCodeProps> = (props) =>
+  codeRenderer ? (
+    <>{codeRenderer(props)}</>
+  ) : (
+    // Scrolls, so it's a focusable named region (WCAG 2.1.1). Its colours
+    // and focus ring come from the theme's [data-code-block] rules.
+    <Box
+      component="pre"
+      data-code-block=""
+      role="region"
+      tabIndex={0}
+      aria-label={props.label}
+    >
+      <code>{props.code}</code>
+    </Box>
+  );
+
+type CellAlign = "left" | "center" | "right";
+/** GFM column alignment, which react-markdown passes as a text-align style. */
+const cellAlign = (style: unknown): CellAlign | undefined => {
+  const align = (style as { textAlign?: string } | undefined)?.textAlign;
+  return align === "left" || align === "center" || align === "right"
+    ? align
+    : undefined;
+};
 
 /** A link, opening an external one in a new tab and saying so (#1138). */
 const MarkdownLink: React.FC<{
@@ -105,13 +214,42 @@ function buildComponents(
       if (!url) return <>{alt ?? ""}</>;
       return <MarkdownLink href={url}>{`Image: ${alt || url}`}</MarkdownLink>;
     },
-    // Inline code; a fenced block's code (inside <pre>) is handled with
-    // its <pre> (the code-block slice).
+    // Inline code. A block's <code> never renders through here: its <pre>
+    // renders the block whole, from the syntax tree.
     code: ({ node: _node, className, children }) => (
       <Typography component="code" variant="monospace" className={className}>
         {children}
       </Typography>
     ),
+    pre: ({ node }) => (
+      <CodeBlock {...codeBlockProps(node as unknown as TreeNode)} />
+    ),
+    // A table scrolls inside a focusable region named by its first header,
+    // so a wide one never widens the page (WCAG 1.4.10, 2.1.1).
+    table: ({ node, children }) => {
+      const firstHeader = treeText(findTag(node as unknown as TreeNode, "th"));
+      return (
+        <TableContainer
+          role="region"
+          tabIndex={0}
+          aria-label={firstHeader ? `Table: ${firstHeader}` : "Table"}
+        >
+          <Table size="small">{children}</Table>
+        </TableContainer>
+      );
+    },
+    thead: ({ children }) => <TableHead>{children}</TableHead>,
+    tbody: ({ children }) => <TableBody>{children}</TableBody>,
+    tr: ({ children }) => <TableRow>{children}</TableRow>,
+    th: ({ style, children }) => (
+      <TableCell component="th" scope="col" align={cellAlign(style)}>
+        {children}
+      </TableCell>
+    ),
+    td: ({ style, children }) => (
+      <TableCell align={cellAlign(style)}>{children}</TableCell>
+    ),
+    hr: () => <Divider />,
   };
 }
 
