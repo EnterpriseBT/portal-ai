@@ -14,7 +14,7 @@ import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { CuratedViewService } from "../../services/curated-view.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { runViewTool } from "./curated-view-tool.util.js";
+import { runViewTool, viewRef } from "./curated-view-tool.util.js";
 
 const InputSchema = z
   .object({
@@ -54,7 +54,7 @@ export class CuratedViewCreateTool extends Tool<typeof InputSchema> {
   slug = "curated_view_create";
   name = "curated_view_create";
   description =
-    "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity.";
+    "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -72,7 +72,20 @@ export class CuratedViewCreateTool extends Tool<typeof InputSchema> {
             { ...body, columnKeys: columns },
             { sourcePortalId: portalId }
           );
-          return { success: true, curatedView };
+          // #1156: a change card linking the new view.
+          return {
+            success: true as const,
+            operation: "created" as const,
+            entity: "curated view",
+            items: [
+              {
+                entityId: curatedView.id,
+                label: curatedView.label,
+                ref: viewRef(curatedView.id),
+              },
+            ],
+            curatedView,
+          };
         }),
     });
   }

@@ -8,7 +8,7 @@ import { ApiCode } from "../../constants/api-codes.constants.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
-import { runViewTool } from "./curated-view-tool.util.js";
+import { runViewTool, viewCardItems } from "./curated-view-tool.util.js";
 
 const InputSchema = z
   .object({
@@ -36,7 +36,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
   slug = "curated_view_share";
   name = "curated_view_share";
   description =
-    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have.";
+    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -49,19 +49,30 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
       execute: (input) =>
         runViewTool(ApiCode.CURATED_VIEW_SHARE_FAILED, async () => {
           const { curatedViewId, grantee, access } = this.validate(input);
+          // #1156: the view and the grantee, for the change card.
+          const items = await viewCardItems(ctx, [curatedViewId]);
+          const targetFor = (principalLabel: string) =>
+            grantee.type === "team"
+              ? { entity: principalLabel }
+              : { entity: "member", label: principalLabel };
           if (access !== "none") {
+            const grant = await GrantService.share(
+              ctx,
+              {
+                resourceType: "curated_view",
+                resourceId: curatedViewId,
+                grantee,
+                access,
+              },
+              AGENT_AUDIT
+            );
             return {
-              success: true,
-              grant: await GrantService.share(
-                ctx,
-                {
-                  resourceType: "curated_view",
-                  resourceId: curatedViewId,
-                  grantee,
-                  access,
-                },
-                AGENT_AUDIT
-              ),
+              success: true as const,
+              operation: "shared" as const,
+              entity: "curated view",
+              items,
+              target: targetFor(grant.principalLabel),
+              grant,
             };
           }
           const { principalType, principalId } = GrantService.granteePrincipal(
@@ -76,7 +87,14 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
           );
           if (!existing) return { success: true, revoked: false };
           await GrantService.revoke(ctx, existing.id, AGENT_AUDIT);
-          return { success: true, revoked: true };
+          return {
+            success: true as const,
+            operation: "revoked" as const,
+            entity: "curated view",
+            items,
+            target: targetFor(existing.principalLabel),
+            revoked: true,
+          };
         }),
     });
   }

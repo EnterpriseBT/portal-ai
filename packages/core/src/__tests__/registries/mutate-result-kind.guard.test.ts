@@ -18,12 +18,6 @@ const BLOCK_KINDS = new Set(["mutation-result", "progress", "invitation"]);
  * removes its pack's tools; the last slice deletes this list.
  */
 const NOT_YET_CONVERTED = new Set([
-  "curated_view_create",
-  "curated_view_update",
-  "curated_view_delete",
-  "curated_view_share",
-  "curated_view_attach",
-  "curated_view_detach",
   "tag_create",
   "tag_update",
   "tag_delete",

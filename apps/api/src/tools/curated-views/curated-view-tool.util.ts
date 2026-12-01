@@ -3,6 +3,8 @@ import { ZodError } from "zod";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { createLogger } from "../../utils/logger.util.js";
+import { ControlPlaneLabels } from "../control-plane-labels.util.js";
+import type { PermissionContext } from "../../services/permission.service.js";
 
 const logger = createLogger({ module: "curated-view-tools" });
 
@@ -81,4 +83,39 @@ export async function runViewTool<T>(
       },
     };
   }
+}
+
+/** #1156: a curated view's link target on a change card. */
+export const viewRef = (id: string) => ({ type: "curated_view", id }) as const;
+
+/** #1156: the named, linked items for a change card over curated views. */
+export async function viewCardItems(
+  ctx: PermissionContext,
+  ids: string[]
+): Promise<
+  { entityId: string; label: string; ref: { type: string; id: string } }[]
+> {
+  const labels = await ControlPlaneLabels.views(ctx.organizationId, ids);
+  return ids.map((id) => ({
+    entityId: id,
+    label: labels.get(id) ?? id,
+    ref: viewRef(id),
+  }));
+}
+
+/** #1156: the station an attach or detach names as its target. */
+export async function stationCardTarget(
+  ctx: PermissionContext,
+  stationId: string
+): Promise<{
+  entity: string;
+  label: string;
+  ref?: { type: string; id: string };
+}> {
+  const station = await ControlPlaneLabels.resource(
+    ctx.organizationId,
+    "station",
+    stationId
+  );
+  return { entity: "station", ...station };
 }

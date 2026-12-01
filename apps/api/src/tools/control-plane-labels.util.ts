@@ -59,6 +59,23 @@ export class ControlPlaneLabels {
     return out;
   }
 
+  /** curated view id → label, within the caller's organization. */
+  static async views(
+    organizationId: string,
+    ids: string[]
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const rows = await DbService.repository.curatedViews.findMany(
+      and(
+        eq(curatedViews.organizationId, organizationId),
+        inArray(curatedViews.id, ids)
+      )
+    );
+    for (const row of rows) out.set(row.id, row.label);
+    return out;
+  }
+
   /**
    * A shareable resource's name and, when it has a page, its ref. Station and
    * curated view link; a pin has no detail page.

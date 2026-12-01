@@ -1629,7 +1629,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_create",
       description:
-        "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity.",
+        "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           connectorEntityId: stringField(
@@ -1656,7 +1656,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_update",
       description:
-        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter.",
+        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1678,7 +1678,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_delete",
       description:
-        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view.",
+        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view. The chat shows the result as a change card.",
       parameterSchema: objectSchema({ curatedViewId: curatedViewIdField }, [
         "curatedViewId",
       ]),
@@ -1686,7 +1686,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have.",
+        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1712,7 +1712,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_attach",
       description:
-        "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error.",
+        "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField(
@@ -1728,7 +1728,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_detach",
       description:
-        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error.",
+        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField("Ids of the views to detach (1-25)"),
@@ -2438,14 +2438,14 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   curated_view_list: rbacRead(),
   curated_view_entity_list: rbacRead(),
   curated_view_get: rbacRead(),
-  curated_view_create: rbacWrite(),
-  curated_view_update: rbacWrite(),
-  curated_view_delete: rbacWrite(),
-  curated_view_share: rbacWrite(),
+  curated_view_create: controlPlaneWrite(),
+  curated_view_update: controlPlaneWrite(),
+  curated_view_delete: controlPlaneWrite(),
+  curated_view_share: controlPlaneWrite(),
   // #1036: station attachment of views — control-plane, self-gated by
   // StationAttachmentService (station write + view read).
-  curated_view_attach: rbacWrite(),
-  curated_view_detach: rbacWrite(),
+  curated_view_attach: controlPlaneWrite(),
+  curated_view_detach: controlPlaneWrite(),
   station_list: rbacRead(),
   // tag_management (#1071) — control-plane over tags, self-gated by
   // EntityTagService / TagAssignmentService with the routes' own checks.

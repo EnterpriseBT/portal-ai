@@ -4,6 +4,7 @@ import { asSchema } from "ai";
 import { ApiError } from "../../../services/http.service.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import type { PermissionContext } from "../../../services/permission.service.js";
+import { MutationToolResultSchema } from "@portalai/core/contracts";
 
 /**
  * Unit coverage for the view_management tools (#645). Each tool is a thin
@@ -64,6 +65,25 @@ const resolveGrantedViewColumns =
 jest.unstable_mockModule("../../../services/portal-sql.service.js", () => ({
   PortalSqlService: { forgetSessionViews, resolveGrantedViewColumns },
 }));
+
+// #1156: the label lookup the change cards use.
+const viewLabels =
+  jest.fn<(...args: unknown[]) => Promise<Map<string, string>>>();
+const resourceLabel = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
+  ControlPlaneLabels: { views: viewLabels, resource: resourceLabel },
+}));
+// Every test gets names by default; a test may override them.
+beforeEach(() => {
+  viewLabels.mockImplementation(
+    async (_org, ids) =>
+      new Map((ids as string[]).map((id) => [id, `View ${id}`]))
+  );
+  resourceLabel.mockImplementation(async (_org, _type, id) => ({
+    label: `Station ${id as string}`,
+    ref: { type: "station", id },
+  }));
+});
 
 const { runViewTool } =
   await import("../../../tools/curated-views/curated-view-tool.util.js");
@@ -291,7 +311,7 @@ describe("view_management tools (#645)", () => {
       },
       { sourcePortalId: "portal-1" }
     );
-    expect(r).toEqual({ success: true, curatedView: { id: "cv-9" } });
+    expect(r).toMatchObject({ success: true, curatedView: { id: "cv-9" } });
   });
 
   it("curated_view_create refuses both filter modes at once", async () => {
@@ -363,7 +383,7 @@ describe("view_management tools (#645)", () => {
     const r = await exec(new CuratedViewDeleteTool().build(ctx), {
       curatedViewId: "cv-1",
     });
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       success: true,
       id: "cv-1",
       cascaded: { fieldMappings: 2, stationViews: 1, grants: 3 },
@@ -387,7 +407,10 @@ describe("view_management tools (#645)", () => {
       },
       { sourceIp: null, userAgent: "portal-agent" }
     );
-    expect(r).toEqual({ success: true, grant: { id: "g-1", access: "read" } });
+    expect(r).toMatchObject({
+      success: true,
+      grant: { id: "g-1", access: "read" },
+    });
   });
 
   it('curated_view_share "none" revokes the grantee\'s share', async () => {
@@ -409,7 +432,7 @@ describe("view_management tools (#645)", () => {
       sourceIp: null,
       userAgent: "portal-agent",
     });
-    expect(r).toEqual({ success: true, revoked: true });
+    expect(r).toMatchObject({ success: true, revoked: true });
   });
 
   it('curated_view_share "none" with no share revokes nothing', async () => {
@@ -592,7 +615,7 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
       "org-1",
       "u-1"
     );
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       success: true,
       stationId: "st-session",
       isSessionStation: true,
@@ -658,7 +681,7 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
     });
     expect(forgetSessionViews).not.toHaveBeenCalled();
     expect(resolveGrantedViewColumns).not.toHaveBeenCalled();
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       success: true,
       stationId: "st-other",
       isSessionStation: false,
@@ -686,7 +709,7 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
       "org-1",
       "u-1"
     );
-    expect(r).toEqual({
+    expect(r).toMatchObject({
       success: true,
       stationId: "st-session",
       isSessionStation: true,
@@ -884,6 +907,163 @@ describe("station_list (#1036)", () => {
         code: ApiCode.STATION_LIST_FAILED,
         message: "The curated view operation failed.",
       },
+    });
+  });
+});
+
+// ── #1156: view writes return the standard change card ───────────────
+
+describe("view_management change cards (#1156)", () => {
+  const SESSION = { stationId: "st-session", portalId: "portal-1" };
+  const viewRef = (id: string) => ({ type: "curated_view", id });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    viewLabels.mockImplementation(
+      async (_org, ids) =>
+        new Map((ids as string[]).map((id) => [id, `View ${id}`]))
+    );
+    resourceLabel.mockResolvedValue({
+      label: "Sales",
+      ref: { type: "station", id: "st-1" },
+    });
+    resolveGrantedViewColumns.mockResolvedValue({ views: [] });
+  });
+
+  it("create links the new view", async () => {
+    create.mockResolvedValue({ id: "cv-9", label: "Top customers" });
+    const r = await exec(new CuratedViewCreateTool().build(ctx, null), {
+      connectorEntityId: "ent-1",
+      key: "top_customers",
+      label: "Top customers",
+      filter: FILTER,
+      columns: ["name"],
+    });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(true);
+    expect(r).toMatchObject({
+      operation: "created",
+      entity: "curated view",
+      items: [
+        { entityId: "cv-9", label: "Top customers", ref: viewRef("cv-9") },
+      ],
+    });
+  });
+
+  it("delete names the view, read before it's gone, with no link", async () => {
+    del.mockResolvedValue({ id: "cv-9" });
+    const r = (await exec(new CuratedViewDeleteTool().build(ctx), {
+      curatedViewId: "cv-9",
+    })) as { items: { ref?: unknown }[] };
+    expect(viewLabels.mock.invocationCallOrder[0]).toBeLessThan(
+      del.mock.invocationCallOrder[0]
+    );
+    expect(r).toMatchObject({
+      operation: "deleted",
+      items: [{ entityId: "cv-9", label: "View cv-9" }],
+    });
+    expect(r.items[0].ref).toBeUndefined();
+  });
+
+  it("share names the view and the member; access none revokes", async () => {
+    grantShare.mockResolvedValue({
+      id: "g-1",
+      principalLabel: "bo@example.com",
+    });
+    expect(
+      await exec(new CuratedViewShareTool().build(ctx), {
+        curatedViewId: "cv-1",
+        grantee: { type: "user", userId: "u-2" },
+        access: "read",
+      })
+    ).toMatchObject({
+      operation: "shared",
+      items: [{ entityId: "cv-1", label: "View cv-1", ref: viewRef("cv-1") }],
+      target: { entity: "member", label: "bo@example.com" },
+    });
+
+    grantList.mockResolvedValue([
+      {
+        id: "g-1",
+        principalType: "user",
+        principalId: "u-2",
+        principalLabel: "bo@example.com",
+      },
+    ]);
+    grantRevoke.mockResolvedValue({ id: "g-1" });
+    expect(
+      await exec(new CuratedViewShareTool().build(ctx), {
+        curatedViewId: "cv-1",
+        grantee: { type: "user", userId: "u-2" },
+        access: "none",
+      })
+    ).toMatchObject({
+      operation: "revoked",
+      target: { entity: "member", label: "bo@example.com" },
+    });
+  });
+
+  it("attach lists added views, the station as target, already-attached as no change", async () => {
+    attachViews.mockResolvedValue({
+      stationId: "st-1",
+      added: ["v1", "v2"],
+      alreadyAttached: ["v3"],
+    });
+    const r = await exec(new CuratedViewAttachTool().build(ctx, SESSION), {
+      curatedViewIds: ["v1", "v2", "v3"],
+      stationId: "st-1",
+    });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(true);
+    expect(r).toMatchObject({
+      operation: "attached",
+      entity: "curated view",
+      items: [
+        { entityId: "v1", label: "View v1", ref: viewRef("v1") },
+        { entityId: "v2", label: "View v2", ref: viewRef("v2") },
+      ],
+      target: {
+        entity: "station",
+        label: "Sales",
+        ref: { type: "station", id: "st-1" },
+      },
+      unchanged: [
+        { label: "View v3", ref: viewRef("v3"), reason: "already attached" },
+      ],
+      // The agent still gets the attachment report it queries from.
+      added: ["v1", "v2"],
+      alreadyAttached: ["v3"],
+    });
+  });
+
+  it("attach where everything was already attached changes nothing: no card", async () => {
+    attachViews.mockResolvedValue({
+      stationId: "st-1",
+      added: [],
+      alreadyAttached: ["v3"],
+    });
+    const r = await exec(new CuratedViewAttachTool().build(ctx, SESSION), {
+      curatedViewIds: ["v3"],
+      stationId: "st-1",
+    });
+    expect(r).toMatchObject({ items: [], alreadyAttached: ["v3"] });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(false);
+  });
+
+  it("detach lists removed views, not-attached as no change", async () => {
+    detachViews.mockResolvedValue({
+      stationId: "st-1",
+      removed: ["v1"],
+      notAttached: ["v9"],
+    });
+    expect(
+      await exec(new CuratedViewDetachTool().build(ctx, SESSION), {
+        curatedViewIds: ["v1", "v9"],
+        stationId: "st-1",
+      })
+    ).toMatchObject({
+      operation: "detached",
+      items: [{ entityId: "v1", label: "View v1", ref: viewRef("v1") }],
+      target: { entity: "station", label: "Sales" },
+      unchanged: [{ label: "View v9", reason: "not attached" }],
     });
   });
 });

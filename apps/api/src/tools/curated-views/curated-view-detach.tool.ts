@@ -7,7 +7,11 @@ import { StationAttachmentService } from "../../services/station-attachment.serv
 import { PortalSqlService } from "../../services/portal-sql.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
-import { runViewTool } from "./curated-view-tool.util.js";
+import {
+  runViewTool,
+  stationCardTarget,
+  viewCardItems,
+} from "./curated-view-tool.util.js";
 import { MAX_ATTACH_BATCH } from "./curated-view-attach.tool.js";
 import {
   viewAttachmentAudit,
@@ -42,7 +46,7 @@ export class CuratedViewDetachTool extends Tool<typeof InputSchema> {
   slug = "curated_view_detach";
   name = "curated_view_detach";
   description =
-    "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error.";
+    "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -54,8 +58,8 @@ export class CuratedViewDetachTool extends Tool<typeof InputSchema> {
       inputSchema: this.schema,
       execute: (input) =>
         runViewTool(ApiCode.CURATED_VIEW_DETACH_FAILED, async () => {
-          const { curatedViewIds, stationId: target } = this.validate(input);
-          const stationId = target ?? session.stationId;
+          const { curatedViewIds, stationId: requested } = this.validate(input);
+          const stationId = requested ?? session.stationId;
           const result = await StationAttachmentService.detachViews(
             ctx,
             { stationId, curatedViewIds },
@@ -69,7 +73,27 @@ export class CuratedViewDetachTool extends Tool<typeof InputSchema> {
               ctx.userId
             );
           }
-          return { success: true, isSessionStation, ...result };
+          // #1156: the change card: removed views, the station, and views
+          // that weren't attached as no change.
+          const [items, absent, target] = await Promise.all([
+            viewCardItems(ctx, result.removed),
+            viewCardItems(ctx, result.notAttached),
+            stationCardTarget(ctx, stationId),
+          ]);
+          return {
+            success: true as const,
+            isSessionStation,
+            ...result,
+            operation: "detached" as const,
+            entity: "curated view",
+            items,
+            target,
+            unchanged: absent.map(({ label, ref }) => ({
+              label,
+              ref,
+              reason: "not attached",
+            })),
+          };
         }),
     });
   }

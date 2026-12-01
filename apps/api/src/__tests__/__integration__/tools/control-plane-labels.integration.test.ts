@@ -76,6 +76,9 @@ describe("ControlPlaneLabels (#1156)", () => {
     expect(
       await ControlPlaneLabels.resource(fx.orgId, "pin", "missing")
     ).toEqual({ label: "missing" });
+    expect((await ControlPlaneLabels.views(fx.orgId, ["missing"])).size).toBe(
+      0
+    );
   });
 
   it("returns no grant and no invitation email for ids outside the org", async () => {
