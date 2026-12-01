@@ -1846,7 +1846,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_create",
       description:
-        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags.",
+        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("The tag's name, unique in the organization"),
@@ -1859,7 +1859,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_update",
       description:
-        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag.",
+        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           tagId: stringField("Id of the tag, from tag_list"),
@@ -1873,7 +1873,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_delete",
       description:
-        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag.",
+        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { tagId: stringField("Id of the tag, from tag_list") },
         ["tagId"]
@@ -1882,7 +1882,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_assign",
       description:
-        "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned.",
+        "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned. The chat shows the result as a change card.",
       parameterSchema: tagAssignmentSchema(),
       examples: [
         {
@@ -1917,7 +1917,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_unassign",
       description:
-        "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned.",
+        "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned. The chat shows the result as a change card.",
       parameterSchema: tagAssignmentSchema(),
     },
   ],
@@ -2178,7 +2178,9 @@ const rbacRead = (): ToolCapability => ({
  * control plane, not the entity data plane, so it is NOT a `TOOL_AUTHORIZATION`
  * gate target and stays available on read-only stations; its own service
  * self-gates and the gate's catch-403 surfaces a denial. `costHint:"free"` —
- * access and view admin is never metered.
+ * access and view admin is never metered. Its result is the standard mutation
+ * result, shown as a change card (#1156; also `member_management` and
+ * `tag_management`).
  */
 const rbacWrite = (): ToolCapability => ({
   pure: false,
@@ -2188,20 +2190,9 @@ const rbacWrite = (): ToolCapability => ({
   computeShape: "mutate",
   costHint: "free",
   locks: [],
-  resultKind: "scalar",
+  resultKind: "mutation-result",
   production: { kind: "value" },
   alwaysAvailable: false,
-});
-
-/**
- * #1156: a control-plane write that shows a `mutation-result` card. Same as
- * {@link rbacWrite} (writes:[], self-gated, free, on read-only stations); only
- * the render differs. Each pack moves here as its tools return the standard
- * mutation result; the last step folds this back into `rbacWrite`.
- */
-const controlPlaneWrite = (): ToolCapability => ({
-  ...rbacWrite(),
-  resultKind: "mutation-result",
 });
 
 const CAPABILITIES: Record<string, ToolCapability> = {
@@ -2408,44 +2399,44 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   },
   // rbac_management (#629) — control-plane reads + mutations, service-self-gated.
   policy_list: rbacRead(),
-  policy_create: controlPlaneWrite(),
-  policy_update: controlPlaneWrite(),
-  policy_delete: controlPlaneWrite(),
+  policy_create: rbacWrite(),
+  policy_update: rbacWrite(),
+  policy_delete: rbacWrite(),
   role_list: rbacRead(),
-  role_create: controlPlaneWrite(),
-  role_update: controlPlaneWrite(),
-  role_delete: controlPlaneWrite(),
+  role_create: rbacWrite(),
+  role_update: rbacWrite(),
+  role_delete: rbacWrite(),
   group_list: rbacRead(),
-  group_create: controlPlaneWrite(),
-  group_update: controlPlaneWrite(),
-  group_delete: controlPlaneWrite(),
-  group_set_members: controlPlaneWrite(),
+  group_create: rbacWrite(),
+  group_update: rbacWrite(),
+  group_delete: rbacWrite(),
+  group_set_members: rbacWrite(),
   member_list: rbacRead(),
-  member_set_roles: controlPlaneWrite(),
-  member_set_groups: controlPlaneWrite(),
-  grant_share: controlPlaneWrite(),
-  grant_revoke: controlPlaneWrite(),
+  member_set_roles: rbacWrite(),
+  member_set_groups: rbacWrite(),
+  grant_share: rbacWrite(),
+  grant_revoke: rbacWrite(),
   grant_list: rbacRead(),
   // member_management (#847) — roster admin over SeatService, like RBAC.
   // Invitations render as `invitation` blocks (never with their link).
   member_invite: { ...rbacWrite(), resultKind: "invitation" },
   invitation_list: rbacRead(),
   invitation_show: { ...rbacRead(), resultKind: "invitation" },
-  invitation_revoke: controlPlaneWrite(),
-  member_remove: controlPlaneWrite(),
+  invitation_revoke: rbacWrite(),
+  member_remove: rbacWrite(),
   seat_usage: rbacRead(),
   // view_management (#645) — control-plane over curated views, like RBAC.
   curated_view_list: rbacRead(),
   curated_view_entity_list: rbacRead(),
   curated_view_get: rbacRead(),
-  curated_view_create: controlPlaneWrite(),
-  curated_view_update: controlPlaneWrite(),
-  curated_view_delete: controlPlaneWrite(),
-  curated_view_share: controlPlaneWrite(),
+  curated_view_create: rbacWrite(),
+  curated_view_update: rbacWrite(),
+  curated_view_delete: rbacWrite(),
+  curated_view_share: rbacWrite(),
   // #1036: station attachment of views — control-plane, self-gated by
   // StationAttachmentService (station write + view read).
-  curated_view_attach: controlPlaneWrite(),
-  curated_view_detach: controlPlaneWrite(),
+  curated_view_attach: rbacWrite(),
+  curated_view_detach: rbacWrite(),
   station_list: rbacRead(),
   // tag_management (#1071) — control-plane over tags, self-gated by
   // EntityTagService / TagAssignmentService with the routes' own checks.

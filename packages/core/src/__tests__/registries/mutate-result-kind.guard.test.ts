@@ -13,25 +13,11 @@ import { ALL_TOOL_CAPABILITIES } from "../../registries/tool-capabilities.js";
 
 const BLOCK_KINDS = new Set(["mutation-result", "progress", "invitation"]);
 
-/**
- * Tools still being converted on #1156's branch. Each conversion slice
- * removes its pack's tools; the last slice deletes this list.
- */
-const NOT_YET_CONVERTED = new Set([
-  "tag_create",
-  "tag_update",
-  "tag_delete",
-  "tag_assign",
-  "tag_unassign",
-]);
-
 function violations(caps: Record<string, ToolCapability>): string[] {
   return Object.entries(caps)
     .filter(
-      ([name, cap]) =>
-        cap.computeShape === "mutate" &&
-        !BLOCK_KINDS.has(cap.resultKind) &&
-        !NOT_YET_CONVERTED.has(name)
+      ([, cap]) =>
+        cap.computeShape === "mutate" && !BLOCK_KINDS.has(cap.resultKind)
     )
     .map(([name, cap]) => `${name} (${cap.resultKind})`);
 }
@@ -57,12 +43,5 @@ describe("built-in mutating tools show a block (#1156)", () => {
     expect(violations({ some_new_write: scalarWriter })).toEqual([
       "some_new_write (scalar)",
     ]);
-  });
-
-  it("lists only tools that are still unconverted", () => {
-    const stale = [...NOT_YET_CONVERTED].filter((name) =>
-      BLOCK_KINDS.has(ALL_TOOL_CAPABILITIES[name]?.resultKind ?? "")
-    );
-    expect(stale).toEqual([]);
   });
 });

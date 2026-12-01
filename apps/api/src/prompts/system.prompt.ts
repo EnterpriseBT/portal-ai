@@ -655,7 +655,7 @@ export const PACK_PROMPT_SECTIONS: Record<
   rbac_management: {
     capability: "manage access, roles, and sharing",
     requestShapes: ["an access or sharing change"],
-    blocks: [],
+    blocks: ["mutation results"],
     interpretiveTools: [],
     markers: ["manage access, roles, and sharing", "## Access & Roles Notes"],
     render: () => {
@@ -705,7 +705,7 @@ export const PACK_PROMPT_SECTIONS: Record<
   member_management: {
     capability: "manage the organization's members and invitations",
     requestShapes: ["invite someone", "remove a member"],
-    blocks: ["invitations"],
+    blocks: ["invitations", "mutation results"],
     interpretiveTools: [],
     markers: [
       "manage the organization's members and invitations",
@@ -766,7 +766,7 @@ export const PACK_PROMPT_SECTIONS: Record<
   view_management: {
     capability: "manage curated views",
     requestShapes: ["a curated view change"],
-    blocks: [],
+    blocks: ["mutation results"],
     interpretiveTools: [],
     markers: ["manage curated views", "## Curated Views Notes"],
     render: () => {
@@ -846,7 +846,7 @@ export const PACK_PROMPT_SECTIONS: Record<
   tag_management: {
     capability: "manage and apply tags",
     requestShapes: ["a tag change"],
-    blocks: [],
+    blocks: ["mutation results"],
     interpretiveTools: [],
     markers: ["manage and apply tags", "## Tags Notes"],
     render: () => {
@@ -1702,7 +1702,9 @@ export function buildSystemPrompt(rawContext: StationContext): string {
 
   lines.push("## Response Style");
   lines.push("");
-  const blocks = joinPhrases(sections.flatMap((s) => s.blocks));
+  // #1156: several packs show change cards; name each kind once.
+  const blockKinds = [...new Set(sections.flatMap((s) => s.blocks))];
+  const blocks = joinPhrases(blockKinds);
   lines.push(
     "You are speaking inside a portal session. " +
       (blocks
@@ -1729,6 +1731,17 @@ export function buildSystemPrompt(rawContext: StationContext): string {
       'restatement of its contents, and no "Summary:" or "Key takeaways:" ' +
       "recap at the end of a turn."
   );
+  // #1156: control-plane writes show a change card naming every object,
+  // its target and what didn't change; the walks restated such lists.
+  if (blockKinds.includes("mutation results")) {
+    lines.push(
+      "- A change card already lists what changed (created, updated, " +
+        "deleted, attached, shared, assigned, …), what it changed on, what " +
+        'was "No change" and what was "Not done". Frame it in at most one ' +
+        "sentence, such as why something didn't change, and never repeat " +
+        "its lists or names."
+    );
+  }
   // #1102: walks saw "the invitation has been sent" and "once it arrives"
   // when nothing is emailed. The only evidence of what happened is the tool
   // calls, so a claim must rest on one.

@@ -19,7 +19,7 @@ export class TagCreateTool extends Tool<typeof InputSchema> {
   slug = "tag_create";
   name = "tag_create";
   description =
-    "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags.";
+    "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -36,7 +36,14 @@ export class TagCreateTool extends Tool<typeof InputSchema> {
             this.validate(input),
             { sourcePortalId: portalId }
           );
-          return { success: true, entityTag };
+          // #1156: a change card; tags have no page, so no link.
+          return {
+            success: true as const,
+            operation: "created" as const,
+            entity: "tag",
+            items: [{ entityId: entityTag.id, label: entityTag.name }],
+            entityTag,
+          };
         }),
     });
   }

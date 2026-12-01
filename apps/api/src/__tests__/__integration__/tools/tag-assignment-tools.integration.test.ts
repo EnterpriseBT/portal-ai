@@ -17,6 +17,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { TAG_TARGET_TYPES, type TagTargetType } from "@portalai/core/models";
 
 import { ToolService } from "../../../services/tools.service.js";
+import { resolveDisplayBlock } from "../../../services/portal.service.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import * as schema from "../../../db/schema/index.js";
 import {
@@ -188,23 +189,33 @@ describe("tag_management assignment tools — integration (#1071)", () => {
         tagIds: [finance],
         targets: [target],
       });
-      expect(added).toEqual({
+      expect(added).toMatchObject({
         success: true,
         results: [
           { type, id: owners[type], tagId: finance, status: "assigned" },
         ],
+        // #1156: the change card names the object, linked when it has a
+        // page, with the tag as its target.
+        operation: "assigned",
+        items: [{ entityId: owners[type], label: "owners" }],
+        target: { entity: "tag", label: "Finance" },
       });
+      const ref = (added as { items: { ref?: unknown }[] }).items[0].ref;
+      if (type === "pin") expect(ref).toBeUndefined();
+      else expect(ref).toEqual(expect.objectContaining({ id: owners[type] }));
       expect(await tagsOn(type, owners[type])).toEqual([finance]);
 
       const removed = await asOwner("tag_unassign", {
         tagIds: [finance],
         targets: [target],
       });
-      expect(removed).toEqual({
+      expect(removed).toMatchObject({
         success: true,
         results: [
           { type, id: owners[type], tagId: finance, status: "removed" },
         ],
+        operation: "unassigned",
+        items: [{ entityId: owners[type] }],
       });
       expect(await tagsOn(type, owners[type])).toEqual([]);
     }
@@ -291,6 +302,8 @@ describe("tag_management assignment tools — integration (#1071)", () => {
     expect(r.error?.code).toBe(ApiCode.TOOL_PERMISSION_DENIED);
     expect(await liveCount()).toBe(before);
     expect(await tagsOn("station", mine.station)).toEqual([]);
+    // #1156: a refusal shows no change card.
+    expect(resolveDisplayBlock("tag_assign", r)).toBeNull();
   });
 
   it("refuses the whole call when one target is unreadable, applying nothing", async () => {

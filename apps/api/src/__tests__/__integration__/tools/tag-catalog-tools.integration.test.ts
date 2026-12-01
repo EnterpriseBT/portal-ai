@@ -337,7 +337,14 @@ describe("tag_management catalog tools — integration (#1071)", () => {
 
     const r = await asMember("tag_delete", { tagId: id });
 
-    expect(r).toEqual({ success: true, id, removedFrom: ALL(1) });
+    expect(r).toMatchObject({
+      success: true,
+      operation: "deleted",
+      entity: "tag",
+      items: [{ entityId: id }],
+      id,
+      removedFrom: ALL(1),
+    });
     expect((await tagRow(id)).deleted).not.toBeNull();
     const live = await d
       .select()

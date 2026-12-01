@@ -211,7 +211,7 @@ No migration.
 **Files**
 
 - Edit:
-  - `apps/api/src/tools/tags/tag-{create,update,delete,assign,unassign}.tool.ts`, plus the tag-assignment service, which returns object and tag labels with each pair.
+  - `apps/api/src/tools/tags/tag-{create,update,delete,assign,unassign}.tool.ts`, with object and tag names from `ControlPlaneLabels.objects` / `.tags` (org-scoped batched reads, like the other packs), not a service change.
   - `apps/api/src/prompts/system.prompt.ts`: the block lists and the framing rule.
   - `builtin-toolpacks.ts`: fold `controlPlaneWrite()` into `rbacWrite()` (now `mutation-result`); `member_invite` keeps `{ ...rbacWrite(), resultKind: "invitation" }`; remove `NOT_YET_CONVERTED`, so the guard has no allowlist.
 - Tests:

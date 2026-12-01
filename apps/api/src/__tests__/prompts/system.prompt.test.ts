@@ -2210,6 +2210,39 @@ describe("buildSystemPrompt — Members (#847)", () => {
 // Response Style wording (#1102)
 // ---------------------------------------------------------------------------
 
+describe("buildSystemPrompt — control-plane change cards (#1156)", () => {
+  const style = (effectiveToolPacks: StationContext["effectiveToolPacks"]) => {
+    const prompt = buildSystemPrompt(makeContext({ effectiveToolPacks }));
+    return prompt.slice(prompt.indexOf("## Response Style"));
+  };
+
+  it("lists mutation results among the rendered blocks for each control-plane pack", () => {
+    for (const pack of [
+      "rbac_management",
+      "member_management",
+      "view_management",
+      "tag_management",
+    ] as const) {
+      expect(style([pack])).toMatch(
+        /feed of rendered blocks[^.]*mutation results/
+      );
+    }
+    expect(style(["member_management"])).toMatch(
+      /feed of rendered blocks[^.]*invitations/
+    );
+    expect(style(["data_query"])).not.toMatch(
+      /feed of rendered blocks[^.]*mutation results/
+    );
+  });
+
+  it("frames a change card in a sentence and never repeats its lists", () => {
+    const section = style(["view_management"]);
+    expect(section).toMatch(/A change card already lists/);
+    expect(section).toMatch(/"No change"/);
+    expect(section).toMatch(/never repeat/);
+  });
+});
+
 describe("buildSystemPrompt — Response Style wording (#1102)", () => {
   const style = () => {
     const prompt = buildSystemPrompt(makeContext());

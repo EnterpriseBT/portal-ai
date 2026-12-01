@@ -183,8 +183,8 @@ Each returns `MutationToolResultSchema`.
 | `curated_view_attach` | attached | `curated view` | `added[]` (ref) | the station (ref `station`) | `alreadyAttached[]`, reason "already attached" |
 | `curated_view_detach` | detached | `curated view` | `removed[]` (ref) | the station | `notAttached[]`, reason "not attached" |
 | `tag_create` / `_update` / `_delete` | created / updated / deleted | `tag` | the tag (`name`; no ref) | — | — |
-| `tag_assign` | assigned | per object type, or `object` when mixed | objects with `status: "assigned"` (ref when station, curated view, entity or connector) | the tag, when one tag; with several, each item's `summary.tags` lists the tag names | pairs `already_assigned`, reason "already tagged" |
-| `tag_unassign` | unassigned | same | objects with `status: "removed"` | same | pairs `not_assigned`, reason "wasn't tagged" |
+| `tag_assign` | assigned | per object type, or `object` when mixed | the objects that gained a tag (ref when station, curated view, entity or connector; a pin has none). Items carry no status: the verb says it | the tag, when one tag; with several, each item's `summary.tags` lists the tag names | pairs `already_assigned`, reason "already tagged" |
+| `tag_unassign` | unassigned | same | the objects that lost a tag | same | pairs `not_assigned`, reason "wasn't tagged" |
 
 - **Rules:**
   - A deleted object never carries a `ref`.

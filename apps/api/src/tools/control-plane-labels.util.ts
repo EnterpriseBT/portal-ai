@@ -1,16 +1,29 @@
 import { and, eq, inArray } from "drizzle-orm";
 
 import type { MutationRef } from "@portalai/core/contracts";
+import type { TagTarget } from "@portalai/core/models";
 
 import { DbService } from "../services/db.service.js";
 import {
+  connectorEntities,
+  connectorInstances,
   curatedViews,
+  entityTags,
   groups,
   portalResults,
   roles,
   stations,
   users,
 } from "../db/schema/index.js";
+
+/** A taggable object's page type for a ref; a pin has no page. */
+const TAG_TARGET_REF_TYPES: Record<TagTarget["type"], string | null> = {
+  entity: "connector_entity",
+  connector_instance: "connector_instance",
+  station: "station",
+  curated_view: "curated_view",
+  pin: null,
+};
 
 /**
  * #1156: display names for the control-plane `mutation-result` cards. A
@@ -73,6 +86,114 @@ export class ControlPlaneLabels {
       )
     );
     for (const row of rows) out.set(row.id, row.label);
+    return out;
+  }
+
+  /** tag id → name, within the caller's organization. */
+  static async tags(
+    organizationId: string,
+    ids: string[]
+  ): Promise<Map<string, string>> {
+    const out = new Map<string, string>();
+    if (ids.length === 0) return out;
+    const rows = await DbService.repository.entityTags.findMany(
+      and(
+        eq(entityTags.organizationId, organizationId),
+        inArray(entityTags.id, ids)
+      )
+    );
+    for (const row of rows) out.set(row.id, row.name);
+    return out;
+  }
+
+  /**
+   * Taggable objects' names and refs, keyed `type:id`, one org-scoped read
+   * per type. A pin has no page, so no ref; a miss is named by its id.
+   */
+  static async objects(
+    organizationId: string,
+    targets: TagTarget[]
+  ): Promise<Map<string, { label: string; ref?: MutationRef }>> {
+    const idsOf = (type: TagTarget["type"]) =>
+      targets.filter((t) => t.type === type).map((t) => t.id);
+    const names = new Map<string, string>();
+    const read = async <R extends { id: string }>(
+      type: TagTarget["type"],
+      find: (ids: string[]) => Promise<R[]>,
+      nameOf: (row: R) => string
+    ) => {
+      const ids = idsOf(type);
+      if (ids.length === 0) return;
+      for (const row of await find(ids)) {
+        names.set(`${type}:${row.id}`, nameOf(row));
+      }
+    };
+    await Promise.all([
+      read(
+        "entity",
+        (ids) =>
+          DbService.repository.connectorEntities.findMany(
+            and(
+              eq(connectorEntities.organizationId, organizationId),
+              inArray(connectorEntities.id, ids)
+            )
+          ),
+        (row) => row.label
+      ),
+      read(
+        "connector_instance",
+        (ids) =>
+          DbService.repository.connectorInstances.findMany(
+            and(
+              eq(connectorInstances.organizationId, organizationId),
+              inArray(connectorInstances.id, ids)
+            )
+          ),
+        (row) => row.name
+      ),
+      read(
+        "station",
+        (ids) =>
+          DbService.repository.stations.findMany(
+            and(
+              eq(stations.organizationId, organizationId),
+              inArray(stations.id, ids)
+            )
+          ),
+        (row) => row.name
+      ),
+      read(
+        "curated_view",
+        (ids) =>
+          DbService.repository.curatedViews.findMany(
+            and(
+              eq(curatedViews.organizationId, organizationId),
+              inArray(curatedViews.id, ids)
+            )
+          ),
+        (row) => row.label
+      ),
+      read(
+        "pin",
+        (ids) =>
+          DbService.repository.portalResults.findMany(
+            and(
+              eq(portalResults.organizationId, organizationId),
+              inArray(portalResults.id, ids)
+            )
+          ),
+        (row) => row.name
+      ),
+    ]);
+    const out = new Map<string, { label: string; ref?: MutationRef }>();
+    for (const t of targets) {
+      const key = `${t.type}:${t.id}`;
+      const refType = TAG_TARGET_REF_TYPES[t.type];
+      out.set(key, {
+        label: names.get(key) ?? t.id,
+        ...(refType ? { ref: { type: refType, id: t.id } } : {}),
+      });
+    }
     return out;
   }
 

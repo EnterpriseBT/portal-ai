@@ -165,11 +165,14 @@ describe("rbac_management tools — integration (#629)", () => {
 
     const result = (await tool.execute(validInput, {})) as {
       success?: boolean;
-      policy?: { id: string; name: string };
+      operation?: string;
+      items?: { entityId: string; label?: string }[];
     };
 
+    // #1156: the change card names the new policy.
     expect(result.success).toBe(true);
-    expect(result.policy?.name).toBe(validInput.name);
+    expect(result.operation).toBe("created");
+    expect(result.items?.[0]?.label).toBe(validInput.name);
 
     // The audit write is fire-and-forget (`void AuditService.record`); wait
     // for it to land, then assert the agent-stamped row.

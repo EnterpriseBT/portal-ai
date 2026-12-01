@@ -8,6 +8,7 @@ import { runTagTool } from "./tag-tool.util.js";
 import {
   TagAssignmentInputSchema,
   dedupeAssignment,
+  tagAssignmentCard,
 } from "./tag-assignment-tool.util.js";
 
 /**
@@ -21,7 +22,7 @@ export class TagAssignTool extends Tool<typeof TagAssignmentInputSchema> {
   slug = "tag_assign";
   name = "tag_assign";
   description =
-    "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned.";
+    "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned. The chat shows the result as a change card.";
 
   get schema() {
     return TagAssignmentInputSchema;
@@ -45,7 +46,19 @@ export class TagAssignTool extends Tool<typeof TagAssignmentInputSchema> {
             tagId: entityTagId,
             status: created ? "assigned" : "already_assigned",
           }));
-          return { success: true, results };
+          // #1156: the change card, objects tagged, already-tagged as no change.
+          const card = await tagAssignmentCard(
+            ctx,
+            "assigned",
+            tagIds,
+            pairs.map(({ target, entityTagId, created }) => ({
+              target,
+              tagId: entityTagId,
+              changed: created,
+            })),
+            "already tagged"
+          );
+          return { success: true as const, ...card, results };
         }),
     });
   }

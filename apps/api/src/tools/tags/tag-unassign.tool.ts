@@ -8,6 +8,7 @@ import { runTagTool } from "./tag-tool.util.js";
 import {
   TagAssignmentInputSchema,
   dedupeAssignment,
+  tagAssignmentCard,
 } from "./tag-assignment-tool.util.js";
 
 /**
@@ -21,7 +22,7 @@ export class TagUnassignTool extends Tool<typeof TagAssignmentInputSchema> {
   slug = "tag_unassign";
   name = "tag_unassign";
   description =
-    "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned.";
+    "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned. The chat shows the result as a change card.";
 
   get schema() {
     return TagAssignmentInputSchema;
@@ -45,7 +46,19 @@ export class TagUnassignTool extends Tool<typeof TagAssignmentInputSchema> {
             tagId: entityTagId,
             status: removed ? "removed" : "not_assigned",
           }));
-          return { success: true, results };
+          // #1156: the change card, objects untagged, untagged ones as no change.
+          const card = await tagAssignmentCard(
+            ctx,
+            "unassigned",
+            tagIds,
+            pairs.map(({ target, entityTagId, removed }) => ({
+              target,
+              tagId: entityTagId,
+              changed: removed,
+            })),
+            "wasn't tagged"
+          );
+          return { success: true as const, ...card, results };
         }),
     });
   }

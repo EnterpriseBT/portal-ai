@@ -81,6 +81,24 @@ describe("ControlPlaneLabels (#1156)", () => {
     );
   });
 
+  it("names no tag or object it can't find in the org, and links no pin", async () => {
+    expect((await ControlPlaneLabels.tags(fx.orgId, ["missing"])).size).toBe(0);
+    const objects = await ControlPlaneLabels.objects(fx.orgId, [
+      { type: "station", id: "s-x" },
+      { type: "pin", id: "p-x" },
+      { type: "entity", id: "e-x" },
+    ]);
+    expect(objects.get("station:s-x")).toEqual({
+      label: "s-x",
+      ref: { type: "station", id: "s-x" },
+    });
+    expect(objects.get("pin:p-x")).toEqual({ label: "p-x" });
+    expect(objects.get("entity:e-x")?.ref).toEqual({
+      type: "connector_entity",
+      id: "e-x",
+    });
+  });
+
   it("returns no grant and no invitation email for ids outside the org", async () => {
     expect(await ControlPlaneLabels.grant(fx.orgId, "missing")).toBeNull();
     expect(

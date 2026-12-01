@@ -28,6 +28,13 @@ jest.unstable_mockModule("../../../services/tag-assignment.service.js", () => ({
   TagAssignmentService: { list: listOnTarget, listTargets },
 }));
 
+// #1156: tag_delete names the tag before it's gone.
+const tagNames =
+  jest.fn<(...args: unknown[]) => Promise<Map<string, string>>>();
+jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
+  ControlPlaneLabels: { tags: tagNames },
+}));
+
 const { runTagTool } = await import("../../../tools/tags/tag-tool.util.js");
 const { TagListTool } = await import("../../../tools/tags/tag-list.tool.js");
 const { TagCreateTool } =
@@ -68,6 +75,7 @@ beforeEach(() => {
   for (const fn of [list, create, update, del, listOnTarget, listTargets]) {
     fn.mockReset();
   }
+  tagNames.mockResolvedValue(new Map([["tag-1", "Finance"]]));
 });
 
 describe("runTagTool (#1071)", () => {
@@ -235,6 +243,9 @@ describe("tag_create", () => {
     );
     expect(r).toEqual({
       success: true,
+      operation: "created",
+      entity: "tag",
+      items: [{ entityId: "tag-1", label: "Finance" }],
       entityTag: { ...TAG, sourcePortalId: "portal-1" },
     });
   });
@@ -265,6 +276,9 @@ describe("tag_update", () => {
     expect(update).toHaveBeenCalledWith(ctx, "tag-1", { name: "Finance Ops" });
     expect(r).toEqual({
       success: true,
+      operation: "updated",
+      entity: "tag",
+      items: [{ entityId: "tag-1", label: "Finance Ops" }],
       entityTag: { ...TAG, name: "Finance Ops" },
     });
   });
@@ -289,7 +303,17 @@ describe("tag_delete", () => {
     const r = await exec(new TagDeleteTool().build(ctx), { tagId: "tag-1" });
 
     expect(del).toHaveBeenCalledWith(ctx, "tag-1", { countRemoved: true });
-    expect(r).toEqual({ success: true, id: "tag-1", removedFrom });
+    expect(tagNames.mock.invocationCallOrder[0]).toBeLessThan(
+      del.mock.invocationCallOrder[0]
+    );
+    expect(r).toEqual({
+      success: true,
+      operation: "deleted",
+      entity: "tag",
+      items: [{ entityId: "tag-1", label: "Finance" }],
+      id: "tag-1",
+      removedFrom,
+    });
   });
 
   it("answers an unreadable tag as not found", async () => {
