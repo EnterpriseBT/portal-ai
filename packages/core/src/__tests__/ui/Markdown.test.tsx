@@ -190,6 +190,19 @@ describe("Markdown (#1138)", () => {
       ).toBeInTheDocument();
     });
 
+    // Code review: an image inside a link would be a link inside a link
+    // (invalid nested interactive content; a click opened the image).
+    it("names a linked image inside its link rather than nesting a second link", () => {
+      const { container } = render(
+        <Markdown source="[![badge](https://img.example.com/b.png)](https://site.example.com)" />
+      );
+      expect(container.querySelector("a a")).toBeNull();
+      const links = screen.getAllByRole("link");
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute("href", "https://site.example.com");
+      expect(links[0]).toHaveTextContent("Image: badge");
+    });
+
     it("shows only the alt text for an unsafe image URL", () => {
       const { container } = render(
         <Markdown source="![tracker](javascript:alert(1))" />
@@ -233,6 +246,29 @@ describe("Markdown (#1138)", () => {
     });
   });
 
+  // Code review: a label holds phrasing content only, and names its
+  // checkbox by everything inside it.
+  describe("task list labels", () => {
+    it("labels a checkbox by its own item, leaving a nested list outside", () => {
+      const { container } = render(
+        <Markdown source={"- [ ] parent\n  - [x] child"} />
+      );
+      expect(container.querySelector("label ul, label ol")).toBeNull();
+      expect(
+        screen.getByRole("checkbox", { name: "parent" })
+      ).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "child" })).toBeChecked();
+    });
+
+    it("labels a loose item's checkbox inside its paragraph, not around it", () => {
+      const { container } = render(<Markdown source={"- [ ] a\n\n- [x] b"} />);
+      expect(container.querySelector("label p")).toBeNull();
+      expect(container.querySelectorAll("p > label")).toHaveLength(2);
+      expect(screen.getByRole("checkbox", { name: "a" })).not.toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "b" })).toBeChecked();
+    });
+  });
+
   it("renders a blockquote", () => {
     const { container } = render(<Markdown source="> quoted" />);
     expect(container.querySelector("blockquote")).toHaveTextContent("quoted");
@@ -259,6 +295,9 @@ describe("Markdown (#1138)", () => {
       });
       expect(region.tagName).toBe("PRE");
       expect(region).toHaveAttribute("data-code-block");
+      // Core's own block is marked for the theme's markdown padding, which
+      // a registered renderer (web's HighlightedCode) doesn't get.
+      expect(region).toHaveAttribute("data-markdown-code");
       expect(region).toHaveAttribute("tabindex", "0");
       expect(region).toHaveTextContent("select 1;");
       // A fence's code isn't styled as inline code.

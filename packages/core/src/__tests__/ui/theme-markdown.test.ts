@@ -17,13 +17,19 @@ const baselineOf = (theme: ThemeValue) =>
 
 /** The literal rules, identical in every theme. */
 const LITERAL = [
-  "[data-markdown] > * + *",
+  // Doubled: MUI's own `margin: 0` on Typography and Divider is a class
+  // of the same weight, injected later (code review).
+  "[data-markdown][data-markdown] > * + *",
   "[data-markdown] ul, [data-markdown] ol",
   "[data-markdown] li.task-list-item",
   "[data-markdown] blockquote",
   "[data-markdown] code:not(pre code)",
   "[data-markdown] .sr-only",
-  '[data-markdown][data-density="compact"] > * + *',
+  "[data-markdown] > :first-child",
+  // Only core's fallback block: web's HighlightedCode reserves its own room
+  // for the copy button (code review).
+  "[data-markdown] pre[data-markdown-code]",
+  '[data-markdown][data-markdown][data-density="compact"] > * + *',
   '[data-markdown][data-tone="example"]',
 ];
 
@@ -44,6 +50,37 @@ describe("markdown theme rules (#1138)", () => {
       expect(light[selector]).toEqual(expect.any(Object));
       expect(dark[selector]).toEqual(light[selector]);
     }
+  });
+
+  // Code review: a rule that zeroes a list's or quote's top margin would
+  // outrank the spacing between blocks.
+  it("never zeroes a block's top margin", () => {
+    const light = jsonBaseline("brand-theme.json") as Record<
+      string,
+      Record<string, unknown>
+    >;
+    for (const [selector, rule] of Object.entries(light)) {
+      if (!selector.startsWith("[data-markdown]")) continue;
+      // The spacing rules themselves, the first block (no gap above the
+      // answer) and the visually-hidden pattern set top margins by design.
+      if (
+        selector.includes("> * + *") ||
+        selector.endsWith(":first-child") ||
+        selector.endsWith(".sr-only")
+      ) {
+        continue;
+      }
+      expect([selector, rule.margin, rule.marginTop]).toEqual([
+        selector,
+        undefined,
+        undefined,
+      ]);
+    }
+  });
+
+  it("styles no code block HighlightedCode renders", () => {
+    const light = jsonBaseline("brand-theme.json");
+    expect(light["[data-markdown] pre[data-code-block]"]).toBeUndefined();
   });
 
   it.each(Object.keys(THEME_MAP))("%s carries the literal rules", (name) => {

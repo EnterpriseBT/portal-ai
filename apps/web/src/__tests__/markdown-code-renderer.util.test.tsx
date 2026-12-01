@@ -41,6 +41,31 @@ describe("markdown code highlighting (#1138)", () => {
     expect(toHighlightLanguage(null)).toBeUndefined();
   });
 
+  // Code review: a plain-object lookup returned Object for "constructor",
+  // which HighlightedCode then threw on, taking the whole answer down.
+  it("treats an object-property name as an unknown language", () => {
+    for (const tag of [
+      "constructor",
+      "__proto__",
+      "toString",
+      "hasOwnProperty",
+    ]) {
+      expect(toHighlightLanguage(tag)).toBeUndefined();
+    }
+    const { container } = render(
+      <>
+        {renderMarkdownCode({
+          code: "x = 1",
+          language: "constructor",
+          label: "Code (constructor): x = 1",
+        })}
+      </>
+    );
+    expect(container.querySelector("[data-code-block]")).toHaveTextContent(
+      "x = 1"
+    );
+  });
+
   it("renders a block as highlighted code named by its label", async () => {
     const { container } = render(
       <>

@@ -8,20 +8,24 @@ import {
   type HighlightLanguage,
 } from "../components/HighlightedCode.component";
 
-/** Markdown fence tags that name a HighlightedCode language another way. */
-const ALIASES: Record<string, HighlightLanguage> = {
-  js: "javascript",
-  jsx: "javascript",
-  ts: "typescript",
-  tsx: "typescript",
-  py: "python",
-  cs: "csharp",
-  "c#": "csharp",
-  sh: "bash",
-  shell: "bash",
-  zsh: "bash",
-  yml: "yaml",
-};
+/**
+ * Markdown fence tags that name a HighlightedCode language another way. A
+ * Map, not an object: a fence tagged `constructor` or `__proto__` would
+ * find Object's own properties and crash HighlightedCode (code review).
+ */
+const ALIASES = new Map<string, HighlightLanguage>([
+  ["js", "javascript"],
+  ["jsx", "javascript"],
+  ["ts", "typescript"],
+  ["tsx", "typescript"],
+  ["py", "python"],
+  ["cs", "csharp"],
+  ["c#", "csharp"],
+  ["sh", "bash"],
+  ["shell", "bash"],
+  ["zsh", "bash"],
+  ["yml", "yaml"],
+]);
 
 const KNOWN: ReadonlySet<string> = new Set<HighlightLanguage>([
   "typescript",
@@ -44,7 +48,7 @@ export function toHighlightLanguage(
 ): HighlightLanguage | undefined {
   if (!language) return undefined;
   if (KNOWN.has(language)) return language as HighlightLanguage;
-  return ALIASES[language];
+  return ALIASES.get(language);
 }
 
 /** A markdown code block, as the app's highlighted code (#1138). */

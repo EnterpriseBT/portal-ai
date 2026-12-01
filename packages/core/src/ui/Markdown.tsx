@@ -3,7 +3,6 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
-import Link from "@mui/material/Link";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -12,7 +11,24 @@ import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
 import Typography from "@mui/material/Typography";
 
-import { VisuallyHidden } from "./VisuallyHidden.js";
+import {
+  MarkdownCodeBlock,
+  hasMarkdownCodeRenderer,
+  registerMarkdownCodeRenderer,
+  type MarkdownCodeProps,
+  type MarkdownCodeRenderer,
+} from "./MarkdownCodeBlock.js";
+import { MarkdownLink, isExternalHref } from "./MarkdownLink.js";
+
+// The public surface lives in Markdown's module (the barrel exports this
+// file only), so its pieces' files stay internal.
+export {
+  hasMarkdownCodeRenderer,
+  isExternalHref,
+  registerMarkdownCodeRenderer,
+  type MarkdownCodeProps,
+  type MarkdownCodeRenderer,
+};
 
 /** The level a markdown `#` heading renders at. Never 1: the page owns it. */
 export type MarkdownHeadingBase = 2 | 3 | 4 | 5 | 6;
@@ -41,61 +57,9 @@ export function markdownHeadingLevel(
   return Math.min(6, Math.max(base, depth + base - 1)) as MarkdownHeadingBase;
 }
 
-/**
- * #1138: whether a link leaves the app, i.e. an absolute http(s) URL on
- * another origin. Relative URLs, fragments (`#fn-1`) and non-web schemes
- * (`mailto:`) stay in the same tab.
- */
-export function isExternalHref(
-  href: string,
-  origin: string = typeof window === "undefined" ? "" : window.location.origin
-): boolean {
-  if (!/^https?:\/\//i.test(href)) return false;
-  try {
-    return new URL(href).origin !== origin;
-  } catch {
-    return false;
-  }
-}
-
 const HEADING_DEPTHS = [1, 2, 3, 4, 5, 6] as const;
 
-// ── Code blocks (#1138) ─────────────────────────────────────────────
-
-export interface MarkdownCodeProps {
-  /** The block's text, its trailing newline trimmed. */
-  code: string;
-  /** The fence's language, lowercased, else null (indented or unlabelled). */
-  language: string | null;
-  /** Names the block's scroll region: "Code (<language>): <first line>",
-   *  or "Code: <first line>" with no language, so several blocks in one
-   *  answer don't share a name. */
-  label: string;
-}
-
-/** Renders a fenced or indented code block (web: syntax highlighting). */
-export type MarkdownCodeRenderer = (
-  props: MarkdownCodeProps
-) => React.ReactNode;
-
-let codeRenderer: MarkdownCodeRenderer | null = null;
-
-/**
- * Register (or, with null, clear) the renderer for code blocks, as
- * `registerBlockRenderer` does for blocks: core can't import web's
- * highlighter, so web registers it at bootstrap. Without one, a block
- * renders as a themed `pre[data-code-block]` region.
- */
-export function registerMarkdownCodeRenderer(
-  renderer: MarkdownCodeRenderer | null
-): void {
-  codeRenderer = renderer;
-}
-
-/** Whether a code-block renderer is registered (as `hasBlockRenderer`). */
-export function hasMarkdownCodeRenderer(): boolean {
-  return codeRenderer !== null;
-}
+// ── Syntax-tree helpers (#1138) ─────────────────────────────────
 
 /** The parts of a syntax-tree node read here (hast, structurally). */
 interface TreeNode {
@@ -148,23 +112,6 @@ function codeBlockProps(pre: TreeNode | undefined): MarkdownCodeProps {
   };
 }
 
-const CodeBlock: React.FC<MarkdownCodeProps> = (props) =>
-  codeRenderer ? (
-    <>{codeRenderer(props)}</>
-  ) : (
-    // Scrolls, so it's a focusable named region (WCAG 2.1.1). Its colours
-    // and focus ring come from the theme's [data-code-block] rules.
-    <Box
-      component="pre"
-      data-code-block=""
-      role="region"
-      tabIndex={0}
-      aria-label={props.label}
-    >
-      <code>{props.code}</code>
-    </Box>
-  );
-
 // ── Footnotes (#1138) ──────────────────────────────────────────────
 
 /** The id GFM gives the footnotes' label, which refs describe themselves by. */
@@ -198,6 +145,43 @@ const prefixFootnoteLabel = (prefix: string) => () => (tree: PropsNode) => {
   visit(tree);
 };
 
+/** The parts of a hast element the link step reads and marks. */
+interface LinkNode {
+  type: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  children?: LinkNode[];
+}
+
+/**
+ * A rehype step that marks an image inside a link (`[![alt](img)](url)`).
+ * An image renders as a link to itself, and inside a link that would nest
+ * one link in another (invalid, and a click followed the image URL), so a
+ * marked image renders as its name inside the outer link instead.
+ */
+const markImagesInLinks = () => (tree: LinkNode) => {
+  const visit = (node: LinkNode, inLink: boolean) => {
+    if (inLink && node.tagName === "img") {
+      node.properties = { ...node.properties, dataInLink: "true" };
+    }
+    const nowInLink = inLink || node.tagName === "a";
+    node.children?.forEach((child) => visit(child, nowInLink));
+  };
+  visit(tree, false);
+};
+
+/** Whether a hast element's first element child is a task checkbox. */
+const startsWithCheckbox = (node: unknown): boolean => {
+  const first = (node as LinkNode | undefined)?.children?.find(
+    (child) => child.type === "element"
+  );
+  return first?.tagName === "input";
+};
+
+/** A React child that's a nested list, which a label mustn't hold. */
+const isList = (child: React.ReactNode): boolean =>
+  React.isValidElement(child) && (child.type === "ul" || child.type === "ol");
+
 type CellAlign = "left" | "center" | "right";
 /** GFM column alignment, which react-markdown passes as a text-align style. */
 const cellAlign = (style: unknown): CellAlign | undefined => {
@@ -208,25 +192,11 @@ const cellAlign = (style: unknown): CellAlign | undefined => {
 };
 
 /**
- * A link, opening an external one in a new tab and saying so (#1138). Its
- * other attributes pass through: a footnote ref or back-link carries its
- * id, `data-footnote-*`, `aria-describedby` and `aria-label`.
+ * The element map for a given heading base. Built once per base. Its
+ * entries are react-markdown's per-element render functions, not named
+ * components: anything worth naming (MarkdownLink, MarkdownCodeBlock) has
+ * its own file (CLAUDE.md Component File Policy).
  */
-const MarkdownLink: React.FC<
-  React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }
-> = ({ href, children, ...rest }) =>
-  isExternalHref(href) ? (
-    <Link {...rest} href={href} target="_blank" rel="noopener noreferrer">
-      {children}
-      <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
-    </Link>
-  ) : (
-    <Link {...rest} href={href}>
-      {children}
-    </Link>
-  );
-
-/** The element map for a given heading base. Built once per base. */
 function buildComponents(
   headingBase: MarkdownHeadingBase,
   density: "default" | "compact"
@@ -242,12 +212,16 @@ function buildComponents(
   ) as Components;
   return {
     ...headings,
-    p: ({ node: _node, ...props }) => (
+    // A loose task item's checkbox sits inside its paragraph, so the
+    // label goes inside the paragraph too (a label holds phrasing content).
+    p: ({ node, children, ...props }) => (
       <Typography
         variant={density === "compact" ? "body2" : "body1"}
         component="p"
         {...props}
-      />
+      >
+        {startsWithCheckbox(node) ? <label>{children}</label> : children}
+      </Typography>
     ),
     // An unsafe URL arrives emptied by react-markdown's urlTransform, so
     // it renders as its text rather than a dead or dangerous link.
@@ -261,9 +235,14 @@ function buildComponents(
       ),
     // #1138: never an <img>. Loading it would fetch a URL the agent wrote
     // (a tracking pixel, new browser egress), so it's a link to it.
-    img: ({ src, alt }) => {
+    img: (props) => {
+      const { src, alt } = props;
       const url = typeof src === "string" ? src : "";
       if (!url) return <>{alt ?? ""}</>;
+      // Inside a link it's that link's text: no link within a link.
+      if ((props as Record<string, unknown>)["data-in-link"]) {
+        return <>{`Image: ${alt || url}`}</>;
+      }
       return <MarkdownLink href={url}>{`Image: ${alt || url}`}</MarkdownLink>;
     },
     // Inline code. A block's <code> never renders through here: its <pre>
@@ -274,7 +253,7 @@ function buildComponents(
       </Typography>
     ),
     pre: ({ node }) => (
-      <CodeBlock {...codeBlockProps(node as unknown as TreeNode)} />
+      <MarkdownCodeBlock {...codeBlockProps(node as unknown as TreeNode)} />
     ),
     // A table scrolls inside a focusable region named by its headers (up
     // to three, so tables in one answer don't share a name), and a wide one
@@ -311,17 +290,30 @@ function buildComponents(
       <TableCell align={cellAlign(style)}>{children}</TableCell>
     ),
     hr: () => <Divider />,
-    // A task item's checkbox is named by the item's text: the label wraps
-    // both (axe: form fields have labels). GFM marks the item.
-    li: ({ node: _node, className, children, ...rest }) => (
-      <li className={className} {...rest}>
-        {className?.split(" ").includes("task-list-item") ? (
-          <label>{children}</label>
-        ) : (
-          children
-        )}
-      </li>
-    ),
+    // A task item's checkbox is named by the item's own text: a label
+    // wraps the checkbox and that text (axe: form fields have labels). A
+    // label holds phrasing content only, so a nested list stays outside it,
+    // and a loose item's paragraph labels its own checkbox (above).
+    li: ({ node, className, children, ...rest }) => {
+      const isTask = className?.split(" ").includes("task-list-item");
+      if (!isTask || !startsWithCheckbox(node)) {
+        return (
+          <li className={className} {...rest}>
+            {children}
+          </li>
+        );
+      }
+      const items = React.Children.toArray(children);
+      const split = items.findIndex(isList);
+      const own = split === -1 ? items : items.slice(0, split);
+      const nested = split === -1 ? [] : items.slice(split);
+      return (
+        <li className={className} {...rest}>
+          <label>{own}</label>
+          {nested}
+        </li>
+      );
+    },
   };
 }
 
@@ -357,7 +349,7 @@ export const Markdown: React.FC<MarkdownProps> = ({
         footnoteLabelTagName: "p",
         footnoteLabelProperties: { className: ["sr-only"] },
       },
-      rehypePlugins: [prefixFootnoteLabel(prefix)],
+      rehypePlugins: [prefixFootnoteLabel(prefix), markImagesInLinks],
     };
   }, [instanceId]);
   return (

@@ -371,12 +371,15 @@
           "textAlign": "left",
           "textTransform": "none"
         },
-        "[data-markdown] > * + *": {
+        "[data-markdown] > :first-child": {
+          "marginTop": 0
+        },
+        "[data-markdown][data-markdown] > * + *": {
           "marginTop": "0.75em"
         },
         "[data-markdown] ul, [data-markdown] ol": {
           "paddingLeft": "1.5em",
-          "margin": 0
+          "marginBottom": 0
         },
         "[data-markdown] li.task-list-item": {
           "listStyle": "none"
@@ -385,7 +388,8 @@
           "marginRight": "0.5em"
         },
         "[data-markdown] blockquote": {
-          "margin": 0,
+          "marginInline": 0,
+          "marginBottom": 0,
           "paddingLeft": "1em"
         },
         "[data-markdown] code:not(pre code)": {
@@ -393,8 +397,8 @@
           "padding": "0.1em 0.35em",
           "fontSize": "0.85em"
         },
-        "[data-markdown] pre[data-code-block]": {
-          "margin": 0,
+        "[data-markdown] pre[data-markdown-code]": {
+          "marginBottom": 0,
           "padding": "12px 16px",
           "overflowX": "auto",
           "borderRadius": 4,
@@ -411,7 +415,7 @@
           "whiteSpace": "nowrap",
           "border": 0
         },
-        "[data-markdown][data-density=\"compact\"] > * + *": {
+        "[data-markdown][data-markdown][data-density=\"compact\"] > * + *": {
           "marginTop": "0.5em"
         },
         "[data-markdown][data-tone=\"example\"]": {
