@@ -4,7 +4,7 @@
 
 Spec: `docs/TOOL_COST_GATE.spec.md`. Discovery: `docs/TOOL_COST_GATE.discovery.md`. Issue: #169 (epic #177). Builds on **shipped #172** (`TierService.resolveTier`, `UsageService`, the `usage` table) — all live on `main`.
 
-Five slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `feat/tool-cost-gate` / PR #171** — one feature, one PR (per `CLAUDE.md` → "Phase = commit, not PR").
+Five slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `feat/tool-cost-gate` / PR #171** — one feature, one PR (per `docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
 Run tests from each package (never invoke jest directly — `feedback_use_npm_test_scripts`):
 

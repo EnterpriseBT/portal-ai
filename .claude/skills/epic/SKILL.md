@@ -71,7 +71,7 @@ git checkout main && git pull --ff-only origin main
 git checkout -b epic/<slug> && git push -u origin epic/<slug>
 ```
 
-Move the parent's board card to `In Progress` (the one-liner in `CLAUDE.md` → "Filing an issue"). Report parent URL, children, branch — then stop; child work proceeds per child via the normal per-phase skills.
+Move the parent's board card to `In Progress` (the one-liner in `docs/ISSUE_PR_WORKFLOW.md` → "Filing an issue"). Report parent URL, children, branch — then stop; child work proceeds per child via the normal per-phase skills.
 
 ## The branch mechanics (what you enforce while managing)
 
