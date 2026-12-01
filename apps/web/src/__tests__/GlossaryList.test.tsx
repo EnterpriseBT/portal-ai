@@ -255,6 +255,23 @@ describe("GlossaryList expansion", () => {
 });
 
 describe("GlossaryList accessibility", () => {
+  // #1138: definitions render through core's themed Markdown, compact like
+  // the body2 text around them; the example line in its italic tone.
+  it("renders a definition and its example through the compact themed Markdown", async () => {
+    const user = userEvent.setup();
+    render(<ControlledGlossaryList />);
+    const entry = screen.getByTestId("glossary-entry-connector-instance");
+    await user.click(within(entry).getByText("Connector Instance"));
+    const prose = entry.querySelectorAll("[data-markdown]");
+    expect(prose).toHaveLength(2);
+    prose.forEach((el) =>
+      expect(el).toHaveAttribute("data-density", "compact")
+    );
+    expect(prose[0]).toHaveAttribute("data-tone", "default");
+    expect(prose[0]).toHaveTextContent("A live connection to a data source.");
+    expect(prose[1]).toHaveAttribute("data-tone", "example");
+  });
+
   it("has no axe violations with an entry expanded", async () => {
     const { container } = render(
       <ControlledGlossaryList
