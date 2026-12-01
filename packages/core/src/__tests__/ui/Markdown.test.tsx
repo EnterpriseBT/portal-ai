@@ -4,7 +4,8 @@
  * so they assert the markup a viewer gets.
  */
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { expectNoAxeViolations } from "../axe.util";
 
@@ -75,6 +76,123 @@ describe("Markdown (#1138)", () => {
       expect(container.querySelector("strong")).toHaveTextContent("loud");
       expect(container.querySelector("del")).toHaveTextContent("gone");
     });
+  });
+
+  describe("links", () => {
+    it("opens an external link in a new tab and says so", () => {
+      render(
+        <Markdown source="See [the docs](https://docs.example.com/guide)." />
+      );
+      const link = screen.getByRole("link", {
+        name: "the docs (opens in a new tab)",
+      });
+      expect(link).toHaveAttribute("href", "https://docs.example.com/guide");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    });
+
+    it("keeps relative and same-origin links in the same tab", () => {
+      render(
+        <Markdown
+          source={`[Stations](/stations) and [Help](${window.location.origin}/help)`}
+        />
+      );
+      for (const name of ["Stations", "Help"]) {
+        const link = screen.getByRole("link", { name });
+        expect(link).not.toHaveAttribute("target");
+      }
+    });
+
+    it("neutralises a javascript: URL", () => {
+      const { container } = render(
+        <Markdown source="[click](javascript:alert(1))" />
+      );
+      const hrefs = [...container.querySelectorAll("[href]")].map((el) =>
+        el.getAttribute("href")
+      );
+      expect(hrefs.some((h) => /javascript:/i.test(h ?? ""))).toBe(false);
+    });
+
+    it("links a bare URL (GFM autolink)", () => {
+      render(<Markdown source="Read https://docs.example.com/a today." />);
+      expect(
+        screen.getByRole("link", { name: /^https:\/\/docs\.example\.com\/a/ })
+      ).toHaveAttribute("href", "https://docs.example.com/a");
+    });
+  });
+
+  describe("images", () => {
+    it("renders an image as a link to it, loading nothing", () => {
+      const { container } = render(
+        <Markdown source="![chart](https://img.example.com/a.png)" />
+      );
+      expect(container.querySelector("img")).toBeNull();
+      const link = screen.getByRole("link", {
+        name: "Image: chart (opens in a new tab)",
+      });
+      expect(link).toHaveAttribute("href", "https://img.example.com/a.png");
+      expect(link).toHaveAttribute("target", "_blank");
+    });
+
+    it("names an image with no alt text by its URL", () => {
+      render(<Markdown source="![](https://img.example.com/b.png)" />);
+      expect(
+        screen.getByRole("link", {
+          name: "Image: https://img.example.com/b.png (opens in a new tab)",
+        })
+      ).toBeInTheDocument();
+    });
+
+    it("shows only the alt text for an unsafe image URL", () => {
+      const { container } = render(
+        <Markdown source="![tracker](javascript:alert(1))" />
+      );
+      expect(container.querySelector("img")).toBeNull();
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(container).toHaveTextContent("tracker");
+    });
+  });
+
+  describe("lists", () => {
+    it("keeps an ordered list's start", () => {
+      const { container } = render(<Markdown source={"3. three\n4. four"} />);
+      const ol = container.querySelector("ol");
+      expect(ol).toHaveAttribute("start", "3");
+      expect(within(ol as HTMLElement).getAllByRole("listitem")).toHaveLength(
+        2
+      );
+    });
+
+    it("nests a list inside a list item", () => {
+      const { container } = render(
+        <Markdown source={"1. outer\n   - inner a\n   - inner b"} />
+      );
+      expect(container.querySelector("ol > li > ul")).not.toBeNull();
+      expect(container.querySelectorAll("ul > li")).toHaveLength(2);
+    });
+
+    it("shows a task list's state without letting it be toggled", async () => {
+      render(<Markdown source={"- [x] done\n- [ ] todo"} />);
+      const boxes = screen.getAllByRole("checkbox");
+      expect(boxes).toHaveLength(2);
+      boxes.forEach((box) => expect(box).toBeDisabled());
+      expect(boxes[0]).toBeChecked();
+      expect(boxes[1]).not.toBeChecked();
+      await userEvent.click(boxes[1]);
+      expect(boxes[1]).not.toBeChecked();
+    });
+  });
+
+  it("renders a blockquote", () => {
+    const { container } = render(<Markdown source="> quoted" />);
+    expect(container.querySelector("blockquote")).toHaveTextContent("quoted");
+  });
+
+  it("renders inline code in the theme's monospace", () => {
+    const { container } = render(<Markdown source="Run `npm test` now." />);
+    const code = container.querySelector("p code");
+    expect(code).toHaveTextContent("npm test");
+    expect(code).toHaveClass("MuiTypography-monospace");
   });
 
   it("marks its root with its density and tone for the theme", () => {

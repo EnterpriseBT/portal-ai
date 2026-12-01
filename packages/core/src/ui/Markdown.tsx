@@ -2,7 +2,10 @@ import React, { useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Box from "@mui/material/Box";
+import Link from "@mui/material/Link";
 import Typography from "@mui/material/Typography";
+
+import { VisuallyHidden } from "./VisuallyHidden.js";
 
 /** The level a markdown `#` heading renders at. Never 1: the page owns it. */
 export type MarkdownHeadingBase = 2 | 3 | 4 | 5 | 6;
@@ -50,6 +53,20 @@ export function isExternalHref(
 
 const HEADING_DEPTHS = [1, 2, 3, 4, 5, 6] as const;
 
+/** A link, opening an external one in a new tab and saying so (#1138). */
+const MarkdownLink: React.FC<{
+  href: string;
+  children: React.ReactNode;
+}> = ({ href, children }) =>
+  isExternalHref(href) ? (
+    <Link href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+      <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
+    </Link>
+  ) : (
+    <Link href={href}>{children}</Link>
+  );
+
 /** The element map for a given heading base. Built once per base. */
 function buildComponents(
   headingBase: MarkdownHeadingBase,
@@ -72,6 +89,28 @@ function buildComponents(
         component="p"
         {...props}
       />
+    ),
+    // An unsafe URL arrives emptied by react-markdown's urlTransform, so
+    // it renders as its text rather than a dead or dangerous link.
+    a: ({ href, children }) =>
+      href ? (
+        <MarkdownLink href={href}>{children}</MarkdownLink>
+      ) : (
+        <>{children}</>
+      ),
+    // #1138: never an <img>. Loading it would fetch a URL the agent wrote
+    // (a tracking pixel, new browser egress), so it's a link to it.
+    img: ({ src, alt }) => {
+      const url = typeof src === "string" ? src : "";
+      if (!url) return <>{alt ?? ""}</>;
+      return <MarkdownLink href={url}>{`Image: ${alt || url}`}</MarkdownLink>;
+    },
+    // Inline code; a fenced block's code (inside <pre>) is handled with
+    // its <pre> (the code-block slice).
+    code: ({ node: _node, className, children }) => (
+      <Typography component="code" variant="monospace" className={className}>
+        {children}
+      </Typography>
     ),
   };
 }
