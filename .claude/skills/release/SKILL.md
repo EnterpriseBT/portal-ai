@@ -5,7 +5,7 @@ description: Cut a production release (vX.Y.Z) — pre-release checks (migration
 
 # /release — cut a production release
 
-A prod release is a **published GitHub release** whose tag is `vMAJOR.MINOR.PATCH` on `main` (`docs/PROD_DEPLOY.runbook.md` → "Cutting a release"). Since #1128 every release also ships **user-facing release notes**: users read them under Help → Version history, and each signed-in user sees "You're on version X" once. The notes are compiled from `release-notes/unreleased/` by a **release-prep PR that must merge before the tag**; `deploy-prod`'s `release-notes-preflight` job refuses a tag whose tree still holds user-visible entries.
+A prod release is a **published GitHub release** whose tag is `vMAJOR.MINOR.PATCH` on `main` (`docs/PROD_DEPLOY.runbook.md` → "Cutting a release"). Since #1128 every release also ships **user-facing release notes**: users read them under Help → Version history, and each signed-in user sees "Version X has new release notes" once. The notes are compiled from `release-notes/unreleased/` by a **release-prep PR that must merge before the tag**; `deploy-prod`'s `release-notes-preflight` job refuses a tag whose tree still holds user-visible entries.
 
 **The user publishes; you prepare.** Publishing a release deploys to prod. Draft, check and propose; never publish, tag, merge or approve a deploy on the user's behalf. Confirm every prod or AWS mutation first.
 
@@ -60,6 +60,7 @@ git diff --stat                          # the data file, and the deleted entrie
 - Run `npm run lint:release-notes` and the core content tests (`cd packages/core && npm run test:unit -- --testPathPattern='content/'`).
 - Commit `chore(release): compile release notes for vX.Y.Z`, push, and open the PR (no `Closes`). Its body lists the version's notes and the merge-gate checklist; code-review may be waived as "generated release notes; copy reviewed by <user>".
 - **The user merges it.** The tag must point at a `main` commit that carries the notes.
+- **A note merged after the prep PR, before the tag?** Open a second prep PR with `npm run release-notes:compile -- --version vX.Y.Z --amend`. It folds the late notes into the same untagged version. Never amend a version that's already tagged.
 
 ### 5. Draft the GitHub release
 
@@ -80,7 +81,7 @@ When the user has published it, watch `Deploy Prod`:
 - The suites pass.
 - `deploy-infra` → `deploy-frontend` + `deploy-backend` → `verify-login` all pass.
 
-A red `release-notes-preflight` means the tag was cut before the prep PR merged. Nothing deployed: the user deletes the release and its tag, then re-tags after the merge (runbook troubleshooting table). Report the outcome plainly, including any red job.
+A red `release-notes-preflight` means the tag was cut before the prep PR merged (or a note merged after it: amend, step 4), or the compiled version doesn't match the tag. Nothing deployed: the user deletes the release and its tag, then re-tags after the merge (runbook troubleshooting table). Report the outcome plainly, including any red job.
 
 ### 7. Record it
 

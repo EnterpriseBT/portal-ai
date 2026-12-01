@@ -43,8 +43,9 @@ An agent (Claude Code) runs these steps through `/release [vX.Y.Z]` (`.claude/sk
 2. **Compile the users' release notes (#1128).** On a branch off `main`, run `npm run release-notes:compile -- --version v<major>.<minor>.<patch>` with the version you're about to tag. It writes that version's notes into `packages/core/src/content/release-notes.data.ts`, grouped as new features / updates / bug fixes, and deletes `release-notes/unreleased/`'s entries.
    - Read the compiled copy as a user would, and edit it there. It must name no customer, org or internal detail.
    - Open the release-prep PR, get it green and merge it. **Merge before tagging:** the tag must point at a commit that carries the notes.
+   - If a PR with a note merges after the prep PR but before you tag, fold it in with `--amend` in a second prep PR (same version). Never amend a version that's already tagged: its users have read those notes.
    - When every entry was `kind: none`, compile writes no notes and users see no notice. Merge the PR anyway, since it clears the entries.
-   - Users read these under Help → Version history, and each signed-in user sees "You're on version X" once.
+   - Users read these under Help → Version history, and each signed-in user sees "Version X has new release notes" once.
 3. GitHub → Releases → **Draft a new release**. Create a tag (`v<major>.<minor>.<patch>`) against `main`.
 4. Write the GitHub release notes. **These are the deployment journal** — the reason the trigger is a release rather than a manual dispatch. Say what changed, not just which PRs merged. They're for contributors and operators; users read the compiled notes from step 2, not these.
 5. **Publish**. Both workflows start.
@@ -120,7 +121,8 @@ A prod config change republishes the site with no code change: `portalops vars s
 | Migrate task exits non-zero otherwise | a real migration failure | Do **not** re-run blindly. Read the task logs; the pre-migration snapshot is the way back |
 | `s3 sync` succeeds but the site is stale | CloudFront cache | The invalidation step runs automatically; check it, then wait for propagation |
 | A release deploys nothing | it was not *published* (still a draft) | Publish it |
-| `release-notes-preflight` fails: "still has N uncompiled release note(s)" | the tag was cut before the release-prep PR merged (Cutting a release, step 2) | Nothing deployed. Delete the release and its tag, merge the release-prep PR, then tag the new `main` and publish again |
+| `release-notes-preflight` fails: "still has N uncompiled release note(s)" | the tag was cut before the release-prep PR merged (Cutting a release, step 2), or a PR with a note merged after it | Nothing deployed. Delete the release and its tag. If the prep PR never merged, merge it. If it did and notes came after it, open a second prep PR with `npm run release-notes:compile -- --version v<same version> --amend`, which folds them into the same version. Then tag the new `main` and publish again |
+| `release-notes-preflight` fails: "the newest compiled release notes are for X, newer than the tag" | the prep PR compiled a different version than the tag | Nothing deployed. Tag the version that was compiled, or fix the version in a new prep PR |
 | `deploy-site-prod` exits with a notice and publishes nothing | `PROD_SITE_CONFIG_URL` is unset | Intended until activation — see § *Activating www.portalsai.io* |
 | The site preflight fails the deploy | contacts unresolved or the tier list is empty | `portalops vars set {SUPPORT,SALES,ADMIN}_EMAIL --env prod`; `portalops tier apply --env prod`. The last good site stays live — that is the point of failing closed |
 | `portalsai.io` does not resolve, but `www` does | the site stack was deployed without `ApexDomain` | Confirm `deploy-site-prod.yml` passes `apex-domain: portalsai.io`, then re-run. The apex record and alias are both conditional on it (#404) |

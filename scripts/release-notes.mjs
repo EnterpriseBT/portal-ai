@@ -9,10 +9,11 @@
  *       (`kind: none` when nothing changes for users), and every entry in the
  *       tree must be valid. Diffs from the merge base with origin/main.
  *       (`npm run lint:release-notes` runs the self-test, then this.)
- *   node scripts/release-notes.mjs compile --version vX.Y.Z [--date YYYY-MM-DD]
+ *   node scripts/release-notes.mjs compile --version vX.Y.Z [--date YYYY-MM-DD] [--amend]
  *       The release-prep step (`npm run release-notes:compile -- --version …`):
  *       writes the version's record into the core data file and deletes the
- *       entries. Merge that PR, then cut the tag.
+ *       entries. Merge that PR, then cut the tag. --amend folds notes that
+ *       merged after the prep PR into the same, still-untagged version.
  *   node scripts/release-notes.mjs preflight --version <tag>
  *       deploy-prod: refuse a tag whose tree still has user-visible entries.
  */
@@ -84,9 +85,10 @@ function runCheck() {
 function runCompile(args) {
   const version = flag(args, "--version");
   const date = flag(args, "--date") ?? new Date().toISOString().slice(0, 10);
+  const amend = args.includes("--amend");
   let result;
   try {
-    result = compile({ root: ROOT, version, date });
+    result = compile({ root: ROOT, version, date, amend });
   } catch (err) {
     fail([err.message]);
   }
@@ -110,9 +112,17 @@ function runCompile(args) {
 
 function runPreflight(args) {
   const version = flag(args, "--version");
-  const failures = preflight({ version, entries: readEntries(ROOT) });
+  const records = readDataFile(fs.readFileSync(path.join(ROOT, DATA_FILE), "utf8"));
+  const failures = preflight({ version, entries: readEntries(ROOT), records });
   if (failures.length) fail(failures);
+  const newest = records[0];
   console.log(`✓ ${version}: no uncompiled release notes`);
+  if (!newest || compareVersions(newest.version, version) < 0) {
+    // Expected when every entry since the last release was `kind: none`.
+    console.log(
+      `  Note: ${version} has no release notes of its own (newest: ${newest ? newest.version : "none"}), so users see no notice for it.`
+    );
+  }
 }
 
 // ── Self-test ───────────────────────────────────────────────────────────────
@@ -202,6 +212,11 @@ const CASES = [
       changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "A", path: `${UNRELEASED_DIR}/2-b.md` }],
       entries: [{ file: `${UNRELEASED_DIR}/2-b.md`, text: entry("none", "Internal refactor.") }],
     }).length === 0],
+  ["check: editing another PR's existing entry doesn't count", () =>
+    checkBranch({
+      changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "M", path: `${UNRELEASED_DIR}/1127-x.md` }],
+      entries: [{ file: `${UNRELEASED_DIR}/1127-x.md`, text: entry("update", GOOD) }],
+    }).length === 1],
   ["check: a deleted entry doesn't count", () =>
     checkBranch({
       changes: [{ status: "M", path: "apps/api/src/a.ts" }, { status: "D", path: `${UNRELEASED_DIR}/2-b.md` }],
@@ -267,6 +282,19 @@ const CASES = [
     return throws(() => compile({ root, version: "v1.4.0", date: "2026-12-10" })) &&
       fs.existsSync(path.join(root, UNRELEASED_DIR, "1-a.md"));
   }],
+  ["compile: --amend folds late notes into the same untagged version", () => {
+    const root = tmpRepo({ "9-late.md": entry("fix", "Maps load again.") }, [RECORD_140]);
+    const { record } = compile({ root, version: "v1.4.0", date: "2026-12-12", amend: true });
+    const data = readDataFile(fs.readFileSync(path.join(root, DATA_FILE), "utf8"));
+    return record.date === "2026-12-10" && data.length === 1 &&
+      data[0].features.join() === GOOD && data[0].fixes.join() === "Maps load again." &&
+      fs.readdirSync(path.join(root, UNRELEASED_DIR)).join() === "README.md";
+  }],
+  ["compile: --amend refuses a version that isn't the newest compiled one", () => {
+    const root = tmpRepo({ "9-late.md": entry("fix", "Maps load again.") }, [RECORD_140]);
+    return throws(() => compile({ root, version: "v1.5.0", date: "2026-12-12", amend: true })) &&
+      throws(() => compile({ root: tmpRepo({}), version: "v1.4.0", date: "2026-12-12", amend: true }));
+  }],
   ["compile: refuses a version without the v prefix", () =>
     throws(() => compile({ root: tmpRepo({}), version: "1.4.0", date: "2026-12-10" }))],
   // preflight
@@ -276,6 +304,11 @@ const CASES = [
     preflight({ version: "v1.4.0", entries: [{ file: "x/1-a.md", text: entry("none") }] }).length === 0],
   ["preflight: an empty dir passes", () => preflight({ version: "v1.4.0", entries: [] }).length === 0],
   ["preflight: a bad tag fails", () => preflight({ version: "1.4", entries: [] }).length === 1],
+  ["preflight: notes compiled for a newer version than the tag fail", () =>
+    preflight({ version: "v1.4.0", entries: [], records: [{ ...RECORD_140, version: "1.5.0" }] }).length === 1],
+  ["preflight: notes for the tag, or older ones, pass", () =>
+    preflight({ version: "v1.4.0", entries: [], records: [RECORD_140] }).length === 0 &&
+    preflight({ version: "v1.4.1", entries: [], records: [RECORD_140] }).length === 0],
 ];
 
 function selfTest() {

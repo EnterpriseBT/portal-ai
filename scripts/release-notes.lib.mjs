@@ -186,8 +186,10 @@ export function checkBranch({ changes, entries }) {
   }
 
   const changed = changes.map((c) => c.path);
+  // Only a note this branch adds (or renames in) is its own. Editing a note
+  // already on main, another PR's, doesn't stand in for one.
   const addedEntry = changes.some(
-    (c) => (c.status === "A" || c.status === "M" || c.status === "R" || c.status === "C") &&
+    (c) => (c.status === "A" || c.status === "R" || c.status === "C") &&
       isEntryPath(c.path)
   );
   if (requiresEntry(changed) && !addedEntry) {
@@ -288,8 +290,13 @@ export { readEntries };
  * Compile the unreleased entries into `version`'s record at the head of the
  * data file, then delete the entries. Returns `{ record, removed }`; `record`
  * is null when every entry was `none` (nothing is written to the data file).
+ *
+ * `amend`: fold the entries into the newest record, which must already be
+ * `version`. That's for a note that merged after the release-prep PR but
+ * before the tag. Only valid while `version` is untagged: once it ships, its
+ * notes are what its users read.
  */
-export function compile({ root, version, date }) {
+export function compile({ root, version, date, amend = false }) {
   if (!parseVersion(version) || !version.startsWith("v")) {
     throw new Error(`--version must be a tag like v1.4.0, got "${version}"`);
   }
@@ -315,15 +322,33 @@ export function compile({ root, version, date }) {
   const dataPath = path.join(root, DATA_FILE);
   const existing = readDataFile(fs.readFileSync(dataPath, "utf8"));
   const newest = existing[0];
-  if (newest && compareVersions(version, newest.version) <= 0) {
+  const sameAsNewest = newest && compareVersions(version, newest.version) === 0;
+  if (amend && !sameAsNewest) {
     throw new Error(
-      `${version} is not newer than the newest compiled release, ${newest.version}`
+      `--amend adds to the newest compiled release, but that is ${newest ? newest.version : "none"}, not ${version}`
+    );
+  }
+  if (!amend && newest && compareVersions(version, newest.version) <= 0) {
+    throw new Error(
+      `${version} is not newer than the newest compiled release, ${newest.version}` +
+        (sameAsNewest
+          ? `. If ${version} isn't tagged yet and a note merged after its release-prep PR, add it with --amend.`
+          : "")
     );
   }
 
-  const record = compileRecord(parsed, version, date);
-  if (record) {
-    fs.writeFileSync(dataPath, renderDataFile([record, ...existing]));
+  const added = compileRecord(parsed, version, date);
+  let record = added;
+  if (amend && added) {
+    record = {
+      ...newest,
+      features: [...newest.features, ...added.features],
+      updates: [...newest.updates, ...added.updates],
+      fixes: [...newest.fixes, ...added.fixes],
+    };
+    fs.writeFileSync(dataPath, renderDataFile([record, ...existing.slice(1)]));
+  } else if (added) {
+    fs.writeFileSync(dataPath, renderDataFile([added, ...existing]));
   }
   for (const { file } of files) fs.rmSync(path.join(root, file));
   return { record, removed: files.map((f) => f.file) };
@@ -334,11 +359,20 @@ export function compile({ root, version, date }) {
  * unreleased entries was cut before its release-prep PR merged. Returns the
  * failure messages; empty means pass.
  */
-export function preflight({ version, entries }) {
+export function preflight({ version, entries, records = [] }) {
   if (!/^v\d+\.\d+\.\d+$/.test(version ?? "")) {
     return [`release tag "${version}" is not vMAJOR.MINOR.PATCH`];
   }
   const failures = [];
+  // Notes compiled for a newer version than the tag would announce a release
+  // these users aren't on (a typo in --version, or the wrong tag).
+  const newest = records[0];
+  if (newest && compareVersions(newest.version, version) > 0) {
+    failures.push(
+      `the newest compiled release notes are for ${newest.version}, newer than the tag ${version}. ` +
+        "Compile with the version you're tagging, or tag the version you compiled."
+    );
+  }
   const pending = [];
   for (const { file, text } of entries) {
     try {
@@ -351,7 +385,8 @@ export function preflight({ version, entries }) {
     failures.push(
       `${version} still has ${pending.length} uncompiled release note(s): ${pending.join(", ")}. ` +
         `Merge the release-prep PR (npm run release-notes:compile -- --version ${version}) ` +
-        "before tagging, then re-publish the release."
+        "before tagging, then re-publish the release. If the prep PR already merged and " +
+        "these notes came after it, add them with --amend in a second prep PR."
     );
   }
   return failures;
