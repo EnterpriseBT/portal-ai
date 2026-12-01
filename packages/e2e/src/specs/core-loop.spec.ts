@@ -109,12 +109,13 @@ test("a new org walks the core loop", async ({ page }) => {
     await page.waitForURL(/\/stations\/[0-9a-f-]{36}/);
   });
 
-  await test.step("open a portal on it", async () => {
-    // The station page's own button: the header's split button is "Open
-    // Portal in <station>" once the station loads (#1075).
+  await test.step("launch a portal on it", async () => {
+    // The station page's own button: the header's split button is "Launch
+    // Portal in <station>" once the station loads (#1075). #1139: Launch
+    // Portal creates; a new station has no portal to Open yet.
     await page
       .getByRole("main")
-      .getByRole("button", { name: "Open Portal" })
+      .getByRole("button", { name: "Launch Portal" })
       .click();
     await page.waitForURL(/\/portals\/[0-9a-f-]{36}/);
     await expect(

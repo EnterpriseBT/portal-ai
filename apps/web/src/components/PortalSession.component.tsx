@@ -648,7 +648,13 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
   // newest row must still be the caller's question and they must be able to
   // write. Checked once per portal, so a refetch never opens another; the
   // server replays a turn that's already answered (#504).
-  const portalLoaded = portalQuery.data !== undefined;
+  // #1139 code review: with a question just handed over, only messages
+  // fetched on this visit count. A portal viewed minutes ago renders its
+  // cached messages first, whose newest row is the old answer, and the
+  // check runs once.
+  const portalLoaded =
+    portalQuery.data !== undefined &&
+    (!pendingFirstTurn || portalQuery.isFetchedAfterMount);
   const newestRole = serverMessages[serverMessages.length - 1]?.role;
   const resumeCheckedRef = useRef<string | null>(null);
   const { isStreaming } = streamState;

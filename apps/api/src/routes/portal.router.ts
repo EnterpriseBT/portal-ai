@@ -18,6 +18,7 @@ import { invalidPayload } from "../utils/zod-issue.util.js";
 import { DbService } from "../services/db.service.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import { AgentTurnCeilingService } from "../services/agent-turn-ceiling.service.js";
+import { PortalTurnGuardService } from "../services/portal-turn-guard.service.js";
 import {
   portals,
   portalMessages,
@@ -641,6 +642,12 @@ portalRouter.delete(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: The portal's newest turn is still generating (PORTAL_TURN_IN_PROGRESS, #1139). Nothing is written or counted against the turn ceiling
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       429:
  *         description: The org's agent-turn ceiling refused the turn (AGENT_TURN_LIMITED). Nothing is written
  *         headers:
@@ -879,28 +886,54 @@ portalRouter.post(
         );
       }
 
-      // #498: the un-charged agent-turn ceiling gates HERE — before the
-      // user row is written and before any stream/model call exists, so a
-      // denial costs nothing and can never land mid-turn. (The SSE route
-      // stays ungated on purpose: it auto-reconnects.)
-      const admission =
-        await AgentTurnCeilingService.checkAdmission(organizationId);
-      if (!admission.allowed) {
-        res.set("Retry-After", String(admission.retryAfterSeconds));
+      // #1139: one turn at a time. A send while the newest turn is still
+      // generating (another tab, or the dashboard's start box) is refused
+      // before it's written or counted against the ceiling below.
+      // The claim covers the gap before the reply's stream takes the turn
+      // lock (#1139 code review): it's atomic, so of two sends in that gap
+      // only one passes.
+      if (
+        (await PortalTurnGuardService.isTurnInProgress(id)) ||
+        !(await PortalTurnGuardService.claimSend(id))
+      ) {
         return next(
           new ApiError(
-            429,
-            ApiCode.AGENT_TURN_LIMITED,
-            AgentTurnCeilingService.refusalMessage(admission)
+            409,
+            ApiCode.PORTAL_TURN_IN_PROGRESS,
+            "This portal is still answering. Wait for the reply, then send again."
           )
         );
       }
+      // From here a refusal or failure writes no message, so it gives the
+      // claim back rather than holding the portal for its TTL.
+      let written = false;
+      try {
+        // #498: the un-charged agent-turn ceiling gates HERE — before the
+        // user row is written and before any stream/model call exists, so a
+        // denial costs nothing and can never land mid-turn. (The SSE route
+        // stays ungated on purpose: it auto-reconnects.)
+        const admission =
+          await AgentTurnCeilingService.checkAdmission(organizationId);
+        if (!admission.allowed) {
+          res.set("Retry-After", String(admission.retryAfterSeconds));
+          return next(
+            new ApiError(
+              429,
+              ApiCode.AGENT_TURN_LIMITED,
+              AgentTurnCeilingService.refusalMessage(admission)
+            )
+          );
+        }
 
-      await PortalService.addMessage(
-        id,
-        { role: "user", content: parsed.data.message },
-        req.application!.metadata.userId
-      );
+        await PortalService.addMessage(
+          id,
+          { role: "user", content: parsed.data.message },
+          req.application!.metadata.userId
+        );
+        written = true;
+      } finally {
+        if (!written) await PortalTurnGuardService.releaseSendClaim(id);
+      }
 
       logger.info({ portalId: id }, "User message added");
 

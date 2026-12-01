@@ -53,6 +53,9 @@ const { app } = await import("../../../app.js");
 const { AgentTurnCeilingService } =
   await import("../../../services/agent-turn-ceiling.service.js");
 const { DbService } = await import("../../../services/db.service.js");
+const { PortalTurnGuardService } =
+  await import("../../../services/portal-turn-guard.service.js");
+const { getRedisClient } = await import("../../../utils/redis.util.js");
 const { stations, stationToolpacks, portals, portalMessages, portalResults } =
   schema;
 
@@ -1228,6 +1231,261 @@ describe("Portal Router", () => {
         .expect(400);
       expect(res.body.code).toBe(ApiCode.PORTAL_INVALID_PAYLOAD);
       expect(res.body.message).toMatch(/^Invalid message payload: /);
+    });
+
+    // #1139: a send while the portal's newest turn is still generating is
+    // refused before anything is written or counted, so a second tab (or the
+    // dashboard's start box) can't interleave two turns.
+    describe("while a turn is in progress (#1139)", () => {
+      const seedPortalWithPendingTurn = async () => {
+        const { organizationId } = await seedUserAndOrg(
+          db as ReturnType<typeof drizzle>,
+          AUTH0_ID
+        );
+        const station = createStation(organizationId);
+        await insertStation(db as ReturnType<typeof drizzle>, station);
+        const portal = createPortal(organizationId, station.id);
+        await (db as ReturnType<typeof drizzle>)
+          .insert(portals)
+          .values(portal as never);
+        const pendingId = generateId();
+        await (db as ReturnType<typeof drizzle>).insert(portalMessages).values({
+          id: pendingId,
+          portalId: portal.id,
+          organizationId,
+          role: "user",
+          blocks: [{ type: "text", content: "First question" }],
+          created: Date.now(),
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+        const lockKey = PortalTurnGuardService.turnLockKey(
+          portal.id,
+          pendingId
+        );
+        return { organizationId, station, portal, lockKey };
+      };
+      const lockKeys: string[] = [];
+      const holdLock = async (key: string) => {
+        lockKeys.push(key);
+        await getRedisClient().set(key, "1", "PX", 60_000);
+      };
+      afterEach(async () => {
+        if (lockKeys.length) await getRedisClient().del(...lockKeys);
+        lockKeys.length = 0;
+        jest.restoreAllMocks();
+      });
+
+      const userRows = async (portalId: string) =>
+        (db as ReturnType<typeof drizzle>)
+          .select()
+          .from(portalMessages)
+          .where(eq(portalMessages.portalId, portalId));
+
+      it("answers 409 PORTAL_TURN_IN_PROGRESS, writing nothing and counting nothing", async () => {
+        const { portal, lockKey } = await seedPortalWithPendingTurn();
+        await holdLock(lockKey);
+        const admission = jest.spyOn(AgentTurnCeilingService, "checkAdmission");
+
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second question" })
+          .expect(409);
+
+        expect(res.body.code).toBe(ApiCode.PORTAL_TURN_IN_PROGRESS);
+        expect(res.body.message).toBe(
+          "This portal is still answering. Wait for the reply, then send again."
+        );
+        expect(admission).not.toHaveBeenCalled();
+        expect(await userRows(portal.id)).toHaveLength(1);
+      });
+
+      it("accepts the send once the turn's lock is released", async () => {
+        const { portal, lockKey } = await seedPortalWithPendingTurn();
+        await holdLock(lockKey);
+        await getRedisClient().del(lockKey);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second question" })
+          .expect(200);
+        expect(await userRows(portal.id)).toHaveLength(2);
+      });
+
+      it("answers 404 for a deleted station before the 409", async () => {
+        const { station, portal, lockKey } = await seedPortalWithPendingTurn();
+        await holdLock(lockKey);
+        await (db as ReturnType<typeof drizzle>)
+          .update(stations)
+          .set({ deleted: Date.now(), deletedBy: "SYSTEM_TEST" } as never)
+          .where(eq(stations.id, station.id));
+
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second question" })
+          .expect(404);
+        expect(res.body.code).toBe(ApiCode.STATION_NOT_FOUND);
+      });
+
+      it("ignores a lock held for an older message", async () => {
+        const { organizationId, portal, lockKey } =
+          await seedPortalWithPendingTurn();
+        await holdLock(lockKey);
+        // The pending turn was answered; its lock is a leftover the TTL
+        // would reap.
+        await (db as ReturnType<typeof drizzle>).insert(portalMessages).values({
+          id: generateId(),
+          portalId: portal.id,
+          organizationId,
+          role: "assistant",
+          blocks: [{ type: "text", content: "An answer" }],
+          created: Date.now() + 1000,
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second question" })
+          .expect(200);
+      });
+    });
+
+    // #1139 code review: the turn lock is only taken when the reply starts
+    // streaming, after the message is saved. A short per-portal claim, taken
+    // atomically with the check, covers that gap.
+    describe("a second send before the reply starts (#1139)", () => {
+      const seedPortal = async () => {
+        const { organizationId } = await seedUserAndOrg(
+          db as ReturnType<typeof drizzle>,
+          AUTH0_ID
+        );
+        const station = createStation(organizationId);
+        await insertStation(db as ReturnType<typeof drizzle>, station);
+        const portal = createPortal(organizationId, station.id);
+        await (db as ReturnType<typeof drizzle>)
+          .insert(portals)
+          .values(portal as never);
+        return portal;
+      };
+      const claimKey = (portalId: string) => `portal-send:${portalId}`;
+      const portalIds: string[] = [];
+      afterEach(async () => {
+        if (portalIds.length) {
+          await getRedisClient().del(...portalIds.map(claimKey));
+        }
+        portalIds.length = 0;
+        jest.restoreAllMocks();
+      });
+
+      it("refuses the second of two sends, keeping one message", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(200);
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second" })
+          .expect(409);
+
+        expect(res.body.code).toBe(ApiCode.PORTAL_TURN_IN_PROGRESS);
+        const rows = await (db as ReturnType<typeof drizzle>)
+          .select()
+          .from(portalMessages)
+          .where(eq(portalMessages.portalId, portal.id));
+        expect(rows).toHaveLength(1);
+      });
+
+      it("accepts a send once the reply took over the claim", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(200);
+        await PortalTurnGuardService.releaseSendClaim(portal.id);
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "Second" })
+          .expect(200);
+      });
+
+      it("releases the claim when the turn ceiling refuses the send", async () => {
+        const portal = await seedPortal();
+        portalIds.push(portal.id);
+        jest
+          .spyOn(AgentTurnCeilingService, "checkAdmission")
+          .mockResolvedValue({
+            allowed: false,
+            retryAfterSeconds: 30,
+          } as never);
+        jest
+          .spyOn(AgentTurnCeilingService, "refusalMessage")
+          .mockReturnValue("Too many");
+
+        await request(app)
+          .post(`/api/portals/${portal.id}/messages`)
+          .send({ message: "First" })
+          .expect(429);
+        expect(await getRedisClient().exists(claimKey(portal.id))).toBe(0);
+      });
+    });
+
+    describe("PortalMessagesRepository.findNewest (#1139)", () => {
+      it("returns the newest row, breaking a created tie by id", async () => {
+        const { organizationId } = await seedUserAndOrg(
+          db as ReturnType<typeof drizzle>,
+          AUTH0_ID
+        );
+        const station = createStation(organizationId);
+        await insertStation(db as ReturnType<typeof drizzle>, station);
+        const portal = createPortal(organizationId, station.id);
+        await (db as ReturnType<typeof drizzle>)
+          .insert(portals)
+          .values(portal as never);
+        const at = Date.now();
+        const row = (id: string, role: string, created: number) => ({
+          id,
+          portalId: portal.id,
+          organizationId,
+          role,
+          blocks: [{ type: "text", content: id }],
+          created,
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        });
+        await (db as ReturnType<typeof drizzle>)
+          .insert(portalMessages)
+          .values([
+            row("msg-a", "user", at),
+            row("msg-c", "assistant", at + 1000),
+            row("msg-b", "user", at + 1000),
+          ] as never);
+
+        const newest = await DbService.repository.portalMessages.findNewest(
+          portal.id
+        );
+        expect(newest?.id).toBe("msg-c");
+      });
+
+      it("returns null for a portal with no messages", async () => {
+        expect(
+          await DbService.repository.portalMessages.findNewest(generateId())
+        ).toBeNull();
+      });
     });
 
     // #1079: the send route shares the portal message limit.

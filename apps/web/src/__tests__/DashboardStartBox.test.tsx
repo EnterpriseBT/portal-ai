@@ -9,7 +9,12 @@ import type { PortalLauncher } from "../utils/use-portal-launcher.util";
 
 type Row = { id: string; name: string };
 // The caller's recently opened portals, newest first, with their stations.
-let mockRecentPortals: { stationId: string; stationName?: string | null }[];
+let mockRecentPortals: {
+  id: string;
+  name: string;
+  stationId: string;
+  stationName?: string | null;
+}[];
 // The org's stations, newest first (an empty query's last source).
 let mockNewestStations: Row[];
 const mockStationsList = jest.fn(
@@ -47,6 +52,7 @@ const launcherWith = (
   station: { id: "s-last", name: "Ops" },
   pageStation: null,
   favoriteStations: [{ id: "s-fav", name: "Finance" }],
+  recentPortals: [],
   settling: false,
   gate: { kind: "allow" } as ActionGate,
   pending: false,
@@ -58,7 +64,7 @@ const launcherWith = (
     onSubmit: jest.fn(),
     serverError: null,
   },
-  startBox: { onStart, serverError: null },
+  startBox: { onStart, onSend: jest.fn(), sending: false, serverError: null },
   ...overrides,
 });
 
@@ -74,7 +80,9 @@ beforeEach(() => {
   onStart.mockReset();
   mockStationsList.mockClear();
   mockPortalsList.mockClear();
-  mockRecentPortals = [{ stationId: "s-last", stationName: "Ops" }];
+  mockRecentPortals = [
+    { id: "p-1", name: "Chat 1", stationId: "s-last", stationName: "Ops" },
+  ];
   mockNewestStations = [];
 });
 
@@ -160,6 +168,8 @@ describe("DashboardStartBox (#1079)", () => {
     launcherWith({
       startBox: {
         onStart,
+        onSend: jest.fn(),
+        sending: false,
         serverError: { message: "Couldn't start", code: "PORTAL_FAILED" },
       },
     });
@@ -182,10 +192,10 @@ describe("DashboardStartBox (#1079)", () => {
   describe("suggestions for an empty search", () => {
     it("lists recent portals' stations, then favorites, then the newest, five at most", async () => {
       mockRecentPortals = [
-        { stationId: "s-a", stationName: "Alpha" },
-        { stationId: "s-b", stationName: "Beta" },
+        { id: "p-2", name: "Chat 2", stationId: "s-a", stationName: "Alpha" },
+        { id: "p-3", name: "Chat 3", stationId: "s-b", stationName: "Beta" },
         // A second portal on Alpha counts once.
-        { stationId: "s-a", stationName: "Alpha" },
+        { id: "p-4", name: "Chat 4", stationId: "s-a", stationName: "Alpha" },
       ];
       mockNewestStations = [
         { id: "s-new1", name: "Newest" },
@@ -204,8 +214,10 @@ describe("DashboardStartBox (#1079)", () => {
       await userEvent.click(
         screen.getByRole("button", { name: /Alpha, station/ })
       );
-      // Grouped by why each is listed, as the Open Portal menu groups.
+      // Grouped by why each is listed, as the Launch Portal menu groups.
+      // #1139: the caller's latest portals lead, to continue one.
       expect(await listedGroups()).toEqual([
+        { group: "Recent portals", names: ["Chat 2", "Chat 3", "Chat 4"] },
         { group: "Recent stations", names: ["Alpha", "Beta"] },
         { group: "Favorite stations", names: ["Finance"] },
         { group: "More stations", names: ["Newest", "Newer"] },
@@ -225,14 +237,16 @@ describe("DashboardStartBox (#1079)", () => {
 
     it("skips a recent portal whose station has no name to show", async () => {
       mockRecentPortals = [
-        { stationId: "s-gone", stationName: null },
-        { stationId: "s-last", stationName: "Ops" },
+        { id: "p-5", name: "Chat 5", stationId: "s-gone", stationName: null },
+        { id: "p-6", name: "Chat 6", stationId: "s-last", stationName: "Ops" },
       ];
       render(<Box launcher={launcherWith()} />);
       await userEvent.click(
         screen.getByRole("button", { name: /Ops, station/ })
       );
+      // #1139: nor offers its portal, which a send would be refused in.
       expect(await listedGroups()).toEqual([
+        { group: "Recent portals", names: ["Chat 6"] },
         { group: "Recent stations", names: ["Ops"] },
         { group: "Favorite stations", names: ["Finance"] },
       ]);
@@ -272,7 +286,14 @@ describe("DashboardStartBox (#1079)", () => {
     });
 
     it("lists a favorite that's also recent once, under Recent stations, starred", async () => {
-      mockRecentPortals = [{ stationId: "s-fav", stationName: "Finance" }];
+      mockRecentPortals = [
+        {
+          id: "p-7",
+          name: "Chat 7",
+          stationId: "s-fav",
+          stationName: "Finance",
+        },
+      ];
       render(
         <Box
           launcher={launcherWith({
@@ -288,6 +309,7 @@ describe("DashboardStartBox (#1079)", () => {
         screen.getByRole("button", { name: /Finance, station/ })
       );
       expect(await listedGroups()).toEqual([
+        { group: "Recent portals", names: [expect.any(String)] },
         { group: "Recent stations", names: ["Finance"] },
         { group: "Favorite stations", names: ["Field"] },
       ]);
@@ -295,5 +317,56 @@ describe("DashboardStartBox (#1079)", () => {
         screen.getByRole("option", { name: "Finance" })
       ).toHaveAccessibleDescription("Favorite");
     });
+  });
+});
+
+describe("DashboardStartBox — recent portals (#1139)", () => {
+  it("sends a question into a picked recent portal through the launcher", async () => {
+    const onSend = jest.fn();
+    mockRecentPortals = [
+      {
+        id: "p-q3",
+        name: "Q3 review",
+        stationId: "s-last",
+        stationName: "Ops",
+      },
+    ];
+    render(
+      <Box
+        launcher={launcherWith({
+          startBox: { onStart, onSend, sending: false, serverError: null },
+        })}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Ops, station/ })
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: /Q3 review/ })
+    );
+    await userEvent.type(field(), "And by region?{Enter}");
+    expect(onSend).toHaveBeenCalledWith("p-q3", { message: "And by region?" });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+});
+
+describe("DashboardStartBox — a send in flight (#1139)", () => {
+  it("holds Start while the launcher sends", () => {
+    render(
+      <Box
+        launcher={launcherWith({
+          startBox: {
+            onStart,
+            onSend: jest.fn(),
+            sending: true,
+            serverError: null,
+          },
+        })}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Start" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 });

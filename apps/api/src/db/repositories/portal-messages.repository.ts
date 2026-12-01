@@ -4,7 +4,7 @@
  * Messages are immutable — only create and read operations are supported.
  */
 
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, isNull } from "drizzle-orm";
 
 import { portalMessages } from "../schema/index.js";
 import { db } from "../client.js";
@@ -57,6 +57,29 @@ export class PortalMessagesRepository extends Repository<
       .orderBy(desc(portalMessages.created))
       .limit(1);
     return row?.created ?? null;
+  }
+
+  /**
+   * #1139: the portal's newest message, or null when it has none. Ordered
+   * like `findByPortal`'s last row (created, then id), so it names the same
+   * row the stream route treats as the turn's state.
+   */
+  async findNewest(
+    portalId: string,
+    client: DbClient = db
+  ): Promise<PortalMessageSelect | null> {
+    const [row] = await (client as typeof db)
+      .select()
+      .from(portalMessages)
+      .where(
+        and(
+          eq(portalMessages.portalId, portalId),
+          isNull(portalMessages.deleted)
+        )
+      )
+      .orderBy(desc(portalMessages.created), desc(portalMessages.id))
+      .limit(1);
+    return (row as PortalMessageSelect | undefined) ?? null;
   }
 
   /** Hard-delete all messages for a portal. Returns the count deleted. */

@@ -18,6 +18,8 @@ const mockMutate = jest.fn();
 const mockCreateHook = jest.fn();
 const mockReset = jest.fn();
 const mockPortalsList = jest.fn();
+// #1139: the recent-portals query failed.
+let mockRecentFails = false;
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -57,10 +59,25 @@ jest.unstable_mockModule("../api/sdk", () => ({
     portals: {
       list: (params: unknown) => {
         mockPortalsList(params);
+        if (mockRecentFails) {
+          return {
+            data: undefined,
+            isPending: false,
+            isError: true,
+            error: { message: "Boom", code: "X" },
+          };
+        }
         return {
           data: {
             portals: mockLastPortalStationId
-              ? [{ id: "portal-0", stationId: mockLastPortalStationId }]
+              ? [
+                  {
+                    id: "portal-0",
+                    name: "Q3 review",
+                    stationId: mockLastPortalStationId,
+                    stationName: "Ops",
+                  },
+                ]
               : [],
           },
           isPending: false,
@@ -80,6 +97,12 @@ jest.unstable_mockModule("../api/sdk", () => ({
           error: mockCreateError,
         };
       },
+      // #1139: the start box's send, which the header never fires.
+      sendMessageTo: () => ({
+        mutateAsync: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
     },
   },
   queryKeys: {
@@ -117,6 +140,7 @@ beforeEach(() => {
   mockStale = {};
   mockFavorites = [{ id: "s-fav", name: "Finance" }];
   mockFavoritesPending = false;
+  mockRecentFails = false;
   mockGate = { kind: "allow" };
   mockCreateError = null;
   mockMutate.mockReset();
@@ -126,7 +150,7 @@ beforeEach(() => {
 
 const openMenu = async () => {
   await userEvent.click(
-    screen.getByRole("button", { name: "More ways to start a portal" })
+    screen.getByRole("button", { name: "Open or launch a portal" })
   );
   return screen.findByRole("menu");
 };
@@ -135,30 +159,36 @@ describe("NewPortalButton (#1075)", () => {
   it("starts a portal in the last-used station, refreshing portals and toasting a failure", async () => {
     render(<Button />);
     await userEvent.click(
-      screen.getByRole("button", { name: /^Open Portal in Ops$/ })
+      screen.getByRole("button", { name: /^Launch Portal in Ops$/ })
     );
     expect(mockMutate).toHaveBeenCalledWith(
       { stationId: "s-last" },
       expect.objectContaining({
         invalidate: [["portals"], ["stations", "list"]],
-        toast: { error: "Couldn't start the portal." },
+        toast: { error: "Couldn't launch the portal." },
       })
     );
   });
 
-  it("reads the caller's own last portal, without joining its station", () => {
+  // #1139: with its station joined, so the dashboard's Recent portals and
+  // the header's Open Portal rows read the same query (one cache key).
+  it("reads the caller's own latest portals, with their stations", () => {
     render(<Button />);
     expect(mockPortalsList).toHaveBeenCalledWith(
-      expect.objectContaining({ mine: "true", limit: 5, sortBy: "lastOpened" })
+      expect.objectContaining({
+        mine: "true",
+        limit: 5,
+        sortBy: "lastOpened",
+        include: "station",
+      })
     );
-    expect(mockPortalsList.mock.calls[0][0]).not.toHaveProperty("include");
   });
 
   it("falls back to a favorite when the last-used station can't be read", () => {
     delete mockReadable["s-last"];
     render(<Button />);
     expect(
-      screen.getByRole("button", { name: /^Open Portal in Finance$/ })
+      screen.getByRole("button", { name: /^Launch Portal in Finance$/ })
     ).toBeInTheDocument();
   });
 
@@ -166,7 +196,7 @@ describe("NewPortalButton (#1075)", () => {
     mockStale = { "s-last": { id: "s-last", name: "Ops" } };
     render(<Button />);
     expect(
-      screen.getByRole("button", { name: /^Open Portal in Finance$/ })
+      screen.getByRole("button", { name: /^Launch Portal in Finance$/ })
     ).toBeInTheDocument();
   });
 
@@ -174,7 +204,7 @@ describe("NewPortalButton (#1075)", () => {
     mockLastPortalStationId = undefined;
     mockFavoritesPending = true;
     render(<Button />);
-    const main = screen.getByRole("button", { name: /^Open Portal$/ });
+    const main = screen.getByRole("button", { name: /^Launch Portal$/ });
     expect(main).toHaveAccessibleDescription("Finding your station…");
     await userEvent.click(main);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -186,7 +216,7 @@ describe("NewPortalButton (#1075)", () => {
     mockFavorites = [];
     render(<Button />);
     await userEvent.click(
-      screen.getByRole("button", { name: /^Open Portal$/ })
+      screen.getByRole("button", { name: /^Launch Portal$/ })
     );
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     // Opening clears any failure from another path.
@@ -222,10 +252,12 @@ describe("NewPortalButton (#1075)", () => {
   });
 
   it("blocks every launch for a caller who may not start portals", async () => {
-    mockGate = { kind: "disable", reason: "Ask for access to start portals" };
+    mockGate = { kind: "disable", reason: "Ask for access to launch portals" };
     render(<Button />);
-    const main = screen.getByRole("button", { name: /^Open Portal in Ops$/ });
-    expect(main).toHaveAccessibleDescription("Ask for access to start portals");
+    const main = screen.getByRole("button", { name: /^Launch Portal in Ops$/ });
+    expect(main).toHaveAccessibleDescription(
+      "Ask for access to launch portals"
+    );
     await userEvent.click(main);
     await openMenu();
     await userEvent.click(screen.getByRole("menuitem", { name: "Finance" }));
@@ -235,7 +267,7 @@ describe("NewPortalButton (#1075)", () => {
   it("is hidden from a caller who can't see portals", () => {
     mockGate = { kind: "hide" };
     render(<Button />);
-    expect(screen.queryByRole("button", { name: /Open Portal/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Launch Portal/ })).toBeNull();
   });
 });
 
@@ -256,7 +288,7 @@ describe("NewPortalButton and the shared launcher (#1076)", () => {
         <Other />
       </PortalLauncherProvider>
     );
-    await screen.findByRole("button", { name: "Open Portal in Ops" });
+    await screen.findByRole("button", { name: "Launch Portal in Ops" });
     const hooksPerRender = mockCreateHook.mock.calls.length;
     await userEvent.click(screen.getByRole("button", { name: "Other launch" }));
     expect(mockMutate).toHaveBeenCalledWith(
@@ -275,5 +307,29 @@ describe("NewPortalButton and the shared launcher (#1076)", () => {
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     expect(() => render(<Lone />)).toThrow(/PortalLauncherProvider/);
     spy.mockRestore();
+  });
+});
+
+describe("NewPortalButton — Open Portal section (#1139)", () => {
+  it("lists the launcher's recent portals under Open Portal", async () => {
+    render(<Button />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open or launch a portal" })
+    );
+    const open = await screen.findByRole("menuitem", { name: /^Q3 review/ });
+    expect(open).toHaveAttribute("href", "/portals/portal-0");
+    expect(open).toHaveTextContent("Ops");
+  });
+
+  it("still launches when the recent portals fail to load", async () => {
+    mockRecentFails = true;
+    render(<Button />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open or launch a portal" })
+    );
+    expect(screen.queryByText("Open Portal")).toBeNull();
+    expect(
+      screen.getByRole("menuitem", { name: "Finance" })
+    ).not.toHaveAttribute("aria-disabled");
   });
 });

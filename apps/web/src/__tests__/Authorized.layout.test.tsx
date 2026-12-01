@@ -86,7 +86,7 @@ describe("AuthorizedLayout", () => {
     expect(screen.getByText("Portals AI")).toBeInTheDocument();
   });
 
-  it("offers Open Portal in the header (#1075)", () => {
+  it("offers Launch Portal in the header (#1075)", () => {
     render(
       <AuthorizedLayout>
         <div>Test Content</div>
@@ -95,8 +95,8 @@ describe("AuthorizedLayout", () => {
     const banner = screen.getByRole("banner");
     // No station on this page, no history, no favorites: it chooses.
     expect(
-      within(banner).getByRole("button", { name: "Open Portal" })
-    ).toHaveTextContent("Open Portal");
+      within(banner).getByRole("button", { name: "Launch Portal" })
+    ).toHaveTextContent("Launch Portal");
   });
 
   describe("command palette (#1076)", () => {
@@ -107,13 +107,13 @@ describe("AuthorizedLayout", () => {
         </AuthorizedLayout>
       );
 
-    it("puts the search box before Open Portal in the header", () => {
+    it("puts the search box before Launch Portal in the header", () => {
       renderPage();
       const buttons = within(screen.getByRole("banner"))
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label") ?? b.textContent ?? "");
       const search = buttons.findIndex((n) => n.includes("Search or run…"));
-      const portal = buttons.findIndex((n) => n.includes("Open Portal"));
+      const portal = buttons.findIndex((n) => n.includes("Launch Portal"));
       expect(search).toBeGreaterThanOrEqual(0);
       expect(search).toBeLessThan(portal);
     });
@@ -218,16 +218,16 @@ describe("AuthorizedLayout", () => {
       );
     });
 
-    it("shows Open Portal as an icon at phone width (#1075)", () => {
+    it("shows Launch Portal as an icon at phone width (#1075)", () => {
       render(
         <AuthorizedLayout>
           <div>Test Content</div>
         </AuthorizedLayout>
       );
       const button = within(screen.getByRole("banner")).getByRole("button", {
-        name: "Open Portal",
+        name: "Launch Portal",
       });
-      expect(button).not.toHaveTextContent("Open Portal");
+      expect(button).not.toHaveTextContent("Launch Portal");
     });
 
     it("shows the palette's search box as an icon at phone width (#1076)", () => {

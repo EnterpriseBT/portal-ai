@@ -35,7 +35,7 @@ export const InlineError: Story = {
 };
 export const DisabledWithReason: Story = {
   args: {
-    gate: { kind: "disable", reason: "Ask for access to start portals" },
+    gate: { kind: "disable", reason: "Ask for access to launch portals" },
   },
 };
 export const Upsell: Story = {
@@ -71,6 +71,33 @@ export const WithStationSearch: Story = {
       onQueryChange: fn(),
       results: [],
       searching: false,
+    },
+  },
+};
+
+/** #1139: the picker also offers the caller's recent portals. */
+export const WithRecentPortals: Story = {
+  args: {
+    portals: [
+      { id: "p1", name: "Q3 pipeline review", stationName: "Finance Close" },
+      {
+        id: "p2",
+        name: "Inspection backlog",
+        stationName: "Field Inspections",
+      },
+    ],
+    onSend: fn(),
+  },
+};
+
+/** #1139: a send into a portal that's still answering is refused. */
+export const PortalStillAnswering: Story = {
+  args: {
+    ...WithRecentPortals.args,
+    serverError: {
+      message:
+        "This portal is still answering. Wait for the reply, then send again.",
+      code: "PORTAL_TURN_IN_PROGRESS",
     },
   },
 };

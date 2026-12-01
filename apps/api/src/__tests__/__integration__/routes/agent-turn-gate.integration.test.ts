@@ -49,6 +49,8 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { PortalTurnGuardService } =
+  await import("../../../services/portal-turn-guard.service.js");
 const {
   organizations,
   stations,
@@ -196,6 +198,11 @@ describe("agent-turn ceiling gate (#498)", () => {
       .from(portalMessages)
       .where(eq(portalMessages.portalId, portalId));
     expect(afterFirst).toHaveLength(1);
+
+    // #1139: the first turn's reply has started (its stream holds the turn
+    // and hands back the send's claim), so the next send reaches the
+    // ceiling rather than the one-send-at-a-time 409.
+    await PortalTurnGuardService.releaseSendClaim(portalId);
 
     const second = await request(app)
       .post(`/api/portals/${portalId}/messages`)

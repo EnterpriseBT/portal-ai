@@ -50,6 +50,23 @@ export const portals = {
       },
     }),
 
+  /**
+   * #1139: send a message into a portal named per call, for a caller that
+   * picks the portal at submit time (the dashboard's start box). The same
+   * route and refusals as `sendMessage`.
+   */
+  sendMessageTo: () =>
+    useAuthMutation<void, SendMessageBody & { portalId: string }>({
+      url: ({ portalId }) =>
+        `/api/portals/${encodeURIComponent(portalId)}/messages`,
+      body: ({ message }) => ({ message }),
+      // #699: a 404 STATION_NOT_FOUND means the portal's station is gone
+      // for the caller (or the portal is), so the lists refetch.
+      onPermissionDenied: {
+        invalidate: () => [queryKeys.portals.root, queryKeys.stations.root],
+      },
+    }),
+
   sendMessage: (portalId: string) =>
     useAuthMutation<void, SendMessageBody>({
       url: `/api/portals/${encodeURIComponent(portalId)}/messages`,

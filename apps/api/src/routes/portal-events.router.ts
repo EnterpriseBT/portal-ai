@@ -136,6 +136,9 @@ portalEventsRouter.get(
       );
       const acquired =
         canRunTurn && (await PortalTurnGuardService.acquireTurnLock(lockKey));
+      // #1139: the turn lock now covers the portal, so the claim its message
+      // was posted under (POST /:id/messages) is handed over.
+      if (acquired) await PortalTurnGuardService.releaseSendClaim(portalId);
 
       // #504: another connection is already generating this turn (or, #1127,
       // this caller only reads it). Wait, bounded, for its persisted answer

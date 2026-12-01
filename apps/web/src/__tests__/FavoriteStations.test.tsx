@@ -71,12 +71,12 @@ describe("FavoriteStationsUI", () => {
     expect(screen.getByText(/^Last portal /)).toBeInTheDocument();
   });
 
-  it("names Launch by its station, beside the link rather than in it", async () => {
+  it("names Launch by its station (Launch Portal in …), beside the link rather than in it", async () => {
     const onLaunch = jest.fn();
     const { default: userEvent } = await import("@testing-library/user-event");
     render(<FavoriteStationsUI items={items} onLaunch={onLaunch} />);
     const launch = screen.getByRole("button", {
-      name: "Launch Field Inspections",
+      name: "Launch Portal in Field Inspections",
     });
     expect(launch).toHaveTextContent("Launch");
     expect(
@@ -102,13 +102,17 @@ describe("FavoriteStationsUI", () => {
         onLaunch={jest.fn()}
       />
     );
-    const launch = screen.getByRole("button", { name: "Launch Finance Close" });
+    const launch = screen.getByRole("button", {
+      name: "Launch Portal in Finance Close",
+    });
     expect(launch).toHaveAttribute("aria-disabled", "true");
     expect(launch).toHaveAccessibleDescription(
       expect.stringContaining("Ask for access to start portals")
     );
     expect(
-      screen.queryByRole("button", { name: "Launch Field Inspections" })
+      screen.queryByRole("button", {
+        name: "Launch Portal in Field Inspections",
+      })
     ).toBeNull();
   });
 
@@ -160,6 +164,7 @@ const launcherWith = (
   station: null,
   pageStation: null,
   favoriteStations: [],
+  recentPortals: [],
   settling: false,
   gate: { kind: "allow" } as ActionGate,
   pending: false,
@@ -171,7 +176,12 @@ const launcherWith = (
     onSubmit: jest.fn(),
     serverError: null,
   },
-  startBox: { onStart: jest.fn(), serverError: null },
+  startBox: {
+    onStart: jest.fn(),
+    onSend: jest.fn(),
+    sending: false,
+    serverError: null,
+  },
   ...overrides,
 });
 

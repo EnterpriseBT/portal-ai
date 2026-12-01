@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type {
   CreatePortalBody,
+  SendMessageBody,
   StartPortalBody,
 } from "@portalai/core/contracts";
 import type { ActionGate } from "@portalai/core/ui";
@@ -62,12 +63,24 @@ const asStation = (
   row: { id: string; name: string } | null
 ): NewPortalStation | null => (row ? { id: row.id, name: row.name } : null);
 
+/** #1139: one of the caller's latest portals, to open from the header. */
+export interface RecentPortal {
+  id: string;
+  name: string;
+  /** Null when its station is gone or unreadable. */
+  stationName: string | null;
+}
+
 export interface PortalLauncher {
   /** The station the main click starts a portal in, or null to choose. */
   station: NewPortalStation | null;
   /** The current page's station, on a station's page. */
   pageStation: NewPortalStation | null;
   favoriteStations: NewPortalStation[];
+  /** #1139: the caller's own latest portals, newest first (the query the
+   *  palette and dashboard share). Empty while loading or on a failure, so
+   *  an Open Portal list is absent rather than broken. */
+  recentPortals: RecentPortal[];
   /** The main action's station is still being worked out. */
   settling: boolean;
   gate: ActionGate;
@@ -87,6 +100,12 @@ export interface PortalLauncher {
   startBox: {
     /** Starts a portal with its first question. Errors show in the box. */
     onStart: (body: StartPortalBody) => void;
+    /** #1139: sends the question into one of the caller's portals, then
+     *  opens it to answer. Errors show in the box. */
+    onSend: (portalId: string, body: SendMessageBody) => void;
+    /** #1139: a send is in flight. Not `pending`, which the launch controls
+     *  read: a send launches nothing. */
+    sending: boolean;
     /** The last start-box create's error, else null. */
     serverError: ServerError | null;
   };
@@ -96,7 +115,7 @@ export interface PortalLauncher {
 type LaunchSurface = "launch" | "chooser" | "startBox";
 
 /**
- * The header's Open Portal launcher (#1075): which stations to offer, the
+ * The header's Launch Portal launcher (#1075): which stations to offer, the
  * gate, and the launch. The main click's station is, in order:
  * - the page's station;
  * - the station of the caller's own last-opened portal (`mine=true`), if
@@ -118,6 +137,13 @@ export function usePortalLauncher(): PortalLauncher {
 
   const recent = sdk.portals.list(RECENT_PORTALS_PARAMS);
   const lastStationId = recent.data?.portals[0]?.stationId;
+  const recentPortals: RecentPortal[] = (recent.data?.portals ?? []).map(
+    (portal) => ({
+      id: portal.id,
+      name: portal.name,
+      stationName: portal.stationName ?? null,
+    })
+  );
   const last = usePortalStation(lastStationId);
 
   const favorites = sdk.stations.list({
@@ -142,9 +168,13 @@ export function usePortalLauncher(): PortalLauncher {
     settling,
   });
 
-  const gate = useCreateGate("portal", "Ask for access to start portals");
+  const gate = useCreateGate("portal", "Ask for access to launch portals");
 
   const create = sdk.portals.create();
+  // #1139: the start box's other path, a question into an existing portal.
+  const send = sdk.portals.sendMessageTo();
+  // Which of the start box's requests ran last, so its error is that one's.
+  const [startBoxVia, setStartBoxVia] = useState<"create" | "send">("create");
   const [chooserOpen, setChooserOpen] = useState(false);
   const [surface, setSurface] = useState<LaunchSurface | null>(null);
 
@@ -165,7 +195,7 @@ export function usePortalLauncher(): PortalLauncher {
       // The chooser and the start box show a failure beside their fields;
       // the main click has nowhere to, so it toasts.
       ...(from === "launch"
-        ? { toast: { error: "Couldn't start the portal." } }
+        ? { toast: { error: "Couldn't launch the portal." } }
         : {}),
       onSuccess: (data) => {
         setChooserOpen(false);
@@ -205,7 +235,35 @@ export function usePortalLauncher(): PortalLauncher {
   };
   const launch = (stationId: string) => start({ stationId }, "launch");
   const onSubmit = (body: CreatePortalBody) => start(body, "chooser");
-  const onStart = (body: StartPortalBody) => start(body, "startBox");
+  const onStart = (body: StartPortalBody) => {
+    setStartBoxVia("create");
+    start(body, "startBox");
+  };
+  const onSend = (portalId: string, body: SendMessageBody) => {
+    setSurface("startBox");
+    setStartBoxVia("send");
+    const request = send.mutateAsync(
+      { portalId, ...body },
+      {
+        // The portal page reads its messages fresh; its list rows refresh.
+        invalidate: [queryKeys.portals.root],
+        // The portal answers its newest question when it opens, as after a
+        // start (#1079). The box shows a failure itself; it never toasts.
+        onSuccess: () => {
+          navigate({
+            to: `/portals/${portalId}`,
+            state: { pendingInitialMessage: true as const },
+          });
+        },
+      }
+    );
+    // From the request's promise, as for a start (#1137): the question is
+    // remembered even when the caller left before the send answered.
+    request.then(
+      () => rememberPendingFirstTurn(portalId),
+      () => {}
+    );
+  };
   // A failure from another path mustn't greet the dialog when it opens.
   const onOpen = () => {
     create.reset();
@@ -220,6 +278,7 @@ export function usePortalLauncher(): PortalLauncher {
     station,
     pageStation,
     favoriteStations,
+    recentPortals,
     settling,
     gate,
     pending: create.isPending,
@@ -235,7 +294,12 @@ export function usePortalLauncher(): PortalLauncher {
     },
     startBox: {
       onStart,
-      serverError: surface === "startBox" ? toServerError(create.error) : null,
+      onSend,
+      sending: send.isPending,
+      serverError:
+        surface === "startBox"
+          ? toServerError(startBoxVia === "send" ? send.error : create.error)
+          : null,
     },
   };
 }

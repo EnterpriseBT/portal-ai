@@ -13,7 +13,7 @@ describe("GETTING_STARTED_STEPS", () => {
       "Map your fields",
       "Create a station",
       "Register custom toolpacks (optional)",
-      "Open a portal",
+      "Launch a portal",
     ];
     expect(GETTING_STARTED_STEPS).toHaveLength(5);
     expect(GETTING_STARTED_STEPS.map((s) => s.title)).toEqual(expectedTitles);

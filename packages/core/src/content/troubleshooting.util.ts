@@ -121,7 +121,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "The assistant says I've reached my turn limit",
     cause:
       "Your plan allows a set number of assistant turns per minute and per day, and that limit has been reached.",
-    fix: "Wait for the limit to reset (the message says when), or upgrade your plan under Settings → Billing for a higher limit. A question you started from the dashboard isn't lost: the portal is still created, and the question waits in its message box with the limit's notice above it. Send it once the limit resets.",
+    fix: "Wait for the limit to reset (the message says when), or upgrade your plan under Settings → Billing for a higher limit. A question you started from the dashboard isn't lost: the portal is still created, and the question waits in its message box with the limit's notice above it. A question you sent into a recent portal from the start box stays in the box. Send it once the limit resets.",
     related: [
       {
         surface: "faq",
@@ -135,6 +135,19 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "message limit reached",
       "portal opened without an answer",
       "my question didn't send",
+    ],
+  },
+  {
+    symptom: "My message wasn't sent: the portal is still answering",
+    cause:
+      "A portal answers one question at a time. While the assistant is still replying to the portal's last question (in another tab, for instance), a new message to that portal is refused so the two answers don't get mixed up.",
+    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If a reply seems stuck, open the portal: it shows the reply or says it's still being answered, and after a few minutes you can send again either way.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "still answering",
+      "portal is busy",
+      "can't send a message",
+      "message refused",
     ],
   },
   {

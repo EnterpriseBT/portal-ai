@@ -41,6 +41,29 @@ const mockTagList = jest.fn((..._args: unknown[]) => ({
   isError: false,
 }));
 
+// #1139: the page's latest portal (the caller's own, by last opened) drives
+// Open Portal; every other portals list read is the Portals section.
+type PortalRow = { id: string; name: string };
+let mockLatestPortals: PortalRow[] = [];
+const mockPortalsList = jest.fn((params: Record<string, unknown>) =>
+  params.mine === "true" && params.limit === 1
+    ? result({ portals: mockLatestPortals, total: mockLatestPortals.length })
+    : result({ portals: [], total: 0, limit: 10, offset: 0 })
+);
+
+// #1139: Launch Portal goes through the shell's one launcher.
+const mockLaunch = jest.fn();
+let mockLauncherGate: { kind: string; reason?: string } = { kind: "allow" };
+let mockLauncherPending = false;
+jest.unstable_mockModule("../utils/portal-launcher.context", () => ({
+  RECENT_PORTALS_PARAMS: {},
+  usePortalLauncherContext: () => ({
+    gate: mockLauncherGate,
+    pending: mockLauncherPending,
+    launch: mockLaunch,
+  }),
+}));
+
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     // #1115: the Tags dialog's picker.
@@ -63,8 +86,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
       delete: () => ({ ...mutation(), mutate: mockDeleteMutate }),
     },
     portals: {
-      list: () => result({ portals: [], total: 0, limit: 10, offset: 0 }),
-      create: mutation,
+      list: (params: Record<string, unknown>) => mockPortalsList(params),
       remove: mutation,
     },
     organizations: {
@@ -432,5 +454,90 @@ describe("StationDetailView — Recent (#1076)", () => {
     });
     render(<StationDetailView stationId="st-1" />, { auth });
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("StationDetailView — Open Portal and Launch Portal (#1139)", () => {
+  beforeEach(() => {
+    mockStationsGet.mockReset();
+    mockStationsGet.mockReturnValue(payload([], []));
+    mockPortalsList.mockClear();
+    mockLaunch.mockReset();
+    mockLatestPortals = [];
+    mockLauncherGate = { kind: "allow" };
+    mockLauncherPending = false;
+  });
+
+  it("asks for the caller's own latest portal in this station", () => {
+    render(<StationDetailView stationId="st-1" />);
+    expect(mockPortalsList).toHaveBeenCalledWith({
+      stationId: "st-1",
+      mine: "true",
+      sortBy: "lastOpened",
+      sortOrder: "desc",
+      limit: 1,
+      offset: 0,
+    });
+  });
+
+  it("puts Open Portal (contained) for the latest portal before Launch Portal (outlined)", () => {
+    mockLatestPortals = [{ id: "p-9", name: "Q3 review" }];
+    render(<StationDetailView stationId="st-1" />);
+    const open = screen.getByRole("link", { name: "Open Portal: Q3 review" });
+    expect(open).toHaveAttribute("href", "/portals/p-9");
+    expect(open).toHaveTextContent("Open Portal");
+    expect(open.className).toMatch(/MuiButton-contained/);
+    expect(open.querySelector("svg")).not.toBeNull();
+    const launch = screen.getByRole("button", { name: "Launch Portal" });
+    expect(launch.className).toMatch(/MuiButton-outlined/);
+    expect(
+      launch.querySelector('[data-testid="RocketLaunchIcon"]')
+    ).not.toBeNull();
+    expect(
+      open.compareDocumentPosition(launch) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("has only Launch Portal, contained, when the caller has no portal here", () => {
+    render(<StationDetailView stationId="st-1" />);
+    expect(
+      screen.queryByRole("link", { name: /^Open Portal/ })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Launch Portal" }).className
+    ).toMatch(/MuiButton-contained/);
+  });
+
+  it("launches through the shell's launcher, and says so while it does", async () => {
+    render(<StationDetailView stationId="st-1" />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Launch Portal" })
+    );
+    expect(mockLaunch).toHaveBeenCalledWith("st-1");
+  });
+
+  it("follows the create gate, while Open Portal stays for a caller who can't create", () => {
+    mockLatestPortals = [{ id: "p-9", name: "Q3 review" }];
+    mockLauncherGate = {
+      kind: "disable",
+      reason: "Ask for access to launch portals",
+    };
+    render(<StationDetailView stationId="st-1" />);
+    expect(
+      screen.getByRole("link", { name: "Open Portal: Q3 review" })
+    ).toBeInTheDocument();
+    const launch = screen.getByRole("button", { name: "Launch Portal" });
+    expect(launch).toHaveAttribute("aria-disabled", "true");
+    expect(launch).toHaveAccessibleDescription(
+      "Ask for access to launch portals"
+    );
+  });
+
+  it("shows Launching… while a launch is in flight", () => {
+    mockLauncherPending = true;
+    render(<StationDetailView stationId="st-1" />);
+    expect(
+      screen.getByRole("button", { name: "Launch Portal" })
+    ).toHaveAccessibleDescription("Launching…");
   });
 });

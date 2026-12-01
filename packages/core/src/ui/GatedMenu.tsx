@@ -22,6 +22,9 @@ export interface GatedMenuProps {
   labelledBy?: string;
   /** The menu's own id, for the trigger's `aria-controls`. */
   id?: string;
+  /** Renders `href` items as links (#1139): web passes its RouterLink, which
+   *  MUI hands `href`. Defaults to a plain `a`. */
+  linkComponent?: React.ElementType;
   anchorOrigin?: MenuProps["anchorOrigin"];
   transformOrigin?: MenuProps["transformOrigin"];
 }
@@ -39,6 +42,7 @@ export const GatedMenu: React.FC<GatedMenuProps> = ({
   items,
   labelledBy,
   id,
+  linkComponent = "a",
   anchorOrigin = { vertical: "bottom", horizontal: "right" },
   transformOrigin = { vertical: "top", horizontal: "right" },
 }) => {
@@ -124,9 +128,16 @@ export const GatedMenu: React.FC<GatedMenuProps> = ({
         // tooltip. A hidden element inside the item: aria-describedby
         // reads it, and hidden text doesn't join the item's name.
         const reasonId = reason ? `${reasonIdBase}-${index}` : undefined;
+        // #1139: an item that navigates is a link. A disabled one keeps no
+        // href, so it can't be followed (or middle-clicked) around its gate.
+        const link =
+          item.href !== undefined && !disabled && !upsell
+            ? { component: linkComponent, href: item.href }
+            : {};
         const entry = (
           <MuiMenuItem
             key={key}
+            {...link}
             // aria-disabled, not MUI's `disabled` (pointer-events: none
             // would block the tooltip that says why). The theme gives it
             // its look (a11yComponents, #793).
@@ -138,7 +149,7 @@ export const GatedMenu: React.FC<GatedMenuProps> = ({
               if (disabled) return;
               onClose();
               if (upsell) upsell.onUpgrade();
-              else item.onClick();
+              else item.onClick?.();
             }}
           >
             {(item.icon || upsell) && (
@@ -152,6 +163,14 @@ export const GatedMenu: React.FC<GatedMenuProps> = ({
             )}
             <ListItemText
               sx={item.color ? { color: `${item.color}.main` } : undefined}
+              secondary={item.description}
+              // #1139: one line each, ending in an ellipsis. A long name (a
+              // portal's, up to 120 characters) would otherwise be cut at the
+              // menu's capped width (the theme's MuiMenu paper maxWidth).
+              slotProps={{
+                primary: { noWrap: true },
+                secondary: { noWrap: true },
+              }}
             >
               {item.label}
             </ListItemText>

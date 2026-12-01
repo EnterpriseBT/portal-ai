@@ -16,12 +16,17 @@ const props = (overrides = {}) => ({
   ],
   onLaunchIn: jest.fn(),
   onChooseStation: jest.fn(),
+  recentPortals: [] as {
+    id: string;
+    name: string;
+    stationName: string | null;
+  }[],
   ...overrides,
 });
 
 const openMenu = async () => {
   await userEvent.click(
-    screen.getByRole("button", { name: "More ways to start a portal" })
+    screen.getByRole("button", { name: "Open or launch a portal" })
   );
   return screen.findByRole("menu");
 };
@@ -31,7 +36,7 @@ describe("NewPortalButtonUI (#1122)", () => {
     const p = props();
     render(<NewPortalButtonUI {...p} />);
     await userEvent.click(
-      screen.getByRole("button", { name: "Open Portal in Sales Ops" })
+      screen.getByRole("button", { name: "Launch Portal in Sales Ops" })
     );
     expect(p.onLaunch).toHaveBeenCalledTimes(1);
   });
@@ -44,7 +49,7 @@ describe("NewPortalButtonUI (#1122)", () => {
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
     expect(names).toEqual([
-      "Open Portal in Sales Ops",
+      "Launch Portal in Sales Ops",
       "Finance Close",
       "Field Inspections",
       "Choose station…",
@@ -78,7 +83,9 @@ describe("NewPortalButtonUI (#1122)", () => {
   it("chooses a station from the main click when there's none to use", async () => {
     const p = props({ station: null });
     render(<NewPortalButtonUI {...p} />);
-    await userEvent.click(screen.getByRole("button", { name: "Open Portal" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Launch Portal" })
+    );
     expect(p.onChooseStation).toHaveBeenCalledTimes(1);
     expect(p.onLaunch).not.toHaveBeenCalled();
   });
@@ -89,7 +96,7 @@ describe("NewPortalButtonUI (#1122)", () => {
     });
     render(<NewPortalButtonUI {...p} />);
     const main = screen.getByRole("button", {
-      name: "Open Portal in Sales Ops",
+      name: "Launch Portal in Sales Ops",
     });
     expect(main).toHaveAccessibleDescription("Ask for access to start portals");
     await openMenu();
@@ -103,8 +110,8 @@ describe("NewPortalButtonUI (#1122)", () => {
     const p = props({ pending: true });
     render(<NewPortalButtonUI {...p} />);
     expect(
-      screen.getByRole("button", { name: "Open Portal in Sales Ops" })
-    ).toHaveAccessibleDescription("Starting…");
+      screen.getByRole("button", { name: "Launch Portal in Sales Ops" })
+    ).toHaveAccessibleDescription("Launching…");
     await openMenu();
     const favorite = screen.getByRole("menuitem", { name: "Finance Close" });
     expect(favorite).toHaveAttribute("aria-disabled", "true");
@@ -131,18 +138,85 @@ describe("NewPortalButtonUI (#1122)", () => {
       <NewPortalButtonUI {...props({ layout: "icon" })} />
     );
     const main = screen.getByRole("button", {
-      name: "Open Portal in Sales Ops",
+      name: "Launch Portal in Sales Ops",
     });
     expect(main).not.toHaveTextContent("Sales Ops");
     await expectNoAxeViolations(container);
   });
 
-  it("uses the portal icon, not a plus (#1076)", () => {
+  // #1139: Launch Portal creates, so it shows the rocket (the portal icon
+  // means opening an existing portal).
+  it("uses the rocket, not a plus or the portal icon (#1076, #1139)", () => {
     render(<NewPortalButtonUI {...props()} />);
     const main = screen.getByRole("button", {
-      name: /Open Portal in Sales Ops/,
+      name: /Launch Portal in Sales Ops/,
     });
     expect(main.querySelector('[data-testid="AddIcon"]')).toBeNull();
-    expect(main.querySelector("svg")).not.toBeNull();
+    expect(
+      main.querySelector('[data-testid="RocketLaunchIcon"]')
+    ).not.toBeNull();
+  });
+});
+
+describe("NewPortalButtonUI — Open Portal section (#1139)", () => {
+  const RECENT = [
+    { id: "p1", name: "Q3 review", stationName: "Sales Ops" },
+    { id: "p2", name: "Churn drivers", stationName: null },
+  ];
+
+  it("lists the caller's latest portals first, as links, under Open Portal", async () => {
+    const { baseElement } = render(
+      <NewPortalButtonUI {...props({ recentPortals: RECENT })} />
+    );
+    await openMenu();
+    const items = screen.getAllByRole("menuitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Q3 reviewSales Ops",
+      "Churn drivers",
+      "Launch Portal in Sales Ops",
+      "Finance Close",
+      "Field Inspections",
+      "Choose station…",
+    ]);
+    const first = screen.getByRole("menuitem", { name: /^Q3 review/ });
+    expect(first.tagName).toBe("A");
+    expect(first).toHaveAttribute("href", "/portals/p1");
+    expect(first).toHaveAccessibleDescription("Open Portal");
+    expect(first.querySelector("svg")).not.toBeNull();
+    await expectNoAxeViolations(baseElement);
+  });
+
+  it("has no Open Portal section without recent portals", async () => {
+    render(<NewPortalButtonUI {...props()} />);
+    await openMenu();
+    expect(screen.queryByText("Open Portal")).toBeNull();
+  });
+
+  it("keeps Open Portal followable while launching is blocked", async () => {
+    render(
+      <NewPortalButtonUI
+        {...props({
+          recentPortals: RECENT,
+          gate: { kind: "disable", reason: "Ask for access to launch portals" },
+        })}
+      />
+    );
+    await openMenu();
+    const open = screen.getByRole("menuitem", { name: /^Q3 review/ });
+    expect(open).toHaveAttribute("href", "/portals/p1");
+    expect(open).not.toHaveAttribute("aria-disabled");
+    expect(
+      screen.getByRole("menuitem", { name: "Launch Portal in Sales Ops" })
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps Open Portal followable while a launch is in flight", async () => {
+    render(
+      <NewPortalButtonUI {...props({ recentPortals: RECENT, pending: true })} />
+    );
+    await openMenu();
+    expect(
+      screen.getByRole("menuitem", { name: /^Q3 review/ })
+    ).not.toHaveAttribute("aria-disabled");
   });
 });

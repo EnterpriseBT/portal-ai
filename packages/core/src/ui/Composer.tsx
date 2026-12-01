@@ -102,6 +102,11 @@ export const Composer: React.FC<ComposerProps> = ({
               gap: 1,
               ml: "auto",
               flexWrap: "wrap",
+              // #1139: never wider than the composer, so a long control
+              // (the start box's chip naming a portal) ellipsizes instead of
+              // running past the box.
+              minWidth: 0,
+              maxWidth: "100%",
             }}
           >
             {actions}

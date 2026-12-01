@@ -10,7 +10,7 @@ export interface GettingStartedStep {
 }
 
 // ── Steps (audit: connect data → map fields → create station → register
-//   custom toolpacks (optional) → open portal)
+//   custom toolpacks (optional) → launch a portal)
 
 export const GETTING_STARTED_STEPS: GettingStartedStep[] = [
   {
@@ -42,9 +42,9 @@ export const GETTING_STARTED_STEPS: GettingStartedStep[] = [
     ctaRoute: ApplicationRoute.Toolpacks,
   },
   {
-    title: "Open a portal",
+    title: "Launch a portal",
     description:
-      "Type a question in the dashboard's start box, pick a station, and press Enter: a portal opens with the assistant already answering. Or press Launch on one of your favorite stations under the start box to open an empty portal there. From any other page, Open Portal at the top opens a portal session: on a station's page it opens in that station; elsewhere it uses the station you used last, and its menu lists your favorite stations and Choose station…. Pin any results worth keeping, and star the ones you want as live tiles on your dashboard.",
+      "Type a question in the dashboard's start box, pick a station, and press Enter: a portal launches with the assistant already answering. Or press Launch on one of your favorite stations under the start box to launch an empty portal there. From any other page, Launch Portal at the top launches a portal session: on a station's page it launches in that station; elsewhere it uses the station you used last, and its menu lists your favorite stations and Choose station…. To continue a conversation, pick a recent portal in the start box, or use Open Portal at the top of that menu or on a station's page. Pin any results worth keeping, and star the ones you want as live tiles on your dashboard.",
     ctaLabel: "Go to Stations",
     ctaRoute: ApplicationRoute.Stations,
   },

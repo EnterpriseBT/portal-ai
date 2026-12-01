@@ -30,7 +30,7 @@ const stepsFixture: GettingStartedStep[] = [
     ctaRoute: ApplicationRoute.Connectors,
   },
   {
-    title: "Open a portal",
+    title: "Launch a portal",
     description: "Launch a portal session.",
     ctaLabel: "Go to Stations",
     ctaRoute: ApplicationRoute.Stations,

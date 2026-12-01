@@ -15,6 +15,14 @@ const logger = createLogger({ module: "portal-turn-guard" });
  */
 export const TURN_LOCK_TTL_MS = 180_000;
 
+/**
+ * #1139: how long a send holds its portal before the reply's turn lock
+ * takes over. The stream route releases it as soon as it claims the turn;
+ * the TTL only matters when no stream ever opens (the tab closed right
+ * after posting), and caps how long that refuses the next send.
+ */
+export const SEND_CLAIM_TTL_MS = 30_000;
+
 /** Poll cadence + ceiling for {@link PortalTurnGuardService.waitForAnswer}. */
 const POLL_INTERVAL_MS = 1_000;
 const MAX_POLL_ATTEMPTS = Math.ceil(TURN_LOCK_TTL_MS / POLL_INTERVAL_MS);
@@ -64,6 +72,75 @@ export class PortalTurnGuardService {
         "portal-turn lock unavailable; failing open (proceeding to generate)"
       );
       return true;
+    }
+  }
+
+  /**
+   * #1139: whether a turn is being generated for the portal's newest user
+   * row, i.e. its turn lock is held. The send route refuses a new message
+   * then, so two turns can't interleave (a second tab, or the dashboard's
+   * start box sending into a portal that's still answering). An answered
+   * newest row, or none, means no turn. Fails **open** (false) on Redis
+   * trouble, like {@link acquireTurnLock}: the guard never blocks a send on
+   * Redis health. The TTL caps how long a crashed turn's lock can refuse.
+   */
+  static async isTurnInProgress(portalId: string): Promise<boolean> {
+    const newest =
+      await DbService.repository.portalMessages.findNewest(portalId);
+    if (newest?.role !== "user") return false;
+    const key = PortalTurnGuardService.turnLockKey(portalId, newest.id);
+    try {
+      const held = await withRedisTimeout(
+        getRedisClient().exists(key),
+        "EXISTS portal-turn"
+      );
+      return held === 1;
+    } catch (err) {
+      logger.warn(
+        { err, key },
+        "portal-turn lock unreadable; failing open (accepting the send)"
+      );
+      return false;
+    }
+  }
+
+  /** #1139: the Redis key a send holds its portal by. */
+  static sendClaimKey(portalId: string): string {
+    return `portal-send:${portalId}`;
+  }
+
+  /**
+   * #1139: claim the portal for one send, atomically (SET NX). The turn lock
+   * is only taken when the reply starts streaming, after the message is
+   * saved, so two sends in that gap would both pass `isTurnInProgress`. A
+   * send that can't claim is refused; the stream route hands the claim over
+   * to the turn lock (`releaseSendClaim`), and a send that fails before its
+   * message is written releases it. Fails **open** (true) on Redis trouble.
+   */
+  static async claimSend(portalId: string): Promise<boolean> {
+    const key = PortalTurnGuardService.sendClaimKey(portalId);
+    try {
+      const res = await withRedisTimeout(
+        getRedisClient().set(key, "1", "PX", SEND_CLAIM_TTL_MS, "NX"),
+        "SET portal-send NX"
+      );
+      return res === "OK";
+    } catch (err) {
+      logger.warn(
+        { err, key },
+        "portal-send claim unavailable; failing open (accepting the send)"
+      );
+      return true;
+    }
+  }
+
+  /** #1139: release a send's claim. Best-effort: the TTL reaps it. */
+  static async releaseSendClaim(portalId: string): Promise<void> {
+    const key = PortalTurnGuardService.sendClaimKey(portalId);
+    try {
+      await withRedisTimeout(getRedisClient().del(key), "DEL portal-send");
+    } catch (err) {
+      logger.warn({ err, key }, "portal-send release failed; TTL will reap it");
     }
   }
 

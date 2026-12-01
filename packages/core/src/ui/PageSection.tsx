@@ -17,6 +17,8 @@ export interface PageSectionProps {
   primaryAction?: React.ReactNode;
   /** Secondary actions rendered in a dropdown menu triggered by a "more" icon button. */
   secondaryActions?: ActionMenuItem[];
+  /** Renders `href` secondary actions as links (#1139); web passes RouterLink. */
+  linkComponent?: React.ElementType;
   /** Section body content. */
   children: React.ReactNode;
   /** Visual variant. "outlined" wraps in an outlined Paper (default), "divider" uses a top divider. */
@@ -39,6 +41,7 @@ export const PageSection = React.forwardRef<HTMLDivElement, PageSectionProps>(
       icon,
       primaryAction,
       secondaryActions,
+      linkComponent,
       children,
       variant = "outlined",
       spacing = 2,
@@ -101,7 +104,10 @@ export const PageSection = React.forwardRef<HTMLDivElement, PageSectionProps>(
           >
             {primaryAction}
             {hasSecondaryActions && (
-              <ActionsMenu items={secondaryActions ?? []} />
+              <ActionsMenu
+                items={secondaryActions ?? []}
+                linkComponent={linkComponent}
+              />
             )}
           </Stack>
         )}

@@ -3,7 +3,7 @@ import { fn } from "@storybook/test";
 
 import { NewPortalButtonUI } from "../components/NewPortalButton.component";
 
-/** #1122: the header's Open Portal split button, from props. */
+/** #1122: the header's Launch Portal split button, from props. */
 const meta = {
   title: "Launcher/NewPortalButton",
   component: NewPortalButtonUI,
@@ -45,11 +45,34 @@ export const NoStation: Story = {
 
 export const Disabled: Story = {
   args: {
-    gate: { kind: "disable", reason: "Ask for access to start portals" },
+    gate: { kind: "disable", reason: "Ask for access to launch portals" },
   },
 };
 
-export const Starting: Story = { args: { pending: true } };
+export const Launching: Story = { args: { pending: true } };
+
+/** #1139: the caller's latest portals lead the menu, under Open Portal. */
+export const WithRecentPortals: Story = {
+  args: {
+    recentPortals: [
+      { id: "p1", name: "Q3 pipeline review", stationName: "Sales Ops" },
+      {
+        id: "p2",
+        name: "Inspection backlog",
+        stationName: "Field Inspections",
+      },
+      { id: "p3", name: "Churn drivers", stationName: null },
+    ],
+  },
+};
+
+/** #1139: launching is blocked, but opening isn't. */
+export const RecentPortalsLaunchBlocked: Story = {
+  args: {
+    ...WithRecentPortals.args,
+    gate: { kind: "disable", reason: "Ask for access to launch portals" },
+  },
+};
 
 /** The view picks this at narrow widths. */
 export const Narrow: Story = { args: { layout: "icon" } };

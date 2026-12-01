@@ -164,4 +164,103 @@ describe("GatedMenu (#1122)", () => {
     );
     expect(c).toHaveAccessibleDescription("Group");
   });
+
+  describe("link items (#1139)", () => {
+    const TestLink = React.forwardRef<
+      HTMLAnchorElement,
+      React.AnchorHTMLAttributes<HTMLAnchorElement>
+    >((props, ref) => <a ref={ref} data-router-link="" {...props} />);
+    TestLink.displayName = "TestLink";
+
+    const renderMenu = (
+      items: React.ComponentProps<typeof GatedMenu>["items"],
+      onClose = jest.fn()
+    ) => {
+      const anchor = document.createElement("button");
+      document.body.appendChild(anchor);
+      render(
+        <GatedMenu
+          anchorEl={anchor}
+          open
+          onClose={onClose}
+          items={items}
+          linkComponent={TestLink}
+        />
+      );
+      return onClose;
+    };
+
+    it("renders an href item as a link through linkComponent", () => {
+      renderMenu([{ label: "Q3 review", href: "/portals/p1" }]);
+      const item = screen.getByRole("menuitem", { name: "Q3 review" });
+      expect(item.tagName).toBe("A");
+      expect(item).toHaveAttribute("href", "/portals/p1");
+      expect(item).toHaveAttribute("data-router-link");
+    });
+
+    it("falls back to a plain anchor without a linkComponent", () => {
+      const anchor = document.createElement("button");
+      document.body.appendChild(anchor);
+      render(
+        <GatedMenu
+          anchorEl={anchor}
+          open
+          onClose={jest.fn()}
+          items={[{ label: "Q3 review", href: "/portals/p1" }]}
+        />
+      );
+      const item = screen.getByRole("menuitem", { name: "Q3 review" });
+      expect(item.tagName).toBe("A");
+      expect(item).not.toHaveAttribute("data-router-link");
+    });
+
+    it("gives a disabled href item no href, keeping it aria-disabled with its reason", () => {
+      renderMenu([
+        {
+          label: "Q3 review",
+          href: "/portals/p1",
+          gate: { kind: "disable", reason: "Not available" },
+        },
+      ]);
+      const item = screen.getByRole("menuitem", { name: "Q3 review" });
+      expect(item).not.toHaveAttribute("href");
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription("Not available");
+    });
+
+    it("closes the menu when a link item is activated", async () => {
+      const onClose = renderMenu([{ label: "Q3 review", href: "/portals/p1" }]);
+      // jsdom doesn't navigate; the click still reaches the item.
+      await userEvent.click(
+        screen.getByRole("menuitem", { name: "Q3 review" })
+      );
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows an item's description as its second line", () => {
+      renderMenu([
+        {
+          label: "Q3 review",
+          href: "/portals/p1",
+          description: "Sales Ops",
+          section: "Open Portal",
+        },
+      ]);
+      const item = screen.getByRole("menuitem", { name: /Q3 review/ });
+      expect(item).toHaveTextContent("Sales Ops");
+    });
+
+    it("has no axe violations with link and action items", async () => {
+      renderMenu([
+        {
+          label: "Q3 review",
+          href: "/portals/p1",
+          description: "Sales Ops",
+          section: "Open Portal",
+        },
+        { label: "Choose station…", onClick: jest.fn() },
+      ]);
+      await expectNoAxeViolations(screen.getByRole("menu"));
+    });
+  });
 });

@@ -5,16 +5,16 @@ import { IconName } from "./Icon.js";
 import type { ActionGate } from "./ActionGate.js";
 import { GatedMenu } from "./GatedMenu.js";
 
-export interface ActionMenuItem {
+interface ActionMenuItemBase {
   /** Unique among the menu's items; its React key. Labels needn't be unique
    *  (two favorite stations named "Sales"), so lists of objects pass one. */
   id?: string;
   /** Display label for the menu item. */
   label: string;
+  /** A second line under the label (#1139), e.g. a portal's station. */
+  description?: string;
   /** Optional icon rendered before the label. Accepts any React node. */
   icon?: React.ReactNode;
-  /** Called when the menu item is clicked. The menu closes automatically. */
-  onClick: () => void;
   /**
    * How the item renders for this caller (#688): `hide` drops it, `disable`
    * shows it aria-disabled with its reason, `upsell` shows it with a lock and
@@ -36,11 +36,22 @@ export interface ActionMenuItem {
   color?: "inherit" | "error" | "primary" | "secondary";
 }
 
+/**
+ * A menu item either acts (`onClick`) or navigates (`href`, #1139). An item
+ * that changes the route is a link, never an `onClick` that navigates, so it
+ * renders through the menu's `linkComponent` (web's RouterLink). The menu
+ * closes after either.
+ */
+export type ActionMenuItem = ActionMenuItemBase &
+  ({ onClick: () => void; href?: never } | { href: string; onClick?: never });
+
 export interface ActionsMenuProps {
   /** Menu items to render in the dropdown. */
   items: ActionMenuItem[];
   /** Accessible label for the trigger button. Defaults to "More actions". */
   ariaLabel?: string;
+  /** Renders `href` items (#1139); MUI hands it `href`. Defaults to `a`. */
+  linkComponent?: React.ElementType;
 }
 
 /** Items the caller should see at all (#688: `hide` is dropped). */
@@ -51,6 +62,7 @@ export const visibleActionItems = <T extends { gate?: ActionGate }>(
 export const ActionsMenu: React.FC<ActionsMenuProps> = ({
   items,
   ariaLabel = "More actions",
+  linkComponent,
 }) => {
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const open = Boolean(anchorEl);
@@ -82,6 +94,7 @@ export const ActionsMenu: React.FC<ActionsMenuProps> = ({
         open={open}
         onClose={handleClose}
         items={visible}
+        linkComponent={linkComponent}
       />
     </>
   );

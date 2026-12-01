@@ -48,7 +48,7 @@ export const LaunchRefused: Story = {
       ...item,
       launchGate: {
         kind: "disable" as const,
-        reason: "Ask for access to start portals",
+        reason: "Ask for access to launch portals",
       },
     })),
   },

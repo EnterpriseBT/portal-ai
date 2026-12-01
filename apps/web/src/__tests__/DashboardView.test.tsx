@@ -5,7 +5,7 @@ const { DashboardViewUI } = await import("../views/Dashboard.view");
 
 // Pure UI: the parts that fetch come in as nodes from the container.
 const defaultUIProps = {
-  startBox: <form aria-label="Start a portal" />,
+  startBox: <form aria-label="Launch a portal" />,
   healthCheck: <span>API connected — dev (local)</span>,
   recentPortals: <p>recent portals body</p>,
   favoriteStations: (
@@ -102,19 +102,19 @@ describe("DashboardViewUI", () => {
     expect(screen.queryByText(/Default station/i)).not.toBeInTheDocument();
   });
 
-  // #1079: the start box replaces the dashboard's own Open Portal; the
+  // #1079: the start box replaces the dashboard's own Launch Portal; the
   // header's launcher stays the shell's.
-  it("has no Open Portal of its own", () => {
+  it("has no Launch Portal of its own", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
     expect(
-      screen.queryByRole("button", { name: /Open Portal/i })
+      screen.queryByRole("button", { name: /Launch Portal/i })
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("puts the start box in the workbench's start slot, under the h1", () => {
     render(<DashboardViewUI {...defaultUIProps} />);
-    const form = screen.getByRole("form", { name: "Start a portal" });
+    const form = screen.getByRole("form", { name: "Launch a portal" });
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(
       h1.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING
