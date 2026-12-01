@@ -371,6 +371,9 @@
           "textAlign": "left",
           "textTransform": "none"
         },
+        "[data-markdown]": {
+          "overflowWrap": "break-word"
+        },
         "[data-markdown][data-markdown] > * + *": {
           "marginTop": "0.75em"
         },

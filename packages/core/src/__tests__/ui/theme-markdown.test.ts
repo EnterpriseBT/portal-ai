@@ -19,6 +19,11 @@ const baselineOf = (theme: ThemeValue) =>
 const LITERAL = [
   // Doubled: MUI's own `margin: 0` on Typography and Divider is a class
   // of the same weight, injected later (code review).
+  // A long URL, hash or token wraps rather than being clipped
+  // (adversarial walk). break-word, not anywhere: anywhere would also
+  // shrink a table's min-content width, squashing cells instead of
+  // letting the table scroll in its region.
+  "[data-markdown]",
   "[data-markdown][data-markdown] > * + *",
   "[data-markdown] ul, [data-markdown] ol",
   "[data-markdown] li.task-list-item",
@@ -89,6 +94,14 @@ describe("markdown theme rules (#1138)", () => {
         expect([part, part.match(/[[.:]/g)?.length]).toEqual([part, 1]);
       }
     }
+  });
+
+  it("wraps a long unbroken word without squashing tables", () => {
+    const light = jsonBaseline("brand-theme.json") as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(light["[data-markdown]"]).toEqual({ overflowWrap: "break-word" });
   });
 
   it("styles no code block HighlightedCode renders", () => {

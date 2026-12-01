@@ -30,6 +30,16 @@ describe("isExternalHref (#1138)", () => {
     expect(isExternalHref("http://other.test", origin)).toBe(true);
   });
 
+  // Adversarial walk: a browser resolves these against the page, so each
+  // leaves the app although none starts with "http(s)://".
+  it("is true for protocol-relative and backslash URLs, any case", () => {
+    expect(isExternalHref("//evil.example/phish", origin)).toBe(true);
+    expect(isExternalHref("/\\evil.example/phish", origin)).toBe(true);
+    expect(isExternalHref("\\\\evil.example/phish", origin)).toBe(true);
+    expect(isExternalHref("HTTPS://EVIL.EXAMPLE/x", origin)).toBe(true);
+    expect(isExternalHref("//app.example.test/stations", origin)).toBe(false);
+  });
+
   it("is false for the same origin, relative URLs, fragments and non-web schemes", () => {
     expect(isExternalHref("https://app.example.test/stations", origin)).toBe(
       false
