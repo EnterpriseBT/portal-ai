@@ -217,10 +217,10 @@ When no row is returned, it reads the current mark. The cast is safe because the
   - New `TAB_VERSION_HISTORY = 4`, a tab labelled **Version history**, and a `releaseNotes: readonly ReleaseNoteRecord[]` UI prop.
   - The search bar is hidden on this tab.
   - The container acknowledges the pending arrival when the resolved tab is Version history, through context `openNotes`, which uses `mutateAsync`.
-- **`components/VersionHistory.component.tsx`** (new, pure UI). Its prop is `{ records, anchorSlug?: string }`.
-  - One `PageSection` per version, `headingLevel={2}`, titled "Version 1.4.0", with the date as its caption and `id="version-history-entry-<slug>"`.
-  - Groups render in the order New features, Updates, Bug fixes, as `h3` plus a list. An empty group is omitted.
-  - An anchored version scrolls into view.
+- **`components/VersionHistory.component.tsx`** (new, pure UI) exports `VersionHistoryUI`. Its props are `{ records, registerEntryRef?: (slug, el) => void }`, the same anchor pattern as the other Help lists.
+  - One `section` per version, named by its heading, with `id="version-history-entry-<slug>"`. The tab's own `PageSection` is the `h2`, so a version is an `h3` ("Version 1.4.0") with its date in a `time` element.
+  - Groups render in the order New features, Updates, Bug fixes, as `h4` plus a list. An empty group is omitted.
+  - An anchored version scrolls into view through Help's existing anchor effect.
   - Empty state: "No release notes yet."
 - **`SidebarNav.component.tsx`.** The App version modal gains a "Version history" router link to `/help?tab=version-history`.
 

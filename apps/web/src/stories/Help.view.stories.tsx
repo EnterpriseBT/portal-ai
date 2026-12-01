@@ -21,6 +21,7 @@ const meta = {
     steps: GETTING_STARTED_STEPS,
     glossaryEntries: GLOSSARY_ENTRIES,
     faqEntries: FAQ_ENTRIES,
+    releaseNotes: [],
     onNavigate: fn(),
   },
 } satisfies Meta<typeof HelpViewUI>;
@@ -43,5 +44,30 @@ export const Empty: Story = {
     steps: [],
     glossaryEntries: [],
     faqEntries: [],
+  },
+};
+
+/** #1128: Help → Version history with two releases' notes. */
+export const VersionHistory: Story = {
+  args: {
+    tabIndex: 4,
+    releaseNotes: [
+      {
+        version: "1.4.0",
+        date: "2026-12-10",
+        features: [
+          "See what changed in each new version under Help → Version history.",
+        ],
+        updates: ["Help search finds more phrasings."],
+        fixes: ["Charts load again after a sync."],
+      },
+      {
+        version: "1.3.1",
+        date: "2026-11-25",
+        features: [],
+        updates: [],
+        fixes: ["Station names no longer truncate."],
+      },
+    ],
   },
 };

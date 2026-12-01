@@ -122,6 +122,12 @@ describe("normalizeHelpSearch", () => {
     });
   });
 
+  it("drops a category on the Version history tab, which has none (#1128)", () => {
+    expect(
+      normalizeHelpSearch({ tab: "version-history", category: "data" })
+    ).toEqual({ tab: HelpTab.VersionHistory, category: undefined });
+  });
+
   it("drops a category on the Getting Started tab, which has none", () => {
     expect(
       normalizeHelpSearch({
@@ -176,6 +182,7 @@ describe("helpTabIndexFromSearch", () => {
       [HelpTab.Glossary]: 1,
       [HelpTab.Faq]: 2,
       [HelpTab.Troubleshooting]: 3,
+      [HelpTab.VersionHistory]: 4,
     });
   });
 });
@@ -203,10 +210,18 @@ describe("parseHelpAnchor", () => {
     });
   });
 
+  it("parses a version-history anchor (#1128)", () => {
+    expect(parseHelpAnchor("#version-history-entry-1-4-0")).toEqual({
+      surface: HelpTab.VersionHistory,
+      slug: "1-4-0",
+    });
+  });
+
   it("rejects anything that is not a Help entry anchor", () => {
     expect(parseHelpAnchor("#faq-x")).toBeUndefined();
     expect(parseHelpAnchor("#getting-started-entry-x")).toBeUndefined();
     expect(parseHelpAnchor("#glossary-entry-")).toBeUndefined();
+    expect(parseHelpAnchor("#version-history-entry-")).toBeUndefined();
     expect(parseHelpAnchor("")).toBeUndefined();
     expect(parseHelpAnchor(undefined)).toBeUndefined();
   });
@@ -217,6 +232,7 @@ describe("helpAnchorHash", () => {
     const anchors = [
       { surface: HelpTab.Glossary as const, slug: "entity-record" },
       { surface: HelpTab.Faq as const, slug: "how-do-i-connect-a-source" },
+      { surface: HelpTab.VersionHistory as const, slug: "1-10-0" },
     ];
 
     for (const anchor of anchors) {

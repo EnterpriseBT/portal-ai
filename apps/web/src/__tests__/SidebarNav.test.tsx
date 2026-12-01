@@ -178,6 +178,16 @@ describe("Version dialog", () => {
     expect(dialog.querySelector("code")).toHaveTextContent(/^dev \(local\)$/);
   });
 
+  it("links to Help → Version history and closes when followed (#1128)", async () => {
+    const { user, dialog } = await openVersionDialog();
+    const link = within(dialog).getByRole("link", { name: "Version history" });
+    expect(link).toHaveAttribute("href", "/help?tab=version-history");
+    await user.click(link);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    );
+  });
+
   it("holds a focusable close button that Tab reaches", async () => {
     const { user, dialog } = await openVersionDialog();
     const close = within(dialog).getByRole("button", { name: "close" });
