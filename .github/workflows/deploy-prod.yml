@@ -75,9 +75,34 @@ jobs:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
 
+  # A release's notes are compiled into the bundle by the release-prep PR
+  # (#1128), which merges before the tag. A tag whose tree still holds
+  # user-visible unreleased entries was cut too early: its users would get no
+  # notes, and the next release would claim this one's changes. Refuse it
+  # here, before anything deploys. Node builtins only, so no npm ci.
+  release-notes-preflight:
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          # No install here, so nothing for setup-node's npm cache to speed up.
+          package-manager-cache: false
+
+      - name: Refuse a tag with uncompiled release notes
+        run: node scripts/release-notes.mjs preflight --version "$TAG"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+
   # ── Infrastructure ────────────────────────────────────────
   deploy-infra:
-    needs: [unit-test, integration-test, static-checks]
+    needs: [unit-test, integration-test, static-checks, release-notes-preflight]
     runs-on: ubuntu-26.04
     environment: prod
     permissions:

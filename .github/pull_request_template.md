@@ -11,6 +11,7 @@ Closes #
 **Discovery doc:** `docs/<SLUG>.discovery.md`
 **Spec doc:** `docs/<SLUG>.spec.md`
 **Plan doc:** `docs/<SLUG>.plan.md`
+**Release note:** `release-notes/unreleased/<issue>-<slug>.md` (`kind: none` when nothing changes for users; see its README)
 
 ## Summary
 

@@ -38,11 +38,16 @@ Both run in the **`prod` GitHub Environment**, so both pause for approval.
 ## Cutting a release
 
 1. Confirm `main` is green and carries everything you intend to ship. **Check the pending migrations against the live release**: a migration that drops a column or table the live release still reads must not ship in the same release as the change that stopped reading it. That change ships alone first, and the drop follows in a later release, because old tasks keep serving while new ones roll out. Example: #1118's column drop waits for a release carrying #1114 alone.
-2. GitHub → Releases → **Draft a new release**. Create a tag (`v<major>.<minor>.<patch>`) against `main`.
-3. Write the release notes. **These are the deployment journal** — the reason the trigger is a release rather than a manual dispatch. Say what changed, not just which PRs merged.
-4. **Publish**. Both workflows start.
-5. Approve the run when GitHub asks. This is the last point at which stopping is free.
-6. Watch `deploy-infra` → then `deploy-frontend` and `deploy-backend` in parallel → then `verify-login`. A red `verify-login` means prod sign-in is broken; it never rolls back — see Rollback.
+2. **Compile the users' release notes (#1128).** On a branch off `main`, run `npm run release-notes:compile -- --version v<major>.<minor>.<patch>` with the version you're about to tag. It writes that version's notes into `packages/core/src/content/release-notes.data.ts`, grouped as new features / updates / bug fixes, and deletes `release-notes/unreleased/`'s entries.
+   - Read the compiled copy as a user would, and edit it there. It must name no customer, org or internal detail.
+   - Open the release-prep PR, get it green and merge it. **Merge before tagging:** the tag must point at a commit that carries the notes.
+   - When every entry was `kind: none`, compile writes no notes and users see no notice. Merge the PR anyway, since it clears the entries.
+   - Users read these under Help → Version history, and each signed-in user sees "You're on version X" once.
+3. GitHub → Releases → **Draft a new release**. Create a tag (`v<major>.<minor>.<patch>`) against `main`.
+4. Write the GitHub release notes. **These are the deployment journal** — the reason the trigger is a release rather than a manual dispatch. Say what changed, not just which PRs merged. They're for contributors and operators; users read the compiled notes from step 2, not these.
+5. **Publish**. Both workflows start.
+6. Approve the run when GitHub asks. This is the last point at which stopping is free.
+7. Watch `deploy-infra` → then `deploy-frontend` and `deploy-backend` in parallel → then `verify-login`. A red `verify-login` means prod sign-in is broken; it never rolls back — see Rollback.
 
 ## The first deploy is different
 
@@ -113,6 +118,7 @@ A prod config change republishes the site with no code change: `portalops vars s
 | Migrate task exits non-zero otherwise | a real migration failure | Do **not** re-run blindly. Read the task logs; the pre-migration snapshot is the way back |
 | `s3 sync` succeeds but the site is stale | CloudFront cache | The invalidation step runs automatically; check it, then wait for propagation |
 | A release deploys nothing | it was not *published* (still a draft) | Publish it |
+| `release-notes-preflight` fails: "still has N uncompiled release note(s)" | the tag was cut before the release-prep PR merged (Cutting a release, step 2) | Nothing deployed. Delete the release and its tag, merge the release-prep PR, then tag the new `main` and publish again |
 | `deploy-site-prod` exits with a notice and publishes nothing | `PROD_SITE_CONFIG_URL` is unset | Intended until activation — see § *Activating www.portalsai.io* |
 | The site preflight fails the deploy | contacts unresolved or the tier list is empty | `portalops vars set {SUPPORT,SALES,ADMIN}_EMAIL --env prod`; `portalops tier apply --env prod`. The last good site stays live — that is the point of failing closed |
 | `portalsai.io` does not resolve, but `www` does | the site stack was deployed without `ApexDomain` | Confirm `deploy-site-prod.yml` passes `apex-domain: portalsai.io`, then re-run. The apex record and alias are both conditional on it (#404) |

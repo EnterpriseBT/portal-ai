@@ -263,7 +263,7 @@ This slice makes the per-PR note a requirement and gives a release a way to comp
     - Addressable sections: the fifth tab.
   - **`docs/PROD_DEPLOY.runbook.md`:** "Cutting a release" gains step 0, the release-prep PR (`npm run release-notes:compile -- --version vX.Y.Z`, then edit the copy, review and merge). Step 3's journal stays the contributor record, and a troubleshooting row covers "preflight refused the tag".
   - **`.github/pull_request_template.md`:** a "Release note:" line.
-  - **`packages/core/src/content/faq.util.ts`:** an entry, "Where can I see what changed in a new version?". It's a new user-facing concept, and Help search findability covers it automatically.
+  - **`packages/core/src/content/faq.util.ts`:** an entry, "How do I find out what changed in a new version?". It's a new user-facing concept, and Help search findability covers it automatically.
   - **`docs/ACCESSIBILITY_CONFORMANCE_REPORT.md`:** check the rows for the new Help tab and the banner state, plus its report date.
 - Test: the existing `faq.util.test.ts` and `help-findability.test.ts` cover the FAQ entry.
 
