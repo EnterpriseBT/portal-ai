@@ -5,7 +5,7 @@ description: Phase 3b of the Issue → PR workflow — scaffold the phased TDD i
 
 # /plan — scaffold the phased TDD plan doc for an issue
 
-You are scaffolding **phase 3b** of the workflow in `CLAUDE.md` → "Issue → PR Workflow". The plan turns the spec's contract into an **ordered sequence of TDD slices**, each a single testable unit that lands as **one commit** on the same branch (per `CLAUDE.md` → "Phase = commit, not PR"). It comes **after** the spec.
+You are scaffolding **phase 3b** of the workflow in `CLAUDE.md` → "Issue → PR Workflow". The plan turns the spec's contract into an **ordered sequence of TDD slices**, each a single testable unit that lands as **one commit** on the same branch (per `docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR"). It comes **after** the spec.
 
 You **do not commit, do not push, do not open a PR** — the user reviews and refines the draft first (same hand-off discipline as `/discovery` and `/spec`).
 
@@ -49,7 +49,7 @@ Follow the house structure:
 
 Spec: `docs/<SLUG>.spec.md`. Discovery: `docs/<SLUG>.discovery.md`. Issue: #<N> (epic #<M> if applicable). <Note any shipped dependency this builds on.>
 
-<N> slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `<branch>`** — one feature, one PR (per `CLAUDE.md` → "Phase = commit, not PR").
+<N> slices, each behind a green test suite and each leaving the repo compilable. They land as **commits on `<branch>`** — one feature, one PR (per `docs/ISSUE_PR_WORKFLOW.md` → "Phase = commit, not PR").
 
 Run tests from each package (never invoke jest directly — `feedback_use_npm_test_scripts`):
 

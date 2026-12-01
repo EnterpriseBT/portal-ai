@@ -40,7 +40,7 @@ Ask as **one batched set of targeted questions** covering only the genuinely una
 
 ### 2. Decide the sizing
 
-Recommend **`condensed`** only when the change is single-package, introduces no new pattern, and changes no contract (same threshold as `CLAUDE.md`'s "Skip artifacts when proportionate"). Everything else is **`full`**. State the recommendation and the reason in one sentence; the user confirms. The decision is recorded in the body's `## Sizing` section and read later by `/discovery`.
+Recommend **`condensed`** only when the change is single-package, introduces no new pattern, and changes no contract (same threshold as `docs/ISSUE_PR_WORKFLOW.md`'s "Skip or condense artifacts when proportionate"). Everything else is **`full`**. State the recommendation and the reason in one sentence; the user confirms. The decision is recorded in the body's `## Sizing` section and read later by `/discovery`.
 
 ### 3. Scaffold the body from the matching template
 
@@ -110,7 +110,7 @@ gh issue create --repo EnterpriseBT/portal-ai --title "<short imperative title>"
 
 ### 5. Set the Issue Type
 
-GitHub's structured type field, set via GraphQL (per `CLAUDE.md` → "Filing an issue"):
+GitHub's structured type field, set via GraphQL (per `docs/ISSUE_PR_WORKFLOW.md` → "Filing an issue"):
 
 ```bash
 gh api graphql -f query='mutation($id:ID!,$typeId:ID!){updateIssue(input:{id:$id,issueTypeId:$typeId}){issue{number}}}' -f id=<issueNodeId> -f typeId=<IT_…>

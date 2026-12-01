@@ -33,7 +33,7 @@ Rules for the move: a section split across files (Async Job State) keeps its hea
 
 **Slice 1: verbatim move** (`docs(claude): split root CLAUDE.md into per-app files (#1159)`)
 - New: `apps/web/CLAUDE.md`, `apps/api/CLAUDE.md`, `docs/CI.md`, `docs/ISSUE_PR_WORKFLOW.md`. Edit: `CLAUDE.md` (cut + index + pointer stubs).
-- Edit pointers only: the eight skills' `CLAUDE.md` → "<section>" references that moved, and source comments that cite a moved section by name (comment text only).
+- Edit pointers only: the skills' `CLAUDE.md` → "<section>" references whose section moved (discovery, plan, epic, ticket) and `apps/web/README.md`'s "Sharded test suites" pointer. Source comments that cite a section by name stay as they are: the root's "Where the rules live" index names every moved section, so they still resolve, and editing them would put `apps/*/src` in a docs change (a release-note entry for a comment).
 - Verbatim proof: a throwaway script in the job tmp dir asserts that every non-blank line of the old root appears in exactly one of the five new files, except pointer-rewritten lines, which it lists for review.
 - Checks: `npm run lint:review-chain`, `npm run lint:doc-pointers`, the api + web `permission-copy.guard.test.ts` via `npm run test:unit -- --testPathPattern permission-copy`, devops-cli `deploy-parity`, site `security-controls`.
 

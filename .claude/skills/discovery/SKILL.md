@@ -58,7 +58,7 @@ If a branch by that name already exists locally or remotely, stop and ask the us
 
 **Only when the Issue Type is `Feature`.** Bugfixes skip this step entirely — their write-ups live until the next feature sweeps them.
 
-Phase docs are per-ticket working artifacts, not a library (`CLAUDE.md` → "Issue → PR Workflow"). A feature starts by clearing the ones prior tickets left behind, so `docs/` never accumulates:
+Phase docs are per-ticket working artifacts, not a library (`docs/ISSUE_PR_WORKFLOW.md` → "One feature = one branch = one PR (notes)"). A feature starts by clearing the ones prior tickets left behind, so `docs/` never accumulates:
 
 ```bash
 # One rm per suffix: a single `git rm` with a glob that matches nothing aborts
@@ -69,7 +69,7 @@ done
 git status --short docs/
 ```
 
-The suffix list is the whole rule: the six suffixes the ticket process produces (`.discovery`, `.spec`, `.plan`, `.smoke`, `.adversarial`, `.condensed`). A phase that starts writing a new suffixed doc adds it here, to `EPHEMERAL` in `scripts/check-doc-pointers.mjs`, and to `CLAUDE.md`. — an **unsuffixed** doc is a durable reference (charter, integration contract, runbook, `LOCAL_DEVELOPMENT.md`) and is never swept. Commit the sweep on its own (`chore: sweep spent phase docs (#<N>)`) before the discovery doc lands, so the deletion is one reviewable commit rather than noise in the design diff.
+The suffix list is the whole rule: the six suffixes the ticket process produces (`.discovery`, `.spec`, `.plan`, `.smoke`, `.adversarial`, `.condensed`). A phase that starts writing a new suffixed doc adds it here, to `EPHEMERAL` in `scripts/check-doc-pointers.mjs`, and to `docs/ISSUE_PR_WORKFLOW.md`. — an **unsuffixed** doc is a durable reference (charter, integration contract, runbook, `LOCAL_DEVELOPMENT.md`) and is never swept. Commit the sweep on its own (`chore: sweep spent phase docs (#<N>)`) before the discovery doc lands, so the deletion is one reviewable commit rather than noise in the design diff.
 
 Nothing is lost — `git log --diff-filter=D -- docs/` finds any swept doc and `git show <sha>:<path>` reads it, with the ticket and branch carrying the context. Do **not** hunt down source comments that cited a swept doc; a stale `docs/` citation is acceptable by design and `lint:doc-pointers` exempts these suffixes.
 
@@ -171,7 +171,7 @@ Follow the house structure exactly:
 - **No invented file paths or symbols.** Every `path:line` citation comes from the Explore agent's response. If you can't cite, don't claim.
 - **No placeholder questions.** Open questions are real ambiguities surfaced during the survey. If a question has an obvious answer, fold it into the recommendation instead.
 - **Leans are mandatory.** Every open question and every decision in the design space gets a `Lean:` line. The point of discovery is to make calls, not list possibilities.
-- **Enterprise-scale lens is the default, not an add-on.** The "Enterprise-scale considerations" section is mandatory; each dimension gets a `Lean:` or an explicit `N/A because …`. Prototype-grade choices (in-process-only state, non-atomic counters, blanket fail-open, arbitrary technical windows) are allowed **only** as a *conscious, stated* downgrade ("prototype-grade acceptable because X"), never as a silent default. See `CLAUDE.md` → "Enterprise-scale considerations in discovery".
+- **Enterprise-scale lens is the default, not an add-on.** The "Enterprise-scale considerations" section is mandatory; each dimension gets a `Lean:` or an explicit `N/A because …`. Prototype-grade choices (in-process-only state, non-atomic counters, blanket fail-open, arbitrary technical windows) are allowed **only** as a *conscious, stated* downgrade ("prototype-grade acceptable because X"), never as a silent default. See `docs/ISSUE_PR_WORKFLOW.md` → "Enterprise-scale considerations in discovery".
 - **Length: 100–250 lines.** Tighter for narrow tickets; longer only when the design space is genuinely broad.
 
 ### 8. Hand off to the user

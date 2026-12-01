@@ -541,7 +541,7 @@ CI runs this suite as N parallel shards behind the one required check `Unit Test
 - **Durations** are refreshed weekly from CI by `refresh-test-durations.yml`, which opens an issue carrying the command to apply. Use CI times, not a local run, because the planner budgets CI seconds.
 - **Keep files under 120s.** A file can't be split across shards, so `npm run lint:test-durations` (root) fails on one past that.
 
-The full rules, including the 20-job budget the caps fit within, are in the root `CLAUDE.md` → "Sharded test suites".
+The full rules, including the 20-job budget the caps fit within, are in `docs/CI.md` → "Sharded test suites".
 
 ### Test Coverage
 
