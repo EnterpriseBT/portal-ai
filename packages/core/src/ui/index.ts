@@ -44,6 +44,7 @@ export * from "./DataTable.js";
 export * from "./use-grid-navigation.js";
 export * from "./ColorPicker.js";
 export * from "./ContentBlockRenderer.js";
+export * from "./Markdown.js";
 export * from "./WidgetFreshnessBar.js";
 export * from "./DataTableBlock.js";
 export * from "./MutationResultBlock.js";
