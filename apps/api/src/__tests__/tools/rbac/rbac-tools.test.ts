@@ -30,6 +30,26 @@ const seatUsage = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/seat.service.js", () => ({
   SeatService: { setMemberRoles, listMembers, removeMember, seatUsage },
 }));
+// #1156: the label lookup the change cards use.
+jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
+  ControlPlaneLabels: {
+    users: async (ids: string[]) =>
+      new Map(ids.map((id) => [id, `${id}@example.com`])),
+    rolesBySlug: async (_org: string, slugs: string[]) =>
+      new Map(slugs.map((s) => [s, { id: `role-${s}`, name: s }])),
+    groups: async (_org: string, ids: string[]) =>
+      new Map(ids.map((id) => [id, id])),
+    resource: async (_org: string, _type: string, id: string) => ({
+      label: id,
+    }),
+    principal: async (_org: string, _type: string, id: string) => ({
+      entity: "member",
+      label: id,
+    }),
+    grant: async () => null,
+    invitationEmail: async () => "alice@example.com",
+  },
+}));
 
 const { PolicyCreateTool, PolicyListTool } =
   await import("../../../tools/rbac/policy.tool.js");
@@ -85,7 +105,14 @@ describe("rbac_management tools (#629)", () => {
       userAgent: "portal-agent",
       sourcePortalId: "portal-1",
     });
-    expect(r).toEqual({ success: true, policy: { id: "pol_9", name: "P" } });
+    // #1156: the standard mutation result, rendered as a card.
+    expect(r).toEqual({
+      success: true,
+      operation: "created",
+      entity: "policy",
+      items: [{ entityId: "pol_9", label: "P" }],
+      policy: { id: "pol_9", name: "P" },
+    });
   });
 
   it("a 403 from the service PROPAGATES (so the gate surfaces the denial)", async () => {
@@ -202,7 +229,7 @@ describe("rbac_management tools (#629)", () => {
   });
 
   it("grant_share routes to GrantService.share with the caller ctx", async () => {
-    grantShare.mockResolvedValue({ id: "g_1" });
+    grantShare.mockResolvedValue({ id: "g_1", principalLabel: "The team" });
     const input = {
       resourceType: "station" as const,
       resourceId: "st_1",
@@ -214,7 +241,16 @@ describe("rbac_management tools (#629)", () => {
       sourceIp: null,
       userAgent: "portal-agent",
     });
-    expect(r).toEqual({ success: true, grant: { id: "g_1" } });
+    // #1156: a change card; a team share's target reads "the team", and the
+    // grant stays for the agent.
+    expect(r).toEqual({
+      success: true,
+      operation: "shared",
+      entity: "station",
+      items: [{ entityId: "st_1", label: "st_1" }],
+      target: { entity: "the team" },
+      grant: { id: "g_1", principalLabel: "The team" },
+    });
   });
 
   it("member_list routes to SeatService.listMembers and returns the roster", async () => {
@@ -258,7 +294,12 @@ describe("rbac_management tools (#629)", () => {
     );
     expect(r).toMatchObject({
       success: true,
-      roleSlugs: ["member", "analyst"],
+      operation: "set",
+      entity: "role",
+      items: [
+        { entityId: "role-member", label: "member" },
+        { entityId: "role-analyst", label: "analyst" },
+      ],
     });
   });
 
@@ -267,7 +308,12 @@ describe("rbac_management tools (#629)", () => {
     removeMember.mockResolvedValue(undefined);
     expect(
       await exec(new MemberRemoveTool().build(ctx), { userId: "u-2" })
-    ).toEqual({ success: true, userId: "u-2" });
+    ).toEqual({
+      success: true,
+      operation: "deleted",
+      entity: "member",
+      items: [{ entityId: "u-2", label: "u-2@example.com" }],
+    });
     expect(removeMember).toHaveBeenCalledWith(ctx, "u-2", AGENT_AUDIT);
 
     removeMember.mockRejectedValue(

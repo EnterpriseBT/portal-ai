@@ -6,7 +6,12 @@ import { RoleUpsertRequestSchema } from "@portalai/core/contracts";
 import { Tool } from "../../types/tools.js";
 import { RoleService } from "../../services/role.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, runRbac, agentAudit } from "./rbac-tool.util.js";
+import {
+  AGENT_AUDIT,
+  agentAudit,
+  objectMutationResult,
+  runRbac,
+} from "./rbac-tool.util.js";
 
 const ListInput = z.object({});
 const CreateInput = RoleUpsertRequestSchema;
@@ -41,7 +46,7 @@ export class RoleCreateTool extends Tool<typeof CreateInput> {
   slug = "role_create";
   name = "role_create";
   description =
-    "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return CreateInput;
@@ -55,10 +60,11 @@ export class RoleCreateTool extends Tool<typeof CreateInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
-          return {
-            success: true,
-            role: await RoleService.create(ctx, req, agentAudit(portalId)),
-          };
+          return objectMutationResult(
+            "created",
+            "role",
+            await RoleService.create(ctx, req, agentAudit(portalId))
+          );
         }),
     });
   }
@@ -68,7 +74,7 @@ export class RoleUpdateTool extends Tool<typeof UpdateInput> {
   slug = "role_update";
   name = "role_update";
   description =
-    "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return UpdateInput;
@@ -81,10 +87,11 @@ export class RoleUpdateTool extends Tool<typeof UpdateInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id, ...req } = this.validate(input);
-          return {
-            success: true,
-            role: await RoleService.update(ctx, id, req, AGENT_AUDIT),
-          };
+          return objectMutationResult(
+            "updated",
+            "role",
+            await RoleService.update(ctx, id, req, AGENT_AUDIT)
+          );
         }),
     });
   }
@@ -94,7 +101,7 @@ export class RoleDeleteTool extends Tool<typeof DeleteInput> {
   slug = "role_delete";
   name = "role_delete";
   description =
-    "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return DeleteInput;
@@ -107,10 +114,11 @@ export class RoleDeleteTool extends Tool<typeof DeleteInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id } = this.validate(input);
-          return {
-            success: true,
-            ...(await RoleService.remove(ctx, id, AGENT_AUDIT)),
-          };
+          return objectMutationResult(
+            "deleted",
+            "role",
+            await RoleService.remove(ctx, id, AGENT_AUDIT)
+          );
         }),
     });
   }

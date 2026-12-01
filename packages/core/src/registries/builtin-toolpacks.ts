@@ -1260,7 +1260,7 @@ const MEMBER_LIST_TOOL: ToolpackToolSpec = {
 const MEMBER_SET_ROLES_TOOL: ToolpackToolSpec = {
   name: "member_set_roles",
   description:
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability.",
+    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.",
   parameterSchema: objectSchema(
     {
       userId: stringField("The member's user id"),
@@ -1321,7 +1321,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_create",
       description:
-        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Policy name"),
@@ -1341,7 +1341,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_update",
       description:
-        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom policy to update"),
@@ -1362,7 +1362,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_delete",
       description:
-        "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom policy to delete") },
         ["id"]
@@ -1377,7 +1377,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_create",
       description:
-        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Role name"),
@@ -1389,7 +1389,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_update",
       description:
-        "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom role to update"),
@@ -1402,7 +1402,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_delete",
       description:
-        "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom role to delete") },
         ["id"]
@@ -1417,7 +1417,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_create",
       description:
-        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Group name"),
@@ -1433,7 +1433,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_update",
       description:
-        "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group to update"),
@@ -1450,7 +1450,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_delete",
       description:
-        "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the group to delete") },
         ["id"]
@@ -1459,7 +1459,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_set_members",
       description:
-        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group whose membership to set"),
@@ -1473,7 +1473,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_set_groups",
       description:
-        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           userId: stringField("The member's user id"),
@@ -1485,7 +1485,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_share",
       description:
-        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object.",
+        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           resourceType: {
@@ -1502,7 +1502,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_revoke",
       description:
-        "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object.",
+        "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           grantId: stringField(
@@ -1629,7 +1629,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_create",
       description:
-        "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity.",
+        "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           connectorEntityId: stringField(
@@ -1656,7 +1656,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_update",
       description:
-        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter.",
+        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1678,7 +1678,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_delete",
       description:
-        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view.",
+        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view. The chat shows the result as a change card.",
       parameterSchema: objectSchema({ curatedViewId: curatedViewIdField }, [
         "curatedViewId",
       ]),
@@ -1686,7 +1686,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have.",
+        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1712,7 +1712,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_attach",
       description:
-        "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error.",
+        "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField(
@@ -1728,7 +1728,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_detach",
       description:
-        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error.",
+        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField("Ids of the views to detach (1-25)"),
@@ -1846,7 +1846,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_create",
       description:
-        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags.",
+        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("The tag's name, unique in the organization"),
@@ -1859,7 +1859,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_update",
       description:
-        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag.",
+        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           tagId: stringField("Id of the tag, from tag_list"),
@@ -1873,7 +1873,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_delete",
       description:
-        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag.",
+        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { tagId: stringField("Id of the tag, from tag_list") },
         ["tagId"]
@@ -1882,7 +1882,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_assign",
       description:
-        "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned.",
+        "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned. The chat shows the result as a change card.",
       parameterSchema: tagAssignmentSchema(),
       examples: [
         {
@@ -1917,7 +1917,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_unassign",
       description:
-        "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned.",
+        "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned. The chat shows the result as a change card.",
       parameterSchema: tagAssignmentSchema(),
     },
   ],
@@ -1992,7 +1992,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "invitation_revoke",
       description:
-        "Revokes a pending invitation so its link stops working. Needs member.invite.",
+        "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           invitationId: stringField(
@@ -2005,7 +2005,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_remove",
       description:
-        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove.",
+        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { userId: stringField("The member's user id, from member_list") },
         ["userId"]
@@ -2178,7 +2178,9 @@ const rbacRead = (): ToolCapability => ({
  * control plane, not the entity data plane, so it is NOT a `TOOL_AUTHORIZATION`
  * gate target and stays available on read-only stations; its own service
  * self-gates and the gate's catch-403 surfaces a denial. `costHint:"free"` —
- * access and view admin is never metered.
+ * access and view admin is never metered. Its result is the standard mutation
+ * result, shown as a change card (#1156; also `member_management` and
+ * `tag_management`).
  */
 const rbacWrite = (): ToolCapability => ({
   pure: false,
@@ -2188,7 +2190,7 @@ const rbacWrite = (): ToolCapability => ({
   computeShape: "mutate",
   costHint: "free",
   locks: [],
-  resultKind: "scalar",
+  resultKind: "mutation-result",
   production: { kind: "value" },
   alwaysAvailable: false,
 });

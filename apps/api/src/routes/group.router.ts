@@ -258,7 +258,9 @@ groupRouter.delete(
         req.params.id,
         auditContextFromRequest(req)
       );
-      return HttpService.success(res, result);
+      // #1156: the service also returns the name for the agent's card; the
+      // route's contract stays { id }.
+      return HttpService.success(res, { id: result.id });
     } catch (error) {
       return next(error);
     }

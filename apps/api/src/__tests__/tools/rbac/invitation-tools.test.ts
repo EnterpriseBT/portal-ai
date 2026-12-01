@@ -20,6 +20,26 @@ const revoke = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/seat.service.js", () => ({
   SeatService: { invite, listInvitations, getPendingInvitation, revoke },
 }));
+// #1156: the label lookup the change cards use.
+jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
+  ControlPlaneLabels: {
+    users: async (ids: string[]) =>
+      new Map(ids.map((id) => [id, `${id}@example.com`])),
+    rolesBySlug: async (_org: string, slugs: string[]) =>
+      new Map(slugs.map((s) => [s, { id: `role-${s}`, name: s }])),
+    groups: async (_org: string, ids: string[]) =>
+      new Map(ids.map((id) => [id, id])),
+    resource: async (_org: string, _type: string, id: string) => ({
+      label: id,
+    }),
+    principal: async (_org: string, _type: string, id: string) => ({
+      entity: "member",
+      label: id,
+    }),
+    grant: async () => null,
+    invitationEmail: async () => "alice@example.com",
+  },
+}));
 
 const {
   MemberInviteTool,
@@ -190,10 +210,12 @@ describe("member_management invitation tools (#847)", () => {
       invitationId: "inv-1",
     });
     expect(revoke).toHaveBeenCalledWith(ctx, "inv-1", AGENT_AUDIT);
+    // #1156: a change card naming the invitee.
     expect(r).toEqual({
       success: true,
-      invitationId: "inv-1",
-      status: "revoked",
+      operation: "revoked",
+      entity: "invitation",
+      items: [{ entityId: "inv-1", label: "alice@example.com" }],
     });
   });
 });

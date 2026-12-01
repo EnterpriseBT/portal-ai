@@ -13,7 +13,7 @@ import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { CuratedViewService } from "../../services/curated-view.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { runViewTool } from "./curated-view-tool.util.js";
+import { runViewTool, viewRef } from "./curated-view-tool.util.js";
 
 const InputSchema = z
   .object({
@@ -54,7 +54,7 @@ export class CuratedViewUpdateTool extends Tool<typeof InputSchema> {
   slug = "curated_view_update";
   name = "curated_view_update";
   description =
-    "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter.";
+    "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -72,7 +72,20 @@ export class CuratedViewUpdateTool extends Tool<typeof InputSchema> {
             curatedViewId,
             { ...body, columnKeys: columns }
           );
-          return { success: true, curatedView };
+          // #1156: a change card linking the view.
+          return {
+            success: true as const,
+            operation: "updated" as const,
+            entity: "curated view",
+            items: [
+              {
+                entityId: curatedView.id,
+                label: curatedView.label,
+                ref: viewRef(curatedView.id),
+              },
+            ],
+            curatedView,
+          };
         }),
     });
   }

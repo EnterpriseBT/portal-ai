@@ -1,0 +1,47 @@
+/**
+ * #1156: a built-in tool that changes state shows what it changed. Every
+ * `computeShape: "mutate"` tool declares a block kind: `mutation-result`, or
+ * `progress` (a bulk job) or `invitation` (member_invite). A mutating tool
+ * that returns a plain value leaves no card in the transcript, which is what
+ * this ticket fixes for the control-plane packs.
+ */
+import {
+  ToolCapabilitySchema,
+  type ToolCapability,
+} from "../../models/tool-capability.model.js";
+import { ALL_TOOL_CAPABILITIES } from "../../registries/tool-capabilities.js";
+
+const BLOCK_KINDS = new Set(["mutation-result", "progress", "invitation"]);
+
+function violations(caps: Record<string, ToolCapability>): string[] {
+  return Object.entries(caps)
+    .filter(
+      ([, cap]) =>
+        cap.computeShape === "mutate" && !BLOCK_KINDS.has(cap.resultKind)
+    )
+    .map(([name, cap]) => `${name} (${cap.resultKind})`);
+}
+
+describe("built-in mutating tools show a block (#1156)", () => {
+  it("every computeShape 'mutate' tool declares mutation-result, progress or invitation", () => {
+    expect(violations(ALL_TOOL_CAPABILITIES)).toEqual([]);
+  });
+
+  it("names a mutating tool that returns a plain value", () => {
+    const scalarWriter = ToolCapabilitySchema.parse({
+      pure: false,
+      reads: [],
+      writes: [],
+      consumption: { mode: "none" },
+      computeShape: "mutate",
+      costHint: "free",
+      locks: [],
+      resultKind: "scalar",
+      production: { kind: "value" },
+      alwaysAvailable: false,
+    });
+    expect(violations({ some_new_write: scalarWriter })).toEqual([
+      "some_new_write (scalar)",
+    ]);
+  });
+});

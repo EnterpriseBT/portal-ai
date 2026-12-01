@@ -294,7 +294,7 @@ export class PolicyService {
     caller: PermissionContext,
     id: string,
     audit: RbacAuditContext
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; name: string }> {
     await PolicyService.gate(caller);
     const policy = await PolicyService.load(caller, id);
     PolicyService.assertMutable(policy);
@@ -327,6 +327,6 @@ export class PolicyService {
       userAgent: audit.userAgent,
       metadata: { name: policy.name },
     });
-    return { id };
+    return { id, name: policy.name };
   }
 }

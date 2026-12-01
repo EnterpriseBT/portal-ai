@@ -11,6 +11,8 @@ import pino from "pino";
 import { eq } from "drizzle-orm";
 
 import { ToolService } from "../../../services/tools.service.js";
+import { PortalService } from "../../../services/portal.service.js";
+import { toStoredToolResult } from "../../../services/stored-result.util.js";
 import { GrantService } from "../../../services/grant.service.js";
 import { requestContext } from "../../../utils/request-context.util.js";
 import { CuratedViewService } from "../../../services/curated-view.service.js";
@@ -482,7 +484,13 @@ describe("view_management tools — integration (#645)", () => {
       grantee: { type: "user", userId: jane.userId },
       access: "none",
     });
-    expect(revoked).toEqual({ success: true, revoked: true });
+    expect(revoked).toMatchObject({
+      success: true,
+      revoked: true,
+      operation: "revoked",
+      items: [{ entityId: id, ref: { type: "curated_view", id } }],
+      target: { entity: "member" },
+    });
     expect(
       (await asMember("curated_view_get", { curatedViewId: id })).error?.code
     ).toBe(ApiCode.TOOL_TARGET_NOT_FOUND);
@@ -788,7 +796,7 @@ describe("view_management tools — integration (#645)", () => {
         curatedViewIds: [viewId],
         stationId: otherId,
       });
-      expect(r).toEqual({
+      expect(r).toMatchObject({
         success: true,
         stationId: otherId,
         isSessionStation: false,
@@ -797,6 +805,46 @@ describe("view_management tools — integration (#645)", () => {
       });
       expect(await attachedTo(otherId)).toHaveLength(1);
       expect(await attachedTo(stationId)).toHaveLength(0);
+
+      // #1156: the turn stores the result, and a reload replays it as a
+      // change card naming the view and the station, both linked.
+      const stored = {
+        id: "msg-1",
+        role: "assistant",
+        blocks: [
+          {
+            type: "tool-result",
+            toolCallId: "call-1",
+            toolName: "curated_view_attach",
+            content: toStoredToolResult(r),
+          },
+        ],
+      };
+      const sent: { event: string; data: { result?: unknown } }[] = [];
+      PortalService.replayTurn(
+        {
+          send: (event: string, data: { result?: unknown }) =>
+            sent.push({ event, data }),
+        } as never,
+        stored as never,
+        "portal-1"
+      );
+      const card = sent.find((e) => e.event === "tool_result")?.data.result;
+      expect(card).toEqual({
+        type: "mutation-result",
+        operation: "attached",
+        entity: "curated view",
+        item: {
+          entityId: viewId,
+          label: expect.any(String),
+          ref: { type: "curated_view", id: viewId },
+        },
+        target: {
+          entity: "station",
+          label: "Sales",
+          ref: { type: "station", id: otherId },
+        },
+      });
     });
 
     it("a member who can read but not edit the station is refused, and nothing is attached", async () => {
@@ -818,6 +866,58 @@ describe("view_management tools — integration (#645)", () => {
       });
       expect(r.error?.code).toBe(ApiCode.TOOL_PERMISSION_DENIED);
       expect(await attachedTo(stationId)).toHaveLength(0);
+    });
+
+    // #1156 adversarial walk: a member who may edit a station detached a
+    // view they can't read, and the card's No change list named it.
+    it("a detach names no view the caller can't read, attached or not", async () => {
+      const attached = await createView({ label: "Secret attached" });
+      const loose = await createView({ label: "Secret loose" });
+      expect(
+        (await asOwner("curated_view_attach", { curatedViewIds: [attached] }))
+          .error
+      ).toBeUndefined();
+      await GrantService.share(
+        { userId: ownerId, organizationId: orgId, roles: ["owner"] },
+        {
+          resourceType: "station",
+          resourceId: stationId,
+          grantee: { type: "user", userId: memberId },
+          access: "read-write",
+        },
+        { sourceIp: null, userAgent: "test" }
+      );
+
+      const r = await asMember("curated_view_detach", {
+        curatedViewIds: [attached, loose],
+      });
+      expect(r.error).toBeUndefined();
+      expect(await attachedTo(stationId)).toHaveLength(0);
+      expect(JSON.stringify(r)).not.toMatch(/Secret (attached|loose)/);
+      expect(r).toMatchObject({
+        operation: "detached",
+        items: [{ entityId: attached, label: "a view you can't read" }],
+        unchanged: [{ label: "a view you can't read", reason: "not attached" }],
+      });
+      const card = r as unknown as {
+        items: { ref?: unknown }[];
+        unchanged: { ref?: unknown }[];
+      };
+      expect(card.items[0].ref).toBeUndefined();
+      expect(card.unchanged[0].ref).toBeUndefined();
+
+      // The owner, who can read both, still sees their names.
+      const again = await asOwner("curated_view_detach", {
+        curatedViewIds: [loose],
+      });
+      expect(again).toMatchObject({
+        unchanged: [
+          {
+            label: "Secret loose",
+            ref: { type: "curated_view", id: loose },
+          },
+        ],
+      });
     });
 
     it("an unreadable station or view is not found", async () => {

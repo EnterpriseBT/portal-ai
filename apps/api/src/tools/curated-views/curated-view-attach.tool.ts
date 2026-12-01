@@ -7,7 +7,11 @@ import { StationAttachmentService } from "../../services/station-attachment.serv
 import { PortalSqlService } from "../../services/portal-sql.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
-import { runViewTool } from "./curated-view-tool.util.js";
+import {
+  runViewTool,
+  stationCardTarget,
+  viewCardItems,
+} from "./curated-view-tool.util.js";
 import {
   viewAttachmentAudit,
   type ViewToolSession,
@@ -60,7 +64,7 @@ export class CuratedViewAttachTool extends Tool<typeof InputSchema> {
   slug = "curated_view_attach";
   name = "curated_view_attach";
   description =
-    "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error.";
+    "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -72,16 +76,39 @@ export class CuratedViewAttachTool extends Tool<typeof InputSchema> {
       inputSchema: this.schema,
       execute: (input) =>
         runViewTool(ApiCode.CURATED_VIEW_ATTACH_FAILED, async () => {
-          const { curatedViewIds, stationId: target } = this.validate(input);
-          const stationId = target ?? session.stationId;
+          const { curatedViewIds, stationId: requested } = this.validate(input);
+          const stationId = requested ?? session.stationId;
           const result = await StationAttachmentService.attachViews(
             ctx,
             { stationId, curatedViewIds },
             viewAttachmentAudit(ctx, AGENT_AUDIT, session)
           );
           const isSessionStation = stationId === session.stationId;
+          // #1156: the change card: added views, the station, and views that
+          // were already attached as no change.
+          const [items, already, target] = await Promise.all([
+            viewCardItems(ctx, result.added),
+            viewCardItems(ctx, result.alreadyAttached),
+            stationCardTarget(ctx, stationId),
+          ]);
+          const card = {
+            operation: "attached" as const,
+            entity: "curated view",
+            items,
+            target,
+            unchanged: already.map(({ label, ref }) => ({
+              label,
+              ref,
+              reason: "already attached",
+            })),
+          };
           if (!isSessionStation) {
-            return { success: true, isSessionStation, ...result };
+            return {
+              success: true as const,
+              isSessionStation,
+              ...result,
+              ...card,
+            };
           }
           // Always, not only when something was added: an "already attached"
           // view may have been attached by someone else after this turn
@@ -92,9 +119,10 @@ export class CuratedViewAttachTool extends Tool<typeof InputSchema> {
             ctx.userId
           );
           return {
-            success: true,
+            success: true as const,
             isSessionStation,
             ...result,
+            ...card,
             views: await reportSessionViews(ctx, stationId, curatedViewIds),
           };
         }),

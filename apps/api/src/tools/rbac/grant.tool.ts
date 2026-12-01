@@ -9,7 +9,13 @@ import {
 import { Tool } from "../../types/tools.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, runRbac } from "./rbac-tool.util.js";
+import { AGENT_AUDIT, TEAM_TARGET, runRbac } from "./rbac-tool.util.js";
+import { ControlPlaneLabels } from "../control-plane-labels.util.js";
+
+/** #1156: how a shared resource reads on a card. */
+function shareEntity(resourceType: string): string {
+  return resourceType === "curated_view" ? "curated view" : resourceType;
+}
 
 const ShareInput = ShareGrantRequestSchema;
 const RevokeInput = z.object({
@@ -26,7 +32,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
   slug = "grant_share";
   name = "grant_share";
   description =
-    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object.";
+    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return ShareInput;
@@ -39,9 +45,24 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
+          const grant = await GrantService.share(ctx, req, AGENT_AUDIT);
+          // #1156: a card naming the resource and who it's shared with.
+          const resource = await ControlPlaneLabels.resource(
+            ctx.organizationId,
+            req.resourceType,
+            req.resourceId
+          );
           return {
-            success: true,
-            grant: await GrantService.share(ctx, req, AGENT_AUDIT),
+            success: true as const,
+            operation: "shared" as const,
+            entity: shareEntity(req.resourceType),
+            items: [{ entityId: req.resourceId, ...resource }],
+            target:
+              req.grantee.type === "team"
+                ? { ...TEAM_TARGET }
+                : { entity: "member", label: grant.principalLabel },
+            // The grant stays for the agent: its id feeds grant_revoke.
+            grant,
           };
         }),
     });
@@ -52,7 +73,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
   slug = "grant_revoke";
   name = "grant_revoke";
   description =
-    "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object.";
+    "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return RevokeInput;
@@ -65,9 +86,31 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
       execute: (input) =>
         runRbac(async () => {
           const { grantId } = this.validate(input);
+          // #1156: read the grant's sides before it's removed, for the card.
+          const sides = await ControlPlaneLabels.grant(
+            ctx.organizationId,
+            grantId
+          );
+          const revoked = await GrantService.revoke(ctx, grantId, AGENT_AUDIT);
+          if (!sides) return { success: true as const, ...revoked };
+          const [resource, principal] = await Promise.all([
+            ControlPlaneLabels.resource(
+              ctx.organizationId,
+              sides.resourceType,
+              sides.resourceId
+            ),
+            ControlPlaneLabels.principal(
+              ctx.organizationId,
+              sides.principalType,
+              sides.principalId
+            ),
+          ]);
           return {
-            success: true,
-            ...(await GrantService.revoke(ctx, grantId, AGENT_AUDIT)),
+            success: true as const,
+            operation: "revoked" as const,
+            entity: shareEntity(sides.resourceType),
+            items: [{ entityId: sides.resourceId, ...resource }],
+            target: principal,
           };
         }),
     });

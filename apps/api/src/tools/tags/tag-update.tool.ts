@@ -34,7 +34,7 @@ export class TagUpdateTool extends Tool<typeof InputSchema> {
   slug = "tag_update";
   name = "tag_update";
   description =
-    "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag.";
+    "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -48,7 +48,14 @@ export class TagUpdateTool extends Tool<typeof InputSchema> {
         runTagTool(ApiCode.ENTITY_TAG_UPDATE_FAILED, async () => {
           const { tagId, ...body } = this.validate(input);
           const entityTag = await EntityTagService.update(ctx, tagId, body);
-          return { success: true, entityTag };
+          // #1156: a change card; tags have no page, so no link.
+          return {
+            success: true as const,
+            operation: "updated" as const,
+            entity: "tag",
+            items: [{ entityId: entityTag.id, label: entityTag.name }],
+            entityTag,
+          };
         }),
     });
   }
