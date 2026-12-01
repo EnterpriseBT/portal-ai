@@ -230,6 +230,7 @@ const {
   endsOnSelfContainedBlocks,
   narrationStepPrep,
   renderedBlockReminder,
+  changeCardReminder,
   NEXT_TOOL_REMINDER,
   EARLIER_TURN_PREFIX,
 } = await import("../../services/portal.service.js");
@@ -3142,18 +3143,6 @@ describe("narrationStepPrep (#1102)", () => {
         },
       },
     ],
-    [
-      "a mutation result",
-      {
-        toolName: "entity_record_create",
-        output: {
-          success: true,
-          operation: "created",
-          entity: "record",
-          items: [{ entityId: "r-1", summary: { sourceId: "abc" } }],
-        },
-      },
-    ],
   ])(
     "after %s: the block reminder naming the tool, then the next-tool reminder",
     (_label, result) => {
@@ -3165,6 +3154,68 @@ describe("narrationStepPrep (#1102)", () => {
       );
     }
   );
+
+  // #1156 smoke walk: after change cards the agent wrote "Both smoke-1156-b
+  // and smoke-1156-view-2 have been deleted." under the block reminder.
+  const CARD = (toolName: string): Result => ({
+    toolName,
+    output: {
+      success: true,
+      operation: "deleted",
+      entity: "curated view",
+      items: [{ entityId: "v-1", label: "Top customers" }],
+    },
+  });
+
+  it("after a change card: the change-card reminder, then the next-tool reminder", () => {
+    expect(after([CARD("curated_view_delete")])).toEqual(
+      withReminders(
+        changeCardReminder(["curated_view_delete"], false),
+        NEXT_TOOL_REMINDER
+      )
+    );
+  });
+
+  it("an entity_management card gets the change-card reminder too", () => {
+    const record: Result = {
+      toolName: "entity_record_create",
+      output: {
+        success: true,
+        operation: "created",
+        entity: "record",
+        items: [{ entityId: "r-1", summary: { sourceId: "abc" } }],
+      },
+    };
+    expect(after([record])).toEqual(
+      withReminders(
+        changeCardReminder(["entity_record_create"], false),
+        NEXT_TOOL_REMINDER
+      )
+    );
+  });
+
+  it("a step with a card and a table gets one reminder for each", () => {
+    expect(after([CARD("curated_view_attach"), TABLE])).toEqual(
+      withReminders(
+        renderedBlockReminder(["sql_query"], true),
+        changeCardReminder(["curated_view_attach"], true),
+        NEXT_TOOL_REMINDER
+      )
+    );
+  });
+
+  it("a nothing-changed result (no card) gets only the next-tool reminder", () => {
+    const noop: Result = {
+      toolName: "curated_view_attach",
+      output: {
+        success: true,
+        operation: "attached",
+        entity: "curated view",
+        items: [],
+      },
+    };
+    expect(after([noop])).toEqual(withReminders(NEXT_TOOL_REMINDER));
+  });
 
   it("names only the rendered tools in a step that also ran a scalar tool", () => {
     const r = after([TABLE, SCALAR]);
@@ -3246,6 +3297,31 @@ describe("renderedBlockReminder (#1102)", () => {
 
   it("scopes itself when the step ran other tools", () => {
     expect(renderedBlockReminder(["sql_query"], true)).toMatch(
+      /This covers only those results: explain or relay your other tool results from that step as usual, including any that failed\./
+    );
+  });
+});
+
+describe("changeCardReminder (#1156)", () => {
+  it("names the tools and forbids restating or naming what the card shows", () => {
+    const text = changeCardReminder(
+      ["policy_create", "role_create", "policy_create"],
+      false
+    );
+    expect(text).toMatch(
+      /^The results of `policy_create` and `role_create` are already on screen as change cards/
+    );
+    expect(text).toMatch(/Don't write a sentence that says what changed/);
+    expect(text).toMatch(/or names those objects again/);
+    // The walk's own restatements, quoted as what not to write.
+    expect(text).toMatch(/"Both A and B have been deleted\."/);
+    expect(text).toMatch(/"The group has been renamed to Analysts\."/);
+    expect(text).toMatch(/reply with nothing/);
+    expect(text).not.toMatch(/explain or relay/);
+  });
+
+  it("scopes itself when the step ran other tools", () => {
+    expect(changeCardReminder(["tag_assign"], true)).toMatch(
       /This covers only those results: explain or relay your other tool results from that step as usual, including any that failed\./
     );
   });

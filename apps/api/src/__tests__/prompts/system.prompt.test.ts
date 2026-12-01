@@ -2239,7 +2239,11 @@ describe("buildSystemPrompt — control-plane change cards (#1156)", () => {
     const section = style(["view_management"]);
     expect(section).toMatch(/A change card already lists/);
     expect(section).toMatch(/"No change"/);
-    expect(section).toMatch(/never repeat/);
+    expect(section).toMatch(/Never repeat its lists or\s+names/);
+    expect(section).toMatch(
+      /"Both A and B have been deleted\." repeats the card/
+    );
+    expect(section).toMatch(/When the\s+card is the whole answer, add nothing/);
   });
 });
 

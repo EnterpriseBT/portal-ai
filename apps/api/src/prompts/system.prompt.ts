@@ -1737,9 +1737,10 @@ export function buildSystemPrompt(rawContext: StationContext): string {
     lines.push(
       "- A change card already lists what changed (created, updated, " +
         "deleted, attached, shared, assigned, …), what it changed on, what " +
-        'was "No change" and what was "Not done". Frame it in at most one ' +
-        "sentence, such as why something didn't change, and never repeat " +
-        "its lists or names."
+        'was "No change" and what was "Not done". Never repeat its lists or ' +
+        'names: "Both A and B have been deleted." repeats the card. When the ' +
+        "card is the whole answer, add nothing; otherwise write one sentence " +
+        "it can't show, such as why something didn't change."
     );
   }
   // #1102: walks saw "the invitation has been sent" and "once it arrives"

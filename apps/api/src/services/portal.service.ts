@@ -219,6 +219,38 @@ export function renderedBlockReminder(
 }
 
 /**
+ * The reminder for the step after a change card (#1156). A card already names
+ * every object a write changed, what it changed on and what didn't change,
+ * so a sentence about the change can only repeat it. The smoke walk saw
+ * exactly that under {@link renderedBlockReminder}'s "one sentence the block
+ * doesn't show" ("Both smoke-1156-b and smoke-1156-view-2 have been
+ * deleted."), so this one quotes the restatements as what not to write.
+ */
+export function changeCardReminder(
+  cardTools: readonly string[],
+  stepHadOtherCalls: boolean
+): string {
+  const names = [...new Set(cardTools)].map((t) => `\`${t}\``);
+  const subject =
+    names.length === 1
+      ? `The result of ${names[0]} is already on screen as a change card`
+      : `The results of ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are already on screen as change cards`;
+  return (
+    `${subject}, naming everything that changed, what it changed on and ` +
+    "what didn't change. Don't write a sentence that says what changed or " +
+    'names those objects again: "Both A and B have been deleted." and ' +
+    '"The group has been renamed to Analysts." only repeat the card. If the ' +
+    "user asked for nothing more, reply with nothing. Write a sentence only " +
+    "for what the card can't show, such as why something didn't change or a " +
+    "next step the user needs." +
+    (stepHadOtherCalls
+      ? " This covers only those results: explain or relay your other tool " +
+        "results from that step as usual, including any that failed."
+      : "")
+  );
+}
+
+/**
  * The reminder added to every step of a turn (#1102). The smoke walk saw
  * preambles between calls ("Let me peek at the data…", "Now charting
  * them:") after scalar results and rendered blocks alike, and in a turn's
@@ -256,21 +288,31 @@ export function narrationStepPrep(system: string) {
     const calls = last.toolCalls?.length ?? last.toolResults.length;
     // Arrays included: resolveDisplayBlock renders a bare row array as a
     // table, exactly as handleToolResult passes it.
-    const rendered = last.toolResults
-      .filter(
-        (r) =>
-          r.output !== null &&
-          typeof r.output === "object" &&
-          resolveDisplayBlock(
-            r.toolName,
-            r.output as Record<string, unknown>
-          ) !== null
-      )
-      .map((r) => r.toolName);
-    const reminders =
-      rendered.length > 0
-        ? [renderedBlockReminder(rendered, calls > rendered.length)]
+    const shown = last.toolResults.flatMap((r) => {
+      if (r.output === null || typeof r.output !== "object") return [];
+      const display = resolveDisplayBlock(
+        r.toolName,
+        r.output as Record<string, unknown>
+      );
+      return display
+        ? [
+            {
+              toolName: r.toolName,
+              card: display.block.type === "mutation-result",
+            },
+          ]
         : [];
+    });
+    // #1156: change cards get their own reminder; other blocks keep theirs.
+    const blocks = shown.filter((b) => !b.card).map((b) => b.toolName);
+    const cards = shown.filter((b) => b.card).map((b) => b.toolName);
+    const reminders: string[] = [];
+    if (blocks.length > 0) {
+      reminders.push(renderedBlockReminder(blocks, calls > blocks.length));
+    }
+    if (cards.length > 0) {
+      reminders.push(changeCardReminder(cards, calls > cards.length));
+    }
     reminders.push(NEXT_TOOL_REMINDER);
     return { system: [system, ...reminders].join("\n\n") };
   };
