@@ -184,7 +184,7 @@ When no row is returned, it reads the current mark. The cast is safe because the
   - Hook: `useReleaseArrival()` reads `sdk.auth.profile()`, and `acknowledge(version)` calls the new `sdk.auth.acknowledgeReleaseNotes()` (`useAuthMutation`, `PUT`) through `mutateAsync` with `invalidate: [queryKeys.auth.profile()]`. The banner hides locally the moment the user acknowledges.
 - **`update-notice.context.tsx`.**
   - `UpdateNotice` becomes `{ open: boolean; notice: UpdateBannerNotice | null; dismiss(): void; openNotes(): void }`.
-  - The provider owns the poll as it does today, and exposes `useRegisterReleaseArrival(arrival, acknowledge)`, which `AuthorizedLayout` calls with `useReleaseArrival()`'s output.
+  - The provider owns the poll as it does today, and exposes `useRegisterReleaseArrival({ version, acknowledge })`. `routes/__root.tsx`'s `RootComponent` calls it with `useReleaseArrival()`'s output. It isn't `AuthorizedLayout`, because every route renders its own layout, and a remount on each navigation would flicker the banner and reset its acknowledged state. `useReleaseArrival` reads the profile only while `sdk.auth.session().isAuthenticated`.
   - **Precedence:** an available update wins over an arrival, since after the reload the arrival shows the newer version.
   - `dismiss` and `openNotes` on an arrival both acknowledge.
   - `SkipLinks` keeps reading `open`.
@@ -198,8 +198,8 @@ When no row is returned, it reads the current mark. The cast is safe because the
     notice: UpdateBannerNotice | null;   // null = closed
     onReload: () => void;
     onDismiss: () => void;
-    onOpenNotes: () => void;
-    linkComponent: React.ElementType;    // RouterLink in the app, "a" in tests/stories
+    onOpenNotes?: () => void;
+    linkComponent?: React.ElementType;   // RouterLink in the app; defaults to "a"
   }
   ```
 
@@ -361,7 +361,7 @@ Run per package with `npm run test:unit` / `npm run test:integration`, and the s
   - `apps/api/src/db/repositories/users.repository.ts`, `routes/profile.router.ts`, `constants/api-codes.constants.ts`, `config/swagger.config.ts`, `__tests__/config/route-authorization.map.ts`
   - `apps/web/vite.config.ts`, `utils/build-version.util.ts`, `utils/app-version.util.ts`, `utils/update-notice.context.tsx`, `utils/routes.util.ts`
   - `apps/web/src/components/UpdateBanner.component.tsx`, `components/SidebarNav.component.tsx`
-  - `apps/web/src/Application.tsx`, `routes/__root.tsx`, `layouts/Authorized.layout.tsx`, `views/Help.view.tsx`
+  - `apps/web/src/Application.tsx`, `routes/__root.tsx`, `views/Help.view.tsx`
   - `apps/web/src/api/auth.api.ts`
   - `CLAUDE.md`, `docs/PROD_DEPLOY.runbook.md`
 - **This PR's own entry:** `release-notes/unreleased/1128-version-history.md` (`kind: feature`).

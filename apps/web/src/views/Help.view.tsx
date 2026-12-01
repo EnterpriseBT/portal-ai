@@ -53,6 +53,7 @@ import {
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
 import { withPageRoutes } from "../utils/glossary-routes.util";
+import { useUpdateNotice } from "../utils/update-notice.context";
 import { orderBySearch } from "../utils/help-search-order.util";
 import {
   HelpTab,
@@ -485,6 +486,14 @@ export const HelpView: React.FC = () => {
     search.tab === HelpTab.Faq
       ? ((search.category as FAQCategory | undefined) ?? null)
       : null;
+
+  // #1128: opening Version history reads the release notice, so it stops.
+  const { notice, openNotes } = useUpdateNotice();
+  const onVersionHistory = tabIndex === TAB_VERSION_HISTORY;
+  const arrivalPending = notice?.kind === "release-arrival";
+  useEffect(() => {
+    if (onVersionHistory && arrivalPending) openNotes();
+  }, [onVersionHistory, arrivalPending, openNotes]);
 
   const handleNavigate = useCallback(
     (route: string) => {

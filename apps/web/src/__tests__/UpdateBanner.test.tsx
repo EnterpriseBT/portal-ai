@@ -121,6 +121,82 @@ describe("UpdateBannerUI", () => {
   });
 });
 
+// ── UpdateBannerUI: release arrival (#1128) ─────────────────────────
+
+const ARRIVAL = {
+  kind: "release-arrival",
+  release: "1.4.0",
+  notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+} as const;
+
+describe("UpdateBannerUI (release arrival, #1128)", () => {
+  it("says which version the user is on, with See what's new and Dismiss", () => {
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={jest.fn()}
+      />
+    );
+
+    expect(screen.getByText("You're on version 1.4.0.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Reload" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("links See what's new to the version's notes and reports opening them", async () => {
+    const user = userEvent.setup();
+    const onOpenNotes = jest.fn();
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={onOpenNotes}
+      />
+    );
+
+    const link = screen.getByRole("link", { name: "See what's new" });
+    expect(link).toHaveAttribute("href", ARRIVAL.notesHref);
+    await user.click(link);
+    expect(onOpenNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls onDismiss from Dismiss", async () => {
+    const user = userEvent.setup();
+    const onDismiss = jest.fn();
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={onDismiss}
+        onOpenNotes={jest.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no axe violations, inside the Notifications region's status", async () => {
+    render(
+      <UpdateBannerUI
+        notice={ARRIVAL}
+        onReload={jest.fn()}
+        onDismiss={jest.fn()}
+        onOpenNotes={jest.fn()}
+      />
+    );
+    expect(
+      await screen.findByText("You're on version 1.4.0.")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+});
+
 // ── UpdateBanner (container) ────────────────────────────────────────
 
 describe("UpdateBanner", () => {

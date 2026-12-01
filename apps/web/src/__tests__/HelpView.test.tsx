@@ -560,6 +560,65 @@ describe("HelpView container", () => {
 
 // ── 5.1c — Entry anchors (#365) ─────────────────────────────────────
 
+describe("HelpView container (release notes, #1128)", () => {
+  it("acknowledges a pending release notice when the Version history tab opens", async () => {
+    const { UpdateNoticeContext } =
+      await import("../utils/update-notice.context");
+    const openNotes = jest.fn();
+    render(
+      <UpdateNoticeContext.Provider
+        value={{
+          open: true,
+          notice: {
+            kind: "release-arrival",
+            release: "1.4.0",
+            notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+          },
+          dismiss: jest.fn(),
+          openNotes,
+        }}
+      >
+        <HelpView />
+      </UpdateNoticeContext.Provider>,
+      { initialEntry: "/help?tab=version-history" }
+    );
+
+    expect(
+      await screen.findByRole("tab", { name: "Version history" })
+    ).toHaveAttribute("aria-selected", "true");
+    expect(openNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the notice alone on another tab", async () => {
+    const { UpdateNoticeContext } =
+      await import("../utils/update-notice.context");
+    const openNotes = jest.fn();
+    render(
+      <UpdateNoticeContext.Provider
+        value={{
+          open: true,
+          notice: {
+            kind: "release-arrival",
+            release: "1.4.0",
+            notesHref: "/help?tab=version-history#version-history-entry-1-4-0",
+          },
+          dismiss: jest.fn(),
+          openNotes,
+        }}
+      >
+        <HelpView />
+      </UpdateNoticeContext.Provider>,
+      { initialEntry: "/help?tab=faq" }
+    );
+
+    expect(await screen.findByRole("tab", { name: "FAQ" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    expect(openNotes).not.toHaveBeenCalled();
+  });
+});
+
 describe("HelpViewUI (entry anchors)", () => {
   it("scrolls to the anchored version on the Version history tab (#1128)", () => {
     renderControlled({

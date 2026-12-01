@@ -1,9 +1,15 @@
 import type {
+  AcknowledgeReleaseNotesBody,
+  AcknowledgeReleaseNotesResponse,
   Auth0UserProfileGetResponse,
   SsoDiscoveryRequestBody,
   SsoDiscoveryResponse,
 } from "@portalai/core/contracts";
-import { useAuthQuery, usePublicMutation } from "../utils/api.util";
+import {
+  useAuthMutation,
+  useAuthQuery,
+  usePublicMutation,
+} from "../utils/api.util";
 import { useAuth } from "../providers/Auth.provider";
 import { queryKeys } from "./keys";
 import type { QueryOptions } from "./types";
@@ -25,6 +31,17 @@ export const auth = {
       undefined,
       options
     ),
+
+  /** #1128: the caller has seen the release notes up to `version`. The mark
+   *  only rises; the response carries the stored one. */
+  acknowledgeReleaseNotes: () =>
+    useAuthMutation<
+      AcknowledgeReleaseNotesResponse,
+      AcknowledgeReleaseNotesBody
+    >({
+      url: "/api/profile/release-notes-seen",
+      method: "PUT",
+    }),
 
   /** #916: which enterprise connection a work email signs in through, for
    *  "Sign in with SSO". Anonymous: the caller is signed out. */

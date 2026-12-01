@@ -92,6 +92,7 @@ describe("SkipLinks — notifications (#797)", () => {
           open: true,
           notice: { kind: "update-available", release: null },
           dismiss: () => {},
+          openNotes: () => {},
         }}
       >
         <SkipLinks />
