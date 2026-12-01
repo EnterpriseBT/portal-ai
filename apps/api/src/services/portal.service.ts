@@ -22,6 +22,8 @@ import type {
 import {
   HelpBlockContentSchema,
   InvitationBlockContentSchema,
+  MUTATION_ITEM_CAP,
+  MutationToolResultSchema,
 } from "@portalai/core/contracts";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { eq, and } from "drizzle-orm";
@@ -614,28 +616,38 @@ export function resolveDisplayBlock(
     };
   }
 
-  if (
-    resultKind === "mutation-result" &&
-    toolResult != null &&
-    toolResult.success === true &&
-    typeof toolResult.operation === "string" &&
-    typeof toolResult.entity === "string" &&
-    Array.isArray(toolResult.items) &&
-    toolResult.items.length > 0
-  ) {
-    const items = toolResult.items as {
-      entityId: string;
-      summary?: Record<string, unknown>;
-    }[];
+  if (resultKind === "mutation-result" && toolResult != null) {
+    // #1156: parse the standard write result. One that doesn't parse, or
+    // changed nothing (items empty), builds no block; the agent's prose still
+    // reports it. Lists are capped; `count` stays the true total.
+    const parsed = MutationToolResultSchema.safeParse(toolResult);
+    if (!parsed.success) return null;
+    const result = parsed.data;
+    const count = result.count ?? result.items.length;
+    const items = result.items.slice(0, MUTATION_ITEM_CAP);
+    const extras = {
+      ...(result.target ? { target: result.target } : {}),
+      ...(result.unchanged?.length
+        ? { unchanged: result.unchanged.slice(0, MUTATION_ITEM_CAP) }
+        : {}),
+      ...(result.refused?.length
+        ? { refused: result.refused.slice(0, MUTATION_ITEM_CAP) }
+        : {}),
+    };
     const base = {
       type: "mutation-result" as const,
-      operation: toolResult.operation as "created" | "updated" | "deleted",
-      entity: toolResult.entity as string,
+      operation: result.operation,
+      entity: result.entity,
     };
     const mutationContent =
       items.length === 1
-        ? { ...base, item: items[0] }
-        : { ...base, count: items.length, items };
+        ? { ...base, item: items[0], ...extras }
+        : {
+            ...base,
+            count: Math.max(count, items.length),
+            items,
+            ...extras,
+          };
     return {
       block: { type: "mutation-result" as const, content: mutationContent },
       sseResult: mutationContent,

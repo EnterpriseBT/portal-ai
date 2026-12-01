@@ -2772,6 +2772,132 @@ describe("endsOnSelfContainedBlocks (#1049)", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveDisplayBlock → mutation-result", () => {
+  // #1156: the arm parses MutationToolResultSchema, caps and carries extras.
+  // These run through an entity tool because resolveDisplayBlock keys on the
+  // capability, not the verb.
+  it("builds a relationship block with its target and no-change items (#1156)", () => {
+    const result = resolveDisplayBlock("entity_record_create", {
+      success: true,
+      operation: "attached",
+      entity: "curated view",
+      items: [
+        {
+          entityId: "v-1",
+          label: "A",
+          ref: { type: "curated_view", id: "v-1" },
+        },
+        { entityId: "v-2", label: "B" },
+      ],
+      target: {
+        entity: "station",
+        label: "Sales",
+        ref: { type: "station", id: "s-1" },
+      },
+      unchanged: [{ label: "C", reason: "already attached" }],
+    });
+    expect(result!.block.content).toEqual({
+      type: "mutation-result",
+      operation: "attached",
+      entity: "curated view",
+      count: 2,
+      items: [
+        {
+          entityId: "v-1",
+          label: "A",
+          ref: { type: "curated_view", id: "v-1" },
+        },
+        { entityId: "v-2", label: "B" },
+      ],
+      target: {
+        entity: "station",
+        label: "Sales",
+        ref: { type: "station", id: "s-1" },
+      },
+      unchanged: [{ label: "C", reason: "already attached" }],
+    });
+    expect(result!.sseResult).toEqual(result!.block.content);
+  });
+
+  it("caps items, unchanged and refused at 50 and keeps the true count (#1156)", () => {
+    const items = Array.from({ length: 60 }, (_, i) => ({
+      entityId: `o-${i}`,
+      label: `Object ${i}`,
+    }));
+    const notes = Array.from({ length: 70 }, (_, i) => ({
+      label: `n-${i}`,
+      reason: "already tagged",
+    }));
+    const result = resolveDisplayBlock("entity_record_create", {
+      success: true,
+      operation: "assigned",
+      entity: "object",
+      items,
+      unchanged: notes,
+      refused: notes.map((n) => ({ ...n, code: "X" })),
+    });
+    const content = result!.block.content as {
+      count: number;
+      items: unknown[];
+      unchanged: unknown[];
+      refused: unknown[];
+    };
+    expect(content.count).toBe(60);
+    expect(content.items).toHaveLength(50);
+    expect(content.unchanged).toHaveLength(50);
+    expect(content.refused).toHaveLength(50);
+  });
+
+  it("uses a tool-reported count above the items it lists (#1156)", () => {
+    const result = resolveDisplayBlock("entity_record_create", {
+      success: true,
+      operation: "deleted",
+      entity: "record",
+      count: 3,
+      items: [{ entityId: "r-1" }, { entityId: "r-2" }],
+    });
+    expect(result!.block.content).toMatchObject({ count: 3 });
+  });
+
+  it("builds no block when nothing changed (#1156)", () => {
+    expect(
+      resolveDisplayBlock("entity_record_create", {
+        success: true,
+        operation: "attached",
+        entity: "curated view",
+        items: [],
+        unchanged: [{ label: "C", reason: "already attached" }],
+      })
+    ).toBeNull();
+  });
+
+  it("builds no block for an unknown verb or a malformed item (#1156)", () => {
+    expect(
+      resolveDisplayBlock("entity_record_create", {
+        success: true,
+        operation: "moved",
+        entity: "record",
+        items: [{ entityId: "r-1" }],
+      })
+    ).toBeNull();
+    expect(
+      resolveDisplayBlock("entity_record_create", {
+        success: true,
+        operation: "created",
+        entity: "record",
+        items: [{ entityId: "r-1", ref: { type: "", id: "x" } }],
+      })
+    ).toBeNull();
+  });
+
+  it("builds no block for an old control-plane result shape (replay of an old turn, #1156)", () => {
+    expect(
+      resolveDisplayBlock("entity_record_create", {
+        success: true,
+        curatedView: { id: "v-1", label: "A" },
+      })
+    ).toBeNull();
+  });
+
   it("returns null for non-mutation tools", () => {
     const result = resolveDisplayBlock("sql_query", {
       rows: [{ id: 1 }],
