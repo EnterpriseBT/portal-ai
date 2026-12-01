@@ -21,11 +21,12 @@ Options were (a) `@imports` (rejected by the ticket: imports load at startup), (
 
 | Destination | Sections (moved word for word) |
 |---|---|
-| `apps/web/CLAUDE.md` | Form & Dialog Pattern, Toast Pattern, Accessibility Requirements, API Calls & SDK Helpers, Mutation Cache Invalidation, Action Affordances & Permissions, Async Job State → *Frontend rules*, Workflow Module Pattern, Module Pattern, Routing (incl. Addressable sections), Dialog & Form Test Checklist |
+| `apps/web/CLAUDE.md` | Release notes notice (the delivery rules from root's Release notes, moved by the trim), Form & Dialog Pattern, Toast Pattern, Accessibility Requirements, API Calls & SDK Helpers, Mutation Cache Invalidation, Action Affordances & Permissions, Async Job State → *Frontend rules*, Workflow Module Pattern, Module Pattern, Routing (incl. Addressable sections), Dialog & Form Test Checklist |
 | `apps/api/CLAUDE.md` | API Database Scripts, Async Job State (intro, *Backend rules*, *When you add a new long-running job*), Tool Cost Control, Database Schema Workflow, API Style Guide (incl. Include / Join Convention) |
 | `docs/CI.md` (new, durable) | Key Scripts → CI gating: sharded suites, remote caching, supply-chain gate |
 | `docs/ISSUE_PR_WORKFLOW.md` (new, durable) | One feature = one branch (detail), Ticket kinds & templates, Condensed path, Enterprise-scale considerations, Filing an issue (board ids), Epic branches, Agent-guided browser sessions, After merge, Branch protection on `main` |
-| Root keeps | Overview, Monorepo, Key Scripts (commands + Formatting enforcement + a 3-line CI summary), naming/file/import/structure conventions, Component File Policy, Domain Model, Authentication, Theming, URLs, CLI contract, Issue → PR essentials (phase table, branch naming, Commits, Pull requests incl. the `## Merge gate` checklist, Release notes, **The merge gate**, **Coverage by ticket kind**: required in root by `lint:review-chain`), Keeping Documentation in Sync, Detailed Documentation, and a new **"Where the rules live"** index |
+| `packages/core/CLAUDE.md` (added after code review) | A pointer table to the app-file rules that also govern core code (axe tests, theme styling, strict contracts and name limits, the dual-schema model step, `job.model.ts`) |
+| Root keeps | Overview, Monorepo, Key Scripts (commands + Formatting enforcement + a 3-line CI summary), naming/file/import/structure conventions, Component File Policy, Domain Model, Authentication, Theming, URLs, CLI contract, Issue → PR essentials (phase table, branch naming, Commits, Pull requests incl. the `## Merge gate` checklist, Release notes (as a Pull requests bullet pointing at `/release`), **The merge gate**, the deployed-browser-session safety rules (QA org boundary, conduct, public artifacts), **Coverage by ticket kind**: required in root by `lint:review-chain`), Keeping Documentation in Sync, Detailed Documentation, and a new **"Where the rules live"** index |
 
 Rules for the move: a section split across files (Async Job State) keeps its heading in both, so a cross-file pointer still names it. Cross-references written as "above"/"below" or `CLAUDE.md` → "X" for a moved section are rewritten to the new file. A durable doc goes in the doc-sync inventory. `CLAUDE.md` gets no `@import`.
 
@@ -37,9 +38,11 @@ Rules for the move: a section split across files (Async Job State) keeps its hea
 - Verbatim proof: a throwaway script in the job tmp dir asserts that every non-blank line of the old root appears in exactly one of the five new files, except pointer-rewritten lines, which it lists for review.
 - Checks: `npm run lint:review-chain`, `npm run lint:doc-pointers`, the api + web `permission-copy.guard.test.ts` via `npm run test:unit -- --testPathPattern permission-copy`, devops-cli `deploy-parity`, site `security-controls`.
 
-**Slice 2: trim** (`docs(claude): trim incident narrative from moved sections (#1159)`)
+**Slice 2: trim** (`docs(claude): trim narrative from the split CLAUDE.md files (#1159)`)
 - Keep each rule and cite its issue, but cut measurements and incident stories (e.g. #433's ms timings, #441/#460 incident detail, #454's minute counts). Aim: root 20–25 KB. After slice 1 it's ~30 KB, mostly doc-sync (9 KB) and the gate essentials.
 - Same checks as slice 1.
+
+**Slice 3: review fixes** (`docs(claude): address code review on the CLAUDE.md split (#1159)`): adds `packages/core/CLAUDE.md`, restores the deployed-session safety rules to the root and two rules the trim dropped (the `platform_help` help-block contract, the glossary `withPageRoutes` hazard), and fixes two pointers.
 
 ## Smoke (manual, against your dev stack)
 

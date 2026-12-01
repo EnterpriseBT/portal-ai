@@ -36,7 +36,7 @@ The slug becomes the file name (`docs/<SLUG>.discovery.md`) and part of the bran
 - `UPPER_SNAKE_CASE` for the file name (e.g. issue "API connector" → `API_CONNECTOR`)
 - `lower-kebab-case` for the branch slug (e.g. `api-connector`)
 
-The branch is `<prefix>/<issue-number>-<slug>` — the issue number sits between the prefix and the slug so it's readable at a glance (e.g. issue #123 "API connector" → `feat/123-api-connector`). The number is the bare ticket number, no `#` and no brackets. The prefix follows the issue type, since this is the **single branch** the entire feature lives on (per CLAUDE.md → "One feature = one branch = one PR"):
+The branch is `<prefix>/<issue-number>-<slug>` — the issue number sits between the prefix and the slug so it's readable at a glance (e.g. issue #123 "API connector" → `feat/123-api-connector`). The number is the bare ticket number, no `#` and no brackets. The prefix follows the issue type, since this is the **single branch** the entire feature lives on (per CLAUDE.md → "One feature = one branch = one PR", and `docs/ISSUE_PR_WORKFLOW.md` → "One feature = one branch = one PR (notes)"):
 
 - `Feature` → `feat/<number>-<slug>`
 - `Bug` → `fix/<number>-<slug>`
@@ -182,7 +182,7 @@ Stop. Report to the user:
 - The doc you wrote and its line count
 - 2–3 specific things you'd flag for them to refine (places where the survey was thin, decisions where the lean was a coin-flip, etc.)
 
-Do **not** stage, commit, push, or open the PR. The user reads the draft, refines it, then commits. A PR may be opened as a draft once the discovery commit lands so spec/plan/implementation commits flow into the same PR — per `CLAUDE.md` → "One feature = one branch = one PR". The PR body uses `Closes #<N>` (since the same PR carries the full work end-to-end).
+Do **not** stage, commit, push, or open the PR. The user reads the draft, refines it, then commits. A PR may be opened as a draft once the discovery commit lands so spec/plan/implementation commits flow into the same PR — per `CLAUDE.md` → "One feature = one branch = one PR" and `docs/ISSUE_PR_WORKFLOW.md` → "One feature = one branch = one PR (notes)". The PR body uses `Closes #<N>` (since the same PR carries the full work end-to-end).
 
 ## Condensed mode (`/discovery <N> condensed`)
 

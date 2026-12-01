@@ -29,6 +29,7 @@ This file holds what applies everywhere. A nested `CLAUDE.md` loads only when Cl
 | [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) | API Database Scripts, Async Job State & Data Locking, Tool Cost Control, Database Schema Workflow, API Style Guide (incl. Include / Join Convention) |
 | [`docs/CI.md`](docs/CI.md) | CI gating: Static Checks, sharded suites, remote caching, the image supply-chain gate |
 | [`docs/ISSUE_PR_WORKFLOW.md`](docs/ISSUE_PR_WORKFLOW.md) | Issue → PR detail: ticket kinds, condensed path, enterprise-scale lens, filing issues, epic branches, agent browser sessions, branch protection |
+| [`packages/core/CLAUDE.md`](packages/core/CLAUDE.md) | Pointers to the rules in the app files that also govern core code |
 | `apps/web`, `apps/api`, `packages/core` `README.md`s | Deeper package documentation |
 
 ## Key Scripts
@@ -246,6 +247,14 @@ A PR merges only when **all** hold: CI is green, **and** the human has confirmed
 - Findings are **fixed in-PR or waived-with-reason** on the PR's `## Merge gate` checklist; an unresolved, unwaived finding blocks merge. Bugs found in a walk go through the doc's bug-filing template.
 - **The agent never checks a box and never merges.** It produces evidence; the human confirms (a false `verified` forges the gate as surely as a pre-checked box).
 
+### Deployed browser sessions
+
+Agent sessions against a deployed env (`playwright-app-dev` / `playwright-prod`) sign in as that env's QA identity. Setup and the rest of the harness: `docs/ISSUE_PR_WORKFLOW.md` → "Agent-guided browser sessions".
+
+- **Boundary:** each QA identity's only membership is its env's QA org. That, enforced by the API, is the boundary, not the MCP server's `--allowed-origins`, which doesn't cover redirects.
+- **Conduct:** stay in the QA org; reproduce a customer's bug by recreating its conditions there, never by entering their org; no billing checkout; label created data and clean it up.
+- **Artifacts are public:** this repo is public, and so are its workflow artifacts. A CI or deployed run therefore records no trace, no HTML report, no page snapshot and no video, since each can hold a typed password. Uploads are failure screenshots and stack logs only, and a sign-in failure blanks the page before its screenshot (#963: a race typed the prod QA password into Auth0's email field, and the screenshot and video showed it). The sign-in helper submits only a form it has read back.
+
 ### Coverage by ticket kind
 
 Which phases are required, by ticket kind and sizing:
@@ -270,7 +279,7 @@ Which phases are required, by ticket kind and sizing:
 ### Documentation surfaces (the inventory)
 
 **User-facing Help** (`apps/web/src/views/Help.view.tsx`), all in `packages/core/src/content/` unless noted
-- `glossary.util.ts` — terms; **also rendered on the marketing site** (#311). Its in-app links live in `apps/web/src/utils/glossary-routes.util.ts`; rename a term in both.
+- `glossary.util.ts` — terms; **also rendered on the marketing site** (#311). In-app routes aren't here: `apps/web/src/utils/glossary-routes.util.ts` re-attaches them by term via `withPageRoutes`, so a term renamed in core without updating that map silently loses its Help link (a test catches it).
 - `faq.util.ts` — Q&A; also the marketing site's `FAQPage` JSON-LD.
 - `troubleshooting.util.ts` (#1049) — symptom / cause / fix, in-app only. Name the permission a refusal needs, never a role.
 - `help-search.util.ts` ranks all three for Help and `platform_help`; a phrasing that misses gets an `aliases` entry (`help-findability.test.ts`).
@@ -280,10 +289,10 @@ Which phases are required, by ticket kind and sizing:
 **Marketing site** (`apps/site/src/pages/*.astro`, `src/lib/use-cases.ts`) — a public promise: say what ships, never a roadmap item. `/security/` claims are checked by `security-controls.test.ts`.
 
 **Agent / tool contract** (three places that drift independently)
-- `apps/api/src/tools/<tool>.tool.ts` — the tool's `description`. A pack tool (`platform_help` included) has a **hand-authored mirror** in `packages/core/src/registries/builtin-toolpacks.ts`; system tools (`current_time`, `station_context`) have none. `builtin-toolpack-schema-parity.test.ts` holds the mirror's fields (#615), not its wording.
+- `apps/api/src/tools/<tool>.tool.ts` — the tool's `description`. A pack tool has a **hand-authored mirror** in `packages/core/src/registries/builtin-toolpacks.ts`; system tools (`current_time`, `station_context`) have none. `platform_help` is the `help` pack's tool (#1050; every tier is entitled to it through `ALWAYS_ENTITLED_PACKS`), so it is mirrored too. Its result renders as a `help` block quoting the matched entries verbatim (`resultKind: "help"`, built server-side; custom tools can't declare it), so the agent frames the block rather than restating it (#1049). `builtin-toolpack-schema-parity.test.ts` holds the mirror's fields (#615), not its wording.
 - `apps/api/src/prompts/system.prompt.ts` — agent guidance. Prefer making a tool's **output** unambiguous over prose: a model can misread guidance, not a field it must echo.
 
-**In-workflow examples and helper text** — `SampleFiles.component.tsx` (FileUploadConnector), `EXAMPLE_TRANSFORM` in `TransformEditor.component.tsx` (RestApiConnector), `RegisterToolpackDialog.component.tsx` (webhook examples, `AUTH_HEADER_BOILERPLATES`), the connector workflows' placeholder / `helperText` copy, and the messages in `apps/web/src/utils/record-field-serialization.util.ts`.
+**In-workflow examples and helper text** — `apps/web/src/workflows/FileUploadConnector/SampleFiles.component.tsx`, `EXAMPLE_TRANSFORM` in `apps/web/src/workflows/RestApiConnector/TransformEditor.component.tsx`, `apps/web/src/components/RegisterToolpackDialog.component.tsx` (webhook examples, `AUTH_HEADER_BOILERPLATES`), the connector workflows' placeholder / `helperText` copy, and the messages in `apps/web/src/utils/record-field-serialization.util.ts`.
 
 **Developer-facing docs**
 - The root and package `README.md`s, and the **durable** (unsuffixed) `docs/` set: `CI.md`, `ISSUE_PR_WORKFLOW.md`, `CLI_OPERATIONS_CHARTER.md`, `LOCAL_DEVELOPMENT.md`, `CUSTOM_TOOLPACK_INTEGRATION.md` (the custom-tool contract), the runbooks and vendor CLI guides. Phase docs are point-in-time records and are never updated.
