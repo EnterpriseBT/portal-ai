@@ -275,7 +275,7 @@ The provider (`providers/Toast.provider.tsx`) is mounted once in `Application.pr
 | Never | The **system** never auto-dismisses an error to make room. Only the user may discard an unread one. |
 | No provider | `useToast()` returns no-ops rather than throwing — a missing notification must never break the feature that raised it. |
 
-**Polling and progress are not toast surfaces.** A toast reports the outcome of an action the user just took. `UpdateBanner.component.tsx` (the app's version changed: a polled "new version available", or #1128's once-per-user "You're on version X" with its notes; no action behind either) and `ConnectorInstanceSyncFeedback.component.tsx` (progress through phases) keep their own `Snackbar` and say so in-file. They are **recorded exceptions, not precedents** — a new local `Snackbar` is a bug, not a style choice.
+**Polling and progress are not toast surfaces.** A toast reports the outcome of an action the user just took. `UpdateBanner.component.tsx` (the app's version changed: a polled "new version available", or #1128's once-per-user "Version X has new release notes"; no action behind either) and `ConnectorInstanceSyncFeedback.component.tsx` (progress through phases) keep their own `Snackbar` and say so in-file. They are **recorded exceptions, not precedents** — a new local `Snackbar` is a bug, not a style choice.
 
 ## Accessibility Requirements (apps/web)
 
@@ -828,12 +828,12 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
 
 ### Release notes (#1128)
 
-Users read what changed under **Help → Version history**, and the update banner tells each signed-in user once per release that they're on a new version.
+Users read what changed under **Help → Version history**, and the update banner tells each signed-in user once per release that a version has new notes.
 
 - **Per PR:** the entry above. It's part of the change and reviewed in its diff.
-- **Per release: `/release [vX.Y.Z]`** (`.claude/skills/release/SKILL.md`) runs the whole procedure, and an agent asked to cut, tag or ship a release uses it. Before tagging, a **release-prep PR** runs `npm run release-notes:compile -- --version vX.Y.Z`. That writes the version's record into `packages/core/src/content/release-notes.data.ts` (generated, never hand-edited) and deletes the entries. Edit the copy in that PR, merge it, then tag. A release whose entries are all `none` gets no record and no notice. `deploy-prod`'s `release-notes-preflight` job refuses a tag whose tree still holds user-visible entries. Runbook: `docs/PROD_DEPLOY.runbook.md`.
+- **Per release: `/release [vX.Y.Z]`** (`.claude/skills/release/SKILL.md`) runs the whole procedure, and an agent asked to cut, tag or ship a release uses it. Before tagging, a **release-prep PR** runs `npm run release-notes:compile -- --version vX.Y.Z`. That writes the version's record into `packages/core/src/content/release-notes.data.ts` (generated, never hand-edited) and deletes the entries. Edit the copy in that PR, merge it, then tag. A note that merges after the prep PR but before the tag goes in with `--amend` (same version, never a tagged one). A release whose entries are all `none` gets no record and no notice. `deploy-prod`'s `release-notes-preflight` job refuses a tag whose tree still holds user-visible entries, or whose compiled notes are for a newer version than the tag. Runbook: `docs/PROD_DEPLOY.runbook.md`.
 - **Bundled, not served:** the records ship in the web bundle and the API image from one commit, so a residency install shows notes up to its own version and calls nothing.
-- **Seen once:** `users.release_notes_seen_version` only rises (`UsersRepository.raiseReleaseNotesSeen`). With no mark, the user's `created` date stands in, so a new user isn't shown releases from before they joined. The banner's arrival lives in the root route, which never remounts.
+- **Seen once:** `users.release_notes_seen_version` only rises (`UsersRepository.raiseReleaseNotesSeen`). The notice reads it through `GET /api/profile/release-notes`, a DB-only read, never `GET /api/profile`, which calls Auth0's rate-limited `/userinfo` on every request. With no mark, the user's `created` date stands in, so a new user isn't shown releases from before they joined. The banner's arrival lives in the root route, which never remounts.
 
 ### The merge gate
 

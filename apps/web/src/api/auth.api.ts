@@ -2,6 +2,7 @@ import type {
   AcknowledgeReleaseNotesBody,
   AcknowledgeReleaseNotesResponse,
   Auth0UserProfileGetResponse,
+  ReleaseNotesStateResponse,
   SsoDiscoveryRequestBody,
   SsoDiscoveryResponse,
 } from "@portalai/core/contracts";
@@ -28,6 +29,17 @@ export const auth = {
     useAuthQuery<Auth0UserProfileGetResponse>(
       queryKeys.auth.profile(),
       "/api/profile",
+      undefined,
+      options
+    ),
+
+  /** #1128: what the release notice compares against. Read from the
+   *  caller's user row only, so mounting it on every page costs no Auth0
+   *  `/userinfo` call (the profile above makes one per request). */
+  releaseNotes: (options?: QueryOptions<ReleaseNotesStateResponse>) =>
+    useAuthQuery<ReleaseNotesStateResponse>(
+      queryKeys.auth.releaseNotes(),
+      "/api/profile/release-notes",
       undefined,
       options
     ),

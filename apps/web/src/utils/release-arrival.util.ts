@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
 import {
   compareReleaseVersions,
   latestReleaseNote,
@@ -19,7 +18,7 @@ export interface ReleaseArrivalInput {
 }
 
 /**
- * Which release to announce as "You're on version X" (#1128), or null.
+ * Which release to announce as "Version X has new release notes" (#1128), or null.
  *
  * With a mark, announce the newest release when it's newer than the mark.
  * With none, announce it when it was released on or after the day the user
@@ -56,24 +55,25 @@ export interface ReleaseArrival {
 
 /**
  * The signed-in user's pending release notice (#1128). Mounted once, in the
- * root route, so it survives navigation. Reads the profile only while signed
+ * root route, so it survives navigation. Reads the release-notes state only while signed
  * in. A failed acknowledgement fails quiet: the notice is hidden for this
  * page load and shows again on the next, rather than being lost.
  */
 export function useReleaseArrival(): ReleaseArrival {
   const { isAuthenticated } = sdk.auth.session();
-  const { data: profile } = sdk.auth.profile({ enabled: isAuthenticated });
+  // Not the profile: that one calls Auth0's rate-limited /userinfo on every
+  // request, and this query is mounted on every page.
+  const { data: state } = sdk.auth.releaseNotes({ enabled: isAuthenticated });
   const { mutateAsync: acknowledgeReleaseNotes } =
     sdk.auth.acknowledgeReleaseNotes();
-  const queryClient = useQueryClient();
   const [acknowledged, setAcknowledged] = useState<string | null>(null);
 
   const pending =
-    isAuthenticated && profile
+    isAuthenticated && state
       ? computeReleaseArrival({
           latest: latestReleaseNote(),
-          seenVersion: profile.releaseNotesSeenVersion,
-          userCreatedMs: profile.created,
+          seenVersion: state.releaseNotesSeenVersion,
+          userCreatedMs: state.created,
         })
       : null;
   const version = pending !== null && pending !== acknowledged ? pending : null;
@@ -81,19 +81,13 @@ export function useReleaseArrival(): ReleaseArrival {
   const acknowledge = useCallback(async () => {
     if (version === null) return;
     setAcknowledged(version);
-    // Fail quiet: on a failure the next load reads the mark again and
-    // re-announces the release.
-    const saved = await acknowledgeReleaseNotes({ version }).then(
-      () => true,
-      () => false
-    );
-    // Other tabs read the new mark when their profile refetches.
-    if (saved) {
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.auth.profile(),
-      });
-    }
-  }, [version, acknowledgeReleaseNotes, queryClient, setAcknowledged]);
+    // Other tabs read the new mark when their state refetches. A failure
+    // fails quiet: the next load reads the mark again and re-announces.
+    await acknowledgeReleaseNotes(
+      { version },
+      { invalidate: [queryKeys.auth.releaseNotes()] }
+    ).catch(() => undefined);
+  }, [version, acknowledgeReleaseNotes, setAcknowledged]);
 
   return { version, acknowledge };
 }

@@ -127,6 +127,26 @@ describe("VersionHistoryUI (#1128)", () => {
     ).toEqual(["You can now pin a chart to a station.", "Maps show a key."]);
   });
 
+  it("renders two identical notes as two rows", () => {
+    render(
+      <VersionHistoryUI
+        records={[
+          {
+            version: "2.0.0",
+            date: "2027-03-01",
+            features: [],
+            updates: [],
+            fixes: ["Charts load again.", "Charts load again."],
+          },
+        ]}
+        expandedSlugs={new Set(["2-0-0"])}
+        onToggleEntry={jest.fn()}
+      />
+    );
+
+    expect(screen.getAllByText("Charts load again.")).toHaveLength(2);
+  });
+
   it("anchors each version for #version-history-entry-<slug> links", () => {
     const registerEntryRef = jest.fn();
     render(<Controlled registerEntryRef={registerEntryRef} />);

@@ -1,6 +1,6 @@
 # release-notes — Smoke Suite
 
-Manual smoke test for [#1128](https://github.com/EnterpriseBT/portal-ai/issues/1128): per-PR release-note entries and their CI check, compiling them at release, Help → Version history, the once-per-user "You're on version X" notice, and the deploy preflight. **Branch under test:** `feat/1128-release-notes` (PR [#1157](https://github.com/EnterpriseBT/portal-ai/pull/1157)).
+Manual smoke test for [#1128](https://github.com/EnterpriseBT/portal-ai/issues/1128): per-PR release-note entries and their CI check, compiling them at release, Help → Version history, the once-per-user "Version X has new release notes" notice, and the deploy preflight. **Branch under test:** `feat/1128-release-notes` (PR [#1157](https://github.com/EnterpriseBT/portal-ai/pull/1157)).
 
 Run **§Preflight** once. After it, the sections are independent, except that §4–§9 need the fixture releases §2 compiles. Steps tagged `— backend` run in a terminal (CLI or `psql`); `— manual` needs a human. Everything else is agent-walkable with `/smoke-walk`.
 
@@ -70,11 +70,11 @@ On `smoke/1128-scratch`. Each failing case is reverted (`git reset --hard HEAD~1
 - [ ] `/help?tab=version-history&category=data` → the tab opens normally (the category is dropped).
 - [ ] Sidebar footer "© 2026 (app version)" → the **App version** dialog shows a **Version history** link. Clicking it closes the dialog and opens the tab.
 
-## §5 — "You're on version X" (the arrival notice)
+## §5 — "Version X has new release notes" (the arrival notice)
 
 Reset the mark first (Preflight → Reset).
 
-- [ ] Open the dashboard → a banner at the bottom centre reads **"You're on version 1.5.0."** with **Dismiss** and **See what's new**. It names only the newest release, though the user hasn't seen 1.4.0 either.
+- [ ] Open the dashboard → a banner at the bottom centre reads **"Version 1.5.0 has new release notes."** with **Dismiss** and **See what's new**. It names only the newest release, though the user hasn't seen 1.4.0 either.
 - [ ] The banner is a `status` inside the "Notifications" region. **Skip to notifications** appears among the skip links while it's up.
 - [ ] Navigate to Stations, then back → the banner stays up without flickering.
 - [ ] Click **Dismiss** → the banner closes. Network shows `PUT /api/profile/release-notes-seen` with body `{"version":"1.5.0"}` → `200 {"success":true,"payload":{"releaseNotesSeenVersion":"1.5.0"}}`.
@@ -97,7 +97,7 @@ The dev server always serves `version.json` as `{"version":"dev","release":null}
 
 - [ ] Load the dashboard, then route `/version.json` to `{"version":"new-sha","release":"1.6.0"}` and wait up to 60s → the banner reads **"Version 1.6.0 is available. Reload to see what's new."** with **Dismiss** and **Reload**.
 - [ ] Repeat with `{"version":"new-sha","release":null}` → **"A new version is available."**
-- [ ] With an arrival pending (mark NULL) and the routed update → the update banner shows, not the arrival. Dismiss it → the arrival ("You're on version 1.5.0.") shows.
+- [ ] With an arrival pending (mark NULL) and the routed update → the update banner shows, not the arrival. Dismiss it → the arrival ("Version 1.5.0 has new release notes.") shows.
 
 ## §8 — A read-only org can still acknowledge
 

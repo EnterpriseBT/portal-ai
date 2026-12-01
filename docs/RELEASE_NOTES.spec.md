@@ -25,7 +25,7 @@ This spec pins the per-PR release-note entry and its CI check, the compile step 
 3. `deploy-prod.yml`'s `release-notes-preflight` job, which `deploy-infra` needs.
 4. Core `release-notes.util.ts` (types and helpers) and the generated `release-notes.data.ts`.
 5. `users.release_notes_seen_version` column, model, migration and repository method.
-6. `GET /api/profile` adds `created` and `releaseNotesSeenVersion`. New `PUT /api/profile/release-notes-seen`.
+6. New `GET /api/profile/release-notes` (`created` and `releaseNotesSeenVersion`, DB only) and `PUT /api/profile/release-notes-seen`. `GET /api/profile` is unchanged: it calls Auth0's rate-limited `/userinfo` on every request, so the notice never reads it (code review #3).
 7. Web: the `release` field in `version.json`, the arrival state, the `UpdateBanner` changes and its move into the router, the Help Version history tab, and a sidebar link from the App version modal.
 8. Docs: CLAUDE.md, `docs/PROD_DEPLOY.runbook.md`, `.github/pull_request_template.md`, `apps/web/README.md` if it describes Help tabs.
 
@@ -149,13 +149,13 @@ When no row is returned, it reads the current mark. The cast is safe because the
 
 **`packages/core/src/contracts/auth.contract.ts`**
 
-- `Auth0UserProfileGetResponseSchema` adds:
-  - `created: z.number().nullable()`: the `users.created` ms, `null` until the row syncs;
-  - `releaseNotesSeenVersion: z.string().nullable()`.
 - New schemas:
+  - `ReleaseNotesStateResponseSchema = z.object({ created: z.number().nullable(), releaseNotesSeenVersion: z.string().nullable() })`: `created` is the `users.created` ms, both `null` until the row syncs;
   - `AcknowledgeReleaseNotesBodySchema = z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }).strict()`;
   - `AcknowledgeReleaseNotesResponseSchema = z.object({ releaseNotesSeenVersion: z.string().nullable() })`.
-- Both are registered in `apps/api/src/config/swagger.config.ts`.
+- All three are registered in `apps/api/src/config/swagger.config.ts`.
+
+**`GET /api/profile/release-notes`** (`profile.router.ts`, `@openapi`): the caller's row by token `sub` → `200 { created, releaseNotesSeenVersion }` (nulls with no row); `401 PROFILE_MISSING_TOKEN` with no subject. No Auth0 call. Route map: `exempt`, the caller's own row.
 
 **`PUT /api/profile/release-notes-seen`** (`profile.router.ts`, with an `@openapi` block):
 
@@ -181,7 +181,7 @@ When no row is returned, it reads the current mark. The cast is safe because the
     - `seenVersion` is `null`, `userCreatedMs` is known, and `latest.date >= utcDay(userCreatedMs)`.
 
     Otherwise it returns `null`, including when the profile hasn't loaded.
-  - Hook: `useReleaseArrival()` reads `sdk.auth.profile()`, and `acknowledge(version)` calls the new `sdk.auth.acknowledgeReleaseNotes()` (`useAuthMutation`, `PUT`) through `mutateAsync` with `invalidate: [queryKeys.auth.profile()]`. The banner hides locally the moment the user acknowledges.
+  - Hook: `useReleaseArrival()` reads `sdk.auth.releaseNotes()` (`queryKeys.auth.releaseNotes()`), and `acknowledge(version)` calls the new `sdk.auth.acknowledgeReleaseNotes()` (`useAuthMutation`, `PUT`) through `mutateAsync` with the call's `invalidate: [queryKeys.auth.releaseNotes()]` option. The banner hides locally the moment the user acknowledges.
 - **`update-notice.context.tsx`.**
   - `UpdateNotice` becomes `{ open: boolean; notice: UpdateBannerNotice | null; dismiss(): void; openNotes(): void }`.
   - The provider owns the poll as it does today, and exposes `useRegisterReleaseArrival({ version, acknowledge })`. `routes/__root.tsx`'s `RootComponent` calls it with `useReleaseArrival()`'s output. It isn't `AuthorizedLayout`, because every route renders its own layout, and a remount on each navigation would flicker the banner and reset its acknowledged state. `useReleaseArrival` reads the profile only while `sdk.auth.session().isAuthenticated`.
@@ -204,7 +204,7 @@ When no row is returned, it reads the current mark. The cast is safe because the
   ```
 
   - **Copy, update available:** "Version 1.4.0 is available. Reload to see what's new." It falls back to today's "A new version is available." when there's no release. Actions: Dismiss and Reload.
-  - **Copy, release arrival:** "You're on version 1.4.0." Actions: **See what's new** (a link to `notesHref`, calling `onOpenNotes` on click) and Dismiss.
+  - **Copy, release arrival:** "Version 1.4.0 has new release notes." Actions: **See what's new** (a link to `notesHref`, calling `onOpenNotes` on click) and Dismiss.
   - Both states stay `role="status"`, bottom-centre, portalled into the Notifications region.
   - The in-file comment records the widened exception.
 - **Mount.** `<UpdateBanner />` moves from `Application.tsx` into `routes/__root.tsx`'s `RootComponent`, next to `<Outlet />`. That puts it inside the router, so its link is a router `Link`. `UpdateNoticeProvider` stays in `Application.tsx`.
@@ -328,7 +328,7 @@ Run per package with `npm run test:unit` / `npm run test:integration`, and the s
 - [ ] `npm run release-notes:compile -- --version vX.Y.Z` writes a grouped record and clears the entries. With only `none` entries, it writes no record.
 - [ ] A prod release whose tag still holds user-visible unreleased entries fails before deploying anything.
 - [ ] Help → Version history lists every version newest first, grouped into New features, Updates and Bug fixes, and each version is linkable.
-- [ ] After a release with notes, a signed-in user sees "You're on version X" once. Dismissing it or opening the notes stops it across reloads, tabs and devices.
+- [ ] After a release with notes, a signed-in user sees "Version X has new release notes" once. Dismissing it or opening the notes stops it across reloads, tabs and devices.
 - [ ] A release with no record raises no arrival banner.
 - [ ] A user created after a release's date isn't shown that release.
 - [ ] A user who missed several releases sees one banner naming the newest version. After they acknowledge it, no banner shows for the older ones.

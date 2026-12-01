@@ -97,7 +97,7 @@ export const UpdateBannerUI: React.FC<UpdateBannerUIProps> = ({
       }
     >
       {notice?.kind === "release-arrival"
-        ? `You're on version ${notice.release}.`
+        ? `Version ${notice.release} has new release notes.`
         : notice
           ? updateMessage(notice.release)
           : null}

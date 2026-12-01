@@ -140,7 +140,9 @@ describe("UpdateBannerUI (release arrival, #1128)", () => {
       />
     );
 
-    expect(screen.getByText("You're on version 1.4.0.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Version 1.4.0 has new release notes.")
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Dismiss" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Reload" })
@@ -191,7 +193,7 @@ describe("UpdateBannerUI (release arrival, #1128)", () => {
       />
     );
     expect(
-      await screen.findByText("You're on version 1.4.0.")
+      await screen.findByText("Version 1.4.0 has new release notes.")
     ).toBeInTheDocument();
     await expectNoAxeViolations(document.body);
   });

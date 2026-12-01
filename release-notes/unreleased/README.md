@@ -1,6 +1,6 @@
 # Unreleased release notes
 
-Every PR that changes shipped source adds one file here (#1128). At release, `npm run release-notes:compile -- --version vX.Y.Z` turns them into that version's notes, which users read in **Help → Version history** and in the "You're on version X" notice. The compile step then deletes the files.
+Every PR that changes shipped source adds one file here (#1128). At release, `npm run release-notes:compile -- --version vX.Y.Z` turns them into that version's notes, which users read in **Help → Version history** and in the "Version X has new release notes" notice. The compile step then deletes the files.
 
 ## The file
 

@@ -7,6 +7,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import {
   AcknowledgeReleaseNotesBodySchema,
   type AcknowledgeReleaseNotesResponse,
+  type ReleaseNotesStateResponse,
   Auth0UserProfileGetResponse,
   Auth0UserProfileSchema,
 } from "@portalai/core/contracts";
@@ -134,9 +135,6 @@ profileRouter.get(
         // #176: the DB user id — clients compare it to
         // `organization.ownerUserId` for owner-only billing affordances.
         userId: user?.id ?? null,
-        // #1128: what the release-notes notice compares against.
-        created: user?.created ?? null,
-        releaseNotesSeenVersion: user?.releaseNotesSeenVersion ?? null,
       });
     } catch (error) {
       logger.error({ error }, "Failed to fetch user profile");
@@ -149,6 +147,80 @@ profileRouter.get(
               error instanceof Error
                 ? error.message
                 : "Failed to fetch user profile"
+            )
+      );
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/profile/release-notes:
+ *   get:
+ *     tags:
+ *       - Profile
+ *     summary: Get the caller's release-notes state
+ *     description: >-
+ *       What the "new release notes" notice compares against (#1128):
+ *       when the caller's user row was created and the newest release whose
+ *       notes they've seen. Read from the caller's own user row, resolved
+ *       from the bearer token, with no call to the identity provider, so the
+ *       app can read it on every page. Both fields are null until the row
+ *       exists.
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: The caller's release-notes state
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/ReleaseNotesStateResponse'
+ *       401:
+ *         description: No authenticated subject (PROFILE_MISSING_TOKEN)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+profileRouter.get(
+  "/release-notes",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth0Id = req.auth?.payload.sub;
+      if (!auth0Id) {
+        throw new ApiError(
+          401,
+          ApiCode.PROFILE_MISSING_TOKEN,
+          "Missing authentication subject"
+        );
+      }
+      const user = await usersRepo.findByAuth0Id(auth0Id);
+      return HttpService.success<ReleaseNotesStateResponse>(res, {
+        created: user?.created ?? null,
+        releaseNotesSeenVersion: user?.releaseNotesSeenVersion ?? null,
+      });
+    } catch (error) {
+      logger.error({ error }, "Failed to read release-notes state");
+      return next(
+        error instanceof ApiError
+          ? error
+          : new ApiError(
+              500,
+              ApiCode.PROFILE_FETCH_FAILED,
+              "Failed to read the release-notes state"
             )
       );
     }
@@ -263,7 +335,16 @@ profileRouter.put(
         releaseNotesSeenVersion,
       });
     } catch (error) {
-      logger.error({ error }, "Failed to acknowledge release notes");
+      // A refusal (bad body, unknown version mid-deploy, no user row) is the
+      // client's, so it's a warning; only an unexpected failure is an error.
+      if (error instanceof ApiError && (error.status ?? 500) < 500) {
+        logger.warn(
+          { code: error.code, status: error.status },
+          "Release-notes acknowledgement refused"
+        );
+      } else {
+        logger.error({ error }, "Failed to acknowledge release notes");
+      }
       return next(
         error instanceof ApiError
           ? error

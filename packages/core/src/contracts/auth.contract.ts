@@ -73,15 +73,27 @@ export const Auth0UserProfileGetResponseSchema = z.object({
    *  `organization.ownerUserId` for owner-only affordances (billing).
    *  Null until the user row is first synced. */
   userId: z.string().nullable(),
-  /** #1128: when the user row was created (ms), so a new user isn't shown
-   *  release notes from before they joined. Null until the row syncs. */
-  created: z.number().nullable(),
-  /** #1128: the newest release whose notes the user has seen ("1.4.0"). */
-  releaseNotesSeenVersion: z.string().nullable(),
 });
 
 export type Auth0UserProfileGetResponse = z.infer<
   typeof Auth0UserProfileGetResponseSchema
+>;
+
+/**
+ * #1128: `GET /api/profile/release-notes` — what the release notice compares
+ * against, read from the caller's user row only (no Auth0 round-trip, so the
+ * notice can read it on every page). Both are null until the row syncs.
+ */
+export const ReleaseNotesStateResponseSchema = z.object({
+  /** When the user row was created (ms), so a new user isn't shown release
+   *  notes from before they joined. */
+  created: z.number().nullable(),
+  /** The newest release whose notes the user has seen ("1.4.0"). */
+  releaseNotesSeenVersion: z.string().nullable(),
+});
+
+export type ReleaseNotesStateResponse = z.infer<
+  typeof ReleaseNotesStateResponseSchema
 >;
 
 /**

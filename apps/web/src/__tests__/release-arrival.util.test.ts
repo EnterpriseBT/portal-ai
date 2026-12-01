@@ -4,7 +4,7 @@ import { computeReleaseArrival } from "../utils/release-arrival.util";
 
 // ── The arrival rule (#1128) ────────────────────────────────────────
 //
-// After an update, a signed-in user sees "You're on version X" once. The
+// After an update, a signed-in user sees "Version X has new release notes" once. The
 // mark on their user row says which release they've seen; with no mark, the
 // date they joined stands in, so a new user isn't shown older releases.
 

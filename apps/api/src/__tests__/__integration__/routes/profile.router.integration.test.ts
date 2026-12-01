@@ -267,36 +267,52 @@ describe("Profile Router", () => {
     });
   });
 
-  describe("GET /api/profile — release-notes fields (#1128)", () => {
-    it("returns the user's created time and release-notes mark", async () => {
-      mockedAuth0Service.hasAccessToken.mockReturnValue(true);
-      mockedAuth0Service.getAccessToken.mockReturnValue("valid-token");
-      mockedAuth0Service.getAuth0UserProfile.mockResolvedValue(mockProfile);
+  describe("GET /api/profile/release-notes (#1128)", () => {
+    const get = () =>
+      request(app)
+        .get("/api/profile/release-notes")
+        .set("x-test-iss", "https://tenant.example/");
+
+    it("returns the caller's created time and release-notes mark", async () => {
       mockedUsersRepo.findByAuth0Id.mockResolvedValue(
         dbUser({ releaseNotesSeenVersion: "1.3.1" }) as never
       );
 
-      const res = await request(app)
-        .get("/api/profile")
-        .set("Authorization", "Bearer valid-token");
+      const res = await get();
 
       expect(res.status).toBe(200);
-      expect(res.body.payload.created).toBe(1700000000000);
-      expect(res.body.payload.releaseNotesSeenVersion).toBe("1.3.1");
+      expect(res.body.payload).toEqual({
+        created: 1700000000000,
+        releaseNotesSeenVersion: "1.3.1",
+      });
+      expect(mockedUsersRepo.findByAuth0Id).toHaveBeenCalledWith("kc-user");
+    });
+
+    it("never calls the identity provider", async () => {
+      mockedUsersRepo.findByAuth0Id.mockResolvedValue(dbUser() as never);
+
+      await get();
+
+      expect(mockedAuth0Service.getAuth0UserProfile).not.toHaveBeenCalled();
     });
 
     it("returns nulls when the user row doesn't exist yet", async () => {
-      mockedAuth0Service.hasAccessToken.mockReturnValue(true);
-      mockedAuth0Service.getAccessToken.mockReturnValue("valid-token");
-      mockedAuth0Service.getAuth0UserProfile.mockResolvedValue(mockProfile);
       mockedUsersRepo.findByAuth0Id.mockResolvedValue(undefined);
 
-      const res = await request(app)
-        .get("/api/profile")
-        .set("Authorization", "Bearer valid-token");
+      const res = await get();
 
-      expect(res.body.payload.created).toBeNull();
-      expect(res.body.payload.releaseNotesSeenVersion).toBeNull();
+      expect(res.status).toBe(200);
+      expect(res.body.payload).toEqual({
+        created: null,
+        releaseNotesSeenVersion: null,
+      });
+    });
+
+    it("answers 401 with no authenticated subject", async () => {
+      const res = await request(app).get("/api/profile/release-notes");
+
+      expect(res.status).toBe(401);
+      expect(res.body.code).toBe(ApiCode.PROFILE_MISSING_TOKEN);
     });
   });
 

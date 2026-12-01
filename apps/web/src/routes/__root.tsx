@@ -23,7 +23,7 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
-  // #1128: the signed-in user's "You're on version X" notice. Here rather than
+  // #1128: the signed-in user's "Version X has new release notes" notice. Here rather than
   // in a layout because the root never remounts: every route renders its own
   // layout, and a remount would flicker the banner on each navigation.
   useRegisterReleaseArrival(useReleaseArrival());

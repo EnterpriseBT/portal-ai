@@ -124,7 +124,9 @@ export const VersionHistoryUI: React.FC<VersionHistoryUIProps> = ({
                       <List dense disablePadding>
                         {record[key].map((note, i) => (
                           <ListItem
-                            key={note}
+                            // Index, not text: two PRs can add the same note,
+                            // and the list is static.
+                            key={i}
                             disableGutters
                             divider={i < record[key].length - 1}
                           >
