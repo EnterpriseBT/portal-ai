@@ -89,6 +89,7 @@ describe("Audit emission (#575 slice 4)", () => {
       name: "Emit Owner",
       lastLogin: now,
       lastLoginSession: null,
+      releaseNotesSeenVersion: null,
       picture: null,
       created: now,
       createdBy: "SYSTEM_TEST",

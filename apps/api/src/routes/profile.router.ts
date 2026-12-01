@@ -5,10 +5,14 @@ import { tokenIssuer } from "../utils/token-issuer.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import {
+  AcknowledgeReleaseNotesBodySchema,
+  type AcknowledgeReleaseNotesResponse,
   Auth0UserProfileGetResponse,
   Auth0UserProfileSchema,
 } from "@portalai/core/contracts";
 import { usersRepo } from "../db/repositories/users.repository.js";
+import { ReleaseNotesService } from "../services/release-notes.service.js";
+import { invalidPayload } from "../utils/zod-issue.util.js";
 
 import type { Request } from "../types/request.js";
 
@@ -130,6 +134,9 @@ profileRouter.get(
         // #176: the DB user id — clients compare it to
         // `organization.ownerUserId` for owner-only billing affordances.
         userId: user?.id ?? null,
+        // #1128: what the release-notes notice compares against.
+        created: user?.created ?? null,
+        releaseNotesSeenVersion: user?.releaseNotesSeenVersion ?? null,
       });
     } catch (error) {
       logger.error({ error }, "Failed to fetch user profile");
@@ -142,6 +149,128 @@ profileRouter.get(
               error instanceof Error
                 ? error.message
                 : "Failed to fetch user profile"
+            )
+      );
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/profile/release-notes-seen:
+ *   put:
+ *     tags:
+ *       - Profile
+ *     summary: Acknowledge release notes
+ *     description: >-
+ *       Records that the caller has seen the release notes up to `version`
+ *       (#1128), so the app stops announcing it. The mark only rises: an
+ *       older version leaves it unchanged and returns the stored one. The
+ *       caller's own user row is resolved from the bearer token.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/AcknowledgeReleaseNotesBody'
+ *     responses:
+ *       200:
+ *         description: The caller's release-notes mark after the call
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/AcknowledgeReleaseNotesResponse'
+ *       400:
+ *         description: >-
+ *           Invalid body (PROFILE_INVALID_PAYLOAD), or a version with no
+ *           release notes (PROFILE_RELEASE_UNKNOWN)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       401:
+ *         description: No authenticated subject (PROFILE_MISSING_TOKEN)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: The caller has no user row yet (PROFILE_USER_NOT_FOUND)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+profileRouter.put(
+  "/release-notes-seen",
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const auth0Id = req.auth?.payload.sub;
+      if (!auth0Id) {
+        throw new ApiError(
+          401,
+          ApiCode.PROFILE_MISSING_TOKEN,
+          "Missing authentication subject"
+        );
+      }
+      const body = AcknowledgeReleaseNotesBodySchema.safeParse(req.body);
+      if (!body.success) {
+        throw invalidPayload(
+          ApiCode.PROFILE_INVALID_PAYLOAD,
+          "Invalid release-notes acknowledgement payload",
+          body.error
+        );
+      }
+      const { version } = body.data;
+      if (!ReleaseNotesService.isKnownVersion(version)) {
+        throw new ApiError(
+          400,
+          ApiCode.PROFILE_RELEASE_UNKNOWN,
+          `No release notes exist for version ${version}.`
+        );
+      }
+      const user = await usersRepo.findByAuth0Id(auth0Id);
+      if (!user) {
+        throw new ApiError(
+          404,
+          ApiCode.PROFILE_USER_NOT_FOUND,
+          "No user record exists for the caller yet."
+        );
+      }
+      const releaseNotesSeenVersion = await usersRepo.raiseReleaseNotesSeen(
+        user.id,
+        version
+      );
+      logger.info(
+        { userId: user.id, version, releaseNotesSeenVersion },
+        "Release notes acknowledged"
+      );
+      return HttpService.success<AcknowledgeReleaseNotesResponse>(res, {
+        releaseNotesSeenVersion,
+      });
+    } catch (error) {
+      logger.error({ error }, "Failed to acknowledge release notes");
+      return next(
+        error instanceof ApiError
+          ? error
+          : new ApiError(
+              500,
+              ApiCode.PROFILE_RELEASE_ACK_FAILED,
+              "Failed to record the release-notes acknowledgement"
             )
       );
     }

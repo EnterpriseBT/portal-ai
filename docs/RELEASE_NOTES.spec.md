@@ -165,6 +165,9 @@ When no row is returned, it reads the current mark. The cast is safe because the
 - **No user row.** Returns `404 PROFILE_USER_NOT_FOUND`.
 - **Success.** `200 { releaseNotesSeenVersion }`.
 - **Route map.** `route-authorization.map.ts` classifies it `kind: "exempt"`, reason "the caller's own user row, resolved from the caller's own bearer token", with `locks: { none: "a per-user preference; no job touches users" }`.
+- **Version lookup.** The route asks `ReleaseNotesService.isKnownVersion` (`apps/api/src/services/release-notes.service.ts`), a one-method static over core's `findReleaseNote`, so tests can stub it.
+- **Unexpected failure.** Returns `500 PROFILE_RELEASE_ACK_FAILED`.
+- **Read-only orgs.** `require-org-writable.middleware.ts` exempts `/profile/release-notes-seen`. The mark is the caller's own and writes no org data; gating it would re-show the notice on every load for every member of a lapsed org.
 
 ### Web
 

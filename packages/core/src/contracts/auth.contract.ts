@@ -73,8 +73,37 @@ export const Auth0UserProfileGetResponseSchema = z.object({
    *  `organization.ownerUserId` for owner-only affordances (billing).
    *  Null until the user row is first synced. */
   userId: z.string().nullable(),
+  /** #1128: when the user row was created (ms), so a new user isn't shown
+   *  release notes from before they joined. Null until the row syncs. */
+  created: z.number().nullable(),
+  /** #1128: the newest release whose notes the user has seen ("1.4.0"). */
+  releaseNotesSeenVersion: z.string().nullable(),
 });
 
 export type Auth0UserProfileGetResponse = z.infer<
   typeof Auth0UserProfileGetResponseSchema
+>;
+
+/**
+ * #1128: `PUT /api/profile/release-notes-seen` — the caller has seen the
+ * notes up to `version` ("1.4.0", no leading "v"). The mark only rises.
+ */
+export const AcknowledgeReleaseNotesBodySchema = z
+  .object({
+    version: z
+      .string()
+      .regex(/^\d+\.\d+\.\d+$/, "Version must look like 1.4.0"),
+  })
+  .strict();
+
+export type AcknowledgeReleaseNotesBody = z.infer<
+  typeof AcknowledgeReleaseNotesBodySchema
+>;
+
+export const AcknowledgeReleaseNotesResponseSchema = z.object({
+  releaseNotesSeenVersion: z.string().nullable(),
+});
+
+export type AcknowledgeReleaseNotesResponse = z.infer<
+  typeof AcknowledgeReleaseNotesResponseSchema
 >;

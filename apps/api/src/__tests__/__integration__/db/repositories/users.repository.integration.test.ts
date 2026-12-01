@@ -129,4 +129,60 @@ describe("UsersRepository Integration Tests", () => {
     const live = await repo.findByAuth0Id(auth0Id, db);
     expect(live?.id).toBe(user.id);
   });
+
+  // ── #1128: the release-notes "seen" mark only moves forward ─────────
+
+  describe("raiseReleaseNotesSeen", () => {
+    const freshUser = async () =>
+      (await repo.findOrCreateByAuth0Id(createUser(sub()) as never, db)).user;
+
+    it("raises a NULL mark to the version", async () => {
+      const user = await freshUser();
+      expect(user.releaseNotesSeenVersion ?? null).toBeNull();
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db)).toBe(
+        "1.4.0"
+      );
+    });
+
+    it("raises the mark to a newer version", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("never lowers the mark, and returns the stored one", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.4.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("is idempotent for an equal version", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.5.0", db)).toBe(
+        "1.5.0"
+      );
+    });
+
+    it("compares numerically: 1.10.0 is newer than 1.9.0", async () => {
+      const user = await freshUser();
+      await repo.raiseReleaseNotesSeen(user.id, "1.9.0", db);
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.10.0", db)).toBe(
+        "1.10.0"
+      );
+      expect(await repo.raiseReleaseNotesSeen(user.id, "1.9.5", db)).toBe(
+        "1.10.0"
+      );
+    });
+
+    it("returns null for an unknown user", async () => {
+      expect(
+        await repo.raiseReleaseNotesSeen(generateId(), "1.4.0", db)
+      ).toBeNull();
+    });
+  });
 });

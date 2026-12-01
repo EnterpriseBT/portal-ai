@@ -26,6 +26,10 @@ export const users = pgTable(
     // dedup per-login side-effects (auth.login audit + profile refresh) on the
     // request path. Null until the first login is observed post-deploy.
     lastLoginSession: text("last_login_session"),
+    // #1128: the newest release whose notes this user has seen ("1.4.0").
+    // Only ever raised (`UsersRepository.raiseReleaseNotesSeen`); null means
+    // "use `created`", so a new user isn't shown releases before they joined.
+    releaseNotesSeenVersion: text("release_notes_seen_version"),
   },
   (t) => [
     uniqueIndex("users_auth0_id_unique")

@@ -69,6 +69,24 @@ describe("requireOrgWritable (#568)", () => {
     );
   });
 
+  it("allows the caller's release-notes acknowledgement on a read-only org (#1128)", async () => {
+    mockGetCurrentOrganization.mockResolvedValue({
+      organization: { entitlementThrough: PAST },
+    });
+    const err = await run(makeReq("PUT", "/profile/release-notes-seen"));
+    expect(err).toBeUndefined();
+  });
+
+  it("still blocks another PUT on a read-only org", async () => {
+    mockGetCurrentOrganization.mockResolvedValue({
+      organization: { entitlementThrough: PAST },
+    });
+    const err = await run(makeReq("PUT", "/profile"));
+    expect((err as InstanceType<typeof ApiError>).code).toBe(
+      ApiCode.ORG_ENTITLEMENT_EXPIRED
+    );
+  });
+
   it("blocks a DELETE on a read-only org", async () => {
     mockGetCurrentOrganization.mockResolvedValue({
       organization: { entitlementThrough: PAST },

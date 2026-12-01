@@ -89,6 +89,7 @@ export function createUser(
     name: "Test User",
     lastLogin: now,
     lastLoginSession: null,
+    releaseNotesSeenVersion: null,
     picture: null,
     created: now,
     createdBy: "SYSTEM_TEST",

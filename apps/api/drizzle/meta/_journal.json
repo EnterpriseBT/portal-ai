@@ -1016,6 +1016,13 @@
       "when": 1795904856441,
       "tag": "0144_portals-org-creator-station-index",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1796144366484,
+      "tag": "0145_users-release-notes-seen-version",
+      "breakpoints": true
     }
   ]
 }
