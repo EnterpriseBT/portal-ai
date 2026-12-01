@@ -198,15 +198,25 @@ export const ToolCapabilitySchema = z
         });
       }
     }
-    // mutation/progress result ⇒ the tool writes.
+    // A progress result is a bulk job over entity data ⇒ it writes.
+    if (cap.resultKind === "progress" && cap.writes.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: "resultKind 'progress' requires a non-empty writes[]",
+      });
+    }
+    // A mutation result ⇒ the tool changes state: it writes entity data, or
+    // it mutates the control plane (roles, views, tags, #1156), which keeps
+    // writes:[] to stay off the per-object gate and on read-only stations.
     if (
-      (cap.resultKind === "mutation-result" || cap.resultKind === "progress") &&
-      cap.writes.length === 0
+      cap.resultKind === "mutation-result" &&
+      cap.writes.length === 0 &&
+      cap.computeShape !== "mutate"
     ) {
       ctx.addIssue({
         code: "custom",
         message:
-          "resultKind 'mutation-result'/'progress' requires a non-empty writes[]",
+          "resultKind 'mutation-result' requires a mutating tool (non-empty writes[] or computeShape 'mutate')",
       });
     }
     // production (delivery) ⟂ resultKind (render), but the two cannot
@@ -270,7 +280,9 @@ export function deriveToolRole(cap: ToolCapability): ToolRole {
  *
  * Note that the base `ToolCapabilitySchema` refinements already reject the
  * privileged combinations (pure ⇒ no reads/writes/locks/engine-pushdown;
- * mutation-result ⇒ writes). This adds the *custom-only* rules on top:
+ * progress ⇒ writes; mutation-result ⇒ a mutating tool). `mutation-result`
+ * is no longer implied away by `writes:[]` (#1156), so the explicit refusal
+ * below is what keeps it off custom tools. This adds the *custom-only* rules:
  * `pure` is mandatory, no `alwaysAvailable`, compute shape limited to
  * map/reduce/pure, no write-result render kinds, and the consumption mode
  * gated to what the runtime can actually feed today (`allowedConsumptionModes`

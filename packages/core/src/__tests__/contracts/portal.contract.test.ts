@@ -22,6 +22,9 @@ import {
   SingleMutationResultContentBlockSchema,
   BulkMutationResultContentBlockSchema,
   isBulkMutationResult,
+  MutationOperationSchema,
+  MutationToolResultSchema,
+  MUTATION_ITEM_CAP,
 } from "../../contracts/portal.contract.js";
 
 // #688: list and get rows carry the caller's capabilities.
@@ -734,6 +737,194 @@ describe("PortalListResponsePayloadSchema capabilities (#688)", () => {
         limit: 20,
         offset: 0,
         portals: [validPortal],
+      }).success
+    ).toBe(false);
+  });
+});
+
+// ── #1156: relationship verbs, targets, no-change and refused items ──
+
+describe("MutationResultContentBlockSchema (#1156 extensions)", () => {
+  const single = {
+    type: "mutation-result" as const,
+    operation: "created" as const,
+    entity: "role",
+    item: { entityId: "r-1", label: "Editor" },
+  };
+
+  it.each([
+    "created",
+    "updated",
+    "deleted",
+    "attached",
+    "detached",
+    "shared",
+    "revoked",
+    "assigned",
+    "unassigned",
+    "set",
+  ])("accepts the %s verb", (operation) => {
+    expect(MutationOperationSchema.safeParse(operation).success).toBe(true);
+  });
+
+  it("rejects an unknown verb", () => {
+    expect(MutationOperationSchema.safeParse("moved").success).toBe(false);
+  });
+
+  it("accepts an item with a label and a ref, both optional", () => {
+    expect(
+      MutationResultContentBlockSchema.safeParse({
+        ...single,
+        item: {
+          entityId: "v-1",
+          label: "Top customers",
+          ref: { type: "curated_view", id: "v-1" },
+        },
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects a ref with an empty type or id", () => {
+    for (const ref of [
+      { type: "", id: "v-1" },
+      { type: "curated_view", id: "" },
+    ]) {
+      expect(
+        MutationResultContentBlockSchema.safeParse({
+          ...single,
+          item: { entityId: "v-1", ref },
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it("accepts a target, unchanged and refused items", () => {
+    expect(
+      MutationResultContentBlockSchema.safeParse({
+        type: "mutation-result",
+        operation: "attached",
+        entity: "curated view",
+        count: 2,
+        items: [
+          {
+            entityId: "v-1",
+            label: "A",
+            ref: { type: "curated_view", id: "v-1" },
+          },
+          { entityId: "v-2", label: "B" },
+        ],
+        target: {
+          entity: "station",
+          label: "Sales",
+          ref: { type: "station", id: "s-1" },
+        },
+        unchanged: [{ label: "C", reason: "already attached" }],
+        refused: [
+          { label: "D", code: "TOOL_PERMISSION_DENIED", reason: "no access" },
+        ],
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects more than MUTATION_ITEM_CAP items, unchanged or refused", () => {
+    const many = Array.from({ length: MUTATION_ITEM_CAP + 1 }, (_, i) => ({
+      entityId: `v-${i}`,
+    }));
+    const notes = Array.from({ length: MUTATION_ITEM_CAP + 1 }, (_, i) => ({
+      label: `v-${i}`,
+      reason: "already attached",
+    }));
+    const refusals = notes.map((n) => ({ ...n, code: "X" }));
+    const bulk = {
+      type: "mutation-result" as const,
+      operation: "attached" as const,
+      entity: "curated view",
+      count: 2,
+      items: many.slice(0, 2),
+    };
+    expect(
+      MutationResultContentBlockSchema.safeParse({
+        ...bulk,
+        count: many.length,
+        items: many,
+      }).success
+    ).toBe(false);
+    expect(
+      MutationResultContentBlockSchema.safeParse({ ...bulk, unchanged: notes })
+        .success
+    ).toBe(false);
+    expect(
+      MutationResultContentBlockSchema.safeParse({ ...bulk, refused: refusals })
+        .success
+    ).toBe(false);
+  });
+
+  it("accepts a bulk count larger than the stored items (capped), not smaller", () => {
+    const items = [{ entityId: "a" }, { entityId: "b" }];
+    const bulk = {
+      type: "mutation-result" as const,
+      operation: "assigned" as const,
+      entity: "object",
+      items,
+    };
+    expect(
+      MutationResultContentBlockSchema.safeParse({ ...bulk, count: 60 }).success
+    ).toBe(true);
+    expect(
+      BulkMutationResultContentBlockSchema.safeParse({ ...bulk, count: 1 })
+        .success
+    ).toBe(false);
+  });
+
+  it("still parses a pre-#1156 entity_management block", () => {
+    expect(
+      MutationResultContentBlockSchema.safeParse({
+        type: "mutation-result",
+        operation: "updated",
+        entity: "record",
+        count: 2,
+        items: [
+          { entityId: "r-1", summary: { fields: ["name"] } },
+          { entityId: "r-2", summary: { fields: ["name"] } },
+        ],
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe("MutationToolResultSchema (#1156)", () => {
+  it("accepts a write tool's result", () => {
+    expect(
+      MutationToolResultSchema.safeParse({
+        success: true,
+        operation: "detached",
+        entity: "curated view",
+        items: [{ entityId: "v-1", label: "A" }],
+        target: { entity: "station", label: "Sales" },
+        unchanged: [{ label: "B", reason: "not attached" }],
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a result where nothing changed", () => {
+    expect(
+      MutationToolResultSchema.safeParse({
+        success: true,
+        operation: "attached",
+        entity: "curated view",
+        items: [],
+        unchanged: [{ label: "B", reason: "already attached" }],
+      }).success
+    ).toBe(false);
+  });
+
+  it("refuses a failed result", () => {
+    expect(
+      MutationToolResultSchema.safeParse({
+        success: false,
+        operation: "created",
+        entity: "role",
+        items: [{ entityId: "r-1" }],
       }).success
     ).toBe(false);
   });

@@ -329,10 +329,31 @@ export const DataTableContentBlockSchema = z.object({
 export type DataTableContentBlock = z.infer<typeof DataTableContentBlockSchema>;
 
 /**
- * A single mutated entity. Used for both variants below.
+ * #1156: the most items, no-change items or refused items one block stores.
+ * `count` stays the true total, so the card can say "and N more".
+ */
+export const MUTATION_ITEM_CAP = 50;
+
+/**
+ * What an item or target refers to. `type` is open: the web links the types
+ * it has a page for (curated view, station, entity, connector) and renders
+ * the rest as plain text, so a new page needs no change to stored blocks.
+ */
+export const MutationRefSchema = z.object({
+  type: z.string().min(1),
+  id: z.string().min(1),
+});
+
+export type MutationRef = z.infer<typeof MutationRefSchema>;
+
+/**
+ * A single mutated entity. Used for both variants below. `label` is its
+ * display name (falls back to `entityId`); `ref` makes it a link (#1156).
  */
 export const MutationItemSchema = z.object({
   entityId: z.string(),
+  label: z.string().optional(),
+  ref: MutationRefSchema.optional(),
   summary: z.record(z.string(), z.unknown()).optional(),
 });
 
@@ -342,9 +363,57 @@ export const MutationOperationSchema = z.enum([
   "created",
   "updated",
   "deleted",
+  // #1156: relationships. The items are the many side; `target` is the
+  // shared side ("attached 2 views to station Sales").
+  "attached",
+  "detached",
+  "shared",
+  "revoked",
+  "assigned",
+  "unassigned",
+  // A set replaced wholesale (a group's members, a member's roles/groups):
+  // the items are the resulting set.
+  "set",
 ]);
 
 export type MutationOperation = z.infer<typeof MutationOperationSchema>;
+
+/** #1156: the shared other side of a relationship verb. */
+export const MutationTargetSchema = z.object({
+  entity: z.string(),
+  label: z.string().optional(),
+  ref: MutationRefSchema.optional(),
+});
+
+export type MutationTarget = z.infer<typeof MutationTargetSchema>;
+
+/** #1156: an item the call left as it was ("already attached"). */
+export const MutationUnchangedItemSchema = z.object({
+  label: z.string(),
+  ref: MutationRefSchema.optional(),
+  reason: z.string(),
+});
+
+export type MutationUnchangedItem = z.infer<typeof MutationUnchangedItemSchema>;
+
+/** #1156: an item the call refused, with the typed reason. */
+export const MutationRefusedItemSchema = z.object({
+  label: z.string(),
+  ref: MutationRefSchema.optional(),
+  code: z.string(),
+  reason: z.string(),
+});
+
+export type MutationRefusedItem = z.infer<typeof MutationRefusedItemSchema>;
+
+const mutationExtras = {
+  target: MutationTargetSchema.optional(),
+  unchanged: z
+    .array(MutationUnchangedItemSchema)
+    .max(MUTATION_ITEM_CAP)
+    .optional(),
+  refused: z.array(MutationRefusedItemSchema).max(MUTATION_ITEM_CAP).optional(),
+};
 
 /**
  * Mutation-result content block.
@@ -365,19 +434,27 @@ export const SingleMutationResultContentBlockSchema = z.object({
   operation: MutationOperationSchema,
   entity: z.string(),
   item: MutationItemSchema,
+  ...mutationExtras,
 });
 
 export type SingleMutationResultContentBlock = z.infer<
   typeof SingleMutationResultContentBlockSchema
 >;
 
-export const BulkMutationResultContentBlockSchema = z.object({
-  type: z.literal("mutation-result"),
-  operation: MutationOperationSchema,
-  entity: z.string(),
-  count: z.number().int().min(2),
-  items: z.array(MutationItemSchema).min(2),
-});
+export const BulkMutationResultContentBlockSchema = z
+  .object({
+    type: z.literal("mutation-result"),
+    operation: MutationOperationSchema,
+    entity: z.string(),
+    // The true total; `items` may be capped at MUTATION_ITEM_CAP (#1156).
+    count: z.number().int().min(2),
+    items: z.array(MutationItemSchema).min(2).max(MUTATION_ITEM_CAP),
+    ...mutationExtras,
+  })
+  .refine((b) => b.count >= b.items.length, {
+    message: "count is the total and can't be less than the items listed",
+    path: ["count"],
+  });
 
 export type BulkMutationResultContentBlock = z.infer<
   typeof BulkMutationResultContentBlockSchema
@@ -471,3 +548,24 @@ export const PortalSSEEventSchema = z.discriminatedUnion("type", [
 ]);
 
 export type PortalSSEEvent = z.infer<typeof PortalSSEEventSchema>;
+
+/**
+ * #1156: what a built-in write tool returns for a `mutation-result` block.
+ * `resolveDisplayBlock` parses it, caps the lists and builds the block; a
+ * result that doesn't parse (or changed nothing: `items` empty) builds no
+ * block, and the agent's prose still reports it.
+ */
+export const MutationToolResultSchema = z
+  .object({
+    success: z.literal(true),
+    operation: MutationOperationSchema,
+    entity: z.string().min(1),
+    items: z.array(MutationItemSchema).min(1),
+    count: z.number().int().min(1).optional(),
+    target: MutationTargetSchema.optional(),
+    unchanged: z.array(MutationUnchangedItemSchema).optional(),
+    refused: z.array(MutationRefusedItemSchema).optional(),
+  })
+  .passthrough();
+
+export type MutationToolResult = z.infer<typeof MutationToolResultSchema>;

@@ -49,7 +49,6 @@ No migration.
 - Edit:
   - `packages/core/src/contracts/portal.contract.ts`: `MUTATION_ITEM_CAP`, the verbs, `MutationRefSchema`, the extended item, `MutationTargetSchema`, `MutationUnchangedItemSchema`, `MutationRefusedItemSchema`, Single and Bulk with extras plus the `count ≥ items.length` refine, and `MutationToolResultSchema` (spec → Core contract).
   - `packages/core/src/models/tool-capability.model.ts`: the split rule and messages; the `customToolCapabilityError` comment.
-  - `packages/core/src/registries/builtin-toolpacks.ts`: add `controlPlaneWrite()` (unused yet) beside `rbacWrite()`.
 - New:
   - `packages/core/src/__tests__/registries/mutate-result-kind.guard.test.ts`, with `NOT_YET_CONVERTED` listing the 27 scalar `mutate` tools.
   - `release-notes/unreleased/1156-mutation-result-cards.md` (`kind: feature`): "When the assistant changes roles, policies, groups, members, views or tags, the chat now shows a card of what changed, linking to the views, stations, entities and connectors it touched."
@@ -139,7 +138,7 @@ No migration.
 
 - Edit:
   - `apps/api/src/tools/rbac/{policy,role,group}.tool.ts`: results per the spec's mapping table, plus descriptions.
-  - `packages/core/src/registries/builtin-toolpacks.ts`: these nine move to `controlPlaneWrite()`, their mirror descriptions gain the card sentence, and they leave `NOT_YET_CONVERTED`.
+  - `packages/core/src/registries/builtin-toolpacks.ts`: add `controlPlaneWrite()` beside `rbacWrite()` (it lands here, its first use, since lint is zero-warning); these nine move to it, their mirror descriptions gain the card sentence, and they leave `NOT_YET_CONVERTED`.
 - New: `apps/api/src/__tests__/tools/rbac-mutation-results.test.ts` (the nine cases).
 
 **Steps**

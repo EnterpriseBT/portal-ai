@@ -192,6 +192,45 @@ describe("ToolCapabilitySchema — writes", () => {
     ).toBe(false);
   });
 
+  it("accepts mutation-result with writes:[] on a mutating control-plane tool (#1156)", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({
+        ...reader,
+        reads: [],
+        consumption: { mode: "none" as const },
+        computeShape: "mutate" as const,
+        resultKind: "mutation-result" as const,
+        production: { kind: "value" as const },
+      }).success
+    ).toBe(true);
+  });
+
+  it("still rejects mutation-result with writes:[] when the tool doesn't mutate (#1156)", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({
+        ...reader,
+        reads: [],
+        consumption: { mode: "none" as const },
+        computeShape: "map" as const,
+        resultKind: "mutation-result" as const,
+        production: { kind: "value" as const },
+      }).success
+    ).toBe(false);
+  });
+
+  it("still rejects progress with writes:[] on a mutating tool (#1156)", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({
+        ...reader,
+        reads: [],
+        consumption: { mode: "none" as const },
+        computeShape: "mutate" as const,
+        resultKind: "progress" as const,
+        production: { kind: "value" as const },
+      }).success
+    ).toBe(false);
+  });
+
   it("rejects progress resultKind without writes", () => {
     expect(
       ToolCapabilitySchema.safeParse({
@@ -346,6 +385,19 @@ describe("customToolCapabilityError", () => {
         allowNone
       )
     ).toMatch(/invitation/);
+  });
+
+  it("still rejects resultKind 'mutation-result' for a custom tool (#1156)", () => {
+    expect(
+      customToolCapabilityError(
+        {
+          ...customConsumer,
+          resultKind: "mutation-result",
+          production: { kind: "value" },
+        },
+        allowNone
+      )
+    ).toMatch(/mutation-result/);
   });
 
   it("rejects a non-pure tool", () => {
