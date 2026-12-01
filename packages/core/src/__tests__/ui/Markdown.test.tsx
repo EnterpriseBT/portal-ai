@@ -12,6 +12,49 @@ import { expectNoAxeViolations } from "../axe.util";
 
 const { Markdown, registerMarkdownCodeRenderer } =
   await import("../../ui/Markdown");
+const { MARKDOWN_ALL_ELEMENTS } =
+  await import("../../stories/markdown-fixtures");
+
+/**
+ * Every element `Markdown` can emit for CommonMark + GFM, and how the theme
+ * reaches it: through an MUI component the element map renders, or as a
+ * native element the theme's `[data-markdown]` rules style. A new element
+ * (a parser upgrade, a new plugin) fails the coverage test until it's
+ * mapped or styled and listed here.
+ */
+const HANDLED_ELEMENTS: Record<string, "mui" | "theme-rule"> = {
+  // MUI components from the element map
+  h2: "mui",
+  h3: "mui",
+  h4: "mui",
+  h5: "mui",
+  h6: "mui",
+  p: "mui",
+  a: "mui",
+  code: "mui",
+  hr: "mui",
+  div: "mui", // TableContainer
+  table: "mui",
+  thead: "mui",
+  tbody: "mui",
+  tr: "mui",
+  th: "mui",
+  td: "mui",
+  span: "mui", // VisuallyHidden's "(opens in a new tab)"
+  // Native elements styled by the theme's [data-markdown] rules
+  pre: "theme-rule", // [data-code-block]
+  em: "theme-rule",
+  strong: "theme-rule",
+  del: "theme-rule",
+  br: "theme-rule",
+  ul: "theme-rule",
+  ol: "theme-rule",
+  li: "theme-rule",
+  input: "theme-rule", // a task item's disabled checkbox
+  blockquote: "theme-rule",
+  sup: "theme-rule",
+  section: "theme-rule", // footnote refs and the notes
+};
 
 const root = (container: HTMLElement) =>
   container.querySelector("[data-markdown]") as HTMLElement;
@@ -299,6 +342,24 @@ describe("Markdown (#1138)", () => {
   it("renders a thematic break as a divider", () => {
     const { container } = render(<Markdown source={"above\n\n---\n\nbelow"} />);
     expect(container.querySelector("hr")).toHaveClass("MuiDivider-root");
+  });
+
+  it("emits only elements the element map or the theme accounts for", () => {
+    const { container } = render(<Markdown source={MARKDOWN_ALL_ELEMENTS} />);
+    const emitted = new Set(
+      [...root(container).querySelectorAll("*")].map((el) =>
+        el.tagName.toLowerCase()
+      )
+    );
+    const unhandled = [...emitted].filter((tag) => !(tag in HANDLED_ELEMENTS));
+    expect(unhandled).toEqual([]);
+    // The fixture really does exercise them: nothing listed goes unseen.
+    const unseen = Object.keys(HANDLED_ELEMENTS).filter(
+      (tag) => !emitted.has(tag)
+    );
+    expect(unseen).toEqual([]);
+    // Neither raw HTML nor an image ever becomes an element.
+    expect(root(container).querySelector("img, script, b")).toBeNull();
   });
 
   it("marks its root with its density and tone for the theme", () => {
