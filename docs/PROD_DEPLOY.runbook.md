@@ -37,6 +37,8 @@ Both run in the **`prod` GitHub Environment**, so both pause for approval.
 
 ## Cutting a release
 
+An agent (Claude Code) runs these steps through `/release [vX.Y.Z]` (`.claude/skills/release/SKILL.md`). It prepares and checks everything, and you still merge, tag and publish.
+
 1. Confirm `main` is green and carries everything you intend to ship. **Check the pending migrations against the live release**: a migration that drops a column or table the live release still reads must not ship in the same release as the change that stopped reading it. That change ships alone first, and the drop follows in a later release, because old tasks keep serving while new ones roll out. Example: #1118's column drop waits for a release carrying #1114 alone.
 2. **Compile the users' release notes (#1128).** On a branch off `main`, run `npm run release-notes:compile -- --version v<major>.<minor>.<patch>` with the version you're about to tag. It writes that version's notes into `packages/core/src/content/release-notes.data.ts`, grouped as new features / updates / bug fixes, and deletes `release-notes/unreleased/`'s entries.
    - Read the compiled copy as a user would, and edit it there. It must name no customer, org or internal detail.
