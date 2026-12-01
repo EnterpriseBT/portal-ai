@@ -1,4 +1,7 @@
-import { resolveBuildVersion } from "../utils/build-version.util";
+import {
+  resolveBuildRelease,
+  resolveBuildVersion,
+} from "../utils/build-version.util";
 
 // ── Build identity resolution (#454) ────────────────────────────────
 //
@@ -35,5 +38,32 @@ describe("resolveBuildVersion", () => {
     const env = { VITE_APP_SHA: "abc123" };
     expect(resolveBuildVersion(env)).toBe(resolveBuildVersion(env));
     expect(resolveBuildVersion({})).toBe(resolveBuildVersion({}));
+  });
+});
+
+// ── Release tag (#1128) ─────────────────────────────────────────────
+//
+// version.json also names the release a prod build is, so the polled
+// banner can say which version is available. Only a release tag counts:
+// app-dev builds stamp a SHA into VITE_APP_VERSION, and local has nothing.
+
+describe("resolveBuildRelease", () => {
+  it("returns the release version, without its v, for a release tag", () => {
+    expect(resolveBuildRelease({ VITE_APP_VERSION: "v1.4.0" })).toBe("1.4.0");
+    expect(resolveBuildRelease({ VITE_APP_VERSION: " v1.10.2 " })).toBe(
+      "1.10.2"
+    );
+  });
+
+  it("returns null for a commit SHA (app-dev builds)", () => {
+    expect(
+      resolveBuildRelease({ VITE_APP_VERSION: "815fa093c0ffee" })
+    ).toBeNull();
+  });
+
+  it("returns null when unset, or for anything that isn't vMAJOR.MINOR.PATCH", () => {
+    expect(resolveBuildRelease({})).toBeNull();
+    expect(resolveBuildRelease({ VITE_APP_VERSION: "1.4.0" })).toBeNull();
+    expect(resolveBuildRelease({ VITE_APP_VERSION: "v1.4" })).toBeNull();
   });
 });
