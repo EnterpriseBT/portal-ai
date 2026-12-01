@@ -79,12 +79,12 @@ The work has three parts. Each PR records a short, user-facing note as part of t
 
 **Lean: A.** The edit pass is where "no internal detail" actually gets enforced. It also keeps builds hermetic. `deploy-prod` gets a fail-closed preflight step: when the tag's tree still has non-`none` unreleased entries, compile was forgotten, and the deploy stops before building.
 
-### Decision 3: where What's New lives
+### Decision 3: where Version history lives
 
 - **A. A fifth Help tab, `?tab=whats-new`.** It uses the two-way addressable-sections shape, with one anchor per version, `#whats-new-entry-<v1-4-0>`.
 - **B. Its own route, `/whats-new`,** with a sidebar item.
 
-**Lean: A.** Help is already where users go to learn the product, and the addressing pattern (sanitizer, fail-open, anchors) exists and is documented. The notice links to `/help?tab=whats-new#whats-new-entry-<version>`. The sidebar's App version modal gets a "What's new" link too.
+**Decided: A** (user, 2026-12-01). The tab is **Version history**, `?tab=version-history`, with anchors `#version-history-entry-<slug>`. Help is already where users go to learn the product, and the addressing pattern (sanitizer, fail-open, anchors) exists and is documented. The notice links to the newest version's anchor, and the sidebar's App version modal links to the tab.
 
 ### Decision 4: the notice, and how it relates to `UpdateBanner`
 
@@ -92,7 +92,7 @@ The work has three parts. Each PR records a short, user-facing note as part of t
 - **B. A dedicated notice component** in the Notifications region, like `UpdateBanner`. It would be a third recorded exception to "a new local Snackbar is a bug".
 - **C. Fold it into `UpdateBanner`.** That banner is SHA-polled and sits outside auth. It fires *before* the reload, when the new notes aren't loaded yet.
 
-**Lean: A, keeping `UpdateBanner` separate.** The two notices chain naturally. The banner tells the user to reload, and the reloaded bundle carries the new notes, so the notice appears on that load. A needs a written amendment to the toast rule: an announcement on arrival at a version is an allowed toast. That's cheaper than a third exception.
+**Decided: extend `UpdateBanner`** (user, 2026-12-01). This supersedes the earlier lean toward A. The banner keeps its polled "update available" state, which now names the release from `version.json`. It gains a second state, *release arrival*: "You're on version X", with See what's new and Dismiss, shown when the user's seen mark is behind. The arrival state is still needed because a user who wasn't online during the deploy never sees the polled one. C's timing objection doesn't apply: the arrival state reads the bundle the user already loaded. This leaves the toast rule unchanged, and widens the banner's existing recorded exception rather than adding a new one.
 
 ### Decision 5: where "seen" lives
 
@@ -108,10 +108,10 @@ The work has three parts. Each PR records a short, user-facing note as part of t
 
 ## Tradeoff comparison
 
-| | File entries (1A) | Prep-PR compile (2A) | Help tab (3A) | Toast + `onDismiss` (4A) | `users` mark (5A) |
+| | File entries (1A) | Prep-PR compile (2A) | Help tab (3A) | `UpdateBanner` arrival state (4) | `users` mark (5A) |
 |---|---|---|---|---|---|
 | Spread to spec | Yes | Yes | Yes | Yes | Yes |
-| New pattern | entry dir + lint | release step | none (existing shape) | toast-rule amendment | one column |
+| New pattern | entry dir + lint | release step | none (existing shape) | widens an existing exception | one column |
 
 ## Recommendation
 
@@ -119,20 +119,20 @@ The work has three parts. Each PR records a short, user-facing note as part of t
 2. `npm run lint:release-notes`, a step in Unit Tests' `checks` job, diffs the branch against its merge base with `origin/main`. It fails when shipped source changed and no entry was added: non-test files under `apps/web/src`, `apps/api/src`, `packages/core/src` and `packages/spreadsheet-parsing/src`. It also validates every entry's schema and copy. It self-tests on fixtures, like its siblings.
 3. `npm run release-notes:compile -- vX.Y.Z` writes a version record (`version`, `date`, and `features` / `updates` / `fixes`) newest-first into `packages/core/src/content/release-notes.util.ts`, and deletes the unreleased files. When no entry is user-visible, it writes no record. The prep PR merges, then the tag is cut.
 4. `deploy-prod.yml` preflight fails the deploy when the tag's tree still holds non-`none` unreleased entries.
-5. Help gets a fifth tab, `whats-new`, listing version records newest first, grouped into new features / updates / bug fixes, each version anchored `#whats-new-entry-<slug>`. The App version modal links to it.
+5. Help gets a fifth tab, **Version history** (`version-history`), listing version records newest first, grouped into new features / updates / bug fixes, each version anchored `#version-history-entry-<slug>`. The App version modal links to it.
 6. `users.release_notes_seen_version` (nullable text) stores the mark. `GET /api/profile` returns it and `created`. `PUT /api/profile/release-notes-seen` raises it monotonically and validates the version against `RELEASE_NOTES`.
-7. Under `AuthorizedLayout`, a hook raises one `toast.info` when the newest record is newer than the effective mark. The effective mark is the stored one, or the user's `created` date when none is stored. Dismissing the toast, clicking its action, or opening the tab acks the newest version.
-8. `ToastOptions` gains `onDismiss`. CLAUDE.md's toast rule records the arrival notice as an allowed use.
+7. `UpdateBanner` gains a release-arrival state, fed from `AuthorizedLayout`. It shows when the newest record is newer than the effective mark, which is the stored mark, or the user's `created` date when none is stored. Dismissing it, following See what's new, or opening the tab acknowledges the newest version.
+8. `version.json` carries the release tag, so the polled state reads "Version X is available. Reload to see what's new." The banner's in-file exception note is widened. The toast rule is unchanged.
 9. A copy guard in core holds every entry and record to the same rules: no `#123`, no paths or backticks, no role names (it reuses the permission-copy patterns), and length limits.
-10. Docs: CLAUDE.md (the PR checklist, the docs-sync inventory, the toast rule), `docs/PROD_DEPLOY.runbook.md` (the prep PR, and step 3's journal stays separate), `.github/pull_request_template.md`.
+10. Docs: CLAUDE.md (the PR checklist, the docs-sync inventory, `UpdateBanner`'s recorded exception in the toast section), `docs/PROD_DEPLOY.runbook.md` (the prep PR, and step 3's journal stays separate), `.github/pull_request_template.md`.
 
 ## Open questions
 
-1. **What counts as user-visible for the CI check?** A path rule can't tell a refactor from a feature. **Lean:** keep it conservative and path-based (recommendation 2), with `kind: none` as the cheap explicit escape hatch. A missing note should be a decision, as the issue requires.
-2. **One notice per missed version, or one for the newest?** A user away for three releases could get three toasts. **Lean:** one toast that names the newest version and links to the tab, which shows every newer version. The ack raises the mark to the newest.
+1. **What counts as user-visible for the CI check?** A path rule can't tell a refactor from a feature. **Decided:** all shipped source (user, 2026-12-01). The rule is conservative and path-based (recommendation 2), with `kind: none` as the cheap explicit escape hatch. A missing note should be a decision, as the issue requires.
+2. **One notice per missed version, or one for the newest?** A user away for three releases could get three notices. **Decided:** one banner naming the newest version (user, 2026-12-01). It links to the tab, which shows every version, and the ack raises the mark to the newest.
 3. **Where entries render, and in what format.** **Lean:** plain text, no Markdown. The notes are short sentences, and plain text keeps the copy guard simple.
 4. **Can a prep PR merge between the tag and the deploy?** No. The tag points at a commit, and the preflight reads that commit's tree. **Lean:** document the order (prep PR, then tag) and let the preflight catch a mistake.
-5. **Does `platform_help` search the notes?** That would answer "was X fixed?". **Lean:** yes, it's cheap: the records live in core content beside the FAQ. But it's a separate surface, so the spec should decide in or out explicitly.
+5. **Does `platform_help` search the notes?** That would answer "was X fixed?". **Decided:** out of scope (user, 2026-12-01). It can be a follow-up.
 
 ## Enterprise-scale considerations
 
@@ -159,5 +159,5 @@ The work has three parts. Each PR records a short, user-facing note as part of t
 2. Entry dir, `lint:release-notes` and the compile script.
 3. DB column and profile/ack API.
 4. Help tab.
-5. `onDismiss` and the arrival notice.
+5. The banner's arrival state.
 6. `deploy-prod` preflight and docs.
