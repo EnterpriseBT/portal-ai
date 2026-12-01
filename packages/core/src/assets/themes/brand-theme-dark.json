@@ -371,13 +371,11 @@
           "textAlign": "left",
           "textTransform": "none"
         },
-        "[data-markdown] > :first-child": {
-          "marginTop": 0
-        },
         "[data-markdown][data-markdown] > * + *": {
           "marginTop": "0.75em"
         },
         "[data-markdown] ul, [data-markdown] ol": {
+          "marginTop": 0,
           "paddingLeft": "1.5em",
           "marginBottom": 0
         },
@@ -388,6 +386,7 @@
           "marginRight": "0.5em"
         },
         "[data-markdown] blockquote": {
+          "marginTop": 0,
           "marginInline": 0,
           "marginBottom": 0,
           "paddingLeft": "1em"
@@ -396,6 +395,9 @@
           "borderRadius": 4,
           "padding": "0.1em 0.35em",
           "fontSize": "0.85em"
+        },
+        "[data-markdown] pre": {
+          "marginTop": 0
         },
         "[data-markdown] pre[data-markdown-code]": {
           "marginBottom": 0,

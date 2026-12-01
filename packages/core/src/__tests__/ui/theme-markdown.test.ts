@@ -25,7 +25,9 @@ const LITERAL = [
   "[data-markdown] blockquote",
   "[data-markdown] code:not(pre code)",
   "[data-markdown] .sr-only",
-  "[data-markdown] > :first-child",
+  // A block's own top margin is zeroed (no gap above an answer that opens
+  // with one); the doubled spacing rule outranks these (smoke walk).
+  "[data-markdown] pre",
   // Only core's fallback block: web's HighlightedCode reserves its own room
   // for the copy button (code review).
   "[data-markdown] pre[data-markdown-code]",
@@ -52,29 +54,40 @@ describe("markdown theme rules (#1138)", () => {
     }
   });
 
-  // Code review: a rule that zeroes a list's or quote's top margin would
-  // outrank the spacing between blocks.
-  it("never zeroes a block's top margin", () => {
+  // Emotion logs an SSR warning as a console error for every `:first-child`
+  // in global styles, on every page load (smoke walk).
+  it("uses no :first-child selector", () => {
+    const light = jsonBaseline("brand-theme.json");
+    const dark = jsonBaseline("brand-theme-dark.json");
+    for (const selector of [...Object.keys(light), ...Object.keys(dark)]) {
+      expect(selector).not.toMatch(/:first-child/);
+    }
+  });
+
+  // Code review: a rule that sets a block's top margin must lose to the
+  // spacing between blocks, `[data-markdown][data-markdown] > * + *` at
+  // (0,2,0). So it may only zero it, from one attribute and type selectors.
+  it("never outranks the spacing between blocks", () => {
     const light = jsonBaseline("brand-theme.json") as Record<
       string,
       Record<string, unknown>
     >;
     for (const [selector, rule] of Object.entries(light)) {
       if (!selector.startsWith("[data-markdown]")) continue;
-      // The spacing rules themselves, the first block (no gap above the
-      // answer) and the visually-hidden pattern set top margins by design.
-      if (
-        selector.includes("> * + *") ||
-        selector.endsWith(":first-child") ||
-        selector.endsWith(".sr-only")
-      ) {
+      // The spacing rules themselves and the visually-hidden pattern set
+      // top margins by design.
+      if (selector.includes("> * + *") || selector.endsWith(".sr-only")) {
         continue;
       }
+      if (rule.margin === undefined && rule.marginTop === undefined) continue;
       expect([selector, rule.margin, rule.marginTop]).toEqual([
         selector,
         undefined,
-        undefined,
+        0,
       ]);
+      for (const part of selector.split(",")) {
+        expect([part, part.match(/[[.:]/g)?.length]).toEqual([part, 1]);
+      }
     }
   });
 
