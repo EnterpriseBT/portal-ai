@@ -8,6 +8,7 @@ import { registerMapBlockRenderer } from "./modules/MapWidget";
 import { registerTableBlockRenderer } from "./modules/TableWidget";
 import { registerHelpBlockRenderer } from "./utils/help-block-renderer.util";
 import { registerInvitationBlockRenderer } from "./utils/invitation-block-renderer.util";
+import { registerMutationResultRenderer } from "./utils/mutation-result-renderer.util";
 import { registerMarkdownCodeHighlighting } from "./utils/markdown-code-renderer.util";
 
 import "@portalai/core/styles";
@@ -19,6 +20,7 @@ registerMapBlockRenderer();
 registerTableBlockRenderer();
 registerHelpBlockRenderer();
 registerInvitationBlockRenderer();
+registerMutationResultRenderer();
 registerMarkdownCodeHighlighting();
 
 // The Notifications region toasts and the update notice portal into (#797).
