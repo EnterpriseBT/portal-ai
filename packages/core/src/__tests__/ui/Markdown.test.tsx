@@ -344,6 +344,71 @@ describe("Markdown (#1138)", () => {
     expect(container.querySelector("hr")).toHaveClass("MuiDivider-root");
   });
 
+  describe("footnotes", () => {
+    const SOURCE = "A claim.[^1]\n\n[^1]: The source.";
+
+    it("links a reference to its note and back", () => {
+      const { container } = render(<Markdown source={SOURCE} />);
+      const ref = container.querySelector("sup a") as HTMLAnchorElement;
+      const noteId = ref.getAttribute("href")!.slice(1);
+      const note = container.querySelector(`[id="${noteId}"]`);
+      expect(note).toHaveTextContent("The source.");
+      const back = note!.querySelector("a[data-footnote-backref]");
+      expect(back!.getAttribute("href")).toBe(`#${ref.id}`);
+      // Its label is announced, not shown as a heading.
+      const labelId = ref.getAttribute("aria-describedby")!;
+      const label = container.querySelector(`[id="${labelId}"]`);
+      expect(label).toHaveTextContent("Footnotes");
+      expect(label!.tagName).toBe("P");
+      expect(label).toHaveClass("sr-only");
+      expect(screen.queryByRole("heading", { name: "Footnotes" })).toBeNull();
+    });
+
+    it("never repeats an id when two answers are on one page", () => {
+      const { container } = render(
+        <>
+          <Markdown source={SOURCE} />
+          <Markdown source={SOURCE} />
+        </>
+      );
+      const ids = [...container.querySelectorAll("[id]")].map((el) => el.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      // Each answer's references resolve inside that answer.
+      container.querySelectorAll("[data-markdown]").forEach((answer) => {
+        answer.querySelectorAll("a[href^='#']").forEach((a) => {
+          const target = a.getAttribute("href")!.slice(1);
+          expect(answer.querySelector(`[id="${target}"]`)).not.toBeNull();
+        });
+        answer.querySelectorAll("[aria-describedby]").forEach((el) => {
+          const target = el.getAttribute("aria-describedby")!;
+          expect(answer.querySelector(`[id="${target}"]`)).not.toBeNull();
+        });
+      });
+    });
+  });
+
+  describe("robustness", () => {
+    it("shows raw HTML as text, never as elements", () => {
+      const { container } = render(
+        <Markdown source={'<b>bold</b> <script>alert("x")</script>'} />
+      );
+      expect(container.querySelector("b, script")).toBeNull();
+      expect(root(container)).toHaveTextContent("<b>bold</b>");
+    });
+
+    it("renders an unclosed fence mid-stream", () => {
+      render(<Markdown source={"Here:\n\n```js\nconst partial = "} />);
+      expect(
+        screen.getByRole("region", { name: "Code: js" })
+      ).toHaveTextContent("const partial =");
+    });
+
+    it("renders an empty source as an empty root", () => {
+      const { container } = render(<Markdown source="" />);
+      expect(root(container)).toBeEmptyDOMElement();
+    });
+  });
+
   it("emits only elements the element map or the theme accounts for", () => {
     const { container } = render(<Markdown source={MARKDOWN_ALL_ELEMENTS} />);
     const emitted = new Set(

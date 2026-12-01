@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useId, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import Box from "@mui/material/Box";
@@ -153,6 +153,39 @@ const CodeBlock: React.FC<MarkdownCodeProps> = (props) =>
     </Box>
   );
 
+// ── Footnotes (#1138) ──────────────────────────────────────────────
+
+/** The id GFM gives the footnotes' label, which refs describe themselves by. */
+const FOOTNOTE_LABEL_ID = "footnote-label";
+
+/** The parts of a hast element the footnote step rewrites. */
+interface PropsNode {
+  type: string;
+  properties?: { id?: unknown; ariaDescribedBy?: unknown };
+  children?: PropsNode[];
+}
+
+/**
+ * A rehype step that prefixes the footnote label's id, and each reference's
+ * `aria-describedby` to it. `clobberPrefix` covers the notes' own ids but
+ * not this one, so two answers on one page would share `footnote-label`.
+ */
+const prefixFootnoteLabel = (prefix: string) => () => (tree: PropsNode) => {
+  const visit = (node: PropsNode) => {
+    const props = node.properties;
+    if (props) {
+      if (props.id === FOOTNOTE_LABEL_ID) props.id = prefix + FOOTNOTE_LABEL_ID;
+      if (Array.isArray(props.ariaDescribedBy)) {
+        props.ariaDescribedBy = props.ariaDescribedBy.map((ref) =>
+          ref === FOOTNOTE_LABEL_ID ? prefix + FOOTNOTE_LABEL_ID : ref
+        );
+      }
+    }
+    node.children?.forEach(visit);
+  };
+  visit(tree);
+};
+
 type CellAlign = "left" | "center" | "right";
 /** GFM column alignment, which react-markdown passes as a text-align style. */
 const cellAlign = (style: unknown): CellAlign | undefined => {
@@ -162,18 +195,23 @@ const cellAlign = (style: unknown): CellAlign | undefined => {
     : undefined;
 };
 
-/** A link, opening an external one in a new tab and saying so (#1138). */
-const MarkdownLink: React.FC<{
-  href: string;
-  children: React.ReactNode;
-}> = ({ href, children }) =>
+/**
+ * A link, opening an external one in a new tab and saying so (#1138). Its
+ * other attributes pass through: a footnote ref or back-link carries its
+ * id, `data-footnote-*`, `aria-describedby` and `aria-label`.
+ */
+const MarkdownLink: React.FC<
+  React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }
+> = ({ href, children, ...rest }) =>
   isExternalHref(href) ? (
-    <Link href={href} target="_blank" rel="noopener noreferrer">
+    <Link {...rest} href={href} target="_blank" rel="noopener noreferrer">
       {children}
       <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
     </Link>
   ) : (
-    <Link href={href}>{children}</Link>
+    <Link {...rest} href={href}>
+      {children}
+    </Link>
   );
 
 /** The element map for a given heading base. Built once per base. */
@@ -201,9 +239,11 @@ function buildComponents(
     ),
     // An unsafe URL arrives emptied by react-markdown's urlTransform, so
     // it renders as its text rather than a dead or dangerous link.
-    a: ({ href, children }) =>
+    a: ({ node: _node, href, children, ...rest }) =>
       href ? (
-        <MarkdownLink href={href}>{children}</MarkdownLink>
+        <MarkdownLink {...rest} href={href}>
+          {children}
+        </MarkdownLink>
       ) : (
         <>{children}</>
       ),
@@ -270,9 +310,32 @@ export const Markdown: React.FC<MarkdownProps> = ({
     () => buildComponents(headingBase, density),
     [headingBase, density]
   );
+  // #1138: each instance's footnote ids are its own. Two answers on one
+  // page both have a `fn-1`, and shared ids send a reference (and its
+  // back-link) to the other answer's note.
+  const instanceId = useId();
+  const { remarkRehypeOptions, rehypePlugins } = useMemo(() => {
+    const prefix = `md${instanceId.replace(/[^a-zA-Z0-9]/g, "")}-`;
+    return {
+      remarkRehypeOptions: {
+        clobberPrefix: prefix,
+        // Announced through the refs' aria-describedby, not shown as a
+        // heading: a visible "Footnotes" heading would sit in the page's
+        // outline under the answer's own headings.
+        footnoteLabelTagName: "p",
+        footnoteLabelProperties: { className: ["sr-only"] },
+      },
+      rehypePlugins: [prefixFootnoteLabel(prefix)],
+    };
+  }, [instanceId]);
   return (
     <Box data-markdown="" data-density={density} data-tone={tone}>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        remarkRehypeOptions={remarkRehypeOptions}
+        rehypePlugins={rehypePlugins}
+        components={components}
+      >
         {source}
       </ReactMarkdown>
     </Box>
