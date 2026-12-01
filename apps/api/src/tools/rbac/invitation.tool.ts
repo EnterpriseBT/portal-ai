@@ -11,6 +11,7 @@ import { Tool } from "../../types/tools.js";
 import { SeatService } from "../../services/seat.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT, runRbac } from "./rbac-tool.util.js";
+import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 /**
  * The invitation half of the `member_management` pack (#847). Each tool wraps
@@ -125,7 +126,7 @@ export class InvitationRevokeTool extends Tool<typeof InvitationIdInput> {
   slug = "invitation_revoke";
   name = "invitation_revoke";
   description =
-    "Revokes a pending invitation so its link stops working. Needs member.invite.";
+    "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.";
 
   get schema() {
     return InvitationIdInput;
@@ -139,10 +140,16 @@ export class InvitationRevokeTool extends Tool<typeof InvitationIdInput> {
         runRbac(async () => {
           const { invitationId } = this.validate(input);
           await SeatService.revoke(ctx, invitationId, AGENT_AUDIT);
+          // #1156: a card naming the invitee.
+          const email = await ControlPlaneLabels.invitationEmail(
+            ctx.organizationId,
+            invitationId
+          );
           return {
             success: true as const,
-            invitationId,
-            status: "revoked" as const,
+            operation: "revoked" as const,
+            entity: "invitation",
+            items: [{ entityId: invitationId, label: email ?? invitationId }],
           };
         }),
     });

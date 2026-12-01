@@ -190,11 +190,10 @@ Each returns `MutationToolResultSchema`.
   - A deleted object never carries a `ref`.
   - An item with no display name uses its id as `label`.
   - **When nothing changed** (attach with only `alreadyAttached`, assign with only `already_assigned`), the tool still returns `success: true`, with `items: []` and `unchanged`. That fails the parse, so no block is built and the agent says nothing changed.
-- **Labels** come from what each service already returns:
-  - `GrantView.principalLabel`;
-  - entity rows' `name` / `label`;
-  - member rows' email.
-- **Where a tool has only ids,** it labels from the rows its service already loads: tag assignment's target and tag checks, and `SeatService.removeMember`'s member row. It adds no separate read. The services return those labels with their result.
+- **Labels** come from what each service already returns where it carries them (`GrantView.principalLabel`, the `name` / `label` on created and updated rows, and `name` from the RBAC services' `remove()`, which already load the row; their REST routes still answer `{ id }`). Everywhere else they come from `ControlPlaneLabels` (`apps/api/src/tools/control-plane-labels.util.ts`):
+  - **What it reads:** one org-scoped batched read per kind, after the service has authorized and applied the write (before it, for `member_remove` and `grant_revoke`, whose rows go away).
+  - **What it reads by:** users by id, roles by slug, groups by id, a shared resource by type and id, a grant's sides, an invitation's email.
+  - **Its limits:** it never decides anything, and a miss falls back to the id. That keeps the services and their REST contracts untouched; the earlier "services return labels" idea would have changed six service return shapes.
 - **Error paths are unchanged:** `runRbac`, `runViewTool` and `runTagTool` keep the typed refusals.
 
 ### Agent contract
@@ -294,7 +293,7 @@ Run per package with `npm run test:unit` / `npm run test:integration`. Never run
 - **API:**
   - Edit: `services/portal.service.ts`.
   - Tools: `tools/rbac/{policy,role,group,grant,member,invitation}.tool.ts`, `tools/curated-views/curated-view-{create,update,delete,share,attach,detach}.tool.ts`, `tools/tags/tag-{create,update,delete,assign,unassign}.tool.ts`.
-  - Services, label-returning only: the tag-assignment service and `SeatService.removeMember`'s result.
+  - `tools/control-plane-labels.util.ts` (new) and its integration test; the RBAC services' `remove()` also return `name`.
   - Prompt: `prompts/system.prompt.ts`.
   - New tests: the four `*-mutation-results.test.ts` files and two integration cases.
 - **Web:**

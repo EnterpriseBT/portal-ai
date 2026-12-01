@@ -518,13 +518,12 @@ describe("member_management pack (#847)", () => {
       pack.tools.find((t) => t.name === n)!.capability.resultKind;
     expect(kind("member_invite")).toBe("invitation");
     expect(kind("invitation_show")).toBe("invitation");
-    for (const n of [
-      "invitation_list",
-      "invitation_revoke",
-      "member_remove",
-      "seat_usage",
-    ]) {
+    // Reads stay plain values; #1156's writes show a change card.
+    for (const n of ["invitation_list", "seat_usage"]) {
       expect(kind(n)).toBe("scalar");
+    }
+    for (const n of ["invitation_revoke", "member_remove"]) {
+      expect(kind(n)).toBe("mutation-result");
     }
   });
 });

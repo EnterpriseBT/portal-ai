@@ -12,6 +12,7 @@ import {
   objectMutationResult,
   runRbac,
 } from "./rbac-tool.util.js";
+import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 const ListInput = z.object({});
 const CreateInput = GroupUpsertRequestSchema;
@@ -136,7 +137,7 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
   slug = "group_set_members";
   name = "group_set_members";
   description =
-    "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetMembersInput;
@@ -149,9 +150,23 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id, userIds } = this.validate(input);
+          const group = await GroupService.setMembers(
+            ctx,
+            id,
+            userIds,
+            AGENT_AUDIT
+          );
+          // #1156: a card listing the group's members now (none: no card).
+          const members = await ControlPlaneLabels.users(userIds);
           return {
-            success: true,
-            group: await GroupService.setMembers(ctx, id, userIds, AGENT_AUDIT),
+            success: true as const,
+            operation: "set" as const,
+            entity: "member",
+            items: userIds.map((userId) => ({
+              entityId: userId,
+              label: members.get(userId) ?? userId,
+            })),
+            target: { entity: "group", label: group.name },
           };
         }),
     });

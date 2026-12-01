@@ -1260,7 +1260,7 @@ const MEMBER_LIST_TOOL: ToolpackToolSpec = {
 const MEMBER_SET_ROLES_TOOL: ToolpackToolSpec = {
   name: "member_set_roles",
   description:
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability.",
+    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.",
   parameterSchema: objectSchema(
     {
       userId: stringField("The member's user id"),
@@ -1459,7 +1459,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_set_members",
       description:
-        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group whose membership to set"),
@@ -1473,7 +1473,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_set_groups",
       description:
-        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           userId: stringField("The member's user id"),
@@ -1485,7 +1485,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_share",
       description:
-        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object.",
+        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           resourceType: {
@@ -1502,7 +1502,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_revoke",
       description:
-        "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object.",
+        "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           grantId: stringField(
@@ -1992,7 +1992,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "invitation_revoke",
       description:
-        "Revokes a pending invitation so its link stops working. Needs member.invite.",
+        "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           invitationId: stringField(
@@ -2005,7 +2005,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_remove",
       description:
-        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove.",
+        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { userId: stringField("The member's user id, from member_list") },
         ["userId"]
@@ -2419,20 +2419,20 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   group_create: controlPlaneWrite(),
   group_update: controlPlaneWrite(),
   group_delete: controlPlaneWrite(),
-  group_set_members: rbacWrite(),
+  group_set_members: controlPlaneWrite(),
   member_list: rbacRead(),
-  member_set_roles: rbacWrite(),
-  member_set_groups: rbacWrite(),
-  grant_share: rbacWrite(),
-  grant_revoke: rbacWrite(),
+  member_set_roles: controlPlaneWrite(),
+  member_set_groups: controlPlaneWrite(),
+  grant_share: controlPlaneWrite(),
+  grant_revoke: controlPlaneWrite(),
   grant_list: rbacRead(),
   // member_management (#847) — roster admin over SeatService, like RBAC.
   // Invitations render as `invitation` blocks (never with their link).
   member_invite: { ...rbacWrite(), resultKind: "invitation" },
   invitation_list: rbacRead(),
   invitation_show: { ...rbacRead(), resultKind: "invitation" },
-  invitation_revoke: rbacWrite(),
-  member_remove: rbacWrite(),
+  invitation_revoke: controlPlaneWrite(),
+  member_remove: controlPlaneWrite(),
   seat_usage: rbacRead(),
   // view_management (#645) — control-plane over curated views, like RBAC.
   curated_view_list: rbacRead(),

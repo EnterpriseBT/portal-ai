@@ -6,6 +6,7 @@ import { SeatService } from "../../services/seat.service.js";
 import { GroupService } from "../../services/group.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT, runRbac } from "./rbac-tool.util.js";
+import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 const ListInput = z.object({});
 const SetRolesInput = z.object({
@@ -59,7 +60,7 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
   slug = "member_set_roles";
   name = "member_set_roles";
   description =
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability.";
+    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetRolesInput;
@@ -72,14 +73,27 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
       execute: (input) =>
         runRbac(async () => {
           const { userId, roleSlugs } = this.validate(input);
+          const result = (await SeatService.setMemberRoles(
+            ctx,
+            userId,
+            roleSlugs,
+            AGENT_AUDIT
+          )) as { roleSlugs?: string[] };
+          // #1156: a card listing the member's roles now.
+          const slugs = result.roleSlugs ?? roleSlugs;
+          const [roles, members] = await Promise.all([
+            ControlPlaneLabels.rolesBySlug(ctx.organizationId, slugs),
+            ControlPlaneLabels.users([userId]),
+          ]);
           return {
-            success: true,
-            ...(await SeatService.setMemberRoles(
-              ctx,
-              userId,
-              roleSlugs,
-              AGENT_AUDIT
-            )),
+            success: true as const,
+            operation: "set" as const,
+            entity: "role",
+            items: slugs.map((slug) => {
+              const role = roles.get(slug);
+              return { entityId: role?.id ?? slug, label: role?.name ?? slug };
+            }),
+            target: { entity: "member", label: members.get(userId) ?? userId },
           };
         }),
     });
@@ -90,7 +104,7 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
   slug = "member_set_groups";
   name = "member_set_groups";
   description =
-    "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetGroupsInput;
@@ -103,14 +117,27 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
       execute: (input) =>
         runRbac(async () => {
           const { userId, groupIds } = this.validate(input);
+          const result = (await GroupService.setGroupsForUser(
+            ctx,
+            userId,
+            groupIds,
+            AGENT_AUDIT
+          )) as { groupIds?: string[] };
+          // #1156: a card listing the member's groups now.
+          const ids = result.groupIds ?? groupIds;
+          const [groups, members] = await Promise.all([
+            ControlPlaneLabels.groups(ctx.organizationId, ids),
+            ControlPlaneLabels.users([userId]),
+          ]);
           return {
-            success: true,
-            ...(await GroupService.setGroupsForUser(
-              ctx,
-              userId,
-              groupIds,
-              AGENT_AUDIT
-            )),
+            success: true as const,
+            operation: "set" as const,
+            entity: "group",
+            items: ids.map((id) => ({
+              entityId: id,
+              label: groups.get(id) ?? id,
+            })),
+            target: { entity: "member", label: members.get(userId) ?? userId },
           };
         }),
     });
@@ -127,7 +154,7 @@ export class MemberRemoveTool extends Tool<typeof RemoveInput> {
   slug = "member_remove";
   name = "member_remove";
   description =
-    "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove.";
+    "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove. The chat shows the result as a change card.";
 
   get schema() {
     return RemoveInput;
@@ -140,8 +167,15 @@ export class MemberRemoveTool extends Tool<typeof RemoveInput> {
       execute: (input) =>
         runRbac(async () => {
           const { userId } = this.validate(input);
+          // #1156: named before removal, for the card.
+          const members = await ControlPlaneLabels.users([userId]);
           await SeatService.removeMember(ctx, userId, AGENT_AUDIT);
-          return { success: true as const, userId };
+          return {
+            success: true as const,
+            operation: "deleted" as const,
+            entity: "member",
+            items: [{ entityId: userId, label: members.get(userId) ?? userId }],
+          };
         }),
     });
   }

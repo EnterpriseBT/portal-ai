@@ -32,16 +32,50 @@ jest.unstable_mockModule("../../services/policy.service.js", () => ({
 jest.unstable_mockModule("../../services/role.service.js", () => ({
   RoleService: role,
 }));
+const groupSetMembers = jest.fn<Fn>();
+const setGroupsForUser = jest.fn<Fn>();
 jest.unstable_mockModule("../../services/group.service.js", () => ({
-  GroupService: group,
+  GroupService: {
+    ...group,
+    setMembers: groupSetMembers,
+    setGroupsForUser,
+  },
+}));
+const setMemberRoles = jest.fn<Fn>();
+jest.unstable_mockModule("../../services/seat.service.js", () => ({
+  SeatService: { setMemberRoles },
+}));
+const grantShare = jest.fn<Fn>();
+const grantRevoke = jest.fn<Fn>();
+jest.unstable_mockModule("../../services/grant.service.js", () => ({
+  GrantService: { share: grantShare, revoke: grantRevoke },
+}));
+const labels = {
+  users: jest.fn<Fn>(),
+  rolesBySlug: jest.fn<Fn>(),
+  groups: jest.fn<Fn>(),
+  resource: jest.fn<Fn>(),
+  principal: jest.fn<Fn>(),
+  grant: jest.fn<Fn>(),
+};
+jest.unstable_mockModule("../../tools/control-plane-labels.util.js", () => ({
+  ControlPlaneLabels: labels,
 }));
 
 const { PolicyCreateTool, PolicyUpdateTool, PolicyDeleteTool } =
   await import("../../tools/rbac/policy.tool.js");
 const { RoleCreateTool, RoleUpdateTool, RoleDeleteTool } =
   await import("../../tools/rbac/role.tool.js");
-const { GroupCreateTool, GroupUpdateTool, GroupDeleteTool } =
-  await import("../../tools/rbac/group.tool.js");
+const {
+  GroupCreateTool,
+  GroupUpdateTool,
+  GroupDeleteTool,
+  GroupSetMembersTool,
+} = await import("../../tools/rbac/group.tool.js");
+const { MemberSetRolesTool, MemberSetGroupsTool } =
+  await import("../../tools/rbac/member.tool.js");
+const { GrantShareTool, GrantRevokeTool } =
+  await import("../../tools/rbac/grant.tool.js");
 
 const ctx: PermissionContext = {
   userId: "u-1",
@@ -146,5 +180,148 @@ describe("rbac_management create/update/delete results (#1156)", () => {
       group,
       { name: "Readers", policyIds: ["pol-1"] }
     );
+  });
+});
+
+describe("rbac_management relationship results (#1156)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    labels.users.mockResolvedValue(
+      new Map([
+        ["u-2", "bo@example.com"],
+        ["u-3", "cy@example.com"],
+      ])
+    );
+  });
+
+  it("group_set_members sets the group's members, the group as target", async () => {
+    groupSetMembers.mockResolvedValue({ id: "g-1", name: "Analysts" });
+    const r = await exec(new GroupSetMembersTool().build(ctx), {
+      id: "g-1",
+      userIds: ["u-2", "u-3"],
+    });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(true);
+    expect(r).toEqual({
+      success: true,
+      operation: "set",
+      entity: "member",
+      items: [
+        { entityId: "u-2", label: "bo@example.com" },
+        { entityId: "u-3", label: "cy@example.com" },
+      ],
+      target: { entity: "group", label: "Analysts" },
+    });
+  });
+
+  it("member_set_roles sets the member's roles, the member as target", async () => {
+    setMemberRoles.mockResolvedValue({
+      roles: [],
+      roleSlugs: ["member", "analyst"],
+    });
+    labels.rolesBySlug.mockResolvedValue(
+      new Map([
+        ["member", { id: "r-m", name: "Member" }],
+        ["analyst", { id: "r-a", name: "Analyst" }],
+      ])
+    );
+    const r = await exec(new MemberSetRolesTool().build(ctx), {
+      userId: "u-2",
+      roleSlugs: ["member", "analyst"],
+    });
+    expect(r).toEqual({
+      success: true,
+      operation: "set",
+      entity: "role",
+      items: [
+        { entityId: "r-m", label: "Member" },
+        { entityId: "r-a", label: "Analyst" },
+      ],
+      target: { entity: "member", label: "bo@example.com" },
+    });
+  });
+
+  it("member_set_groups sets the member's groups", async () => {
+    setGroupsForUser.mockResolvedValue({ userId: "u-2", groupIds: ["g-1"] });
+    labels.groups.mockResolvedValue(new Map([["g-1", "Analysts"]]));
+    const r = await exec(new MemberSetGroupsTool().build(ctx), {
+      userId: "u-2",
+      groupIds: ["g-1"],
+    });
+    expect(r).toEqual({
+      success: true,
+      operation: "set",
+      entity: "group",
+      items: [{ entityId: "g-1", label: "Analysts" }],
+      target: { entity: "member", label: "bo@example.com" },
+    });
+  });
+
+  it("grant_share shares the resource with the principal, linking a station", async () => {
+    grantShare.mockResolvedValue({
+      id: "gr-1",
+      principalType: "user",
+      principalId: "u-2",
+      principalLabel: "bo@example.com",
+      access: "read",
+    });
+    labels.resource.mockResolvedValue({
+      label: "Sales",
+      ref: { type: "station", id: "s-1" },
+    });
+    const r = await exec(new GrantShareTool().build(ctx), {
+      resourceType: "station",
+      resourceId: "s-1",
+      grantee: { type: "user", userId: "u-2" },
+      access: "read",
+    });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(true);
+    expect(r).toEqual({
+      success: true,
+      operation: "shared",
+      entity: "station",
+      items: [
+        {
+          entityId: "s-1",
+          label: "Sales",
+          ref: { type: "station", id: "s-1" },
+        },
+      ],
+      target: { entity: "member", label: "bo@example.com" },
+    });
+  });
+
+  it("grant_revoke revokes the share, read before it's removed", async () => {
+    labels.grant.mockResolvedValue({
+      principalType: "user",
+      principalId: "u-2",
+      resourceType: "curated_view",
+      resourceId: "v-1",
+    });
+    labels.resource.mockResolvedValue({
+      label: "Top customers",
+      ref: { type: "curated_view", id: "v-1" },
+    });
+    labels.principal.mockResolvedValue({
+      entity: "member",
+      label: "bo@example.com",
+    });
+    grantRevoke.mockResolvedValue({ id: "gr-1" });
+    const r = await exec(new GrantRevokeTool().build(ctx), { grantId: "gr-1" });
+    expect(labels.grant.mock.invocationCallOrder[0]).toBeLessThan(
+      grantRevoke.mock.invocationCallOrder[0]
+    );
+    expect(r).toEqual({
+      success: true,
+      operation: "revoked",
+      entity: "curated view",
+      items: [
+        {
+          entityId: "v-1",
+          label: "Top customers",
+          ref: { type: "curated_view", id: "v-1" },
+        },
+      ],
+      target: { entity: "member", label: "bo@example.com" },
+    });
   });
 });
