@@ -297,7 +297,7 @@ export class GroupService {
     caller: PermissionContext,
     id: string,
     audit: RbacAuditContext
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; name: string }> {
     await GroupService.gate(caller);
     const group = await GroupService.load(caller, id);
 
@@ -326,7 +326,7 @@ export class GroupService {
       userAgent: audit.userAgent,
       metadata: { name: group.name },
     });
-    return { id };
+    return { id, name: group.name };
   }
 
   /** Set a group's membership (group-centric). */

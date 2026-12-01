@@ -6,7 +6,12 @@ import { PolicyUpsertRequestSchema } from "@portalai/core/contracts";
 import { Tool } from "../../types/tools.js";
 import { PolicyService } from "../../services/policy.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, runRbac, agentAudit } from "./rbac-tool.util.js";
+import {
+  AGENT_AUDIT,
+  agentAudit,
+  objectMutationResult,
+  runRbac,
+} from "./rbac-tool.util.js";
 
 const ListInput = z.object({});
 const CreateInput = PolicyUpsertRequestSchema;
@@ -41,7 +46,7 @@ export class PolicyCreateTool extends Tool<typeof CreateInput> {
   slug = "policy_create";
   name = "policy_create";
   description =
-    "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return CreateInput;
@@ -55,10 +60,11 @@ export class PolicyCreateTool extends Tool<typeof CreateInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
-          return {
-            success: true,
-            policy: await PolicyService.create(ctx, req, agentAudit(portalId)),
-          };
+          return objectMutationResult(
+            "created",
+            "policy",
+            await PolicyService.create(ctx, req, agentAudit(portalId))
+          );
         }),
     });
   }
@@ -68,7 +74,7 @@ export class PolicyUpdateTool extends Tool<typeof UpdateInput> {
   slug = "policy_update";
   name = "policy_update";
   description =
-    "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return UpdateInput;
@@ -81,10 +87,11 @@ export class PolicyUpdateTool extends Tool<typeof UpdateInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id, ...req } = this.validate(input);
-          return {
-            success: true,
-            policy: await PolicyService.update(ctx, id, req, AGENT_AUDIT),
-          };
+          return objectMutationResult(
+            "updated",
+            "policy",
+            await PolicyService.update(ctx, id, req, AGENT_AUDIT)
+          );
         }),
     });
   }
@@ -94,7 +101,7 @@ export class PolicyDeleteTool extends Tool<typeof DeleteInput> {
   slug = "policy_delete";
   name = "policy_delete";
   description =
-    "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return DeleteInput;
@@ -107,10 +114,11 @@ export class PolicyDeleteTool extends Tool<typeof DeleteInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id } = this.validate(input);
-          return {
-            success: true,
-            ...(await PolicyService.remove(ctx, id, AGENT_AUDIT)),
-          };
+          return objectMutationResult(
+            "deleted",
+            "policy",
+            await PolicyService.remove(ctx, id, AGENT_AUDIT)
+          );
         }),
     });
   }

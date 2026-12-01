@@ -1321,7 +1321,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_create",
       description:
-        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Policy name"),
@@ -1341,7 +1341,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_update",
       description:
-        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom policy to update"),
@@ -1362,7 +1362,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_delete",
       description:
-        "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom policy to delete") },
         ["id"]
@@ -1377,7 +1377,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_create",
       description:
-        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Role name"),
@@ -1389,7 +1389,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_update",
       description:
-        "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom role to update"),
@@ -1402,7 +1402,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_delete",
       description:
-        "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom role to delete") },
         ["id"]
@@ -1417,7 +1417,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_create",
       description:
-        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           name: stringField("Group name"),
@@ -1433,7 +1433,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_update",
       description:
-        "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group to update"),
@@ -1450,7 +1450,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_delete",
       description:
-        "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability.",
+        "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the group to delete") },
         ["id"]
@@ -2193,6 +2193,17 @@ const rbacWrite = (): ToolCapability => ({
   alwaysAvailable: false,
 });
 
+/**
+ * #1156: a control-plane write that shows a `mutation-result` card. Same as
+ * {@link rbacWrite} (writes:[], self-gated, free, on read-only stations); only
+ * the render differs. Each pack moves here as its tools return the standard
+ * mutation result; the last step folds this back into `rbacWrite`.
+ */
+const controlPlaneWrite = (): ToolCapability => ({
+  ...rbacWrite(),
+  resultKind: "mutation-result",
+});
+
 const CAPABILITIES: Record<string, ToolCapability> = {
   // data_query
   sql_query: engineRead("data-table", "scan"),
@@ -2397,17 +2408,17 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   },
   // rbac_management (#629) — control-plane reads + mutations, service-self-gated.
   policy_list: rbacRead(),
-  policy_create: rbacWrite(),
-  policy_update: rbacWrite(),
-  policy_delete: rbacWrite(),
+  policy_create: controlPlaneWrite(),
+  policy_update: controlPlaneWrite(),
+  policy_delete: controlPlaneWrite(),
   role_list: rbacRead(),
-  role_create: rbacWrite(),
-  role_update: rbacWrite(),
-  role_delete: rbacWrite(),
+  role_create: controlPlaneWrite(),
+  role_update: controlPlaneWrite(),
+  role_delete: controlPlaneWrite(),
   group_list: rbacRead(),
-  group_create: rbacWrite(),
-  group_update: rbacWrite(),
-  group_delete: rbacWrite(),
+  group_create: controlPlaneWrite(),
+  group_update: controlPlaneWrite(),
+  group_delete: controlPlaneWrite(),
   group_set_members: rbacWrite(),
   member_list: rbacRead(),
   member_set_roles: rbacWrite(),

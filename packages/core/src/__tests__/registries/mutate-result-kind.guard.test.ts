@@ -18,15 +18,6 @@ const BLOCK_KINDS = new Set(["mutation-result", "progress", "invitation"]);
  * removes its pack's tools; the last slice deletes this list.
  */
 const NOT_YET_CONVERTED = new Set([
-  "policy_create",
-  "policy_update",
-  "policy_delete",
-  "role_create",
-  "role_update",
-  "role_delete",
-  "group_create",
-  "group_update",
-  "group_delete",
   "group_set_members",
   "member_set_roles",
   "member_set_groups",

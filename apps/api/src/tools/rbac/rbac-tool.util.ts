@@ -60,3 +60,21 @@ export async function runRbac<T>(
     };
   }
 }
+
+/**
+ * #1156: the standard result for a create, update or delete of a named
+ * control-plane object, which the portal renders as a `mutation-result` card.
+ * Roles, policies and groups have no detail page, so the item carries no ref.
+ */
+export function objectMutationResult(
+  operation: "created" | "updated" | "deleted",
+  entity: string,
+  object: { id: string; name?: string | null }
+) {
+  return {
+    success: true as const,
+    operation,
+    entity,
+    items: [{ entityId: object.id, label: object.name || object.id }],
+  };
+}

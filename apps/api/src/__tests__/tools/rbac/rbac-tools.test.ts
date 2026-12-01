@@ -85,7 +85,13 @@ describe("rbac_management tools (#629)", () => {
       userAgent: "portal-agent",
       sourcePortalId: "portal-1",
     });
-    expect(r).toEqual({ success: true, policy: { id: "pol_9", name: "P" } });
+    // #1156: the standard mutation result, rendered as a card.
+    expect(r).toEqual({
+      success: true,
+      operation: "created",
+      entity: "policy",
+      items: [{ entityId: "pol_9", label: "P" }],
+    });
   });
 
   it("a 403 from the service PROPAGATES (so the gate surfaces the denial)", async () => {

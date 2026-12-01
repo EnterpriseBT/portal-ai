@@ -324,7 +324,7 @@ export class RoleService {
     caller: PermissionContext,
     id: string,
     audit: RbacAuditContext
-  ): Promise<{ id: string }> {
+  ): Promise<{ id: string; name: string }> {
     await RoleService.gate(caller);
     const role = await RoleService.load(caller, id);
     RoleService.assertMutable(role);
@@ -354,6 +354,6 @@ export class RoleService {
       userAgent: audit.userAgent,
       metadata: { name: role.name },
     });
-    return { id };
+    return { id, name: role.name };
   }
 }

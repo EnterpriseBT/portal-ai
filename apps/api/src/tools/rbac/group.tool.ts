@@ -6,7 +6,12 @@ import { GroupUpsertRequestSchema } from "@portalai/core/contracts";
 import { Tool } from "../../types/tools.js";
 import { GroupService } from "../../services/group.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, runRbac, agentAudit } from "./rbac-tool.util.js";
+import {
+  AGENT_AUDIT,
+  agentAudit,
+  objectMutationResult,
+  runRbac,
+} from "./rbac-tool.util.js";
 
 const ListInput = z.object({});
 const CreateInput = GroupUpsertRequestSchema;
@@ -49,7 +54,7 @@ export class GroupCreateTool extends Tool<typeof CreateInput> {
   slug = "group_create";
   name = "group_create";
   description =
-    "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return CreateInput;
@@ -63,10 +68,11 @@ export class GroupCreateTool extends Tool<typeof CreateInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
-          return {
-            success: true,
-            group: await GroupService.create(ctx, req, agentAudit(portalId)),
-          };
+          return objectMutationResult(
+            "created",
+            "group",
+            await GroupService.create(ctx, req, agentAudit(portalId))
+          );
         }),
     });
   }
@@ -76,7 +82,7 @@ export class GroupUpdateTool extends Tool<typeof UpdateInput> {
   slug = "group_update";
   name = "group_update";
   description =
-    "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return UpdateInput;
@@ -89,10 +95,11 @@ export class GroupUpdateTool extends Tool<typeof UpdateInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id, ...req } = this.validate(input);
-          return {
-            success: true,
-            group: await GroupService.update(ctx, id, req, AGENT_AUDIT),
-          };
+          return objectMutationResult(
+            "updated",
+            "group",
+            await GroupService.update(ctx, id, req, AGENT_AUDIT)
+          );
         }),
     });
   }
@@ -102,7 +109,7 @@ export class GroupDeleteTool extends Tool<typeof DeleteInput> {
   slug = "group_delete";
   name = "group_delete";
   description =
-    "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability.";
+    "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return DeleteInput;
@@ -115,10 +122,11 @@ export class GroupDeleteTool extends Tool<typeof DeleteInput> {
       execute: (input) =>
         runRbac(async () => {
           const { id } = this.validate(input);
-          return {
-            success: true,
-            ...(await GroupService.remove(ctx, id, AGENT_AUDIT)),
-          };
+          return objectMutationResult(
+            "deleted",
+            "group",
+            await GroupService.remove(ctx, id, AGENT_AUDIT)
+          );
         }),
     });
   }
