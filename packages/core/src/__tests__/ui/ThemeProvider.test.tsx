@@ -568,6 +568,8 @@ describe("accessibility defaults (#797)", () => {
       expect(overrides[block]).toEqual({
         backgroundColor: palette.code.background,
         color: palette.code.text,
+        // #1138: every code block in the theme's monospace.
+        fontFamily: "'Space Mono', 'Courier New', monospace",
       });
       expect(overrides[`${block} .hljs-number`]).toEqual({
         color: palette.code.number,

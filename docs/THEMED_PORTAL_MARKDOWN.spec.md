@@ -2,6 +2,15 @@
 
 Pins the core `Markdown` component, its element mapping, the code-renderer seam web uses for syntax highlighting, the theme rules, and the tests for each. Builds on [the discovery](THEMED_PORTAL_MARKDOWN.discovery.md) for [#1138](https://github.com/EnterpriseBT/portal-ai/issues/1138).
 
+## As built (implementation notes)
+
+- **Region names are distinct (slice 5).** The full-element axe run flagged duplicate landmark names (`landmark-unique`) for several unlabelled code blocks, all "Code".
+  - A code region is now "Code (<language>): <first line, 40 chars>", or "Code: <first line>" with no language. That is also the `label` handed to a registered renderer.
+  - A table is "Table: <up to three headers>".
+- **Task items are labels (slice 5).** axe flagged the GFM task checkboxes as unlabelled form fields, so a task item's content is wrapped in a `<label>`, and each checkbox is named by its item.
+- **Core lint allows `tabIndex` on `role="region"` (slice 3)**, as web's does.
+- **Storybook and coverage (after slice 3).** There is a `Components/Markdown` story per element, plus a test that fails if `Markdown` emits an element neither the map nor the theme accounts for.
+
 ## Key decisions (flag for review)
 
 1. **One `Markdown` component in core** (discovery D1). Every caller gets the same plugins, root marker and footnote prefix. The element map is internal.

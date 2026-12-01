@@ -14,6 +14,7 @@ const { Markdown, registerMarkdownCodeRenderer } =
   await import("../../ui/Markdown");
 const { MARKDOWN_ALL_ELEMENTS } =
   await import("../../stories/markdown-fixtures");
+const { ThemeProvider, THEME_MAP } = await import("../../ui/ThemeProvider");
 
 /**
  * Every element `Markdown` can emit for CommonMark + GFM, and how the theme
@@ -51,6 +52,7 @@ const HANDLED_ELEMENTS: Record<string, "mui" | "theme-rule"> = {
   ol: "theme-rule",
   li: "theme-rule",
   input: "theme-rule", // a task item's disabled checkbox
+  label: "theme-rule", // wraps a task item, naming its checkbox
   blockquote: "theme-rule",
   sup: "theme-rule",
   section: "theme-rule", // footnote refs and the notes
@@ -218,6 +220,9 @@ describe("Markdown (#1138)", () => {
 
     it("shows a task list's state without letting it be toggled", async () => {
       render(<Markdown source={"- [x] done\n- [ ] todo"} />);
+      // Each checkbox is named by its item (axe: form fields have labels).
+      expect(screen.getByRole("checkbox", { name: "done" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "todo" })).not.toBeChecked();
       const boxes = screen.getAllByRole("checkbox");
       expect(boxes).toHaveLength(2);
       boxes.forEach((box) => expect(box).toBeDisabled());
@@ -243,11 +248,15 @@ describe("Markdown (#1138)", () => {
   describe("code blocks", () => {
     afterEach(() => registerMarkdownCodeRenderer(null));
 
-    it("renders a fenced block as a focusable region named by its language", () => {
+    // Named by its language and first line, so several blocks in one
+    // answer don't share a region name (axe landmark-unique).
+    it("renders a fenced block as a focusable region named by its language and first line", () => {
       const { container } = render(
         <Markdown source={"```sql\nselect 1;\n```"} />
       );
-      const region = screen.getByRole("region", { name: "Code: sql" });
+      const region = screen.getByRole("region", {
+        name: "Code (sql): select 1;",
+      });
       expect(region.tagName).toBe("PRE");
       expect(region).toHaveAttribute("data-code-block");
       expect(region).toHaveAttribute("tabindex", "0");
@@ -267,7 +276,7 @@ describe("Markdown (#1138)", () => {
       expect(renderer).toHaveBeenCalledWith({
         code: "select 1;\nselect 2;",
         language: "sql",
-        label: "Code: sql",
+        label: "Code (sql): select 1;",
       });
       expect(screen.getByTestId("highlighted")).toBeInTheDocument();
     });
@@ -279,12 +288,12 @@ describe("Markdown (#1138)", () => {
       expect(renderer).toHaveBeenNthCalledWith(1, {
         code: "plain",
         language: null,
-        label: "Code",
+        label: "Code: plain",
       });
       expect(renderer).toHaveBeenNthCalledWith(2, {
         code: "indented",
         language: null,
-        label: "Code",
+        label: "Code: indented",
       });
     });
 
@@ -293,7 +302,9 @@ describe("Markdown (#1138)", () => {
       registerMarkdownCodeRenderer(null);
       render(<Markdown source={"```\nx\n```"} />);
       expect(screen.queryByTestId("highlighted")).toBeNull();
-      expect(screen.getByRole("region", { name: "Code" })).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "Code: x" })
+      ).toBeInTheDocument();
     });
   });
 
@@ -305,9 +316,9 @@ describe("Markdown (#1138)", () => {
       "| B    |     2 |",
     ].join("\n");
 
-    it("scrolls inside a focusable region named by its first header", () => {
+    it("scrolls inside a focusable region named by its headers", () => {
       render(<Markdown source={TABLE} />);
-      const region = screen.getByRole("region", { name: "Table: Name" });
+      const region = screen.getByRole("region", { name: "Table: Name, Count" });
       expect(region).toHaveAttribute("tabindex", "0");
       expect(within(region).getByRole("table")).toHaveClass("MuiTable-root");
     });
@@ -399,7 +410,7 @@ describe("Markdown (#1138)", () => {
     it("renders an unclosed fence mid-stream", () => {
       render(<Markdown source={"Here:\n\n```js\nconst partial = "} />);
       expect(
-        screen.getByRole("region", { name: "Code: js" })
+        screen.getByRole("region", { name: "Code (js): const partial =" })
       ).toHaveTextContent("const partial =");
     });
 
@@ -439,14 +450,17 @@ describe("Markdown (#1138)", () => {
     expect(root(plain.container)).toHaveAttribute("data-tone", "default");
   });
 
-  it("has no axe violations", async () => {
-    const { container } = render(
-      <Markdown
-        source={
-          "# Title\n\nSome *soft* and **loud** text.  \nNext line.\n\n## Sub"
-        }
-      />
-    );
-    await expectNoAxeViolations(container);
-  });
+  // Every element, in every theme: the theme's rules (#1138) shouldn't
+  // introduce a violation anywhere.
+  it.each(Object.keys(THEME_MAP))(
+    "has no axe violations with every element under %s",
+    async (name) => {
+      const { container } = render(
+        <ThemeProvider defaultTheme={name as keyof typeof THEME_MAP}>
+          <Markdown source={MARKDOWN_ALL_ELEMENTS} />
+        </ThemeProvider>
+      );
+      await expectNoAxeViolations(container);
+    }
+  );
 });

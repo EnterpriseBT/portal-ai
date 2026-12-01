@@ -67,7 +67,9 @@ export interface MarkdownCodeProps {
   code: string;
   /** The fence's language, lowercased, else null (indented or unlabelled). */
   language: string | null;
-  /** "Code" or "Code: <language>": names the block's scroll region. */
+  /** Names the block's scroll region: "Code (<language>): <first line>",
+   *  or "Code: <first line>" with no language, so several blocks in one
+   *  answer don't share a name. */
   label: string;
 }
 
@@ -129,10 +131,15 @@ function codeBlockProps(pre: TreeNode | undefined): MarkdownCodeProps {
   const language = languageClass
     ? languageClass.slice("language-".length).toLowerCase()
     : null;
+  const text = treeText(code).replace(/\n$/, "");
+  const firstLine = (text.split("\n").find((line) => line.trim()) ?? "")
+    .trim()
+    .slice(0, 40);
+  const kind = language ? `Code (${language})` : "Code";
   return {
-    code: treeText(code).replace(/\n$/, ""),
+    code: text,
     language,
-    label: language ? `Code: ${language}` : "Code",
+    label: firstLine ? `${kind}: ${firstLine}` : kind,
   };
 }
 
@@ -264,15 +271,24 @@ function buildComponents(
     pre: ({ node }) => (
       <CodeBlock {...codeBlockProps(node as unknown as TreeNode)} />
     ),
-    // A table scrolls inside a focusable region named by its first header,
-    // so a wide one never widens the page (WCAG 1.4.10, 2.1.1).
+    // A table scrolls inside a focusable region named by its headers (up
+    // to three, so tables in one answer don't share a name), and a wide one
+    // never widens the page (WCAG 1.4.10, 2.1.1).
     table: ({ node, children }) => {
-      const firstHeader = treeText(findTag(node as unknown as TreeNode, "th"));
+      const headerRow = findTag(
+        findTag(node as unknown as TreeNode, "thead"),
+        "tr"
+      );
+      const headers = (headerRow?.children ?? [])
+        .filter((cell) => cell.tagName === "th")
+        .map((cell) => treeText(cell).trim())
+        .filter(Boolean)
+        .slice(0, 3);
       return (
         <TableContainer
           role="region"
           tabIndex={0}
-          aria-label={firstHeader ? `Table: ${firstHeader}` : "Table"}
+          aria-label={headers.length ? `Table: ${headers.join(", ")}` : "Table"}
         >
           <Table size="small">{children}</Table>
         </TableContainer>
@@ -290,6 +306,17 @@ function buildComponents(
       <TableCell align={cellAlign(style)}>{children}</TableCell>
     ),
     hr: () => <Divider />,
+    // A task item's checkbox is named by the item's text: the label wraps
+    // both (axe: form fields have labels). GFM marks the item.
+    li: ({ node: _node, className, children, ...rest }) => (
+      <li className={className} {...rest}>
+        {className?.split(" ").includes("task-list-item") ? (
+          <label>{children}</label>
+        ) : (
+          children
+        )}
+      </li>
+    ),
   };
 }
 
