@@ -277,3 +277,10 @@ Every new dialog must have tests covering:
 - `required` attribute is present on required fields
 
 Tests use ESM dynamic imports with `jest.unstable_mockModule` for SDK mocks. The test render utility (`__tests__/test-utils.tsx`) accepts an optional `queryClient` for verifying cache invalidation via `jest.spyOn(queryClient, "invalidateQueries")`.
+
+## Release notes notice
+
+The update banner tells each signed-in user, once per release, that a version has new notes (Help → Version history). The release procedure is in the root `CLAUDE.md` → "Pull requests" and the `/release` skill.
+
+- **Bundled, not served:** the records ship in the web bundle and the API image from one commit, so a residency install shows notes up to its own version and calls nothing.
+- **Seen once:** `users.release_notes_seen_version` only rises (`UsersRepository.raiseReleaseNotesSeen`). The notice reads it through `GET /api/profile/release-notes`, a DB-only read, never `GET /api/profile`, which calls Auth0's rate-limited `/userinfo` on every request. With no mark, the user's `created` date stands in, so a new user isn't shown releases from before they joined. The banner's arrival lives in the root route, which never remounts.
