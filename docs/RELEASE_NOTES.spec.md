@@ -57,7 +57,7 @@ You can now pin a chart to a station from its portal.
 - **Copy rules (`COPY_RULES`)** apply to non-`none` bodies. The checks reject:
   - an issue reference (`#\d+`);
   - a backtick;
-  - a path-like token (`[\w.-]+\/[\w.\/-]+` or `\.(tsx?|mjs|md|sql|ya?ml|json)\b`);
+  - a path-like token: `dir/file.ext`, a repo root such as `apps/`, or a source extension (`\.(tsx?|mjs|md|sql|ya?ml|json)\b`). Ordinary copy like "and/or" passes;
   - a role name (`\b(owners?|admins?|administrators?)\b`, case-insensitive, per #711);
   - an `http(s)://` URL.
 
