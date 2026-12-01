@@ -145,7 +145,7 @@ export interface MutationResultBlockProps {
   - `OPERATION_LABELS` adds `attached` / `detached` / `shared` / `revoked` / `assigned` / `unassigned` / `set`.
   - Prepositions: attached → "to"; detached → "from"; shared → "with"; revoked → "from"; assigned → "to"; unassigned → "from"; set → "for".
   - Severity: success for created, attached, shared, assigned and set; info for updated; warning for deleted, detached, revoked and unassigned.
-  - **Subject:** a single item reads `<entity> <label ?? entityId>`. A bulk result reads `<count> <entity>s`, and when `count > items.length` the list adds "and N more".
+  - **Subject:** a single item reads `<entity> <label>`, or just `<entity>` with no label (today's cards, unchanged). A bulk result reads `<count> <entity>s`. Its items are listed only when they carry labels, so `entity_management`'s bulk cards keep their one-line form, and the list adds "and N more" when `count > items.length`.
 - **Items:** each item (bulk) is listed as its label. It renders as `linkComponent` when `ref && hrefFor(ref)` returns a string, plain text otherwise. The `target` follows the same rule.
 - **Unchanged:** a "No change" sub-list of `label — reason`.
 - **Refused:** a "Not done" sub-list of `label — reason`.

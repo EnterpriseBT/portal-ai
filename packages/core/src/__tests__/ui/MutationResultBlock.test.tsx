@@ -1,3 +1,4 @@
+import type React from "react";
 import { render, screen } from "@testing-library/react";
 import { MutationResultBlock } from "../../ui/MutationResultBlock";
 import type { MutationResultContentBlock } from "../../contracts/portal.contract.js";
@@ -133,5 +134,187 @@ describe("MutationResultBlock", () => {
       />
     );
     await expectNoAxeViolations(container);
+  });
+
+  // ── #1156: relationships, links, no-change and refused items ─────────
+
+  describe("control-plane cards (#1156)", () => {
+    const TestLink = ({
+      href,
+      children,
+      ...rest
+    }: {
+      href: string;
+      children: React.ReactNode;
+    }) => (
+      <a href={href} data-testlink="" {...rest}>
+        {children}
+      </a>
+    );
+    const hrefFor = (ref: { type: string; id: string }) =>
+      ref.type === "curated_view"
+        ? `/views/${ref.id}`
+        : ref.type === "station"
+          ? `/stations/${ref.id}`
+          : null;
+
+    const attach: MutationResultContentBlock = {
+      type: "mutation-result",
+      operation: "attached",
+      entity: "curated view",
+      count: 2,
+      items: [
+        {
+          entityId: "v-1",
+          label: "Top customers",
+          ref: { type: "curated_view", id: "v-1" },
+        },
+        { entityId: "v-2", label: "Churn", ref: { type: "pin", id: "v-2" } },
+      ],
+      target: {
+        entity: "station",
+        label: "Sales",
+        ref: { type: "station", id: "s-1" },
+      },
+    };
+
+    it("reads verb, subject, preposition and target", () => {
+      render(
+        <MutationResultBlock
+          content={attach}
+          linkComponent={TestLink}
+          hrefFor={hrefFor}
+        />
+      );
+      expect(screen.getByText("Attached")).toBeInTheDocument();
+      expect(screen.getByText("2 curated views")).toBeInTheDocument();
+      expect(screen.getByText("to")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Sales" })).toHaveAttribute(
+        "href",
+        "/stations/s-1"
+      );
+    });
+
+    it.each([
+      ["detached", "from"],
+      ["shared", "with"],
+      ["revoked", "from"],
+      ["assigned", "to"],
+      ["unassigned", "from"],
+      ["set", "for"],
+    ] as const)("%s reads its preposition %s", (operation, preposition) => {
+      render(
+        <MutationResultBlock
+          content={{
+            type: "mutation-result",
+            operation,
+            entity: "role",
+            item: { entityId: "r-1", label: "Editor" },
+            target: { entity: "member", label: "alice@example.com" },
+          }}
+        />
+      );
+      expect(screen.getByText(preposition)).toBeInTheDocument();
+      expect(screen.getByText("member alice@example.com")).toBeInTheDocument();
+    });
+
+    it("names a single labelled item", () => {
+      render(
+        <MutationResultBlock
+          content={{
+            type: "mutation-result",
+            operation: "created",
+            entity: "role",
+            item: { entityId: "r-1", label: "Editor" },
+          }}
+        />
+      );
+      expect(screen.getByText("role Editor")).toBeInTheDocument();
+    });
+
+    it("links only items whose ref has a page", () => {
+      render(
+        <MutationResultBlock
+          content={attach}
+          linkComponent={TestLink}
+          hrefFor={hrefFor}
+        />
+      );
+      expect(
+        screen.getByRole("link", { name: "Top customers" })
+      ).toHaveAttribute("href", "/views/v-1");
+      expect(
+        screen.queryByRole("link", { name: "Churn" })
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("Churn")).toBeInTheDocument();
+    });
+
+    it("renders plain text everywhere without a link component", () => {
+      render(<MutationResultBlock content={attach} hrefFor={hrefFor} />);
+      expect(screen.queryAllByRole("link")).toHaveLength(0);
+      expect(screen.getByText("Top customers")).toBeInTheDocument();
+      expect(screen.getByText("station Sales")).toBeInTheDocument();
+    });
+
+    it("says how many more when items are capped", () => {
+      render(<MutationResultBlock content={{ ...attach, count: 60 }} />);
+      expect(screen.getByText("60 curated views")).toBeInTheDocument();
+      expect(screen.getByText("and 58 more")).toBeInTheDocument();
+    });
+
+    it("lists no-change and refused items with their reasons", () => {
+      render(
+        <MutationResultBlock
+          content={{
+            ...attach,
+            unchanged: [{ label: "Pipeline", reason: "already attached" }],
+            refused: [
+              {
+                label: "Forecast",
+                code: "TOOL_PERMISSION_DENIED",
+                reason: "no access",
+              },
+            ],
+          }}
+        />
+      );
+      expect(screen.getByText("No change")).toBeInTheDocument();
+      expect(
+        screen.getByText("Pipeline — already attached")
+      ).toBeInTheDocument();
+      expect(screen.getByText("Not done")).toBeInTheDocument();
+      expect(screen.getByText("Forecast — no access")).toBeInTheDocument();
+    });
+
+    it("lists no items for an unlabelled bulk result, as before", () => {
+      render(
+        <MutationResultBlock
+          content={{
+            type: "mutation-result",
+            operation: "updated",
+            entity: "record",
+            count: 2,
+            items: [{ entityId: "r-1" }, { entityId: "r-2" }],
+          }}
+        />
+      );
+      expect(screen.getByText("2 records")).toBeInTheDocument();
+      expect(screen.queryByRole("list")).not.toBeInTheDocument();
+    });
+
+    it("has no axe violations with a target, links, no-change and refused items", async () => {
+      const { container } = render(
+        <MutationResultBlock
+          content={{
+            ...attach,
+            unchanged: [{ label: "Pipeline", reason: "already attached" }],
+            refused: [{ label: "Forecast", code: "X", reason: "no access" }],
+          }}
+          linkComponent={TestLink}
+          hrefFor={hrefFor}
+        />
+      );
+      await expectNoAxeViolations(container);
+    });
   });
 });
