@@ -187,7 +187,7 @@ export const MutationResultBlock: React.FC<MutationResultBlockProps> = ({
           <Box component="ul" sx={LIST_SX}>
             {content.unchanged.map((u, i) => (
               <Typography key={i} variant="body2" component="li">
-                {u.label} — {u.reason}
+                {renderName(u.label, u.ref)} — {u.reason}
               </Typography>
             ))}
           </Box>
@@ -201,7 +201,7 @@ export const MutationResultBlock: React.FC<MutationResultBlockProps> = ({
           <Box component="ul" sx={LIST_SX}>
             {content.refused.map((r, i) => (
               <Typography key={i} variant="body2" component="li">
-                {r.label} — {r.reason}
+                {renderName(r.label, r.ref)} — {r.reason}
               </Typography>
             ))}
           </Box>

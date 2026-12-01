@@ -286,6 +286,45 @@ describe("MutationResultBlock", () => {
       expect(screen.getByText("Forecast — no access")).toBeInTheDocument();
     });
 
+    it("links no-change and refused items that have a page (#1156)", () => {
+      render(
+        <MutationResultBlock
+          content={{
+            ...attach,
+            unchanged: [
+              {
+                label: "Pipeline",
+                ref: { type: "curated_view", id: "v-9" },
+                reason: "already attached",
+              },
+              { label: "Notes", reason: "already attached" },
+            ],
+            refused: [
+              {
+                label: "Forecast",
+                ref: { type: "station", id: "s-9" },
+                code: "TOOL_PERMISSION_DENIED",
+                reason: "no access",
+              },
+            ],
+          }}
+          linkComponent={TestLink}
+          hrefFor={hrefFor}
+        />
+      );
+      expect(screen.getByRole("link", { name: "Pipeline" })).toHaveAttribute(
+        "href",
+        hrefFor({ type: "curated_view", id: "v-9" })
+      );
+      expect(screen.getByRole("link", { name: "Forecast" })).toHaveAttribute(
+        "href",
+        hrefFor({ type: "station", id: "s-9" })
+      );
+      expect(
+        screen.queryByRole("link", { name: "Notes" })
+      ).not.toBeInTheDocument();
+    });
+
     it("lists no items for an unlabelled bulk result, as before", () => {
       render(
         <MutationResultBlock
