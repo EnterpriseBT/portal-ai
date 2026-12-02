@@ -3,9 +3,12 @@ Description: >
   Portals AI — the GitHub OIDC deploy roles' trust, owned in reviewed code
   (#1165). The two roles were created in the console, so their trust drifted
   unreviewed: dev's trusted any branch starting with "main". They are IMPORTED
-  into this stack by an admin as "portalai-iam-deploy-roles" (a deploy role
+  into this stack by an admin as "github-oidc-deploy-roles" (a deploy role
   cannot change its own trust), in a companion stack because iam.yml sits at
-  CloudFormation's inline-template limit.
+  CloudFormation's inline-template limit. The name is deliberately outside
+  portalai-*: the deploy roles may create, delete and protect portalai-*
+  stacks, so under that prefix any run on main could delete this one and
+  leave the roles unowned again.
   Only the trust lives here. Permissions stay where they were: iam.yml and
   iam-tagging.yml attach their policies by role name, so neither role
   declares ManagedPolicyArns or Policies (declaring them would make this
@@ -15,6 +18,11 @@ Description: >
 
 # No Environment parameter: like iam.yml, this stack is account-global and
 # names each env's role literally.
+
+# The stack name, for deploy-parity.test.ts: no deploy role may hold a
+# CloudFormation write grant that matches it.
+Metadata:
+  StackName: github-oidc-deploy-roles
 
 Resources:
   # ── dev ───────────────────────────────────────────────────

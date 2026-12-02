@@ -19,14 +19,14 @@
 | Trust in use | `.github/workflows/deploy-dev.yml:77`, `deploy-prod.yml:107,118` | Dev assumes from `main`; prod runs in the `prod` environment |
 | Documented prod trust | `docs/PROD_DEPLOY.runbook.md:30` | `sub` = `repo:EnterpriseBT/portal-ai:environment:prod` |
 
-## Decision — import the two roles into a new `portalai-iam-deploy-roles` stack
+## Decision — import the two roles into a new `github-oidc-deploy-roles` stack
 
 **Options considered:**
 - **(a) Import both roles into CloudFormation.** The trust becomes reviewed code, and CloudFormation drift detection reports any console edit.
 - **(b) Keep the console roles; commit a copy of each trust policy, with a `portalops` check comparing live to committed.** This only detects drift, and only when someone runs the check.
 - **(c) A test on a committed copy only.** It never sees the live role.
 
-**Chosen: (a), in a new companion stack** `infra/cloudformation/iam-deploy-roles.yml`, applied as `portalai-iam-deploy-roles` by `Admin`, like `portalai-iam-tagging`. It's separate because `iam.yml` has no room and because importing a role should have a small blast radius.
+**Chosen: (a), in a new companion stack** `infra/cloudformation/iam-deploy-roles.yml`, applied as `github-oidc-deploy-roles` by `Admin`, like `portalai-iam-tagging`. It's separate because `iam.yml` has no room and because importing a role should have a small blast radius.
 
 **Each role is an `AWS::IAM::Role`:**
 - `RoleName` set to the existing name.

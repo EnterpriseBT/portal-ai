@@ -70,13 +70,13 @@ The **deploy** roles (`github-cicd-deploy-{dev,prod}`, GitHub-OIDC) carry scoped
 
 ### Deploy roles (#1165): GitHub OIDC trust
 
-CI deploys with two roles that GitHub Actions assumes through OIDC: `github-cicd-deploy-dev` (secret `AWS_ROLE_ARN`) and `github-cicd-deploy-prod` (secret `PROD_AWS_ROLE_ARN`). Their **trust** is owned by `infra/cloudformation/iam-deploy-roles.yml`, the `portalai-iam-deploy-roles` stack. Their **permissions** stay in `iam.yml` and `iam-tagging.yml`, which attach policies to them by name. The rule:
+CI deploys with two roles that GitHub Actions assumes through OIDC: `github-cicd-deploy-dev` (secret `AWS_ROLE_ARN`) and `github-cicd-deploy-prod` (secret `PROD_AWS_ROLE_ARN`). Their **trust** is owned by `infra/cloudformation/iam-deploy-roles.yml`, the `github-oidc-deploy-roles` stack. Their **permissions** stay in `iam.yml` and `iam-tagging.yml`, which attach policies to them by name. The rule:
 
 - **dev** trusts exactly `repo:EnterpriseBT/portal-ai:ref:refs/heads/main`, so only runs on `main` can assume it;
 - **prod** trusts exactly `repo:EnterpriseBT/portal-ai:environment:prod`, so only jobs in the `prod` GitHub Environment can assume it, behind its required reviewers;
 - both use `StringEquals`, never `StringLike` or a wildcard. #1165 found dev trusting `…:refs/heads/main*`, which let any branch named `main-*` deploy.
 
-`deploy-parity.test.ts` fails CI if either trust widens. Change a deploy role's trust **only through this stack**; an edit in the console is drift that `aws cloudformation detect-stack-drift --stack-name portalai-iam-deploy-roles` reports.
+`deploy-parity.test.ts` fails CI if either trust widens. Change a deploy role's trust **only through this stack**; an edit in the console is drift that `aws cloudformation detect-stack-drift --stack-name github-oidc-deploy-roles` reports.
 
 The roles predate the stack and are **imported**, once, as `Admin`. Both roles carry `DeletionPolicy: Retain`, so removing the stack never deletes them.
 
@@ -84,13 +84,13 @@ The roles predate the stack and are **imported**, once, as `Admin`. Both roles c
 2. Create the import change set:
    ```bash
    aws cloudformation create-change-set --change-set-type IMPORT \
-     --stack-name portalai-iam-deploy-roles --change-set-name import-deploy-roles \
+     --stack-name github-oidc-deploy-roles --change-set-name import-deploy-roles \
      --template-body file://infra/cloudformation/iam-deploy-roles.yml \
      --capabilities CAPABILITY_NAMED_IAM \
      --tags Key=Project,Value=portalai Key=Env,Value=shared \
      --resources-to-import '[{"ResourceType":"AWS::IAM::Role","LogicalResourceId":"DeployRoleDev","ResourceIdentifier":{"RoleName":"github-cicd-deploy-dev"}},{"ResourceType":"AWS::IAM::Role","LogicalResourceId":"DeployRoleProd","ResourceIdentifier":{"RoleName":"github-cicd-deploy-prod"}}]'
    ```
-3. `aws cloudformation describe-change-set --stack-name portalai-iam-deploy-roles --change-set-name import-deploy-roles`: every change is `Import`, with no `Modify`. Then `execute-change-set`.
+3. `aws cloudformation describe-change-set --stack-name github-oidc-deploy-roles --change-set-name import-deploy-roles`: every change is `Import`, with no `Modify`. Then `execute-change-set`.
 4. `detect-stack-drift`: both roles are `IN_SYNC`, and `list-attached-role-policies` matches step 1.
 
 Later trust changes are ordinary `aws cloudformation deploy` runs of the same template, as `Admin` (a deploy role can't change its own trust).

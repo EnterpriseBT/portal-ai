@@ -30,7 +30,7 @@ Both run in the **`prod` GitHub Environment**, so both pause for approval.
 
       "token.actions.githubusercontent.com:sub": "repo:EnterpriseBT/portal-ai:environment:prod"
 
-  Since #1165 the role's trust is owned by `infra/cloudformation/iam-deploy-roles.yml` (the `portalai-iam-deploy-roles` stack), with `StringEquals` on exactly that subject. Change it there, never in the console (`docs/AWS_CLI_OPS.md` → "Deploy roles").
+  Since #1165 the role's trust is owned by `infra/cloudformation/iam-deploy-roles.yml` (the `github-oidc-deploy-roles` stack), with `StringEquals` on exactly that subject. Change it there, never in the console (`docs/AWS_CLI_OPS.md` → "Deploy roles").
 
   The role's **permission policy is least-privilege IaC (#397)**: `infra/cloudformation/iam.yml` (the `portalai-iam` stack) defines `portalai-deploy-prod-{app,infra}` and attaches them to this role **by name**. `AdministratorAccess` was detached from it once a prod release proved the scoped policy (zero-`AccessDenied` CloudTrail diff, #876) — the trust document above was never changed by that work.
 

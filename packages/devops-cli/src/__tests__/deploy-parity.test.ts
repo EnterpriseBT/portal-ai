@@ -2076,35 +2076,52 @@ describe("deploy-role trust is pinned (#1165)", () => {
     }
   );
 
+  /** A workflow file, parsed (code review: a regex missed block-style lists). */
+  const workflow = (file: string) =>
+    parseDocument(
+      fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8"),
+      { logLevel: "silent" }
+    ).toJS() as {
+      on: Record<string, { branches?: string[] } | null>;
+      jobs: Record<
+        string,
+        {
+          environment?: unknown;
+          uses?: string;
+          with?: Record<string, unknown>;
+          steps?: { uses?: string }[];
+        }
+      >;
+    };
+
   it("the dev workflows assume the dev role only from main", () => {
     // A branch filter naming anything but main would run a job the pinned
     // trust refuses; workflow_dispatch from another branch is refused too.
     for (const file of ["deploy-dev.yml", "deploy-site-dev.yml"]) {
-      const wf = fs.readFileSync(
-        path.join(ROOT, ".github/workflows", file),
-        "utf8"
+      const filters = Object.entries(workflow(file).on).flatMap(
+        ([trigger, config]) =>
+          (config?.branches ?? []).map((b) => `${trigger}:${b}`)
       );
-      const filters = [...wf.matchAll(/branches:\s*\[([^\]]*)\]/g)].map((m) =>
-        m[1].trim()
-      );
-      expect([file, filters]).toEqual([file, filters.map(() => "main")]);
       expect(filters.length).toBeGreaterThan(0);
+      expect([file, filters.filter((f) => !f.endsWith(":main"))]).toEqual([
+        file,
+        [],
+      ]);
+    }
+  });
+
+  it("the dev site deploy runs in no GitHub environment", () => {
+    // A job in an environment gets the subject environment:<name>, which the
+    // dev role (exactly ref:refs/heads/main) refuses.
+    const site = workflow("deploy-site-dev.yml");
+    for (const job of Object.values(site.jobs)) {
+      expect(job.environment).toBeUndefined();
+      expect(job.with?.["gh-environment"] ?? "").toBe("");
     }
   });
 
   it("every prod job that signs in to AWS runs in the prod environment", () => {
-    const wf = parseDocument(
-      fs.readFileSync(
-        path.join(ROOT, ".github/workflows/deploy-prod.yml"),
-        "utf8"
-      ),
-      { logLevel: "silent" }
-    ).toJS() as {
-      jobs: Record<
-        string,
-        { environment?: unknown; steps?: { uses?: string }[] }
-      >;
-    };
+    const wf = workflow("deploy-prod.yml");
     const signsIn = Object.entries(wf.jobs).filter(([, job]) =>
       (job.steps ?? []).some((s) =>
         (s.uses ?? "").startsWith("aws-actions/configure-aws-credentials")
@@ -2114,5 +2131,57 @@ describe("deploy-role trust is pinned (#1165)", () => {
     expect(
       signsIn.filter(([, job]) => job.environment !== "prod").map(([n]) => n)
     ).toEqual([]);
+
+    // The prod site deploys through the reusable deploy-static-site.yml,
+    // whose job takes its environment from gh-environment (a calling job
+    // can't declare one), so the call must pass prod.
+    const site = workflow("deploy-site-prod.yml");
+    const calls = Object.values(site.jobs).filter(
+      (job) => job.uses === "./.github/workflows/deploy-static-site.yml"
+    );
+    expect(calls.length).toBeGreaterThan(0);
+    for (const job of calls) expect(job.with?.["gh-environment"]).toBe("prod");
+    expect(
+      fs.readFileSync(
+        path.join(ROOT, ".github/workflows/deploy-static-site.yml"),
+        "utf8"
+      )
+    ).toContain("environment: ${{ inputs.gh-environment }}");
+  });
+
+  it("no deploy role can touch the stack that owns their trust", () => {
+    // Code review: named portalai-*, the stack fell inside the deploy roles'
+    // CloudFormation grant (stack/portalai-*/*: Create, Delete,
+    // SetStackPolicy, UpdateTerminationProtection), so any run on main could
+    // delete it. Read raw: !Sub strings don't survive toJS().
+    const stackName = (
+      parseDocument(
+        fs.readFileSync(
+          path.join(ROOT, "infra/cloudformation/iam-deploy-roles.yml"),
+          "utf8"
+        ),
+        { logLevel: "silent" }
+      ).toJS() as { Metadata: { StackName: string } }
+    ).Metadata.StackName;
+    expect(stackName).toBe("github-oidc-deploy-roles");
+    const globs = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      [
+        ...fs
+          .readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8")
+          .matchAll(/:stack\/([^/"\s]+)\//g),
+      ].map((m) => m[1])
+    );
+    expect(globs.length).toBeGreaterThan(0);
+    const matches = (glob: string) =>
+      new RegExp(
+        `^${glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`
+      ).test(stackName);
+    expect(globs.filter(matches)).toEqual([]);
+    // And the docs name the same stack.
+    for (const doc of ["docs/AWS_CLI_OPS.md", "docs/PROD_DEPLOY.runbook.md"]) {
+      expect(fs.readFileSync(path.join(ROOT, doc), "utf8")).toContain(
+        stackName
+      );
+    }
   });
 });
