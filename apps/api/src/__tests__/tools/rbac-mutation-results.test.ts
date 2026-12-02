@@ -297,11 +297,14 @@ describe("rbac_management relationship results (#1156)", () => {
 
   it("grant_share shares the resource with the principal, linking a station", async () => {
     grantShare.mockResolvedValue({
-      id: "gr-1",
-      principalType: "user",
-      principalId: "u-2",
-      principalLabel: "bo@example.com",
-      access: "read",
+      grant: {
+        id: "gr-1",
+        principalType: "user",
+        principalId: "u-2",
+        principalLabel: "bo@example.com",
+        access: "read",
+      },
+      replaced: null,
     });
     labels.resource.mockResolvedValue({
       label: "Sales",
@@ -339,11 +342,14 @@ describe("rbac_management relationship results (#1156)", () => {
 
   it("grant_share with the team names it 'the team', as a revoke does", async () => {
     grantShare.mockResolvedValue({
-      id: "gr-2",
-      principalType: "role",
-      principalId: "sysrole:org-1:member",
-      principalLabel: "The team",
-      access: "read",
+      grant: {
+        id: "gr-2",
+        principalType: "role",
+        principalId: "sysrole:org-1:member",
+        principalLabel: "The team",
+        access: "read",
+      },
+      replaced: null,
     });
     labels.resource.mockResolvedValue({
       label: "Sales",

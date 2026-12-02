@@ -11,6 +11,7 @@
 import { PermissionGrantModelFactory } from "@portalai/core/models";
 import type {
   ShareGrantRequest,
+  ShareGrantReplaced,
   ShareGrantee,
   GrantAccess,
   GrantView,
@@ -132,7 +133,7 @@ export class GrantService {
     caller: PermissionContext,
     req: ShareGrantRequest,
     auditCtx: GrantAuditContext
-  ): Promise<GrantView> {
+  ): Promise<{ grant: GrantView; replaced: ShareGrantReplaced | null }> {
     const { resourceType, resourceId, grantee, access } = req;
     const object = await GrantService.resolveObject(
       caller,
@@ -173,7 +174,20 @@ export class GrantService {
 
     // #829: a curated view conveys its projection through the view itself,
     // so sharing it writes only this grant.
+    // #1161: read the share being replaced in the same transaction that
+    // deletes it, so `replaced` is exactly what this share replaced.
+    let replaced: ShareGrantReplaced | null = null;
     const created = await DbService.transaction(async (tx) => {
+      const existing = await DbService.repository.permissionGrants.findShare(
+        caller.organizationId,
+        principal.principalType,
+        principal.principalId,
+        resourceType,
+        resourceId,
+        tx
+      );
+      replaced =
+        existing.length > 0 ? { access: deriveAccess(existing) } : null;
       await DbService.repository.permissionGrants.hardDeleteShare(
         caller.organizationId,
         principal.principalType,
@@ -200,15 +214,19 @@ export class GrantService {
         principalType: principal.principalType,
         principalId: principal.principalId,
         access,
+        replacedAccess: (replaced as ShareGrantReplaced | null)?.access ?? null,
       },
     });
 
     return {
-      id: created[0].id,
-      principalType: principal.principalType,
-      principalId: principal.principalId,
-      principalLabel: principal.label,
-      access,
+      grant: {
+        id: created[0].id,
+        principalType: principal.principalType,
+        principalId: principal.principalId,
+        principalLabel: principal.label,
+        access,
+      },
+      replaced,
     };
   }
 

@@ -391,7 +391,10 @@ describe("view_management tools (#645)", () => {
   });
 
   it("curated_view_share grants with the agent audit stamp", async () => {
-    grantShare.mockResolvedValue({ id: "g-1", access: "read" });
+    grantShare.mockResolvedValue({
+      grant: { id: "g-1", access: "read" },
+      replaced: null,
+    });
     const r = await exec(new CuratedViewShareTool().build(ctx), {
       curatedViewId: "cv-1",
       grantee: { type: "team" },
@@ -966,8 +969,11 @@ describe("view_management change cards (#1156)", () => {
 
   it("share names the view and the member; access none revokes", async () => {
     grantShare.mockResolvedValue({
-      id: "g-1",
-      principalLabel: "bo@example.com",
+      grant: {
+        id: "g-1",
+        principalLabel: "bo@example.com",
+      },
+      replaced: null,
     });
     expect(
       await exec(new CuratedViewShareTool().build(ctx), {

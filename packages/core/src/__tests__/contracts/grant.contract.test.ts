@@ -3,6 +3,7 @@ import {
   ShareGrantRequestSchema,
   GrantViewSchema,
   GrantListResponseSchema,
+  ShareGrantResponseSchema,
 } from "../../contracts/grant.contract.js";
 
 describe("ShareGrantRequestSchema (#621)", () => {
@@ -85,5 +86,37 @@ describe("GrantView / GrantListResponse (#621)", () => {
     expect(GrantListResponseSchema.safeParse({ grants: [view] }).success).toBe(
       true
     );
+  });
+});
+
+describe("ShareGrantResponse (#1161)", () => {
+  const grant = {
+    id: "g-1",
+    principalType: "user",
+    principalId: "u-1",
+    principalLabel: "sam@example.com",
+    access: "read-write",
+  };
+
+  it("carries what the share replaced, or null", () => {
+    expect(
+      ShareGrantResponseSchema.safeParse({ grant, replaced: null }).success
+    ).toBe(true);
+    expect(
+      ShareGrantResponseSchema.safeParse({
+        grant,
+        replaced: { access: "read" },
+      }).success
+    ).toBe(true);
+  });
+
+  it("requires replaced, so a caller can't confuse 'nothing replaced' with 'unknown'", () => {
+    expect(ShareGrantResponseSchema.safeParse({ grant }).success).toBe(false);
+    expect(
+      ShareGrantResponseSchema.safeParse({
+        grant,
+        replaced: { access: "admin" },
+      }).success
+    ).toBe(false);
   });
 });

@@ -56,7 +56,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
               ? { ...TEAM_TARGET }
               : { entity: "member", label: principalLabel };
           if (access !== "none") {
-            const grant = await GrantService.share(
+            const { grant } = await GrantService.share(
               ctx,
               {
                 resourceType: "curated_view",

@@ -241,7 +241,10 @@ describe("rbac_management tools (#629)", () => {
   });
 
   it("grant_share routes to GrantService.share with the caller ctx", async () => {
-    grantShare.mockResolvedValue({ id: "g_1", principalLabel: "The team" });
+    grantShare.mockResolvedValue({
+      grant: { id: "g_1", principalLabel: "The team" },
+      replaced: null,
+    });
     const input = {
       resourceType: "station" as const,
       resourceId: "st_1",

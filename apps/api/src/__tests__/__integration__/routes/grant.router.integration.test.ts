@@ -262,6 +262,91 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
     ]);
   });
 
+  // #1161: a share replaces the principal's earlier share, and the response
+  // says what it replaced, so an undo can put it back.
+  describe("the share response reports what it replaced (#1161)", () => {
+    it("a first share replaced nothing", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+
+      const res = await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "user", userId: member },
+        access: "read",
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.replaced).toBeNull();
+    });
+
+    it("re-sharing at read-write over read reports read, and leaves read-write", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+      const grantee = { type: "user" as const, userId: member };
+      await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read",
+      });
+
+      const res = await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read-write",
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.replaced).toEqual({ access: "read" });
+      expect(res.body.payload.grant.access).toBe("read-write");
+      expect(
+        (await liveGrants(orgId, station)).map((r) => r.verb).sort()
+      ).toEqual(["read", "write"]);
+    });
+
+    it("records the replaced access in the share's audit entry", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+      const grantee = { type: "user" as const, userId: member };
+      await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read",
+      });
+      await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read-write",
+      });
+
+      // The audit write is fire-and-forget; wait for both entries to land.
+      let entries: { metadata: Record<string, unknown> | null }[] = [];
+      for (let i = 0; i < 40 && entries.length < 2; i++) {
+        entries = await db
+          .select({ metadata: schema.auditLog.metadata })
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.organizationId, orgId),
+              eq(schema.auditLog.action, "grant.create"),
+              eq(schema.auditLog.targetId, station)
+            )
+          );
+        if (entries.length < 2) await new Promise((r) => setTimeout(r, 75));
+      }
+      expect(entries.map((e) => e.metadata?.replacedAccess).sort()).toEqual(
+        ["read", null].sort()
+      );
+    });
+  });
+
   it("shares to the team as a role:member principal", async () => {
     const { orgId, callerId } = await seedOrg("owner");
     const station = await addStation(orgId, callerId);

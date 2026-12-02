@@ -45,7 +45,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
-          const grant = await GrantService.share(ctx, req, AGENT_AUDIT);
+          const { grant } = await GrantService.share(ctx, req, AGENT_AUDIT);
           // #1156: a card naming the resource and who it's shared with.
           const resource = await ControlPlaneLabels.resource(
             ctx.organizationId,
