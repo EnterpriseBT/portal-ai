@@ -1574,6 +1574,29 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
     }
   );
 
+  // The first tagged deploy (run 46784407132) failed on the database stack:
+  // CloudFormation tags a subnet group through Modify*SubnetGroup, not the
+  // tag APIs, and the rollback needed it too. Scoped to the env's own groups.
+  it.each([
+    ["DeployDevTaggingPolicy", "dev"],
+    ["DeployProdTaggingPolicy", "prod"],
+  ])(
+    "%s may update its own env's subnet groups, which is how they're tagged",
+    (name, env) => {
+      const statements =
+        loadIam("iam-tagging.yml").Resources[name].Properties.PolicyDocument
+          .Statement;
+      const grant = (action: string) =>
+        statements.find((s) => s.Action?.includes(action))?.Resource;
+      expect(grant("rds:ModifyDBSubnetGroup")).toEqual([
+        `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:subgrp:portalai-${env}-*`,
+      ]);
+      expect(grant("elasticache:ModifyCacheSubnetGroup")).toEqual([
+        `arn:\${AWS::Partition}:elasticache:\${AWS::Region}:\${AWS::AccountId}:subnetgroup:portalai-${env}-*`,
+      ]);
+    }
+  );
+
   it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
     "%s grants no wildcard and no EC2 action",
     (name) => {

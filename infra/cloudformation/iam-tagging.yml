@@ -14,7 +14,11 @@ Resources:
   # Stack tags (Project, Env) propagate to every resource, so a tagged deploy
   # calls each service's tag API. These are the tag actions the app and infra
   # policies in iam.yml lack, kept out of them to stay under the 6144-char
-  # limit. Tags already gate access (operator SSM sessions are conditioned on
+  # limit. Two statements are not tag-only: the subnet-group modify rights
+  # below, accepted because CloudFormation tags (and rolls back) a subnet
+  # group through them. The instance-level modify calls (rds:ModifyDBInstance
+  # and the like) are deliberately absent; an admin tags those stacks once.
+  # Tags already gate access (operator SSM sessions are conditioned on
   # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
   # EC2 tagging stays with Ec2Networking.
   DeployDevTaggingPolicy:
@@ -56,6 +60,23 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-dev"
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-dev-*"
+          # CloudFormation applies a subnet group's tags through
+          # Modify*SubnetGroup, not the tag APIs above, and needs the same
+          # call to roll back. The first tagged deploy failed without it
+          # (#1160). These are general modify rights: they can also change
+          # which subnets the group spans. Scoped to this env's own groups.
+          - Sid: SubnetGroupTagging
+            Effect: Allow
+            Action:
+              - rds:ModifyDBSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-dev-*"
+          - Sid: CacheSubnetGroupTagging
+            Effect: Allow
+            Action:
+              - elasticache:ModifyCacheSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-dev-*"
           - Sid: CloudFrontRead
             Effect: Allow
             Action:
@@ -144,7 +165,11 @@ Resources:
   # Stack tags (Project, Env) propagate to every resource, so a tagged deploy
   # calls each service's tag API. These are the tag actions the app and infra
   # policies in iam.yml lack, kept out of them to stay under the 6144-char
-  # limit. Tags already gate access (operator SSM sessions are conditioned on
+  # limit. Two statements are not tag-only: the subnet-group modify rights
+  # below, accepted because CloudFormation tags (and rolls back) a subnet
+  # group through them. The instance-level modify calls (rds:ModifyDBInstance
+  # and the like) are deliberately absent; an admin tags those stacks once.
+  # Tags already gate access (operator SSM sessions are conditioned on
   # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
   # EC2 tagging stays with Ec2Networking.
   DeployProdTaggingPolicy:
@@ -186,6 +211,23 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-prod"
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-prod-*"
+          # CloudFormation applies a subnet group's tags through
+          # Modify*SubnetGroup, not the tag APIs above, and needs the same
+          # call to roll back. The first tagged deploy failed without it
+          # (#1160). These are general modify rights: they can also change
+          # which subnets the group spans. Scoped to this env's own groups.
+          - Sid: SubnetGroupTagging
+            Effect: Allow
+            Action:
+              - rds:ModifyDBSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-prod-*"
+          - Sid: CacheSubnetGroupTagging
+            Effect: Allow
+            Action:
+              - elasticache:ModifyCacheSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-prod-*"
           - Sid: CloudFrontRead
             Effect: Allow
             Action:
