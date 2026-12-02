@@ -1099,7 +1099,14 @@ describe("Portal Results Router", () => {
         .values([
           grant(organizationId, "user", userId, "read", doomed.id),
           grant(organizationId, "user", userId, "write", doomed.id),
-          grant(organizationId, "role", "member", "read", doomed.id),
+          // A team share's principal, as GrantService.granteePrincipal writes it.
+          grant(
+            organizationId,
+            "role",
+            `sysrole:${organizationId}:member`,
+            "read",
+            doomed.id
+          ),
           grant(organizationId, "user", userId, "read", kept.id),
           // Another org's grant naming the same id is never touched.
           grant(other.organizationId, "user", other.userId, "read", doomed.id),

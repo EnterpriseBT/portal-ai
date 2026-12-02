@@ -29,6 +29,7 @@ import { AuditService } from "./audit.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { PermissionGrantSelect } from "../db/schema/zod.js";
+import type { DbClient } from "../db/repositories/base.repository.js";
 
 export interface GrantAuditContext {
   sourceIp: string | null;
@@ -78,12 +79,7 @@ export class GrantService {
     resourceId: string
   ): Promise<{ createdBy: string }> {
     const organizationId = caller.organizationId;
-    const notFoundCode =
-      resourceType === "station"
-        ? ApiCode.STATION_NOT_FOUND
-        : resourceType === "curated_view"
-          ? ApiCode.CURATED_VIEW_NOT_FOUND
-          : ApiCode.PORTAL_RESULT_NOT_FOUND;
+    const notFoundCode = GrantService.notFoundCode(resourceType);
     const row =
       resourceType === "station"
         ? await DbService.repository.stations.findById(resourceId)
@@ -102,6 +98,44 @@ export class GrantService {
       throw new ApiError(404, notFoundCode, `${resourceType} not found`);
     }
     return { createdBy: row.createdBy };
+  }
+
+  private static notFoundCode(resourceType: ShareResourceType): ApiCode {
+    return resourceType === "station"
+      ? ApiCode.STATION_NOT_FOUND
+      : resourceType === "curated_view"
+        ? ApiCode.CURATED_VIEW_NOT_FOUND
+        : ApiCode.PORTAL_RESULT_NOT_FOUND;
+  }
+
+  /**
+   * #1171: lock the shared object's row for the rest of the share's
+   * transaction, and refuse if it's gone. Each delete writes that row in its
+   * own transaction before or with its grant sweep, so a share either commits
+   * first (and the sweep removes its rows) or waits here and finds the object
+   * deleted. Without it, a share that read the object before a concurrent
+   * delete committed inserted grants naming a deleted object.
+   */
+  private static async lockLiveObject(
+    tx: DbClient,
+    organizationId: string,
+    resourceType: ShareResourceType,
+    resourceId: string
+  ): Promise<void> {
+    const repo =
+      resourceType === "station"
+        ? DbService.repository.stations
+        : resourceType === "curated_view"
+          ? DbService.repository.curatedViews
+          : DbService.repository.portalResults;
+    const row = await repo.findByIdForUpdate(resourceId, tx);
+    if (!row || row.organizationId !== organizationId) {
+      throw new ApiError(
+        404,
+        GrantService.notFoundCode(resourceType),
+        `${resourceType} not found`
+      );
+    }
   }
 
   /** #645: the engine principal a grantee's share is held by, with no
@@ -204,6 +238,12 @@ export class GrantService {
     // both report the same `replaced`.
     let replaced: ShareGrantReplaced | null = null;
     const created = await DbService.transaction(async (tx) => {
+      await GrantService.lockLiveObject(
+        tx,
+        caller.organizationId,
+        resourceType,
+        resourceId
+      );
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${entityLockKey(
           [

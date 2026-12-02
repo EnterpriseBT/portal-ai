@@ -380,6 +380,58 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
       ).toEqual(firstWasRw ? ["read"] : ["read", "write"]);
     });
 
+    // #1171: a share that read the station before a concurrent delete
+    // committed used to insert grants naming the deleted station. The share
+    // now locks the row in its transaction, so it waits out the delete and
+    // finds the station gone.
+    it("a share racing a station delete waits for it and writes nothing", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+
+      // The delete, on its own connection: lock the row, soft-delete it, and
+      // hold the transaction open while the share starts.
+      const deleter = postgres(process.env.DATABASE_URL as string, { max: 1 });
+      try {
+        let commit!: () => void;
+        const committed = new Promise<void>((r) => (commit = r));
+        let locked!: () => void;
+        const isLocked = new Promise<void>((r) => (locked = r));
+        const deletion = deleter.begin(async (tx) => {
+          await tx`SELECT id FROM stations WHERE id = ${station} FOR UPDATE`;
+          await tx`UPDATE stations SET deleted = ${Date.now()}, deleted_by = ${callerId} WHERE id = ${station}`;
+          locked();
+          await committed;
+        });
+        await isLocked;
+
+        let settled = false;
+        const sharing = share({
+          resourceType: "station",
+          resourceId: station,
+          grantee: { type: "user", userId: member },
+          access: "read-write",
+        }).then((res) => {
+          settled = true;
+          return res;
+        });
+        // The share has read the (still live) station and is waiting on its
+        // row lock, not answering.
+        await new Promise((r) => setTimeout(r, 500));
+        expect(settled).toBe(false);
+
+        commit();
+        await deletion;
+        const res = await sharing;
+
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe(ApiCode.STATION_NOT_FOUND);
+        expect(await liveGrants(orgId, station)).toHaveLength(0);
+      } finally {
+        await deleter.end();
+      }
+    });
+
     it("records the replaced access in the share's audit entry", async () => {
       const { orgId, callerId } = await seedOrg("owner");
       const station = await addStation(orgId, callerId);

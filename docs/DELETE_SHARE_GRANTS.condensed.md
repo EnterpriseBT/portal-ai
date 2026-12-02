@@ -24,15 +24,16 @@ This change is `apps/api` only: two routes, one data migration and a guard test.
 
 1. **Hard-delete each station's or pin's grants inside its existing delete transaction**, with `hardDeleteByResources(organizationId, "<type>", [id], tx)`.
    - This matches the curated-view delete and the share path, which already hard-deletes on replace and revoke. There's no undelete, so soft-deleting the grants would only keep them around for nothing.
-   - In the station delete it runs after `findByIdForUpdate`. A share takes no lock on the station row, so the lock doesn't order it against the delete. But a share loads its object first (`GrantService.resolveObject`, 404 on a deleted one), so a share starting after the delete commits is refused.
-   - A share that loaded the station before the delete committed and inserts after it can still leave a row behind. That window is milliseconds; the migration's query, re-run, would clear it, and the guard keeps the delete paths honest. Holding a lock across share and delete for this is out of proportion: the rows authorize nothing.
-2. **Migration 0146 hard-deletes the grants of already-deleted stations and pins.**
-   - `DELETE FROM permission_grants g USING stations s WHERE g.resource_type = 'station' AND g.resource_id = s.id AND s.deleted IS NOT NULL`, and the same against `portal_results` for `pin`.
-   - A second run is a no-op. `lint:migrations` doesn't treat DML as destructive, so no acknowledgment is needed.
+   - **A share racing a delete (code review).** A share now locks the object's row inside its own transaction (`GrantService.lockLiveObject`, `findByIdForUpdate`) and refuses with the object's 404 if the row is gone. Each delete writes that row before or with its grant sweep: the station delete locks it first, and the pin and view deletes update it. So a share either commits first, and the sweep removes its rows, or waits and finds the object deleted. Before this, a share that read the object before the delete committed could insert grants naming a deleted object.
+   - **The org reset (code review, pre-existing).** It hard-deletes every station and pin but swept only curated-view grants. Its sweep now takes every `ShareResourceTypeSchema` type.
+2. **Migration 0146 hard-deletes every live station or pin grant whose object isn't a live row of its org.**
+   - It uses `NOT EXISTS` against `stations` / `portal_results`, so it also catches objects a reset removed outright, not only soft-deleted ones.
+   - Like the routes' sweep, it skips grant rows that are already soft-deleted, and class-level grants (no `resource_id`).
+   - A second run is a no-op. `lint:migrations` doesn't treat DML as destructive.
 3. **A guard test**, `share-delete-grants.guard.test.ts`.
-   - For every value of `ShareResourceTypeSchema`, some file under `apps/api/src` (routes or services, tests aside) must call `hardDeleteByResources(` with that type literal.
-   - A fourth shareable type then fails CI until its delete path removes its grants.
-   - It checks the call exists, not where it sits; the integration tests below cover where.
+   - It names each delete path and the types whose grants it removes, with `hardDeleteByResource(s)`: the station route, the pin route and the curated-view delete. Every `ShareResourceTypeSchema` value must have a path.
+   - It also checks that the reset sweeps every share type, and that the org delete removes every grant in the org.
+   - A new shareable type, or a new path that deletes one, joins its table.
 
 ## Plan — 1 slice
 
@@ -40,6 +41,8 @@ This change is `apps/api` only: two routes, one data migration and a guard test.
 
 - Edit: `apps/api/src/routes/station.router.ts`: the grant delete in the transaction, and the `@openapi` description ("…its attachments and shares").
 - Edit: `apps/api/src/routes/portal-results.router.ts`: likewise.
+- Edit: `apps/api/src/services/grant.service.ts`: `lockLiveObject` in the share's transaction.
+- Edit: `apps/api/src/services/reset.service.ts`: the grant sweep takes every share type.
 - New: `apps/api/drizzle/0146_delete-orphaned-share-grants.sql`, plus `meta/_journal.json` and the snapshot via `npm run db:generate -- --name delete-orphaned-share-grants --custom`. The journal and snapshot are committed together with the SQL.
 - New: `apps/api/src/__tests__/share-delete-grants.guard.test.ts`.
 - New: `release-notes/unreleased/1171-delete-share-grants.md`, `kind: none`. No user sees the rows.
@@ -52,6 +55,8 @@ This change is `apps/api` only: two routes, one data migration and a guard test.
   - another org's grants on the same id are untouched.
 - `apps/api/src/__tests__/__integration__/routes/portal-results.router.integration.test.ts`: the same for a pin.
 - The guard test: green now, red if a `ShareResourceTypeSchema` value has no `hardDeleteByResources` call. Prove it by checking the rule against a source string missing one type.
+- `grant.router.integration.test.ts`: a share started while a station delete holds its row waits, then answers 404 and writes nothing.
+- `reset.service.integration.test.ts`: the org's station and pin grants are gone after a reset, and the control org's remain.
 - The migration: an integration case that inserts grants on a deleted and a live station, runs the 0146 SQL, and asserts only the deleted station's grants are gone.
 
 ## Smoke (manual, against your dev stack)
@@ -65,5 +70,4 @@ This change is `apps/api` only: two routes, one data migration and a guard test.
 ## Out of scope
 
 - **Soft-deleted rows elsewhere that outlive their object** (tags, favorites, attachments are already handled by #1064, #1070 and #1072). This ticket is grants only.
-- **Serialising a share against a concurrent delete of the same object.** The rows authorize nothing, and the window is a single request (see Decision 1).
 - **An undelete feature.** None exists. If one ships, it decides whether shares come back.

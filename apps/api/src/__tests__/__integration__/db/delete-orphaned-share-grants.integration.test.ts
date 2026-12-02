@@ -13,9 +13,11 @@ import {
 
 /**
  * #1171: station and pin deletes soft-deleted the object but left its share
- * grants in permission_grants. 0146 hard-deletes the grants of deleted
- * stations and pins. Grants on live objects, and grants of other types, are
- * left alone.
+ * grants in permission_grants, and an org reset hard-deleted stations and pins
+ * without their grants. 0146 hard-deletes every live station or pin grant
+ * whose object isn't a live row of its org: soft-deleted or gone. Grants on
+ * live objects, grants of other types, class-level grants and grant rows
+ * already soft-deleted are left alone.
  */
 describe("0146 delete-orphaned-share-grants (#1171)", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -74,7 +76,8 @@ describe("0146 delete-orphaned-share-grants (#1171)", () => {
 
   async function grant(
     resourceType: "station" | "pin" | "curated_view",
-    resourceId: string
+    resourceId: string | null,
+    opts: { deleted?: boolean } = {}
   ) {
     const id = generateId();
     await db.insert(schema.permissionGrants).values({
@@ -83,11 +86,12 @@ describe("0146 delete-orphaned-share-grants (#1171)", () => {
       createdBy: userId,
       updated: null,
       updatedBy: null,
-      deleted: null,
-      deletedBy: null,
+      deleted: opts.deleted ? Date.now() : null,
+      deletedBy: opts.deleted ? userId : null,
       organizationId: orgId,
+      // A team share's principal, as GrantService.granteePrincipal writes it.
       principalType: "role",
-      principalId: "member",
+      principalId: `sysrole:${orgId}:member`,
       effect: "allow",
       verb: "read",
       resourceType,
@@ -138,5 +142,30 @@ describe("0146 delete-orphaned-share-grants (#1171)", () => {
     expect(await remaining()).toEqual(
       [keptStation, keptPin, keptOtherType].sort()
     );
+  });
+
+  // An org reset hard-deleted stations and pins and left their grants, so
+  // there is no row to find deleted: the grant's id names nothing.
+  it("deletes grants whose station or pin row is gone altogether", async () => {
+    const kept = await grant("station", await station(false));
+    await grant("station", generateId());
+    await grant("pin", generateId());
+
+    await runMigration();
+
+    expect(await remaining()).toEqual([kept]);
+  });
+
+  // The routes' sweep takes live grant rows only (hardDeleteByResources), and
+  // a grant with no resource id is class-level, naming no object.
+  it("leaves soft-deleted grant rows and class-level grants alone", async () => {
+    const goneStation = await station(true);
+    const softDeleted = await grant("station", goneStation, { deleted: true });
+    const classLevel = await grant("station", null);
+    await grant("station", goneStation);
+
+    await runMigration();
+
+    expect(await remaining()).toEqual([softDeleted, classLevel].sort());
   });
 });
