@@ -1485,7 +1485,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_share",
       description:
-        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. The caller must be able to share the object. The chat shows the result as a change card.",
+        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. To undo a share, share again at `replaced`, passing `expectedAccess` set to the access your share set (only when undoing); if that's refused with `GRANT_SHARE_CHANGED`, the share changed since: tell the person, don't retry. The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           resourceType: {
@@ -1506,7 +1506,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_revoke",
       description:
-        "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. The caller must be able to share the object. The chat shows the result as a change card.",
+        "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. If an undo's revoke answers `GRANT_NOT_FOUND`, the share changed after yours: tell the person, and don't look it up again to revoke it. The caller must be able to share the object. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           grantId: stringField(
@@ -1690,7 +1690,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing), or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.",
+        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing, passing `expectedAccess` set to the access your share set, only when undoing), or stops sharing it with access \"none\". A change refused with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,

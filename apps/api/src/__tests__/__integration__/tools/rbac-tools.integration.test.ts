@@ -252,8 +252,13 @@ describe("rbac_management tools — integration (#629)", () => {
     });
     expect(await memberVerbs()).toEqual(["read", "write"]);
 
-    // The undo: share again at the replaced level, not a revoke.
-    await share.execute(input("read"), {});
+    // The undo: share again at the replaced level, not a revoke, and only if
+    // the share being undone still holds (#1173).
+    const undo = await share.execute(
+      { ...input("read"), expectedAccess: "read-write" },
+      {}
+    );
+    expect(undo).toMatchObject({ replaced: { access: "read-write" } });
     expect(await memberVerbs()).toEqual(["read"]);
   });
 

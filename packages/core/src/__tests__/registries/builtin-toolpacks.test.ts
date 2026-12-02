@@ -629,3 +629,24 @@ describe("share and revoke mirrors explain replacement and undo (#1161)", () => 
     }
   );
 });
+
+// #1173: an undo is conditional. The share mirrors name the precondition, and
+// the revoke mirror says a GRANT_NOT_FOUND during an undo means the share
+// changed, so the agent stops.
+describe("share and revoke mirrors make the undo conditional (#1173)", () => {
+  const find = (name: string) =>
+    BUILTIN_TOOLPACKS.flatMap((p) => p.tools).find((t) => t.name === name);
+
+  it.each(["grant_share", "curated_view_share"])(
+    "%s names expectedAccess and the refusal",
+    (name) => {
+      const description = find(name)!.description;
+      expect(description).toContain("`expectedAccess`");
+      expect(description).toContain("`GRANT_SHARE_CHANGED`");
+    }
+  );
+
+  it("grant_revoke says an undo's GRANT_NOT_FOUND means the share changed", () => {
+    expect(find("grant_revoke")!.description).toContain("`GRANT_NOT_FOUND`");
+  });
+});

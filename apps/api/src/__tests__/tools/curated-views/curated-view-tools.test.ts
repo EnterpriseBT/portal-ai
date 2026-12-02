@@ -1150,3 +1150,13 @@ describe("view_management change cards (#1156)", () => {
     ]);
   });
 });
+
+// #1173: the view share tool states the conditional undo too.
+describe("curated_view_share's description makes the undo conditional (#1173)", () => {
+  it("names expectedAccess, its refusal, and when to pass it", () => {
+    const d = new CuratedViewShareTool().description;
+    expect(d).toContain("`expectedAccess`");
+    expect(d).toContain("`GRANT_SHARE_CHANGED`");
+    expect(d).toContain("only when undoing");
+  });
+});

@@ -42,7 +42,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
   slug = "curated_view_share";
   name = "curated_view_share";
   description =
-    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing), or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
+    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing, passing `expectedAccess` set to the access your share set, only when undoing), or stops sharing it with access \"none\". A change refused with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
