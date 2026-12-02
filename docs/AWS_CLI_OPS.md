@@ -185,6 +185,78 @@ aws cloudtrail lookup-events \
   --start-time <iso8601> --output json
 ```
 
+## Cost alerting and allocation
+
+Spend is watched by one account-level stack, `portalai-cost` (`infra/cloudformation/cost.yml`, #1160). It holds a monthly budget, a per-service anomaly monitor and the `portalai-cost-alerts` SNS topic that both email through. Spend is split by environment with two cost-allocation tags that every PortalsAI stack carries: `Project=portalai` and `Env=dev|prod|shared`.
+
+### Where alerts go
+
+The topic has one email subscription. Its address is a deploy-time parameter (`AlertEmail`) and is never committed, because this repo is public. An unconfirmed subscription sends nothing, so check it is `Confirmed`:
+
+```bash
+aws sns list-subscriptions-by-topic --topic-arn "$(aws cloudformation describe-stacks --stack-name portalai-cost \
+  --query "Stacks[0].Outputs[?OutputKey=='CostAlertsTopicArn'].OutputValue" --output text)"
+```
+
+**What fires:**
+- the budget at 80% and 100% of actual spend, and at 100% of forecast spend;
+- an anomaly on any service whose impact is at least $20 or at least 40%.
+
+### Changing the address or a threshold
+
+`portalai-cost` is applied by hand with the `Admin` identity (MFA), like `portalai-iam`: no workflow deploys it, and the deploy roles hold no Budgets, Cost Explorer or SNS permissions.
+
+```bash
+# Change a threshold. Omitting AlertEmail keeps the stored address.
+aws cloudformation deploy --stack-name portalai-cost --template-file infra/cloudformation/cost.yml \
+  --parameter-overrides MonthlyBudgetUsd=340 \
+  --tags Project=portalai Env=shared --no-fail-on-empty-changeset
+```
+
+- **Thresholds:** the parameters are `MonthlyBudgetUsd` (default 400), `AnomalyImpactUsd` (20) and `AnomalyImpactPercent` (40).
+- **Budget level:** set it to about 1.2 × the steady monthly spend, so the 80% alert fires only on drift.
+- **A new address:** pass `AlertEmail=<address>`, then confirm from the email AWS sends to it.
+
+### One-time setup (per account)
+
+Run these in order with the `Admin` identity:
+
+1. **Apply the deploy-role tagging permissions.** Without them the first tagged deploy fails: the stack rolls back and the app is untouched.
+   ```bash
+   aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml \
+     --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
+   ```
+2. **Delete any console-made budget and service anomaly monitor.** AWS allows one SERVICE-dimension monitor per account, so a console monitor blocks the stack's. List them with `aws budgets describe-budgets --account-id <id>` and `aws ce get-anomaly-monitors`. Delete with `aws budgets delete-budget`, then `aws ce delete-anomaly-subscription` before `aws ce delete-anomaly-monitor`.
+3. **Deploy `portalai-cost`** with `--parameter-overrides AlertEmail=<address>`.
+4. **Confirm the subscription** from the email, then send a test:
+   ```bash
+   aws sns publish --topic-arn <CostAlertsTopicArn> --subject "Portals AI cost alerts: test" --message "Test message."
+   ```
+5. **Activate the tags for cost allocation.** Each key appears in Billing about 24 hours after a deploy first applies it.
+   ```bash
+   aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=Project,Status=Active TagKey=Env,Status=Active
+   ```
+6. **Tag the secrets.** `portalops vars set` tags secrets it creates; this tags the ones that already exist:
+   ```bash
+   for env in dev prod; do
+     for arn in $(aws secretsmanager list-secrets --filters Key=name,Values=portalai/$env/ --query 'SecretList[].ARN' --output text); do
+       aws secretsmanager tag-resource --secret-id "$arn" --tags Key=Project,Value=portalai Key=Env,Value=$env
+     done
+   done
+   ```
+7. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
+
+### Reading the split
+
+In Cost Explorer, group by tag `Env` with monthly granularity:
+
+```bash
+aws ce get-cost-and-usage --time-period Start=<yyyy-mm-01>,End=<next-month-01> --granularity MONTHLY \
+  --metrics UnblendedCost --group-by Type=TAG,Key=Env
+```
+
+`Env$` (no value) is spend from before the tags were active, or from resources outside the PortalsAI stacks. The tags don't apply retroactively. `shared` is the DNS, certificate, demo-toolpack, IAM and cost stacks, which both environments use. Fixed per-environment costs are in `docs/TIER_PRICING_MODEL.md` §2.
+
 ## prod
 
 `prod` is a first-class environment: it is in the CLI registry, and its guards are enforced in code — destructive operations are refused outright (exit `6`), non-destructive mutations require `--yes --confirm-prod` (exit `5` without).
