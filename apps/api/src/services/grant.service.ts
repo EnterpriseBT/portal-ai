@@ -221,12 +221,29 @@ export class GrantService {
       : { principalType: "user", principalId: grantee.userId };
   }
 
-  /** A grantee's display label, with no membership check (#1173): "The
-   *  team", or the user's email, name or id. */
-  private static async granteeLabel(grantee: ShareGrantee): Promise<string> {
+  /**
+   * #1173 (security review): the label `unshare` names a grantee by, without
+   * requiring membership. A user's email or name is shown only when this org
+   * already reveals it: the user is a member, or holds share rows here (which
+   * the share list shows anyway). Any other id is "That user", whether or not
+   * it exists, so stopping a share can't read another org's user's email or
+   * probe which ids exist.
+   */
+  private static async shareeLabel(
+    organizationId: string,
+    grantee: ShareGrantee,
+    hasShareRows: boolean
+  ): Promise<string> {
     if (grantee.type === "team") return "The team";
+    const known =
+      hasShareRows ||
+      !!(await DbService.repository.organizationUsers.findByOrganizationAndUser(
+        organizationId,
+        grantee.userId
+      ));
+    if (!known) return "That user";
     const user = await DbService.repository.users.findById(grantee.userId);
-    return user?.email ?? user?.name ?? grantee.userId;
+    return user?.email ?? user?.name ?? "That user";
   }
 
   /** Grantee → engine principal. `team` = the org's base member role; a user
@@ -407,11 +424,12 @@ export class GrantService {
     });
     // #1173: no membership check. Stopping a share must work for someone
     // who has since left the organization, as revoke by id always has; only
-    // a new share requires a member.
-    const principal = {
-      ...GrantService.granteePrincipal(caller.organizationId, grantee),
-      label: await GrantService.granteeLabel(grantee),
-    };
+    // a new share requires a member. The label is resolved inside the
+    // transaction, once the share's rows are known (see shareeLabel).
+    const principal = GrantService.granteePrincipal(
+      caller.organizationId,
+      grantee
+    );
 
     const revoked = await DbService.transaction(async (tx) => {
       const existing = await GrantService.lockAndReadShare(
@@ -422,12 +440,13 @@ export class GrantService {
         resourceId
       );
       const current: ExpectedAccess = replacedShare(existing)?.access ?? "none";
+      const label = await GrantService.shareeLabel(
+        caller.organizationId,
+        grantee,
+        shareRowsOf(existing).length > 0
+      );
       if (expectedAccess && expectedAccess !== current) {
-        throw GrantService.shareChanged(
-          principal.label,
-          expectedAccess,
-          current
-        );
+        throw GrantService.shareChanged(label, expectedAccess, current);
       }
       // #1173: remove only the share's own rows, the ones `current` was
       // derived from. A deny or a conditioned grant isn't part of the share,
@@ -442,7 +461,7 @@ export class GrantService {
         id: shareRows[0].id,
         principalType: principal.principalType,
         principalId: principal.principalId,
-        principalLabel: principal.label,
+        principalLabel: label,
         access: current,
       } satisfies GrantView;
     });

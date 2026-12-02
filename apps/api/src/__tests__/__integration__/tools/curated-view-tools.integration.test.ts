@@ -702,8 +702,43 @@ describe("view_management tools — integration (#645)", () => {
         access: "none",
       });
 
-      expect(r).toMatchObject({ success: true, revoked: true });
+      expect(r).toMatchObject({
+        success: true,
+        revoked: true,
+        // Their share rows are in this org, so the share list already shows
+        // who they are; the card can too.
+        target: { entity: "member", label: memberEmail },
+      });
       expect(await memberGrants(id)).toHaveLength(0);
+    });
+
+    // Security review: stopping a share needs no membership, so it mustn't
+    // name a user this org can't otherwise see. Another org's user and an id
+    // that doesn't exist get the same refusal, with no email in it.
+    it("names an outside user only as 'That user', the same as an unknown id", async () => {
+      const id = await createView();
+      const outsider = createUser(`auth0|outsider-${generateId()}`);
+      (outsider as { email?: string }).email = "outsider@elsewhere.io";
+      await d.insert(schema.users).values(outsider as never);
+
+      const stop = (userId: string) =>
+        asOwner("curated_view_share", {
+          curatedViewId: id,
+          grantee: { type: "user", userId },
+          access: "none",
+          expectedAccess: "read",
+        });
+      const foreign = await stop(outsider.id);
+      const unknown = await stop(generateId());
+
+      const message = (r: Record<string, unknown>) =>
+        (r.error as { code: string; message: string }).message;
+      expect(foreign.error).toMatchObject({ code: "GRANT_SHARE_CHANGED" });
+      expect(message(foreign)).toBe(
+        "That user's access changed since: they now have no access, not read access. Nothing was changed."
+      );
+      expect(message(unknown)).toBe(message(foreign));
+      expect(JSON.stringify(foreign)).not.toContain("outsider@elsewhere.io");
     });
 
     it("refuses a re-share whose share changed since", async () => {
