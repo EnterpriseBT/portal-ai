@@ -142,7 +142,7 @@ describe("rbac_management tools (#629)", () => {
     });
   });
 
-  it("a 5xx is relayed as a bare internal error: its text and code stay on the server (#847)", async () => {
+  it("a 5xx is relayed generically with TOOL_EXECUTION_FAILED: its text and code stay on the server (#847, #1161)", async () => {
     policyCreate.mockRejectedValue(
       new ApiError(
         500,
@@ -154,16 +154,28 @@ describe("rbac_management tools (#629)", () => {
       name: "P",
       statements: validStatements,
     });
-    expect(r).toEqual({ error: "Internal server error" });
+    expect(r).toEqual({
+      error: "The access operation failed.",
+      code: ApiCode.TOOL_EXECUTION_FAILED,
+    });
+    expect(JSON.stringify(r)).not.toContain("seat entitlement");
   });
 
-  it("a non-ApiError failure is relayed as { error } with no code (#847)", async () => {
-    policyCreate.mockRejectedValue(new Error("connection reset"));
+  it("a non-ApiError failure never relays its text: generic message, TOOL_EXECUTION_FAILED (#1161)", async () => {
+    policyCreate.mockRejectedValue(
+      new Error(
+        'Failed query: insert into "user_group" values ($1) returning "id"'
+      )
+    );
     const r = await exec(new PolicyCreateTool().build(ctx, null), {
       name: "P",
       statements: validStatements,
     });
-    expect(r).toEqual({ error: "connection reset" });
+    expect(r).toEqual({
+      error: "The access operation failed.",
+      code: ApiCode.TOOL_EXECUTION_FAILED,
+    });
+    expect(JSON.stringify(r)).not.toContain("insert into");
   });
 
   it("invalid input is returned as { error }, not a throw", async () => {

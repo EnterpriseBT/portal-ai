@@ -11,6 +11,7 @@ import {
 import { Repository } from "../db/repositories/base.repository.js";
 import { ApiError } from "../services/http.service.js";
 import { RecordWriteService } from "../services/record-write.service.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
   connectorEntityId: z
@@ -70,7 +71,10 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
               for (const item of groupItems) {
                 failures.push({
                   index: items.indexOf(item),
-                  error: err.message ?? "Scope/capability check failed",
+                  ...toolFailure(err, {
+                    tool: "entity_record_update",
+                    fallback: "Scope/capability check failed",
+                  }),
                 });
               }
             }
@@ -150,7 +154,10 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: any) {
-          return { error: err.message ?? "Failed to update records" };
+          return toolFailure(err, {
+            tool: "entity_record_update",
+            fallback: "Failed to update records",
+          });
         }
       },
     });

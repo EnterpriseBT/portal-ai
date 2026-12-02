@@ -11,6 +11,7 @@ import {
 import { FieldMappingValidationService } from "../services/field-mapping-validation.service.js";
 import { wideTableReconcilerService } from "../services/wide-table-reconciler.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "field-mapping-delete-tool" });
 
@@ -83,7 +84,10 @@ export class FieldMappingDeleteTool extends Tool<typeof InputSchema> {
                 if (m && m.connectorEntityId === entityId) {
                   failures.push({
                     index: i,
-                    error: err.message ?? "Scope/capability check failed",
+                    ...toolFailure(err, {
+                      tool: "field_mapping_delete",
+                      fallback: "Scope/capability check failed",
+                    }),
                   });
                 }
               }
@@ -107,7 +111,10 @@ export class FieldMappingDeleteTool extends Tool<typeof InputSchema> {
             } catch (err: any) {
               failures.push({
                 index: i,
-                error: err.message ?? "Delete validation failed",
+                ...toolFailure(err, {
+                  tool: "field_mapping_delete",
+                  fallback: "Delete validation failed",
+                }),
               });
             }
           }
@@ -168,7 +175,10 @@ export class FieldMappingDeleteTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: any) {
-          return { error: err.message ?? "Failed to delete field mappings" };
+          return toolFailure(err, {
+            tool: "field_mapping_delete",
+            fallback: "Failed to delete field mappings",
+          });
         }
       },
     });

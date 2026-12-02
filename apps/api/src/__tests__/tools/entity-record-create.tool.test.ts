@@ -2,6 +2,8 @@
 /* global AbortController */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+import { ApiCode } from "../../constants/api-codes.constants.js";
+
 const mockAssertStationScope = jest
   .fn<(...a: unknown[]) => Promise<void>>()
   .mockResolvedValue(undefined);
@@ -357,6 +359,24 @@ describe("EntityRecordCreateTool", () => {
     expect(result.success).toBe(false);
     expect(result.failures).toBeDefined();
     expect(mockCreateMany).not.toHaveBeenCalled();
+  });
+
+  it("never relays a raw database error: generic message, TOOL_EXECUTION_FAILED (#1161)", async () => {
+    mockCreateMany.mockRejectedValueOnce(
+      new Error(
+        'Failed query: insert into "entity_records" ("id") values ($1) returning "id"'
+      )
+    );
+
+    const result: any = await exec({
+      items: [{ connectorEntityId: "ce-1", data: { Name: "A" } }],
+    });
+
+    expect(result).toEqual({
+      error: "Failed to create records",
+      code: ApiCode.TOOL_EXECUTION_FAILED,
+    });
+    expect(JSON.stringify(result)).not.toContain("insert into");
   });
 
   it("refuses records for an entity with no field mappings (#154)", async () => {

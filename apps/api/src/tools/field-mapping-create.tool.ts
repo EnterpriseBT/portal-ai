@@ -15,6 +15,9 @@ import { Repository } from "../db/repositories/base.repository.js";
 import { wideTableReconcilerService } from "../services/wide-table-reconciler.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { unwrapPgError } from "../utils/pg-error.util.js";
+import { ApiError } from "../services/http.service.js";
+import { ApiCode } from "../constants/api-codes.constants.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "field-mapping-create-tool" });
 
@@ -128,7 +131,10 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
               for (const item of entityGroups.get(connectorEntityId)!) {
                 failures.push({
                   index: items.indexOf(item),
-                  error: err.message ?? "Scope/capability check failed",
+                  ...toolFailure(err, {
+                    tool: "field_mapping_create",
+                    fallback: "Scope/capability check failed",
+                  }),
                 });
               }
             }
@@ -231,7 +237,12 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
             // A key taken between the check above and this insert trips the
             // unique index: still "already exists", never an update.
             if (unwrapPgError(err).code === "23505") {
-              throw new Error(alreadyExists(null));
+              // #1161: a 409 refusal, so toolFailure relays its message.
+              throw new ApiError(
+                409,
+                ApiCode.FIELD_MAPPING_DUPLICATE_NORMALIZED_KEY,
+                alreadyExists(null)
+              );
             }
             throw err;
           });
@@ -277,11 +288,10 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: unknown) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : "Failed to create field mappings";
-          return { error: message };
+          return toolFailure(err, {
+            tool: "field_mapping_create",
+            fallback: "Failed to create field mappings",
+          });
         }
       },
     });

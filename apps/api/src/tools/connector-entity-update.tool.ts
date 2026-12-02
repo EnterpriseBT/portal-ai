@@ -11,6 +11,7 @@ import {
   assertWriteCapability,
 } from "../utils/resolve-capabilities.util.js";
 import { Repository } from "../db/repositories/base.repository.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
   connectorEntityId: z.string().describe("The connector entity ID to update"),
@@ -55,7 +56,10 @@ export class ConnectorEntityUpdateTool extends Tool<typeof InputSchema> {
             } catch (err: any) {
               failures.push({
                 index: i,
-                error: err.message ?? "Scope/capability check failed",
+                ...toolFailure(err, {
+                  tool: "connector_entity_update",
+                  fallback: "Scope/capability check failed",
+                }),
               });
               continue;
             }
@@ -105,7 +109,10 @@ export class ConnectorEntityUpdateTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: any) {
-          return { error: err.message ?? "Failed to update entities" };
+          return toolFailure(err, {
+            tool: "connector_entity_update",
+            fallback: "Failed to update entities",
+          });
         }
       },
     });

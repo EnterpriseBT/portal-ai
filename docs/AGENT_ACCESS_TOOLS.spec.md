@@ -74,8 +74,8 @@ export function toolFailure(
 ### `apps/api/src/tools/rbac/rbac-tool.util.ts` — `runRbac`
 
 - **Signature:** `Promise<T | ToolFailure>`. The current `{ error: string; code?: string }` is widened in practice: `code` is now always present.
-- **Body:** `catch (err) { if (err instanceof ApiError && err.status === 403) throw err; return toolFailure(err, { tool: "rbac", fallback: "The access change failed." }); }`.
-- **Behaviour change:** a 5xx now returns `{ error: "The access change failed.", code: "TOOL_EXECUTION_FAILED" }`, logged, instead of `{ error: "Internal server error" }` unlogged. The JSDoc is updated to match.
+- **Body:** `catch (err) { if (err instanceof ApiError && err.status === 403) throw err; return toolFailure(err, { tool: "rbac", fallback: "The access operation failed." }); }`.
+- **Behaviour change:** a 5xx now returns `{ error: "The access operation failed.", code: "TOOL_EXECUTION_FAILED" }`, logged, instead of `{ error: "Internal server error" }` unlogged. The JSDoc is updated to match.
 
 ### The nine data-plane tools
 
@@ -96,12 +96,16 @@ Each `catch` that returns an error's text calls `toolFailure(err, { tool: <the t
 ### `apps/api/src/__tests__/tools/tool-error-text.guard.test.ts` (new)
 
 - **The rule:** every non-test `.ts` file under `apps/api/src/tools` is scanned for `/\b(err|error|e)\.message\b/`. A file with a match fails unless it is a key of `ALLOWED`, whose value is the reason.
-- **`ALLOWED`:**
+- **`ALLOWED`** (11 entries, each with its reason in the test):
   - `tool-error.util.ts`: the helper; `.message` only for a 4xx `ApiError` or a `ZodError` issue.
-  - `curated-views/curated-view-tool.util.ts` and `tags/tag-tool.util.ts`: `.message` only for a 4xx `ApiError`; unexpected errors are logged and answered generically.
+  - `curated-views/curated-view-tool.util.ts`, `tags/tag-tool.util.ts`, and `bulk-geocode-records.tool.ts` (`toEnvelope`): `.message` only for a 4xx `ApiError`; anything else is logged and answered generically.
+  - `entity-record-update.tool.ts`: re-throws a 4xx `ApiError` with its own message, prefixed by the failing item's index.
+  - `geocode.tool.ts`, `reverse-geocode.tool.ts`: only an `ApiError` from the geocoding service (its 422 refusals and 503 provider failures); any other error re-throws to `handleToolError`.
+  - `webhook.tool.ts` (`outboundRefusal`): only `guardedFetch`'s own refusal, an `ApiError` carrying a known block reason (#931).
   - `transform-entity-records.tool.ts`: the Postgres error on the agent's *own* SQL expression, carried in an `ApiError`'s details so it can fix the expression.
   - `visualize-d3.validate.ts`: the validation error for the agent's own generated chart program.
-  - `visualize-d3.tool.ts`: the codegen model's error, fed back so the chart can be regenerated; it carries no server internals.
+  - `visualize-d3.tool.ts`: the codegen model's error, fed back so the chart can be regenerated.
+- **Found by the guard during implementation:** `bulk_geocode_records`' pre-flight returned a non-`ApiError`'s text too, and now goes through `toolFailure`. `connector_entity_create` and `field_mapping_create` raised their authored "already exists" message as a plain `Error` on a unique-key race; it is now a `409` `ApiError` (`CONNECTOR_ENTITY_KEY_CONFLICT`, `FIELD_MAPPING_DUPLICATE_NORMALIZED_KEY`), so the message still reaches the agent.
 - **Self-check:** the test also asserts every `ALLOWED` key exists, so the list can't go stale.
 
 ### `apps/api/src/db/repositories/user-groups.repository.ts`
@@ -189,7 +193,7 @@ Run with `npm run test:unit` and `npm run test:integration` in `apps/api`, and `
 
 ### `apps/api/src/__tests__/tools/rbac/rbac-tools.test.ts` (edit) — 3
 
-6. Replace `:160-167`: an unexpected `Error("connection reset")` returns `{ error: "The access change failed.", code: "TOOL_EXECUTION_FAILED" }`, with no `"connection reset"` anywhere.
+6. Replace `:160-167`: an unexpected `Error("connection reset")` returns `{ error: "The access operation failed.", code: "TOOL_EXECUTION_FAILED" }`, with no `"connection reset"` anywhere.
 7. Replace `:145-158`: a 5xx `ApiError` returns the same.
 8. A 403 still re-throws.
 
@@ -248,7 +252,7 @@ The guard covers the other seven tools.
 - **The agent ignores the guidance and revokes anyway.** The result carries `replaced` and the card shows it, so the person can see what was lost even if the agent errs. Detection: the end-to-end integration case (22) and smoke. Rollback: none needed; the tool contract is additive.
 - **`onConflictDoNothing` masks a real error.** It applies only to the unique (user, group) conflict on live rows; any other constraint still throws. Fail mode: two calls adding the same pair now both succeed, which is the intent.
 - **A 4xx that carried internal text.** The helper passes 4xx messages through by design. A 4xx written with internals in it is a bug in that 4xx, as on the HTTP side.
-- **Behaviour change for rbac 5xx.** The agent now sees "The access change failed." with a code, and the error is logged instead of dropped. That's strictly more information for operators and the same nothing for the model.
+- **Behaviour change for rbac 5xx.** The agent now sees "The access operation failed." with a code, and the error is logged instead of dropped. That's strictly more information for operators and the same nothing for the model.
 
 ## Files touched
 

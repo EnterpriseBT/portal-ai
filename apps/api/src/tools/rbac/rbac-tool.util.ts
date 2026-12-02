@@ -1,4 +1,5 @@
 import { ApiError } from "../../services/http.service.js";
+import { toolFailure, type ToolFailure } from "../tool-error.util.js";
 import type { RbacAuditContext } from "../../services/policy.service.js";
 
 /**
@@ -36,28 +37,24 @@ export function agentAudit(portalId: string | null): RbacAuditContext {
  * is **re-thrown** so the per-caller tool-authorization gate
  * (`wrapWithPermissionGate`) converts it to the typed `TOOL_PERMISSION_DENIED`
  * refusal the agent relays. Any other failure (404 not-found, 409 conflict,
- * invalid input) is returned as a relayable `{ error }` tool result instead of a
- * throw, so the agent can explain it without crashing the turn. An `ApiError`
- * also carries its `code` (#847), so the agent can tell an already-pending
- * invitation (show it) from a full seat count (stop). A 5xx is relayed as a
- * bare "Internal server error": its message and code are the server's.
+ * invalid input) is returned as a relayable `{ error, code }` tool result
+ * instead of a throw, so the agent can explain it without crashing the turn;
+ * the code (#847) lets it tell an already-pending invitation (show it) from a
+ * full seat count (stop). A 5xx or any unexpected error is the server's
+ * failure: `toolFailure` logs it and answers generically, so its text (a raw
+ * SQL statement, #1161) never reaches the model or the stored conversation.
  */
 export async function runRbac<T>(
   fn: () => Promise<T>
-): Promise<T | { error: string; code?: string }> {
+): Promise<T | ToolFailure> {
   try {
     return await fn();
   } catch (err) {
     if (err instanceof ApiError && err.status === 403) throw err;
-    // A 5xx is the server's failure, not a refusal: its text and code never
-    // reach the model or the stored conversation (#687's rule for clients).
-    if (err instanceof ApiError && (err.status ?? 500) >= 500) {
-      return { error: "Internal server error" };
-    }
-    if (err instanceof ApiError) return { error: err.message, code: err.code };
-    return {
-      error: err instanceof Error ? err.message : "RBAC operation failed",
-    };
+    return toolFailure(err, {
+      tool: "rbac",
+      fallback: "The access operation failed.",
+    });
   }
 }
 

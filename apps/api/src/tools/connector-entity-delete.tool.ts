@@ -7,6 +7,7 @@ import { DbService } from "../services/db.service.js";
 import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { EntityDataDeleteService } from "../services/entity-data-delete.service.js";
 import { ConnectorEntityValidationService } from "../services/connector-entity-validation.service.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
   connectorEntityId: z.string().describe("The connector entity ID to delete"),
@@ -49,7 +50,10 @@ export class ConnectorEntityDeleteTool extends Tool<typeof InputSchema> {
             } catch (err: any) {
               failures.push({
                 index: i,
-                error: err.message ?? "Scope check failed",
+                ...toolFailure(err, {
+                  tool: "connector_entity_delete",
+                  fallback: "Scope check failed",
+                }),
               });
               continue;
             }
@@ -67,7 +71,10 @@ export class ConnectorEntityDeleteTool extends Tool<typeof InputSchema> {
             } catch (err: any) {
               failures.push({
                 index: i,
-                error: err.message ?? "Delete validation failed",
+                ...toolFailure(err, {
+                  tool: "connector_entity_delete",
+                  fallback: "Delete validation failed",
+                }),
               });
             }
           }
@@ -117,7 +124,10 @@ export class ConnectorEntityDeleteTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: any) {
-          return { error: err.message ?? "Failed to delete entities" };
+          return toolFailure(err, {
+            tool: "connector_entity_delete",
+            fallback: "Failed to delete entities",
+          });
         }
       },
     });
