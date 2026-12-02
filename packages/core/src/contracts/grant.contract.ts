@@ -36,6 +36,19 @@ export const GrantListRequestQuerySchema = z.object({
 });
 export type GrantListRequestQuery = z.infer<typeof GrantListRequestQuerySchema>;
 
+/** #1173: the access a conditional share expects the principal to hold now,
+ *  "none" for no share. */
+export const ExpectedAccessSchema = z.enum(["read", "read-write", "none"]);
+export type ExpectedAccess = z.infer<typeof ExpectedAccessSchema>;
+
+/** `details` of a 409 GRANT_SHARE_CHANGED: the principal's access now. */
+export const GrantShareChangedDetailsSchema = z.object({
+  currentAccess: ExpectedAccessSchema,
+});
+export type GrantShareChangedDetails = z.infer<
+  typeof GrantShareChangedDetailsSchema
+>;
+
 /** `POST /api/grants` — share `resourceId` with `grantee` at `access`. */
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const ShareGrantRequestSchema = z
@@ -44,6 +57,10 @@ export const ShareGrantRequestSchema = z
     resourceId: z.string().min(1),
     grantee: ShareGranteeSchema,
     access: GrantAccessSchema,
+    /** #1173: share only if the principal's current access is this; else
+     *  409 GRANT_SHARE_CHANGED and nothing is written. An undo sends it, so
+     *  it never overwrites a change someone made after the share it undoes. */
+    expectedAccess: ExpectedAccessSchema.optional(),
   })
   .strict();
 export type ShareGrantRequest = z.infer<typeof ShareGrantRequestSchema>;

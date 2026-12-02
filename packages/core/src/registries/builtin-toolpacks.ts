@@ -1495,6 +1495,10 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
           resourceId: stringField("The object to share"),
           grantee: granteeSchema,
           access: { type: "string", enum: ["read", "read-write"] },
+          expectedAccess: {
+            type: "string",
+            enum: ["read", "read-write", "none"],
+          },
         },
         ["resourceType", "resourceId", "grantee", "access"]
       ),

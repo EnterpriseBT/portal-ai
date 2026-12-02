@@ -12,6 +12,7 @@ import { PermissionGrantModelFactory } from "@portalai/core/models";
 import type {
   ShareGrantRequest,
   ShareGrantReplaced,
+  ExpectedAccess,
   ShareGrantee,
   GrantAccess,
   GrantView,
@@ -136,6 +137,26 @@ export class GrantService {
         `${resourceType} not found`
       );
     }
+  }
+
+  /**
+   * #1173: the refusal for a conditional share whose share changed since the
+   * caller saw it. The message carries the current access, since a tool's
+   * refusal reaches the agent without `details`.
+   */
+  private static shareChanged(
+    label: string,
+    expected: ExpectedAccess,
+    current: ExpectedAccess
+  ): ApiError {
+    const describe = (access: ExpectedAccess) =>
+      access === "none" ? "no access" : `${access} access`;
+    return new ApiError(
+      409,
+      ApiCode.GRANT_SHARE_CHANGED,
+      `${label}'s access changed since: they now have ${describe(current)}, not ${describe(expected)}. Nothing was changed.`,
+      { currentAccess: current }
+    );
   }
 
   /** #645: the engine principal a grantee's share is held by, with no
@@ -265,6 +286,18 @@ export class GrantService {
         tx
       );
       replaced = replacedShare(existing);
+      // #1173: a conditional share (an undo) applies only if the share it
+      // undoes still holds. Compared on the rows read under the locks above,
+      // so a change can't land between this check and the write.
+      const current: ExpectedAccess =
+        (replaced as ShareGrantReplaced | null)?.access ?? "none";
+      if (req.expectedAccess && req.expectedAccess !== current) {
+        throw GrantService.shareChanged(
+          principal.label,
+          req.expectedAccess,
+          current
+        );
+      }
       await DbService.repository.permissionGrants.hardDeleteShare(
         caller.organizationId,
         principal.principalType,

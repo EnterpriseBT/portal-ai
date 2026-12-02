@@ -4,6 +4,7 @@ import {
   GrantViewSchema,
   GrantListResponseSchema,
   ShareGrantResponseSchema,
+  GrantShareChangedDetailsSchema,
 } from "../../contracts/grant.contract.js";
 
 describe("ShareGrantRequestSchema (#621)", () => {
@@ -118,5 +119,46 @@ describe("ShareGrantResponse (#1161)", () => {
         replaced: { access: "admin" },
       }).success
     ).toBe(false);
+  });
+});
+
+// #1173: a conditional share names the access it expects the principal to hold
+// now; a mismatch is a 409 whose details say what it is.
+describe("ShareGrantRequestSchema expectedAccess (#1173)", () => {
+  const base = {
+    resourceType: "station",
+    resourceId: "st-1",
+    grantee: { type: "user", userId: "u-2" },
+    access: "read",
+  };
+
+  it("is optional", () => {
+    expect(ShareGrantRequestSchema.safeParse(base).success).toBe(true);
+  });
+
+  it("accepts read, read-write and none, and nothing else", () => {
+    for (const expectedAccess of ["read", "read-write", "none"]) {
+      expect(
+        ShareGrantRequestSchema.safeParse({ ...base, expectedAccess }).success
+      ).toBe(true);
+    }
+    expect(
+      ShareGrantRequestSchema.safeParse({ ...base, expectedAccess: "admin" })
+        .success
+    ).toBe(false);
+  });
+
+  it("stays strict: an unknown key is refused", () => {
+    expect(
+      ShareGrantRequestSchema.safeParse({ ...base, expected: "read" }).success
+    ).toBe(false);
+  });
+
+  it("GrantShareChangedDetails carries the current access, none included", () => {
+    expect(
+      GrantShareChangedDetailsSchema.safeParse({ currentAccess: "none" })
+        .success
+    ).toBe(true);
+    expect(GrantShareChangedDetailsSchema.safeParse({}).success).toBe(false);
   });
 });
