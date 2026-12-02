@@ -24,12 +24,7 @@ Parameters:
     Type: Number
     Default: 20
     MinValue: 1
-    Description: Alert on an anomaly whose total impact is at least this many USD...
-  AnomalyImpactPercent:
-    Type: Number
-    Default: 40
-    MinValue: 1
-    Description: ...or at least this percentage above the expected spend.
+    Description: Alert on an anomaly whose total impact is at least this many USD.
 
 Resources:
   # No KMS key: Budgets and Cost Anomaly Detection can't publish to a topic
@@ -124,8 +119,9 @@ Resources:
       MonitorType: DIMENSIONAL
       MonitorDimension: SERVICE
 
-  # IMMEDIATE is the only frequency an SNS subscriber accepts. OR: a large
-  # dollar anomaly or a large relative one; raise either parameter if noisy.
+  # IMMEDIATE is the only frequency an SNS subscriber accepts. Absolute impact
+  # only: a percentage rule emailed on cents-sized changes to cheap services,
+  # and a channel that cries wolf gets ignored (#1160 review).
   AnomalyAlerts:
     Type: AWS::CE::AnomalySubscription
     DependsOn: CostAlertsTopicPolicy
@@ -137,7 +133,7 @@ Resources:
       Subscribers:
         - Type: SNS
           Address: !Ref CostAlertsTopic
-      ThresholdExpression: !Sub '{"Or":[{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","Values":["${AnomalyImpactUsd}"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}},{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_PERCENTAGE","Values":["${AnomalyImpactPercent}"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}}]}'
+      ThresholdExpression: !Sub '{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","Values":["${AnomalyImpactUsd}"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}}'
 
 Outputs:
   CostAlertsTopicArn:

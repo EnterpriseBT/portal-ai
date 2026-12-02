@@ -125,7 +125,7 @@ The account-level alerting stack and the operator documentation for the whole on
    - Publish is granted only to the two service principals, each conditioned on `aws:SourceAccount`.
    - The topic has no KMS key.
    - The monitor is SERVICE.
-   - The subscription is IMMEDIATE, with an `Or` threshold over the two parameters.
+   - The subscription is IMMEDIATE, with an absolute-impact threshold (`AnomalyImpactUsd`, $20).
    - `DependsOn` the topic policy from the budget and the subscription.
 2. **Implement** `cost.yml`. Green.
 3. **Write the runbook section.** Run `npm run lint:doc-pointers` if any source comment cites it.

@@ -201,7 +201,7 @@ aws sns list-subscriptions-by-topic --topic-arn "$(aws cloudformation describe-s
 
 **What fires:**
 - the budget at 80% and 100% of actual spend, and at 100% of forecast spend;
-- an anomaly on any service whose impact is at least $20 or at least 40%.
+- an anomaly on any service whose impact is at least $20.
 
 ### Changing the address or a threshold
 
@@ -214,7 +214,7 @@ aws cloudformation deploy --stack-name portalai-cost --template-file infra/cloud
   --tags Project=portalai Env=shared --no-fail-on-empty-changeset
 ```
 
-- **Thresholds:** the parameters are `MonthlyBudgetUsd` (default 400), `AnomalyImpactUsd` (20) and `AnomalyImpactPercent` (40).
+- **Thresholds:** the parameters are `MonthlyBudgetUsd` (default 400) and `AnomalyImpactUsd` (20).
 - **Budget level:** set it to about 1.2 × the steady monthly spend, so the 80% alert fires only on drift.
 - **A new address:** pass `AlertEmail=<address>`, then confirm from the email AWS sends to it.
 

@@ -157,7 +157,10 @@ describe("cost alerting stack (#1160)", () => {
     expect(monitor.Properties.MonitorDimension).toBe("SERVICE");
   });
 
-  it("sends anomalies to the topic immediately, over $20 or 40% by default", () => {
+  // #1160 review: an OR on a percentage emailed on cents-sized changes, and
+  // constant small alerts teach people to ignore the channel. Absolute
+  // impact only: November's $86 spike still alerts.
+  it("sends anomalies of $20 or more to the topic immediately, by absolute impact only", () => {
     const [monitorName] = only("AWS::CE::AnomalyMonitor");
     const [topicName] = only("AWS::SNS::Topic");
     const [, sub] = only("AWS::CE::AnomalySubscription");
@@ -166,32 +169,15 @@ describe("cost alerting stack (#1160)", () => {
     expect(sub.Properties.Subscribers).toEqual([
       { Type: "SNS", Address: topicName },
     ]);
-
-    const expr = JSON.parse(sub.Properties.ThresholdExpression as string) as {
-      Or: Array<{
-        Dimensions: { Key: string; Values: string[]; MatchOptions: string[] };
-      }>;
-    };
-    expect(
-      expr.Or.map((d) => [
-        d.Dimensions.Key,
-        d.Dimensions.Values,
-        d.Dimensions.MatchOptions,
-      ])
-    ).toEqual([
-      [
-        "ANOMALY_TOTAL_IMPACT_ABSOLUTE",
-        ["${AnomalyImpactUsd}"],
-        ["GREATER_THAN_OR_EQUAL"],
-      ],
-      [
-        "ANOMALY_TOTAL_IMPACT_PERCENTAGE",
-        ["${AnomalyImpactPercent}"],
-        ["GREATER_THAN_OR_EQUAL"],
-      ],
-    ]);
+    expect(JSON.parse(sub.Properties.ThresholdExpression as string)).toEqual({
+      Dimensions: {
+        Key: "ANOMALY_TOTAL_IMPACT_ABSOLUTE",
+        Values: ["${AnomalyImpactUsd}"],
+        MatchOptions: ["GREATER_THAN_OR_EQUAL"],
+      },
+    });
     expect(loadCost().Parameters.AnomalyImpactUsd.Default).toBe(20);
-    expect(loadCost().Parameters.AnomalyImpactPercent.Default).toBe(40);
+    expect(loadCost().Parameters).not.toHaveProperty("AnomalyImpactPercent");
   });
 
   it("creates the topic policy before anything that publishes to the topic", () => {

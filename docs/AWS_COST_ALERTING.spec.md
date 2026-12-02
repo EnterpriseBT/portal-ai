@@ -19,7 +19,7 @@ The design and the measurements behind it are in [`AWS_COST_ALERTING.discovery.m
 1. **Alerting is a separate stack applied by an admin.** `infra/cloudformation/cost.yml` is deployed once per account by an admin, the way `portalai-iam` is. No workflow deploys it, the deploy roles gain no `budgets`, `ce` or `sns` actions, and the alert address is a deploy-time parameter that is never committed.
 2. **The console alerting is deleted first.** That means the budget "My Monthly Cost Budget", the anomaly monitor "Default-Services-Monitor" and its subscription. AWS allows one SERVICE-dimension monitor per account, so `cost.yml`'s monitor can't coexist with the console one.
 3. **Budget (confirmed).** $400/month; email at 80% and 100% of actual spend and at 100% of forecast. Lower it to ≈1.2 × the steady state once a full month after the reductions confirms the run rate.
-4. **Anomaly alert.** Fires on total impact **≥ $20 or ≥ 40%**, delivered `IMMEDIATE` through SNS. The OR follows the discovery doc; see "Risks" for the noise trade-off.
+4. **Anomaly alert.** Fires on total impact **≥ $20** (absolute only), delivered `IMMEDIATE` through SNS. Changed in code review from "≥ $20 or ≥ 40%": the percentage branch emailed on cents-sized changes to cheap services, and a noisy channel gets ignored. November's $86 spike still alerts.
 5. **Tags.**
    - Every stack gets `Project=portalai` and `Env=dev|prod|shared`.
    - `shared` covers `portalai-dev-dns-certs`, `portalai-dns-email`, `portalai-demo-toolpack`, `portalai-iam` and `portalai-cost`.
@@ -72,7 +72,6 @@ The design and the measurements behind it are in [`AWS_COST_ALERTING.discovery.m
 | `AlertEmail` | String | none (required) | `AllowedPattern: ^[^@\s]+@[^@\s]+\.[^@\s]+$` |
 | `MonthlyBudgetUsd` | Number | `400` | `MinValue: 1` |
 | `AnomalyImpactUsd` | Number | `20` | `MinValue: 1` |
-| `AnomalyImpactPercent` | Number | `40` | `MinValue: 1` |
 
 **Resources**
 
@@ -86,7 +85,7 @@ The design and the measurements behind it are in [`AWS_COST_ALERTING.discovery.m
 - **`ServiceAnomalyMonitor`** (`AWS::CE::AnomalyMonitor`): `MonitorName: portalai-services`, `MonitorType: DIMENSIONAL`, `MonitorDimension: SERVICE`.
 - **`AnomalyAlerts`** (`AWS::CE::AnomalySubscription`):
   - `SubscriptionName: portalai-anomalies`, `Frequency: IMMEDIATE`, `MonitorArnList: [!Ref ServiceAnomalyMonitor]`, `Subscribers: [{Type: SNS, Address: !Ref CostAlertsTopic}]`, `DependsOn: CostAlertsTopicPolicy`;
-  - `ThresholdExpression` is a `!Sub` JSON string `{"Or":[…]}` over `ANOMALY_TOTAL_IMPACT_ABSOLUTE` ≥ `${AnomalyImpactUsd}` and `ANOMALY_TOTAL_IMPACT_PERCENTAGE` ≥ `${AnomalyImpactPercent}`, each with `MatchOptions: [GREATER_THAN_OR_EQUAL]`.
+  - `ThresholdExpression` is a `!Sub` JSON string with one `Dimensions` rule: `ANOMALY_TOTAL_IMPACT_ABSOLUTE` ≥ `${AnomalyImpactUsd}`, `MatchOptions: [GREATER_THAN_OR_EQUAL]`.
 
 **Outputs:** `CostAlertsTopicArn`.
 
@@ -162,7 +161,7 @@ Account-global and applied by an admin, like `portalai-iam`. It is a separate te
 ### Runbook: `docs/AWS_CLI_OPS.md` → new "## Cost alerting and allocation"
 
 - **Where alerts go:** the `portalai-cost-alerts` topic and its email subscription. How to change the address: redeploy with `AlertEmail=`, then confirm the new subscription.
-- **Changing thresholds:** redeploy with `MonthlyBudgetUsd=` / `AnomalyImpactUsd=` / `AnomalyImpactPercent=`.
+- **Changing thresholds:** redeploy with `MonthlyBudgetUsd=` / `AnomalyImpactUsd=`.
 - **The one-time admin sequence, in order:**
   1. apply `iam-tagging.yml` as `portalai-iam-tagging`;
   2. delete the console budget, anomaly subscription and monitor;
@@ -193,7 +192,7 @@ Run per package with `npm run test:unit` (never raw jest). All template and work
 4. The topic policy grants `sns:Publish` only to `budgets.amazonaws.com` and `costalerts.amazonaws.com`, each conditioned on `aws:SourceAccount`.
 5. The topic has no `KmsMasterKeyId`.
 6. The anomaly monitor is `DIMENSIONAL` / `SERVICE`.
-7. The subscription is `IMMEDIATE`, its SNS subscriber is the topic, and its threshold JSON is an `Or` over the two parameters.
+7. The subscription is `IMMEDIATE`, its SNS subscriber is the topic, and its threshold JSON is a single absolute-impact rule on `AnomalyImpactUsd` (no percentage parameter).
 8. The budget and the subscription both `DependsOn` the topic policy.
 
 ### `packages/devops-cli/src/__tests__/deploy-parity.test.ts` (extend)
@@ -253,7 +252,7 @@ CloudFront tagging also carries a tag-key condition (only `Project` and `Env`), 
 - **R1 OOM on a large import.**
   - Detection: exit code 137 in the task's `stoppedReason` and a failed import job.
   - Rollback: `Memory=8192` in `deploy-prod.yml`, then the next release. Dev has run imports at 4 GB since #424, which bounds the risk.
-- **Anomaly noise from the OR threshold.** A 40% jump on a $1 service emails. If it's noisy, raise `AnomalyImpactPercent` or switch the expression to AND with a stack update. Noisy fails toward alerting, the opposite of November.
+- **A slow, relative drift below $20 per anomaly isn't flagged by the anomaly alert.** The budget's 80%/100% and forecast alerts cover accumulated drift; lower `AnomalyImpactUsd` with a stack update if smaller jumps matter.
 - **Prune deletes the wrong snapshot.** The deploy role can delete only `portalai-prod-premigrate-*` (test 22), and the prune keeps the newest 5 after the new one is `available`. Automated backups (14 days) and deletion protection are untouched. A compromised CI could delete pre-migration snapshots, but never the automated backups or the instance.
 - **Unconfirmed subscription.** Nothing is sent until it's confirmed, which is why confirming it and a test publish are acceptance criteria.
 
