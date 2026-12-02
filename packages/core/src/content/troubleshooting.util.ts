@@ -46,6 +46,21 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "I undid a share and the person lost access they already had",
+    cause:
+      "Sharing an item with someone replaces the access they had to it rather than adding to it. Removing that share removes their access entirely, so the access they had before doesn't come back on its own.",
+    fix: 'Share the item with them again at the access they had before. When the assistant shares something, its change card shows the access it replaced as "previously", and asking it to undo the share puts that access back. Changing who can see an item needs permission to share it.',
+    related: [{ surface: "glossary", title: "Share" }],
+    aliases: [
+      "undo share",
+      "lost access after undo",
+      "unshare removed access",
+      "access gone after revoke",
+      "revoke removed earlier access",
+      "share replaced access",
+    ],
+  },
+  {
     symptom: "A sync or import job failed",
     cause:
       "The job couldn't finish reading from the source: the source was unreachable, its sign-in expired, or its columns changed since the connector was set up.",

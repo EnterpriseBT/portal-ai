@@ -32,7 +32,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
   slug = "grant_share";
   name = "grant_share";
   description =
-    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. The caller must be able to share the object. The chat shows the result as a change card.";
+    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return ShareInput;
@@ -45,7 +45,11 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
       execute: (input) =>
         runRbac(async () => {
           const req = this.validate(input);
-          const { grant } = await GrantService.share(ctx, req, AGENT_AUDIT);
+          const { grant, replaced } = await GrantService.share(
+            ctx,
+            req,
+            AGENT_AUDIT
+          );
           // #1156: a card naming the resource and who it's shared with.
           const resource = await ControlPlaneLabels.resource(
             ctx.organizationId,
@@ -56,13 +60,25 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
             success: true as const,
             operation: "shared" as const,
             entity: shareEntity(req.resourceType),
-            items: [{ entityId: req.resourceId, ...resource }],
+            // #1161: the card says what the share replaced, as `previously`.
+            items: [
+              {
+                entityId: req.resourceId,
+                ...resource,
+                summary: replaced
+                  ? { access: req.access, previously: replaced.access }
+                  : { access: req.access },
+              },
+            ],
             target:
               req.grantee.type === "team"
                 ? { ...TEAM_TARGET }
                 : { entity: "member", label: grant.principalLabel },
             // The grant stays for the agent: its id feeds grant_revoke.
             grant,
+            // #1161: what this share replaced (null if nothing). Undoing it
+            // means re-sharing at this access, not revoking.
+            replaced,
           };
         }),
     });
@@ -73,7 +89,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
   slug = "grant_revoke";
   name = "grant_revoke";
   description =
-    "Revokes a share (removes every access a principal holds on the object via that grant). The caller must be able to share the object. The chat shows the result as a change card.";
+    "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return RevokeInput;

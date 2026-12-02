@@ -262,8 +262,9 @@ describe("rbac_management tools (#629)", () => {
       success: true,
       operation: "shared",
       entity: "station",
-      items: [{ entityId: "st_1", label: "st_1" }],
+      items: [{ entityId: "st_1", label: "st_1", summary: { access: "read" } }],
       target: { entity: "the team" },
+      replaced: null,
       grant: { id: "g_1", principalLabel: "The team" },
     });
   });
