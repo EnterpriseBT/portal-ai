@@ -230,17 +230,24 @@ Run these in order with the `Admin` identity:
 2. **Tag each env's stacks once, as `Admin`, before CI's first tagged deploy to that env.**
    - **Why `Admin`:** adding tags updates every resource in a stack. For the database instance (and likely the cache's replication group and CloudFront) CloudFormation does that through the service's general modify call (`rds:ModifyDBInstance`), which the deploy roles deliberately lack. Without this step the database stack fails, and its rollback fails too, leaving `UPDATE_ROLLBACK_FAILED` (#1160: recover with `aws cloudformation continue-update-rollback` as `Admin`).
    - **After it:** CI's `--tags` match what is already there, so its change sets are empty and need no modify rights.
-   - **Preview first, then execute:** create each change set without executing it, and execute only when every change is `Modify` on tags (the backend's `TaskDefinition` revision and the ECS service's `PropagateTags` / `EnableECSManagedTags` are expected):
+   - **Which stacks:** `database`, `cache`, `frontend` and `site`, whose resources the deploy roles can't tag through CloudFormation. `network`, `bastion` and `backend` can be left to CI, whose roles hold the EC2, IAM, ECS, ELB, Logs, KMS, ECR and S3 tag rights. Leaving them also keeps two side effects in a release:
+     - the bastion's AMI refresh, which replaces the instance;
+     - the backend's new task-definition revision. In the change set it shows as `Replacement`, and the service update rolls out the same image.
+   - **Use the templates the env runs:** `main` for app-dev; for prod, the release tag it runs. A change set built from `main` would also carry infra merged since that release. Write each template out first:
      ```bash
-     for s in database bastion cache frontend site backend; do
-       aws cloudformation deploy --stack-name portalai-<env>-$s --template-file infra/cloudformation/$s.yml \
-         $( [ $s = bastion ] && echo --capabilities CAPABILITY_IAM ) $( [ $s = backend ] && echo --capabilities CAPABILITY_NAMED_IAM ) \
+     REF=main   # prod: the deployed tag, e.g. REF=$(gh release view --json tagName -q .tagName)
+     for s in database cache frontend site; do git show "$REF:infra/cloudformation/$s.yml" > /tmp/$s.yml; done
+     ```
+   - **Preview first, then execute.** Create each change set without executing it. Execute only when every change is a tag-only `Modify` with no replacement; if it holds anything else, stop and investigate:
+     ```bash
+     for s in database cache frontend site; do
+       aws cloudformation deploy --stack-name portalai-<env>-$s --template-file /tmp/$s.yml \
          --tags Project=portalai Env=<env> --no-execute-changeset
      done
      # inspect each with: aws cloudformation describe-change-set --change-set-name <arn> --include-property-values
      # then: aws cloudformation execute-change-set --change-set-name <arn>; aws cloudformation wait stack-update-complete --stack-name <stack>
      ```
-   - **Parameters:** existing values are reused. Use the `main` templates the env already runs, so the change set holds tags only.
+   - **Parameters:** existing values are reused, so with the env's own templates the change set holds tags only.
 3. **Delete any console-made budget and service anomaly monitor.** AWS allows one SERVICE-dimension monitor per account, so a console monitor blocks the stack's. List them with `aws budgets describe-budgets --account-id <id>` and `aws ce get-anomaly-monitors`. Delete with `aws budgets delete-budget`, then `aws ce delete-anomaly-subscription` before `aws ce delete-anomaly-monitor`.
 4. **Deploy `portalai-cost`** with `--parameter-overrides AlertEmail=<address>`.
 5. **Confirm the subscription** from the email, then send a test:
