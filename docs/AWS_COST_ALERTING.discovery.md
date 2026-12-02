@@ -127,6 +127,13 @@ Each option with its monthly saving, risk and dependency. The user picks which o
 
 **Lean: R1 + R3 + R7 now, and R4 after R3 has run on dev for a week. That's about $55/mo now and $80 with R4.** Each is low-risk, and none reverses a decision already recorded in a guard.
 
+**Decided (2026-12-02): R1 and R7 only. R3 and R4 are dropped.** The posture review found that removing the NAT weakens security even though inbound stays ALB-only:
+- tasks with public IPs leave a single security group as the only barrier;
+- AWS best-practice checks would flag it (ECS.2 for public task IPs, EC2.9 for the bastion), and dev and prod share the account an audit would scan;
+- the fixed egress IP goes, which enterprise customers allowlist for webhook toolpacks and REST connectors, and which egress filtering (the SaaS baseline's open allow-list item in `docs/DEPLOYMENT_SECURITY_REVIEW.md`) would need.
+
+The network topology stays as it is, and the ticket now saves about $26/mo.
+
 - **Rejected:** R6, R10 and R12.
 - **Not worth it:** R8, R9 and R11 cost more in friction, availability or churn than they save.
 - **R2** is the user's call. It trades $5 for dev no longer matching prod's import headroom.
@@ -148,16 +155,16 @@ Each option with its monthly saving, risk and dependency. The user picks which o
 5. Set `PropagateTags: SERVICE` and `EnableECSManagedTags: true` on the ECS service, and `CopyTagsToSnapshot: true` on the RDS instance.
 6. Tag secrets at creation in `portalops vars`, and backfill the existing ones once.
 7. Activate `Project` and `Env` as cost-allocation tags in Billing.
-8. Implement R1, R3 and R7 now. Implement R4 after R3 has run on app-dev for a week.
+8. Implement R1 and R7. R3 and R4 are dropped to keep the private-subnet posture and the fixed egress IP (see Decision 4).
 9. Record each implemented option's before/after estimate in this doc. Add a "Cost alerting" section to `docs/AWS_CLI_OPS.md` (where alerts go, how to change thresholds, how to read the env split), cross-linked from `docs/TIER_PRICING_MODEL.md`.
 
 ## Open questions
 
-1. **Which address gets the alerts?** It's a deploy-time parameter, never in the repo. Lean: a shared ops mailbox rather than a person's inbox, so alerts survive a role change.
-2. **Budget amount.** At the current $334 run rate, a $400 budget's 80% alert ($320) would fire late every month until the reductions land. Lean: deploy at $400. The reductions land in this PR, which takes the run rate to about $280. Once a full month confirms that, lower the budget to about 1.2 × the steady state ($340), so 80% fires only on drift.
-3. **R4 in this PR or a follow-up?** Lean: this PR, as a separate commit deployed after a week of R3 on dev. That holds the PR open longer; if that matters more, file R4 as its own ticket.
-4. **R2: take the extra $5?** Lean: no. Dev is where a prod-sized import gets proven before release.
-5. **Snapshot keep-count.** Lean: 5, which covers about a month of releases. Older rollbacks use point-in-time restore inside the 14-day window.
+1. **Which address gets the alerts?** It's a deploy-time parameter, never in the repo. Lean: a shared ops mailbox rather than a person's inbox, so alerts survive a role change. **Open: chosen at deploy time.**
+2. **Budget amount.** At the current $334 run rate, a $400 budget's 80% alert ($320) would fire late every month until the reductions land. Lean: deploy at $400. The reductions land in this PR, which takes the run rate to about $280. Once a full month confirms that, lower the budget to about 1.2 × the steady state ($340), so 80% fires only on drift. **Decided: $400 now, lowered once a post-reduction month confirms the run rate.**
+3. **R4 in this PR or a follow-up?** Lean: this PR, as a separate commit deployed after a week of R3 on dev. That holds the PR open longer; if that matters more, file R4 as its own ticket. **Decided: neither. R3 and R4 are dropped on security grounds (see Decision 4).**
+4. **R2: take the extra $5?** Lean: no. Dev is where a prod-sized import gets proven before release. **Decided: no.**
+5. **Snapshot keep-count.** Lean: 5, which covers about a month of releases. Older rollbacks use point-in-time restore inside the 14-day window. **Decided: keep 5.**
 
 ## Enterprise-scale considerations
 
