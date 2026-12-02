@@ -22,7 +22,7 @@ Each slice:
 
 The templates and workflows aren't TypeScript, so their "type-check" is the parity tests parsing them. `deploy-parity.test.ts`'s `loadTemplate` / `loadIam` keep CloudFormation's unknown tags, and new tests reuse them.
 
-**Operator steps sit between some slices.** Applying `iam.yml`, deleting the console alerting, deploying `cost.yml`, activating tags and backfilling secrets need an admin and can't run in CI. Each slice lists its operator step under **Then (operator)**. Nothing in a later slice's tests depends on those steps; only the dev verification dispatch does.
+**Operator steps sit between some slices.** Applying `iam-tagging.yml`, deleting the console alerting, deploying `cost.yml`, activating tags and backfilling secrets need an admin and can't run in CI. Each slice lists its operator step under **Then (operator)**. Nothing in a later slice's tests depends on those steps; only the dev verification dispatch does.
 
 **Sequencing rationale**
 
@@ -40,9 +40,10 @@ Adds `portalai-deploy-{dev,prod}-tagging` and the `RdsPremigrateSnapshotPrune` s
 
 **Files**
 
-- Edit: `infra/cloudformation/iam.yml`:
+- New: `infra/cloudformation/iam-tagging.yml` (stack `portalai-iam-tagging`):
   - `DeployDevTaggingPolicy` and `DeployProdTaggingPolicy`, with the per-service statements from the spec, scoped to the env's ARNs, region-bounded, and with no `ec2:` actions;
-  - `RdsPremigrateSnapshotPrune` in `DeployProdAppPolicy`.
+  - `DeployProdSnapshotPrunePolicy` with `RdsPremigrateSnapshotPrune`.
+  - Not `iam.yml`, which is 478 bytes under CloudFormation's 51,200-byte inline-template limit.
 - Edit: `packages/devops-cli/src/__tests__/deploy-parity.test.ts` — a new `describe` over `loadIam()`.
 - New: `release-notes/unreleased/1160-aws-cost-alerting.md` — `kind: none` (nothing changes for users).
 
@@ -57,7 +58,7 @@ Adds `portalai-deploy-{dev,prod}-tagging` and the `RdsPremigrateSnapshotPrune` s
 2. **Implement.** Add the two policies and the statement. Green.
 3. Lint + type-check.
 
-**Then (operator):** an admin applies `iam.yml` (`aws cloudformation deploy --stack-name portalai-iam … --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared`) and confirms each deploy role lists three `portalai-deploy-<env>-*` policies.
+**Then (operator):** an admin applies `iam-tagging.yml` (`aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared`) and confirms the dev deploy role lists `portalai-deploy-dev-tagging` and the prod role `portalai-deploy-prod-tagging` and `portalai-deploy-prod-snapshot-prune`, beside their app and infra policies.
 
 **Done when:** cases 19–23 pass, and the live roles carry the tagging policies.
 
@@ -91,7 +92,7 @@ Every workflow deploy carries `Project` and `Env`. ECS tasks inherit them. Tests
 
 **Then (operator):**
 - Dispatch `deploy-dev` from this branch (`gh workflow run deploy-dev.yml --ref chore/1160-aws-cost-alerting`).
-- **Watch for AccessDenied.** Any AccessDenied in a stack's events names a missing tag action. Add it to slice 1's policy scoped to dev, amend slice 1's commit or add a fix commit, have the admin re-apply `iam.yml`, and re-dispatch.
+- **Watch for AccessDenied.** Any AccessDenied in a stack's events names a missing tag action. Add it to slice 1's policy scoped to dev, amend slice 1's commit or add a fix commit, have the admin re-apply `iam-tagging.yml`, and re-dispatch.
 - Confirm afterwards that a dev resource of each type (ElastiCache group, RDS instance, CloudFront distribution, a running task) shows `Project` and `Env`.
 
 **Done when:**
@@ -217,7 +218,7 @@ Prod task memory drops to 4 GB. Pre-migration snapshots are tagged at creation a
 
 | Slice | Lands | Gate |
 |---|---|---|
-| 1 | IAM tagging policies, snapshot-prune permission, release note | 19–23 green; admin applies `iam.yml` |
+| 1 | IAM tagging policies, snapshot-prune permission, release note | 19–23 green; admin applies `iam-tagging.yml` |
 | 2 | `--tags` everywhere, task-tag propagation, network-posture pins | 9–11, 15–18 green; dev dispatch green with resources tagged |
 | 3 | `cost.yml`, the runbook section | 1–8 green; console alerting gone, test email received, tags active |
 | 4 | `cli-env` secret tags | 24–27 green; secrets backfilled |
@@ -227,7 +228,7 @@ Prod task memory drops to 4 GB. Pre-migration snapshots are tagged at creation a
 
 ## Cross-slice notes
 
-- **Admin-only steps need explicit go-ahead.** Applying `iam.yml`, deleting the console alerting, deploying `cost.yml`, activating tags and backfilling secrets are account changes. The agent's Admin credentials can run them, but each runs only when the user says to. The email address is typed at deploy time and never written to a file.
+- **Admin-only steps need explicit go-ahead.** Applying `iam-tagging.yml`, deleting the console alerting, deploying `cost.yml`, activating tags and backfilling secrets are account changes. The agent's Admin credentials can run them, but each runs only when the user says to. The email address is typed at deploy time and never written to a file.
 - **Dispatching from a branch deploys the branch's app code to app-dev too.** That's intended here, but don't merge another PR to `main` mid-verification: `deploy-dev` on `main` would redeploy without the tags and drop them from the stacks.
 - **Doc sync, all in this PR:**
   - `docs/AWS_CLI_OPS.md` (slice 3) and `docs/TIER_PRICING_MODEL.md` (slice 5);

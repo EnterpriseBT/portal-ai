@@ -27,7 +27,8 @@ The design and the measurements behind it are in [`AWS_COST_ALERTING.discovery.m
 6. **Tagging permissions live in a new policy per env, scoped to that env's resources.**
    - `portalai-deploy-{dev,prod}-tagging` holds the tag, untag and read actions the deploy roles lack. The existing app and infra policies are near the 6144-character managed-policy limit, so a third policy keeps them under it.
    - Tags already gate access: the operators' SSM sessions are conditioned on `aws:ResourceTag/Name` (`iam.yml:191, 297`). So the new policy grants no EC2 actions and never touches the `Name` key.
-   - An admin applies `iam.yml` before the first tagged deploy.
+   - They live in a companion stack, `infra/cloudformation/iam-tagging.yml` (`portalai-iam-tagging`), not in `iam.yml`: `iam.yml` is 50,722 bytes, 478 under CloudFormation's 51,200-byte inline-template limit. A test now fails any template over that limit.
+   - An admin applies `iam-tagging.yml` before the first tagged deploy.
 7. **Reductions (confirmed): R1 and R7.**
    - **R3 and R4 (removing the NAT) are dropped (2026-12-02).** API tasks would move to public subnets. That removes defense in depth (one security-group mistake would expose a task), raises AWS best-practice findings (ECS.2, EC2.9) in the account an audit would scan, and gives up the single fixed egress IP that enterprise customers allowlist and that future egress filtering needs.
    - **R2 is not taken.** Dev stays at 4 GB, so it still proves prod-sized imports.
@@ -41,7 +42,7 @@ The design and the measurements behind it are in [`AWS_COST_ALERTING.discovery.m
 - `cost.yml` and its runbook.
 - Removing the console budget and anomaly monitor.
 - `--tags` on every workflow deploy, plus the parity rule.
-- `iam.yml`: the tagging policies and the snapshot-prune permission.
+- `iam-tagging.yml` (new): the tagging policies and the snapshot-prune permission.
 - ECS task-tag propagation.
 - `portalops vars` tagging secrets at creation, plus a one-off backfill.
 - Activating the `Project` and `Env` cost-allocation tags.
@@ -113,9 +114,11 @@ Later updates omit `AlertEmail` to keep the stored value.
   | `portalai-dev-dns-certs`, `portalai-dns-email`, `portalai-demo-toolpack` | `shared` |
   | `deploy-static-site.yml` | `${{ inputs.environment }}`, whose values are `dev` / `prod` |
 
-### `infra/cloudformation/iam.yml`
+### `infra/cloudformation/iam-tagging.yml` (new) — stack `portalai-iam-tagging`
 
-- **New `DeployDevTaggingPolicy` and `DeployProdTaggingPolicy`** (`AWS::IAM::ManagedPolicy`):
+Account-global and applied by an admin, like `portalai-iam`. It is a separate template because `iam.yml` sits at the inline-template size limit.
+
+- **New `DeployDevTaggingPolicy` and and `DeployProdTaggingPolicy`** (`AWS::IAM::ManagedPolicy`):
   - named `portalai-deploy-dev-tagging` / `portalai-deploy-prod-tagging`, `Roles: [github-cicd-deploy-dev]` / `[github-cicd-deploy-prod]`;
   - region-bounded with `aws:RequestedRegion: us-east-1`, except CloudFront and IAM, which are global;
   - one statement per service, scoped to the env's ARN patterns already used in the infra policies where the service allows it.
@@ -136,7 +139,7 @@ Later updates omit `AlertEmail` to keep the stored value.
   | ELB | `elasticloadbalancing:AddTags`, `RemoveTags` (`DescribeTags` is covered by the existing `Describe*`) |
 
   - **Gaps:** if the first tagged dev deploy hits AccessDenied for an action not listed here, add it to this policy, scoped the same way. The plan's dev dispatch is where that surfaces.
-- **New statement `RdsPremigrateSnapshotPrune`** in `DeployProdAppPolicy`: `rds:DeleteDBSnapshot` on `arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*`. Deletion is limited to that prefix; automated backups and the instance are out of reach.
+- **New `DeployProdSnapshotPrunePolicy`** (`portalai-deploy-prod-snapshot-prune`, `Roles: [github-cicd-deploy-prod]`), one statement `RdsPremigrateSnapshotPrune`: `rds:DeleteDBSnapshot` on `arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*`. Deletion is limited to that prefix; automated backups and the instance are out of reach.
 
 ### `infra/cloudformation/backend.yml`
 
@@ -161,7 +164,7 @@ Later updates omit `AlertEmail` to keep the stored value.
 - **Where alerts go:** the `portalai-cost-alerts` topic and its email subscription. How to change the address: redeploy with `AlertEmail=`, then confirm the new subscription.
 - **Changing thresholds:** redeploy with `MonthlyBudgetUsd=` / `AnomalyImpactUsd=` / `AnomalyImpactPercent=`.
 - **The one-time admin sequence, in order:**
-  1. apply `iam.yml`;
+  1. apply `iam-tagging.yml` as `portalai-iam-tagging`;
   2. delete the console budget, anomaly subscription and monitor;
   3. deploy `cost.yml`, then confirm the email subscription and `aws sns publish` a test message;
   4. activate the cost-allocation tags with `aws ce update-cost-allocation-tags-status` for `Project` and `Env` (keys appear about 24h after first use);
@@ -211,13 +214,15 @@ These lock in the dropped R3/R4 so a later cost change can't loosen the posture 
 17. `bastion.yml` places the instance in a private subnet, and its security group has no `SecurityGroupIngress`.
 18. `network.yml` declares an unconditional NAT gateway and a private default route through it.
 
-### `iam.yml` (same file, extend the `loadIam()` checks)
+### `iam-tagging.yml` (same file; `loadIam()` takes the template name)
 
 19. Both tagging policies exist and are attached to the matching deploy role.
 20. Each includes the ElastiCache, RDS and CloudFront tag actions.
 21. Neither grants `*` actions or any `ec2:` action.
-22. `rds:DeleteDBSnapshot` appears only in `RdsPremigrateSnapshotPrune`, scoped to `snapshot:portalai-prod-premigrate-*`.
-23. Every managed policy's JSON stays under 6144 characters.
+22. Across `iam.yml` and `iam-tagging.yml`, `rds:DeleteDBSnapshot` appears only in `RdsPremigrateSnapshotPrune`, attached to the prod deploy role and scoped to `snapshot:portalai-prod-premigrate-*`.
+23. Every managed policy's JSON in both templates stays under 6144 characters, and every template under `infra/cloudformation/` stays at or under 51,200 bytes.
+
+CloudFront tagging also carries a tag-key condition (only `Project` and `Env`), asserted alongside case 21, because distribution ids can't be scoped by name.
 
 ### `packages/cli-env/src/__tests__/aws.test.ts` (extend `putSecret`)
 
@@ -243,7 +248,7 @@ These lock in the dropped R3/R4 so a later cost change can't loosen the posture 
 
 - **A tagged deploy fails on a missing tag permission.** It fails closed: the stack rolls back and the app is untouched.
   - Detection: the CloudFormation event names the action.
-  - Fix: add it to the env's tagging policy, scoped to that env, and re-apply `iam.yml`. The dev dispatch surfaces this before prod.
+  - Fix: add it to the env's tagging policy, scoped to that env, and re-apply `iam-tagging.yml`. The dev dispatch surfaces this before prod.
 - **Tag permissions used for access.** Tags already gate SSM sessions (`aws:ResourceTag/Name`). The new policies grant no EC2 actions (test 21), and nothing in this ticket writes a `Name` tag, so who can open a bastion session doesn't change.
 - **R1 OOM on a large import.**
   - Detection: exit code 137 in the task's `stoppedReason` and a failed import job.
@@ -254,9 +259,9 @@ These lock in the dropped R3/R4 so a later cost change can't loosen the posture 
 
 ## Files touched
 
-- **New:** `infra/cloudformation/cost.yml`, `packages/devops-cli/src/__tests__/cost-stack.test.ts`.
+- **New:** `infra/cloudformation/cost.yml`, `infra/cloudformation/iam-tagging.yml`, `packages/devops-cli/src/__tests__/cost-stack.test.ts`.
 - **Edit:**
-  - `infra/cloudformation/iam.yml`, `backend.yml` (tag propagation only);
+  - `infra/cloudformation/backend.yml` (tag propagation only);
   - `.github/workflows/deploy-dev.yml`, `deploy-prod.yml`, `deploy-static-site.yml`;
   - `packages/devops-cli/src/__tests__/deploy-parity.test.ts`;
   - `packages/cli-env/src/aws.ts`, `packages/cli-env/src/__tests__/aws.test.ts`;

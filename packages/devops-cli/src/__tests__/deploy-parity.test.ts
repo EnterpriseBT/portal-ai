@@ -90,14 +90,16 @@ interface IamTemplate {
       Type: string;
       Properties: {
         Groups?: string[];
+        Roles?: string[];
+        ManagedPolicyName?: string;
         PolicyDocument: { Statement: IamStatement[] };
       };
     }
   >;
 }
-function loadIam(): IamTemplate {
+function loadIam(file = "iam.yml"): IamTemplate {
   const doc = parseDocument(
-    fs.readFileSync(path.join(ROOT, "infra/cloudformation/iam.yml"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
     { logLevel: "silent" }
   );
   expect(doc.errors).toHaveLength(0);
@@ -1522,5 +1524,135 @@ describe("prod site build ref is resolved after approval (#959)", () => {
 
   it("the dev caller builds main as given", () => {
     expect(read("deploy-site-dev.yml")).not.toContain("follow-latest-release");
+  });
+});
+
+// #1160: stack tags propagate to every resource, so the first tagged deploy
+// calls each service's tag API. The deploy roles lacked ElastiCache, RDS and
+// CloudFront tagging (their change sets were empty until now), so each env
+// gets a tagging policy of its own. Tags already gate access (SSM sessions
+// are conditioned on aws:ResourceTag/Name), so the policy grants no EC2
+// actions and no wildcards.
+describe("deploy roles can tag their stacks' resources (#1160)", () => {
+  /** A policy's size as IAM counts it: whitespace-free JSON, with the
+   *  pseudo-parameters expanded to their real lengths. */
+  function policySize(doc: unknown): number {
+    return JSON.stringify(doc)
+      .replaceAll("${AWS::Partition}", "aws")
+      .replaceAll("${AWS::Region}", "us-east-1")
+      .replaceAll("${AWS::AccountId}", "123456789012").length;
+  }
+
+  it.each([
+    ["DeployDevTaggingPolicy", "dev"],
+    ["DeployProdTaggingPolicy", "prod"],
+  ])("%s is attached to the %s deploy role", (name, env) => {
+    const policy = loadIam("iam-tagging.yml").Resources[name];
+    expect(policy?.Type).toBe("AWS::IAM::ManagedPolicy");
+    expect(policy.Properties.ManagedPolicyName).toBe(
+      `portalai-deploy-${env}-tagging`
+    );
+    expect(policy.Properties.Roles).toEqual([`github-cicd-deploy-${env}`]);
+  });
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s grants the ElastiCache, RDS and CloudFront tag actions",
+    (name) => {
+      const actions = loadIam("iam-tagging.yml").Resources[
+        name
+      ].Properties.PolicyDocument.Statement.flatMap((s) => s.Action ?? []);
+      for (const action of [
+        "elasticache:AddTagsToResource",
+        "elasticache:RemoveTagsFromResource",
+        "rds:AddTagsToResource",
+        "rds:RemoveTagsFromResource",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+      ]) {
+        expect(actions).toContain(action);
+      }
+    }
+  );
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s grants no wildcard and no EC2 action",
+    (name) => {
+      const statements =
+        loadIam("iam-tagging.yml").Resources[name].Properties.PolicyDocument
+          .Statement;
+      expect(statements.every((s) => s.Effect === "Allow")).toBe(true);
+      for (const action of statements.flatMap((s) => s.Action ?? [])) {
+        expect(action).not.toContain("*");
+        expect(action.startsWith("ec2:")).toBe(false);
+      }
+    }
+  );
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s lets CloudFront tagging touch only the Project and Env keys",
+    (name) => {
+      // Distribution ids are random, so the statement can't be scoped by
+      // name; the tag-key condition is what keeps it off other tags.
+      const tagging = loadIam("iam-tagging.yml").Resources[
+        name
+      ].Properties.PolicyDocument.Statement.find((s) =>
+        s.Action?.includes("cloudfront:TagResource")
+      );
+      expect(tagging?.Condition).toEqual({
+        "ForAllValues:StringEquals": { "aws:TagKeys": ["Project", "Env"] },
+      });
+    }
+  );
+
+  it("lets only the prod deploy role delete snapshots, and only pre-migration ones", () => {
+    const deleters = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.entries(loadIam(file).Resources).flatMap(([name, r]) =>
+        (r.Properties.PolicyDocument?.Statement ?? [])
+          .filter((s) => s.Action?.includes("rds:DeleteDBSnapshot"))
+          .map((s) => ({ name, roles: r.Properties.Roles, statement: s }))
+      )
+    );
+    expect(deleters).toEqual([
+      {
+        name: "DeployProdSnapshotPrunePolicy",
+        roles: ["github-cicd-deploy-prod"],
+        statement: {
+          Sid: "RdsPremigrateSnapshotPrune",
+          Effect: "Allow",
+          Action: ["rds:DeleteDBSnapshot"],
+          Resource: [
+            "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*",
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("keeps every managed policy under IAM's 6144-character limit", () => {
+    const policies = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.entries(loadIam(file).Resources).filter(
+        ([, r]) => r.Type === "AWS::IAM::ManagedPolicy"
+      )
+    );
+    expect(policies.length).toBeGreaterThan(0);
+    for (const [name, r] of policies) {
+      expect([name, policySize(r.Properties.PolicyDocument) < 6144]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
+  // iam.yml reached 50,722 bytes, 478 under the limit, which is why the
+  // tagging policies live in iam-tagging.yml. A template over it can't be
+  // deployed inline at all (`deploy` then needs --s3-bucket).
+  it("keeps every template under CloudFormation's 51,200-byte inline limit", () => {
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const templates = fs.readdirSync(dir).filter((f) => f.endsWith(".yml"));
+    expect(templates).toContain("iam-tagging.yml");
+    for (const file of templates) {
+      const size = fs.statSync(path.join(dir, file)).size;
+      expect([file, size <= 51200]).toEqual([file, true]);
+    }
   });
 });
