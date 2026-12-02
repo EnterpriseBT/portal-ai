@@ -56,6 +56,22 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-dev"
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-dev-*"
+          # CloudFormation applies a subnet group's tags through
+          # Modify*SubnetGroup, not the tag APIs above, and needs the same
+          # call to roll back. The first tagged deploy failed without it
+          # (#1160). Scoped to this env's own subnet groups.
+          - Sid: SubnetGroupTagging
+            Effect: Allow
+            Action:
+              - rds:ModifyDBSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-dev-*"
+          - Sid: CacheSubnetGroupTagging
+            Effect: Allow
+            Action:
+              - elasticache:ModifyCacheSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-dev-*"
           - Sid: CloudFrontRead
             Effect: Allow
             Action:
@@ -186,6 +202,22 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-prod"
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-prod-*"
+          # CloudFormation applies a subnet group's tags through
+          # Modify*SubnetGroup, not the tag APIs above, and needs the same
+          # call to roll back. The first tagged deploy failed without it
+          # (#1160). Scoped to this env's own subnet groups.
+          - Sid: SubnetGroupTagging
+            Effect: Allow
+            Action:
+              - rds:ModifyDBSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-prod-*"
+          - Sid: CacheSubnetGroupTagging
+            Effect: Allow
+            Action:
+              - elasticache:ModifyCacheSubnetGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-prod-*"
           - Sid: CloudFrontRead
             Effect: Allow
             Action:
