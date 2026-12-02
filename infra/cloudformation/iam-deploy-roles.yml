@@ -37,6 +37,9 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       RoleName: github-cicd-deploy-dev
+      # Path, MaxSessionDuration and Description are the live role's, read
+      # with aws iam get-role on 2026-12-02, so the import changes nothing.
+      Description: "Github CI/CD development deployment pipeline"
       Path: /
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
@@ -60,6 +63,9 @@ Resources:
     UpdateReplacePolicy: Retain
     Properties:
       RoleName: github-cicd-deploy-prod
+      # Path, MaxSessionDuration and Description are the live role's, read
+      # with aws iam get-role on 2026-12-02, so the import changes nothing.
+      Description: "GitHub Actions deploy role for prod. Trust is scoped to the prod GitHub Environment (required reviewers), NOT to a branch."
       Path: /
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:

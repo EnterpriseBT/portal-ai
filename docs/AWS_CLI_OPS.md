@@ -80,7 +80,7 @@ CI deploys with two roles that GitHub Actions assumes through OIDC: `github-cicd
 
 The roles predate the stack and are **imported**, once, as `Admin`. Both roles carry `DeletionPolicy: Retain`, so removing the stack never deletes them.
 
-1. Read the live roles first: `aws iam get-role --role-name github-cicd-deploy-dev` (and `-prod`). Their `Path`, `MaxSessionDuration`, `Description` and trust must match the template, so the import changes nothing. Note `aws iam list-attached-role-policies` for each.
+1. Read the live roles first: `aws iam get-role --role-name github-cicd-deploy-dev` (and `-prod`). Their `Path`, `MaxSessionDuration`, `Description` and trust must match the template, which copies them as read on 2026-12-02; if a role has changed since, update the template first, so the import changes nothing. Note `aws iam list-attached-role-policies` for each.
 2. Create the import change set:
    ```bash
    aws cloudformation create-change-set --change-set-type IMPORT \

@@ -2063,6 +2063,22 @@ describe("deploy-role trust is pinned (#1165)", () => {
   );
 
   it.each(Object.keys(EXPECTED))(
+    "%s carries the live role's settings, so the import changes nothing",
+    (logicalId) => {
+      // Code review: left out, CloudFormation reports the import as drift and
+      // a later deploy clears the live value.
+      const props = roles()[logicalId].Properties as unknown as Record<
+        string,
+        unknown
+      >;
+      expect(props.Path).toBe("/");
+      expect(props.MaxSessionDuration).toBe(3600);
+      expect(typeof props.Description).toBe("string");
+      expect(String(props.Description).length).toBeGreaterThan(0);
+    }
+  );
+
+  it.each(Object.keys(EXPECTED))(
     "%s survives the stack's removal and owns no permissions",
     (logicalId) => {
       const role = roles()[logicalId];
