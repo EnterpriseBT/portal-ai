@@ -87,11 +87,11 @@ The roles predate the stack and are **imported**, once, as `Admin`. Both roles c
      --stack-name github-oidc-deploy-roles --change-set-name import-deploy-roles \
      --template-body file://infra/cloudformation/iam-deploy-roles.yml \
      --capabilities CAPABILITY_NAMED_IAM \
-     --tags Key=Project,Value=portalai Key=Env,Value=shared \
      --resources-to-import '[{"ResourceType":"AWS::IAM::Role","LogicalResourceId":"DeployRoleDev","ResourceIdentifier":{"RoleName":"github-cicd-deploy-dev"}},{"ResourceType":"AWS::IAM::Role","LogicalResourceId":"DeployRoleProd","ResourceIdentifier":{"RoleName":"github-cicd-deploy-prod"}}]'
    ```
 3. `aws cloudformation describe-change-set --stack-name github-oidc-deploy-roles --change-set-name import-deploy-roles`: every change is `Import`, with no `Modify`. Then `execute-change-set`.
 4. `detect-stack-drift`: both roles are `IN_SYNC`, and `list-attached-role-policies` matches step 1.
+5. Tag the stack afterwards, since an import can't add tags (`--tags` on the import change set fails: "you cannot modify or add [Tags]"): `aws cloudformation update-stack --stack-name github-oidc-deploy-roles --use-previous-template --capabilities CAPABILITY_NAMED_IAM --tags Key=Project,Value=portalai Key=Env,Value=shared`. Stack tags propagate, so this also tags the two roles.
 
 Later trust changes are ordinary `aws cloudformation deploy` runs of the same template, as `Admin` (a deploy role can't change its own trust).
 
