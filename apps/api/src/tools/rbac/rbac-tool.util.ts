@@ -32,7 +32,7 @@ export function agentAudit(portalId: string | null): RbacAuditContext {
 }
 
 /**
- * Run an RBAC service call for a tool. A **403** (the service's own permission
+ * Run an RBAC service call for a tool (`tool` is its slug, for the log). A **403** (the service's own permission
  * gate — insufficient capability, missing entitlement, or a boundary violation)
  * is **re-thrown** so the per-caller tool-authorization gate
  * (`wrapWithPermissionGate`) converts it to the typed `TOOL_PERMISSION_DENIED`
@@ -45,6 +45,7 @@ export function agentAudit(portalId: string | null): RbacAuditContext {
  * SQL statement, #1161) never reaches the model or the stored conversation.
  */
 export async function runRbac<T>(
+  tool: string,
   fn: () => Promise<T>
 ): Promise<T | ToolFailure> {
   try {
@@ -52,7 +53,7 @@ export async function runRbac<T>(
   } catch (err) {
     if (err instanceof ApiError && err.status === 403) throw err;
     return toolFailure(err, {
-      tool: "rbac",
+      tool,
       fallback: "The access operation failed.",
     });
   }

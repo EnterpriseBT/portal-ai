@@ -21,7 +21,8 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
-const { toolFailure } = await import("../../tools/tool-error.util.js");
+const { toolFailure, bulkPreflightEnvelope } =
+  await import("../../tools/tool-error.util.js");
 
 const opts = {
   tool: "entity_record_create",
@@ -88,5 +89,49 @@ describe("toolFailure (#1161)", () => {
       error: "Failed to create records",
       code: ApiCode.TOOL_EXECUTION_FAILED,
     });
+  });
+});
+
+describe("bulkPreflightEnvelope (#1161)", () => {
+  const bulk = {
+    tool: "transform_entity_records",
+    fallback: "The bulk transform couldn't start.",
+  };
+  beforeEach(() => {
+    logError.mockReset();
+  });
+
+  it("keeps a 4xx refusal's whole envelope, details included", () => {
+    const err = new ApiError(
+      400,
+      ApiCode.BULK_JOB_EXPRESSION_INVALID,
+      "The SQL expression failed validation against the source.",
+      {
+        recommendation: "Fix the expression.",
+        details: { pgError: 'column "x" does not exist' },
+      }
+    );
+    expect(bulkPreflightEnvelope(err, bulk)).toEqual({
+      success: false,
+      message: "The SQL expression failed validation against the source.",
+      code: ApiCode.BULK_JOB_EXPRESSION_INVALID,
+      recommendation: "Fix the expression.",
+      details: { pgError: 'column "x" does not exist' },
+    });
+  });
+
+  it("answers anything else with the fallback and BULK_JOB_PREFLIGHT_FAILED, never its text", () => {
+    for (const err of [
+      new Error('Failed query: insert into "jobs" values ($1)'),
+      new ApiError(500, ApiCode.TOOL_EXECUTION_FAILED, "pool exhausted"),
+    ]) {
+      const env = bulkPreflightEnvelope(err, bulk);
+      expect(env).toEqual({
+        success: false,
+        message: "The bulk transform couldn't start.",
+        code: "BULK_JOB_PREFLIGHT_FAILED",
+      });
+    }
+    expect(logError).toHaveBeenCalledTimes(2);
   });
 });

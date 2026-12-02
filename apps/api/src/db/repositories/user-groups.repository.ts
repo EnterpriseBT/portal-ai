@@ -108,6 +108,7 @@ export class UserGroupsRepository extends Repository<
     const toAdd = userIds.filter((uid) => !currentUserIds.has(uid));
 
     for (const row of toRemove) await this.softDelete(row.id, actor, client);
+    let added: string[] = [];
     if (toAdd.length > 0) {
       const rows = toAdd.map((userId) =>
         new UserGroupModelFactory()
@@ -115,9 +116,13 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.insertIgnoringLive(rows, client);
+      // #1161: only rows this call inserted; a pair a concurrent write
+      // added first was skipped and isn't reported as added here.
+      added = (await this.insertIgnoringLive(rows, client)).map(
+        (r) => r.userId
+      );
     }
-    return { added: toAdd, removed: toRemove.map((r) => r.userId) };
+    return { added, removed: toRemove.map((r) => r.userId) };
   }
 
   /** Set a user's groups (member-centric). Mirror of {@link setGroupMembers}. */
@@ -144,6 +149,7 @@ export class UserGroupsRepository extends Repository<
     const toAdd = groupIds.filter((gid) => !currentGroupIds.has(gid));
 
     for (const row of toRemove) await this.softDelete(row.id, actor, client);
+    let added: string[] = [];
     if (toAdd.length > 0) {
       const rows = toAdd.map((groupId) =>
         new UserGroupModelFactory()
@@ -151,9 +157,12 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.insertIgnoringLive(rows, client);
+      // #1161: only rows this call inserted (see setGroupMembers).
+      added = (await this.insertIgnoringLive(rows, client)).map(
+        (r) => r.groupId
+      );
     }
-    return { added: toAdd, removed: toRemove.map((r) => r.groupId) };
+    return { added, removed: toRemove.map((r) => r.groupId) };
   }
 
   /** Insert memberships, skipping a (user, group) pair that is already live.
@@ -162,14 +171,15 @@ export class UserGroupsRepository extends Repository<
   private async insertIgnoringLive(
     rows: unknown[],
     client: DbClient
-  ): Promise<void> {
-    await (client as typeof db)
+  ): Promise<{ userId: string; groupId: string }[]> {
+    return (client as typeof db)
       .insert(userGroup)
       .values(rows as never)
       .onConflictDoNothing({
         target: [userGroup.userId, userGroup.groupId],
         where: sql`deleted IS NULL`,
-      });
+      })
+      .returning({ userId: userGroup.userId, groupId: userGroup.groupId });
   }
 
   /** Soft-delete every live membership of a group — the #622 delete cascade. */

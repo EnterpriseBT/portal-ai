@@ -308,6 +308,78 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
       ).toEqual(["read", "write"]);
     });
 
+    // #1161 review: only an unconditioned allow is a share. A deny row read
+    // as "read" would make an undo grant access the principal never had.
+    it("doesn't report a deny row as a replaced share", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+      await db.insert(schema.permissionGrants).values(
+        new PermissionGrantModelFactory()
+          .create("system")
+          .update({
+            organizationId: orgId,
+            principalType: "user",
+            principalId: member,
+            effect: "deny",
+            verb: "read",
+            resourceType: "station",
+            resourceId: station,
+            condition: null,
+          })
+          .parse() as never
+      );
+
+      const res = await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "user", userId: member },
+        access: "read",
+      });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.replaced).toBeNull();
+    });
+
+    // #1161 review: two shares to one principal at once used to both read
+    // the same old rows and both insert. They now run one after the other.
+    it("serialises simultaneous shares: one share remains, each reports what it replaced", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId);
+      const grantee = { type: "user" as const, userId: member };
+
+      const [rw, r] = await Promise.all([
+        share({
+          resourceType: "station",
+          resourceId: station,
+          grantee,
+          access: "read-write",
+        }),
+        share({
+          resourceType: "station",
+          resourceId: station,
+          grantee,
+          access: "read",
+        }),
+      ]);
+      expect(rw.status).toBe(200);
+      expect(r.status).toBe(200);
+
+      // Whichever ran second replaced the first; the first replaced nothing.
+      const replaced = [rw.body.payload.replaced, r.body.payload.replaced];
+      const firstWasRw = r.body.payload.replaced !== null;
+      expect(replaced).toEqual(
+        firstWasRw
+          ? [null, { access: "read-write" }]
+          : [{ access: "read" }, null]
+      );
+      // And exactly the second share's rows are live: no duplicate set.
+      expect(
+        (await liveGrants(orgId, station)).map((g) => g.verb).sort()
+      ).toEqual(firstWasRw ? ["read"] : ["read", "write"]);
+    });
+
     it("records the replaced access in the share's audit entry", async () => {
       const { orgId, callerId } = await seedOrg("owner");
       const station = await addStation(orgId, callerId);

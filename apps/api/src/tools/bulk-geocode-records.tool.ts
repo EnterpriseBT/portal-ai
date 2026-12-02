@@ -15,7 +15,7 @@ import { JobLockService } from "../services/job-lock.service.js";
 import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
-import { toolFailure } from "./tool-error.util.js";
+import { bulkPreflightEnvelope } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
 
@@ -67,22 +67,10 @@ export interface BulkGeocodeToolDeps {
 }
 
 function toEnvelope(err: unknown): Record<string, unknown> {
-  // #1161: a 4xx refusal keeps its full envelope; anything else is the
-  // server's failure and goes through toolFailure, so its text stays here.
-  if (err instanceof ApiError && err.status !== undefined && err.status < 500) {
-    return {
-      success: false,
-      message: err.message,
-      code: err.code,
-      ...(err.recommendation ? { recommendation: err.recommendation } : {}),
-      ...(err.details ? { details: err.details } : {}),
-    };
-  }
-  const failure = toolFailure(err, {
+  return bulkPreflightEnvelope(err, {
     tool: "bulk_geocode_records",
     fallback: "The bulk geocode couldn't start.",
   });
-  return { success: false, message: failure.error, code: failure.code };
 }
 
 /**

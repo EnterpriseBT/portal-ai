@@ -14,6 +14,15 @@ import type { PermissionContext } from "../../../services/permission.service.js"
 
 const policyCreate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const policyList = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const logError = jest.fn();
+jest.unstable_mockModule("../../../utils/logger.util.js", () => ({
+  createLogger: () => ({
+    error: logError,
+    warn: jest.fn(),
+    info: jest.fn(),
+    debug: jest.fn(),
+  }),
+}));
 jest.unstable_mockModule("../../../services/policy.service.js", () => ({
   PolicyService: { create: policyCreate, list: policyList },
 }));
@@ -176,6 +185,11 @@ describe("rbac_management tools (#629)", () => {
       code: ApiCode.TOOL_EXECUTION_FAILED,
     });
     expect(JSON.stringify(r)).not.toContain("insert into");
+    // The original is logged, naming the tool that failed (#1161).
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: "policy_create" }),
+      expect.any(String)
+    );
   });
 
   it("invalid input is returned as { error }, not a throw", async () => {

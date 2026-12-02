@@ -45,3 +45,38 @@ export function toolFailure(
   logger.error({ err, tool: opts.tool }, "tool failed");
   return { error: opts.fallback, code: ApiCode.TOOL_EXECUTION_FAILED };
 }
+
+/** The code both bulk tools answer a non-4xx pre-flight failure with. */
+export const BULK_PREFLIGHT_FAILED = "BULK_JOB_PREFLIGHT_FAILED";
+
+/**
+ * #1161: the envelope a bulk tool (`transform_entity_records`,
+ * `bulk_geocode_records`) returns when its pre-flight fails. A 4xx refusal
+ * keeps its whole envelope: message, code, recommendation and details (the
+ * transform's `details.pgError` on the agent's own SQL expression rides
+ * here). Anything else goes through `toolFailure`, so its text is logged,
+ * not returned, and both tools answer it with one code.
+ */
+export function bulkPreflightEnvelope(
+  err: unknown,
+  opts: { tool: string; fallback: string }
+): Record<string, unknown> {
+  if (err instanceof ApiError && err.status !== undefined && err.status < 500) {
+    return {
+      success: false,
+      message: err.message,
+      code: err.code,
+      ...(err.recommendation ? { recommendation: err.recommendation } : {}),
+      ...(err.details ? { details: err.details } : {}),
+    };
+  }
+  const failure = toolFailure(err, opts);
+  return {
+    success: false,
+    message: failure.error,
+    code:
+      failure.code === ApiCode.TOOL_INPUT_INVALID
+        ? failure.code
+        : BULK_PREFLIGHT_FAILED,
+  };
+}

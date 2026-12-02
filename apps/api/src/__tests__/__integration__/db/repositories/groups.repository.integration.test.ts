@@ -148,7 +148,7 @@ describe("groups + user_group repos (#622 slice 1)", () => {
 
         // A adds the pair and holds its transaction open.
         const a = dbA.transaction(async (tx) => {
-          await userGroupsRepo.setGroupMembers(
+          const diff = await userGroupsRepo.setGroupMembers(
             orgId,
             g.id,
             [userId],
@@ -157,25 +157,28 @@ describe("groups + user_group repos (#622 slice 1)", () => {
           );
           aInserted();
           await aHolds;
+          return diff;
         });
         await aHasInserted;
 
         // B reads (it can't see A's uncommitted row) and inserts the same
         // pair, which waits on A's unique-index entry.
-        const b = dbB.transaction(async (tx) => {
-          await userGroupsRepo.setUserGroups(
+        const b = dbB.transaction(async (tx) =>
+          userGroupsRepo.setUserGroups(
             orgId,
             userId,
             [g.id],
             "system",
             tx as unknown as DbClient
-          );
-        });
+          )
+        );
         await new Promise((r) => setTimeout(r, 300));
         releaseA();
 
-        await expect(a).resolves.toBeUndefined();
-        await expect(b).resolves.toBeUndefined();
+        // Both succeed, and only the write that inserted the row reports
+        // it as added (#1161 review: a skipped add isn't an add).
+        await expect(a).resolves.toEqual({ added: [userId], removed: [] });
+        await expect(b).resolves.toEqual({ added: [], removed: [] });
       } finally {
         await connA.end();
         await connB.end();

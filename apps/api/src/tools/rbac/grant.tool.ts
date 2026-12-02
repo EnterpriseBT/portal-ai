@@ -43,7 +43,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const req = this.validate(input);
           const { grant, replaced } = await GrantService.share(
             ctx,
@@ -100,7 +100,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { grantId } = this.validate(input);
           // #1156: read the grant's sides before it's removed, for the card.
           const sides = await ControlPlaneLabels.grant(
@@ -148,7 +148,7 @@ export class GrantListTool extends Tool<typeof ListInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { resourceType, resourceId } = this.validate(input);
           return {
             grants: await GrantService.list(ctx, resourceType, resourceId),
