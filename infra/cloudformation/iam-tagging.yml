@@ -17,7 +17,8 @@ Resources:
   # limit. Two statements are not tag-only: the subnet-group modify rights
   # below, accepted because CloudFormation tags (and rolls back) a subnet
   # group through them. The instance-level modify calls (rds:ModifyDBInstance
-  # and the like) are deliberately absent; an admin tags those stacks once. Tags already gate access (operator SSM sessions are conditioned on
+  # and the like) are deliberately absent; an admin tags those stacks once.
+  # Tags already gate access (operator SSM sessions are conditioned on
   # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
   # EC2 tagging stays with Ec2Networking.
   DeployDevTaggingPolicy:
@@ -167,7 +168,8 @@ Resources:
   # limit. Two statements are not tag-only: the subnet-group modify rights
   # below, accepted because CloudFormation tags (and rolls back) a subnet
   # group through them. The instance-level modify calls (rds:ModifyDBInstance
-  # and the like) are deliberately absent; an admin tags those stacks once. Tags already gate access (operator SSM sessions are conditioned on
+  # and the like) are deliberately absent; an admin tags those stacks once.
+  # Tags already gate access (operator SSM sessions are conditioned on
   # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
   # EC2 tagging stays with Ec2Networking.
   DeployProdTaggingPolicy:
