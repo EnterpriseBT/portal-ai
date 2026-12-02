@@ -79,3 +79,445 @@ Resources:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
                 token.actions.githubusercontent.com:sub: repo:EnterpriseBT/portal-ai:environment:prod
+
+  # ── #1191: app-role boundaries and deploy-role guards ──────
+  # Owned here, outside every deploy grant (#1165). Boundaries cap the roles
+  # the app templates create; guards deny each deploy role the IAM that
+  # governs it, the account stacks and the other environment.
+  AppBoundaryDev:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-app-boundary-dev
+      Description: >-
+        #1191: the most any dev app role may do. Set as the permissions
+        boundary of every role the app templates create, so a role is capped
+        here whatever policies a deploy gives it.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Uploads
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:ListBucket
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::portalai-dev-uploads"
+              - !Sub "arn:${AWS::Partition}:s3:::portalai-dev-uploads/*"
+          - Sid: Params
+            Effect: Allow
+            Action:
+              - ssm:GetParameters
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/dev/*"
+          # rds!* is RDS-managed and carries no env in its name; the task
+          # policies already grant it in both envs (follow-up to scope it).
+          - Sid: Secrets
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/dev/*"
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+          # AmazonECSTaskExecutionRolePolicy (v1).
+          - Sid: ExecPull
+            Effect: Allow
+            Action:
+              - ecr:GetAuthorizationToken
+              - ecr:BatchCheckLayerAvailability
+              - ecr:GetDownloadUrlForLayer
+              - ecr:BatchGetImage
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: "*"
+          # ECS Exec and SSM sessions (the task policy and
+          # AmazonSSMManagedInstanceCore v2).
+          - Sid: SessionChannel
+            Effect: Allow
+            Action:
+              - ssmmessages:CreateControlChannel
+              - ssmmessages:CreateDataChannel
+              - ssmmessages:OpenControlChannel
+              - ssmmessages:OpenDataChannel
+              - ec2messages:AcknowledgeMessage
+              - ec2messages:DeleteMessage
+              - ec2messages:FailMessage
+              - ec2messages:GetEndpoint
+              - ec2messages:GetMessages
+              - ec2messages:SendReply
+            Resource: "*"
+          # AmazonSSMManagedInstanceCore (v2), for the bastion, WITHOUT its
+          # ssm:GetParameter(s) on * (that would undo Params' env scoping).
+          - Sid: InstanceCore
+            Effect: Allow
+            Action:
+              - ssm:DescribeAssociation
+              - ssm:GetDeployablePatchSnapshotForInstance
+              - ssm:GetDocument
+              - ssm:DescribeDocument
+              - ssm:GetManifest
+              - ssm:ListAssociations
+              - ssm:ListInstanceAssociations
+              - ssm:PutInventory
+              - ssm:PutComplianceItems
+              - ssm:PutConfigurePackageResult
+              - ssm:UpdateAssociationStatus
+              - ssm:UpdateInstanceAssociationStatus
+              - ssm:UpdateInstanceInformation
+            Resource: "*"
+          # AWSLambdaBasicExecutionRole (v1), for demo-toolpack (dev only).
+          - Sid: LambdaLogs
+            Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: "*"
+
+  AppBoundaryProd:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-app-boundary-prod
+      Description: >-
+        #1191: the most any prod app role may do. Set as the permissions
+        boundary of every role the app templates create, so a role is capped
+        here whatever policies a deploy gives it.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: Uploads
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:ListBucket
+            Resource:
+              - !Sub "arn:${AWS::Partition}:s3:::portalai-prod-uploads"
+              - !Sub "arn:${AWS::Partition}:s3:::portalai-prod-uploads/*"
+          - Sid: Params
+            Effect: Allow
+            Action:
+              - ssm:GetParameters
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/prod/*"
+          # rds!* is RDS-managed and carries no env in its name; the task
+          # policies already grant it in both envs (follow-up to scope it).
+          - Sid: Secrets
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/prod/*"
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+          # AmazonECSTaskExecutionRolePolicy (v1).
+          - Sid: ExecPull
+            Effect: Allow
+            Action:
+              - ecr:GetAuthorizationToken
+              - ecr:BatchCheckLayerAvailability
+              - ecr:GetDownloadUrlForLayer
+              - ecr:BatchGetImage
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+            Resource: "*"
+          # ECS Exec and SSM sessions (the task policy and
+          # AmazonSSMManagedInstanceCore v2).
+          - Sid: SessionChannel
+            Effect: Allow
+            Action:
+              - ssmmessages:CreateControlChannel
+              - ssmmessages:CreateDataChannel
+              - ssmmessages:OpenControlChannel
+              - ssmmessages:OpenDataChannel
+              - ec2messages:AcknowledgeMessage
+              - ec2messages:DeleteMessage
+              - ec2messages:FailMessage
+              - ec2messages:GetEndpoint
+              - ec2messages:GetMessages
+              - ec2messages:SendReply
+            Resource: "*"
+          # AmazonSSMManagedInstanceCore (v2), for the bastion, WITHOUT its
+          # ssm:GetParameter(s) on * (that would undo Params' env scoping).
+          - Sid: InstanceCore
+            Effect: Allow
+            Action:
+              - ssm:DescribeAssociation
+              - ssm:GetDeployablePatchSnapshotForInstance
+              - ssm:GetDocument
+              - ssm:DescribeDocument
+              - ssm:GetManifest
+              - ssm:ListAssociations
+              - ssm:ListInstanceAssociations
+              - ssm:PutInventory
+              - ssm:PutComplianceItems
+              - ssm:PutConfigurePackageResult
+              - ssm:UpdateAssociationStatus
+              - ssm:UpdateInstanceAssociationStatus
+              - ssm:UpdateInstanceInformation
+            Resource: "*"
+
+  GuardDev:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-guard-dev
+      Description: >-
+        #1191: what the dev deploy role must never do, whatever its
+        portalai-* grants in iam.yml allow. Deny only.
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # The IAM that governs the deploy and operator identities, and
+          # this stack's own roles and policies.
+          - Sid: DenyGoverningIam
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:GetRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:CreatePolicy
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:CreateInstanceProfile
+              - iam:DeleteInstanceProfile
+              - iam:AddRoleToInstanceProfile
+              - iam:RemoveRoleFromInstanceProfile
+              - iam:TagInstanceProfile
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+              - iam:PassRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*-operator-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*-operator-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-operator-assume"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-admin-require-mfa"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-deploy-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/github-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-*"
+          # The account stacks only Admin applies.
+          - Sid: DenyAccountStacks
+            Effect: Deny
+            Action:
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:DeleteStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:SetStackPolicy
+              - cloudformation:UpdateTerminationProtection
+              - cloudformation:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-tagging/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-cost/*"
+          # The other environment's stacks.
+          - Sid: DenyOtherEnvStacks
+            Effect: Deny
+            Action:
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:DeleteStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:SetStackPolicy
+              - cloudformation:UpdateTerminationProtection
+              - cloudformation:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-prod-*/*"
+          # The other environment's IAM.
+          - Sid: DenyOtherEnvIam
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:GetRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:CreatePolicy
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:CreateInstanceProfile
+              - iam:DeleteInstanceProfile
+              - iam:AddRoleToInstanceProfile
+              - iam:RemoveRoleFromInstanceProfile
+              - iam:TagInstanceProfile
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+              - iam:PassRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-prod-*"
+          # Only the managed policies the app templates attach.
+          - Sid: DenyForeignAttach
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+            Resource: "*"
+            Condition:
+              ArnNotEquals:
+                iam:PolicyARN:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-task-policy"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-task-execution-policy"
+                  - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+                  - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+                  - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+
+  GuardProd:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-guard-prod
+      Description: >-
+        #1191: what the prod deploy role must never do, whatever its
+        portalai-* grants in iam.yml allow. Deny only.
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # The IAM that governs the deploy and operator identities, and
+          # this stack's own roles and policies.
+          - Sid: DenyGoverningIam
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:GetRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:CreatePolicy
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:CreateInstanceProfile
+              - iam:DeleteInstanceProfile
+              - iam:AddRoleToInstanceProfile
+              - iam:RemoveRoleFromInstanceProfile
+              - iam:TagInstanceProfile
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+              - iam:PassRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*-operator-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*-operator-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-operator-assume"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-admin-require-mfa"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-deploy-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/github-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-*"
+          # The account stacks only Admin applies.
+          - Sid: DenyAccountStacks
+            Effect: Deny
+            Action:
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:DeleteStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:SetStackPolicy
+              - cloudformation:UpdateTerminationProtection
+              - cloudformation:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-tagging/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-cost/*"
+          # The other environment's stacks (and the account-global stacks only deploy-dev deploys).
+          - Sid: DenyOtherEnvStacks
+            Effect: Deny
+            Action:
+              - cloudformation:CreateStack
+              - cloudformation:UpdateStack
+              - cloudformation:DeleteStack
+              - cloudformation:CreateChangeSet
+              - cloudformation:ExecuteChangeSet
+              - cloudformation:DeleteChangeSet
+              - cloudformation:SetStackPolicy
+              - cloudformation:UpdateTerminationProtection
+              - cloudformation:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-dev-*/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-dns-email/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-demo-toolpack/*"
+          # The other environment's IAM.
+          - Sid: DenyOtherEnvIam
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+              - iam:DeleteRole
+              - iam:UpdateRole
+              - iam:UpdateAssumeRolePolicy
+              - iam:AttachRolePolicy
+              - iam:DetachRolePolicy
+              - iam:PutRolePolicy
+              - iam:DeleteRolePolicy
+              - iam:GetRolePolicy
+              - iam:TagRole
+              - iam:UntagRole
+              - iam:CreatePolicy
+              - iam:DeletePolicy
+              - iam:CreatePolicyVersion
+              - iam:DeletePolicyVersion
+              - iam:CreateInstanceProfile
+              - iam:DeleteInstanceProfile
+              - iam:AddRoleToInstanceProfile
+              - iam:RemoveRoleFromInstanceProfile
+              - iam:TagInstanceProfile
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+              - iam:PassRole
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-demo-toolpack-*"
+          # Only the managed policies the app templates attach.
+          - Sid: DenyForeignAttach
+            Effect: Deny
+            Action:
+              - iam:AttachRolePolicy
+            Resource: "*"
+            Condition:
+              ArnNotEquals:
+                iam:PolicyARN:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-task-policy"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-task-execution-policy"
+                  - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+                  - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+
+Outputs:
+  AppBoundaryDevArn:
+    Description: Permissions boundary for dev app roles (#1191).
+    Value: !Ref AppBoundaryDev
+  AppBoundaryProdArn:
+    Description: Permissions boundary for prod app roles (#1191).
+    Value: !Ref AppBoundaryProd
