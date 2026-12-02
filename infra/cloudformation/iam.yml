@@ -8,7 +8,7 @@ Description: >
   It also carries the scoped deploy-role policies (#397 slice 2), mined from
   a real deploy's CloudTrail plus the CAPABILITY_NAMED_IAM write subset a
   role-changing deploy needs, attached BY NAME to the existing console-created
-  github-cicd-deploy-{dev,prod} roles (no CFN import of those roles). They are
+  github-cicd-deploy-{dev,prod} roles (trust: iam-deploy-roles.yml). They are
   attached ALONGSIDE AdministratorAccess during rollout; admin is detached
   per-env only after a real deploy proves the scoped policy (zero AccessDenied).
 
