@@ -1576,6 +1576,72 @@ describe("Station Router", () => {
       expect(await orgUpdateAuditRows(organizationId)).toHaveLength(0);
     });
 
+    // #1171: a station's shares go with it, as a curated view's do. They used
+    // to stay in permission_grants, pointing at the deleted station.
+    it("hard-deletes the station's share grants and no other object's", async () => {
+      const { organizationId, userId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const other = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|station-router-test-other-org"
+      );
+      const doomed = createStation(organizationId);
+      const kept = createStation(organizationId);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(stations)
+        .values([doomed, kept] as never);
+      const grant = (
+        orgId: string,
+        principalType: "user" | "role",
+        principalId: string,
+        verb: "read" | "write",
+        resourceId: string
+      ) => ({
+        id: generateId(),
+        created: Date.now(),
+        createdBy: userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+        organizationId: orgId,
+        principalType,
+        principalId,
+        effect: "allow",
+        verb,
+        resourceType: "station",
+        resourceId,
+        condition: null,
+        conditionParam: null,
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.permissionGrants)
+        .values([
+          grant(organizationId, "user", userId, "read", doomed.id),
+          grant(organizationId, "user", userId, "write", doomed.id),
+          grant(organizationId, "role", "member", "read", doomed.id),
+          grant(organizationId, "user", userId, "read", kept.id),
+          // Another org's grant naming the same id is never touched.
+          grant(other.organizationId, "user", other.userId, "read", doomed.id),
+        ] as never);
+
+      await request(app).delete(`/api/stations/${doomed.id}`).expect(200);
+
+      const rows = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.permissionGrants);
+      const left = rows.map((r) => [r.organizationId, r.resourceId, r.verb]);
+      expect(left).toHaveLength(2);
+      expect(left).toEqual(
+        expect.arrayContaining([
+          [organizationId, kept.id, "read"],
+          [other.organizationId, doomed.id, "read"],
+        ])
+      );
+    });
+
     it("returns 404 for unknown station", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
 

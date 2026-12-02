@@ -833,7 +833,7 @@ portalResultsRouter.patch(
  *     tags:
  *       - Portal Results
  *     summary: Delete a pinned result
- *     description: Soft-deletes a pinned portal result.
+ *     description: Soft-deletes a pinned portal result and removes its shares.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -913,6 +913,14 @@ portalResultsRouter.delete(
         );
         // #1072: and every user's favorites of it.
         await DbService.repository.favorites.hardDeleteByTargets(
+          "pin",
+          [id],
+          tx
+        );
+        // #1171: and its shares, as a curated view's go with it. They used to
+        // stay in permission_grants, naming a deleted pin.
+        await DbService.repository.permissionGrants.hardDeleteByResources(
+          organizationId,
           "pin",
           [id],
           tx

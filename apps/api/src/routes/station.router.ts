@@ -1111,7 +1111,7 @@ stationRouter.patch(
  *     tags:
  *       - Stations
  *     summary: Delete a station
- *     description: Soft-deletes a station and its view and connector attachments.
+ *     description: Soft-deletes a station and its view and connector attachments, and removes its shares.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -1240,6 +1240,14 @@ stationRouter.delete(
         );
         // #1072: and every user's favorites of it, under the row lock above.
         await DbService.repository.favorites.hardDeleteByTargets(
+          "station",
+          [id],
+          tx
+        );
+        // #1171: and its shares, as a curated view's go with it. They used to
+        // stay in permission_grants, naming a deleted station.
+        await DbService.repository.permissionGrants.hardDeleteByResources(
+          organizationId,
           "station",
           [id],
           tx
