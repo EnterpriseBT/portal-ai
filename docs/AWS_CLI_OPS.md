@@ -222,18 +222,32 @@ aws cloudformation deploy --stack-name portalai-cost --template-file infra/cloud
 
 Run these in order with the `Admin` identity:
 
-1. **Apply the deploy-role tagging permissions.** Without them the first tagged deploy fails: the stack rolls back and the app is untouched.
+1. **Apply the deploy-role tagging permissions.**
    ```bash
    aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml \
      --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
    ```
-2. **Delete any console-made budget and service anomaly monitor.** AWS allows one SERVICE-dimension monitor per account, so a console monitor blocks the stack's. List them with `aws budgets describe-budgets --account-id <id>` and `aws ce get-anomaly-monitors`. Delete with `aws budgets delete-budget`, then `aws ce delete-anomaly-subscription` before `aws ce delete-anomaly-monitor`.
-3. **Deploy `portalai-cost`** with `--parameter-overrides AlertEmail=<address>`.
-4. **Confirm the subscription** from the email, then send a test:
+2. **Tag each env's stacks once, as `Admin`, before CI's first tagged deploy to that env.**
+   - **Why `Admin`:** adding tags updates every resource in a stack. For the database instance (and likely the cache's replication group and CloudFront) CloudFormation does that through the service's general modify call (`rds:ModifyDBInstance`), which the deploy roles deliberately lack. Without this step the database stack fails, and its rollback fails too, leaving `UPDATE_ROLLBACK_FAILED` (#1160: recover with `aws cloudformation continue-update-rollback` as `Admin`).
+   - **After it:** CI's `--tags` match what is already there, so its change sets are empty and need no modify rights.
+   - **Preview first, then execute:** create each change set without executing it, and execute only when every change is `Modify` on tags (the backend's `TaskDefinition` revision and the ECS service's `PropagateTags` / `EnableECSManagedTags` are expected):
+     ```bash
+     for s in database bastion cache frontend site backend; do
+       aws cloudformation deploy --stack-name portalai-<env>-$s --template-file infra/cloudformation/$s.yml \
+         $( [ $s = bastion ] && echo --capabilities CAPABILITY_IAM ) $( [ $s = backend ] && echo --capabilities CAPABILITY_NAMED_IAM ) \
+         --tags Project=portalai Env=<env> --no-execute-changeset
+     done
+     # inspect each with: aws cloudformation describe-change-set --change-set-name <arn> --include-property-values
+     # then: aws cloudformation execute-change-set --change-set-name <arn>; aws cloudformation wait stack-update-complete --stack-name <stack>
+     ```
+   - **Parameters:** existing values are reused. Use the `main` templates the env already runs, so the change set holds tags only.
+3. **Delete any console-made budget and service anomaly monitor.** AWS allows one SERVICE-dimension monitor per account, so a console monitor blocks the stack's. List them with `aws budgets describe-budgets --account-id <id>` and `aws ce get-anomaly-monitors`. Delete with `aws budgets delete-budget`, then `aws ce delete-anomaly-subscription` before `aws ce delete-anomaly-monitor`.
+4. **Deploy `portalai-cost`** with `--parameter-overrides AlertEmail=<address>`.
+5. **Confirm the subscription** from the email, then send a test:
    ```bash
    aws sns publish --topic-arn <CostAlertsTopicArn> --subject "Portals AI cost alerts: test" --message "Test message."
    ```
-5. **Tag the secrets.** `portalops vars set` tags secrets it creates; this tags the ones that already exist:
+6. **Tag the secrets.** `portalops vars set` tags secrets it creates; this tags the ones that already exist:
    ```bash
    for env in dev prod; do
      for arn in $(aws secretsmanager list-secrets --filters Key=name,Values=portalai/$env/ --query 'SecretList[].ARN' --output text); do
@@ -241,8 +255,8 @@ Run these in order with the `Admin` identity:
      done
    done
    ```
-6. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
-7. **Activate the tags for cost allocation, after the first tagged deploy.** Billing only knows a key about 24 hours after a deploy first applies it, and activating an unknown key fails. So run this a day after the first `deploy-dev` that carries `--tags`:
+7. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
+8. **Activate the tags for cost allocation, after the first tagged deploy.** Billing only knows a key about 24 hours after a deploy first applies it, and activating an unknown key fails. So run this a day after the first `deploy-dev` that carries `--tags`:
    ```bash
    aws ce list-cost-allocation-tags --tag-keys Project Env --query 'CostAllocationTags[].[TagKey,Status]' --output text
    aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=Project,Status=Active TagKey=Env,Status=Active

@@ -116,6 +116,7 @@ Filing bugs: use the template at the bottom.
 
 ## §4 — First prod release after merge (plan slice 5)
 
+- [ ] **Before the release:** the prod stacks were tagged once as `Admin` (`docs/AWS_CLI_OPS.md` → one-time setup step 2) and each is `UPDATE_COMPLETE` with `Project=portalai` and `Env=prod`. Without this, the release fails at the database stack as dev's first tagged deploy did. — backend
 - [ ] The `Deploy Prod` run for the release is green, including `verify-login`. — backend
 - [ ] `aws ecs describe-task-definition --task-definition $(aws ecs describe-services --cluster portalai-prod --services portalai-api-prod --query 'services[0].taskDefinition' --output text) --query 'taskDefinition.[cpu,memory]'` → `"1024"`, `"4096"`. — backend
 - [ ] In the prod QA org, import the largest supported file (a 40 MB CSV). The import job completes, and no API task stopped with exit code 137 (`aws ecs list-tasks --cluster portalai-prod --desired-status STOPPED`, then `describe-tasks`, shows no `OutOfMemoryError`). — manual
