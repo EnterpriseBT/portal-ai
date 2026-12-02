@@ -2597,7 +2597,7 @@ describe("deploy IAM guard (#1191)", () => {
       );
       expect(
         rds.Condition?.StringLike?.[
-          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+          "aws:ResourceTag/aws:rds:primaryDBInstanceArn"
         ]
       ).toBe(`arn:*:rds:*:*:db:portalai-${other(env)}`);
       // The boundary allows rds!* only with its own database's tag.
@@ -2607,11 +2607,26 @@ describe("deploy IAM guard (#1191)", () => {
       expect(allow).toHaveLength(1);
       expect(
         allow[0].Condition?.StringLike?.[
-          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+          "aws:ResourceTag/aws:rds:primaryDBInstanceArn"
         ]
       ).toBe(`arn:*:rds:*:*:db:portalai-${env}`);
     }
   );
+
+  it("conditions on resource tags use the global aws:ResourceTag key", () => {
+    // The live smoke (#1191) proved the IAM policy simulator ignores the
+    // service-specific secretsmanager:ResourceTag/… form: the guard's
+    // other-env RDS deny couldn't be verified until it moved to the global
+    // key, which Secrets Manager supports and the simulator evaluates.
+    const text = fs.readFileSync(
+      path.join(ROOT, "infra/cloudformation/iam-deploy-roles.yml"),
+      "utf8"
+    );
+    expect(text).not.toMatch(/secretsmanager:ResourceTag\//);
+    expect(
+      text.match(/aws:ResourceTag\/aws:rds:primaryDBInstanceArn/g)
+    ).toHaveLength(4);
+  });
 
   it.each(ENVS)("guard-%s denies every trust change", (env) => {
     // Code review: a boundary caps what a role does, never who assumes it.

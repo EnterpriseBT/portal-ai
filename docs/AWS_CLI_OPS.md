@@ -136,7 +136,7 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 | `explicitDeny` | an IAM write on the other environment's task role |
 | `explicitDeny` | `iam:AttachRolePolicy` with `iam:PolicyARN` = `AdministratorAccess` (pass it with `--context-entries`) |
 | `explicitDeny` | `secretsmanager:GetSecretValue` on the other environment's `portalai/<other>/` secret |
-| `explicitDeny` | `secretsmanager:GetSecretValue` on the other environment's `rds!…` secret (pass the `secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn` tag with `--context-entries`) |
+| `explicitDeny` | `secretsmanager:GetSecretValue` on the other environment's `rds!…` secret (pass the `aws:ResourceTag/aws:rds:primaryDBInstanceArn` tag with `--context-entries`) |
 | `explicitDeny` | `iam:UpdateAssumeRolePolicy` on its own task role |
 | `allowed` | a stack write on the environment's own backend stack |
 | `allowed` | an IAM write on its own task role |
