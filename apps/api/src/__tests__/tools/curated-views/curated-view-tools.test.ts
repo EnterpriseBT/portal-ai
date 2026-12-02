@@ -27,11 +27,13 @@ jest.unstable_mockModule("../../../services/curated-view.service.js", () => ({
 const grantShare = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const grantList = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const grantRevoke = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const grantUnshare = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/grant.service.js", () => ({
   GrantService: {
     share: grantShare,
     list: grantList,
     revoke: grantRevoke,
+    unshare: grantUnshare,
     granteePrincipal: (orgId: string, g: { type: string; userId?: string }) =>
       g.type === "team"
         ? { principalType: "role", principalId: `sysrole:${orgId}:member` }
@@ -416,37 +418,65 @@ describe("view_management tools (#645)", () => {
     });
   });
 
-  it('curated_view_share "none" revokes the grantee\'s share', async () => {
-    grantList.mockResolvedValue([
-      {
-        id: "g-team",
-        principalType: "role",
-        principalId: "sysrole:org-1:member",
+  // #1173: stopping a share is one locked, conditional step in
+  // GrantService.unshare, not a list-then-revoke in the tool.
+  it('curated_view_share "none" unshares the grantee, passing expectedAccess', async () => {
+    grantUnshare.mockResolvedValue({
+      revoked: {
+        id: "g-jane",
+        principalType: "user",
+        principalId: "jane",
+        principalLabel: "jane@example.com",
+        access: "read",
       },
-      { id: "g-jane", principalType: "user", principalId: "jane" },
-    ]);
-    grantRevoke.mockResolvedValue({ id: "g-jane" });
+    });
     const r = await exec(new CuratedViewShareTool().build(ctx), {
       curatedViewId: "cv-1",
       grantee: { type: "user", userId: "jane" },
       access: "none",
+      expectedAccess: "read",
     });
-    expect(grantRevoke).toHaveBeenCalledWith(ctx, "g-jane", {
-      sourceIp: null,
-      userAgent: "portal-agent",
-    });
+    expect(grantUnshare).toHaveBeenCalledWith(
+      ctx,
+      {
+        resourceType: "curated_view",
+        resourceId: "cv-1",
+        grantee: { type: "user", userId: "jane" },
+        expectedAccess: "read",
+      },
+      { sourceIp: null, userAgent: "portal-agent" }
+    );
+    expect(grantList).not.toHaveBeenCalled();
+    expect(grantRevoke).not.toHaveBeenCalled();
     expect(r).toMatchObject({ success: true, revoked: true });
   });
 
   it('curated_view_share "none" with no share revokes nothing', async () => {
-    grantList.mockResolvedValue([]);
+    grantUnshare.mockResolvedValue({ revoked: null });
     const r = await exec(new CuratedViewShareTool().build(ctx), {
       curatedViewId: "cv-1",
       grantee: { type: "team" },
       access: "none",
     });
-    expect(grantRevoke).not.toHaveBeenCalled();
     expect(r).toEqual({ success: true, revoked: false });
+  });
+
+  it("curated_view_share passes expectedAccess to a share", async () => {
+    grantShare.mockResolvedValue({
+      grant: { id: "g-1", access: "read" },
+      replaced: { access: "read-write" },
+    });
+    await exec(new CuratedViewShareTool().build(ctx), {
+      curatedViewId: "cv-1",
+      grantee: { type: "team" },
+      access: "read",
+      expectedAccess: "read-write",
+    });
+    expect(grantShare).toHaveBeenCalledWith(
+      ctx,
+      expect.objectContaining({ expectedAccess: "read-write" }),
+      expect.anything()
+    );
   });
 
   it("curated_view_share refuses a grantee named by email", () => {
@@ -1010,15 +1040,15 @@ describe("view_management change cards (#1156)", () => {
       target: { entity: "member", label: "bo@example.com" },
     });
 
-    grantList.mockResolvedValue([
-      {
+    grantUnshare.mockResolvedValue({
+      revoked: {
         id: "g-1",
         principalType: "user",
         principalId: "u-2",
         principalLabel: "bo@example.com",
+        access: "read",
       },
-    ]);
-    grantRevoke.mockResolvedValue({ id: "g-1" });
+    });
     expect(
       await exec(new CuratedViewShareTool().build(ctx), {
         curatedViewId: "cv-1",
@@ -1118,5 +1148,15 @@ describe("view_management change cards (#1156)", () => {
     expect(r.unchanged).toEqual([
       { label: "a view you can't read", reason: "not attached" },
     ]);
+  });
+});
+
+// #1173: the view share tool states the conditional undo too.
+describe("curated_view_share's description makes the undo conditional (#1173)", () => {
+  it("names expectedAccess, its refusal, and when to pass it", () => {
+    const d = new CuratedViewShareTool().description;
+    expect(d).toContain("`expectedAccess`");
+    expect(d).toContain("`GRANT_SHARE_CHANGED`");
+    expect(d).toContain("only when undoing");
   });
 });

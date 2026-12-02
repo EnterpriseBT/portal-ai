@@ -104,6 +104,7 @@ export enum ApiCode {
   RBAC_GRANTEE_NOT_MEMBER = "RBAC_GRANTEE_NOT_MEMBER",
   /** No grant with the given id in the caller's org (#621). 404. */
   GRANT_NOT_FOUND = "GRANT_NOT_FOUND",
+  GRANT_SHARE_CHANGED = "GRANT_SHARE_CHANGED",
   /** #745: a `GET /api/grants` query that fails its schema. 400. */
   GRANT_INVALID_QUERY = "GRANT_INVALID_QUERY",
   // #1076: the command palette search.

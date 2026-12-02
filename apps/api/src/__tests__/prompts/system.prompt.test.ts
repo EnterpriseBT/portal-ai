@@ -157,6 +157,11 @@ describe("buildSystemPrompt — Available Data roster (#97)", () => {
         "A share **replaces** the principal's earlier share"
       );
       expect(prompt).toContain("revoke only when `replaced` is null");
+      // #1173: the undo is conditional, and a refusal stops it.
+      expect(prompt).toContain("`expectedAccess`");
+      expect(prompt).toContain("`GRANT_SHARE_CHANGED`");
+      expect(prompt).toContain("`GRANT_NOT_FOUND`");
+      expect(prompt).toContain("Pass `expectedAccess` only when undoing");
     });
 
     it("says so instead of naming missing views or connectors", () => {
@@ -833,6 +838,11 @@ describe("buildSystemPrompt — curated view notes (#645)", () => {
     expect(p).toContain("A share **replaces** the principal's earlier share");
     expect(p).toContain("`replaced`");
     expect(p).toContain("revoke only when `replaced` is null");
+    // #1173: the undo is conditional, and a refusal stops it.
+    expect(p).toContain("`expectedAccess`");
+    expect(p).toContain("`GRANT_SHARE_CHANGED`");
+    expect(p).toContain("don't retry or look it up again");
+    expect(p).toContain("Pass `expectedAccess` only when undoing");
   });
 
   it("resolves a person with member_list and shares with the team for the org", () => {

@@ -252,8 +252,78 @@ describe("rbac_management tools — integration (#629)", () => {
     });
     expect(await memberVerbs()).toEqual(["read", "write"]);
 
-    // The undo: share again at the replaced level, not a revoke.
-    await share.execute(input("read"), {});
+    // The undo: share again at the replaced level, not a revoke, and only if
+    // the share being undone still holds (#1173).
+    const undo = await share.execute(
+      { ...input("read"), expectedAccess: "read-write" },
+      {}
+    );
+    expect(undo).toMatchObject({ replaced: { access: "read-write" } });
     expect(await memberVerbs()).toEqual(["read"]);
+  });
+
+  // #1173: an undo after someone else changed the share is refused, not
+  // applied: the agent gets the current state to tell the person.
+  it("refuses a stale undo with GRANT_SHARE_CHANGED and writes nothing", async () => {
+    const stationId = generateId();
+    await asDrizzle()
+      .insert(schema.stations)
+      .values({
+        id: stationId,
+        organizationId: orgId,
+        name: `st-${stationId.slice(0, 6)}`,
+        description: null,
+        created: Date.now(),
+        createdBy: ownerId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+    const share = new GrantShareTool().build({
+      userId: ownerId,
+      organizationId: orgId,
+      roles: ["owner"],
+    }) as unknown as Executable;
+    const input = (access: "read" | "read-write", expectedAccess?: string) => ({
+      resourceType: "station",
+      resourceId: stationId,
+      grantee: { type: "user", userId: memberId },
+      access,
+      ...(expectedAccess ? { expectedAccess } : {}),
+    });
+    const memberRows = () =>
+      asDrizzle()
+        .select()
+        .from(schema.permissionGrants)
+        .where(
+          and(
+            eq(schema.permissionGrants.organizationId, orgId),
+            eq(schema.permissionGrants.principalId, memberId),
+            eq(schema.permissionGrants.resourceId, stationId)
+          )
+        );
+
+    await share.execute(input("read"), {});
+    await share.execute(input("read-write"), {});
+    // Someone revokes the member's share out of band.
+    await asDrizzle()
+      .delete(schema.permissionGrants)
+      .where(
+        and(
+          eq(schema.permissionGrants.organizationId, orgId),
+          eq(schema.permissionGrants.resourceId, stationId)
+        )
+      );
+
+    const result = (await share.execute(input("read", "read-write"), {})) as {
+      error: string;
+      code: string;
+    };
+    expect(result.code).toBe("GRANT_SHARE_CHANGED");
+    expect(result.error).toMatch(
+      /'s access changed since: they now have no access, not read-write access\. Nothing was changed\.$/
+    );
+    expect(await memberRows()).toHaveLength(0);
   });
 });

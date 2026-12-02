@@ -711,4 +711,159 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
     expect(await liveGrants(orgId, viewId)).toHaveLength(0);
     expect(await grantsOf(orgId, member)).toHaveLength(0);
   });
+
+  // #1173: an undo is conditional. A share carrying expectedAccess is refused
+  // with 409 GRANT_SHARE_CHANGED, writing and auditing nothing, when the
+  // principal's access isn't what the caller expects; without it, a share
+  // behaves as it always has.
+  describe("a conditional share (expectedAccess, #1173)", () => {
+    // Audit writes are fire-and-forget: poll until at least `atLeast`
+    // entries have landed, to a deadline, rather than sleeping a fixed time.
+    const grantCreates = async (
+      orgId: string,
+      station: string,
+      atLeast = 0
+    ) => {
+      const read = () =>
+        db
+          .select()
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.organizationId, orgId),
+              eq(schema.auditLog.action, "grant.create"),
+              eq(schema.auditLog.targetId, station)
+            )
+          );
+      let rows = await read();
+      for (let i = 0; i < 40 && rows.length < atLeast; i++) {
+        await new Promise((r) => setTimeout(r, 75));
+        rows = await read();
+      }
+      return rows;
+    };
+    const verbs = async (orgId: string, station: string) =>
+      (await liveGrants(orgId, station)).map((g) => g.verb).sort();
+
+    async function seeded(start: "read" | "read-write" | null) {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+      const member = await addMember(orgId, "undo@x.io");
+      const grantee = { type: "user" as const, userId: member };
+      if (start) {
+        await share({
+          resourceType: "station",
+          resourceId: station,
+          grantee,
+          access: start,
+        }).expect(200);
+      }
+      const body = (
+        access: "read" | "read-write",
+        expectedAccess?: string
+      ) => ({
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access,
+        ...(expectedAccess ? { expectedAccess } : {}),
+      });
+      return { orgId, station, member, body };
+    }
+
+    it("shares when the access is what the caller expects", async () => {
+      const { orgId, station, body } = await seeded("read-write");
+
+      const res = await share(body("read", "read-write"));
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.replaced).toEqual({ access: "read-write" });
+      expect(await verbs(orgId, station)).toEqual(["read"]);
+    });
+
+    it("refuses an undo whose share was revoked since, writing nothing", async () => {
+      const { orgId, station, body } = await seeded(null);
+
+      const res = await share(body("read", "read-write"));
+
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.GRANT_SHARE_CHANGED);
+      expect(res.body.details).toEqual({ currentAccess: "none" });
+      expect(res.body.message).toBe(
+        "undo@x.io's access changed since: they now have no access, not read-write access. Nothing was changed."
+      );
+      expect(await verbs(orgId, station)).toEqual([]);
+      // Nothing audited: a later share's entry is the only one that lands.
+      // Waiting for it bounds the wait, and an entry from the refusal would
+      // make the count two.
+      await share(body("read")).expect(200);
+      expect(await grantCreates(orgId, station, 1)).toHaveLength(1);
+    });
+
+    it("refuses an undo whose share was downgraded since, leaving it", async () => {
+      const { orgId, station, body } = await seeded("read");
+
+      const res = await share(body("read-write", "read-write"));
+
+      expect(res.status).toBe(409);
+      expect(res.body.details).toEqual({ currentAccess: "read" });
+      expect(await verbs(orgId, station)).toEqual(["read"]);
+    });
+
+    it("names the team in a team share's refusal", async () => {
+      const { orgId, callerId } = await seedOrg("owner");
+      const station = await addStation(orgId, callerId);
+
+      const res = await share({
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "team" },
+        access: "read",
+        expectedAccess: "read-write",
+      });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe(
+        "The team's access changed since: they now have no access, not read-write access. Nothing was changed."
+      );
+    });
+
+    it('treats "none" as expecting no share', async () => {
+      const { orgId, station, body } = await seeded(null);
+      // No share yet: the expectation holds.
+      expect((await share(body("read", "none"))).status).toBe(200);
+
+      // Now there is one, so expecting none is refused.
+      const res = await share(body("read-write", "none"));
+      expect(res.status).toBe(409);
+      expect(res.body.details).toEqual({ currentAccess: "read" });
+      expect(await verbs(orgId, station)).toEqual(["read"]);
+    });
+
+    it("lets exactly one of two racing undos through", async () => {
+      const { orgId, station, body } = await seeded("read-write");
+
+      const results = await Promise.all([
+        share(body("read", "read-write")),
+        share(body("read", "read-write")),
+      ]);
+
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+      const refused = results.find((r) => r.status === 409)!;
+      // The loser sees the winner's write, not the state it expected.
+      expect(refused.body.details).toEqual({ currentAccess: "read" });
+      expect(await verbs(orgId, station)).toEqual(["read"]);
+    });
+
+    it("documents expectedAccess as an optional enum", async () => {
+      const res = await request(app).get("/api/docs/spec");
+      const schema = res.body.components.schemas.ShareGrantRequest;
+      expect(schema.properties.expectedAccess.enum).toEqual([
+        "read",
+        "read-write",
+        "none",
+      ]);
+      expect(schema.required).not.toContain("expectedAccess");
+    });
+  });
 });

@@ -8,6 +8,15 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1173: a conditional undo the server refused.
+  {
+    query: "undo share refused",
+    expect: "troubleshooting:the-assistant-wouldn-t-undo-a-share",
+  },
+  {
+    query: "the assistant won't undo my share",
+    expect: "troubleshooting:the-assistant-wouldn-t-undo-a-share",
+  },
   {
     query: "How do I bring in a spreadsheet?",
     expect: "faq:how-do-i-connect-my-first-data-source",

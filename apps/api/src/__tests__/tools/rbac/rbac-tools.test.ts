@@ -62,7 +62,8 @@ jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
 
 const { PolicyCreateTool, PolicyListTool } =
   await import("../../../tools/rbac/policy.tool.js");
-const { GrantShareTool } = await import("../../../tools/rbac/grant.tool.js");
+const { GrantShareTool, GrantRevokeTool } =
+  await import("../../../tools/rbac/grant.tool.js");
 const { RoleCreateTool, RoleUpdateTool } =
   await import("../../../tools/rbac/role.tool.js");
 const { GroupCreateTool, GroupUpdateTool } =
@@ -368,5 +369,23 @@ describe("rbac_management tools (#629)", () => {
       max: 5,
     });
     expect(seatUsage).toHaveBeenCalledWith(ctx);
+  });
+});
+
+// #1173: the share and revoke tools tell the agent the undo is conditional:
+// pass expectedAccess, and stop on GRANT_SHARE_CHANGED or an undo's
+// GRANT_NOT_FOUND rather than retrying.
+describe("share and revoke descriptions make the undo conditional (#1173)", () => {
+  it("grant_share names expectedAccess, its refusal, and when to pass it", () => {
+    const d = new GrantShareTool().description;
+    expect(d).toContain("`expectedAccess`");
+    expect(d).toContain("`GRANT_SHARE_CHANGED`");
+    expect(d).toContain("only when undoing");
+  });
+
+  it("grant_revoke says an undo's GRANT_NOT_FOUND means the share changed", () => {
+    const d = new GrantRevokeTool().description;
+    expect(d).toContain("`GRANT_NOT_FOUND`");
+    expect(d).toContain("changed");
   });
 });

@@ -261,16 +261,24 @@ function geocodingGuidance(ctx: StationContext): string[] {
 /**
  * #1161: a share replaces the principal's earlier share, so an "undo" that
  * revoked the new grant left the person with no access. The share tools
- * return `replaced`; the agent restores it. Stated in both the access and the
- * view sections, since either pack can share.
+ * return `replaced`; the agent restores it. #1173: the undo is conditional
+ * on the share it undoes still holding (`expectedAccess`, server-enforced),
+ * and a refusal stops it. Stated in both the access and the view sections,
+ * since either pack can share.
  */
 const SHARE_UNDO_RULE =
   "A share **replaces** the principal's earlier share on that object. " +
   "`grant_share` and `curated_view_share` return `replaced`: the access the " +
   "principal had before (null when they had none). To undo a share, use it: " +
-  "if `replaced` names an access level, share again at that level; revoke " +
-  "only when `replaced` is null. Revoking a share that replaced earlier " +
-  "access leaves the person with none.";
+  "if `replaced` names an access level, share again at that level, passing " +
+  "`expectedAccess` set to the access your share set; revoke only when " +
+  '`replaced` is null (`curated_view_share` with access "none" and ' +
+  "`expectedAccess`, or `grant_revoke` with your share's grant id). Revoking " +
+  "a share that replaced earlier access leaves the person with none. If the " +
+  "undo is refused with `GRANT_SHARE_CHANGED`, or the revoke with " +
+  "`GRANT_NOT_FOUND`, someone changed the share after yours: tell the person " +
+  "what it is now, and don't retry or look it up again unless they ask. " +
+  "Pass `expectedAccess` only when undoing.";
 
 export const PACK_ELSEWHERE: Record<BuiltinToolpackSlug, string> = {
   data_query: "SQL queries on entity data",

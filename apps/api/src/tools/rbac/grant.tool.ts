@@ -32,7 +32,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
   slug = "grant_share";
   name = "grant_share";
   description =
-    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. The caller must be able to share the object. The chat shows the result as a change card.";
+    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. To undo a share, share again at `replaced`, passing `expectedAccess` set to the access your share set (only when undoing); if that's refused with `GRANT_SHARE_CHANGED`, the share changed since: tell the person, don't retry. The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return ShareInput;
@@ -89,7 +89,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
   slug = "grant_revoke";
   name = "grant_revoke";
   description =
-    "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. The caller must be able to share the object. The chat shows the result as a change card.";
+    "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. If an undo's revoke answers `GRANT_NOT_FOUND`, the share changed after yours: tell the person, and don't look it up again to revoke it. The caller must be able to share the object. The chat shows the result as a change card.";
 
   get schema() {
     return RevokeInput;

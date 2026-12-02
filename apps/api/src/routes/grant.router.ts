@@ -69,6 +69,12 @@ export const grantRouter = Router();
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: The share changed since the caller's expectedAccess (GRANT_SHARE_CHANGED); nothing was written. details.currentAccess is the principal's access now.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  */
 grantRouter.post(
   "/",

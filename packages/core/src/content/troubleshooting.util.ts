@@ -61,6 +61,19 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "The assistant wouldn't undo a share",
+    cause:
+      "Someone changed or removed that share after the assistant made it, so undoing it would overwrite their change. The assistant checks before it undoes a share and stops if it changed.",
+    fix: "Open Share on the item to see who has access now, and set the access you want there or ask the assistant to set it. Changing who can see an item needs permission to share it.",
+    related: [{ surface: "glossary", title: "Share" }],
+    aliases: [
+      "undo share refused",
+      "share changed",
+      "couldn't undo share",
+      "assistant refused to undo",
+    ],
+  },
+  {
     symptom: "A sync or import job failed",
     cause:
       "The job couldn't finish reading from the source: the source was unreachable, its sign-in expired, or its columns changed since the connector was set up.",
