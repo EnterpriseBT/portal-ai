@@ -551,13 +551,17 @@ describe("view_management tools — integration (#645)", () => {
         target: { entity: "member" },
       });
       expect(await memberGrants(id)).toHaveLength(0);
-      await new Promise((res) => setTimeout(res, 300)); // fire-and-forget audit
-      const revokes = (
-        await d
-          .select()
-          .from(schema.auditLog)
-          .where(eq(schema.auditLog.organizationId, orgId))
-      ).filter((e) => e.action === "grant.revoke" && e.targetId === id);
+      // The audit write is fire-and-forget: poll for it, to a deadline.
+      let revokes: (typeof schema.auditLog.$inferSelect)[] = [];
+      for (let i = 0; i < 40 && revokes.length === 0; i++) {
+        revokes = (
+          await d
+            .select()
+            .from(schema.auditLog)
+            .where(eq(schema.auditLog.organizationId, orgId))
+        ).filter((e) => e.action === "grant.revoke" && e.targetId === id);
+        if (revokes.length === 0) await new Promise((r) => setTimeout(r, 75));
+      }
       expect(revokes).toHaveLength(1);
       expect(revokes[0].metadata).toEqual({
         principalType: "user",
@@ -598,6 +602,108 @@ describe("view_management tools — integration (#645)", () => {
         access: "none",
       });
       expect(r).toEqual({ success: true, revoked: false });
+    });
+
+    // Code review: stopping a share removes only the share's own rows. A
+    // deny isn't part of it, and removing one would widen access.
+    it("leaves a deny row alone, and reports nothing revoked when there's no share", async () => {
+      const id = await createView();
+      await d.insert(schema.permissionGrants).values({
+        id: generateId(),
+        created: Date.now(),
+        createdBy: ownerId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+        organizationId: orgId,
+        principalType: "user",
+        principalId: memberId,
+        effect: "deny",
+        verb: "read",
+        resourceType: "curated_view",
+        resourceId: id,
+        condition: null,
+        conditionParam: null,
+      } as never);
+
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+        expectedAccess: "none",
+      });
+
+      expect(r).toEqual({ success: true, revoked: false });
+      expect((await memberGrants(id)).map((g) => g.effect)).toEqual(["deny"]);
+    });
+
+    it("stops only the share's rows when a deny sits beside them", async () => {
+      const id = await createView();
+      await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "read",
+      });
+      await d.insert(schema.permissionGrants).values({
+        id: generateId(),
+        created: Date.now(),
+        createdBy: ownerId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+        organizationId: orgId,
+        principalType: "user",
+        principalId: memberId,
+        effect: "deny",
+        verb: "write",
+        resourceType: "curated_view",
+        resourceId: id,
+        condition: null,
+        conditionParam: null,
+      } as never);
+
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+        expectedAccess: "read",
+      });
+
+      expect(r).toMatchObject({ success: true, revoked: true });
+      expect(
+        (await memberGrants(id)).map((g) => `${g.effect}:${g.verb}`)
+      ).toEqual(["deny:write"]);
+    });
+
+    // Code review: stopping a share needs no membership; a share can outlive
+    // the member it names, and revoking it must still work.
+    it("stops a share for someone who has left the organization", async () => {
+      const id = await createView();
+      await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "read",
+      });
+      await d
+        .update(schema.organizationUsers)
+        .set({ deleted: Date.now(), deletedBy: ownerId } as never)
+        .where(
+          and(
+            eq(schema.organizationUsers.organizationId, orgId),
+            eq(schema.organizationUsers.userId, memberId)
+          )
+        );
+
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+      });
+
+      expect(r).toMatchObject({ success: true, revoked: true });
+      expect(await memberGrants(id)).toHaveLength(0);
     });
 
     it("refuses a re-share whose share changed since", async () => {

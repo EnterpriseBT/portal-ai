@@ -56,15 +56,21 @@ const deriveAccess = (rows: PermissionGrantSelect[]): GrantAccess =>
  * out access the principal never had. Null when nothing share-shaped was
  * there.
  */
-const replacedShare = (
-  rows: PermissionGrantSelect[]
-): ShareGrantReplaced | null => {
-  const shareRows = rows.filter(
+/** The rows of a principal's grants on an object that are a share: an
+ *  unconditioned allow of read or write. A deny, a conditioned grant or
+ *  another verb is not one (#1161, #1173). */
+const shareRowsOf = (rows: PermissionGrantSelect[]): PermissionGrantSelect[] =>
+  rows.filter(
     (r) =>
       r.effect === "allow" &&
       r.condition == null &&
       (r.verb === "read" || r.verb === "write")
   );
+
+const replacedShare = (
+  rows: PermissionGrantSelect[]
+): ShareGrantReplaced | null => {
+  const shareRows = shareRowsOf(rows);
   return shareRows.some((r) => r.verb === "read")
     ? { access: deriveAccess(shareRows) }
     : null;
@@ -213,6 +219,14 @@ export class GrantService {
           principalId: `sysrole:${organizationId}:member`,
         }
       : { principalType: "user", principalId: grantee.userId };
+  }
+
+  /** A grantee's display label, with no membership check (#1173): "The
+   *  team", or the user's email, name or id. */
+  private static async granteeLabel(grantee: ShareGrantee): Promise<string> {
+    if (grantee.type === "team") return "The team";
+    const user = await DbService.repository.users.findById(grantee.userId);
+    return user?.email ?? user?.name ?? grantee.userId;
   }
 
   /** Grantee → engine principal. `team` = the org's base member role; a user
@@ -391,10 +405,13 @@ export class GrantService {
       id: resourceId,
       createdBy: object.createdBy,
     });
-    const principal = await GrantService.resolvePrincipal(
-      caller.organizationId,
-      grantee
-    );
+    // #1173: no membership check. Stopping a share must work for someone
+    // who has since left the organization, as revoke by id always has; only
+    // a new share requires a member.
+    const principal = {
+      ...GrantService.granteePrincipal(caller.organizationId, grantee),
+      label: await GrantService.granteeLabel(grantee),
+    };
 
     const revoked = await DbService.transaction(async (tx) => {
       const existing = await GrantService.lockAndReadShare(
@@ -412,21 +429,21 @@ export class GrantService {
           current
         );
       }
-      if (existing.length === 0) return null;
-      await DbService.repository.permissionGrants.hardDeleteShare(
-        caller.organizationId,
-        principal.principalType,
-        principal.principalId,
-        resourceType,
-        resourceId,
+      // #1173: remove only the share's own rows, the ones `current` was
+      // derived from. A deny or a conditioned grant isn't part of the share,
+      // and stopping the share must never widen access by removing one.
+      const shareRows = shareRowsOf(existing);
+      if (current === "none") return null;
+      await DbService.repository.permissionGrants.hardDeleteMany(
+        shareRows.map((r) => r.id),
         tx
       );
       return {
-        id: existing[0].id,
+        id: shareRows[0].id,
         principalType: principal.principalType,
         principalId: principal.principalId,
         principalLabel: principal.label,
-        access: deriveAccess(existing),
+        access: current,
       } satisfies GrantView;
     });
 

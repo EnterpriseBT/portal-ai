@@ -1495,10 +1495,10 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
           resourceId: stringField("The object to share"),
           grantee: granteeSchema,
           access: { type: "string", enum: ["read", "read-write"] },
-          expectedAccess: {
-            type: "string",
-            enum: ["read", "read-write", "none"],
-          },
+          expectedAccess: enumField(
+            ["read", "read-write", "none"],
+            "Only when undoing: the access your own earlier share set (read, read-write, or none). The change is refused if the grantee's access has changed since."
+          ),
         },
         ["resourceType", "resourceId", "grantee", "access"]
       ),

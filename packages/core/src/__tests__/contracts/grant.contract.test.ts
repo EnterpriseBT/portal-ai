@@ -148,6 +148,14 @@ describe("ShareGrantRequestSchema expectedAccess (#1173)", () => {
     ).toBe(false);
   });
 
+  // The agent reads the field's description from the tool's input schema
+  // (grant_share's input is this schema), so it says when to send it.
+  it("tells the agent to send it only when undoing", () => {
+    expect(ShareGrantRequestSchema.shape.expectedAccess.description).toMatch(
+      /^Only when undoing:/
+    );
+  });
+
   it("stays strict: an unknown key is refused", () => {
     expect(
       ShareGrantRequestSchema.safeParse({ ...base, expected: "read" }).success

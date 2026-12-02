@@ -60,7 +60,9 @@ export const ShareGrantRequestSchema = z
     /** #1173: share only if the principal's current access is this; else
      *  409 GRANT_SHARE_CHANGED and nothing is written. An undo sends it, so
      *  it never overwrites a change someone made after the share it undoes. */
-    expectedAccess: ExpectedAccessSchema.optional(),
+    expectedAccess: ExpectedAccessSchema.optional().describe(
+      "Only when undoing: the access your own earlier share set (read, read-write, or none). The change is refused if the grantee's access has changed since."
+    ),
   })
   .strict();
 export type ShareGrantRequest = z.infer<typeof ShareGrantRequestSchema>;

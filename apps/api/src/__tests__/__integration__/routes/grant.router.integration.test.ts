@@ -717,18 +717,30 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
   // principal's access isn't what the caller expects; without it, a share
   // behaves as it always has.
   describe("a conditional share (expectedAccess, #1173)", () => {
-    const grantCreates = async (orgId: string, station: string) => {
-      await new Promise((r) => setTimeout(r, 300)); // fire-and-forget audits
-      return db
-        .select()
-        .from(schema.auditLog)
-        .where(
-          and(
-            eq(schema.auditLog.organizationId, orgId),
-            eq(schema.auditLog.action, "grant.create"),
-            eq(schema.auditLog.targetId, station)
-          )
-        );
+    // Audit writes are fire-and-forget: poll until at least `atLeast`
+    // entries have landed, to a deadline, rather than sleeping a fixed time.
+    const grantCreates = async (
+      orgId: string,
+      station: string,
+      atLeast = 0
+    ) => {
+      const read = () =>
+        db
+          .select()
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.organizationId, orgId),
+              eq(schema.auditLog.action, "grant.create"),
+              eq(schema.auditLog.targetId, station)
+            )
+          );
+      let rows = await read();
+      for (let i = 0; i < 40 && rows.length < atLeast; i++) {
+        await new Promise((r) => setTimeout(r, 75));
+        rows = await read();
+      }
+      return rows;
     };
     const verbs = async (orgId: string, station: string) =>
       (await liveGrants(orgId, station)).map((g) => g.verb).sort();
@@ -771,7 +783,6 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
 
     it("refuses an undo whose share was revoked since, writing nothing", async () => {
       const { orgId, station, body } = await seeded(null);
-      const before = (await grantCreates(orgId, station)).length;
 
       const res = await share(body("read", "read-write"));
 
@@ -782,7 +793,11 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
         "undo@x.io's access changed since: they now have no access, not read-write access. Nothing was changed."
       );
       expect(await verbs(orgId, station)).toEqual([]);
-      expect(await grantCreates(orgId, station)).toHaveLength(before);
+      // Nothing audited: a later share's entry is the only one that lands.
+      // Waiting for it bounds the wait, and an entry from the refusal would
+      // make the count two.
+      await share(body("read")).expect(200);
+      expect(await grantCreates(orgId, station, 1)).toHaveLength(1);
     });
 
     it("refuses an undo whose share was downgraded since, leaving it", async () => {
