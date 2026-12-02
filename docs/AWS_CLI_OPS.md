@@ -103,8 +103,20 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
   - writes to the IAM that governs the deploy and operator identities and the admin MFA policy, and to the stack's own roles and policies;
   - changes to the account stacks only Admin applies (`portalai-iam`, `portalai-iam-tagging`, `portalai-cost`);
   - the other environment's stacks and IAM. Prod is also denied `portalai-dns-email` and `portalai-demo-toolpack`, which only `deploy-dev` deploys;
+  - the other environment's secrets, including its RDS master secret. RDS names that `rds!<id>`, with no environment, but tags it with its database, and the deny matches the tag;
+  - changing any role's trust (`iam:UpdateAssumeRolePolicy`). A boundary caps what a role does, never who may assume it; a template trust change goes through Admin;
   - attaching any managed policy except those the app templates attach.
-- **`github-oidc-deploy-app-boundary-{dev,prod}`** is the permissions boundary for every role the app templates create. It caps a role at its own environment's uploads bucket, `portalai/<env>/` parameters and secrets, image pull, logs and SSM sessions, whatever policies a deploy gives the role.
+- **`github-oidc-deploy-app-boundary-{dev,prod}`** is the permissions boundary for the roles the app templates create. It caps a role at its own environment's:
+  - uploads bucket;
+  - `portalai/<env>/` parameters and secrets;
+  - RDS secret, matched by its database tag;
+  - image pull, logs and SSM sessions.
+
+  It takes effect in two stages:
+  - **After step 2**, the app templates set it on every app role.
+  - **After step 3**, the guard requires it on every role write.
+  - **Until then**, a deploy can still change its own environment's app-role policies. Step 1 alone covers the governing IAM, the account stacks, the other environment and trust changes, but not the app roles' ceiling.
+- **A known limit:** `iam:CreateRole` sets a new role's trust, and IAM has no condition key for it. A role a deploy creates may trust anyone, but after step 3 it is capped by the boundary.
 
 `deploy-parity.test.ts` derives the governing names, the deploy actions and the app attachments from the templates. An addition that escapes the guard or a boundary fails CI.
 
@@ -123,9 +135,13 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 | `explicitDeny` | a stack write on the other environment's backend stack |
 | `explicitDeny` | an IAM write on the other environment's task role |
 | `explicitDeny` | `iam:AttachRolePolicy` with `iam:PolicyARN` = `AdministratorAccess` (pass it with `--context-entries`) |
+| `explicitDeny` | `secretsmanager:GetSecretValue` on the other environment's `portalai/<other>/` secret |
+| `explicitDeny` | `secretsmanager:GetSecretValue` on the other environment's `rds!…` secret (pass the `secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn` tag with `--context-entries`) |
+| `explicitDeny` | `iam:UpdateAssumeRolePolicy` on its own task role |
 | `allowed` | a stack write on the environment's own backend stack |
 | `allowed` | an IAM write on its own task role |
 | `allowed` | `iam:AttachRolePolicy` of its own task policy |
+| `allowed` | `secretsmanager:GetSecretValue` on its own `rds!…` secret (its own database tag) |
 
 **Revert** a guard that blocks a legitimate deploy: `aws iam detach-role-policy --role-name github-cicd-deploy-<env> --policy-arn <guard ARN>`, then fix the statement and re-apply.
 

@@ -90,6 +90,15 @@ New resources alongside `DeployRoleDev` and `DeployRoleProd`. Each policy is att
    - **Actions:** `iam:DeleteRolePermissionsBoundary`.
    - **Resource:** `role/*`.
 
+**Added in code review (PR #1193):**
+- **`DenyOtherEnvSecrets`:** `secretsmanager:*` on `secret:portalai/<other>/*`.
+- **`DenyOtherEnvRdsSecret`:** `secretsmanager:*` on `secret:rds!*`, where `secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn` is like `arn:*:rds:*:*:db:portalai-<other>`. RDS tags its managed secret with its database.
+- **`DenyTrustChanges`:** `iam:UpdateAssumeRolePolicy` on `*`.
+- **Boundaries:** each boundary's `rds!*` moves to its own `RdsSecret` statement, conditioned on its own database's tag.
+- **ARNs:** the AWS-managed policy ARNs use `${AWS::Partition}`.
+
+This scopes the RDS secret per environment for the boundaries and guards. The out-of-scope item below still applies to the task policies themselves (#1192).
+
 **Size:** each policy is at most 6,144 characters, and each role ends up with at most 10 attached managed policies (dev 4, prod 5). The template is stack `github-oidc-deploy-roles`; its `Metadata.StackName` is unchanged.
 
 ### App templates

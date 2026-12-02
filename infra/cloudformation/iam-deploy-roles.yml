@@ -111,15 +111,23 @@ Resources:
               - ssm:GetParameters
             Resource:
               - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/dev/*"
-          # rds!* is RDS-managed and carries no env in its name; the task
-          # policies already grant it in both envs (follow-up to scope it).
           - Sid: Secrets
             Effect: Allow
             Action:
               - secretsmanager:GetSecretValue
             Resource:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/dev/*"
+          # RDS names its managed secret rds!<id>, with no env in the name, but
+          # tags it with the database it belongs to; allow only dev's.
+          - Sid: RdsSecret
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+            Condition:
+              StringLike:
+                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
           # AmazonECSTaskExecutionRolePolicy (v1).
           - Sid: ExecPull
             Effect: Allow
@@ -202,15 +210,23 @@ Resources:
               - ssm:GetParameters
             Resource:
               - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/prod/*"
-          # rds!* is RDS-managed and carries no env in its name; the task
-          # policies already grant it in both envs (follow-up to scope it).
           - Sid: Secrets
             Effect: Allow
             Action:
               - secretsmanager:GetSecretValue
             Resource:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/prod/*"
+          # RDS names its managed secret rds!<id>, with no env in the name, but
+          # tags it with the database it belongs to; allow only prod's.
+          - Sid: RdsSecret
+            Effect: Allow
+            Action:
+              - secretsmanager:GetSecretValue
+            Resource:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+            Condition:
+              StringLike:
+                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
           # AmazonECSTaskExecutionRolePolicy (v1).
           - Sid: ExecPull
             Effect: Allow
@@ -370,6 +386,32 @@ Resources:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-prod-*"
+          # The other environment's secrets: its portalai/prod/ secrets, and
+          # its RDS master secret, which RDS names rds!<id> but tags with the
+          # database it belongs to.
+          - Sid: DenyOtherEnvSecrets
+            Effect: Deny
+            Action:
+              - secretsmanager:*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/prod/*"
+          - Sid: DenyOtherEnvRdsSecret
+            Effect: Deny
+            Action:
+              - secretsmanager:*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+            Condition:
+              StringLike:
+                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
+          # Who may assume a role is never a deploy's to change: a boundary
+          # caps what a role does, not who assumes it. CloudFormation calls
+          # this only when a template's trust changes, which goes via Admin.
+          - Sid: DenyTrustChanges
+            Effect: Deny
+            Action:
+              - iam:UpdateAssumeRolePolicy
+            Resource: "*"
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -381,9 +423,9 @@ Resources:
                 iam:PolicyARN:
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-task-policy"
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-task-execution-policy"
-                  - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-                  - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
-                  - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+                  - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+                  - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+                  - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 
   GuardProd:
     Type: AWS::IAM::ManagedPolicy
@@ -500,6 +542,32 @@ Resources:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-dev-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-demo-toolpack-*"
+          # The other environment's secrets: its portalai/dev/ secrets, and
+          # its RDS master secret, which RDS names rds!<id> but tags with the
+          # database it belongs to.
+          - Sid: DenyOtherEnvSecrets
+            Effect: Deny
+            Action:
+              - secretsmanager:*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:portalai/dev/*"
+          - Sid: DenyOtherEnvRdsSecret
+            Effect: Deny
+            Action:
+              - secretsmanager:*
+            Resource:
+              - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+            Condition:
+              StringLike:
+                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
+          # Who may assume a role is never a deploy's to change: a boundary
+          # caps what a role does, not who assumes it. CloudFormation calls
+          # this only when a template's trust changes, which goes via Admin.
+          - Sid: DenyTrustChanges
+            Effect: Deny
+            Action:
+              - iam:UpdateAssumeRolePolicy
+            Resource: "*"
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -511,8 +579,8 @@ Resources:
                 iam:PolicyARN:
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-task-policy"
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-task-execution-policy"
-                  - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-                  - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+                  - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+                  - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 
 Outputs:
   AppBoundaryDevArn:

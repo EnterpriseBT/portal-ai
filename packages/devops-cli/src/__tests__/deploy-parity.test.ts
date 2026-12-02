@@ -2403,7 +2403,17 @@ describe("deploy IAM guard (#1191)", () => {
       path.join(ROOT, ".github/workflows", file),
       "utf8"
     );
+    // deploy-static-site.yml, which both envs call, deploys the env's site.
+    const site = fs
+      .readFileSync(
+        path.join(ROOT, ".github/workflows/deploy-static-site.yml"),
+        "utf8"
+      )
+      .includes("--stack-name portalai-${{ inputs.environment }}-site")
+      ? [`portalai-${env}-site`]
+      : [];
     return [
+      ...site,
       ...new Set(
         // Only stacks the workflow deploys; describe-stacks reads (prod reads
         // portalai-dev-dns-certs) aren't writes.
@@ -2504,20 +2514,111 @@ describe("deploy IAM guard (#1191)", () => {
     ).toBe(true);
   });
 
+  /** An app-template resource reference, resolved for `env`. The SecretArn*
+   *  parameters are GitHub secrets the repo can't read; every secret in the
+   *  account is named portalai/<env>/… (checked live in the smoke), so they
+   *  resolve there. */
+  const resolveAppResource = (ref: unknown, env: Env): string | null => {
+    if (Array.isArray(ref)) {
+      // !If [Cond, value, AWS::NoValue]
+      return resolveAppResource(ref[1], env);
+    }
+    const r = String(ref);
+    const bucket = `arn:\${AWS::Partition}:s3:::portalai-${env}-uploads`;
+    if (r === "UploadBucket.Arn") return bucket;
+    if (r.startsWith("SecretArn"))
+      return `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:portalai/${env}/${r}`;
+    return r
+      .replace("${UploadBucket.Arn}", bucket)
+      .replace(/\$\{Environment\}/g, env);
+  };
+
   it.each(ENVS)(
-    "boundary-%s allows every action the app's own policies grant",
+    "boundary-%s allows every (action, resource) the app's own policies grant",
     (env) => {
+      // Code review: names alone let a new bucket or secret slip past, and
+      // the boundary would then deny it to the running task.
       const app = resourcesOf("backend.yml");
-      const appActions = ["TaskManagedPolicy", "TaskExecutionManagedPolicy"]
+      const pairs = ["TaskManagedPolicy", "TaskExecutionManagedPolicy"]
         .flatMap((id) => app[id].Properties.PolicyDocument!.Statement)
-        .flatMap((st) => list(st.Action));
-      const allowed = boundary(
-        env
-      ).Properties.PolicyDocument!.Statement.flatMap((st) => list(st.Action));
-      expect(appActions.length).toBeGreaterThan(5);
-      expect(appActions.filter((a) => !allowed.includes(a))).toEqual([]);
+        .flatMap((st) =>
+          list(st.Action).flatMap((action) =>
+            (Array.isArray(st.Resource) ? st.Resource : [st.Resource])
+              .map((ref) => resolveAppResource(ref, env))
+              .filter((r): r is string => r !== null)
+              .map((resource) => [action, resource] as const)
+          )
+        );
+      expect(pairs.length).toBeGreaterThan(10);
+      const statements = boundary(env).Properties.PolicyDocument!.Statement;
+      const uncovered = pairs.filter(
+        ([action, resource]) =>
+          !statements.some(
+            (st) =>
+              list(st.Action).includes(action) &&
+              list(st.Resource).some(
+                (glob) => glob === "*" || globMatches(glob, resource)
+              )
+          )
+      );
+      expect(uncovered).toEqual([]);
     }
   );
+
+  it("the account's secrets are all named portalai/<env>/ or rds!", () => {
+    // The assumption resolveAppResource makes for the SecretArn* parameters,
+    // pinned where the repo can see it: the deploy roles read only these.
+    for (const env of ENVS) {
+      const reads = deployStatements(env, "SecretsRead").flatMap((st) =>
+        list(st.Resource)
+      );
+      expect(reads.length).toBeGreaterThan(0);
+      expect(
+        reads.filter(
+          (r) =>
+            !r.includes(`secret:portalai/${env}/`) && !r.includes("secret:rds!")
+        )
+      ).toEqual([]);
+    }
+  });
+
+  it.each(ENVS)(
+    "guard-%s denies the other env's secrets, its RDS secret by tag",
+    (env) => {
+      // Code review: rds!* named every env's RDS master secret.
+      const plain = list(statement(env, "DenyOtherEnvSecrets").Resource);
+      expect(
+        plain.some((r) => r.includes(`secret:portalai/${other(env)}/`))
+      ).toBe(true);
+      expect(plain.some((r) => r.includes(`portalai/${env}/`))).toBe(false);
+      const rds = statement(env, "DenyOtherEnvRdsSecret");
+      expect(list(rds.Resource).some((r) => r.endsWith("secret:rds!*"))).toBe(
+        true
+      );
+      expect(
+        rds.Condition?.StringLike?.[
+          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+        ]
+      ).toBe(`arn:*:rds:*:*:db:portalai-${other(env)}`);
+      // The boundary allows rds!* only with its own database's tag.
+      const allow = boundary(env).Properties.PolicyDocument!.Statement.filter(
+        (st) => list(st.Resource).some((r) => r.includes("secret:rds!"))
+      );
+      expect(allow).toHaveLength(1);
+      expect(
+        allow[0].Condition?.StringLike?.[
+          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+        ]
+      ).toBe(`arn:*:rds:*:*:db:portalai-${env}`);
+    }
+  );
+
+  it.each(ENVS)("guard-%s denies every trust change", (env) => {
+    // Code review: a boundary caps what a role does, never who assumes it.
+    const st = statement(env, "DenyTrustChanges");
+    expect(list(st.Action)).toEqual(["iam:UpdateAssumeRolePolicy"]);
+    expect(st.Resource).toBe("*");
+  });
 
   it("boundaries never grant parameter reads beyond their env", () => {
     // AmazonSSMManagedInstanceCore allows ssm:GetParameter(s) on *; copied
@@ -2548,6 +2649,29 @@ describe("deploy IAM guard (#1191)", () => {
       "AppBoundaryProdArn",
     ]);
   });
+
+  it.each(ENVS)(
+    "the %s deploy policies grant no IAM write on every resource",
+    (env) => {
+      // Code review: a write on "*" reaches the guards and boundaries too,
+      // which the ARN-pattern check below can't see.
+      const writes = new Set(list(statement(env, "DenyGoverningIam").Action));
+      const onEverything = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+        Object.values(resourcesOf(file))
+          .filter(
+            (r) =>
+              r.Type === "AWS::IAM::ManagedPolicy" &&
+              (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
+          )
+          .flatMap((r) => r.Properties.PolicyDocument!.Statement)
+          .filter(
+            (st) => st.Effect === "Allow" && list(st.Resource).includes("*")
+          )
+          .flatMap((st) => list(st.Action).filter((a) => writes.has(a)))
+      );
+      expect(onEverything).toEqual([]);
+    }
+  );
 
   it("no deploy-role grant reaches the guards or boundaries", () => {
     const grants = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
