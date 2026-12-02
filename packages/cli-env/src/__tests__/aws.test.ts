@@ -46,6 +46,7 @@ const {
   putSecret,
   putParam,
   isAwsNotFound,
+  costEnvTag,
 } = await import("../aws.js");
 const { BUILTIN_ENVIRONMENTS } = await import("../registry.js");
 const { EnvNotAuthorizedError, EnvInfraError, EnvNotConfiguredError } =
@@ -53,6 +54,7 @@ const { EnvNotAuthorizedError, EnvInfraError, EnvNotConfiguredError } =
 
 const appDev = BUILTIN_ENVIRONMENTS["app-dev"];
 const local = BUILTIN_ENVIRONMENTS["local"];
+const prod = BUILTIN_ENVIRONMENTS["prod"];
 
 beforeEach(() => {
   secretsSend.mockReset();
@@ -213,6 +215,36 @@ describe("putSecret (#192)", () => {
     expect(create.input.Name).toBe("portalai/dev/brand-new-key");
   });
 
+  // #1160: Cost Explorer splits spend by these tags, and secrets aren't
+  // stack resources, so stack tags never reach them.
+  it.each([
+    ["app-dev", "dev", appDev],
+    ["prod", "prod", prod],
+  ] as const)(
+    "tags a secret it creates in %s with Project and Env=%s (#1160)",
+    async (_name, env, def) => {
+      const notFound = new Error("not found");
+      notFound.name = "ResourceNotFoundException";
+      secretsSend.mockRejectedValueOnce(notFound).mockResolvedValueOnce({});
+      await putSecret(def, "brand-new-key", "v");
+      const create = secretsSend.mock.calls[1][0] as {
+        input: { Tags?: Array<{ Key: string; Value: string }> };
+      };
+      expect(create.input.Tags).toEqual([
+        { Key: "Project", Value: "portalai" },
+        { Key: "Env", Value: env },
+      ]);
+    }
+  );
+
+  it("sends no tags when it updates an existing secret (#1160)", async () => {
+    secretsSend.mockResolvedValue({});
+    await putSecret(appDev, "tavily-api-key", "v");
+    expect(secretsSend).toHaveBeenCalledTimes(1);
+    const cmd = secretsSend.mock.calls[0][0] as { input: object };
+    expect(cmd.input).not.toHaveProperty("Tags");
+  });
+
   it("maps write credential failures to ENV_NOT_AUTHORIZED", async () => {
     const err = new Error("denied");
     err.name = "AccessDeniedException";
@@ -245,5 +277,12 @@ describe("putParam (#192)", () => {
     await putParam(appDev, "namespace", "portal");
     const cmd = ssmSend.mock.calls[0][0] as { input: { Type: string } };
     expect(cmd.input.Type).toBe("String");
+  });
+});
+
+describe("costEnvTag (#1160)", () => {
+  it("is prod for the production env and dev otherwise", () => {
+    expect(costEnvTag(prod)).toBe("prod");
+    expect(costEnvTag(appDev)).toBe("dev");
   });
 });

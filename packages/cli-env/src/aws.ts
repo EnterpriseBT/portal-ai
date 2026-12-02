@@ -167,10 +167,22 @@ export async function getParam(
 }
 
 /**
+ * The `Env` cost-allocation tag for an environment's AWS resources (#1160):
+ * the same `dev` / `prod` values the CloudFormation stacks carry, so Cost
+ * Explorer groups a secret with the rest of its env. Only envs with AWS
+ * config reach it; app-dev is `staging`, which bills as dev.
+ */
+export function costEnvTag(def: EnvironmentDefinition): "dev" | "prod" {
+  return def.kind === "production" ? "prod" : "dev";
+}
+
+/**
  * Update-or-create a secret (#192 — the write half of the vars catalog).
  * Returns `{ created: true }` when the secret didn't exist and was created —
  * the CALLER must warn: a brand-new secret's ARN has to be added to the
- * deploy workflow / CloudFormation parameters before the next deploy.
+ * deploy workflow / CloudFormation parameters before the next deploy. *
+ * A created secret is tagged `Project=portalai` and `Env` (#1160) so its cost
+ * splits by env; an update leaves existing tags alone.
  */
 export async function putSecret(
   def: EnvironmentDefinition,
@@ -192,7 +204,14 @@ export async function putSecret(
   }
   try {
     await client.send(
-      new CreateSecretCommand({ Name: secretId, SecretString: value })
+      new CreateSecretCommand({
+        Name: secretId,
+        SecretString: value,
+        Tags: [
+          { Key: "Project", Value: "portalai" },
+          { Key: "Env", Value: costEnvTag(def) },
+        ],
+      })
     );
     return { created: true };
   } catch (err) {
