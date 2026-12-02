@@ -4,9 +4,11 @@
 
 Spec: `docs/DEPLOY_IAM_GUARD.spec.md`. Discovery: `docs/DEPLOY_IAM_GUARD.discovery.md`. Issue: #1191. It builds on #1165 (the `github-oidc-deploy-roles` stack, outside every deploy grant).
 
-There are 3 slices, each behind a green test suite and each leaving the repo compilable. **Slices 1 and 2 land in this branch's PR. Slice 3 is a second PR** (`fix/1191-require-app-boundary`), opened only after a prod release has carried slice 2.
-- **Why two PRs:** slice 3 makes the guard require the boundary on every role write. Applied before prod's app roles carry the boundary, it would fail the next prod deploy.
-- **The two PR bodies:** this PR's says `Refs #1191`, not `Closes`; the second one closes it.
+There are 3 slices, each behind a green test suite and each leaving the repo compilable. **Each slice is its own PR, and nothing is applied until its PR is merged:** Admin applies `github-oidc-deploy-roles` from `main`, so the live stack always matches a reviewed commit there.
+- **Slice 1** is this branch's PR.
+- **Slice 2** (`fix/1191-app-role-boundary`) opens after slice 1 is applied, since its workflows read the stack's boundary outputs.
+- **Slice 3** (`fix/1191-require-app-boundary`) opens only after a prod release has carried slice 2. It makes the guard require the boundary on every role write, so applied before prod's app roles carry the boundary, it would fail the next prod deploy.
+- **The PR bodies:** slices 1 and 2 say `Refs #1191`; slice 3's closes it.
 
 Run tests from the package (never invoke jest directly):
 
@@ -25,7 +27,7 @@ Each slice:
 **Sequencing rationale:**
 - **Slice 1** first: the boundaries and the guard (statements 1-5) change no app template and block no legitimate deploy call, so they can be applied at once.
   - The boundary ARNs it outputs are what slice 2's workflows read.
-  - Admin applies it **from this branch, before merge**, as #1165's import was, so `deploy-dev` on the merge finds the outputs.
+  - Admin applies it **from `main`, after its PR merges**, so the outputs exist before slice 2's PR opens.
 - **Slice 2** next: the app templates and workflows set the boundary. It goes out with the merge's `deploy-dev`, then with prod's next release.
 - **Slice 3** last: the guard requires the boundary. It's safe only once every app role in both environments carries one.
 
@@ -53,7 +55,7 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 1. **Tests:** spec cases 1-6, 8, 9, 12, 13 and 14. The governing names, deploy actions, account stacks, environment patterns and attachments are each derived from the templates rather than hard-coded, so the tests keep catching what's added later. Run them and confirm they fail.
 2. **Implement** the four policies and the outputs. Size each against 6,144 characters, then run the tests to green.
 3. Lint, type-check, format. Run `aws cloudformation validate-template` (read-only).
-4. **Apply, as Admin, on your go-ahead:** `aws cloudformation deploy --stack-name github-oidc-deploy-roles --template-file infra/cloudformation/iam-deploy-roles.yml --capabilities CAPABILITY_NAMED_IAM`. Review its change set first: four `Add`s and no changes to the roles.
+4. **Merge the PR, then apply from `main`, as Admin, on your go-ahead:** `aws cloudformation deploy --stack-name github-oidc-deploy-roles --template-file infra/cloudformation/iam-deploy-roles.yml --capabilities CAPABILITY_NAMED_IAM`. Review its change set first: four `Add`s and no changes to the roles.
 5. **Verify:**
    - `simulate-principal-policy` for both deploy roles, using the runbook's deny list (everything except the boundary checks, which belong to slice 3) and its allowed list;
    - re-run the latest `deploy-dev` on `main` (it deploys the same commit). It must pass with the guard attached.
@@ -70,7 +72,7 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 
 ---
 
-## Slice 2 — App roles carry the boundary
+## Slice 2 — App roles carry the boundary (second PR)
 
 `backend.yml`, `bastion.yml` and `demo-toolpack.yml` take `AppBoundaryArn` and set it on every role. The deploy workflows read the ARN from slice 1's outputs and pass it.
 
@@ -90,7 +92,7 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 1. **Tests:** spec 10 (every app-template role sets `PermissionsBoundary: !Ref AppBoundaryArn`) and 11 (every deploy of those stacks passes it). Run them and confirm they fail.
 2. **Implement** the template and workflow changes, then run the tests to green.
 3. Lint, type-check, format. `validate-template` on the three app templates.
-4. **Merge the PR** (slices 1-2; slice 1 already applied). The merge's `deploy-dev` adds the boundary to dev's roles.
+4. **Merge the PR.** Slice 1 is already applied, so its outputs exist. The merge's `deploy-dev` adds the boundary to dev's roles.
 5. **Verify dev:**
    - `aws iam get-role` on each dev app role shows `AppBoundaryDev` as its boundary;
    - an app-dev smoke: upload a file, use a secret-backed feature, open an SSM bastion session.
@@ -107,7 +109,7 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 
 ---
 
-## Slice 3 — The guard requires the boundary (second PR)
+## Slice 3 — The guard requires the boundary (third PR)
 
 `DenyUnboundedRoleWrites` and `DenyBoundaryRemoval` are added to both guards. Then termination protection goes on the account stacks.
 
@@ -142,9 +144,9 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 
 | Slice | Lands | Applied by | Gate |
 |---|---|---|---|
-| 1 | Boundaries, guard statements 1-5, outputs, tests | Admin, from the branch, before merge | Simulator deny and allow lists; `deploy-dev` re-run green |
-| 2 | Boundary on every app role; workflows pass it | The merge's `deploy-dev`, then prod's release | `get-role` shows the boundary; app-dev smoke |
-| 3 (second PR) | Guard requires the boundary; termination protection | Admin, after prod has slice 2 | Boundary simulator checks; `deploy-dev` green |
+| 1 | Boundaries, guard statements 1-5, outputs, tests | Admin, from `main` after its PR merges | Simulator deny and allow lists; `deploy-dev` re-run green |
+| 2 (second PR) | Boundary on every app role; workflows pass it | The merge's `deploy-dev`, then prod's release | `get-role` shows the boundary; app-dev smoke |
+| 3 (third PR) | Guard requires the boundary; termination protection | Admin, after prod has slice 2 | Boundary simulator checks; `deploy-dev` green |
 
 ## Cross-slice notes
 
@@ -152,8 +154,8 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 - **Docs move with the slices.** `AWS_CLI_OPS.md`'s guard section is written in slice 1 (steps 1-2, simulator list) and finished in slice 3. `PROD_DEPLOY.runbook.md` is updated in slice 2.
 - **Derived tests are the long-term guard.** A new operator policy, deploy action, attachment or app role is caught by spec cases 2, 3, 6 and 10 without editing the test.
 - **The review chain runs per PR:**
-  - this PR: code review, security review (required, since it's IAM), smoke (the slice 1-2 verifications), and adversarial (full ticket);
-  - the second PR runs its own.
+  - each PR runs code review, security review (required, since it's IAM), smoke (its slice's verification) and adversarial (full ticket);
+  - **Live state follows `main`:** a slice is applied only from `main`, after its PR merges.
 - **`rds!*`:** both boundaries keep the shared RDS secret pattern. Scoping it per environment is the spec's named follow-up; file it as a ticket during slice 1.
 
 ## Next step
