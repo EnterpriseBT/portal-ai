@@ -41,6 +41,7 @@ aws cloudformation deploy \
   --stack-name portalai-dns-email \
   --template-file infra/cloudformation/dns-email.yml \
   --parameter-overrides HostedZoneId=Z0000108E4DFXWIOEOR7 \
+  --tags Project=portalai Env=shared \
   --no-fail-on-empty-changeset
 ```
 
@@ -100,6 +101,7 @@ aws cloudformation deploy \
   --parameter-overrides \
     HostedZoneId=Z0000108E4DFXWIOEOR7 \
     DkimValue='"v=DKIM1; k=rsa; p=<key>"' \
+  --tags Project=portalai Env=shared \
   --no-fail-on-empty-changeset
 ```
 

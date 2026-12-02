@@ -180,7 +180,8 @@ export function costEnvTag(def: EnvironmentDefinition): "dev" | "prod" {
  * Update-or-create a secret (#192 — the write half of the vars catalog).
  * Returns `{ created: true }` when the secret didn't exist and was created —
  * the CALLER must warn: a brand-new secret's ARN has to be added to the
- * deploy workflow / CloudFormation parameters before the next deploy. *
+ * deploy workflow / CloudFormation parameters before the next deploy.
+ *
  * A created secret is tagged `Project=portalai` and `Env` (#1160) so its cost
  * splits by env; an update leaves existing tags alone.
  */

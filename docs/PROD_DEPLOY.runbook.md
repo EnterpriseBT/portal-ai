@@ -115,7 +115,7 @@ A prod config change republishes the site with no code change: `portalops vars s
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `/api/health` never responds; ECS shows 0 running tasks | first-deploy bootstrap didn't complete | Re-run `deploy-backend`, or `aws cloudformation deploy --stack-name portalai-prod-backend … DesiredCount=2` |
+| `/api/health` never responds; ECS shows 0 running tasks | first-deploy bootstrap didn't complete | Re-run `deploy-backend`, or `aws cloudformation deploy --stack-name portalai-prod-backend … DesiredCount=2 --tags Project=portalai Env=prod` |
 | Tasks start then die immediately | a secret ARN does not resolve | `aws ecs describe-tasks` → stopped reason. Cross-check `portalops vars list --env prod` and the `PROD_SECRET_ARN_*` secrets |
 | Migrate task exits non-zero on a first deploy | `portal_ai` does not exist yet | Provisioning runbook step 10, then re-run |
 | Migrate task exits non-zero otherwise | a real migration failure | Do **not** re-run blindly. Read the task logs; the pre-migration snapshot is the way back |

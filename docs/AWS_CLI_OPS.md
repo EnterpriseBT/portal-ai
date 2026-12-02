@@ -173,7 +173,8 @@ aws ecs update-service --cluster portalai-dev --service portalai-api-dev --force
 # Ad-hoc one-off task (e.g. migration)
 aws ecs run-task --cluster portalai-dev --task-definition portalai-api-dev --overrides <json>
 # Deploy an infra stack (normal path is CI)
-aws cloudformation deploy --stack-name portalai-dev-backend --template-file infra/cloudformation/backend.yml
+# Always pass the stack's tags: a deploy without --tags can drop them (#1160)
+aws cloudformation deploy --stack-name portalai-dev-backend --template-file infra/cloudformation/backend.yml --tags Project=portalai Env=dev
 ```
 
 ## Auditing AWS operations
@@ -232,11 +233,7 @@ Run these in order with the `Admin` identity:
    ```bash
    aws sns publish --topic-arn <CostAlertsTopicArn> --subject "Portals AI cost alerts: test" --message "Test message."
    ```
-5. **Activate the tags for cost allocation.** Each key appears in Billing about 24 hours after a deploy first applies it.
-   ```bash
-   aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=Project,Status=Active TagKey=Env,Status=Active
-   ```
-6. **Tag the secrets.** `portalops vars set` tags secrets it creates; this tags the ones that already exist:
+5. **Tag the secrets.** `portalops vars set` tags secrets it creates; this tags the ones that already exist:
    ```bash
    for env in dev prod; do
      for arn in $(aws secretsmanager list-secrets --filters Key=name,Values=portalai/$env/ --query 'SecretList[].ARN' --output text); do
@@ -244,7 +241,13 @@ Run these in order with the `Admin` identity:
      done
    done
    ```
-7. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
+6. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
+7. **Activate the tags for cost allocation, after the first tagged deploy.** Billing only knows a key about 24 hours after a deploy first applies it, and activating an unknown key fails. So run this a day after the first `deploy-dev` that carries `--tags`:
+   ```bash
+   aws ce list-cost-allocation-tags --tag-keys Project Env --query 'CostAllocationTags[].[TagKey,Status]' --output text
+   aws ce update-cost-allocation-tags-status --cost-allocation-tags-status TagKey=Project,Status=Active TagKey=Env,Status=Active
+   ```
+   If the first command lists neither key, wait and retry.
 
 ### Reading the split
 

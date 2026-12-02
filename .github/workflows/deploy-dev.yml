@@ -586,6 +586,7 @@ jobs:
             --task-definition ${{ steps.ecs.outputs.task_def }} \
             --launch-type FARGATE \
             --network-configuration "${{ steps.ecs.outputs.network_config }}" \
+            --tags key=Project,value=portalai key=Env,value=dev \
             --overrides '{"containerOverrides":[{"name":"api","command":["node","dist/scripts/db-migrate.js"]}]}' \
             --query 'tasks[0].taskArn' --output text)
           echo "Waiting for migration task to complete..."
@@ -607,6 +608,7 @@ jobs:
             --task-definition ${{ steps.ecs.outputs.task_def }} \
             --launch-type FARGATE \
             --network-configuration "${{ steps.ecs.outputs.network_config }}" \
+            --tags key=Project,value=portalai key=Env,value=dev \
             --overrides '{"containerOverrides":[{"name":"api","command":["node","dist/db/seed.js"]}]}' \
             --query 'tasks[0].taskArn' --output text)
           echo "Waiting for seed task to complete..."

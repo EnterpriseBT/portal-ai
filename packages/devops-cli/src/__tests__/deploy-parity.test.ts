@@ -1589,7 +1589,7 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
   );
 
   it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
-    "%s lets CloudFront tagging touch only the Project and Env keys",
+    "%s lets CloudFront tagging touch only the Project, Env and Name keys",
     (name) => {
       // Distribution ids are random, so the statement can't be scoped by
       // name; the tag-key condition is what keeps it off other tags.
@@ -1599,7 +1599,9 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
         s.Action?.includes("cloudfront:TagResource")
       );
       expect(tagging?.Condition).toEqual({
-        "ForAllValues:StringEquals": { "aws:TagKeys": ["Project", "Env"] },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": ["Project", "Env", "Name"],
+        },
       });
     }
   );
@@ -1850,5 +1852,75 @@ describe("prod sizing and pre-migration snapshots (#1160)", () => {
     expect(prune).toContain("::warning::");
     // Only the manual pre-migration snapshots: never an automated backup.
     expect(prune).toContain("--snapshot-type manual");
+  });
+});
+
+// #1160 review: the one-off migrate/seed tasks bill as Fargate too, and an
+// operator following a runbook can drop a stack's tags just as a workflow can.
+describe("tags reach one-off tasks and documented deploys (#1160)", () => {
+  it.each([
+    ["deploy-dev.yml", "dev"],
+    ["deploy-prod.yml", "prod"],
+  ])("%s tags every one-off task with Env=%s", (file, env) => {
+    const calls = fs
+      .readFileSync(path.join(ROOT, ".github/workflows", file), "utf8")
+      .split("aws ecs run-task")
+      .slice(1)
+      .map((chunk) => chunk.slice(0, chunk.indexOf("--query")));
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of calls) {
+      expect(call).toContain(
+        `--tags key=Project,value=portalai key=Env,value=${env}`
+      );
+    }
+  });
+
+  it("fails the prune step's listing loudly rather than reading it as empty", () => {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+    const start = body.indexOf("- name: Prune old pre-migration snapshots");
+    const prune = body.slice(start, body.indexOf("\n      - name:", start + 1));
+    expect(prune).toContain("set -o pipefail");
+  });
+
+  it("documents every stack deploy command with its tags", () => {
+    const docs = [
+      ...fs
+        .readdirSync(path.join(ROOT, "docs"))
+        .filter((f) => f.endsWith(".md"))
+        // Phase docs are point-in-time records (#419), never updated.
+        .filter(
+          (f) =>
+            !/\.(discovery|spec|plan|smoke|adversarial|condensed)\.md$/.test(f)
+        )
+        .map((f) => path.join("docs", f)),
+      "README.md",
+      ...fs
+        .readdirSync(path.join(ROOT, "packages"))
+        .flatMap((p) => [
+          `packages/${p}/README.md`,
+          `packages/${p}/COMMANDS.md`,
+        ]),
+      ...fs
+        .readdirSync(path.join(ROOT, "apps"))
+        .map((a) => `apps/${a}/README.md`),
+    ].filter((f) => fs.existsSync(path.join(ROOT, f)));
+
+    const untagged: string[] = [];
+    for (const file of docs) {
+      const body = fs.readFileSync(path.join(ROOT, file), "utf8");
+      for (const chunk of body.split("aws cloudformation deploy").slice(1)) {
+        // The command runs to the end of its inline span or fenced block.
+        const command = chunk.slice(0, chunk.indexOf("`"));
+        // Prose that names the command ("`aws cloudformation deploy` doesn't …")
+        // has no arguments.
+        if (!/--stack-name|…/.test(command)) continue;
+        if (!command.includes("--tags"))
+          untagged.push(`${file}: ${command.trim().slice(0, 60)}`);
+      }
+    }
+    expect(untagged).toEqual([]);
   });
 });

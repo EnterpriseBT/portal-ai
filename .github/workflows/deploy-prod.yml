@@ -625,6 +625,9 @@ jobs:
       - name: Prune old pre-migration snapshots
         continue-on-error: true
         run: |
+          # A run step without `shell:` is `bash -e`, no pipefail: without
+          # this, a failed describe would read as "nothing to prune".
+          set -o pipefail
           KEEP=5
           if ! OLD=$(aws rds describe-db-snapshots \
               --db-instance-identifier portalai-prod \
@@ -655,6 +658,7 @@ jobs:
             --task-definition ${{ steps.migtd.outputs.arn }} \
             --launch-type FARGATE \
             --network-configuration "${{ steps.ecs.outputs.network_config }}" \
+            --tags key=Project,value=portalai key=Env,value=prod \
             --overrides '{"containerOverrides":[{"name":"api","command":["node","dist/scripts/db-migrate.js"]}]}' \
             --query 'tasks[0].taskArn' --output text)
           aws ecs wait tasks-stopped \
@@ -681,6 +685,7 @@ jobs:
             --task-definition ${{ steps.migtd.outputs.arn }} \
             --launch-type FARGATE \
             --network-configuration "${{ steps.ecs.outputs.network_config }}" \
+            --tags key=Project,value=portalai key=Env,value=prod \
             --overrides '{"containerOverrides":[{"name":"api","command":["node","dist/db/seed.js"]}]}' \
             --query 'tasks[0].taskArn' --output text)
           aws ecs wait tasks-stopped \
