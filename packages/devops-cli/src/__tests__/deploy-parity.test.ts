@@ -1947,3 +1947,172 @@ describe("tags reach one-off tasks and documented deploys (#1160)", () => {
     expect(untagged).toEqual([]);
   });
 });
+
+// #1165: the dev deploy role trusted `StringLike …:ref:refs/heads/main*`, so a
+// run from any branch named main-* could act as a role that manages portalai-*
+// IAM in the account prod shares. Both deploy roles' trust now lives in
+// iam-deploy-roles.yml; this pins the rule there and against the workflows
+// that assume them.
+describe("deploy-role trust is pinned (#1165)", () => {
+  const SUB = "token.actions.githubusercontent.com:sub";
+  const AUD = "token.actions.githubusercontent.com:aud";
+  const EXPECTED: Record<string, { roleName: string; sub: string }> = {
+    DeployRoleDev: {
+      roleName: "github-cicd-deploy-dev",
+      sub: "repo:EnterpriseBT/portal-ai:ref:refs/heads/main",
+    },
+    DeployRoleProd: {
+      roleName: "github-cicd-deploy-prod",
+      sub: "repo:EnterpriseBT/portal-ai:environment:prod",
+    },
+  };
+
+  interface TrustStatement {
+    Effect: string;
+    Principal?: { Federated?: unknown };
+    Action: unknown;
+    Condition?: Record<string, Record<string, unknown>>;
+  }
+  interface TrustDoc {
+    Statement: TrustStatement[];
+  }
+
+  /** What makes a deploy role's trust wider than one exact subject. */
+  function trustViolations(doc: TrustDoc, sub: string): string[] {
+    const problems: string[] = [];
+    if (JSON.stringify(doc).includes("*")) problems.push("a wildcard");
+    if (doc.Statement.length !== 1) problems.push("not exactly one statement");
+    const [s] = doc.Statement;
+    if (!s) return problems;
+    if (s.Effect !== "Allow") problems.push("not Allow");
+    if (s.Action !== "sts:AssumeRoleWithWebIdentity")
+      problems.push("not sts:AssumeRoleWithWebIdentity");
+    if (
+      !String(s.Principal?.Federated ?? "").endsWith(
+        "oidc-provider/token.actions.githubusercontent.com"
+      )
+    )
+      problems.push("not the GitHub OIDC provider");
+    const operators = Object.keys(s.Condition ?? {});
+    if (operators.length !== 1 || operators[0] !== "StringEquals")
+      problems.push(`condition operators ${operators.join(",")}`);
+    const eq = s.Condition?.StringEquals ?? {};
+    if (eq[SUB] !== sub) problems.push(`sub is ${String(eq[SUB])}`);
+    if (eq[AUD] !== "sts.amazonaws.com")
+      problems.push(`aud is ${String(eq[AUD])}`);
+    return problems;
+  }
+
+  type RoleResource = {
+    Type: string;
+    DeletionPolicy?: string;
+    UpdateReplacePolicy?: string;
+    Properties: {
+      RoleName: string;
+      AssumeRolePolicyDocument: TrustDoc;
+      ManagedPolicyArns?: unknown;
+      Policies?: unknown;
+    };
+  };
+  const roles = () =>
+    loadIam("iam-deploy-roles.yml").Resources as unknown as Record<
+      string,
+      RoleResource
+    >;
+
+  it("the rule catches the wildcard trust the dev role had", () => {
+    const old: TrustDoc = {
+      Statement: [
+        {
+          Effect: "Allow",
+          Principal: {
+            Federated:
+              "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com",
+          },
+          Action: "sts:AssumeRoleWithWebIdentity",
+          Condition: {
+            StringEquals: { [AUD]: "sts.amazonaws.com" },
+            StringLike: { [SUB]: `${EXPECTED.DeployRoleDev.sub}*` },
+          },
+        },
+      ],
+    };
+    expect(trustViolations(old, EXPECTED.DeployRoleDev.sub)).toEqual(
+      expect.arrayContaining([
+        "a wildcard",
+        "condition operators StringEquals,StringLike",
+      ])
+    );
+  });
+
+  it("defines exactly the two deploy roles, by their existing names", () => {
+    const resources = roles();
+    expect(Object.keys(resources).sort()).toEqual(Object.keys(EXPECTED).sort());
+    for (const [logicalId, { roleName }] of Object.entries(EXPECTED)) {
+      expect(resources[logicalId].Type).toBe("AWS::IAM::Role");
+      expect(resources[logicalId].Properties.RoleName).toBe(roleName);
+    }
+  });
+
+  it.each(Object.entries(EXPECTED))(
+    "%s trusts exactly one subject, with no wildcard",
+    (logicalId, { sub }) => {
+      const doc = roles()[logicalId].Properties.AssumeRolePolicyDocument;
+      expect(trustViolations(doc, sub)).toEqual([]);
+    }
+  );
+
+  it.each(Object.keys(EXPECTED))(
+    "%s survives the stack's removal and owns no permissions",
+    (logicalId) => {
+      const role = roles()[logicalId];
+      // Retain: deleting or replacing the stack must never delete a deploy
+      // role. No ManagedPolicyArns/Policies: this stack would own (and
+      // detach) the role's attachments, which iam.yml makes by name.
+      expect(role.DeletionPolicy).toBe("Retain");
+      expect(role.UpdateReplacePolicy).toBe("Retain");
+      expect(role.Properties.ManagedPolicyArns).toBeUndefined();
+      expect(role.Properties.Policies).toBeUndefined();
+    }
+  );
+
+  it("the dev workflows assume the dev role only from main", () => {
+    // A branch filter naming anything but main would run a job the pinned
+    // trust refuses; workflow_dispatch from another branch is refused too.
+    for (const file of ["deploy-dev.yml", "deploy-site-dev.yml"]) {
+      const wf = fs.readFileSync(
+        path.join(ROOT, ".github/workflows", file),
+        "utf8"
+      );
+      const filters = [...wf.matchAll(/branches:\s*\[([^\]]*)\]/g)].map((m) =>
+        m[1].trim()
+      );
+      expect([file, filters]).toEqual([file, filters.map(() => "main")]);
+      expect(filters.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("every prod job that signs in to AWS runs in the prod environment", () => {
+    const wf = parseDocument(
+      fs.readFileSync(
+        path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+        "utf8"
+      ),
+      { logLevel: "silent" }
+    ).toJS() as {
+      jobs: Record<
+        string,
+        { environment?: unknown; steps?: { uses?: string }[] }
+      >;
+    };
+    const signsIn = Object.entries(wf.jobs).filter(([, job]) =>
+      (job.steps ?? []).some((s) =>
+        (s.uses ?? "").startsWith("aws-actions/configure-aws-credentials")
+      )
+    );
+    expect(signsIn.length).toBeGreaterThan(0);
+    expect(
+      signsIn.filter(([, job]) => job.environment !== "prod").map(([n]) => n)
+    ).toEqual([]);
+  });
+});

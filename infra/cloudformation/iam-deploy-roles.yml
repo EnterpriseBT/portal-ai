@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Portals AI — the GitHub OIDC deploy roles' trust, owned in reviewed code
+  (#1165). The two roles were created in the console, so their trust drifted
+  unreviewed: dev's trusted any branch starting with "main". They are IMPORTED
+  into this stack by an admin as "portalai-iam-deploy-roles" (a deploy role
+  cannot change its own trust), in a companion stack because iam.yml sits at
+  CloudFormation's inline-template limit.
+  Only the trust lives here. Permissions stay where they were: iam.yml and
+  iam-tagging.yml attach their policies by role name, so neither role
+  declares ManagedPolicyArns or Policies (declaring them would make this
+  stack own, and detach, what it doesn't list).
+  Change a deploy role's trust only through this stack.
+  deploy-parity.test.ts pins the rule.
+
+# No Environment parameter: like iam.yml, this stack is account-global and
+# names each env's role literally.
+
+Resources:
+  # ── dev ───────────────────────────────────────────────────
+  # Assumed only by workflow runs on main: deploy-dev.yml (push to main,
+  # dispatch from main) and deploy-site-dev.yml (workflow_run on main,
+  # schedule and repository_dispatch, which run on the default branch).
+  # StringEquals, never StringLike: a branch's sub has no sub-paths, and a
+  # wildcard admitted any branch named main-*.
+  DeployRoleDev:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: github-cicd-deploy-dev
+      Path: /
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:EnterpriseBT/portal-ai:ref:refs/heads/main
+
+  # ── prod ──────────────────────────────────────────────────
+  # Assumed only by jobs in the "prod" GitHub Environment, whose required
+  # reviewers gate every prod deploy (docs/PROD_DEPLOY.runbook.md).
+  DeployRoleProd:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: github-cicd-deploy-prod
+      Path: /
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:EnterpriseBT/portal-ai:environment:prod
