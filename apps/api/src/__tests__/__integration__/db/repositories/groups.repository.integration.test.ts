@@ -116,6 +116,94 @@ describe("groups + user_group repos (#622 slice 1)", () => {
     ]);
   });
 
+  // #1161: the agent called group_set_members and member_set_groups in one
+  // step. Each read a snapshot without the pair and both inserted it; the
+  // second insert hit the partial unique index and its raw SQL reached the
+  // model. A concurrent add of the same pair must be a no-op instead.
+  describe("set writes tolerate a concurrent add of the same pair (#1161)", () => {
+    const liveRows = (gid: string, uid: string) =>
+      userGroupsRepo.findMany(
+        and(
+          eq(schema.userGroup.groupId, gid),
+          eq(schema.userGroup.userId, uid)
+        ),
+        {},
+        db
+      );
+
+    it("group-centric and member-centric writes adding the same pair both succeed", async () => {
+      const g = makeGroup({ name: "Race" });
+      await groupsRepo.create(g as never, db);
+
+      // Two more connections, so the writes really run in two transactions.
+      const connA = postgres(process.env.DATABASE_URL!, { max: 1 });
+      const connB = postgres(process.env.DATABASE_URL!, { max: 1 });
+      const dbA = drizzle(connA, { schema });
+      const dbB = drizzle(connB, { schema });
+      try {
+        let releaseA!: () => void;
+        const aHolds = new Promise<void>((r) => (releaseA = r));
+        let aInserted!: () => void;
+        const aHasInserted = new Promise<void>((r) => (aInserted = r));
+
+        // A adds the pair and holds its transaction open.
+        const a = dbA.transaction(async (tx) => {
+          await userGroupsRepo.setGroupMembers(
+            orgId,
+            g.id,
+            [userId],
+            "system",
+            tx as unknown as DbClient
+          );
+          aInserted();
+          await aHolds;
+        });
+        await aHasInserted;
+
+        // B reads (it can't see A's uncommitted row) and inserts the same
+        // pair, which waits on A's unique-index entry.
+        const b = dbB.transaction(async (tx) => {
+          await userGroupsRepo.setUserGroups(
+            orgId,
+            userId,
+            [g.id],
+            "system",
+            tx as unknown as DbClient
+          );
+        });
+        await new Promise((r) => setTimeout(r, 300));
+        releaseA();
+
+        await expect(a).resolves.toBeUndefined();
+        await expect(b).resolves.toBeUndefined();
+      } finally {
+        await connA.end();
+        await connB.end();
+      }
+      expect(await liveRows(g.id, userId)).toHaveLength(1);
+    });
+
+    it("setGroupMembers re-adding a live member is a no-op", async () => {
+      const g = makeGroup({ name: "Again" });
+      await groupsRepo.create(g as never, db);
+      await userGroupsRepo.setGroupMembers(orgId, g.id, [userId], "system", db);
+      await expect(
+        userGroupsRepo.setGroupMembers(orgId, g.id, [userId], "system", db)
+      ).resolves.toEqual({ added: [], removed: [] });
+      expect(await liveRows(g.id, userId)).toHaveLength(1);
+    });
+
+    it("setUserGroups re-adding a live group is a no-op", async () => {
+      const g = makeGroup({ name: "Twice" });
+      await groupsRepo.create(g as never, db);
+      await userGroupsRepo.setUserGroups(orgId, userId, [g.id], "system", db);
+      await expect(
+        userGroupsRepo.setUserGroups(orgId, userId, [g.id], "system", db)
+      ).resolves.toEqual({ added: [], removed: [] });
+      expect(await liveRows(g.id, userId)).toHaveLength(1);
+    });
+  });
+
   it("policy_attachments admits a group principal (migration CHECK)", async () => {
     const g = makeGroup();
     await groupsRepo.create(g as never, db);

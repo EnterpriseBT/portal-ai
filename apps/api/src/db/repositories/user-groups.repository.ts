@@ -4,7 +4,7 @@
  * set-the-set membership writers land in #622 slice 5.
  */
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { UserGroupModelFactory } from "@portalai/core/models";
 
 import { userGroup, groups } from "../schema/index.js";
@@ -85,8 +85,10 @@ export class UserGroupsRepository extends Repository<
     return (await this.findUserIdsByGroup(groupId, client)).length;
   }
 
-  /** Set a group's membership (group-centric). Soft-deletes removed rows,
-   *  inserts added ones (the partial-unique index makes a re-add a no-op). */
+  /** Set a group's membership (group-centric). Soft-deletes removed rows and
+   *  inserts added ones with ON CONFLICT DO NOTHING against the partial unique
+   *  index, so a concurrent add of the same pair (the member-centric mirror
+   *  in the same agent step) is a no-op, not a unique violation (#1161). */
   async setGroupMembers(
     organizationId: string,
     groupId: string,
@@ -113,7 +115,7 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.createMany(rows as never, client);
+      await this.insertIgnoringLive(rows, client);
     }
     return { added: toAdd, removed: toRemove.map((r) => r.userId) };
   }
@@ -149,9 +151,25 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.createMany(rows as never, client);
+      await this.insertIgnoringLive(rows, client);
     }
     return { added: toAdd, removed: toRemove.map((r) => r.groupId) };
+  }
+
+  /** Insert memberships, skipping a (user, group) pair that is already live.
+   *  The partial unique index is only matched when the conflict clause
+   *  restates its predicate (#1161). */
+  private async insertIgnoringLive(
+    rows: unknown[],
+    client: DbClient
+  ): Promise<void> {
+    await (client as typeof db)
+      .insert(userGroup)
+      .values(rows as never)
+      .onConflictDoNothing({
+        target: [userGroup.userId, userGroup.groupId],
+        where: sql`deleted IS NULL`,
+      });
   }
 
   /** Soft-delete every live membership of a group — the #622 delete cascade. */
