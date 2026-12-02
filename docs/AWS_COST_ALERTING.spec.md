@@ -138,7 +138,7 @@ Account-global and applied by an admin, like `portalai-iam`. It is a separate te
   | ECS | `ecs:UntagResource`, `ListTagsForResource` on the env's cluster, service and task-definition ARNs (`TagResource` is already granted) |
   | ELB | `elasticloadbalancing:AddTags`, `RemoveTags` (`DescribeTags` is covered by the existing `Describe*`) |
 
-  - **Gaps:** if the first tagged dev deploy hits AccessDenied for an action not listed here, add it to this policy, scoped the same way. The plan's dev dispatch is where that surfaces.
+  - **Gaps:** if the first tagged dev deploy hits AccessDenied for an action not listed here, add it to this policy, scoped the same way. IAM's policy simulator covers the predicted actions before merge; the first `deploy-dev` after merge is where an unpredicted one surfaces.
 - **New `DeployProdSnapshotPrunePolicy`** (`portalai-deploy-prod-snapshot-prune`, `Roles: [github-cicd-deploy-prod]`), one statement `RdsPremigrateSnapshotPrune`: `rds:DeleteDBSnapshot` on `arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*`. Deletion is limited to that prefix; automated backups and the instance are out of reach.
 
 ### `infra/cloudformation/backend.yml`
@@ -248,7 +248,7 @@ CloudFront tagging also carries a tag-key condition (only `Project` and `Env`), 
 
 - **A tagged deploy fails on a missing tag permission.** It fails closed: the stack rolls back and the app is untouched.
   - Detection: the CloudFormation event names the action.
-  - Fix: add it to the env's tagging policy, scoped to that env, and re-apply `iam-tagging.yml`. The dev dispatch surfaces this before prod.
+  - Fix: add it to the env's tagging policy, scoped to that env, and re-apply `iam-tagging.yml`. The first `deploy-dev` after merge surfaces this before any prod release.
 - **Tag permissions used for access.** Tags already gate SSM sessions (`aws:ResourceTag/Name`). The new policies grant no EC2 actions (test 21), and nothing in this ticket writes a `Name` tag, so who can open a bastion session doesn't change.
 - **R1 OOM on a large import.**
   - Detection: exit code 137 in the task's `stoppedReason` and a failed import job.

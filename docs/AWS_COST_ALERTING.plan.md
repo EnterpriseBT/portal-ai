@@ -27,7 +27,7 @@ The templates and workflows aren't TypeScript, so their "type-check" is the pari
 **Sequencing rationale**
 
 1. **IAM tagging policies + snapshot-prune permission.** They go first because the first tagged deploy fails closed without them, and an admin must apply them before any dispatch.
-2. **`--tags` on every deploy, task-tag propagation and the network-posture pins.** This needs slice 1 applied before its dev dispatch. The pins land here so every later slice runs under them.
+2. **`--tags` on every deploy, task-tag propagation and the network-posture pins.** It needs slice 1 applied before the first tagged deploy, which is the `deploy-dev` that runs on merge. The pins land here so every later slice runs under them.
 3. **`cost.yml`, the runbook section and the console cleanup.** Independent of the tags in code, but the runbook documents the whole admin sequence, so it follows slices 1–2.
 4. **`cli-env` secret tagging.** A leaf change in a package of its own. It sits after the runbook, which already names the backfill.
 5. **R1 + R7 in `deploy-prod.yml`.** Prod-only. It reaches prod only with the first release after merge, and touches the same workflow slice 2 tagged.
@@ -91,14 +91,14 @@ Every workflow deploy carries `Project` and `Env`. ECS tasks inherit them. Tests
 3. Lint + type-check. Re-run the existing "no comments inside continued arguments" and "stated sizing" rules, which must stay green.
 
 **Then (operator):**
-- Dispatch `deploy-dev` from this branch (`gh workflow run deploy-dev.yml --ref chore/1160-aws-cost-alerting`).
-- **Watch for AccessDenied.** Any AccessDenied in a stack's events names a missing tag action. Add it to slice 1's policy scoped to dev, amend slice 1's commit or add a fix commit, have the admin re-apply `iam-tagging.yml`, and re-dispatch.
+- **A branch can't deploy.** The dev deploy role trusts only runs from `main` (a branch dispatch, run 46777582800, was refused at sign-in before deploying anything), so slice 2 is verified in two steps.
+- **Before merge (done 2026-12-02):** IAM's policy simulator, run against the deploy roles' live policies and the real resource ARNs. The dev role may tag every dev resource type the stacks hold. It's denied on prod's cache and database, on any snapshot delete, and on CloudFront tag keys other than `Project`/`Env`. The prod role may delete only `portalai-prod-premigrate-*` snapshots.
+- **After merge:** the first `deploy-dev` on `main` is the real check. Watch it. An AccessDenied in a stack's events names an action CloudFormation calls beyond the simulated set, and that stack rolls back with the app untouched. Add the action to `iam-tagging.yml` scoped to dev, have the admin re-apply it, and re-run.
 - Confirm afterwards that a dev resource of each type (ElastiCache group, RDS instance, CloudFront distribution, a running task) shows `Project` and `Env`.
 
 **Done when:**
-- cases 9–11 and 15–18 pass;
-- the dev dispatch is green, with E2E and `verify-login` green;
-- dev resources and tasks carry the tags.
+- cases 9–11 and 15–18 pass, and the policy simulation shows the actions allowed and the scoping held (before merge);
+- the first `deploy-dev` on `main` is green, with E2E and `verify-login` green, and dev resources and tasks carry the tags (after merge).
 
 **Risk:**
 - **Gaps in the tagging permissions** surface only on the live dispatch. That's why it runs on dev before merge; prod sees the same actions with the prod ARNs, and slice 1's prod policy mirrors dev's.
@@ -136,7 +136,7 @@ The account-level alerting stack and the operator documentation for the whole on
 2. deploy `cost.yml` with the alert address;
 3. confirm the subscription from the email;
 4. `aws sns publish` a test message and see it arrive;
-5. activate the `Project` and `Env` cost-allocation tags. They appear about 24h after slice 2's dev dispatch first used them; if they aren't listed yet, do it the next day.
+5. activate the `Project` and `Env` cost-allocation tags. They appear about 24h after the first tagged deploy uses them, so this step runs after merge; if they aren't listed yet, do it the next day.
 
 **Done when:**
 - cases 1–8 pass;
@@ -219,7 +219,7 @@ Prod task memory drops to 4 GB. Pre-migration snapshots are tagged at creation a
 | Slice | Lands | Gate |
 |---|---|---|
 | 1 | IAM tagging policies, snapshot-prune permission, release note | 19–23 green; admin applies `iam-tagging.yml` |
-| 2 | `--tags` everywhere, task-tag propagation, network-posture pins | 9–11, 15–18 green; dev dispatch green with resources tagged |
+| 2 | `--tags` everywhere, task-tag propagation, network-posture pins | 9–11, 15–18 green; policy simulation clean; first `deploy-dev` after merge green with resources tagged |
 | 3 | `cost.yml`, the runbook section | 1–8 green; console alerting gone, test email received, tags active |
 | 4 | `cli-env` secret tags | 24–27 green; secrets backfilled |
 | 5 | Prod 4 GB, snapshot tags and prune, pricing table | 12–14 green; first prod release verified |
@@ -229,7 +229,7 @@ Prod task memory drops to 4 GB. Pre-migration snapshots are tagged at creation a
 ## Cross-slice notes
 
 - **Admin-only steps need explicit go-ahead.** Applying `iam-tagging.yml`, deleting the console alerting, deploying `cost.yml`, activating tags and backfilling secrets are account changes. The agent's Admin credentials can run them, but each runs only when the user says to. The email address is typed at deploy time and never written to a file.
-- **Dispatching from a branch deploys the branch's app code to app-dev too.** That's intended here, but don't merge another PR to `main` mid-verification: `deploy-dev` on `main` would redeploy without the tags and drop them from the stacks.
+- **The dev deploy role trusts only runs from `main`.** So no slice can be proven by a real deploy before merge. Pre-merge evidence is the policy simulation; the real check is the first `deploy-dev` after merge, which should be watched.
 - **Doc sync, all in this PR:**
   - `docs/AWS_CLI_OPS.md` (slice 3) and `docs/TIER_PRICING_MODEL.md` (slice 5);
   - `README.md`'s infra table still says "VPC, subnets, NAT gateway" for the network stack, which stays true;
