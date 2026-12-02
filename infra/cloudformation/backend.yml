@@ -694,6 +694,10 @@ Resources:
       DesiredCount: !Ref DesiredCount
       LaunchType: FARGATE
       EnableExecuteCommand: true
+      # #1160: tasks carry the stack's Project/Env tags, so Cost Explorer can
+      # split Fargate spend by env.
+      PropagateTags: SERVICE
+      EnableECSManagedTags: true
       HealthCheckGracePeriodSeconds: 120
       NetworkConfiguration:
         AwsvpcConfiguration:

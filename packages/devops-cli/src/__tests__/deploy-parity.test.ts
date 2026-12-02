@@ -1656,3 +1656,139 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
     }
   });
 });
+
+// #1160: Cost Explorer splits spend by these tags. `aws cloudformation
+// deploy` doesn't keep a stack's tags across deploys, so a call without
+// `--tags` can drop them; every call must carry both keys.
+describe("every stack deploy carries the cost-allocation tags (#1160)", () => {
+  const WORKFLOWS = [
+    "deploy-dev.yml",
+    "deploy-prod.yml",
+    "deploy-static-site.yml",
+  ];
+  /** Stacks both envs use; their cost can't honestly be split. */
+  const SHARED = [
+    "portalai-dev-dns-certs",
+    "portalai-dns-email",
+    "portalai-demo-toolpack",
+  ];
+
+  function expectedEnv(stack: string): string {
+    if (SHARED.includes(stack)) return "shared";
+    if (stack === "portalai-${{ inputs.environment }}-site")
+      return "${{ inputs.environment }}";
+    const m = /^portalai-(dev|prod)-/.exec(stack);
+    if (!m) throw new Error(`no Env rule for stack ${stack}`);
+    return m[1];
+  }
+
+  /** Each deploy's arguments, up to its final flag. */
+  function deploys(file: string): Array<{ stack: string; args: string }> {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows", file),
+      "utf8"
+    );
+    return (
+      body
+        .split("aws cloudformation deploy")
+        .slice(1)
+        // A real call continues onto the next line; a comment quoting the
+        // command doesn't.
+        .filter((chunk) => /^\s*\\\n/.test(chunk))
+        .map((chunk) => ({
+          // The static-site stack name holds an expression with spaces.
+          stack: /--stack-name\s+(.+?)\s*\\?\n/.exec(chunk)![1],
+          args: chunk.slice(0, chunk.indexOf("--no-fail-on-empty-changeset")),
+        }))
+    );
+  }
+
+  it("finds every deploy in the three workflows", () => {
+    expect(WORKFLOWS.flatMap(deploys).length).toBeGreaterThanOrEqual(15);
+  });
+
+  it.each(WORKFLOWS)("%s tags every stack with Project and its Env", (file) => {
+    for (const { stack, args } of deploys(file)) {
+      expect([stack, args]).toEqual([
+        stack,
+        expect.stringContaining(
+          `--tags Project=portalai Env=${expectedEnv(stack)}`
+        ),
+      ]);
+    }
+  });
+
+  it("never tags a prod deploy as dev or shared", () => {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+    expect(body).not.toMatch(/Env=(dev|shared)\b/);
+  });
+});
+
+// #1160 dropped moving the API into public subnets (and removing the NAT):
+// it would leave one security group as the only barrier, raise AWS
+// best-practice findings, and give up the fixed egress IP. These pin the
+// posture so a later cost change can't loosen it silently.
+describe("the network posture stays private (#1160)", () => {
+  function loadCfn(file: string): {
+    Resources: Record<
+      string,
+      { Condition?: string; Properties: Record<string, unknown> }
+    >;
+  } {
+    const doc = parseDocument(
+      fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
+      { logLevel: "silent" }
+    );
+    expect(doc.errors).toHaveLength(0);
+    return doc.toJS({ maxAliasCount: -1 });
+  }
+
+  it("runs API tasks in private subnets with no public IP, and tags them", () => {
+    const svc = loadCfn("backend.yml").Resources.ECSService.Properties as {
+      NetworkConfiguration: {
+        AwsvpcConfiguration: { AssignPublicIp: string; Subnets: unknown };
+      };
+      PropagateTags?: string;
+      EnableECSManagedTags?: boolean;
+    };
+    const net = svc.NetworkConfiguration.AwsvpcConfiguration;
+    expect(net.AssignPublicIp).toBe("DISABLED");
+    expect(JSON.stringify(net.Subnets)).toContain("PrivateSubnet1");
+    expect(JSON.stringify(net.Subnets)).toContain("PrivateSubnet2");
+    expect(JSON.stringify(net.Subnets)).not.toContain("PublicSubnet");
+    expect(svc.PropagateTags).toBe("SERVICE");
+    expect(svc.EnableECSManagedTags).toBe(true);
+  });
+
+  it("admits task traffic only from the load balancer", () => {
+    const sg = loadCfn("backend.yml").Resources.ECSSecurityGroup.Properties as {
+      SecurityGroupIngress: Array<Record<string, unknown>>;
+    };
+    expect(sg.SecurityGroupIngress).toHaveLength(1);
+    expect(sg.SecurityGroupIngress[0].SourceSecurityGroupId).toBeDefined();
+    expect(sg.SecurityGroupIngress[0].CidrIp).toBeUndefined();
+  });
+
+  it("keeps the bastion private with no inbound rule", () => {
+    const r = loadCfn("bastion.yml").Resources;
+    expect(JSON.stringify(r.BastionInstance.Properties.SubnetId)).toContain(
+      "PrivateSubnet1"
+    );
+    expect(
+      r.BastionSecurityGroup.Properties.SecurityGroupIngress
+    ).toBeUndefined();
+  });
+
+  it("always routes private egress through the NAT gateway", () => {
+    const r = loadCfn("network.yml").Resources;
+    expect(r.NatGateway).toBeDefined();
+    expect(r.NatGateway.Condition).toBeUndefined();
+    expect(r.PrivateDefaultRoute.Condition).toBeUndefined();
+    expect(
+      JSON.stringify(r.PrivateDefaultRoute.Properties.NatGatewayId)
+    ).toContain("NatGateway");
+  });
+});
