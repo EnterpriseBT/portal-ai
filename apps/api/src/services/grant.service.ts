@@ -11,6 +11,7 @@
 import { PermissionGrantModelFactory } from "@portalai/core/models";
 import type {
   ShareGrantRequest,
+  ShareGrantReplaced,
   ShareGrantee,
   GrantAccess,
   GrantView,
@@ -18,6 +19,8 @@ import type {
 } from "@portalai/core/contracts";
 
 import { DbService } from "./db.service.js";
+import { sql } from "drizzle-orm";
+import { entityLockKey } from "../db/advisory-lock.util.js";
 import {
   PermissionService,
   type PermissionContext,
@@ -43,6 +46,27 @@ const accessVerbs = (access: GrantAccess): ("read" | "write")[] =>
 
 const deriveAccess = (rows: PermissionGrantSelect[]): GrantAccess =>
   rows.some((r) => r.verb === "write") ? "read-write" : "read";
+
+/**
+ * #1161: the share a re-share replaces, as the access it conveyed. Only an
+ * unconditioned allow of read (and write) is a share; a deny, a conditioned
+ * grant or another verb is not, and naming it "read" would make an undo hand
+ * out access the principal never had. Null when nothing share-shaped was
+ * there.
+ */
+const replacedShare = (
+  rows: PermissionGrantSelect[]
+): ShareGrantReplaced | null => {
+  const shareRows = rows.filter(
+    (r) =>
+      r.effect === "allow" &&
+      r.condition == null &&
+      (r.verb === "read" || r.verb === "write")
+  );
+  return shareRows.some((r) => r.verb === "read")
+    ? { access: deriveAccess(shareRows) }
+    : null;
+};
 
 export class GrantService {
   /** Resolve the shareable object + its `createdBy` (for the ownership
@@ -132,7 +156,7 @@ export class GrantService {
     caller: PermissionContext,
     req: ShareGrantRequest,
     auditCtx: GrantAuditContext
-  ): Promise<GrantView> {
+  ): Promise<{ grant: GrantView; replaced: ShareGrantReplaced | null }> {
     const { resourceType, resourceId, grantee, access } = req;
     const object = await GrantService.resolveObject(
       caller,
@@ -173,7 +197,34 @@ export class GrantService {
 
     // #829: a curated view conveys its projection through the view itself,
     // so sharing it writes only this grant.
+    // #1161: read the share being replaced in the same transaction that
+    // deletes it, so `replaced` is exactly what this share replaced. The
+    // advisory lock serialises two shares of one object to one principal:
+    // without it both read the same old rows, both delete, both insert, and
+    // both report the same `replaced`.
+    let replaced: ShareGrantReplaced | null = null;
     const created = await DbService.transaction(async (tx) => {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${entityLockKey(
+          [
+            "grant-share",
+            caller.organizationId,
+            principal.principalType,
+            principal.principalId,
+            resourceType,
+            resourceId,
+          ].join(":")
+        )})`
+      );
+      const existing = await DbService.repository.permissionGrants.findShare(
+        caller.organizationId,
+        principal.principalType,
+        principal.principalId,
+        resourceType,
+        resourceId,
+        tx
+      );
+      replaced = replacedShare(existing);
       await DbService.repository.permissionGrants.hardDeleteShare(
         caller.organizationId,
         principal.principalType,
@@ -200,15 +251,19 @@ export class GrantService {
         principalType: principal.principalType,
         principalId: principal.principalId,
         access,
+        replacedAccess: (replaced as ShareGrantReplaced | null)?.access ?? null,
       },
     });
 
     return {
-      id: created[0].id,
-      principalType: principal.principalType,
-      principalId: principal.principalId,
-      principalLabel: principal.label,
-      access,
+      grant: {
+        id: created[0].id,
+        principalType: principal.principalType,
+        principalId: principal.principalId,
+        principalLabel: principal.label,
+        access,
+      },
+      replaced,
     };
   }
 

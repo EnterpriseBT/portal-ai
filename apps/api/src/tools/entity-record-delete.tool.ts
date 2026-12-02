@@ -9,6 +9,7 @@ import {
   assertWriteCapability,
 } from "../utils/resolve-capabilities.util.js";
 import { Repository } from "../db/repositories/base.repository.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
   connectorEntityId: z
@@ -62,7 +63,10 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
               for (const item of groupItems) {
                 failures.push({
                   index: items.indexOf(item),
-                  error: err.message ?? "Scope/capability check failed",
+                  ...toolFailure(err, {
+                    tool: "entity_record_delete",
+                    fallback: "Scope/capability check failed",
+                  }),
                 });
               }
             }
@@ -122,7 +126,10 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: any) {
-          return { error: err.message ?? "Failed to delete records" };
+          return toolFailure(err, {
+            tool: "entity_record_delete",
+            fallback: "Failed to delete records",
+          });
         }
       },
     });

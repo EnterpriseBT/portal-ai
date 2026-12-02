@@ -57,7 +57,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { email, role } = this.validate(input);
           const inv = await SeatService.invite(
             ctx,
@@ -85,7 +85,7 @@ export class InvitationListTool extends Tool<typeof ListInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: () =>
-        runRbac(async () => ({
+        runRbac(this.slug, async () => ({
           invitations: (await SeatService.listInvitations(ctx)).map((inv) => ({
             invitationId: inv.id,
             email: inv.email,
@@ -112,7 +112,7 @@ export class InvitationShowTool extends Tool<typeof InvitationIdInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { invitationId } = this.validate(input);
           return toInvitationBlockContent(
             await SeatService.getPendingInvitation(ctx, invitationId)
@@ -137,7 +137,7 @@ export class InvitationRevokeTool extends Tool<typeof InvitationIdInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { invitationId } = this.validate(input);
           await SeatService.revoke(ctx, invitationId, AGENT_AUDIT);
           // #1156: a card naming the invitee.

@@ -14,6 +14,9 @@ import { Repository } from "../db/repositories/base.repository.js";
 import { wideTableReconcilerService } from "../services/wide-table-reconciler.service.js";
 import { unwrapPgError } from "../utils/pg-error.util.js";
 import { createLogger } from "../utils/logger.util.js";
+import { ApiError } from "../services/http.service.js";
+import { ApiCode } from "../constants/api-codes.constants.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "connector-entity-create-tool" });
 
@@ -206,7 +209,12 @@ export class ConnectorEntityCreateTool extends Tool<typeof InputSchema> {
             // A key taken between the check above and this insert trips the
             // unique index: still "already exists", never an update.
             if (unwrapPgError(err).code === "23505") {
-              throw new Error(alreadyExists(null));
+              // #1161: a 409 refusal, so toolFailure relays its message.
+              throw new ApiError(
+                409,
+                ApiCode.CONNECTOR_ENTITY_KEY_CONFLICT,
+                alreadyExists(null)
+              );
             }
             throw err;
           });
@@ -249,9 +257,10 @@ export class ConnectorEntityCreateTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: unknown) {
-          const message =
-            err instanceof Error ? err.message : "Failed to create entities";
-          return { error: message };
+          return toolFailure(err, {
+            tool: "connector_entity_create",
+            fallback: "Failed to create entities",
+          });
         }
       },
     });

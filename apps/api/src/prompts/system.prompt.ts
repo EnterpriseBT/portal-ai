@@ -258,6 +258,20 @@ function geocodingGuidance(ctx: StationContext): string[] {
  * entity data), so the section tells the agent its own tools come first. Keep
  * each phrase to what only that pack does.
  */
+/**
+ * #1161: a share replaces the principal's earlier share, so an "undo" that
+ * revoked the new grant left the person with no access. The share tools
+ * return `replaced`; the agent restores it. Stated in both the access and the
+ * view sections, since either pack can share.
+ */
+const SHARE_UNDO_RULE =
+  "A share **replaces** the principal's earlier share on that object. " +
+  "`grant_share` and `curated_view_share` return `replaced`: the access the " +
+  "principal had before (null when they had none). To undo a share, use it: " +
+  "if `replaced` names an access level, share again at that level; revoke " +
+  "only when `replaced` is null. Revoking a share that replaced earlier " +
+  "access leaves the person with none.";
+
 export const PACK_ELSEWHERE: Record<BuiltinToolpackSlug, string> = {
   data_query: "SQL queries on entity data",
   visualize: "charts",
@@ -697,6 +711,8 @@ export const PACK_PROMPT_SECTIONS: Record<
           "a permission error you should relay as an upgrade prompt."
       );
       lines.push("");
+      lines.push(SHARE_UNDO_RULE);
+      lines.push("");
       return lines;
     },
   },
@@ -808,6 +824,8 @@ export const PACK_PROMPT_SECTIONS: Record<
           'If several members match, ask which one. "The org" or "the ' +
           'team" is { "type": "team" }. Never guess a `userId`.'
       );
+      lines.push("");
+      lines.push(SHARE_UNDO_RULE);
       lines.push("");
       lines.push(
         "**`sql_query` reads only views attached to this station.** When the " +

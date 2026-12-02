@@ -297,11 +297,14 @@ describe("rbac_management relationship results (#1156)", () => {
 
   it("grant_share shares the resource with the principal, linking a station", async () => {
     grantShare.mockResolvedValue({
-      id: "gr-1",
-      principalType: "user",
-      principalId: "u-2",
-      principalLabel: "bo@example.com",
-      access: "read",
+      grant: {
+        id: "gr-1",
+        principalType: "user",
+        principalId: "u-2",
+        principalLabel: "bo@example.com",
+        access: "read",
+      },
+      replaced: null,
     });
     labels.resource.mockResolvedValue({
       label: "Sales",
@@ -323,6 +326,7 @@ describe("rbac_management relationship results (#1156)", () => {
           entityId: "s-1",
           label: "Sales",
           ref: { type: "station", id: "s-1" },
+          summary: { access: "read" },
         },
       ],
       target: { entity: "member", label: "bo@example.com" },
@@ -334,16 +338,55 @@ describe("rbac_management relationship results (#1156)", () => {
         principalLabel: "bo@example.com",
         access: "read",
       },
+      // #1161: nothing was replaced, so an undo is a revoke.
+      replaced: null,
+    });
+  });
+
+  it("grant_share over an earlier share says what it replaced, on the card and for an undo (#1161)", async () => {
+    grantShare.mockResolvedValue({
+      grant: {
+        id: "gr-3",
+        principalType: "user",
+        principalId: "u-2",
+        principalLabel: "bo@example.com",
+        access: "read-write",
+      },
+      replaced: { access: "read" },
+    });
+    labels.resource.mockResolvedValue({
+      label: "Sales",
+      ref: { type: "station", id: "s-1" },
+    });
+    const r = await exec(new GrantShareTool().build(ctx), {
+      resourceType: "station",
+      resourceId: "s-1",
+      grantee: { type: "user", userId: "u-2" },
+      access: "read-write",
+    });
+    expect(MutationToolResultSchema.safeParse(r).success).toBe(true);
+    expect(r).toMatchObject({
+      operation: "shared",
+      items: [
+        {
+          entityId: "s-1",
+          summary: { access: "read-write", previously: "read" },
+        },
+      ],
+      replaced: { access: "read" },
     });
   });
 
   it("grant_share with the team names it 'the team', as a revoke does", async () => {
     grantShare.mockResolvedValue({
-      id: "gr-2",
-      principalType: "role",
-      principalId: "sysrole:org-1:member",
-      principalLabel: "The team",
-      access: "read",
+      grant: {
+        id: "gr-2",
+        principalType: "role",
+        principalId: "sysrole:org-1:member",
+        principalLabel: "The team",
+        access: "read",
+      },
+      replaced: null,
     });
     labels.resource.mockResolvedValue({
       label: "Sales",

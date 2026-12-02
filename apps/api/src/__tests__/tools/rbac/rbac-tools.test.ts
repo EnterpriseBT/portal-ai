@@ -14,6 +14,15 @@ import type { PermissionContext } from "../../../services/permission.service.js"
 
 const policyCreate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const policyList = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const logError = jest.fn();
+jest.unstable_mockModule("../../../utils/logger.util.js", () => ({
+  createLogger: () => ({
+    error: logError,
+    warn: jest.fn(),
+    info: jest.fn(),
+    debug: jest.fn(),
+  }),
+}));
 jest.unstable_mockModule("../../../services/policy.service.js", () => ({
   PolicyService: { create: policyCreate, list: policyList },
 }));
@@ -142,7 +151,7 @@ describe("rbac_management tools (#629)", () => {
     });
   });
 
-  it("a 5xx is relayed as a bare internal error: its text and code stay on the server (#847)", async () => {
+  it("a 5xx is relayed generically with TOOL_EXECUTION_FAILED: its text and code stay on the server (#847, #1161)", async () => {
     policyCreate.mockRejectedValue(
       new ApiError(
         500,
@@ -154,16 +163,33 @@ describe("rbac_management tools (#629)", () => {
       name: "P",
       statements: validStatements,
     });
-    expect(r).toEqual({ error: "Internal server error" });
+    expect(r).toEqual({
+      error: "The access operation failed.",
+      code: ApiCode.TOOL_EXECUTION_FAILED,
+    });
+    expect(JSON.stringify(r)).not.toContain("seat entitlement");
   });
 
-  it("a non-ApiError failure is relayed as { error } with no code (#847)", async () => {
-    policyCreate.mockRejectedValue(new Error("connection reset"));
+  it("a non-ApiError failure never relays its text: generic message, TOOL_EXECUTION_FAILED (#1161)", async () => {
+    policyCreate.mockRejectedValue(
+      new Error(
+        'Failed query: insert into "user_group" values ($1) returning "id"'
+      )
+    );
     const r = await exec(new PolicyCreateTool().build(ctx, null), {
       name: "P",
       statements: validStatements,
     });
-    expect(r).toEqual({ error: "connection reset" });
+    expect(r).toEqual({
+      error: "The access operation failed.",
+      code: ApiCode.TOOL_EXECUTION_FAILED,
+    });
+    expect(JSON.stringify(r)).not.toContain("insert into");
+    // The original is logged, naming the tool that failed (#1161).
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ tool: "policy_create" }),
+      expect.any(String)
+    );
   });
 
   it("invalid input is returned as { error }, not a throw", async () => {
@@ -229,7 +255,10 @@ describe("rbac_management tools (#629)", () => {
   });
 
   it("grant_share routes to GrantService.share with the caller ctx", async () => {
-    grantShare.mockResolvedValue({ id: "g_1", principalLabel: "The team" });
+    grantShare.mockResolvedValue({
+      grant: { id: "g_1", principalLabel: "The team" },
+      replaced: null,
+    });
     const input = {
       resourceType: "station" as const,
       resourceId: "st_1",
@@ -247,8 +276,9 @@ describe("rbac_management tools (#629)", () => {
       success: true,
       operation: "shared",
       entity: "station",
-      items: [{ entityId: "st_1", label: "st_1" }],
+      items: [{ entityId: "st_1", label: "st_1", summary: { access: "read" } }],
       target: { entity: "the team" },
+      replaced: null,
       grant: { id: "g_1", principalLabel: "The team" },
     });
   });

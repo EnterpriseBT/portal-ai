@@ -2,6 +2,9 @@
 /* global AbortController */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+import { ApiError } from "../../services/http.service.js";
+import { ApiCode } from "../../constants/api-codes.constants.js";
+
 const mockAssertStationScope = jest.fn<any>().mockResolvedValue(undefined);
 const mockAssertWriteCapability = jest.fn<any>().mockResolvedValue(undefined);
 const mockFindById = jest.fn<any>().mockResolvedValue({
@@ -147,8 +150,12 @@ describe("FieldMappingDeleteTool", () => {
   });
 
   it("#802: a mapping a curated view uses is refused with the reason, nothing deleted", async () => {
+    // The real refusal: a 409 from CuratedViewDependencyService, which
+    // toolFailure relays with its message and code (#1161).
     mockValidateDelete.mockRejectedValueOnce(
-      new Error(
+      new ApiError(
+        409,
+        ApiCode.FIELD_MAPPING_DELETE_IN_VIEW,
         'Cannot delete field mapping "Name": 1 curated view uses it. Edit or delete that view first.'
       )
     );
@@ -160,6 +167,7 @@ describe("FieldMappingDeleteTool", () => {
       {
         index: 0,
         error: expect.stringContaining("curated view uses it"),
+        code: ApiCode.FIELD_MAPPING_DELETE_IN_VIEW,
       },
     ]);
     expect(mockExecuteDelete).not.toHaveBeenCalled();

@@ -16,6 +16,7 @@ import { RevalidationService } from "../services/revalidation.service.js";
 import { changesValidationRule } from "../services/field-mappings/reconcile.js";
 import { wideTableReconcilerService } from "../services/wide-table-reconciler.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { toolFailure } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "field-mapping-update-tool" });
 
@@ -127,7 +128,10 @@ export class FieldMappingUpdateTool extends Tool<typeof InputSchema> {
                 if (m && m.connectorEntityId === entityId) {
                   failures.push({
                     index: i,
-                    error: err.message ?? "Scope/capability check failed",
+                    ...toolFailure(err, {
+                      tool: "field_mapping_update",
+                      fallback: "Scope/capability check failed",
+                    }),
                   });
                 }
               }
@@ -233,11 +237,10 @@ export class FieldMappingUpdateTool extends Tool<typeof InputSchema> {
             })),
           };
         } catch (err: unknown) {
-          const message =
-            err instanceof Error
-              ? err.message
-              : "Failed to update field mappings";
-          return { error: message };
+          return toolFailure(err, {
+            tool: "field_mapping_update",
+            fallback: "Failed to update field mappings",
+          });
         }
       },
     });

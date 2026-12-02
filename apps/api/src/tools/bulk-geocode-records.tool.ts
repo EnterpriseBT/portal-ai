@@ -15,6 +15,7 @@ import { JobLockService } from "../services/job-lock.service.js";
 import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { bulkPreflightEnvelope } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
 
@@ -66,21 +67,10 @@ export interface BulkGeocodeToolDeps {
 }
 
 function toEnvelope(err: unknown): Record<string, unknown> {
-  if (err instanceof ApiError) {
-    return {
-      success: false,
-      message: err.message,
-      code: err.code,
-      ...(err.recommendation ? { recommendation: err.recommendation } : {}),
-      ...(err.details ? { details: err.details } : {}),
-    };
-  }
-  const e = err as Error;
-  return {
-    success: false,
-    message: e?.message ?? "Unknown failure during bulk_geocode pre-flight.",
-    code: "BULK_JOB_PREFLIGHT_FAILED",
-  };
+  return bulkPreflightEnvelope(err, {
+    tool: "bulk_geocode_records",
+    fallback: "The bulk geocode couldn't start.",
+  });
 }
 
 /**

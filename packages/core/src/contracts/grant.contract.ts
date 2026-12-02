@@ -61,8 +61,18 @@ export const GrantViewSchema = z.object({
 });
 export type GrantView = z.infer<typeof GrantViewSchema>;
 
-/** `POST /api/grants` response — the created/updated share. */
-export const ShareGrantResponseSchema = z.object({ grant: GrantViewSchema });
+/** The share a `POST /api/grants` replaced, or null when the principal had
+ *  none on the object (#1161). A share replaces the principal's earlier
+ *  share, so undoing one means re-sharing at this access, not revoking. */
+export const ShareGrantReplacedSchema = z.object({ access: GrantAccessSchema });
+export type ShareGrantReplaced = z.infer<typeof ShareGrantReplacedSchema>;
+
+/** `POST /api/grants` response — the created/updated share, and what it
+ *  replaced. */
+export const ShareGrantResponseSchema = z.object({
+  grant: GrantViewSchema,
+  replaced: ShareGrantReplacedSchema.nullable(),
+});
 export type ShareGrantResponse = z.infer<typeof ShareGrantResponseSchema>;
 
 /** `GET /api/grants?resourceType&resourceId` response — who it's shared with. */

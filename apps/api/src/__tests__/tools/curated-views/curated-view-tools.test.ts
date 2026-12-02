@@ -391,7 +391,10 @@ describe("view_management tools (#645)", () => {
   });
 
   it("curated_view_share grants with the agent audit stamp", async () => {
-    grantShare.mockResolvedValue({ id: "g-1", access: "read" });
+    grantShare.mockResolvedValue({
+      grant: { id: "g-1", access: "read" },
+      replaced: null,
+    });
     const r = await exec(new CuratedViewShareTool().build(ctx), {
       curatedViewId: "cv-1",
       grantee: { type: "team" },
@@ -964,10 +967,36 @@ describe("view_management change cards (#1156)", () => {
     expect(r.items[0].ref).toBeUndefined();
   });
 
+  it("share over an earlier share says what it replaced, on the card and for an undo (#1161)", async () => {
+    grantShare.mockResolvedValue({
+      grant: { id: "g-2", principalLabel: "bo@example.com" },
+      replaced: { access: "read" },
+    });
+    expect(
+      await exec(new CuratedViewShareTool().build(ctx), {
+        curatedViewId: "cv-1",
+        grantee: { type: "user", userId: "u-2" },
+        access: "read-write",
+      })
+    ).toMatchObject({
+      operation: "shared",
+      items: [
+        {
+          entityId: "cv-1",
+          summary: { access: "read-write", previously: "read" },
+        },
+      ],
+      replaced: { access: "read" },
+    });
+  });
+
   it("share names the view and the member; access none revokes", async () => {
     grantShare.mockResolvedValue({
-      id: "g-1",
-      principalLabel: "bo@example.com",
+      grant: {
+        id: "g-1",
+        principalLabel: "bo@example.com",
+      },
+      replaced: null,
     });
     expect(
       await exec(new CuratedViewShareTool().build(ctx), {

@@ -612,3 +612,20 @@ describe("mirror descriptions match tool behaviour (#615)", () => {
     expect(text).toMatch(/expensive allocation/);
   });
 });
+
+// #1161: a share replaces the principal's earlier share, and an undo that
+// revokes left the person with nothing. The mirrors carry the same rule the
+// tools state: read `replaced`, and re-share at it to undo.
+describe("share and revoke mirrors explain replacement and undo (#1161)", () => {
+  const find = (name: string) =>
+    BUILTIN_TOOLPACKS.flatMap((p) => p.tools).find((t) => t.name === name);
+
+  it.each(["grant_share", "grant_revoke", "curated_view_share"])(
+    "%s names `replaced`",
+    (name) => {
+      const tool = find(name);
+      expect(tool).toBeDefined();
+      expect(tool!.description).toContain("`replaced`");
+    }
+  );
+});

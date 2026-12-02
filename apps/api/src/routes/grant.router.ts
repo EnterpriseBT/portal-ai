@@ -86,12 +86,13 @@ grantRouter.post(
           )
         );
       }
-      const grant = await GrantService.share(
+      // #1161: `replaced` is the share this one replaced (null if none).
+      const { grant, replaced } = await GrantService.share(
         ctx,
         parsed.data,
         auditContextFromRequest(req)
       );
-      return HttpService.success<ShareGrantResponse>(res, { grant });
+      return HttpService.success<ShareGrantResponse>(res, { grant, replaced });
     } catch (error) {
       return next(error);
     }

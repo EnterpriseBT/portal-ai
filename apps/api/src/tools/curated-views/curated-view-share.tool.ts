@@ -36,7 +36,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
   slug = "curated_view_share";
   name = "curated_view_share";
   description =
-    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had, or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
+    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing), or stops sharing it with access \"none\". The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
 
   get schema() {
     return InputSchema;
@@ -56,7 +56,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
               ? { ...TEAM_TARGET }
               : { entity: "member", label: principalLabel };
           if (access !== "none") {
-            const grant = await GrantService.share(
+            const { grant, replaced } = await GrantService.share(
               ctx,
               {
                 resourceType: "curated_view",
@@ -70,9 +70,17 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
               success: true as const,
               operation: "shared" as const,
               entity: "curated view",
-              items,
+              // #1161: the card says what the share replaced, as `previously`.
+              items: items.map((item) => ({
+                ...item,
+                summary: replaced
+                  ? { access, previously: replaced.access }
+                  : { access },
+              })),
               target: targetFor(grant.principalLabel),
               grant,
+              // #1161: what this share replaced (null if nothing).
+              replaced,
             };
           }
           const { principalType, principalId } = GrantService.granteePrincipal(

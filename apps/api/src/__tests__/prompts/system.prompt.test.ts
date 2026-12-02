@@ -144,6 +144,21 @@ describe("buildSystemPrompt — Available Data roster (#97)", () => {
       "not included in the organization's plan (see Not Included In This " +
       "Plan), so no tool in this session can work with entity data._";
 
+    // #1161: the access pack states the share-undo rule too.
+    it("explains, for the access tools, that an undo restores `replaced`", () => {
+      const prompt = buildSystemPrompt(
+        makeContext({
+          entities: [],
+          effectiveToolPacks: ["rbac_management"],
+          attachments: attach([0, 0], [0, 0]),
+        })
+      );
+      expect(prompt).toContain(
+        "A share **replaces** the principal's earlier share"
+      );
+      expect(prompt).toContain("revoke only when `replaced` is null");
+    });
+
     it("says so instead of naming missing views or connectors", () => {
       const prompt = buildSystemPrompt(
         makeContext({
@@ -809,6 +824,15 @@ describe("buildSystemPrompt — curated view notes (#645)", () => {
     expect(p).toContain("TOOL_PERMISSION_DENIED");
     expect(p).toContain("TOOL_TARGET_NOT_FOUND");
     expect(p).toContain("do not retry");
+  });
+
+  // #1161: a share replaces the principal's earlier share, so an undo that
+  // revokes left the person with nothing. The agent restores `replaced`.
+  it("explains that a share replaces, and that an undo restores `replaced`", () => {
+    const p = prompt();
+    expect(p).toContain("A share **replaces** the principal's earlier share");
+    expect(p).toContain("`replaced`");
+    expect(p).toContain("revoke only when `replaced` is null");
   });
 
   it("resolves a person with member_list and shares with the team for the org", () => {

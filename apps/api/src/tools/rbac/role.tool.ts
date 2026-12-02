@@ -37,7 +37,9 @@ export class RoleListTool extends Tool<typeof ListInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: () =>
-        runRbac(async () => ({ roles: await RoleService.list(ctx) })),
+        runRbac(this.slug, async () => ({
+          roles: await RoleService.list(ctx),
+        })),
     });
   }
 }
@@ -58,7 +60,7 @@ export class RoleCreateTool extends Tool<typeof CreateInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const req = this.validate(input);
           return objectMutationResult(
             "created",
@@ -85,7 +87,7 @@ export class RoleUpdateTool extends Tool<typeof UpdateInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { id, ...req } = this.validate(input);
           return objectMutationResult(
             "updated",
@@ -112,7 +114,7 @@ export class RoleDeleteTool extends Tool<typeof DeleteInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { id } = this.validate(input);
           return objectMutationResult(
             "deleted",

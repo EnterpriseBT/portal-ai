@@ -23,6 +23,7 @@ import { wrapWithPermissionGate } from "../../../services/permission-gate.servic
 import type { GateableTool } from "../../../services/cost-gate.service.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { PolicyCreateTool } from "../../../tools/rbac/policy.tool.js";
+import { GrantShareTool } from "../../../tools/rbac/grant.tool.js";
 import {
   generateId,
   createUser,
@@ -193,5 +194,66 @@ describe("rbac_management tools — integration (#629)", () => {
     expect(rows[0].userId).toBe(ownerId);
     expect(rows[0].userAgent).toBe("portal-agent");
     expect(rows[0].sourceIp).toBeNull();
+  });
+
+  // #1161: "share it read-write, then undo that" used to revoke the new
+  // grant, leaving the member with nothing. The share result says what it
+  // replaced; the undo re-shares at that level.
+  it("the documented undo restores the member's earlier read access", async () => {
+    const stationId = generateId();
+    await asDrizzle()
+      .insert(schema.stations)
+      .values({
+        id: stationId,
+        organizationId: orgId,
+        name: `st-${stationId.slice(0, 6)}`,
+        description: null,
+        created: Date.now(),
+        createdBy: ownerId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+    const share = new GrantShareTool().build({
+      userId: ownerId,
+      organizationId: orgId,
+      roles: ["owner"],
+    }) as unknown as Executable;
+    const input = (access: "read" | "read-write") => ({
+      resourceType: "station",
+      resourceId: stationId,
+      grantee: { type: "user", userId: memberId },
+      access,
+    });
+    const memberVerbs = async () =>
+      (
+        await asDrizzle()
+          .select({ verb: schema.permissionGrants.verb })
+          .from(schema.permissionGrants)
+          .where(
+            and(
+              eq(schema.permissionGrants.organizationId, orgId),
+              eq(schema.permissionGrants.principalId, memberId),
+              eq(schema.permissionGrants.resourceId, stationId)
+            )
+          )
+      )
+        .map((r) => r.verb)
+        .sort();
+
+    // The member starts with read.
+    expect(await share.execute(input("read"), {})).toMatchObject({
+      replaced: null,
+    });
+    // The share being undone replaces it, and says so.
+    expect(await share.execute(input("read-write"), {})).toMatchObject({
+      replaced: { access: "read" },
+    });
+    expect(await memberVerbs()).toEqual(["read", "write"]);
+
+    // The undo: share again at the replaced level, not a revoke.
+    await share.execute(input("read"), {});
+    expect(await memberVerbs()).toEqual(["read"]);
   });
 });

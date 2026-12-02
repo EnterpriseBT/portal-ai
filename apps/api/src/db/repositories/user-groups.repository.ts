@@ -4,7 +4,7 @@
  * set-the-set membership writers land in #622 slice 5.
  */
 
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { UserGroupModelFactory } from "@portalai/core/models";
 
 import { userGroup, groups } from "../schema/index.js";
@@ -85,8 +85,10 @@ export class UserGroupsRepository extends Repository<
     return (await this.findUserIdsByGroup(groupId, client)).length;
   }
 
-  /** Set a group's membership (group-centric). Soft-deletes removed rows,
-   *  inserts added ones (the partial-unique index makes a re-add a no-op). */
+  /** Set a group's membership (group-centric). Soft-deletes removed rows and
+   *  inserts added ones with ON CONFLICT DO NOTHING against the partial unique
+   *  index, so a concurrent add of the same pair (the member-centric mirror
+   *  in the same agent step) is a no-op, not a unique violation (#1161). */
   async setGroupMembers(
     organizationId: string,
     groupId: string,
@@ -106,6 +108,7 @@ export class UserGroupsRepository extends Repository<
     const toAdd = userIds.filter((uid) => !currentUserIds.has(uid));
 
     for (const row of toRemove) await this.softDelete(row.id, actor, client);
+    let added: string[] = [];
     if (toAdd.length > 0) {
       const rows = toAdd.map((userId) =>
         new UserGroupModelFactory()
@@ -113,9 +116,13 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.createMany(rows as never, client);
+      // #1161: only rows this call inserted; a pair a concurrent write
+      // added first was skipped and isn't reported as added here.
+      added = (await this.insertIgnoringLive(rows, client)).map(
+        (r) => r.userId
+      );
     }
-    return { added: toAdd, removed: toRemove.map((r) => r.userId) };
+    return { added, removed: toRemove.map((r) => r.userId) };
   }
 
   /** Set a user's groups (member-centric). Mirror of {@link setGroupMembers}. */
@@ -142,6 +149,7 @@ export class UserGroupsRepository extends Repository<
     const toAdd = groupIds.filter((gid) => !currentGroupIds.has(gid));
 
     for (const row of toRemove) await this.softDelete(row.id, actor, client);
+    let added: string[] = [];
     if (toAdd.length > 0) {
       const rows = toAdd.map((groupId) =>
         new UserGroupModelFactory()
@@ -149,9 +157,29 @@ export class UserGroupsRepository extends Repository<
           .update({ organizationId, userId, groupId })
           .parse()
       );
-      await this.createMany(rows as never, client);
+      // #1161: only rows this call inserted (see setGroupMembers).
+      added = (await this.insertIgnoringLive(rows, client)).map(
+        (r) => r.groupId
+      );
     }
-    return { added: toAdd, removed: toRemove.map((r) => r.groupId) };
+    return { added, removed: toRemove.map((r) => r.groupId) };
+  }
+
+  /** Insert memberships, skipping a (user, group) pair that is already live.
+   *  The partial unique index is only matched when the conflict clause
+   *  restates its predicate (#1161). */
+  private async insertIgnoringLive(
+    rows: unknown[],
+    client: DbClient
+  ): Promise<{ userId: string; groupId: string }[]> {
+    return (client as typeof db)
+      .insert(userGroup)
+      .values(rows as never)
+      .onConflictDoNothing({
+        target: [userGroup.userId, userGroup.groupId],
+        where: sql`deleted IS NULL`,
+      })
+      .returning({ userId: userGroup.userId, groupId: userGroup.groupId });
   }
 
   /** Soft-delete every live membership of a group — the #622 delete cascade. */

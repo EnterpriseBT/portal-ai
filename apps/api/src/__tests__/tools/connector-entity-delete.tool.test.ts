@@ -2,6 +2,9 @@
 /* global AbortController */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+import { ApiError } from "../../services/http.service.js";
+import { ApiCode } from "../../constants/api-codes.constants.js";
+
 const mockAssertStationScope = jest.fn<any>().mockResolvedValue(undefined);
 const mockValidateDelete = jest.fn<any>().mockResolvedValue(undefined);
 const mockExecuteDelete = jest.fn<any>().mockResolvedValue({
@@ -139,6 +142,23 @@ describe("ConnectorEntityDeleteTool", () => {
     expect(result.success).toBe(false);
     expect(result.failures.some((f: any) => f.index === 1)).toBe(true);
     expect(mockExecuteDelete).not.toHaveBeenCalled();
+  });
+
+  it("still relays a 4xx refusal's own message and code (#1161)", async () => {
+    mockExecuteDelete.mockRejectedValueOnce(
+      new ApiError(
+        409,
+        ApiCode.ENTITY_LOCKED_BY_JOB,
+        "Revalidation is running on this entity."
+      )
+    );
+
+    const result: any = await exec({ items: [{ connectorEntityId: "ce-1" }] });
+
+    expect(result).toEqual({
+      error: "Revalidation is running on this entity.",
+      code: ApiCode.ENTITY_LOCKED_BY_JOB,
+    });
   });
 
   it("scope check failure blocks deletion", async () => {

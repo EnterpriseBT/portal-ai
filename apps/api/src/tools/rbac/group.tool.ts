@@ -46,7 +46,9 @@ export class GroupListTool extends Tool<typeof ListInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: () =>
-        runRbac(async () => ({ groups: await GroupService.list(ctx) })),
+        runRbac(this.slug, async () => ({
+          groups: await GroupService.list(ctx),
+        })),
     });
   }
 }
@@ -67,7 +69,7 @@ export class GroupCreateTool extends Tool<typeof CreateInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const req = this.validate(input);
           return objectMutationResult(
             "created",
@@ -94,7 +96,7 @@ export class GroupUpdateTool extends Tool<typeof UpdateInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { id, ...req } = this.validate(input);
           return objectMutationResult(
             "updated",
@@ -121,7 +123,7 @@ export class GroupDeleteTool extends Tool<typeof DeleteInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { id } = this.validate(input);
           return objectMutationResult(
             "deleted",
@@ -148,7 +150,7 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { id, userIds } = this.validate(input);
           const group = await GroupService.setMembers(
             ctx,

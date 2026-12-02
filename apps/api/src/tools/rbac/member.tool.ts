@@ -51,7 +51,9 @@ export class MemberListTool extends Tool<typeof ListInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: () =>
-        runRbac(async () => ({ members: await SeatService.listMembers(ctx) })),
+        runRbac(this.slug, async () => ({
+          members: await SeatService.listMembers(ctx),
+        })),
     });
   }
 }
@@ -71,7 +73,7 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { userId, roleSlugs } = this.validate(input);
           const result = (await SeatService.setMemberRoles(
             ctx,
@@ -115,7 +117,7 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { userId, groupIds } = this.validate(input);
           const result = (await GroupService.setGroupsForUser(
             ctx,
@@ -165,7 +167,7 @@ export class MemberRemoveTool extends Tool<typeof RemoveInput> {
       description: this.description,
       inputSchema: this.schema,
       execute: (input) =>
-        runRbac(async () => {
+        runRbac(this.slug, async () => {
           const { userId } = this.validate(input);
           // #1156: named before removal, for the card.
           const members = await ControlPlaneLabels.users([userId]);
@@ -199,7 +201,7 @@ export class SeatUsageTool extends Tool<typeof SeatUsageInput> {
     return tool({
       description: this.description,
       inputSchema: this.schema,
-      execute: () => runRbac(() => SeatService.seatUsage(ctx)),
+      execute: () => runRbac(this.slug, () => SeatService.seatUsage(ctx)),
     });
   }
 }
