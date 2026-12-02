@@ -1699,6 +1699,10 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
             ["read", "read-write", "none"],
             "read, read-write (never conveys delete), or none to stop sharing with the grantee"
           ),
+          expectedAccess: enumField(
+            ["read", "read-write", "none"],
+            "Only when undoing: the access your own earlier share set (read, read-write, or none). The change is refused if the grantee's access has changed since."
+          ),
         },
         ["curatedViewId", "grantee", "access"]
       ),

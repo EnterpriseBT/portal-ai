@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import pino from "pino";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { ToolService } from "../../../services/tools.service.js";
 import { PortalService } from "../../../services/portal.service.js";
@@ -510,6 +510,107 @@ describe("view_management tools — integration (#645)", () => {
     expect(
       (await asMember("curated_view_get", { curatedViewId: id })).error
     ).toBeUndefined();
+  });
+
+  // #1173: stopping a view share is one locked step (GrantService.unshare)
+  // that honours expectedAccess, so an undo that ends in stop-sharing is as
+  // conditional as one that re-shares.
+  describe("conditional view shares (expectedAccess, #1173)", () => {
+    const memberGrants = (viewId: string) =>
+      d
+        .select()
+        .from(schema.permissionGrants)
+        .where(
+          and(
+            eq(schema.permissionGrants.organizationId, orgId),
+            eq(schema.permissionGrants.resourceId, viewId),
+            eq(schema.permissionGrants.principalId, memberId)
+          )
+        );
+    const grantee = () => ({ type: "user", userId: memberId });
+
+    it("stops sharing when the access is what the caller expects, and audits the revoke", async () => {
+      const id = await createView();
+      await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "read",
+      });
+
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+        expectedAccess: "read",
+      });
+
+      expect(r).toMatchObject({
+        success: true,
+        revoked: true,
+        operation: "revoked",
+        target: { entity: "member" },
+      });
+      expect(await memberGrants(id)).toHaveLength(0);
+      await new Promise((res) => setTimeout(res, 300)); // fire-and-forget audit
+      const revokes = (
+        await d
+          .select()
+          .from(schema.auditLog)
+          .where(eq(schema.auditLog.organizationId, orgId))
+      ).filter((e) => e.action === "grant.revoke" && e.targetId === id);
+      expect(revokes).toHaveLength(1);
+      expect(revokes[0].metadata).toEqual({
+        principalType: "user",
+        principalId: memberId,
+      });
+    });
+
+    it("refuses to stop a share that changed since, leaving it", async () => {
+      const id = await createView();
+      await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "read-write",
+      });
+
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+        expectedAccess: "read",
+      });
+
+      expect(r.error).toMatchObject({ code: "GRANT_SHARE_CHANGED" });
+      expect(String((r.error as { message: string }).message)).toMatch(
+        /now have read-write access, not read access/
+      );
+      expect((await memberGrants(id)).map((g) => g.verb).sort()).toEqual([
+        "read",
+        "write",
+      ]);
+    });
+
+    it("stopping a share that doesn't exist revokes nothing", async () => {
+      const id = await createView();
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "none",
+      });
+      expect(r).toEqual({ success: true, revoked: false });
+    });
+
+    it("refuses a re-share whose share changed since", async () => {
+      const id = await createView();
+      const r = await asOwner("curated_view_share", {
+        curatedViewId: id,
+        grantee: grantee(),
+        access: "read",
+        expectedAccess: "read-write",
+      });
+      expect(r.error).toMatchObject({ code: "GRANT_SHARE_CHANGED" });
+      expect(await memberGrants(id)).toHaveLength(0);
+    });
   });
 
   it("a duplicate key keeps its own code", async () => {

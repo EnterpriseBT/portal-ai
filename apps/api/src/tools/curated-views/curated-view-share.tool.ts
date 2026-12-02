@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { tool } from "ai";
 
-import { ShareGranteeSchema } from "@portalai/core/contracts";
+import {
+  ExpectedAccessSchema,
+  ShareGranteeSchema,
+} from "@portalai/core/contracts";
 
 import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -24,6 +27,9 @@ const InputSchema = z
       .describe(
         "read, read-write (never conveys delete), or none to stop sharing with the grantee"
       ),
+    expectedAccess: ExpectedAccessSchema.optional().describe(
+      "Only when undoing: the access your own earlier share set (read, read-write, or none). The change is refused if the grantee's access has changed since."
+    ),
   })
   .strict();
 
@@ -48,7 +54,8 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
       inputSchema: this.schema,
       execute: (input) =>
         runViewTool(ApiCode.CURATED_VIEW_SHARE_FAILED, async () => {
-          const { curatedViewId, grantee, access } = this.validate(input);
+          const { curatedViewId, grantee, access, expectedAccess } =
+            this.validate(input);
           // #1156: the view and the grantee, for the change card.
           const items = await viewCardItems(ctx, [curatedViewId]);
           const targetFor = (principalLabel: string) =>
@@ -63,6 +70,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
                 resourceId: curatedViewId,
                 grantee,
                 access,
+                expectedAccess,
               },
               AGENT_AUDIT
             );
@@ -83,24 +91,25 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
               replaced,
             };
           }
-          const { principalType, principalId } = GrantService.granteePrincipal(
-            ctx.organizationId,
-            grantee
+          // #1173: one locked, conditional step, so an undo that stops
+          // sharing can't remove a share someone changed since.
+          const { revoked } = await GrantService.unshare(
+            ctx,
+            {
+              resourceType: "curated_view",
+              resourceId: curatedViewId,
+              grantee,
+              expectedAccess,
+            },
+            AGENT_AUDIT
           );
-          const existing = (
-            await GrantService.list(ctx, "curated_view", curatedViewId)
-          ).find(
-            (g) =>
-              g.principalType === principalType && g.principalId === principalId
-          );
-          if (!existing) return { success: true, revoked: false };
-          await GrantService.revoke(ctx, existing.id, AGENT_AUDIT);
+          if (!revoked) return { success: true, revoked: false };
           return {
             success: true as const,
             operation: "revoked" as const,
             entity: "curated view",
             items,
-            target: targetFor(existing.principalLabel),
+            target: targetFor(revoked.principalLabel),
             revoked: true,
           };
         }),

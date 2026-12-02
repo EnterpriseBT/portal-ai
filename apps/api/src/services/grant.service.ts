@@ -140,6 +140,48 @@ export class GrantService {
   }
 
   /**
+   * The locks every write to one principal's share of one object takes, then
+   * that share's rows. #1171: the object's row, so a share can't land on an
+   * object a concurrent delete removes. #1161: a transaction-scoped advisory
+   * lock on (org, principal, object), so two writes to the same share run one
+   * after the other and each reads what the other wrote.
+   */
+  private static async lockAndReadShare(
+    tx: DbClient,
+    organizationId: string,
+    principal: Pick<ResolvedPrincipal, "principalType" | "principalId">,
+    resourceType: ShareResourceType,
+    resourceId: string
+  ): Promise<PermissionGrantSelect[]> {
+    await GrantService.lockLiveObject(
+      tx,
+      organizationId,
+      resourceType,
+      resourceId
+    );
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(${entityLockKey(
+        [
+          "grant-share",
+          organizationId,
+          principal.principalType,
+          principal.principalId,
+          resourceType,
+          resourceId,
+        ].join(":")
+      )})`
+    );
+    return DbService.repository.permissionGrants.findShare(
+      organizationId,
+      principal.principalType,
+      principal.principalId,
+      resourceType,
+      resourceId,
+      tx
+    );
+  }
+
+  /**
    * #1173: the refusal for a conditional share whose share changed since the
    * caller saw it. The message carries the current access, since a tool's
    * refusal reaches the agent without `details`.
@@ -259,31 +301,12 @@ export class GrantService {
     // both report the same `replaced`.
     let replaced: ShareGrantReplaced | null = null;
     const created = await DbService.transaction(async (tx) => {
-      await GrantService.lockLiveObject(
+      const existing = await GrantService.lockAndReadShare(
         tx,
         caller.organizationId,
+        principal,
         resourceType,
         resourceId
-      );
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(${entityLockKey(
-          [
-            "grant-share",
-            caller.organizationId,
-            principal.principalType,
-            principal.principalId,
-            resourceType,
-            resourceId,
-          ].join(":")
-        )})`
-      );
-      const existing = await DbService.repository.permissionGrants.findShare(
-        caller.organizationId,
-        principal.principalType,
-        principal.principalId,
-        resourceType,
-        resourceId,
-        tx
       );
       replaced = replacedShare(existing);
       // #1173: a conditional share (an undo) applies only if the share it
@@ -338,6 +361,92 @@ export class GrantService {
       },
       replaced,
     };
+  }
+
+  /**
+   * #1173: stop sharing an object with a grantee, in one transaction under
+   * the share's locks. With `expectedAccess`, it applies only if the
+   * grantee's access is still that (else 409 GRANT_SHARE_CHANGED, nothing
+   * written), so an undo that ends in stop-sharing is as conditional as one
+   * that re-shares. Returns the share it removed, or null when there was none.
+   */
+  static async unshare(
+    caller: PermissionContext,
+    req: {
+      resourceType: ShareResourceType;
+      resourceId: string;
+      grantee: ShareGrantee;
+      expectedAccess?: ExpectedAccess;
+    },
+    auditCtx: GrantAuditContext
+  ): Promise<{ revoked: GrantView | null }> {
+    const { resourceType, resourceId, grantee, expectedAccess } = req;
+    const object = await GrantService.resolveObject(
+      caller,
+      resourceType,
+      resourceId
+    );
+    await PermissionService.check(caller, "resource.share", {
+      type: resourceType,
+      id: resourceId,
+      createdBy: object.createdBy,
+    });
+    const principal = await GrantService.resolvePrincipal(
+      caller.organizationId,
+      grantee
+    );
+
+    const revoked = await DbService.transaction(async (tx) => {
+      const existing = await GrantService.lockAndReadShare(
+        tx,
+        caller.organizationId,
+        principal,
+        resourceType,
+        resourceId
+      );
+      const current: ExpectedAccess = replacedShare(existing)?.access ?? "none";
+      if (expectedAccess && expectedAccess !== current) {
+        throw GrantService.shareChanged(
+          principal.label,
+          expectedAccess,
+          current
+        );
+      }
+      if (existing.length === 0) return null;
+      await DbService.repository.permissionGrants.hardDeleteShare(
+        caller.organizationId,
+        principal.principalType,
+        principal.principalId,
+        resourceType,
+        resourceId,
+        tx
+      );
+      return {
+        id: existing[0].id,
+        principalType: principal.principalType,
+        principalId: principal.principalId,
+        principalLabel: principal.label,
+        access: deriveAccess(existing),
+      } satisfies GrantView;
+    });
+
+    if (revoked) {
+      // The same entry revoke records, so audit readers see no difference.
+      void AuditService.record({
+        organizationId: caller.organizationId,
+        userId: caller.userId,
+        action: "grant.revoke",
+        targetType: resourceType,
+        targetId: resourceId,
+        sourceIp: auditCtx.sourceIp,
+        userAgent: auditCtx.userAgent,
+        metadata: {
+          principalType: principal.principalType,
+          principalId: principal.principalId,
+        },
+      });
+    }
+    return { revoked };
   }
 
   /** Who an object is shared with (owner/admin/creator only). */
