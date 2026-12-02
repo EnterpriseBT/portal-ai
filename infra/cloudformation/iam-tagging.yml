@@ -1,0 +1,272 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Portals AI — deploy-role permissions for cost-allocation tagging and
+  pre-migration snapshot pruning (#1160). Applied once out-of-band by an
+  admin as "portalai-iam-tagging", like "portalai-iam": a deploy role cannot
+  grant its own policy. A companion stack rather than more of iam.yml, which
+  sits at CloudFormation's 51,200-byte inline-template limit.
+
+# No Environment parameter: like iam.yml, this stack is account-global and
+# names each env's resources literally.
+
+Resources:
+  # ── dev: cost-allocation tagging (#1160) ─────────────────
+  # Stack tags (Project, Env) propagate to every resource, so a tagged deploy
+  # calls each service's tag API. These are the tag actions the app and infra
+  # policies in iam.yml lack, kept out of them to stay under the 6144-char
+  # limit. Tags already gate access (operator SSM sessions are conditioned on
+  # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
+  # EC2 tagging stays with Ec2Networking.
+  DeployDevTaggingPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: portalai-deploy-dev-tagging
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TaggingReads
+            Effect: Allow
+            Action:
+              - elasticache:DescribeReplicationGroups
+              - elasticache:DescribeCacheClusters
+              - elasticache:DescribeCacheSubnetGroups
+              - rds:DescribeDBInstances
+              - rds:DescribeDBSubnetGroups
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: ElastiCacheTagging
+            Effect: Allow
+            Action:
+              - elasticache:AddTagsToResource
+              - elasticache:RemoveTagsFromResource
+              - elasticache:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:replicationgroup:portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:cluster:portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-dev-*"
+          - Sid: RdsTagging
+            Effect: Allow
+            Action:
+              - rds:AddTagsToResource
+              - rds:RemoveTagsFromResource
+              - rds:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-dev"
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-dev-*"
+          - Sid: CloudFrontRead
+            Effect: Allow
+            Action:
+              - cloudfront:GetDistribution
+              - cloudfront:GetDistributionConfig
+              - cloudfront:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+          # Distribution ids are random, so this can't be scoped by name. The
+          # tag-key condition keeps it to the cost-allocation keys, plus Name,
+          # which the site distribution carries (site.yml) and a tag update
+          # may resend.
+          - Sid: CloudFrontTagging
+            Effect: Allow
+            Action:
+              - cloudfront:TagResource
+              - cloudfront:UntagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+            Condition:
+              ForAllValues:StringEquals:
+                aws:TagKeys: [Project, Env, Name]
+          - Sid: EcrTagging
+            Effect: Allow
+            Action:
+              - ecr:TagResource
+              - ecr:UntagResource
+              - ecr:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/portalai-*-dev"
+          - Sid: EcsTagging
+            Effect: Allow
+            Action:
+              - ecs:UntagResource
+              - ecs:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/portalai-dev"
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/portalai-dev/*"
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/portalai-*-dev:*"
+          - Sid: LogsUntag
+            Effect: Allow
+            Action:
+              - logs:UntagResource
+              - logs:TagLogGroup
+              - logs:UntagLogGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/portalai-api-dev*"
+          - Sid: KmsUntag
+            Effect: Allow
+            Action:
+              - kms:UntagResource
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: IamTagging
+            Effect: Allow
+            Action:
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-*"
+          # The demo-toolpack stack (a shared stack deployed from dev).
+          - Sid: LambdaTagging
+            Effect: Allow
+            Action:
+              - lambda:TagResource
+              - lambda:UntagResource
+              - lambda:ListTags
+            Resource:
+              - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:portalai-*"
+          # dev owns the wildcard certificate (portalai-dev-dns-certs).
+          - Sid: AcmUntag
+            Effect: Allow
+            Action:
+              - acm:RemoveTagsFromCertificate
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+
+  # ── prod: cost-allocation tagging (#1160) ─────────────────
+  # Stack tags (Project, Env) propagate to every resource, so a tagged deploy
+  # calls each service's tag API. These are the tag actions the app and infra
+  # policies in iam.yml lack, kept out of them to stay under the 6144-char
+  # limit. Tags already gate access (operator SSM sessions are conditioned on
+  # aws:ResourceTag/Name), so this grants no EC2 actions and no wildcards;
+  # EC2 tagging stays with Ec2Networking.
+  DeployProdTaggingPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: portalai-deploy-prod-tagging
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TaggingReads
+            Effect: Allow
+            Action:
+              - elasticache:DescribeReplicationGroups
+              - elasticache:DescribeCacheClusters
+              - elasticache:DescribeCacheSubnetGroups
+              - rds:DescribeDBInstances
+              - rds:DescribeDBSubnetGroups
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: ElastiCacheTagging
+            Effect: Allow
+            Action:
+              - elasticache:AddTagsToResource
+              - elasticache:RemoveTagsFromResource
+              - elasticache:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:replicationgroup:portalai-prod-*"
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:cluster:portalai-prod-*"
+              - !Sub "arn:${AWS::Partition}:elasticache:${AWS::Region}:${AWS::AccountId}:subnetgroup:portalai-prod-*"
+          - Sid: RdsTagging
+            Effect: Allow
+            Action:
+              - rds:AddTagsToResource
+              - rds:RemoveTagsFromResource
+              - rds:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:db:portalai-prod"
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:subgrp:portalai-prod-*"
+          - Sid: CloudFrontRead
+            Effect: Allow
+            Action:
+              - cloudfront:GetDistribution
+              - cloudfront:GetDistributionConfig
+              - cloudfront:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+          # Distribution ids are random, so this can't be scoped by name. The
+          # tag-key condition keeps it to the cost-allocation keys, plus Name,
+          # which the site distribution carries (site.yml) and a tag update
+          # may resend.
+          - Sid: CloudFrontTagging
+            Effect: Allow
+            Action:
+              - cloudfront:TagResource
+              - cloudfront:UntagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+            Condition:
+              ForAllValues:StringEquals:
+                aws:TagKeys: [Project, Env, Name]
+          - Sid: EcrTagging
+            Effect: Allow
+            Action:
+              - ecr:TagResource
+              - ecr:UntagResource
+              - ecr:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/portalai-*-prod"
+          - Sid: EcsTagging
+            Effect: Allow
+            Action:
+              - ecs:UntagResource
+              - ecs:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/portalai-prod"
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/portalai-prod/*"
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/portalai-*-prod:*"
+          - Sid: LogsUntag
+            Effect: Allow
+            Action:
+              - logs:UntagResource
+              - logs:TagLogGroup
+              - logs:UntagLogGroup
+            Resource:
+              - !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/ecs/portalai-api-prod*"
+          - Sid: KmsUntag
+            Effect: Allow
+            Action:
+              - kms:UntagResource
+            Resource: "*"
+            Condition:
+              StringEquals:
+                aws:RequestedRegion: us-east-1
+          - Sid: IamTagging
+            Effect: Allow
+            Action:
+              - iam:TagPolicy
+              - iam:UntagPolicy
+              - iam:UntagInstanceProfile
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/portalai-*"
+
+  # ── prod: pre-migration snapshot pruning (#1160) ──────────
+  # deploy-prod keeps the newest 5 portalai-prod-premigrate-* snapshots. The
+  # role may delete those and nothing else; automated backups and the
+  # instance stay out of reach.
+  DeployProdSnapshotPrunePolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: portalai-deploy-prod-snapshot-prune
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: RdsPremigrateSnapshotPrune
+            Effect: Allow
+            Action:
+              - rds:DeleteDBSnapshot
+            Resource:
+              - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*"

@@ -90,14 +90,16 @@ interface IamTemplate {
       Type: string;
       Properties: {
         Groups?: string[];
+        Roles?: string[];
+        ManagedPolicyName?: string;
         PolicyDocument: { Statement: IamStatement[] };
       };
     }
   >;
 }
-function loadIam(): IamTemplate {
+function loadIam(file = "iam.yml"): IamTemplate {
   const doc = parseDocument(
-    fs.readFileSync(path.join(ROOT, "infra/cloudformation/iam.yml"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
     { logLevel: "silent" }
   );
   expect(doc.errors).toHaveLength(0);
@@ -1522,5 +1524,403 @@ describe("prod site build ref is resolved after approval (#959)", () => {
 
   it("the dev caller builds main as given", () => {
     expect(read("deploy-site-dev.yml")).not.toContain("follow-latest-release");
+  });
+});
+
+// #1160: stack tags propagate to every resource, so the first tagged deploy
+// calls each service's tag API. The deploy roles lacked ElastiCache, RDS and
+// CloudFront tagging (their change sets were empty until now), so each env
+// gets a tagging policy of its own. Tags already gate access (SSM sessions
+// are conditioned on aws:ResourceTag/Name), so the policy grants no EC2
+// actions and no wildcards.
+describe("deploy roles can tag their stacks' resources (#1160)", () => {
+  /** A policy's size as IAM counts it: whitespace-free JSON, with the
+   *  pseudo-parameters expanded to their real lengths. */
+  function policySize(doc: unknown): number {
+    return JSON.stringify(doc)
+      .replaceAll("${AWS::Partition}", "aws")
+      .replaceAll("${AWS::Region}", "us-east-1")
+      .replaceAll("${AWS::AccountId}", "123456789012").length;
+  }
+
+  it.each([
+    ["DeployDevTaggingPolicy", "dev"],
+    ["DeployProdTaggingPolicy", "prod"],
+  ])("%s is attached to the %s deploy role", (name, env) => {
+    const policy = loadIam("iam-tagging.yml").Resources[name];
+    expect(policy?.Type).toBe("AWS::IAM::ManagedPolicy");
+    expect(policy.Properties.ManagedPolicyName).toBe(
+      `portalai-deploy-${env}-tagging`
+    );
+    expect(policy.Properties.Roles).toEqual([`github-cicd-deploy-${env}`]);
+  });
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s grants the ElastiCache, RDS and CloudFront tag actions",
+    (name) => {
+      const actions = loadIam("iam-tagging.yml").Resources[
+        name
+      ].Properties.PolicyDocument.Statement.flatMap((s) => s.Action ?? []);
+      for (const action of [
+        "elasticache:AddTagsToResource",
+        "elasticache:RemoveTagsFromResource",
+        "rds:AddTagsToResource",
+        "rds:RemoveTagsFromResource",
+        "cloudfront:TagResource",
+        "cloudfront:UntagResource",
+      ]) {
+        expect(actions).toContain(action);
+      }
+    }
+  );
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s grants no wildcard and no EC2 action",
+    (name) => {
+      const statements =
+        loadIam("iam-tagging.yml").Resources[name].Properties.PolicyDocument
+          .Statement;
+      expect(statements.every((s) => s.Effect === "Allow")).toBe(true);
+      for (const action of statements.flatMap((s) => s.Action ?? [])) {
+        expect(action).not.toContain("*");
+        expect(action.startsWith("ec2:")).toBe(false);
+      }
+    }
+  );
+
+  it.each(["DeployDevTaggingPolicy", "DeployProdTaggingPolicy"])(
+    "%s lets CloudFront tagging touch only the Project, Env and Name keys",
+    (name) => {
+      // Distribution ids are random, so the statement can't be scoped by
+      // name; the tag-key condition is what keeps it off other tags.
+      const tagging = loadIam("iam-tagging.yml").Resources[
+        name
+      ].Properties.PolicyDocument.Statement.find((s) =>
+        s.Action?.includes("cloudfront:TagResource")
+      );
+      expect(tagging?.Condition).toEqual({
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": ["Project", "Env", "Name"],
+        },
+      });
+    }
+  );
+
+  it("lets only the prod deploy role delete snapshots, and only pre-migration ones", () => {
+    const deleters = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.entries(loadIam(file).Resources).flatMap(([name, r]) =>
+        (r.Properties.PolicyDocument?.Statement ?? [])
+          .filter((s) => s.Action?.includes("rds:DeleteDBSnapshot"))
+          .map((s) => ({ name, roles: r.Properties.Roles, statement: s }))
+      )
+    );
+    expect(deleters).toEqual([
+      {
+        name: "DeployProdSnapshotPrunePolicy",
+        roles: ["github-cicd-deploy-prod"],
+        statement: {
+          Sid: "RdsPremigrateSnapshotPrune",
+          Effect: "Allow",
+          Action: ["rds:DeleteDBSnapshot"],
+          Resource: [
+            "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*",
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("keeps every managed policy under IAM's 6144-character limit", () => {
+    const policies = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.entries(loadIam(file).Resources).filter(
+        ([, r]) => r.Type === "AWS::IAM::ManagedPolicy"
+      )
+    );
+    expect(policies.length).toBeGreaterThan(0);
+    for (const [name, r] of policies) {
+      expect([name, policySize(r.Properties.PolicyDocument) < 6144]).toEqual([
+        name,
+        true,
+      ]);
+    }
+  });
+
+  // iam.yml reached 50,722 bytes, 478 under the limit, which is why the
+  // tagging policies live in iam-tagging.yml. A template over it can't be
+  // deployed inline at all (`deploy` then needs --s3-bucket).
+  it("keeps every template under CloudFormation's 51,200-byte inline limit", () => {
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const templates = fs.readdirSync(dir).filter((f) => f.endsWith(".yml"));
+    expect(templates).toContain("iam-tagging.yml");
+    for (const file of templates) {
+      const size = fs.statSync(path.join(dir, file)).size;
+      expect([file, size <= 51200]).toEqual([file, true]);
+    }
+  });
+});
+
+// #1160: Cost Explorer splits spend by these tags. `aws cloudformation
+// deploy` doesn't keep a stack's tags across deploys, so a call without
+// `--tags` can drop them; every call must carry both keys.
+describe("every stack deploy carries the cost-allocation tags (#1160)", () => {
+  const WORKFLOWS = [
+    "deploy-dev.yml",
+    "deploy-prod.yml",
+    "deploy-static-site.yml",
+  ];
+  /** Stacks both envs use; their cost can't honestly be split. */
+  const SHARED = [
+    "portalai-dev-dns-certs",
+    "portalai-dns-email",
+    "portalai-demo-toolpack",
+  ];
+
+  function expectedEnv(stack: string): string {
+    if (SHARED.includes(stack)) return "shared";
+    if (stack === "portalai-${{ inputs.environment }}-site")
+      return "${{ inputs.environment }}";
+    const m = /^portalai-(dev|prod)-/.exec(stack);
+    if (!m) throw new Error(`no Env rule for stack ${stack}`);
+    return m[1];
+  }
+
+  /** Each deploy's arguments, up to its final flag. */
+  function deploys(file: string): Array<{ stack: string; args: string }> {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows", file),
+      "utf8"
+    );
+    return (
+      body
+        .split("aws cloudformation deploy")
+        .slice(1)
+        // A real call continues onto the next line; a comment quoting the
+        // command doesn't.
+        .filter((chunk) => /^\s*\\\n/.test(chunk))
+        .map((chunk) => ({
+          // The static-site stack name holds an expression with spaces.
+          stack: /--stack-name\s+(.+?)\s*\\?\n/.exec(chunk)![1],
+          args: chunk.slice(0, chunk.indexOf("--no-fail-on-empty-changeset")),
+        }))
+    );
+  }
+
+  it("finds every deploy in the three workflows", () => {
+    expect(WORKFLOWS.flatMap(deploys).length).toBeGreaterThanOrEqual(15);
+  });
+
+  it.each(WORKFLOWS)("%s tags every stack with Project and its Env", (file) => {
+    for (const { stack, args } of deploys(file)) {
+      expect([stack, args]).toEqual([
+        stack,
+        expect.stringContaining(
+          `--tags Project=portalai Env=${expectedEnv(stack)}`
+        ),
+      ]);
+    }
+  });
+
+  it("never tags a prod deploy as dev or shared", () => {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+    expect(body).not.toMatch(/Env=(dev|shared)\b/);
+  });
+});
+
+// #1160 dropped moving the API into public subnets (and removing the NAT):
+// it would leave one security group as the only barrier, raise AWS
+// best-practice findings, and give up the fixed egress IP. These pin the
+// posture so a later cost change can't loosen it silently.
+describe("the network posture stays private (#1160)", () => {
+  function loadCfn(file: string): {
+    Resources: Record<
+      string,
+      { Condition?: string; Properties: Record<string, unknown> }
+    >;
+  } {
+    const doc = parseDocument(
+      fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
+      { logLevel: "silent" }
+    );
+    expect(doc.errors).toHaveLength(0);
+    return doc.toJS({ maxAliasCount: -1 });
+  }
+
+  it("runs API tasks in private subnets with no public IP, and tags them", () => {
+    const svc = loadCfn("backend.yml").Resources.ECSService.Properties as {
+      NetworkConfiguration: {
+        AwsvpcConfiguration: { AssignPublicIp: string; Subnets: unknown };
+      };
+      PropagateTags?: string;
+      EnableECSManagedTags?: boolean;
+    };
+    const net = svc.NetworkConfiguration.AwsvpcConfiguration;
+    expect(net.AssignPublicIp).toBe("DISABLED");
+    expect(JSON.stringify(net.Subnets)).toContain("PrivateSubnet1");
+    expect(JSON.stringify(net.Subnets)).toContain("PrivateSubnet2");
+    expect(JSON.stringify(net.Subnets)).not.toContain("PublicSubnet");
+    expect(svc.PropagateTags).toBe("SERVICE");
+    expect(svc.EnableECSManagedTags).toBe(true);
+  });
+
+  it("admits task traffic only from the load balancer", () => {
+    const sg = loadCfn("backend.yml").Resources.ECSSecurityGroup.Properties as {
+      SecurityGroupIngress: Array<Record<string, unknown>>;
+    };
+    expect(sg.SecurityGroupIngress).toHaveLength(1);
+    expect(sg.SecurityGroupIngress[0].SourceSecurityGroupId).toBeDefined();
+    expect(sg.SecurityGroupIngress[0].CidrIp).toBeUndefined();
+  });
+
+  it("keeps the bastion private with no inbound rule", () => {
+    const r = loadCfn("bastion.yml").Resources;
+    expect(JSON.stringify(r.BastionInstance.Properties.SubnetId)).toContain(
+      "PrivateSubnet1"
+    );
+    expect(
+      r.BastionSecurityGroup.Properties.SecurityGroupIngress
+    ).toBeUndefined();
+  });
+
+  it("always routes private egress through the NAT gateway", () => {
+    const r = loadCfn("network.yml").Resources;
+    expect(r.NatGateway).toBeDefined();
+    expect(r.NatGateway.Condition).toBeUndefined();
+    expect(r.PrivateDefaultRoute.Condition).toBeUndefined();
+    expect(
+      JSON.stringify(r.PrivateDefaultRoute.Properties.NatGatewayId)
+    ).toContain("NatGateway");
+  });
+});
+
+// #1160 R1 and R7. Prod peaked at 2.2% of 8 GB over 14 days, and app-dev has
+// run imports at 4 GB since #424, so prod drops to 4 GB with CPU unchanged.
+// Pre-migration snapshots were never pruned (22 by 2026-12-01); keep the
+// newest 5, tagged for cost allocation. Automated backups are untouched.
+describe("prod sizing and pre-migration snapshots (#1160)", () => {
+  const body = (): string =>
+    fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+
+  /** A step's `run:` block, by its exact name. */
+  function step(name: string): string {
+    const text = body();
+    const start = text.indexOf(`- name: ${name}`);
+    expect(start).toBeGreaterThan(-1);
+    const next = text.indexOf("\n      - name:", start + 1);
+    return text.slice(start, next === -1 ? undefined : next);
+  }
+
+  it("sizes prod tasks at 1 vCPU and 4 GB wherever the backend deploy states a size", () => {
+    const sized = body()
+      .split("aws cloudformation deploy")
+      .slice(1)
+      .filter((c) => c.includes("infra/cloudformation/backend.yml"))
+      .filter((c) => /\bMemory=/.test(c));
+    expect(sized.length).toBeGreaterThan(0);
+    for (const chunk of sized) {
+      expect(chunk).toMatch(/\bMemory=4096\b/);
+      expect(chunk).toMatch(/\bCpu=1024\b/);
+    }
+  });
+
+  it("tags each pre-migration snapshot for cost allocation", () => {
+    expect(step("Snapshot the database before migrating")).toContain(
+      "--tags Key=Project,Value=portalai Key=Env,Value=prod"
+    );
+  });
+
+  it("prunes to the newest 5 pre-migration snapshots, after the new one, without blocking the deploy", () => {
+    const text = body();
+    expect(
+      text.indexOf("- name: Prune old pre-migration snapshots")
+    ).toBeGreaterThan(
+      text.indexOf("- name: Snapshot the database before migrating")
+    );
+    expect(
+      text.indexOf("- name: Prune old pre-migration snapshots")
+    ).toBeLessThan(text.indexOf("- name: Run database migrations"));
+    const prune = step("Prune old pre-migration snapshots");
+    expect(prune).toContain("continue-on-error: true");
+    expect(prune).toContain("portalai-prod-premigrate-");
+    expect(prune).toContain("available");
+    expect(prune).toContain("KEEP=5");
+    expect(prune).toContain("::warning::");
+    // Only the manual pre-migration snapshots: never an automated backup.
+    expect(prune).toContain("--snapshot-type manual");
+  });
+});
+
+// #1160 review: the one-off migrate/seed tasks bill as Fargate too, and an
+// operator following a runbook can drop a stack's tags just as a workflow can.
+describe("tags reach one-off tasks and documented deploys (#1160)", () => {
+  it.each([
+    ["deploy-dev.yml", "dev"],
+    ["deploy-prod.yml", "prod"],
+  ])("%s tags every one-off task with Env=%s", (file, env) => {
+    const calls = fs
+      .readFileSync(path.join(ROOT, ".github/workflows", file), "utf8")
+      .split("aws ecs run-task")
+      .slice(1)
+      .map((chunk) => chunk.slice(0, chunk.indexOf("--query")));
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of calls) {
+      expect(call).toContain(
+        `--tags key=Project,value=portalai key=Env,value=${env}`
+      );
+    }
+  });
+
+  it("fails the prune step's listing loudly rather than reading it as empty", () => {
+    const body = fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+    const start = body.indexOf("- name: Prune old pre-migration snapshots");
+    const prune = body.slice(start, body.indexOf("\n      - name:", start + 1));
+    expect(prune).toContain("set -o pipefail");
+  });
+
+  it("documents every stack deploy command with its tags", () => {
+    const docs = [
+      ...fs
+        .readdirSync(path.join(ROOT, "docs"))
+        .filter((f) => f.endsWith(".md"))
+        // Phase docs are point-in-time records (#419), never updated.
+        .filter(
+          (f) =>
+            !/\.(discovery|spec|plan|smoke|adversarial|condensed)\.md$/.test(f)
+        )
+        .map((f) => path.join("docs", f)),
+      "README.md",
+      ...fs
+        .readdirSync(path.join(ROOT, "packages"))
+        .flatMap((p) => [
+          `packages/${p}/README.md`,
+          `packages/${p}/COMMANDS.md`,
+        ]),
+      ...fs
+        .readdirSync(path.join(ROOT, "apps"))
+        .map((a) => `apps/${a}/README.md`),
+    ].filter((f) => fs.existsSync(path.join(ROOT, f)));
+
+    const untagged: string[] = [];
+    for (const file of docs) {
+      const body = fs.readFileSync(path.join(ROOT, file), "utf8");
+      for (const chunk of body.split("aws cloudformation deploy").slice(1)) {
+        // The command runs to the end of its inline span or fenced block.
+        const command = chunk.slice(0, chunk.indexOf("`"));
+        // Prose that names the command ("`aws cloudformation deploy` doesn't …")
+        // has no arguments.
+        if (!/--stack-name|…/.test(command)) continue;
+        if (!command.includes("--tags"))
+          untagged.push(`${file}: ${command.trim().slice(0, 60)}`);
+      }
+    }
+    expect(untagged).toEqual([]);
   });
 });

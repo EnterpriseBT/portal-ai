@@ -1,0 +1,140 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Portals AI — account cost alerting (#1160). A monthly budget and a
+  per-service anomaly monitor, both emailing through one SNS topic. Applied
+  once per account by an admin as "portalai-cost" (no workflow deploys it), so
+  the deploy roles need no budgets, Cost Explorer or SNS permissions and the
+  alert address is typed at deploy time, never committed.
+
+# The address is a parameter on purpose: this repo is public. Redeploys omit
+# it to keep the stored value; changing it needs the new subscription
+# confirmed from its email before anything arrives.
+Parameters:
+  AlertEmail:
+    Type: String
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    ConstraintDescription: an email address
+    Description: Where budget and anomaly alerts go. Prefer a shared mailbox.
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 400
+    MinValue: 1
+    Description: Monthly account spend, in USD, that the budget alerts against.
+  AnomalyImpactUsd:
+    Type: Number
+    Default: 20
+    MinValue: 1
+    Description: Alert on an anomaly whose total impact is at least this many USD.
+
+Resources:
+  # No KMS key: Budgets and Cost Anomaly Detection can't publish to a topic
+  # encrypted with the AWS-managed key. It carries cost figures only.
+  CostAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: portalai-cost-alerts
+      DisplayName: Portals AI cost alerts
+
+  # Only the two billing services, and only on this account's behalf.
+  CostAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref CostAlertsTopic
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: BudgetsPublish
+            Effect: Allow
+            Principal:
+              Service: budgets.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref CostAlertsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: CostAnomalyPublish
+            Effect: Allow
+            Principal:
+              Service: costalerts.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref CostAlertsTopic
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  # Sends nothing until confirmed from the email it sends.
+  CostAlertsEmail:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref CostAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  # Account-wide. The Env cost-allocation tag splits the same spend by env in
+  # Cost Explorer; the budget watches the bill as a whole.
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: CostAlertsTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: portalai-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: !Ref MonthlyBudgetUsd
+          Unit: USD
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref CostAlertsTopic
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref CostAlertsTopic
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: SNS
+              Address: !Ref CostAlertsTopic
+
+  # AWS allows one SERVICE-dimension monitor per account, so the console's
+  # "Default-Services-Monitor" must be deleted before this stack is created.
+  ServiceAnomalyMonitor:
+    Type: AWS::CE::AnomalyMonitor
+    Properties:
+      MonitorName: portalai-services
+      MonitorType: DIMENSIONAL
+      MonitorDimension: SERVICE
+
+  # IMMEDIATE is the only frequency an SNS subscriber accepts. Absolute impact
+  # only: a percentage rule emailed on cents-sized changes to cheap services,
+  # and a channel that cries wolf gets ignored (#1160 review).
+  AnomalyAlerts:
+    Type: AWS::CE::AnomalySubscription
+    DependsOn: CostAlertsTopicPolicy
+    Properties:
+      SubscriptionName: portalai-anomalies
+      Frequency: IMMEDIATE
+      MonitorArnList:
+        - !Ref ServiceAnomalyMonitor
+      Subscribers:
+        - Type: SNS
+          Address: !Ref CostAlertsTopic
+      ThresholdExpression: !Sub '{"Dimensions":{"Key":"ANOMALY_TOTAL_IMPACT_ABSOLUTE","Values":["${AnomalyImpactUsd}"],"MatchOptions":["GREATER_THAN_OR_EQUAL"]}}'
+
+Outputs:
+  CostAlertsTopicArn:
+    Value: !Ref CostAlertsTopic

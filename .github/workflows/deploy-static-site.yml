@@ -158,6 +158,7 @@ jobs:
               CertificateArn="$CERT_ARN" \
               HostedZoneId=${{ secrets.hosted-zone-id }} \
               ApexDomain="${{ inputs.apex-domain }}" \
+            --tags Project=portalai Env=${{ inputs.environment }} \
             --no-fail-on-empty-changeset
 
       # Probe the endpoint before building. The build would fail on a bad

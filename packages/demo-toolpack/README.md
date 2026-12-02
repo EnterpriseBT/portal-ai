@@ -35,7 +35,7 @@ One shared endpoint serves all demo envs (epic #507 decision). Deployed via Clou
 
 1. **Generate one secret per demo env:** `whsec_` + 43 base64url characters, e.g. `node -e "console.log('whsec_'+require('crypto').randomBytes(32).toString('base64url'))"` (or copy one from the register dialog).
 2. **Record each env's secret:** `portalops vars set DEMO_TOOLPACK_SIGNING_SECRETS "<this-env's secret>" --env <env> --yes`. `demo create` registers with the **first** entry, so if an env's copy lists several, put that env's own secret first. Record the URL the same way: `portalops vars set DEMO_TOOLPACK_URL <url> --env <env> --yes`.
-3. **Load the allow-list into the Lambda:** update the `portalai-demo-toolpack` stack with `SigningSecrets` set to every env's secret, comma-joined (`aws cloudformation deploy … --parameter-overrides SigningSecrets=<a>,<b>,<c>`). The deploy workflow leaves the parameter as it was.
+3. **Load the allow-list into the Lambda:** update the `portalai-demo-toolpack` stack with `SigningSecrets` set to every env's secret, comma-joined (`aws cloudformation deploy … --parameter-overrides SigningSecrets=<a>,<b>,<c> --tags Project=portalai Env=shared`). The deploy workflow leaves the parameter as it was.
 4. **Register** by creating a demo: `portalai demo create --name <name> --owner-email <email> --env <env> --yes`. On app-dev/prod it reads `DEMO_TOOLPACK_URL` and `DEMO_TOOLPACK_SIGNING_SECRETS` from the env's config itself and refuses (exit 3) when either is missing; locally it takes them from the shell or `apps/api/.env`. A refused registration fails the create, which then soft-deletes the org it made (#1035).
 5. **Verify:** `curl` each route with a valid signature → 200; without → 401.
 
