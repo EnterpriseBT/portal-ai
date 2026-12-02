@@ -1654,7 +1654,11 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
   });
 
   it("keeps every managed policy under IAM's 6144-character limit", () => {
-    const policies = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    const policies = [
+      "iam.yml",
+      "iam-tagging.yml",
+      "iam-deploy-roles.yml",
+    ].flatMap((file) =>
       Object.entries(loadIam(file).Resources).filter(
         ([, r]) => r.Type === "AWS::IAM::ManagedPolicy"
       )
@@ -2047,7 +2051,14 @@ describe("deploy-role trust is pinned (#1165)", () => {
 
   it("defines exactly the two deploy roles, by their existing names", () => {
     const resources = roles();
-    expect(Object.keys(resources).sort()).toEqual(Object.keys(EXPECTED).sort());
+    // #1191: the stack also owns the guard and boundary policies, so count
+    // only its roles.
+    expect(
+      Object.entries(resources)
+        .filter(([, r]) => r.Type === "AWS::IAM::Role")
+        .map(([id]) => id)
+        .sort()
+    ).toEqual(Object.keys(EXPECTED).sort());
     for (const [logicalId, { roleName }] of Object.entries(EXPECTED)) {
       expect(resources[logicalId].Type).toBe("AWS::IAM::Role");
       expect(resources[logicalId].Properties.RoleName).toBe(roleName);
@@ -2199,5 +2210,486 @@ describe("deploy-role trust is pinned (#1165)", () => {
         stackName
       );
     }
+  });
+});
+
+// #1191: the deploy roles' IAM and stack grants are scoped by the prefix
+// portalai-*, which also covers the IAM that governs the deploy and operator
+// identities, the account stacks Admin applies, and the other environment.
+// Guard policies in github-oidc-deploy-roles (out of every deploy grant,
+// #1165) deny those; boundary policies cap what any role a deploy writes can
+// do. These checks derive the names and actions from the templates, so an
+// addition elsewhere is caught here without editing this test.
+describe("deploy IAM guard (#1191)", () => {
+  const ENVS = ["dev", "prod"] as const;
+  type Env = (typeof ENVS)[number];
+  const other = (env: Env): Env => (env === "dev" ? "prod" : "dev");
+
+  type Statement = {
+    Sid?: string;
+    Effect: string;
+    Action?: string | string[];
+    Resource?: string | string[];
+    Condition?: Record<string, Record<string, string | string[]>>;
+  };
+  type Resource = {
+    Type: string;
+    Properties: Record<string, unknown> & {
+      ManagedPolicyName?: string;
+      RoleName?: string;
+      Roles?: string[];
+      PolicyDocument?: { Statement: Statement[] };
+      ManagedPolicyArns?: unknown[];
+    };
+  };
+  const resourcesOf = (file: string) =>
+    loadIam(file).Resources as unknown as Record<string, Resource>;
+  const list = (v: string | string[] | undefined): string[] =>
+    v === undefined ? [] : Array.isArray(v) ? v : [v];
+
+  const deployRoles = resourcesOf("iam-deploy-roles.yml");
+  const policyNamed = (name: string) => {
+    const found = Object.values(deployRoles).find(
+      (r) =>
+        r.Type === "AWS::IAM::ManagedPolicy" &&
+        r.Properties.ManagedPolicyName === name
+    );
+    if (!found) throw new Error(`no managed policy ${name}`);
+    return found;
+  };
+  const guard = (env: Env) => policyNamed(`github-oidc-deploy-guard-${env}`);
+  const boundary = (env: Env) =>
+    policyNamed(`github-oidc-deploy-app-boundary-${env}`);
+  const statement = (env: Env, sid: string) => {
+    const st = guard(env).Properties.PolicyDocument!.Statement.find(
+      (x) => x.Sid === sid
+    );
+    if (!st) throw new Error(`guard-${env} has no ${sid}`);
+    return st;
+  };
+
+  /** The resource part of an ARN pattern, e.g. "policy/portalai-deploy-*". */
+  const tail = (arn: string, kind: string) => {
+    const i = arn.indexOf(`:${kind}/`);
+    return i < 0 ? null : arn.slice(i + 1);
+  };
+  const globMatches = (glob: string, value: string) =>
+    new RegExp(
+      `^${glob.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`
+    ).test(value);
+  /** Does any of these ARN patterns cover `<kind>/<name>`? */
+  const covers = (arns: string[], kind: string, name: string) =>
+    arns.some((arn) => {
+      const t = tail(arn, kind);
+      return t !== null && globMatches(t, `${kind}/${name}`);
+    });
+
+  /** Statements of the deploy policies attached to github-cicd-deploy-<env>. */
+  const deployStatements = (env: Env, sid: string): Statement[] =>
+    ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.values(resourcesOf(file))
+        .filter(
+          (r) =>
+            r.Type === "AWS::IAM::ManagedPolicy" &&
+            (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
+        )
+        .flatMap((r) => r.Properties.PolicyDocument!.Statement)
+        .filter((st) => st.Sid === sid)
+    );
+
+  /** Every managed-policy and role name the account IAM stacks define. */
+  const governingNames = () =>
+    ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      Object.values(resourcesOf(file)).flatMap((r) => [
+        ...(r.Type === "AWS::IAM::ManagedPolicy" &&
+        typeof r.Properties.ManagedPolicyName === "string"
+          ? [["policy", r.Properties.ManagedPolicyName] as const]
+          : []),
+        ...(r.Type === "AWS::IAM::Role" &&
+        typeof r.Properties.RoleName === "string"
+          ? [["role", r.Properties.RoleName] as const]
+          : []),
+      ])
+    );
+
+  const STACK_READS = /^cloudformation:(Describe|Get|List|Validate)/;
+
+  it.each(ENVS)(
+    "guard-%s exists, attaches only to its deploy role, and only denies",
+    (env) => {
+      const g = guard(env);
+      expect(g.Properties.Roles).toEqual([`github-cicd-deploy-${env}`]);
+      const effects = g.Properties.PolicyDocument!.Statement.map(
+        (st) => st.Effect
+      );
+      expect(effects.length).toBeGreaterThan(0);
+      expect(effects.every((e) => e === "Deny")).toBe(true);
+    }
+  );
+
+  it.each(ENVS)(
+    "guard-%s denies writes to every IAM name the account stacks define",
+    (env) => {
+      const denied = list(statement(env, "DenyGoverningIam").Resource);
+      const names = governingNames();
+      // Not vacuous: the operator, MFA and deploy policies and the operator
+      // roles all come from iam.yml / iam-tagging.yml.
+      expect(names.length).toBeGreaterThan(10);
+      const escaped = names
+        .filter(([kind, name]) => !covers(denied, kind, name))
+        .map(([kind, name]) => `${kind}/${name}`);
+      expect(escaped).toEqual([]);
+      // And the guard and boundaries themselves.
+      expect(covers(denied, "policy", `github-oidc-deploy-guard-${env}`)).toBe(
+        true
+      );
+      expect(covers(denied, "role", `github-cicd-deploy-${env}`)).toBe(true);
+    }
+  );
+
+  it.each(ENVS)(
+    "guard-%s denies every IAM write action the deploy policies grant",
+    (env) => {
+      const granted = [
+        ...deployStatements(env, "IamManageStackRoles"),
+        ...deployStatements(env, "IamTagging"),
+      ].flatMap((st) => list(st.Action));
+      expect(granted.length).toBeGreaterThan(10);
+      for (const sid of ["DenyGoverningIam", "DenyOtherEnvIam"]) {
+        const denied = list(statement(env, sid).Action);
+        expect([sid, granted.filter((a) => !denied.includes(a))]).toEqual([
+          sid,
+          [],
+        ]);
+      }
+      expect(list(statement(env, "DenyGoverningIam").Action)).toContain(
+        "iam:PassRole"
+      );
+    }
+  );
+
+  it.each(ENVS)(
+    "guard-%s denies every stack write on the stacks Admin applies",
+    (env) => {
+      const writes = deployStatements(env, "CloudFormationStacks")
+        .flatMap((st) => list(st.Action))
+        .filter((a) => !STACK_READS.test(a));
+      expect(writes.length).toBeGreaterThan(3);
+      for (const sid of ["DenyAccountStacks", "DenyOtherEnvStacks"]) {
+        const denied = list(statement(env, sid).Action);
+        expect([sid, writes.filter((a) => !denied.includes(a))]).toEqual([
+          sid,
+          [],
+        ]);
+      }
+      const stacks = list(statement(env, "DenyAccountStacks").Resource);
+      for (const name of [
+        "portalai-iam",
+        "portalai-iam-tagging",
+        "portalai-cost",
+      ]) {
+        expect([name, covers(stacks, "stack", `${name}/x`)]).toEqual([
+          name,
+          true,
+        ]);
+      }
+    }
+  );
+
+  /** Stack names a deploy workflow passes to --stack-name, per env. */
+  const deployedStacks = (env: Env) => {
+    const file = env === "dev" ? "deploy-dev.yml" : "deploy-prod.yml";
+    const text = fs.readFileSync(
+      path.join(ROOT, ".github/workflows", file),
+      "utf8"
+    );
+    // deploy-static-site.yml, which both envs call, deploys the env's site.
+    const site = fs
+      .readFileSync(
+        path.join(ROOT, ".github/workflows/deploy-static-site.yml"),
+        "utf8"
+      )
+      .includes("--stack-name portalai-${{ inputs.environment }}-site")
+      ? [`portalai-${env}-site`]
+      : [];
+    return [
+      ...site,
+      ...new Set(
+        // Only stacks the workflow deploys; describe-stacks reads (prod reads
+        // portalai-dev-dns-certs) aren't writes.
+        [
+          ...text.matchAll(
+            /cloudformation deploy\s*\\\s*\n\s*--stack-name\s+(portalai-[a-z-]+)/g
+          ),
+        ].map((m) => m[1])
+      ),
+    ];
+  };
+
+  it.each(ENVS)(
+    "guard-%s denies the other env and none of its own deploys",
+    (env) => {
+      const stackDeny = [
+        ...list(statement(env, "DenyAccountStacks").Resource),
+        ...list(statement(env, "DenyOtherEnvStacks").Resource),
+      ];
+      const own = deployedStacks(env);
+      expect(own.length).toBeGreaterThan(4);
+      // The env's own deploys stay writable…
+      expect(own.filter((n) => covers(stackDeny, "stack", `${n}/x`))).toEqual(
+        []
+      );
+      // …the other env's don't.
+      const theirs = deployedStacks(other(env)).filter((n) => !own.includes(n));
+      expect(theirs.length).toBeGreaterThan(4);
+      expect(
+        theirs.filter((n) => !covers(stackDeny, "stack", `${n}/x`))
+      ).toEqual([]);
+      const iamDeny = list(statement(env, "DenyOtherEnvIam").Resource);
+      for (const kind of ["role", "policy", "instance-profile"]) {
+        expect(covers(iamDeny, kind, `portalai-${other(env)}-task-role`)).toBe(
+          true
+        );
+        expect(covers(iamDeny, kind, `portalai-${env}-task-role`)).toBe(false);
+      }
+    }
+  );
+
+  /** The managed policies the env's app templates attach, as ARN tails. */
+  const appAttachments = (env: Env) => {
+    const files =
+      env === "dev"
+        ? ["backend.yml", "bastion.yml", "demo-toolpack.yml"]
+        : ["backend.yml", "bastion.yml"];
+    return files.flatMap((file) => {
+      const res = resourcesOf(file);
+      return Object.values(res)
+        .filter((r) => r.Type === "AWS::IAM::Role")
+        .flatMap((r) => (r.Properties.ManagedPolicyArns ?? []) as string[])
+        .map((ref) => {
+          if (ref.startsWith("arn:")) return ref.replace(/^arn:aws:iam::/, "");
+          // A !Ref to a managed policy in the same template: its name.
+          const name = res[ref]?.Properties.ManagedPolicyName as string;
+          return `policy/${name.replace("${Environment}", env)}`;
+        });
+    });
+  };
+
+  it.each(ENVS)(
+    "guard-%s allows attaching exactly what the app templates attach",
+    (env) => {
+      const st = statement(env, "DenyForeignAttach");
+      expect(list(st.Action)).toEqual(["iam:AttachRolePolicy"]);
+      const policyTail = (arn: string) =>
+        arn.slice(arn.indexOf(":policy/") + 1);
+      const allowed = list(st.Condition?.ArnNotEquals?.["iam:PolicyARN"]).map(
+        policyTail
+      );
+      const attached = appAttachments(env).map((t) =>
+        t.startsWith("policy/") ? t : policyTail(`:${t}`)
+      );
+      expect(attached.length).toBeGreaterThan(2);
+      expect([...new Set(allowed)].sort()).toEqual(
+        [...new Set(attached)].sort()
+      );
+    }
+  );
+
+  it.each(ENVS)("boundary-%s is scoped to its own env", (env) => {
+    const resources = boundary(env)
+      .Properties.PolicyDocument!.Statement.flatMap((st) => list(st.Resource))
+      .filter((r) => r !== "*");
+    expect(resources.length).toBeGreaterThan(2);
+    const foreign = resources.filter(
+      (r) =>
+        r.includes(`portalai-${other(env)}-`) ||
+        r.includes(`portalai/${other(env)}/`)
+    );
+    expect(foreign).toEqual([]);
+    expect(resources.some((r) => r.includes(`portalai-${env}-uploads`))).toBe(
+      true
+    );
+    expect(
+      resources.some((r) => r.includes(`parameter/portalai/${env}/`))
+    ).toBe(true);
+  });
+
+  /** An app-template resource reference, resolved for `env`. The SecretArn*
+   *  parameters are GitHub secrets the repo can't read; every secret in the
+   *  account is named portalai/<env>/… (checked live in the smoke), so they
+   *  resolve there. */
+  const resolveAppResource = (ref: unknown, env: Env): string | null => {
+    if (Array.isArray(ref)) {
+      // !If [Cond, value, AWS::NoValue]
+      return resolveAppResource(ref[1], env);
+    }
+    const r = String(ref);
+    const bucket = `arn:\${AWS::Partition}:s3:::portalai-${env}-uploads`;
+    if (r === "UploadBucket.Arn") return bucket;
+    if (r.startsWith("SecretArn"))
+      return `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:portalai/${env}/${r}`;
+    return r
+      .replace("${UploadBucket.Arn}", bucket)
+      .replace(/\$\{Environment\}/g, env);
+  };
+
+  it.each(ENVS)(
+    "boundary-%s allows every (action, resource) the app's own policies grant",
+    (env) => {
+      // Code review: names alone let a new bucket or secret slip past, and
+      // the boundary would then deny it to the running task.
+      const app = resourcesOf("backend.yml");
+      const pairs = ["TaskManagedPolicy", "TaskExecutionManagedPolicy"]
+        .flatMap((id) => app[id].Properties.PolicyDocument!.Statement)
+        .flatMap((st) =>
+          list(st.Action).flatMap((action) =>
+            (Array.isArray(st.Resource) ? st.Resource : [st.Resource])
+              .map((ref) => resolveAppResource(ref, env))
+              .filter((r): r is string => r !== null)
+              .map((resource) => [action, resource] as const)
+          )
+        );
+      expect(pairs.length).toBeGreaterThan(10);
+      const statements = boundary(env).Properties.PolicyDocument!.Statement;
+      const uncovered = pairs.filter(
+        ([action, resource]) =>
+          !statements.some(
+            (st) =>
+              list(st.Action).includes(action) &&
+              list(st.Resource).some(
+                (glob) => glob === "*" || globMatches(glob, resource)
+              )
+          )
+      );
+      expect(uncovered).toEqual([]);
+    }
+  );
+
+  it("the account's secrets are all named portalai/<env>/ or rds!", () => {
+    // The assumption resolveAppResource makes for the SecretArn* parameters,
+    // pinned where the repo can see it: the deploy roles read only these.
+    for (const env of ENVS) {
+      const reads = deployStatements(env, "SecretsRead").flatMap((st) =>
+        list(st.Resource)
+      );
+      expect(reads.length).toBeGreaterThan(0);
+      expect(
+        reads.filter(
+          (r) =>
+            !r.includes(`secret:portalai/${env}/`) && !r.includes("secret:rds!")
+        )
+      ).toEqual([]);
+    }
+  });
+
+  it.each(ENVS)(
+    "guard-%s denies the other env's secrets, its RDS secret by tag",
+    (env) => {
+      // Code review: rds!* named every env's RDS master secret.
+      const plain = list(statement(env, "DenyOtherEnvSecrets").Resource);
+      expect(
+        plain.some((r) => r.includes(`secret:portalai/${other(env)}/`))
+      ).toBe(true);
+      expect(plain.some((r) => r.includes(`portalai/${env}/`))).toBe(false);
+      const rds = statement(env, "DenyOtherEnvRdsSecret");
+      expect(list(rds.Resource).some((r) => r.endsWith("secret:rds!*"))).toBe(
+        true
+      );
+      expect(
+        rds.Condition?.StringLike?.[
+          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+        ]
+      ).toBe(`arn:*:rds:*:*:db:portalai-${other(env)}`);
+      // The boundary allows rds!* only with its own database's tag.
+      const allow = boundary(env).Properties.PolicyDocument!.Statement.filter(
+        (st) => list(st.Resource).some((r) => r.includes("secret:rds!"))
+      );
+      expect(allow).toHaveLength(1);
+      expect(
+        allow[0].Condition?.StringLike?.[
+          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+        ]
+      ).toBe(`arn:*:rds:*:*:db:portalai-${env}`);
+    }
+  );
+
+  it.each(ENVS)("guard-%s denies every trust change", (env) => {
+    // Code review: a boundary caps what a role does, never who assumes it.
+    const st = statement(env, "DenyTrustChanges");
+    expect(list(st.Action)).toEqual(["iam:UpdateAssumeRolePolicy"]);
+    expect(st.Resource).toBe("*");
+  });
+
+  it("boundaries never grant parameter reads beyond their env", () => {
+    // AmazonSSMManagedInstanceCore allows ssm:GetParameter(s) on *; copied
+    // whole into a boundary it would undo the per-env parameter scoping.
+    for (const env of ENVS) {
+      const wide = boundary(env)
+        .Properties.PolicyDocument!.Statement.filter((st) =>
+          list(st.Resource).includes("*")
+        )
+        .flatMap((st) => list(st.Action))
+        .filter((a) => /^(ssm:GetParameter|secretsmanager:|s3:)/.test(a));
+      expect([env, wide]).toEqual([env, []]);
+    }
+  });
+
+  it("publishes each boundary's ARN for the deploy workflows", () => {
+    const outputs = (
+      parseDocument(
+        fs.readFileSync(
+          path.join(ROOT, "infra/cloudformation/iam-deploy-roles.yml"),
+          "utf8"
+        ),
+        { logLevel: "silent" }
+      ).toJS() as { Outputs?: Record<string, unknown> }
+    ).Outputs;
+    expect(Object.keys(outputs ?? {}).sort()).toEqual([
+      "AppBoundaryDevArn",
+      "AppBoundaryProdArn",
+    ]);
+  });
+
+  it.each(ENVS)(
+    "the %s deploy policies grant no IAM write on every resource",
+    (env) => {
+      // Code review: a write on "*" reaches the guards and boundaries too,
+      // which the ARN-pattern check below can't see.
+      const writes = new Set(list(statement(env, "DenyGoverningIam").Action));
+      const onEverything = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+        Object.values(resourcesOf(file))
+          .filter(
+            (r) =>
+              r.Type === "AWS::IAM::ManagedPolicy" &&
+              (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
+          )
+          .flatMap((r) => r.Properties.PolicyDocument!.Statement)
+          .filter(
+            (st) => st.Effect === "Allow" && list(st.Resource).includes("*")
+          )
+          .flatMap((st) => list(st.Action).filter((a) => writes.has(a)))
+      );
+      expect(onEverything).toEqual([]);
+    }
+  );
+
+  it("no deploy-role grant reaches the guards or boundaries", () => {
+    const grants = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      [
+        ...fs
+          .readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8")
+          .matchAll(/:(role|policy)\/([^"\s]+)/g),
+      ].map((m) => [m[1], m[2]] as const)
+    );
+    expect(grants.length).toBeGreaterThan(0);
+    const names = ENVS.flatMap((env) => [
+      ["policy", `github-oidc-deploy-guard-${env}`],
+      ["policy", `github-oidc-deploy-app-boundary-${env}`],
+      ["role", `github-cicd-deploy-${env}`],
+    ]);
+    const reached = names.filter(([kind, name]) =>
+      grants.some(([k, glob]) => k === kind && globMatches(glob, name))
+    );
+    expect(reached).toEqual([]);
   });
 });
