@@ -1792,3 +1792,63 @@ describe("the network posture stays private (#1160)", () => {
     ).toContain("NatGateway");
   });
 });
+
+// #1160 R1 and R7. Prod peaked at 2.2% of 8 GB over 14 days, and app-dev has
+// run imports at 4 GB since #424, so prod drops to 4 GB with CPU unchanged.
+// Pre-migration snapshots were never pruned (22 by 2026-12-01); keep the
+// newest 5, tagged for cost allocation. Automated backups are untouched.
+describe("prod sizing and pre-migration snapshots (#1160)", () => {
+  const body = (): string =>
+    fs.readFileSync(
+      path.join(ROOT, ".github/workflows/deploy-prod.yml"),
+      "utf8"
+    );
+
+  /** A step's `run:` block, by its exact name. */
+  function step(name: string): string {
+    const text = body();
+    const start = text.indexOf(`- name: ${name}`);
+    expect(start).toBeGreaterThan(-1);
+    const next = text.indexOf("\n      - name:", start + 1);
+    return text.slice(start, next === -1 ? undefined : next);
+  }
+
+  it("sizes prod tasks at 1 vCPU and 4 GB wherever the backend deploy states a size", () => {
+    const sized = body()
+      .split("aws cloudformation deploy")
+      .slice(1)
+      .filter((c) => c.includes("infra/cloudformation/backend.yml"))
+      .filter((c) => /\bMemory=/.test(c));
+    expect(sized.length).toBeGreaterThan(0);
+    for (const chunk of sized) {
+      expect(chunk).toMatch(/\bMemory=4096\b/);
+      expect(chunk).toMatch(/\bCpu=1024\b/);
+    }
+  });
+
+  it("tags each pre-migration snapshot for cost allocation", () => {
+    expect(step("Snapshot the database before migrating")).toContain(
+      "--tags Key=Project,Value=portalai Key=Env,Value=prod"
+    );
+  });
+
+  it("prunes to the newest 5 pre-migration snapshots, after the new one, without blocking the deploy", () => {
+    const text = body();
+    expect(
+      text.indexOf("- name: Prune old pre-migration snapshots")
+    ).toBeGreaterThan(
+      text.indexOf("- name: Snapshot the database before migrating")
+    );
+    expect(
+      text.indexOf("- name: Prune old pre-migration snapshots")
+    ).toBeLessThan(text.indexOf("- name: Run database migrations"));
+    const prune = step("Prune old pre-migration snapshots");
+    expect(prune).toContain("continue-on-error: true");
+    expect(prune).toContain("portalai-prod-premigrate-");
+    expect(prune).toContain("available");
+    expect(prune).toContain("KEEP=5");
+    expect(prune).toContain("::warning::");
+    // Only the manual pre-migration snapshots: never an automated backup.
+    expect(prune).toContain("--snapshot-type manual");
+  });
+});

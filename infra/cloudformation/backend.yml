@@ -42,7 +42,7 @@ Parameters:
     Type: Number
     Default: 8192
     AllowedValues: [512, 1024, 2048, 3072, 4096, 8192]
-    Description: Fargate task memory (MB). Prod default 8192 = 8 GB; app-dev deliberately runs 4096. The CSV/XLSX adapters currently buffer the entire decoded workbook in memory before caching; a 40 MB CSV (5–20M cells) blew the previous 2 GB cap with exit code 137. Stop-gap until parse becomes streaming (see docs/LARGE_FILE_PARSE_STREAMING.plan.md). Valid Fargate combos for 1 vCPU run 2–8 GB. Constrained to the values NodeHeapByMemory maps, so the V8 heap can never outrun the container.
+    Description: Fargate task memory (MB). Template default 8192 = 8 GB; both envs state their size and run 4096 (prod since #1160, after peaking at 2.2% of 8 GB). The CSV/XLSX adapters currently buffer the entire decoded workbook in memory before caching; a 40 MB CSV (5–20M cells) blew the previous 2 GB cap with exit code 137. Stop-gap until parse becomes streaming (see docs/LARGE_FILE_PARSE_STREAMING.plan.md). Valid Fargate combos for 1 vCPU run 2–8 GB. Constrained to the values NodeHeapByMemory maps, so the V8 heap can never outrun the container.
   DesiredCount:
     Type: Number
     Default: 1

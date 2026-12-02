@@ -37,24 +37,27 @@ Notes: Anthropic rates are default global routing (`inference_geo: "us"` would a
 
 ## 2. Fixed monthly cost (prod)
 
-Region us-east-1, on-demand, 730 h/mo. Sizes pinned by `deploy-prod.yml` parameter overrides and **live-verified 2026-09-02** via `aws cloudformation describe-stacks` against `portalai-prod-{backend,database,cache}` — all match (Cpu 1024 / Memory 8192 / DesiredCount 2; db.t4g.micro / 20 GB / MultiAZ false; cache.t4g.micro / ReplicationEnabled true).
+Region us-east-1, on-demand, 730 h/mo. Sizes pinned by `deploy-prod.yml` parameter overrides and **live-verified 2026-09-02** (memory since cut to 4 GB by #1160) via `aws cloudformation describe-stacks` against `portalai-prod-{backend,database,cache}` — all match (Cpu 1024 / Memory 8192 then, 4096 since #1160 / DesiredCount 2; db.t4g.micro / 20 GB / MultiAZ false; cache.t4g.micro / ReplicationEnabled true).
 
 | Item | Size (source) | Rate | $/mo |
 |---|---|---|---|
-| ECS Fargate ARM64 API tasks | 1 vCPU / 8 GB × **2 tasks** (`deploy-prod.yml:537` DesiredCount=2; Cpu/Memory `:83-84`) | $0.03238/vCPU-h + $0.00356/GB-h | 88.86 |
+| ECS Fargate ARM64 API tasks | 1 vCPU / 4 GB × **2 tasks** (8 GB until #1160) (`deploy-prod.yml:537` DesiredCount=2; Cpu/Memory `:83-84`) | $0.03238/vCPU-h + $0.00356/GB-h | 68.07 |
 | RDS PostgreSQL | db.t4g.micro, 20 GB gp3, **single-AZ** (deliberate deviation recorded at `deploy-prod.yml:131`) | $0.016/h + $0.115/GB-mo | 13.98 |
 | ElastiCache Redis | cache.t4g.micro × 2 (ReplicationEnabled=true, Multi-AZ) | $0.016/node-h | 23.36 |
 | ALB | 1, fixed hourly (LCU extra, negligible at current traffic) | $0.0225/h | 16.43 |
 | NAT Gateway | 1 (`network.yml:93`) | $0.045/h + $0.045/GB | 32.85 + data |
 | Bastion EC2 | t4g.nano (`bastion.yml:11`) | ≈ $0.0042/h | 3.07 |
+| RDS pre-migration snapshots | the newest 5 `portalai-prod-premigrate-*`, pruned each release (#1160) | $0.095/GB-mo beyond the free backup allowance | ≈ 1 |
 | Route 53 | 1 hosted zone | $0.50/zone | 0.50 |
 | CloudFront + S3 (app + marketing site) | low traffic | grounded estimate | ≈ 2–5 |
 | CloudWatch logs, SES, ECR | misc | estimate | ≈ 3 |
-| **Total fixed** | | | **≈ $185/mo** |
+| **Total fixed** | | | **≈ $165/mo** |
 
 Rate sources: aws.amazon.com/fargate/pricing, /elasticloadbalancing/pricing, /route53/pricing; AWS Price List CSVs (AmazonRDS, AmazonEC2 NAT rows effective 2026-08-01, AmazonCloudFront); ElastiCache/S3 page-backing JSONs. All fetched 2026-09-02. Auth0 (prod tenant `portalsai.us.auth0.com`): **$0/mo assumed** — MAU is single-digit (2 orgs), far inside Auth0's free-plan 25K-MAU ceiling, and the plan is not readable via the Management API (billing is dashboard-only; the CLI session here covers only the dev tenant). Even a paid Essentials plan would add ~$35/mo — bounded either way. Confirm in the Auth0 dashboard Billing page at the next §7 re-run.
 
-Fixed cost is **not** apportioned per org in T1 arithmetic while org count is small (it would dominate any per-org number and produce nonsense at n<50); it enters as a break-even line instead: `orgs × avg(price − variable cost) ≥ $185/mo`. Revisit apportionment at real scale (§7).
+How to read the actual per-env split, and the budget and anomaly alerts on this spend: `docs/AWS_CLI_OPS.md` → "Cost alerting and allocation".
+
+Fixed cost is **not** apportioned per org in T1 arithmetic while org count is small (it would dominate any per-org number and produce nonsense at n<50); it enters as a break-even line instead: `orgs × avg(price − variable cost) ≥ $165/mo`. Revisit apportionment at real scale (§7).
 
 ## 3. Usage scenarios
 
@@ -98,7 +101,7 @@ Thresholds (**confirmed by the operator 2026-09-02**, as proposed in the spec):
 - **T2** ceiling exposure: `ceilingCost(tier) ≤ 2 × price` per paid tier.
 - **T3** free-tier CAC budget: `expectedCost(standard) ≤ $5/org/mo`; if the stated heavy worst case exceeds **$25/org/mo**, the un-charged agent-turn rate-ceiling follow-up ticket must be filed at close-out.
 - **T4** custom-deal floor: no org-scoped custom tier is quoted below `variableCost(negotiated allocations, heavy) + a stated fixed-cost share`.
-- Break-even line (fixed costs): `payingOrgs × avg(netRevenue − expectedCost) ≥ $185/mo`.
+- Break-even line (fixed costs): `payingOrgs × avg(netRevenue − expectedCost) ≥ $165/mo` (§2).
 
 ## 5. Per-tier results (2026-09-02 pass)
 
