@@ -1,5 +1,7 @@
 import { eq, and, ne, inArray, isNull } from "drizzle-orm";
 
+import { ShareResourceTypeSchema } from "@portalai/core/contracts";
+
 import { ApplicationService } from "./application.service.js";
 import { DbService } from "./db.service.js";
 import { wideTableReconcilerService } from "./wide-table-reconciler.service.js";
@@ -123,8 +125,9 @@ export class ResetService {
 
       // #802: curated views hold FKs to field mappings, stations and
       // entities, all hard-deleted below — clear the view tables first,
-      // children before the view, and drop the views' grants so none
-      // outlives its object.
+      // children before the view. #1171: drop the grants of every shareable
+      // type here (views, stations, pins, all hard-deleted by this reset), so
+      // none outlives its object; this sweep once took only the views'.
       const deletedViewLinks = await tx
         .delete(curatedViewFieldMappings)
         .where(eq(curatedViewFieldMappings.organizationId, organizationId))
@@ -138,7 +141,10 @@ export class ResetService {
         .where(
           and(
             eq(permissionGrants.organizationId, organizationId),
-            eq(permissionGrants.resourceType, "curated_view")
+            inArray(
+              permissionGrants.resourceType,
+              ShareResourceTypeSchema.options
+            )
           )
         )
         .returning({ id: permissionGrants.id });

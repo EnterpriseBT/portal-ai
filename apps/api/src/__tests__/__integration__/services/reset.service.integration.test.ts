@@ -31,7 +31,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { ResetService } from "../../../services/reset.service.js";
 import { PROVISIONED_STATIONS } from "../../../constants/provisioned-stations.constants.js";
 import * as schema from "../../../db/schema/index.js";
-import { teardownOrg } from "../utils/application.util.js";
+import { generateId, teardownOrg } from "../utils/application.util.js";
 import {
   seedPopulatedOrg,
   wideTableExists,
@@ -93,6 +93,33 @@ describe("ResetService integration tests (#295)", () => {
       await seedSandboxDefinition(db);
       target = await seedPopulatedOrg(db, "reset-target");
       control = await seedPopulatedOrg(db, "reset-control");
+      // #1171: a team share on each org's station and pin, alongside the
+      // view grant the seed already writes.
+      for (const org of [target, control]) {
+        for (const [resourceType, resourceId] of [
+          ["station", org.stationId],
+          ["pin", org.portalResultId],
+        ]) {
+          await db.insert(schema.permissionGrants).values({
+            id: generateId(),
+            created: Date.now(),
+            createdBy: org.ownerUserId,
+            updated: null,
+            updatedBy: null,
+            deleted: null,
+            deletedBy: null,
+            organizationId: org.orgId,
+            principalType: "role",
+            principalId: `sysrole:${org.orgId}:member`,
+            effect: "allow",
+            verb: "read",
+            resourceType,
+            resourceId,
+            condition: null,
+            conditionParam: null,
+          } as never);
+        }
+      }
       await ResetService.resetOrganization(target.orgId);
     });
 
@@ -180,8 +207,32 @@ describe("ResetService integration tests (#295)", () => {
       const controlGrants = await db
         .select()
         .from(schema.permissionGrants)
-        .where(eq(schema.permissionGrants.organizationId, control.orgId));
+        .where(
+          and(
+            eq(schema.permissionGrants.organizationId, control.orgId),
+            eq(schema.permissionGrants.resourceType, "curated_view")
+          )
+        );
       expect(controlGrants).toHaveLength(1);
+    });
+
+    // #1171: the reset hard-deletes every station and pin, so their grants go
+    // too. The sweep used to take only the views' grants.
+    it("clears the org's station and pin grants and leaves another org's (#1171)", async () => {
+      const grantsOf = (orgId: string) =>
+        db
+          .select()
+          .from(schema.permissionGrants)
+          .where(
+            and(
+              eq(schema.permissionGrants.organizationId, orgId),
+              inArray(schema.permissionGrants.resourceType, ["station", "pin"])
+            )
+          );
+      expect(await grantsOf(target.orgId)).toHaveLength(0);
+      expect(
+        (await grantsOf(control.orgId)).map((g) => g.resourceId).sort()
+      ).toEqual([control.stationId, control.portalResultId].sort());
     });
 
     it("drops the entity's er__ wide table (case 3)", async () => {
