@@ -12,7 +12,7 @@
 | Site log target | `infra/cloudformation/site.yml` (`SiteBucket.LoggingConfiguration`) | → `SiteAccessLogsBucket` (`site-dev.`, `www.` …`-access-logs`) |
 | Live state, all four log buckets (2026-12-03) | AWS | 0 objects, `BucketOwnerEnforced`, no policy, no lifecycle; each also points a prefix-only `LoggingConfiguration` at itself |
 | Self-logging's stated reason | `frontend.yml` header comment | "so S3_BUCKET_LOGGING_ENABLED is satisfied". Nothing checks it: no repo guard, no AWS Config rule, Security Hub not enabled |
-| Deploy grant | `infra/cloudformation/iam.yml` (`S3StackBuckets`) | Already covers these buckets for `PutBucketPolicy`, `DeleteBucketPolicy` (#1205), `PutLifecycleConfiguration` |
+| Deploy grant | `infra/cloudformation/iam-deploy-infra.yml` (`S3StackBuckets`; moved out of `iam.yml` by #1206) | Already covers these buckets for `PutBucketPolicy`, `DeleteBucketPolicy` (#1205), `PutLifecycleConfiguration` |
 | Precedent | `infra/cloudformation/backend.yml` (`UploadAccessLogsBucketPolicy`, #1202) | Delivered in dev 48 minutes after traffic |
 
 ## Decision — fix the S3 server access logs as #1202 did
