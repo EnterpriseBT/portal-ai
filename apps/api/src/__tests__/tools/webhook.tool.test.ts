@@ -540,6 +540,7 @@ describe("WebhookTool — refused outbound fetch (#931)", () => {
   it.each([
     ["TOOLPACK_REDIRECT_REFUSED", "redirect-refused"],
     ["TOOLPACK_URL_PRIVATE_HOST", "private-address"],
+    ["TOOLPACK_URL_PORT_NOT_ALLOWED", "disallowed-port"],
   ])("returns %s as a typed result naming the tool", async (code, reason) => {
     mockCallWebhook.mockRejectedValue(
       new ApiError(502, code as never, "The toolpack server refused.", {

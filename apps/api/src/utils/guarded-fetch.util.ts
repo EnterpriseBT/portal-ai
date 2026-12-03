@@ -22,6 +22,12 @@
  * Loopback is allowed outside production, so local mock servers work.
  * `DISABLE_OUTBOUND_URL_GUARD=true` turns off the address check (dev and
  * emergency rollback); the redirect policy still applies.
+ *
+ * #1163: every hop must also use port 80 or 443, the only ports the API's
+ * security group allows out, so a refused port fails with its own reason
+ * rather than a timeout. Loopback hosts are left to the address check (it
+ * allows them outside production and refuses them in production), and the
+ * guard flag turns the port rule off with the address check.
  */
 
 import dns from "dns/promises";
@@ -43,7 +49,8 @@ export type OutboundBlockReason =
   | "unresolvable"
   | "redirect-refused"
   | "too-many-redirects"
-  | "unreplayable-body";
+  | "unreplayable-body"
+  | "disallowed-port";
 
 /** Why an outbound request was refused, and at which hop. */
 export class OutboundFetchBlockedError extends Error {
@@ -69,7 +76,32 @@ export const OUTBOUND_BLOCK_REASONS: ReadonlySet<string> =
     "redirect-refused",
     "too-many-redirects",
     "unreplayable-body",
+    "disallowed-port",
   ]);
+
+/** The only ports an org-supplied URL may use (#1163). */
+export const ALLOWED_PORTS: ReadonlySet<number> = new Set([80, 443]);
+
+/**
+ * The port `url` uses when it isn't 80 or 443, else `null`. The effective
+ * port is the scheme's default when none is written. Loopback hosts and a
+ * disabled guard are exempt, as for the address check.
+ */
+export function disallowedPort(url: URL): number | null {
+  if (environment.DISABLE_OUTBOUND_URL_GUARD) return null;
+  const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
+  if (host === "localhost" || (ipaddr.isValid(host) && isLoopbackIp(host))) {
+    return null;
+  }
+  const port =
+    url.port !== "" ? Number(url.port) : url.protocol === "http:" ? 80 : 443;
+  return ALLOWED_PORTS.has(port) ? null : port;
+}
+
+function isLoopbackIp(ip: string): boolean {
+  const addr = ipaddr.process(ip);
+  return addr.range() === "loopback";
+}
 
 const REBUILT = /^OutboundFetchBlockedError: .* \[([a-z-]+)\]$/s;
 
@@ -91,6 +123,16 @@ function describe(
       return `${url} redirected too many times`;
     case "unreplayable-body":
       return `${url} redirected a request whose body can't be resent`;
+    case "disallowed-port":
+      return `${url} uses port ${portOf(url)}; only ports 80 and 443 are allowed`;
+  }
+}
+
+function portOf(url: string): string {
+  try {
+    return new URL(url).port || "?";
+  } catch {
+    return "?";
   }
 }
 
@@ -306,6 +348,9 @@ function assertHopAllowed(raw: string): void {
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     throw new OutboundFetchBlockedError("unsupported-scheme", raw);
+  }
+  if (disallowedPort(parsed) !== null) {
+    throw new OutboundFetchBlockedError("disallowed-port", raw);
   }
   if (environment.DISABLE_OUTBOUND_URL_GUARD) return;
   const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");

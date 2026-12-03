@@ -57,6 +57,8 @@ const BLOCKED_MESSAGES: Record<string, string> = {
   "unreplayable-body":
     "The endpoint redirected a request whose body can't be resent.",
   unresolvable: "This connection's host could not be resolved.",
+  "disallowed-port":
+    "This connection's URL uses a port other than 80 or 443, which aren't allowed.",
 };
 
 /**

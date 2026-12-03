@@ -5,7 +5,7 @@ The contract for #1163: the port rule in the URL guard and at every place an org
 ## Key decisions (flag for review)
 
 1. **Ports 80 and 443 only, for org-supplied URLs and for API/bastion egress.** Either scheme on either port; an explicit default port (`https://h:443`) is fine.
-2. **Same carve-outs as the address check.** The port rule doesn't apply to loopback hosts outside production, and `DISABLE_OUTBOUND_URL_GUARD=true` turns it off with the address check. Local mocks and the integration suites keep their ephemeral ports.
+2. **Loopback is left to the address check.** The port rule doesn't apply to loopback hosts; the address check already allows them outside production and refuses them in production. `DISABLE_OUTBOUND_URL_GUARD=true` turns the port rule off with the address check. Local mocks and the integration suites keep their ephemeral ports.
 3. **Two layers.** `guardedFetch` refuses at every hop (redirects and existing connections included); an API-side, environment-aware static check refuses at every create/update/test path with a `400`. Core's shared `validateToolpackUrl` is unchanged, because the rule depends on the environment.
 4. **Fail closed, unrecoverable.** A refused port is never retried: REST syncs fail with `REST_API_URL_BLOCKED` (already unrecoverable); toolpack calls and agent tools get a typed refusal.
 5. **Security groups name the database and cache by security group** (`DestinationSecurityGroupId`), not by CIDR. The bastion gets no cache rule: it never talks to Redis.
@@ -47,7 +47,7 @@ The contract for #1163: the port rule in the URL guard and at every place an org
   ```
   - The effective port is `Number(url.port)`, or the scheme's default when `url.port === ""` (80 for http, 443 for https).
   - Returns `null` when `environment.DISABLE_OUTBOUND_URL_GUARD` is on.
-  - Returns `null` outside production when the host is `localhost` or a loopback IP literal (via `isAllowedIp(host, true)` with range `loopback`).
+  - Returns `null` when the host is `localhost` or a loopback IP literal, **in every environment**. Loopback is left to the address check, which allows it outside production and refuses it in production as `private-address`. *Changed in slice 1:* the first draft exempted loopback only outside production, which turned production's existing `private-address` refusal of `http://localhost:<port>` into `disallowed-port` for no gain.
 - `assertHopAllowed`, after the scheme check and before the address check: `const port = disallowedPort(parsed); if (port !== null) throw new OutboundFetchBlockedError("disallowed-port", raw);`. It runs on every hop, so a redirect to `:8443` is refused.
 
 ### `apps/api/src/utils/allowed-port.util.ts` (new)
@@ -169,7 +169,7 @@ None: no schema change.
 1. `disallowedPort`:
    - `https://h:8443` → 8443;
    - `https://h`, `https://h:443`, `http://h:80`, `http://h:443`, `https://h:80` → null.
-2. Loopback carve-out: outside production, `http://localhost:4010` and `http://127.0.0.1:4010` → null; in production → 4010.
+2. Loopback carve-out: `http://localhost:4010`, `http://127.0.0.1:4010` and `http://[::1]:4010` → null in every environment; production still refuses loopback as `private-address` (existing test).
 3. `DISABLE_OUTBOUND_URL_GUARD` → null for any port.
 4. `guardedFetch` refuses `https://example.test:8443` with reason `disallowed-port` before any connection.
 5. A redirect to `:8443` is refused at that hop.

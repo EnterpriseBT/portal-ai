@@ -212,6 +212,20 @@ describe("connectorSyncProcessor — a refused outbound request (#931)", () => {
     expect(await run()).toBeInstanceOf(UnrecoverableError);
   });
 
+  it("fails a refused port on the first attempt, naming the port rule (#1163)", async () => {
+    const { ApiError } = await import("../../../services/http.service.js");
+    const refused = new ApiError(
+      502,
+      "REST_API_URL_BLOCKED" as never,
+      "This connection's URL uses a port other than 80 or 443, which aren't allowed.",
+      { url: "https://example.test:8443/users", reason: "disallowed-port" }
+    );
+    mockSyncInstance.mockRejectedValue(refused);
+    const err = await run();
+    expect(err).toBeInstanceOf(UnrecoverableError);
+    expect((err as Error).message).toBe(refused.message);
+  });
+
   it("leaves a network failure retryable", async () => {
     const { ApiError } = await import("../../../services/http.service.js");
     mockSyncInstance.mockRejectedValue(

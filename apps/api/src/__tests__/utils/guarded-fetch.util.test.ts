@@ -23,7 +23,9 @@ import { environment } from "../../environment.js";
 import {
   guardedFetch,
   createGuardedLookup,
+  disallowedPort,
   findOutboundBlock,
+  OUTBOUND_BLOCK_REASONS,
   OutboundFetchBlockedError,
 } from "../../utils/guarded-fetch.util.js";
 
@@ -391,6 +393,67 @@ describe("guardedFetch (#931)", () => {
       guardedFetch(urlA("/r"), {}, { redirects: "refuse" })
     );
     expect(err.reason).toBe("redirect-refused");
+  });
+
+  // #1163: org-supplied URLs reach only ports 80 and 443, the ports the
+  // API's security group allows out.
+  describe("disallowedPort (#1163)", () => {
+    it.each([
+      ["https://example.test/", null],
+      ["https://example.test:443/", null],
+      ["http://example.test/", null],
+      ["http://example.test:80/", null],
+      ["http://example.test:443/", null],
+      ["https://example.test:80/", null],
+      ["https://example.test:8443/", 8443],
+      ["http://example.test:8080/", 8080],
+      ["https://203.0.113.9:22/", 22],
+    ])("%s → %s", (url, expected) => {
+      setEnv("NODE_ENV", "production");
+      expect(disallowedPort(new URL(url))).toBe(expected);
+    });
+
+    it("leaves loopback to the address check, in every environment", () => {
+      for (const env of ["development", "test", "production"] as const) {
+        setEnv("NODE_ENV", env);
+        expect(disallowedPort(new URL("http://localhost:4010/"))).toBeNull();
+        expect(disallowedPort(new URL("http://127.0.0.1:4010/"))).toBeNull();
+        expect(disallowedPort(new URL("http://[::1]:4010/"))).toBeNull();
+      }
+    });
+
+    it("is off with the guard disabled", () => {
+      setEnv("NODE_ENV", "production");
+      setEnv("DISABLE_OUTBOUND_URL_GUARD", true);
+      expect(disallowedPort(new URL("https://example.test:8443/"))).toBeNull();
+    });
+
+    it("guardedFetch refuses another port before any request", async () => {
+      const err = await blocked(
+        guardedFetch("https://example.test:8443/x", {}, { redirects: "refuse" })
+      );
+      expect(err.reason).toBe("disallowed-port");
+      expect(err.message).toContain("8443");
+    });
+
+    it("refuses a redirect to another port at that hop", async () => {
+      a.handle(redirect(302, "https://example.test:8443/next"));
+      const err = await blocked(
+        guardedFetch(urlA("/first"), {}, { redirects: { max: 3 } })
+      );
+      expect(err.reason).toBe("disallowed-port");
+      expect(err.url).toBe("https://example.test:8443/next");
+    });
+
+    it("is a recognised block reason, recovered from the message tag", () => {
+      expect(OUTBOUND_BLOCK_REASONS.has("disallowed-port")).toBe(true);
+      const inner = new OutboundFetchBlockedError(
+        "disallowed-port",
+        "https://example.test:8443/"
+      );
+      const rebuilt = new Error(String(inner));
+      expect(findOutboundBlock(rebuilt)?.reason).toBe("disallowed-port");
+    });
   });
 
   it("findOutboundBlock walks the cause chain", () => {

@@ -507,6 +507,36 @@ describe("fetchJson — outbound guard (#931)", () => {
     }
   });
 
+  it("names a refused port, as REST_API_URL_BLOCKED (#1163)", async () => {
+    const err = await fetchJson(
+      "https://x.test:8443",
+      {},
+      jest
+        .fn<typeof fetch>()
+        .mockRejectedValue(
+          new OutboundFetchBlockedError(
+            "disallowed-port",
+            "https://x.test:8443/"
+          )
+        )
+    ).catch((e: unknown) => e);
+    expect(err).toMatchObject({
+      status: 502,
+      code: ApiCode.REST_API_URL_BLOCKED,
+      details: { reason: "disallowed-port" },
+    });
+    expect((err as Error).message).toMatch(/port other than 80 or 443/);
+  });
+
+  it("refuses another port by default, without a fetch mock (#1163)", async () => {
+    await expect(
+      fetchJson("https://example.test:8443/x")
+    ).rejects.toMatchObject({
+      code: ApiCode.REST_API_URL_BLOCKED,
+      details: { reason: "disallowed-port" },
+    });
+  });
+
   it("is never retried", async () => {
     const fakeFetch = blockedFetch("private-address");
     await expect(
