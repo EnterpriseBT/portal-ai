@@ -3146,6 +3146,37 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
 // deny through each template's Metadata.StackName. A new companion template
 // that isn't listed would escape all of them, so the lists must be complete.
 describe("account IAM templates (#1206)", () => {
+  // The infra policies were imported from portalai-iam into
+  // portalai-iam-deploy-infra with their names and attachments intact; only
+  // Retain let portalai-iam release them without deleting them, and an
+  // import requires it.
+  it.each(["dev", "prod"])(
+    "the %s deploy role's infra policy is retained",
+    (env) => {
+      const found = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
+        Object.entries(loadIam(file).Resources)
+          .filter(
+            ([, r]) =>
+              r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
+          )
+          .map(([id, r]) => ({
+            id,
+            roles: r.Properties.Roles,
+            deletion: r.DeletionPolicy,
+            replace: r.UpdateReplacePolicy,
+          }))
+      );
+      expect(found).toEqual([
+        {
+          id: `Deploy${env === "dev" ? "Dev" : "Prod"}InfraPolicy`,
+          roles: [`github-cicd-deploy-${env}`],
+          deletion: "Retain",
+          replace: "Retain",
+        },
+      ]);
+    }
+  );
+
   it("lists every iam*.yml template", () => {
     const onDisk = fs
       .readdirSync(path.join(ROOT, "infra/cloudformation"))

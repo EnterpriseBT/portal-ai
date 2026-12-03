@@ -634,6 +634,8 @@ Resources:
   # ── dev: infra / CloudFormation management surface ────────
   DeployDevInfraPolicy:
     Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       ManagedPolicyName: portalai-deploy-dev-infra
       Roles: [github-cicd-deploy-dev]
@@ -972,6 +974,8 @@ Resources:
   # ── prod: infra / CloudFormation management surface ───────
   DeployProdInfraPolicy:
     Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       ManagedPolicyName: portalai-deploy-prod-infra
       Roles: [github-cicd-deploy-prod]
