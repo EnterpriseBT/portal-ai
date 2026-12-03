@@ -94,8 +94,11 @@ interface IamTemplate {
         ManagedPolicyName?: string;
         PolicyDocument: { Statement: IamStatement[] };
       };
+      DeletionPolicy?: string;
+      UpdateReplacePolicy?: string;
     }
   >;
+  Metadata?: { StackName?: string };
 }
 function loadIam(file = "iam.yml"): IamTemplate {
   const doc = parseDocument(
@@ -104,6 +107,26 @@ function loadIam(file = "iam.yml"): IamTemplate {
   );
   expect(doc.errors).toHaveLength(0);
   return doc.toJS({ maxAliasCount: -1 }) as IamTemplate;
+}
+
+/** Account IAM templates whose policies attach to the deploy roles by name
+ *  (#1206: iam.yml reached the inline-template limit, so these grow by
+ *  companion templates). */
+const DEPLOY_GRANT_TEMPLATES: readonly string[] = [
+  "iam.yml",
+  "iam-tagging.yml",
+  "iam-deploy-infra.yml",
+];
+/** Every account IAM template: the grants plus the roles/guard stack. */
+const ACCOUNT_IAM_TEMPLATES: readonly string[] = [
+  ...DEPLOY_GRANT_TEMPLATES,
+  "iam-deploy-roles.yml",
+];
+/** The stack an account IAM template is applied as, from its Metadata. */
+function stackNameOf(file: string): string {
+  const name = loadIam(file).Metadata?.StackName;
+  if (!name) throw new Error(`${file} declares no Metadata.StackName`);
+  return name;
 }
 
 /** Collect every `Name` at any depth. A conditional entry (`!If [Cond, {…},
@@ -1630,7 +1653,7 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
   );
 
   it("lets only the prod deploy role delete snapshots, and only pre-migration ones", () => {
-    const deleters = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    const deleters = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
       Object.entries(loadIam(file).Resources).flatMap(([name, r]) =>
         (r.Properties.PolicyDocument?.Statement ?? [])
           .filter((s) => s.Action?.includes("rds:DeleteDBSnapshot"))
@@ -1654,11 +1677,7 @@ describe("deploy roles can tag their stacks' resources (#1160)", () => {
   });
 
   it("keeps every managed policy under IAM's 6144-character limit", () => {
-    const policies = [
-      "iam.yml",
-      "iam-tagging.yml",
-      "iam-deploy-roles.yml",
-    ].flatMap((file) =>
+    const policies = ACCOUNT_IAM_TEMPLATES.flatMap((file) =>
       Object.entries(loadIam(file).Resources).filter(
         ([, r]) => r.Type === "AWS::IAM::ManagedPolicy"
       )
@@ -2181,17 +2200,9 @@ describe("deploy-role trust is pinned (#1165)", () => {
     // CloudFormation grant (stack/portalai-*/*: Create, Delete,
     // SetStackPolicy, UpdateTerminationProtection), so any run on main could
     // delete it. Read raw: !Sub strings don't survive toJS().
-    const stackName = (
-      parseDocument(
-        fs.readFileSync(
-          path.join(ROOT, "infra/cloudformation/iam-deploy-roles.yml"),
-          "utf8"
-        ),
-        { logLevel: "silent" }
-      ).toJS() as { Metadata: { StackName: string } }
-    ).Metadata.StackName;
+    const stackName = stackNameOf("iam-deploy-roles.yml");
     expect(stackName).toBe("github-oidc-deploy-roles");
-    const globs = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    const globs = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
       [
         ...fs
           .readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8")
@@ -2286,7 +2297,7 @@ describe("deploy IAM guard (#1191)", () => {
 
   /** Statements of the deploy policies attached to github-cicd-deploy-<env>. */
   const deployStatements = (env: Env, sid: string): Statement[] =>
-    ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
       Object.values(resourcesOf(file))
         .filter(
           (r) =>
@@ -2299,7 +2310,7 @@ describe("deploy IAM guard (#1191)", () => {
 
   /** Every managed-policy and role name the account IAM stacks define. */
   const governingNames = () =>
-    ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
       Object.values(resourcesOf(file)).flatMap((r) => [
         ...(r.Type === "AWS::IAM::ManagedPolicy" &&
         typeof r.Properties.ManagedPolicyName === "string"
@@ -2384,8 +2395,7 @@ describe("deploy IAM guard (#1191)", () => {
       }
       const stacks = list(statement(env, "DenyAccountStacks").Resource);
       for (const name of [
-        "portalai-iam",
-        "portalai-iam-tagging",
+        ...DEPLOY_GRANT_TEMPLATES.map(stackNameOf),
         "portalai-cost",
       ]) {
         expect([name, covers(stacks, "stack", `${name}/x`)]).toEqual([
@@ -2732,13 +2742,13 @@ describe("deploy IAM guard (#1191)", () => {
   // (aws iam list-attached-role-policies).
   it("no deploy role holds more than IAM's ten managed policies", () => {
     for (const env of ENVS) {
-      const attached = ["iam.yml", "iam-tagging.yml", "iam-deploy-roles.yml"]
-        .flatMap((file) => Object.values(resourcesOf(file)))
-        .filter(
-          (r) =>
-            r.Type === "AWS::IAM::ManagedPolicy" &&
-            (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
-        );
+      const attached = ACCOUNT_IAM_TEMPLATES.flatMap((file) =>
+        Object.values(resourcesOf(file))
+      ).filter(
+        (r) =>
+          r.Type === "AWS::IAM::ManagedPolicy" &&
+          (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
+      );
       expect([env, attached.length <= 10]).toEqual([env, true]);
     }
   });
@@ -2786,7 +2796,7 @@ describe("deploy IAM guard (#1191)", () => {
       // Code review: a write on "*" reaches the guards and boundaries too,
       // which the ARN-pattern check below can't see.
       const writes = new Set(list(statement(env, "DenyGoverningIam").Action));
-      const onEverything = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+      const onEverything = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
         Object.values(resourcesOf(file))
           .filter(
             (r) =>
@@ -2804,7 +2814,7 @@ describe("deploy IAM guard (#1191)", () => {
   );
 
   it("no deploy-role grant reaches the guards or boundaries", () => {
-    const grants = ["iam.yml", "iam-tagging.yml"].flatMap((file) =>
+    const grants = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
       [
         ...fs
           .readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8")
@@ -3113,7 +3123,9 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
   it.each(["dev", "prod"])(
     "the %s deploy role's S3StackBuckets holds s3:DeleteBucketPolicy",
     (env) => {
-      const st = Object.values(loadIam().Resources)
+      const st = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
+        Object.values(loadIam(file).Resources)
+      )
         .filter(
           (r) =>
             r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
@@ -3128,4 +3140,83 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
       );
     }
   );
+});
+
+// #1206: the parity checks above read the account IAM templates through
+// DEPLOY_GRANT_TEMPLATES / ACCOUNT_IAM_TEMPLATES, and the guard's account-stack
+// deny through each template's Metadata.StackName. A new companion template
+// that isn't listed would escape all of them, so the lists must be complete.
+describe("account IAM templates (#1206)", () => {
+  // The infra policies were imported from portalai-iam into
+  // portalai-iam-deploy-infra with their names and attachments intact; only
+  // Retain let portalai-iam release them without deleting them, and an
+  // import requires it.
+  it.each(["dev", "prod"])(
+    "the %s deploy role's infra policy is retained in iam-deploy-infra.yml",
+    (env) => {
+      const found = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
+        Object.entries(loadIam(file).Resources)
+          .filter(
+            ([, r]) =>
+              r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
+          )
+          .map(([id, r]) => ({
+            file,
+            id,
+            roles: r.Properties.Roles,
+            deletion: r.DeletionPolicy,
+            replace: r.UpdateReplacePolicy,
+          }))
+      );
+      expect(found).toEqual([
+        {
+          file: "iam-deploy-infra.yml",
+          id: `Deploy${env === "dev" ? "Dev" : "Prod"}InfraPolicy`,
+          roles: [`github-cicd-deploy-${env}`],
+          deletion: "Retain",
+          replace: "Retain",
+        },
+      ]);
+    }
+  );
+
+  it("lists every iam*.yml template", () => {
+    const onDisk = fs
+      .readdirSync(path.join(ROOT, "infra/cloudformation"))
+      .filter((f) => /^iam.*\.yml$/.test(f))
+      .sort();
+    expect([...ACCOUNT_IAM_TEMPLATES].sort()).toEqual(onDisk);
+  });
+
+  // Adversarial walk: the glob above only sees iam*.yml, so a deploy-role
+  // grant in a template named otherwise escaped every guard check. Find the
+  // attaching templates by content instead.
+  it("keeps every template that attaches a policy to a deploy role in the lists", () => {
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const attaching = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".yml"))
+      .filter((f) =>
+        Object.values(loadIam(f).Resources ?? {}).some(
+          (r) =>
+            /^AWS::IAM::(ManagedPolicy|Policy)$/.test(r.Type) &&
+            JSON.stringify(r.Properties?.Roles ?? []).includes(
+              "github-cicd-deploy-"
+            )
+        )
+      );
+    expect(attaching.length).toBeGreaterThan(0);
+    expect(attaching.filter((f) => !ACCOUNT_IAM_TEMPLATES.includes(f))).toEqual(
+      []
+    );
+  });
+
+  it("names each deploy-grant template's stack under portalai-iam", () => {
+    for (const file of DEPLOY_GRANT_TEMPLATES) {
+      expect([file, stackNameOf(file)]).toEqual([
+        file,
+        expect.stringMatching(/^portalai-iam(-|$)/),
+      ]);
+    }
+  });
 });

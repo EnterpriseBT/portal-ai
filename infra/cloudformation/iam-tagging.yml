@@ -10,6 +10,9 @@ Description: >
 # No Environment parameter: like iam.yml, this stack is account-global and
 # names each env's resources literally.
 
+Metadata:
+  StackName: portalai-iam-tagging
+
 Resources:
   # ── dev: cost-allocation tagging (#1160) ─────────────────
   # Stack tags (Project, Env) propagate to every resource, so a tagged deploy

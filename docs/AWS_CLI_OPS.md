@@ -70,7 +70,7 @@ The **deploy** roles (`github-cicd-deploy-{dev,prod}`, GitHub-OIDC) carry scoped
 
 ### Deploy roles (#1165): GitHub OIDC trust
 
-CI deploys with two roles that GitHub Actions assumes through OIDC: `github-cicd-deploy-dev` (secret `AWS_ROLE_ARN`) and `github-cicd-deploy-prod` (secret `PROD_AWS_ROLE_ARN`). Their **trust** is owned by `infra/cloudformation/iam-deploy-roles.yml`, the `github-oidc-deploy-roles` stack. Their **permissions** stay in `iam.yml` and `iam-tagging.yml`, which attach policies to them by name. The rule:
+CI deploys with two roles that GitHub Actions assumes through OIDC: `github-cicd-deploy-dev` (secret `AWS_ROLE_ARN`) and `github-cicd-deploy-prod` (secret `PROD_AWS_ROLE_ARN`). Their **trust** is owned by `infra/cloudformation/iam-deploy-roles.yml`, the `github-oidc-deploy-roles` stack. Their **permissions** stay in `iam.yml` (the app policies), `iam-deploy-infra.yml` (the infra policies, #1206) and `iam-tagging.yml`, which attach policies to them by name. The rule:
 
 - **dev** trusts exactly `repo:EnterpriseBT/portal-ai:ref:refs/heads/main`, so only runs on `main` can assume it;
 - **prod** trusts exactly `repo:EnterpriseBT/portal-ai:environment:prod`, so only jobs in the `prod` GitHub Environment can assume it, behind its required reviewers;
@@ -97,11 +97,11 @@ Later trust changes are ordinary `aws cloudformation deploy` runs of the same te
 
 #### Guard and boundaries (#1191)
 
-The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two kinds of policy in the same `github-oidc-deploy-roles` stack keep each deploy role inside what its own deploys create. Being in that stack puts them out of every deploy grant.
+The deploy roles' grants in `iam.yml` and `iam-deploy-infra.yml` are scoped by the prefix `portalai-*`. Two kinds of policy in the same `github-oidc-deploy-roles` stack keep each deploy role inside what its own deploys create. Being in that stack puts them out of every deploy grant.
 
 - **`github-oidc-deploy-guard-{dev,prod}`** is attached to its environment's deploy role. Every statement is a Deny, and a Deny wins over any Allow. It denies:
   - writes to the IAM that governs the deploy and operator identities and the admin MFA policy, and to the stack's own roles and policies;
-  - changes to the account stacks only Admin applies (`portalai-iam`, `portalai-iam-tagging`, `portalai-cost`);
+  - changes to the account stacks only Admin applies (`portalai-iam`, `portalai-iam-tagging`, `portalai-iam-deploy-infra`, `portalai-cost`);
   - the other environment's stacks and IAM. Prod is also denied `portalai-dns-email` and `portalai-demo-toolpack`, which only `deploy-dev` deploys;
   - the other environment's secrets, including its RDS master secret. RDS names that `rds!<id>`, with no environment, but tags it with its database, and the deny matches the tag;
   - changing any role's trust (`iam:UpdateAssumeRolePolicy`). A boundary caps what a role does, never who may assume it; a template trust change goes through Admin;
@@ -123,7 +123,7 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 **Rollout**, as `Admin`, one step at a time:
 1. **Apply the stack:** `aws cloudformation deploy --stack-name github-oidc-deploy-roles --template-file infra/cloudformation/iam-deploy-roles.yml --capabilities CAPABILITY_NAMED_IAM --tags Key=Project,Value=portalai Key=Env,Value=shared`. Review the change set first: the policies are added, and the roles are unchanged. Then run the simulator checks below and re-run the latest `deploy-dev`.
 2. **The app templates set the boundary** on every role they create, naming it by ARN (`github-oidc-deploy-app-boundary-<env>`). `deploy-dev` carries it to dev, and the next prod release to prod. Check with `aws iam get-role --role-name portalai-<env>-task-role --query Role.PermissionsBoundary`.
-3. **The guard requires the boundary** on role writes. Apply only once every app role in both environments shows its boundary (`get-role`, as in step 2): a write to a role without one is refused, failing that environment's deploy. Then turn on termination protection for the three account stacks: `aws cloudformation update-termination-protection --enable-termination-protection --stack-name <portalai-iam|portalai-iam-tagging|portalai-cost>`.
+3. **The guard requires the boundary** on role writes. Apply only once every app role in both environments shows its boundary (`get-role`, as in step 2): a write to a role without one is refused, failing that environment's deploy. Then turn on termination protection for the account stacks: `aws cloudformation update-termination-protection --enable-termination-protection --stack-name <portalai-iam|portalai-iam-tagging|portalai-iam-deploy-infra|portalai-cost>`.
 
 **Simulator checks.** Run `aws iam simulate-principal-policy --policy-source-arn <deploy role ARN> --action-names <action> --resource-arns <ARN>` for each deploy role.
 
@@ -132,6 +132,7 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 | `explicitDeny` | an IAM write on an operator role or policy |
 | `explicitDeny` | an IAM write on a `portalai-deploy-*` policy |
 | `explicitDeny` | a stack write on `portalai-iam` |
+| `explicitDeny` | a stack write on `portalai-iam-deploy-infra` |
 | `explicitDeny` | a stack write on the other environment's backend stack |
 | `explicitDeny` | an IAM write on the other environment's task role |
 | `explicitDeny` | `iam:AttachRolePolicy` with `iam:PolicyARN` = `AdministratorAccess` (pass it with `--context-entries`) |
@@ -149,6 +150,50 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 | `allowed` | `secretsmanager:GetSecretValue` on its own `rds!…` secret (its own database tag) |
 
 **Revert** a guard that blocks a legitimate deploy: `aws iam detach-role-policy --role-name github-cicd-deploy-<env> --policy-arn <guard ARN>`, then fix the statement and re-apply.
+
+### Deploy-infra policies (#1206): out of `iam.yml`
+
+The deploy roles' infra policies, `portalai-deploy-{dev,prod}-infra`, live in `infra/cloudformation/iam-deploy-infra.yml`, the `portalai-iam-deploy-infra` stack. `iam.yml` had reached CloudFormation's 51,200-byte inline-template limit. Like `portalai-iam`, the stack is applied only by `Admin`, and the guard denies every deploy role a write to it. Both policies carry `DeletionPolicy: Retain`. On a fresh account it is an ordinary `deploy` (setup step 1).
+
+The policies were created by `portalai-iam`, so they moved stacks once, as `Admin`, by retain, release and import. Their names, documents and attachments never changed, and the deploy roles held them throughout. Run it in one sitting.
+
+**It must finish before the #1206 PR merges.** `main`'s `iam.yml` no longer holds the two policies. Until step 2 has run, the live `portalai-iam` template carries no `Retain` on them, so any `portalai-iam` apply from `main` deletes `portalai-deploy-{dev,prod}-infra`. That includes setup step 7's re-tag. Both deploy roles would then lose their CloudFormation, IAM, EC2, ELB and S3 rights, and every deploy would fail with AccessDenied.
+
+Before running any `portalai-iam` apply, check that `aws cloudformation get-template --stack-name portalai-iam` no longer lists `DeployDevInfraPolicy`.
+
+The step-2 template is the pre-#1206 `iam.yml` with two lines added under `Type: AWS::IAM::ManagedPolicy` on `DeployDevInfraPolicy` and `DeployProdInfraPolicy`: `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. The PR's commits (`refs/pull/<n>/head`) hold it and the step-3 template.
+
+0. **Baseline.** For each env, record:
+   - the policy's default version: `aws iam get-policy --policy-arn arn:aws:iam::<account>:policy/portalai-deploy-<env>-infra --query Policy.DefaultVersionId`;
+   - its document: `aws iam get-policy-version --version-id <id>`;
+   - the role's policies: `aws iam list-attached-role-policies --role-name github-cicd-deploy-<env>`;
+   - the simulator checks above.
+1. **Guard:** apply `github-oidc-deploy-roles` (see "Guard and boundaries"). The change set modifies only the two guard policies.
+2. **Retain:** apply `portalai-iam` from the commit that adds `Retain` (`git show <sha>:infra/cloudformation/iam.yml > /tmp/iam.yml`; `aws cloudformation deploy --stack-name portalai-iam --template-file /tmp/iam.yml --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared`, and the same for step 3). Nothing is replaced or removed.
+3. **Release:** apply `portalai-iam` from the commit that removes the policies, with `--no-execute-changeset` first.
+   - **Before executing:** the change set holds exactly two `Remove`s, the infra policies, and `aws cloudformation get-template --stack-name portalai-iam` shows `DeletionPolicy: Retain` on both.
+   - **After executing:** `get-policy` still succeeds, and the attachments match step 0.
+4. **Import** into the new stack:
+   ```bash
+   aws cloudformation create-change-set --change-set-type IMPORT \
+     --stack-name portalai-iam-deploy-infra --change-set-name import-deploy-infra \
+     --template-body file://infra/cloudformation/iam-deploy-infra.yml \
+     --capabilities CAPABILITY_NAMED_IAM \
+     --resources-to-import '[{"ResourceType":"AWS::IAM::ManagedPolicy","LogicalResourceId":"DeployDevInfraPolicy","ResourceIdentifier":{"PolicyArn":"arn:aws:iam::<account>:policy/portalai-deploy-dev-infra"}},{"ResourceType":"AWS::IAM::ManagedPolicy","LogicalResourceId":"DeployProdInfraPolicy","ResourceIdentifier":{"PolicyArn":"arn:aws:iam::<account>:policy/portalai-deploy-prod-infra"}}]'
+   ```
+   `describe-change-set` must show every change as `Import`, with no `Modify`. Then run `execute-change-set`.
+5. **Verify:**
+   - `detect-stack-drift` on `portalai-iam-deploy-infra` reports both policies `IN_SYNC`;
+   - the default version, document and attachments all match step 0 (a new version means the import changed the policy: stop and compare);
+   - the simulator checks give the same results.
+6. **Tag and protect.** An import can't add tags. Run `aws cloudformation update-stack --stack-name portalai-iam-deploy-infra --use-previous-template --capabilities CAPABILITY_NAMED_IAM --tags Key=Project,Value=portalai Key=Env,Value=shared`, then `update-termination-protection --enable-termination-protection`.
+7. **Guard holds:** `simulate-principal-policy` for each deploy role, `cloudformation:UpdateStack` and `cloudformation:DeleteStack` on `arn:aws:cloudformation:<region>:<account>:stack/portalai-iam-deploy-infra/x`, returns `explicitDeny`.
+8. **Re-run the latest `deploy-dev`**; it stays green.
+
+**Revert:**
+- **Before step 3:** re-apply the earlier `iam.yml` with `deploy`. The policies are still in the stack.
+- **After step 3, before step 4:** never run a plain `deploy`. It tries to create policies that already exist and fails with `EntityAlreadyExists`. Re-import them into `portalai-iam` instead: run the step-4 `IMPORT` command with `--stack-name portalai-iam` and the step-2 template. Every change must be `Import`.
+- **If step 4 fails:** the policies stay live and attached, just unmanaged. Fix the template to match, then retry.
 
 ### Agent / devcontainer path
 Plain `aws login` here redirects to an ephemeral **localhost** callback the host browser can't reach → a **400 on redirect**. Use the cross-device flow instead:
@@ -311,6 +356,14 @@ Run these in order with the `Admin` identity:
    aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml \
      --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
    ```
+   **Then apply the deploy roles' infra policies (`portalai-iam-deploy-infra`, #1206).**
+   - **After `github-oidc-deploy-roles`:** the policies attach by name to `github-cicd-deploy-{dev,prod}`, so those roles must already exist.
+   - **No order with `portalai-iam`:** none relative to `portalai-iam` or `portalai-iam-tagging`.
+   - **Fresh account only:** on an account that predates #1206, use the one-time import under "Deploy-infra policies (#1206)" instead.
+   ```bash
+   aws cloudformation deploy --stack-name portalai-iam-deploy-infra --template-file infra/cloudformation/iam-deploy-infra.yml \
+     --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
+   ```
 2. **Tag each env's stacks once, as `Admin`, before CI's first tagged deploy to that env.**
    - **Why `Admin`:** adding tags updates every resource in a stack. For the database instance (and likely the cache's replication group and CloudFront) CloudFormation does that through the service's general modify call (`rds:ModifyDBInstance`), which the deploy roles deliberately lack. Without this step the database stack fails, and its rollback fails too, leaving `UPDATE_ROLLBACK_FAILED` (#1160: recover with `aws cloudformation continue-update-rollback` as `Admin`).
    - **After it:** CI's `--tags` match what is already there, so its change sets are empty and need no modify rights.
@@ -346,7 +399,7 @@ Run these in order with the `Admin` identity:
      done
    done
    ```
-7. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`.
+7. **Tag `portalai-iam`** by re-applying it with `--tags Project=portalai Env=shared`. `portalai-iam-deploy-infra` takes the same tags.
 8. **Activate the tags for cost allocation, after the first tagged deploy.** Billing only knows a key about 24 hours after a deploy first applies it, and activating an unknown key fails. So run this a day after the first `deploy-dev` that carries `--tags`:
    ```bash
    aws ce list-cost-allocation-tags --tag-keys Project Env --query 'CostAllocationTags[].[TagKey,Status]' --output text
