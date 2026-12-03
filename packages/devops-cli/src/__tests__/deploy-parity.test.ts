@@ -2799,4 +2799,70 @@ describe("deploy IAM guard (#1191)", () => {
     );
     expect(reached).toEqual([]);
   });
+  // Slice 2b, spec 10: every role an app template creates carries its env's
+  // boundary, so no deploy can give one more than the boundary allows. The
+  // template names the boundary itself: the deploy roles can't read
+  // github-oidc-deploy-roles (#1165 keeps it out of every deploy grant), so
+  // a workflow couldn't pass its output, and a parameter could be passed
+  // wrong.
+  const APP_TEMPLATES = fs
+    .readdirSync(path.join(ROOT, "infra/cloudformation"))
+    .filter((f) => f.endsWith(".yml") && !f.startsWith("iam"));
+  const BOUNDARY_ARN =
+    "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-oidc-deploy-app-boundary-";
+
+  it("every app-template role sets its env's boundary", () => {
+    const roles = APP_TEMPLATES.flatMap((file) =>
+      Object.entries(resourcesOf(file))
+        .filter(([, r]) => r.Type === "AWS::IAM::Role")
+        .map(([id, r]) => [file, id, r.Properties.PermissionsBoundary] as const)
+    );
+    // backend's two roles, the bastion's and demo-toolpack's.
+    expect(roles.length).toBeGreaterThanOrEqual(4);
+    const wrong = roles.filter(([file, , b]) => {
+      // demo-toolpack is dev's only (its role is named portalai-demo-
+      // toolpack-*, under dev's boundary setter); the rest take the stack's
+      // Environment.
+      const env = file === "demo-toolpack.yml" ? "dev" : "${Environment}";
+      return b !== `${BOUNDARY_ARN}${env}`;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("the boundary the app templates name is the one iam-deploy-roles.yml defines", () => {
+    // A rename on either side would set a boundary that doesn't exist, and
+    // the deploy would fail.
+    for (const env of ENVS)
+      expect(boundary(env).Properties.ManagedPolicyName).toBe(
+        `github-oidc-deploy-app-boundary-${env}`
+      );
+    // Environment can only be dev or prod, so ${Environment} resolves to one
+    // of the two.
+    for (const file of ["backend.yml", "bastion.yml"]) {
+      const tpl = parseDocument(
+        fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
+        { logLevel: "silent" }
+      ).toJS() as {
+        Parameters: Record<string, { AllowedValues?: string[] }>;
+      };
+      expect([file, tpl.Parameters.Environment.AllowedValues]).toEqual([
+        file,
+        ["dev", "prod"],
+      ]);
+    }
+  });
+
+  // Spec 11: demo-toolpack hardcodes dev's boundary, so only the dev
+  // workflow may deploy it.
+  it("only deploy-dev.yml deploys demo-toolpack.yml", () => {
+    const dir = path.join(ROOT, ".github/workflows");
+    const deployers = fs
+      .readdirSync(dir)
+      .filter((f) =>
+        fs
+          .readFileSync(path.join(dir, f), "utf8")
+          .includes("infra/cloudformation/demo-toolpack.yml")
+      );
+    expect(deployers).toEqual(["deploy-dev.yml"]);
+  });
 });

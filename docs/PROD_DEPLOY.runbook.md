@@ -53,6 +53,15 @@ An agent (Claude Code) runs these steps through `/release [vX.Y.Z]` (`.claude/sk
 5. **Publish**. Both workflows start.
 6. Approve the run when GitHub asks. This is the last point at which stopping is free.
 7. Watch `deploy-infra` → then `deploy-frontend` and `deploy-backend` in parallel → then `verify-login`. A red `verify-login` means prod sign-in is broken; it never rolls back — see Rollback.
+8. **Check the app roles' boundary (#1191).** Each role the prod app stacks create carries `github-oidc-deploy-app-boundary-prod`, which caps what any deploy can give it:
+   ```bash
+   for r in portalai-prod-task-role portalai-prod-task-execution-role \
+     "$(aws cloudformation describe-stack-resource --stack-name portalai-prod-bastion \
+          --logical-resource-id BastionRole --query StackResourceDetail.PhysicalResourceId --output text)"; do
+     aws iam get-role --role-name "$r" --query 'Role.PermissionsBoundary.PermissionsBoundaryArn' --output text
+   done
+   ```
+   Each line ends in `policy/github-oidc-deploy-app-boundary-prod`. `None` means the role has no boundary: the guard's slice 3 must not be applied until every role has one.
 
 ## The first deploy is different
 
