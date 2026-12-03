@@ -3020,3 +3020,23 @@ describe("upload bucket lifecycle (#1198)", () => {
     expect(rule?.ExpirationInDays).toBeUndefined();
   });
 });
+
+// #1202: a failed update that created a bucket policy rolls back by deleting
+// it; without s3:DeleteBucketPolicy that rollback is refused and the stack
+// sticks in UPDATE_ROLLBACK_FAILED. Applied before the upload access-log
+// bucket policy ships.
+describe("deploy roles may delete their stack buckets' policies (#1202)", () => {
+  it.each(["dev", "prod"])(
+    "the %s deploy role's S3StackBuckets holds s3:DeleteBucketPolicy",
+    (env) => {
+      const st = Object.values(loadIam().Resources)
+        .filter(
+          (r) =>
+            r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
+        )
+        .flatMap((r) => r.Properties.PolicyDocument.Statement)
+        .find((s) => s.Sid === "S3StackBuckets");
+      expect(st?.Action).toContain("s3:DeleteBucketPolicy");
+    }
+  );
+});
