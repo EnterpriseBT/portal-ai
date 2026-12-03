@@ -42,6 +42,7 @@ import { PermissionService } from "../services/permission.service.js";
 import { ObjectCapabilitiesService } from "../services/object-capabilities.service.js";
 import { AuditService } from "../services/audit.service.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
+import { assertAllowedPort } from "../utils/allowed-port.util.js";
 import { eq, and, isNull } from "drizzle-orm";
 import { stationToolpacks } from "../db/schema/index.js";
 
@@ -351,6 +352,19 @@ toolpacksRouter.get(
 // POST /api/toolpacks — register
 // ---------------------------------------------------------------------------
 
+/** #1163: a toolpack's endpoints use ports 80 and 443 only. */
+function assertEndpointPorts(endpoints: {
+  schema: string;
+  runtime: string;
+  metadata?: string;
+}): void {
+  for (const url of [endpoints.schema, endpoints.runtime, endpoints.metadata]) {
+    if (url !== undefined) {
+      assertAllowedPort(url, ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED);
+    }
+  }
+}
+
 /**
  * @openapi
  * /api/toolpacks:
@@ -373,10 +387,10 @@ toolpacksRouter.get(
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/ToolpackRegisterResponsePayload' }
- *       400: { description: "Invalid payload, including a malformed `signingSecret` (TOOLPACK_INVALID_PAYLOAD)." }
+ *       400: { description: "Invalid payload, including a malformed `signingSecret` (TOOLPACK_INVALID_PAYLOAD), or an endpoint URL on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711), or the organization's tier does not include custom toolpacks (TOOLPACK_NOT_ENTITLED, #214)." }
  *       409: { description: Pack name or tool-name conflict. }
- *       502: { description: "Schema or metadata fetch / validation failure, or the toolpack server refused the request's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931)." }
+ *       502: { description: "Schema or metadata fetch / validation failure, or the toolpack server refused the request's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  */
 toolpacksRouter.post(
   "/",
@@ -448,6 +462,9 @@ toolpacksRouter.post(
       const minted = parsed.data.signingSecret === undefined;
       const signingSecret =
         parsed.data.signingSecret ?? generateSigningSecret();
+
+      // #1163: every endpoint on port 80 or 443, before any request.
+      assertEndpointPorts(endpoints);
 
       // Fetch + validate schema.
       const tools = await ToolpackRegistrationService.fetchSchema(
@@ -545,7 +562,8 @@ toolpacksRouter.post(
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711)." }
  *       404: { description: Not found. }
  *       409: { description: Name conflict. }
- *       502: { description: "Schema fetch / validation failure on changed endpoints, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931)." }
+ *       400: { description: "Invalid payload (TOOLPACK_INVALID_PAYLOAD), or a changed endpoint URL on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
+ *       502: { description: "Schema fetch / validation failure on changed endpoints, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  */
 toolpacksRouter.patch(
   "/:id",
@@ -612,6 +630,8 @@ toolpacksRouter.patch(
 
       // Re-fetch schema if endpoints changed.
       if (endpoints !== undefined) {
+        // #1163: every endpoint on port 80 or 443, before any request.
+        assertEndpointPorts(endpoints);
         const effectiveAuth = authHeaders ?? existing.authHeaders ?? undefined;
         const tools = await ToolpackRegistrationService.fetchSchema(
           endpoints.schema,
@@ -780,7 +800,7 @@ toolpacksRouter.delete(
  *       200: { description: Refreshed. }
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711)." }
  *       404: { description: Not found. }
- *       502: { description: "Schema fetch failed, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931). Cached values are preserved." }
+ *       502: { description: "Schema fetch failed, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163). Cached values are preserved." }
  */
 toolpacksRouter.post(
   "/:id/refresh",

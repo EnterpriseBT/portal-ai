@@ -58,6 +58,7 @@ import { getJsonataSuggester } from "../adapters/rest-api/jsonata-suggest.haiku.
 import { JsonataSuggestError } from "../adapters/rest-api/jsonata-suggest.types.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
+import { assertAllowedPort } from "../utils/allowed-port.util.js";
 import type { Request } from "../types/request.js";
 import { createTagAssignmentRouter } from "./tag-assignment.router.js";
 import { TagAssignmentService } from "../services/tag-assignment.service.js";
@@ -796,7 +797,7 @@ connectorInstanceRouter.get(
  *                 payload:
  *                   $ref: '#/components/schemas/ConnectorInstanceCreateResponse'
  *       400:
- *         description: Invalid request body
+ *         description: Invalid request body, or a REST `config.baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *         content:
  *           application/json:
  *             schema:
@@ -859,6 +860,14 @@ connectorInstanceRouter.post(
         );
       }
       await ConnectorInstanceAccessService.assertCanCreate(caller);
+
+      // #1163: a REST base URL uses port 80 or 443, refused before the
+      // instance is written. Other connectors carry no baseUrl.
+      const baseUrl = (config as { baseUrl?: unknown } | null | undefined)
+        ?.baseUrl;
+      if (typeof baseUrl === "string") {
+        assertAllowedPort(baseUrl, ApiCode.REST_API_URL_PORT_NOT_ALLOWED);
+      }
 
       // Verify the connector definition exists
       const definition = await DbService.repository.connectorDefinitions
@@ -1031,7 +1040,7 @@ connectorInstanceRouter.post(
  *                 payload:
  *                   $ref: '#/components/schemas/DiscoverColumnsResult'
  *       400:
- *         description: Invalid body (Zod validation failure)
+ *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *       500:
  *         description: Internal server error
  */
@@ -1062,6 +1071,11 @@ connectorInstanceRouter.post(
           parsed.error
         );
       }
+      // #1163: the draft's base URL uses port 80 or 443, before any fetch.
+      assertAllowedPort(
+        parsed.data.baseUrl,
+        ApiCode.REST_API_URL_PORT_NOT_ALLOWED
+      );
 
       const result = await restApiAdapter.probeEndpointDraft(
         organizationId,
@@ -1124,7 +1138,7 @@ connectorInstanceRouter.post(
  *                 payload:
  *                   $ref: '#/components/schemas/PreviewEndpointPageResponse'
  *       400:
- *         description: Invalid body (Zod validation failure)
+ *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *       500:
  *         description: Internal server error
  */
@@ -1155,6 +1169,11 @@ connectorInstanceRouter.post(
           parsed.error
         );
       }
+      // #1163: the draft's base URL uses port 80 or 443, before any fetch.
+      assertAllowedPort(
+        parsed.data.baseUrl,
+        ApiCode.REST_API_URL_PORT_NOT_ALLOWED
+      );
 
       const result = await restApiAdapter.previewEndpointPage(
         organizationId,

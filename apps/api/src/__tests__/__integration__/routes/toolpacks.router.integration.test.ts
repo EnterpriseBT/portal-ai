@@ -267,6 +267,31 @@ describe("Toolpacks Router", () => {
       expect(JSON.stringify(res.body)).not.toContain("secret");
     });
 
+    // #1163: org URLs use ports 80 and 443 only.
+    it.each(["schema", "runtime", "metadata"] as const)(
+      "refuses a %s URL on another port with 400, fetching and storing nothing (#1163)",
+      async (key) => {
+        const res = await request(app)
+          .post("/api/toolpacks")
+          .send({
+            ...VALID_REGISTER_BODY,
+            endpoints: {
+              ...VALID_REGISTER_BODY.endpoints,
+              [key]: "https://example.com:8443/" + key,
+            },
+          });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED);
+        expect(res.body.message).toMatch(/80 and 443/);
+        expect(res.body.message).toContain("8443");
+        expect(mockFetch).not.toHaveBeenCalled();
+        const list = await request(app).get("/api/toolpacks");
+        expect(
+          JSON.stringify(list.body.payload ?? {}).includes("customer_intel")
+        ).toBe(false);
+      }
+    );
+
     it("#745: a malformed body names the field", async () => {
       const res = await request(app)
         .post("/api/toolpacks")
@@ -510,6 +535,21 @@ describe("Toolpacks Router", () => {
       return res.body.payload.toolpack.id as string;
     }
 
+    it("refuses endpoints on another port with 400, without fetching (#1163)", async () => {
+      const id = await registerSeed();
+      const res = await request(app)
+        .patch(`/api/toolpacks/${id}`)
+        .send({
+          endpoints: {
+            schema: "https://example.com:8443/schema",
+            runtime: "https://example.com/runtime",
+          },
+        });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     // Case 97
     it("updates name + description without re-fetching schema", async () => {
       const id = await registerSeed();
@@ -693,6 +733,31 @@ describe("Toolpacks Router", () => {
       expect(res.body.payload.toolpack.schemaFetchedAt).toBeGreaterThan(
         initialFetchedAt
       );
+    });
+
+    // #1163: a toolpack stored before the port rule is refused at refresh
+    // by the runtime guard, with the named code, before any request.
+    it("refuses a stored URL on another port at refresh (#1163)", async () => {
+      mockFetch.mockResolvedValue(fetchOk(VALID_SCHEMA_RESPONSE));
+      const reg = await request(app)
+        .post("/api/toolpacks")
+        .send(VALID_REGISTER_BODY);
+      const id = reg.body.payload.toolpack.id as string;
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.organizationToolpacks)
+        .set({
+          endpoints: {
+            schema: "https://example.com:8443/schema",
+            runtime: "https://example.com:8443/runtime",
+          },
+        } as never)
+        .where(eq(schema.organizationToolpacks.id, id));
+      mockFetch.mockReset();
+
+      const res = await request(app).post(`/api/toolpacks/${id}/refresh`);
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe(ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED);
+      expect(mockFetch).not.toHaveBeenCalled();
     });
 
     // Case 103

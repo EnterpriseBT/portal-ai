@@ -1574,6 +1574,37 @@ describe("Connector Instance Router", () => {
       expect(res.body.code).toBe(ApiCode.ORGANIZATION_MISMATCH);
     });
 
+    // #1163: a REST base URL on a port other than 80/443 is refused at
+    // create, so it never reaches a sync.
+    it("refuses a config.baseUrl on another port with 400 and writes nothing (#1163)", async () => {
+      const def = createConnectorDefinition();
+      await (db as ReturnType<typeof drizzle>)
+        .insert(connectorDefinitions)
+        .values(def as never);
+
+      const res = await request(app)
+        .post("/api/connector-instances")
+        .set("Authorization", "Bearer test-token")
+        .send({
+          connectorDefinitionId: def.id,
+          organizationId: callerOrgId,
+          name: "Port 8443",
+          status: "active",
+          config: {
+            baseUrl: "https://api.example.com:8443",
+            auth: { mode: "none" },
+          },
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.REST_API_URL_PORT_NOT_ALLOWED);
+      const rows = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(connectorInstances)
+        .where(eqRaw(connectorInstances.name, "Port 8443"));
+      expect(rows).toHaveLength(0);
+    });
+
     it("inherits enabledCapabilityFlags from the definition when the body omits them", async () => {
       const def = createConnectorDefinition({
         capabilityFlags: { sync: true, read: true, write: false, push: true },

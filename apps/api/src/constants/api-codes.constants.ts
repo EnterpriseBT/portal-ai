@@ -718,6 +718,8 @@ export enum ApiCode {
    * `details.reason` says which. 502, never retried.
    */
   REST_API_URL_BLOCKED = "REST_API_URL_BLOCKED",
+  /** #1163: a REST base URL on a port other than 80 or 443. */
+  REST_API_URL_PORT_NOT_ALLOWED = "REST_API_URL_PORT_NOT_ALLOWED",
   /** Response body isn't valid JSON. */
   REST_API_INVALID_JSON = "REST_API_INVALID_JSON",
   /** Walking `recordsPath` returned `undefined`. */

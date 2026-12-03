@@ -26,7 +26,7 @@ Each slice:
 Sequencing rationale: the order follows the rollout, so a refused port always fails with the named message before the network starts dropping it.
 
 - **Slice 1:** the runtime rule, a leaf change in `guardedFetch` plus its three refusal mappings. Existing connections on another port fail clearly from here on. It carries the release note (the first shipped-source change).
-- **Slice 2:** the static check at the eight create/update/test paths, plus the two `ApiCode`s. It depends on slice 1's `disallowedPort`.
+- **Slice 2:** the static check at the five paths where a URL is submitted, plus `REST_API_URL_PORT_NOT_ALLOWED`. It depends on slice 1's `disallowedPort`.
 - **Slice 3:** the read-only inventory script. It reuses `disallowedPort`, and is run in both envs and recorded on #1163. That recording gates the PR's merge, because the merge applies the SG rules to dev.
 - **Slice 4:** the security-group egress rules and their parity guard. Pure infra, independent of the app code, but sequenced after the app rule per the rollout.
 - **Slice 5:** the Helm `NetworkPolicy` behind its off-by-default flag. Independent; last of the code because it only matters to residency installs.
@@ -71,7 +71,7 @@ The guard refuses any hop on a port other than 80/443, with the address check's 
 
 ---
 
-## Slice 2 — The static check at every create/update/test path
+## Slice 2 — The static check where a URL is submitted
 
 The form-time `400`, closing the gap where REST `baseUrl` was never validated server-side.
 
@@ -79,8 +79,8 @@ The form-time `400`, closing the gap where REST `baseUrl` was never validated se
 
 - **New `apps/api/src/utils/allowed-port.util.ts`:** `assertAllowedPort(raw, code)`.
 - **Edit `apps/api/src/constants/api-codes.constants.ts`:** `REST_API_URL_PORT_NOT_ALLOWED`.
-- **Edit `apps/api/src/routes/toolpacks.router.ts`:** register, PATCH and refresh, plus their `@openapi` `400` entries.
-- **Edit `apps/api/src/routes/connector-instance.router.ts`:** create, PATCH, probe-endpoint-draft, preview-endpoint-page and test-connection, plus their `@openapi` entries.
+- **Edit `apps/api/src/routes/toolpacks.router.ts`:** register and PATCH (`assertEndpointPorts`), plus their `@openapi` entries. Refresh is covered at runtime by slice 1 (see the spec's call-site table).
+- **Edit `apps/api/src/routes/connector-instance.router.ts`:** create, probe-endpoint-draft and preview-endpoint-page, plus their `@openapi` entries. PATCH takes no `config`; test-connection is covered at runtime by slice 1.
 - **New `apps/api/src/__tests__/utils/allowed-port.util.test.ts`.**
 - **Edit** the integration tests for `toolpacks.router` and `connector-instance.router` (in `src/__tests__/__integration__/routes/`).
 
@@ -91,7 +91,7 @@ The form-time `400`, closing the gap where REST `baseUrl` was never validated se
    - per route, a `:8443` URL refused with the right code and nothing stored, and the same URL on 443 passing through to existing behaviour (the fetch mocked as the suites already do).
 
    Run them and confirm they fail.
-2. **Implement** the helper and the eight calls. Each call goes after the body or query parse and before any fetch or write; `PATCH` checks only when the URL is present. Run the tests to green.
+2. **Implement** the helper and the five calls. Each call goes after the body or query parse and before any fetch or write; `PATCH` checks only when the URL is present. Run the tests to green.
 3. Lint and type-check. `route-authorization.map.ts` needs no change (no new routes).
 
 **Done when:** cases 7–8 and 12–14 pass, and the web's existing `FormAlert` paths show the new messages. The messages are server text, so there's no web change.
@@ -208,7 +208,7 @@ Every surface that describes egress or URL rules matches the code.
 | Slice | Lands | Gate |
 |---|---|---|
 | 1 | `disallowed-port` in the guard; REST, toolpack and tool mappings; release note | cases 1–6, 9–11, 15; existing outbound suites green |
-| 2 | `assertAllowedPort` at 8 paths; `REST_API_URL_PORT_NOT_ALLOWED` | cases 7–8, 12–14 |
+| 2 | `assertAllowedPort` at the 5 submit paths; `REST_API_URL_PORT_NOT_ALLOWED` | cases 7–8, 12–14 |
 | 3 | Inventory script; run in both envs | script test; **result recorded on #1163** |
 | 4 | ECS and bastion SG egress; parity guard | cases 16–18; `validate-template` |
 | 5 | Helm `NetworkPolicy` (off by default) | cases 19–22; `lint:helm` |

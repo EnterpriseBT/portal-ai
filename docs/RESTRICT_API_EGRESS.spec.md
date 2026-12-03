@@ -72,15 +72,18 @@ export function assertAllowedPort(raw: string, code: ApiCode): void;
 
 | Route | File | Check |
 |---|---|---|
-| `POST /api/toolpacks` | `routes/toolpacks.router.ts` | `assertAllowedPort(body.url, TOOLPACK_URL_PORT_NOT_ALLOWED)` after the body parse, before the schema fetch |
-| `PATCH /api/toolpacks/:id` | same | when `body.url` is present |
-| `POST /api/toolpacks/:id/refresh` | same | on the stored URL, before the fetch |
-| `POST /api/connector-instances` | `routes/connector-instance.router.ts` | when `config.baseUrl` is a string: `assertAllowedPort(config.baseUrl, REST_API_URL_PORT_NOT_ALLOWED)` |
-| `PATCH /api/connector-instances/:id` | same | when the patch carries `config.baseUrl` |
-| `POST …/probe-endpoint-draft`, `POST …/preview-endpoint-page` | same | on the draft's `baseUrl` |
-| `POST /api/connector-instances/:id/test-connection` | same | on the stored `baseUrl` |
+| `POST /api/toolpacks` | `routes/toolpacks.router.ts` | `assertEndpointPorts(endpoints)` (schema, runtime and metadata URLs) after the permission and entitlement checks, before the schema fetch |
+| `PATCH /api/toolpacks/:id` | same | when `endpoints` is present, before the re-fetch |
+| `POST /api/connector-instances` | `routes/connector-instance.router.ts` | when `config.baseUrl` is a string, after `assertCanCreate`, before the write |
+| `POST …/probe-endpoint-draft`, `POST …/preview-endpoint-page` | same | on the draft's `baseUrl`, after the body parse |
 
-Each route's `@openapi` block gains the `400` code, and `route-authorization.map.ts` is unchanged (no new routes).
+*Changed in slice 2.* The first draft also listed toolpack refresh, `PATCH /api/connector-instances/:id` and test-connection:
+- **PATCH** doesn't accept `config` (its schema is strict: name, status and capability flags).
+- **Refresh and test-connection** act on a *stored* URL. Slice 1's runtime rule already refuses it before any request:
+  - refresh: `502 TOOLPACK_URL_PORT_NOT_ALLOWED`;
+  - test-connection: `200 { ok: false, code: REST_API_URL_BLOCKED }` with the port message, the shape that route already uses for every refused request.
+
+So the rule is a `400` for a URL the user submits now, and the runtime refusal for a stored one. Each route's `@openapi` block names the code; `route-authorization.map.ts` is unchanged.
 
 ### Runtime mappings
 
@@ -188,8 +191,8 @@ None: no schema change.
 
 ### api — integration (`src/__tests__/__integration__/routes/`)
 
-12. `toolpacks.router`: register at `https://h:8443` → `400 TOOLPACK_URL_PORT_NOT_ALLOWED`, nothing stored. PATCH to that URL → 400. Refresh of a stored `:8443` URL → 400.
-13. `connector-instance.router`: create a REST instance with `baseUrl` `https://h:8443` → `400 REST_API_URL_PORT_NOT_ALLOWED`, nothing stored. PATCH → 400. probe-draft and preview → 400. test-connection on a stored `:8443` instance → 400.
+12. `toolpacks.router`: register with a schema, runtime or metadata URL at `https://h:8443` → `400 TOOLPACK_URL_PORT_NOT_ALLOWED`, nothing fetched or stored. PATCH to that URL → 400. Refresh of a stored `:8443` URL → `502 TOOLPACK_URL_PORT_NOT_ALLOWED`, nothing fetched.
+13. `connector-instance.router`: create a REST instance with `baseUrl` `https://h:8443` → `400 REST_API_URL_PORT_NOT_ALLOWED`, nothing stored. probe-draft and preview → 400, nothing fetched. test-connection on a stored `:8443` instance → `200 { ok: false, code: REST_API_URL_BLOCKED }` naming the port, nothing fetched.
 14. The same URLs on 443 pass the port check: they reach the existing behaviour, a mocked fetch.
 15. A REST sync on a stored `:8443` instance fails unrecoverable with `REST_API_URL_BLOCKED` and the port message (no retry).
 
