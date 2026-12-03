@@ -121,6 +121,26 @@ describe("runApiTask", () => {
     expect(noLog).not.toHaveBeenCalled();
   });
 
+  // #1167: one-offs carry the cost-allocation tags #1160 put on everything
+  // else, so their Fargate time isn't in Cost Explorer's untagged bucket.
+  it.each([
+    ["app-dev", "dev"],
+    ["prod", "prod"],
+  ])("tags a %s one-off Project=portalai, Env=%s", async (name, env) => {
+    ecsReturns(0);
+    await runApiTask(BUILTIN_ENVIRONMENTS[name]!, SPEC, noLog);
+    const runTask = ecsSend.mock.calls
+      .map((c) => c[0])
+      .find((c) => c.constructor.name === "RunTaskCommand")!;
+    expect(runTask.input).toMatchObject({
+      tags: [
+        { key: "Project", value: "portalai" },
+        { key: "Env", value: env },
+      ],
+    });
+    expect((runTask.input as { tags: unknown[] }).tags).toHaveLength(2);
+  });
+
   it("returns the task's awslogs stream so its output can be read back", async () => {
     ecsReturns(0, AWSLOGS);
     const out = await runApiTask(appDev, SPEC, noLog);

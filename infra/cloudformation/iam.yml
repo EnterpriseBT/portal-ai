@@ -444,6 +444,7 @@ Resources:
       ManagedPolicyArns:
         - !Ref DevOperatorReadPolicy
         - !Ref DevOperatorWritePolicy
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-operator-tagging"
 
   ProdOperatorReadRole:
     Type: AWS::IAM::Role
@@ -478,6 +479,7 @@ Resources:
       ManagedPolicyArns:
         - !Ref ProdOperatorReadPolicy
         - !Ref ProdOperatorWritePolicy
+        - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-operator-tagging"
 
   # ══════════════════════════════════════════════════════════
   #  Scoped deploy-role policies (#397 slice 2)

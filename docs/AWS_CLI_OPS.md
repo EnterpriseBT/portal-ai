@@ -23,7 +23,7 @@ This model is realized in `infra/cloudformation/iam.yml` (the account-global `po
 | Role | Grants | Assume |
 |---|---|---|
 | `portalai-{dev,prod}-operator-read` | the read set above + `elasticache:Describe*` (`portalops cache status`) + `ssm`/`secretsmanager` reads on `portalai/{env}/*` + the env's RDS-managed master secret (`rds!db-…`, scoped by its `aws:rds:primaryDBInstanceArn` tag; `db url`/`psql`/`studio` compose from it) + the bastion tunnel (`ssm:StartSession`, env-isolated by the bastion's `Name` tag). That secret is the master credential, so the read role *can* write through the tunnel: the CLI's prod barrier + `--yes` is the DB-write guard, not IAM | the default inspection identity |
-| `portalai-{dev,prod}-operator-write` | read **+** `ssm:PutParameter`, `secretsmanager:Put/CreateSecret` on `portalai/{env}/*`, `ecs:RunTask` + `iam:PassRole` for the one-off DB tasks | assumed only for a mutation; **prod-write requires MFA** on `AssumeRole` |
+| `portalai-{dev,prod}-operator-write` | read **+** `ssm:PutParameter`, `secretsmanager:Put/CreateSecret` on `portalai/{env}/*`, `ecs:RunTask` + `iam:PassRole` for the one-off DB tasks, and `ecs:TagResource` on its env's tasks at launch only (`portalai-{env}-operator-tagging`, #1167) | assumed only for a mutation; **prod-write requires MFA** on `AssumeRole` |
 
 ```bash
 # default: read-only inspection
@@ -266,6 +266,8 @@ aws cloudtrail lookup-events \
 ## Cost alerting and allocation
 
 Spend is watched by one account-level stack, `portalai-cost` (`infra/cloudformation/cost.yml`, #1160). It holds a monthly budget, a per-service anomaly monitor and the `portalai-cost-alerts` SNS topic that both email through. Spend is split by environment with two cost-allocation tags that every PortalsAI stack carries: `Project=portalai` and `Env=dev|prod|shared`.
+
+The operator CLIs' one-off ECS tasks (`runApiTask`: `portalai org delete`, `demo delete`, `portalops db seed`, `db upgrade`, `jobs redispatch`) launch with the same two tags (#1167). ECS refuses a tagged launch without `ecs:TagResource`, so each operator write role holds `portalai-<env>-operator-tagging`. That policy lives in `portalai-iam-tagging` and is listed in the role's `ManagedPolicyArns` in `iam.yml`. Apply `portalai-iam-tagging` before `portalai-iam`, so the policy exists when the role lists it.
 
 ### Where alerts go
 

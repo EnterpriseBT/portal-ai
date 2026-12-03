@@ -33,6 +33,7 @@ import {
   waitUntilTasksStopped,
 } from "@aws-sdk/client-ecs";
 
+import { costEnvTag } from "./aws.js";
 import { EnvInfraError, EnvNotConfiguredError } from "./errors.js";
 import { clusterName, type EnvironmentDefinition } from "./registry.js";
 
@@ -161,6 +162,12 @@ export async function runApiTask(
       overrides: {
         containerOverrides: [{ name: containerName, command: spec.command }],
       },
+      // #1167: the cost-allocation tags #1160 puts on everything else, so a
+      // one-off's Fargate time is split by env in Cost Explorer.
+      tags: [
+        { key: "Project", value: "portalai" },
+        { key: "Env", value: costEnvTag(def) },
+      ],
     })
   );
   const taskArn = run.tasks?.[0]?.taskArn;

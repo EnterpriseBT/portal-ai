@@ -2866,3 +2866,54 @@ describe("deploy IAM guard (#1191)", () => {
     expect(deployers).toEqual(["deploy-dev.yml"]);
   });
 });
+
+// #1167: the operator CLIs' one-off tasks (runApiTask) launch tagged
+// Project/Env, which ECS allows only with ecs:TagResource on the task. Each
+// write role gets it for its own env's tasks, at launch only.
+describe("operator one-off task tagging (#1167)", () => {
+  const ENVS = ["dev", "prod"] as const;
+  const cap = (env: string) => (env === "dev" ? "Dev" : "Prod");
+  const tagging = (env: string) =>
+    loadIam("iam-tagging.yml").Resources[`${cap(env)}OperatorTaggingPolicy`];
+
+  it.each(ENVS)(
+    "the %s tagging policy allows tagging its own tasks at launch only",
+    (env) => {
+      const policy = tagging(env);
+      expect(policy?.Type).toBe("AWS::IAM::ManagedPolicy");
+      expect(policy.Properties.ManagedPolicyName).toBe(
+        `portalai-${env}-operator-tagging`
+      );
+      // Attached from iam.yml (below), never by Roles: here. The write roles
+      // declare ManagedPolicyArns, so portalai-iam owns their attachments.
+      expect(policy.Properties.Roles).toBeUndefined();
+      expect(policy.Properties.PolicyDocument.Statement).toEqual([
+        {
+          Sid: "TagOneOffTasksAtLaunch",
+          Effect: "Allow",
+          Action: ["ecs:TagResource"],
+          Resource: [
+            `arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:task/portalai-${env}/*`,
+          ],
+          Condition: { StringEquals: { "ecs:CreateAction": "RunTask" } },
+        },
+      ]);
+    }
+  );
+
+  it.each(ENVS)(
+    "the %s operator write role lists its own env's tagging policy only",
+    (env) => {
+      const role = loadIam().Resources[
+        `${cap(env)}OperatorWriteRole`
+      ] as unknown as {
+        Properties: { ManagedPolicyArns: unknown[] };
+      };
+      const arns = role.Properties.ManagedPolicyArns.map(String);
+      const arn = (e: string) =>
+        `arn:\${AWS::Partition}:iam::\${AWS::AccountId}:policy/portalai-${e}-operator-tagging`;
+      expect(arns).toContain(arn(env));
+      expect(arns).not.toContain(arn(env === "dev" ? "prod" : "dev"));
+    }
+  );
+});
