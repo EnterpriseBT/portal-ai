@@ -9,10 +9,10 @@ Description: >
   portalai-*: the deploy roles may create, delete and protect portalai-*
   stacks, so under that prefix any run on main could delete this one and
   leave the roles unowned again.
-  Only the trust lives here. Permissions stay where they were: iam.yml and
-  iam-tagging.yml attach their policies by role name, so neither role
-  declares ManagedPolicyArns or Policies (declaring them would make this
-  stack own, and detach, what it doesn't list).
+  Only the trust lives here. Permissions stay where they were: iam.yml,
+  iam-tagging.yml and iam-deploy-infra.yml attach their policies by role
+  name, so neither role declares ManagedPolicyArns or Policies (declaring
+  them would make this stack own, and detach, what it doesn't list).
   Change a deploy role's trust only through this stack.
   deploy-parity.test.ts pins the rule.
 
@@ -340,6 +340,7 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam/*"
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-tagging/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-deploy-infra/*"
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-cost/*"
           # The other environment's stacks.
           - Sid: DenyOtherEnvStacks
@@ -521,6 +522,7 @@ Resources:
             Resource:
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam/*"
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-tagging/*"
+              - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-iam-deploy-infra/*"
               - !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/portalai-cost/*"
           # The other environment's stacks (and the account-global stacks only deploy-dev deploys).
           - Sid: DenyOtherEnvStacks

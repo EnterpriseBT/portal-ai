@@ -115,6 +115,7 @@ function loadIam(file = "iam.yml"): IamTemplate {
 const DEPLOY_GRANT_TEMPLATES: readonly string[] = [
   "iam.yml",
   "iam-tagging.yml",
+  "iam-deploy-infra.yml",
 ];
 /** Every account IAM template: the grants plus the roles/guard stack. */
 const ACCOUNT_IAM_TEMPLATES: readonly string[] = [
@@ -3151,7 +3152,7 @@ describe("account IAM templates (#1206)", () => {
   // Retain let portalai-iam release them without deleting them, and an
   // import requires it.
   it.each(["dev", "prod"])(
-    "the %s deploy role's infra policy is retained",
+    "the %s deploy role's infra policy is retained in iam-deploy-infra.yml",
     (env) => {
       const found = DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
         Object.entries(loadIam(file).Resources)
@@ -3160,6 +3161,7 @@ describe("account IAM templates (#1206)", () => {
               r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
           )
           .map(([id, r]) => ({
+            file,
             id,
             roles: r.Properties.Roles,
             deletion: r.DeletionPolicy,
@@ -3168,6 +3170,7 @@ describe("account IAM templates (#1206)", () => {
       );
       expect(found).toEqual([
         {
+          file: "iam-deploy-infra.yml",
           id: `Deploy${env === "dev" ? "Dev" : "Prod"}InfraPolicy`,
           roles: [`github-cicd-deploy-${env}`],
           deletion: "Retain",
