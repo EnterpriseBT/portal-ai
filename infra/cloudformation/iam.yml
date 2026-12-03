@@ -14,6 +14,8 @@ Description: >
 
 # No Environment parameter: this stack is global and defines both envs'
 # operator roles, so each env is a literal per resource.
+# Apply portalai-iam-tagging first: the write roles import its
+# portalai-<env>-operator-tagging-arn exports (#1167).
 
 Resources:
   # ══════════════════════════════════════════════════════════
@@ -444,6 +446,7 @@ Resources:
       ManagedPolicyArns:
         - !Ref DevOperatorReadPolicy
         - !Ref DevOperatorWritePolicy
+        - !ImportValue portalai-dev-operator-tagging-arn
 
   ProdOperatorReadRole:
     Type: AWS::IAM::Role
@@ -478,6 +481,7 @@ Resources:
       ManagedPolicyArns:
         - !Ref ProdOperatorReadPolicy
         - !Ref ProdOperatorWritePolicy
+        - !ImportValue portalai-prod-operator-tagging-arn
 
   # ══════════════════════════════════════════════════════════
   #  Scoped deploy-role policies (#397 slice 2)

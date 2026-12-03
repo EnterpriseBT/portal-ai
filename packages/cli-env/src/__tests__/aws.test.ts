@@ -285,4 +285,15 @@ describe("costEnvTag (#1160)", () => {
     expect(costEnvTag(prod)).toBe("prod");
     expect(costEnvTag(appDev)).toBe("dev");
   });
+
+  it("follows the env's AWS name, not its kind (#1167 code review)", () => {
+    // An override env always has kind "development", whatever it targets;
+    // its envName is what picks the cluster, so it picks the tag too.
+    const override = {
+      ...appDev,
+      kind: "development" as const,
+      aws: { region: "us-east-1", envName: "prod" },
+    };
+    expect(costEnvTag(override)).toBe("prod");
+  });
 });

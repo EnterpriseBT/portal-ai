@@ -2866,3 +2866,64 @@ describe("deploy IAM guard (#1191)", () => {
     expect(deployers).toEqual(["deploy-dev.yml"]);
   });
 });
+
+// #1167: the operator CLIs' one-off tasks (runApiTask) launch tagged
+// Project/Env, which ECS allows only with ecs:TagResource on the task. Each
+// write role gets it for its own env's tasks, at launch only.
+describe("operator one-off task tagging (#1167)", () => {
+  const ENVS = ["dev", "prod"] as const;
+  const cap = (env: string) => (env === "dev" ? "Dev" : "Prod");
+  const tagging = (env: string) =>
+    loadIam("iam-tagging.yml").Resources[`${cap(env)}OperatorTaggingPolicy`];
+
+  it.each(ENVS)(
+    "the %s tagging policy allows tagging its own tasks at launch only",
+    (env) => {
+      const policy = tagging(env);
+      expect(policy?.Type).toBe("AWS::IAM::ManagedPolicy");
+      expect(policy.Properties.ManagedPolicyName).toBe(
+        `portalai-${env}-operator-tagging`
+      );
+      // Attached from iam.yml (below), never by Roles: here. The write roles
+      // declare ManagedPolicyArns, so portalai-iam owns their attachments.
+      expect(policy.Properties.Roles).toBeUndefined();
+      expect(policy.Properties.PolicyDocument.Statement).toEqual([
+        {
+          Sid: "TagOneOffTasksAtLaunch",
+          Effect: "Allow",
+          Action: ["ecs:TagResource"],
+          Resource: [
+            `arn:\${AWS::Partition}:ecs:\${AWS::Region}:\${AWS::AccountId}:task/portalai-${env}/*`,
+          ],
+          Condition: { StringEquals: { "ecs:CreateAction": "RunTask" } },
+        },
+      ]);
+    }
+  );
+
+  it.each(ENVS)(
+    "the %s operator write role lists its own env's tagging policy only",
+    (env) => {
+      const role = loadIam().Resources[
+        `${cap(env)}OperatorWriteRole`
+      ] as unknown as {
+        Properties: { ManagedPolicyArns: unknown[] };
+      };
+      // !ImportValue, so CloudFormation orders the applies and won't
+      // delete a policy a role still lists (code review, PR #1197).
+      const arns = role.Properties.ManagedPolicyArns.map(String);
+      const exported = (e: string) => `portalai-${e}-operator-tagging-arn`;
+      expect(arns).toContain(exported(env));
+      expect(arns).not.toContain(exported(env === "dev" ? "prod" : "dev"));
+      const outputs = (
+        loadIam("iam-tagging.yml") as unknown as {
+          Outputs: Record<string, { Value: unknown; Export: { Name: string } }>;
+        }
+      ).Outputs;
+      const output = Object.values(outputs).find(
+        (o) => o.Export.Name === exported(env)
+      );
+      expect(output?.Value).toBe(`${cap(env)}OperatorTaggingPolicy`);
+    }
+  );
+});

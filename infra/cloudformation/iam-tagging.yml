@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   Portals AI — deploy-role permissions for cost-allocation tagging and
-  pre-migration snapshot pruning (#1160). Applied once out-of-band by an
+  pre-migration snapshot pruning (#1160), and the operator write roles'
+  one-off task tagging (#1167). Applied once out-of-band by an
   admin as "portalai-iam-tagging", like "portalai-iam": a deploy role cannot
   grant its own policy. A companion stack rather than more of iam.yml, which
   sits at CloudFormation's 51,200-byte inline-template limit.
@@ -312,3 +313,66 @@ Resources:
               - rds:DeleteDBSnapshot
             Resource:
               - !Sub "arn:${AWS::Partition}:rds:${AWS::Region}:${AWS::AccountId}:snapshot:portalai-prod-premigrate-*"
+
+  # ── dev: operator one-off task tagging (#1167) ──────────
+  # The operator CLIs' one-off tasks (runApiTask) launch tagged Project/Env,
+  # which ECS allows only with ecs:TagResource on the task. At launch only:
+  # retagging a running task, or tagging anything else, isn't allowed.
+  # Attached from iam.yml (the write role's ManagedPolicyArns, through the
+  # export below), never by Roles: here: a role that declares that list owns
+  # its attachments, and a portalai-iam apply could detach a policy attached
+  # from elsewhere. The import makes CloudFormation refuse a portalai-iam
+  # apply before this stack's, and the deletion of a policy still in use.
+  DevOperatorTaggingPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: portalai-dev-operator-tagging
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TagOneOffTasksAtLaunch
+            Effect: Allow
+            Action:
+              - ecs:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/portalai-dev/*"
+            Condition:
+              StringEquals:
+                ecs:CreateAction: RunTask
+
+  # ── prod: operator one-off task tagging (#1167) ──────────
+  # The operator CLIs' one-off tasks (runApiTask) launch tagged Project/Env,
+  # which ECS allows only with ecs:TagResource on the task. At launch only:
+  # retagging a running task, or tagging anything else, isn't allowed.
+  # Attached from iam.yml (the write role's ManagedPolicyArns, through the
+  # export below), never by Roles: here: a role that declares that list owns
+  # its attachments, and a portalai-iam apply could detach a policy attached
+  # from elsewhere. The import makes CloudFormation refuse a portalai-iam
+  # apply before this stack's, and the deletion of a policy still in use.
+  ProdOperatorTaggingPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: portalai-prod-operator-tagging
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TagOneOffTasksAtLaunch
+            Effect: Allow
+            Action:
+              - ecs:TagResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/portalai-prod/*"
+            Condition:
+              StringEquals:
+                ecs:CreateAction: RunTask
+
+Outputs:
+  # Imported by iam.yml's operator write roles (#1167).
+  DevOperatorTaggingPolicyArn:
+    Value: !Ref DevOperatorTaggingPolicy
+    Export:
+      Name: portalai-dev-operator-tagging-arn
+  ProdOperatorTaggingPolicyArn:
+    Value: !Ref ProdOperatorTaggingPolicy
+    Export:
+      Name: portalai-prod-operator-tagging-arn
