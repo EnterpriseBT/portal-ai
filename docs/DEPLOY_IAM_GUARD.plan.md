@@ -72,6 +72,15 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 
 ---
 
+## Slice 2a — Deploy roles may set their own boundary (found while starting slice 2)
+
+CloudFormation puts a boundary on an existing role with `iam:PutRolePermissionsBoundary`. No deploy grant allowed it: the simulator returned `implicitDeny` for both roles, so slice 2's first deploy would have failed.
+
+`github-oidc-deploy-boundary-setter-<env>` allows the deploy role exactly that action, on its own environment's roles (and `portalai-demo-toolpack-*` for dev), only with its own environment's boundary (`iam:PermissionsBoundary`). The guards add `PutRolePermissionsBoundary` and `DeleteRolePermissionsBoundary` to their governing-IAM and other-environment denies, so the operator roles and the other environment stay out of reach.
+
+- **Its own PR,** merged and applied from `main` **before** 2b merges. 2b's merge triggers `deploy-dev` at once, and that run needs the permission.
+- **Verify:** the simulator returns `allowed` for setting the own boundary on the env's task role. It returns `explicitDeny` for another boundary, the other environment's role and an operator role.
+
 ## Slice 2 — App roles carry the boundary (second PR)
 
 `backend.yml`, `bastion.yml` and `demo-toolpack.yml` take `AppBoundaryArn` and set it on every role. The deploy workflows read the ARN from slice 1's outputs and pass it.
