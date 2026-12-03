@@ -127,7 +127,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
             Condition:
               StringLike:
-                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
+                aws:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
           # AmazonECSTaskExecutionRolePolicy (v1).
           - Sid: ExecPull
             Effect: Allow
@@ -226,7 +226,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
             Condition:
               StringLike:
-                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
+                aws:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
           # AmazonECSTaskExecutionRolePolicy (v1).
           - Sid: ExecPull
             Effect: Allow
@@ -403,7 +403,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
             Condition:
               StringLike:
-                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
+                aws:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-prod"
           # Who may assume a role is never a deploy's to change: a boundary
           # caps what a role does, not who assumes it. CloudFormation calls
           # this only when a template's trust changes, which goes via Admin.
@@ -559,7 +559,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
             Condition:
               StringLike:
-                secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
+                aws:ResourceTag/aws:rds:primaryDBInstanceArn: "arn:*:rds:*:*:db:portalai-dev"
           # Who may assume a role is never a deploy's to change: a boundary
           # caps what a role does, not who assumes it. CloudFormation calls
           # this only when a template's trust changes, which goes via Admin.

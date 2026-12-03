@@ -92,7 +92,7 @@ New resources alongside `DeployRoleDev` and `DeployRoleProd`. Each policy is att
 
 **Added in code review (PR #1193):**
 - **`DenyOtherEnvSecrets`:** `secretsmanager:*` on `secret:portalai/<other>/*`.
-- **`DenyOtherEnvRdsSecret`:** `secretsmanager:*` on `secret:rds!*`, where `secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn` is like `arn:*:rds:*:*:db:portalai-<other>`. RDS tags its managed secret with its database.
+- **`DenyOtherEnvRdsSecret`:** `secretsmanager:*` on `secret:rds!*`, where `aws:ResourceTag/aws:rds:primaryDBInstanceArn` is like `arn:*:rds:*:*:db:portalai-<other>`. RDS tags its managed secret with its database.
 - **`DenyTrustChanges`:** `iam:UpdateAssumeRolePolicy` on `*`.
 - **Boundaries:** each boundary's `rds!*` moves to its own `RdsSecret` statement, conditioned on its own database's tag.
 - **ARNs:** the AWS-managed policy ARNs use `${AWS::Partition}`.

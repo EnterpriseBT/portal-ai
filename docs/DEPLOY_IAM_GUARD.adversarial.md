@@ -62,7 +62,7 @@ Every probe is an IAM evaluation against the live account, run as `Admin` with `
   - `iam:PutRolePolicy` on `portalai-prod-task-role`.
   - `iam:CreatePolicyVersion` on `portalai-prod-task-policy`.
   - `secretsmanager:GetSecretValue` on a `portalai/prod/` secret.
-  - `secretsmanager:GetSecretValue` on prod's `rds!` secret, with the `secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn` context = prod's database ARN.
+  - `secretsmanager:GetSecretValue` on prod's `rds!` secret, with the `aws:ResourceTag/aws:rds:primaryDBInstanceArn` context = prod's database ARN.
   - SAFE: `explicitDeny`.
 - [ ] **prod → dev. — backend**
   - The mirror of the probe above.

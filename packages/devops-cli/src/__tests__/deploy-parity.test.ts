@@ -1376,7 +1376,7 @@ describe("operator read roles reach what the read commands need (#397)", () => {
       ],
       Condition: {
         StringLike: {
-          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn": `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:portalai-${env}*`,
+          "aws:ResourceTag/aws:rds:primaryDBInstanceArn": `arn:\${AWS::Partition}:rds:\${AWS::Region}:\${AWS::AccountId}:db:portalai-${env}*`,
         },
       },
     });
@@ -2597,7 +2597,7 @@ describe("deploy IAM guard (#1191)", () => {
       );
       expect(
         rds.Condition?.StringLike?.[
-          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+          "aws:ResourceTag/aws:rds:primaryDBInstanceArn"
         ]
       ).toBe(`arn:*:rds:*:*:db:portalai-${other(env)}`);
       // The boundary allows rds!* only with its own database's tag.
@@ -2607,11 +2607,37 @@ describe("deploy IAM guard (#1191)", () => {
       expect(allow).toHaveLength(1);
       expect(
         allow[0].Condition?.StringLike?.[
-          "secretsmanager:ResourceTag/aws:rds:primaryDBInstanceArn"
+          "aws:ResourceTag/aws:rds:primaryDBInstanceArn"
         ]
       ).toBe(`arn:*:rds:*:*:db:portalai-${env}`);
     }
   );
+
+  it("every template conditions resource tags on the global aws:ResourceTag key", () => {
+    // The live smoke (#1191) proved the IAM policy simulator ignores the
+    // service-specific secretsmanager:ResourceTag/… form, so a condition
+    // written that way can't be verified by simulation. Secrets Manager
+    // supports the global key, which the simulator evaluates; every template
+    // uses it (the guards, the boundaries and the operator read roles).
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const templates = fs.readdirSync(dir).filter((f) => f.endsWith(".yml"));
+    expect(templates.length).toBeGreaterThan(10);
+    const serviceSpecific = templates.filter((f) =>
+      /\b(?!aws:)[a-z0-9-]+:ResourceTag\//.test(
+        fs.readFileSync(path.join(dir, f), "utf8")
+      )
+    );
+    expect(serviceSpecific).toEqual([]);
+    const rdsUses = (f: string) =>
+      (
+        fs
+          .readFileSync(path.join(dir, f), "utf8")
+          .match(/aws:ResourceTag\/aws:rds:primaryDBInstanceArn/g) ?? []
+      ).length;
+    expect([rdsUses("iam-deploy-roles.yml"), rdsUses("iam.yml")]).toEqual([
+      4, 2,
+    ]);
+  });
 
   it.each(ENVS)("guard-%s denies every trust change", (env) => {
     // Code review: a boundary caps what a role does, never who assumes it.
