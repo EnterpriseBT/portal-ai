@@ -22,9 +22,10 @@ Parameters:
 
 Resources:
   # ── S3 Access Logs Bucket ────────────────────────────────────────────────
-  # Separate bucket for server-access logs. Configured to log to itself
-  # (standard pattern for access log buckets) so S3_BUCKET_LOGGING_ENABLED
-  # is satisfied for all S3 resources in this template.
+  # Receives FrontendBucket's S3 server access logs (#1203). It does not log
+  # itself: that is a loop, and the delivery policy below admits only
+  # FrontendBucket. (Security Hub's S3.9 control, if ever adopted, flags a
+  # log bucket that doesn't log; log buckets are its accepted exception.)
   FrontendAccessLogsBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -40,11 +41,47 @@ Resources:
               SSEAlgorithm: AES256
       VersioningConfiguration:
         Status: Enabled
-      LoggingConfiguration:
-        LogFilePrefix: self-logs/
+      # #1203: logs are kept 90 days, as the upload access logs (#1202);
+      # versions a delete leaves behind go a day later, and the marker
+      # clean-up is its own rule (S3 refuses it beside a day count).
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAccessLogs
+            Status: Enabled
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: RemoveExpiredDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
       Tags:
         - Key: Name
           Value: !Sub "portalai-${Environment}-frontend-access-logs"
+
+  # #1203: the log bucket enforces bucket-owner ownership (no ACLs), so S3's
+  # logging service can deliver only through this policy; without it no
+  # access log was ever written. Only for this stack's FrontendBucket, in this
+  # account, under its s3-access/ prefix.
+  FrontendAccessLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendAccessLogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: S3ServerAccessLogsDelivery
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${FrontendAccessLogsBucket.Arn}/s3-access/*"
+            Condition:
+              ArnLike:
+                aws:SourceArn: !GetAtt FrontendBucket.Arn
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
 
   # ── S3 Bucket (private — served exclusively via CloudFront OAC) ──────────
   # DependsOn is omitted — the !Ref in LoggingConfiguration.DestinationBucketName
