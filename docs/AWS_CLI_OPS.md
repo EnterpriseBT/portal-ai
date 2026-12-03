@@ -155,7 +155,13 @@ The deploy roles' grants in `iam.yml` and `iam-deploy-infra.yml` are scoped by t
 
 The deploy roles' infra policies, `portalai-deploy-{dev,prod}-infra`, live in `infra/cloudformation/iam-deploy-infra.yml`, the `portalai-iam-deploy-infra` stack. `iam.yml` had reached CloudFormation's 51,200-byte inline-template limit. Like `portalai-iam`, the stack is applied only by `Admin`, and the guard denies every deploy role a write to it. Both policies carry `DeletionPolicy: Retain`. On a fresh account it is an ordinary `deploy` (setup step 1).
 
-The policies were created by `portalai-iam`, so they moved stacks once, as `Admin`, by retain, release and import. Their names, documents and attachments never changed, and the deploy roles held them throughout. Run it in one sitting, with the commits named in the #1206 PR:
+The policies were created by `portalai-iam`, so they moved stacks once, as `Admin`, by retain, release and import. Their names, documents and attachments never changed, and the deploy roles held them throughout. Run it in one sitting.
+
+**It must finish before the #1206 PR merges.** `main`'s `iam.yml` no longer holds the two policies. Until step 2 has run, the live `portalai-iam` template carries no `Retain` on them, so any `portalai-iam` apply from `main` deletes `portalai-deploy-{dev,prod}-infra`. That includes setup step 7's re-tag. Both deploy roles would then lose their CloudFormation, IAM, EC2, ELB and S3 rights, and every deploy would fail with AccessDenied.
+
+Before running any `portalai-iam` apply, check that `aws cloudformation get-template --stack-name portalai-iam` no longer lists `DeployDevInfraPolicy`.
+
+The step-2 template is the pre-#1206 `iam.yml` with two lines added under `Type: AWS::IAM::ManagedPolicy` on `DeployDevInfraPolicy` and `DeployProdInfraPolicy`: `DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain`. The PR's commits (`refs/pull/<n>/head`) hold it and the step-3 template.
 
 0. **Baseline.** For each env, record:
    - the policy's default version: `aws iam get-policy --policy-arn arn:aws:iam::<account>:policy/portalai-deploy-<env>-infra --query Policy.DefaultVersionId`;
@@ -185,7 +191,8 @@ The policies were created by `portalai-iam`, so they moved stacks once, as `Admi
 8. **Re-run the latest `deploy-dev`**; it stays green.
 
 **Revert:**
-- **Before step 4:** re-apply the earlier `iam.yml`. Retained policies have to be re-imported into `portalai-iam` with the same `IMPORT` command, using that stack and template.
+- **Before step 3:** re-apply the earlier `iam.yml` with `deploy`. The policies are still in the stack.
+- **After step 3, before step 4:** never run a plain `deploy`. It tries to create policies that already exist and fails with `EntityAlreadyExists`. Re-import them into `portalai-iam` instead: run the step-4 `IMPORT` command with `--stack-name portalai-iam` and the step-2 template. Every change must be `Import`.
 - **If step 4 fails:** the policies stay live and attached, just unmanaged. Fix the template to match, then retry.
 
 ### Agent / devcontainer path
@@ -344,9 +351,17 @@ aws cloudformation deploy --stack-name portalai-cost --template-file infra/cloud
 
 Run these in order with the `Admin` identity:
 
-1. **Apply the tagging permissions (`portalai-iam-tagging`), before any `portalai-iam` apply.** Apply `portalai-iam-deploy-infra` the same way (`--stack-name portalai-iam-deploy-infra --template-file infra/cloudformation/iam-deploy-infra.yml`); it holds the deploy roles' infra policies (#1206) and has no ordering constraint. The stack holds the deploy roles' tag rights and the operator write roles' one-off tagging policies (#1167). `portalai-iam` imports those policies' ARNs, so CloudFormation refuses it until this stack exists.
+1. **Apply the tagging permissions (`portalai-iam-tagging`), before any `portalai-iam` apply.** The stack holds the deploy roles' tag rights and the operator write roles' one-off tagging policies (#1167). `portalai-iam` imports those policies' ARNs, so CloudFormation refuses it until this stack exists.
    ```bash
    aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml \
+     --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
+   ```
+   **Then apply the deploy roles' infra policies (`portalai-iam-deploy-infra`, #1206).**
+   - **After `github-oidc-deploy-roles`:** the policies attach by name to `github-cicd-deploy-{dev,prod}`, so those roles must already exist.
+   - **No order with `portalai-iam`:** none relative to `portalai-iam` or `portalai-iam-tagging`.
+   - **Fresh account only:** on an account that predates #1206, use the one-time import under "Deploy-infra policies (#1206)" instead.
+   ```bash
+   aws cloudformation deploy --stack-name portalai-iam-deploy-infra --template-file infra/cloudformation/iam-deploy-infra.yml \
      --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset
    ```
 2. **Tag each env's stacks once, as `Admin`, before CI's first tagged deploy to that env.**
