@@ -17,6 +17,9 @@ Description: >
 # Apply portalai-iam-tagging first: the write roles import its
 # portalai-<env>-operator-tagging-arn exports (#1167).
 
+Metadata:
+  StackName: portalai-iam
+
 Resources:
   # ══════════════════════════════════════════════════════════
   #  Operator identity — assume-only user
