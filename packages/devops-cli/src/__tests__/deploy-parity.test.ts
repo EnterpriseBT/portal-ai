@@ -3188,6 +3188,29 @@ describe("account IAM templates (#1206)", () => {
     expect([...ACCOUNT_IAM_TEMPLATES].sort()).toEqual(onDisk);
   });
 
+  // Adversarial walk: the glob above only sees iam*.yml, so a deploy-role
+  // grant in a template named otherwise escaped every guard check. Find the
+  // attaching templates by content instead.
+  it("keeps every template that attaches a policy to a deploy role in the lists", () => {
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const attaching = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".yml"))
+      .filter((f) =>
+        Object.values(loadIam(f).Resources ?? {}).some(
+          (r) =>
+            /^AWS::IAM::(ManagedPolicy|Policy)$/.test(r.Type) &&
+            JSON.stringify(r.Properties?.Roles ?? []).includes(
+              "github-cicd-deploy-"
+            )
+        )
+      );
+    expect(attaching.length).toBeGreaterThan(0);
+    expect(attaching.filter((f) => !ACCOUNT_IAM_TEMPLATES.includes(f))).toEqual(
+      []
+    );
+  });
+
   it("names each deploy-grant template's stack under portalai-iam", () => {
     for (const file of DEPLOY_GRANT_TEMPLATES) {
       expect([file, stackNameOf(file)]).toEqual([
