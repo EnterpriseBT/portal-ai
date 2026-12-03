@@ -240,6 +240,25 @@ Resources:
         LogFilePrefix: s3-access/
       VersioningConfiguration:
         Status: Enabled
+      # #1198: uploads are transient. The API deletes an upload's object when
+      # its import commits (markSessionCommitted) and sweeps uncommitted ones
+      # after 24 h (sweepStaleUploads); on a versioned bucket each delete only
+      # adds a delete marker. These rules remove the bytes a day later, and
+      # expire any upload a failed delete left behind after a week. The
+      # marker clean-up is its own rule: S3 refuses ExpiredObjectDeleteMarker
+      # beside a day count.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireUploads
+            Status: Enabled
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: RemoveExpiredDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
       CorsConfiguration:
         CorsRules:
           - AllowedOrigins:

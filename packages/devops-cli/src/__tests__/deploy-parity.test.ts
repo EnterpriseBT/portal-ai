@@ -2950,3 +2950,60 @@ describe("operator one-off task tagging (#1167)", () => {
     }
   );
 });
+
+// #1198: uploads are transient. The app deletes an upload's object on commit
+// and sweeps uncommitted uploads after 24 h; the bucket is versioned, so each
+// of those deletes only adds a delete marker. The lifecycle rule is what
+// actually removes the bytes, and what catches a delete that never ran.
+describe("upload bucket lifecycle (#1198)", () => {
+  type Rule = {
+    Status?: string;
+    ExpirationInDays?: number;
+    ExpiredObjectDeleteMarker?: boolean;
+    NoncurrentVersionExpiration?: { NoncurrentDays?: number };
+    AbortIncompleteMultipartUpload?: { DaysAfterInitiation?: number };
+  };
+  const bucket = () =>
+    (
+      loadTemplate() as unknown as {
+        Resources: Record<
+          string,
+          {
+            Properties: {
+              VersioningConfiguration?: { Status: string };
+              LifecycleConfiguration?: { Rules: Rule[] };
+            };
+          }
+        >;
+      }
+    ).Resources.UploadBucket.Properties;
+  // The current-object expiry must outlast the app's own stale sweep
+  // (FileUploadSessionService.sweepStaleUploads, 24 h).
+  const SWEEP_STALENESS_DAYS = 1;
+
+  // Two rules: S3 refuses ExpiredObjectDeleteMarker in the same Expiration
+  // as a day count, so the marker clean-up is a rule of its own.
+  const rules = () => bucket().LifecycleConfiguration?.Rules ?? [];
+  const expiring = () => rules().find((r) => r.ExpirationInDays !== undefined);
+  const markers = () => rules().find((r) => r.ExpiredObjectDeleteMarker);
+
+  it("keeps versioning, with two enabled rules", () => {
+    expect(bucket().VersioningConfiguration?.Status).toBe("Enabled");
+    expect(rules()).toHaveLength(2);
+    expect(rules().every((r) => r.Status === "Enabled")).toBe(true);
+  });
+
+  it("removes deleted uploads within a day, and every upload within a week", () => {
+    const rule = expiring();
+    expect(rule?.NoncurrentVersionExpiration?.NoncurrentDays).toBe(1);
+    expect(rule?.ExpirationInDays).toBe(7);
+    expect(rule!.ExpirationInDays!).toBeGreaterThan(SWEEP_STALENESS_DAYS);
+    expect(rule?.AbortIncompleteMultipartUpload?.DaysAfterInitiation).toBe(1);
+  });
+
+  it("clears leftover delete markers in a rule of their own", () => {
+    const rule = markers();
+    expect(rule?.ExpiredObjectDeleteMarker).toBe(true);
+    expect(rule?.ExpirationInDays).toBeUndefined();
+  });
+});

@@ -160,7 +160,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `objectStorage.publicHost` | `""` | The object store's public hostname (no port), served by the chart's ingress. **Uploads need it**: browsers PUT to presigned URLs, which carry this host. |
 | `objectStorage.bucket` | `portalai-uploads` | Bundled bucket, created by a post-install/post-upgrade Job. |
 | `objectStorage.auth.accessKey` / `.secretKey` | `portalai` / `""` | The app's S3 credentials, scoped to the bucket. The secret key is generated on first install and kept in the `<release>-portalai-s3` Secret unless set. |
-| `objectStorage.external.*` | see values | External S3 endpoint/region/bucket/path style. Credentials come from `secrets` (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`) or the pod's cloud identity. |
+| `objectStorage.external.*` | see values | External S3 endpoint/region/bucket/path style. Credentials come from `secrets` (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`) or the pod's cloud identity. Uploads are transient (deleted on import, swept after 24 h), so give the bucket an expiry rule: current objects after 7 days and, if it is versioned, noncurrent versions after 1 day, or a deleted upload's bytes stay. |
 | `migrate.enabled` | `true` | Run first-install migrations: a `pre-install` hook with an external DB; with the bundled DB, a Job that waits for it (the API and seed wait for its migrations). A first install with the bundled DB refuses `false`, since nothing else can migrate it. |
 | `seed.enabled` | `true` | Run first-install global seeds as a `post-install` hook Job. |
 | `upgrade.enabled` | `true` | On `helm upgrade`, run migrations + seeds as one advisory-locked `pre-upgrade` hook Job (`db:upgrade`). |

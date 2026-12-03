@@ -22,11 +22,12 @@
 - **A. Turn versioning off.** A versioned bucket can only be suspended, not unversioned, so the existing noncurrent versions would still need a rule.
 - **B. Keep versioning, add a lifecycle rule.** Versioning keeps its use, recovering from an accidental overwrite or delete within a short window, and the rule bounds how long anything survives.
 
-**Decision: B.** One `LifecycleConfiguration` rule on `UploadBucket`, applying to the whole bucket:
-- `NoncurrentVersionExpiration: NoncurrentDays: 1`: a deleted or overwritten upload is gone a day later. That covers every app delete path and the backlog already there.
-- `ExpirationInDays: 7` on current objects: an upload whose delete failed, and whose 24-hour sweep never ran (it runs only at API startup), still expires. Seven days is well past any session; nothing reads an object after commit or sweep.
-- `ExpiredObjectDeleteMarker: true`: remove the marker once no version is left behind it.
-- `AbortIncompleteMultipartUpload: DaysAfterInitiation: 1`.
+**Decision: B.** Two `LifecycleConfiguration` rules on `UploadBucket`, applying to the whole bucket. S3 refuses `ExpiredObjectDeleteMarker` in the same Expiration as a day count, so the marker clean-up gets its own rule:
+- **Rule 1, `ExpireUploads`:**
+  - `NoncurrentVersionExpiration: NoncurrentDays: 1`: a deleted or overwritten upload is gone a day later. That covers every app delete path and the backlog already there.
+  - `ExpirationInDays: 7` on current objects: an upload whose delete failed, and whose 24-hour sweep never ran (it runs only at API startup), still expires. Seven days is well past any session; nothing reads an object after commit or sweep.
+  - `AbortIncompleteMultipartUpload: DaysAfterInitiation: 1`.
+- **Rule 2, `RemoveExpiredDeleteMarkers`:** `ExpiredObjectDeleteMarker: true`, removing a marker once no version is left behind it.
 
 The `uploads-access-logs` bucket is out of scope here (see below).
 
@@ -35,9 +36,9 @@ The `uploads-access-logs` bucket is out of scope here (see below).
 **Files**
 - Edit: `infra/cloudformation/backend.yml`: `UploadBucket.LifecycleConfiguration` as decided, with a comment naming the two app delete paths it backs up.
 - Edit: `packages/devops-cli/src/__tests__/deploy-parity.test.ts`:
-  - `UploadBucket` keeps versioning and has one enabled rule;
+  - `UploadBucket` keeps versioning and has two enabled rules;
   - noncurrent versions expire within 1 day and current objects within 7, with the 7 days longer than the sweep's 24-hour staleness;
-  - expired delete markers are removed and incomplete multipart uploads aborted.
+  - incomplete multipart uploads are aborted, and expired delete markers removed by a rule of their own.
 - Edit: `apps/api/src/index.ts:194`: the comment names the rule as it now exists (one line, no behaviour change).
 - Edit: `docs/DEPLOYMENT_SECURITY_REVIEW.md`, SaaS baseline: upload retention (current objects ≤ 7 days, deleted versions ≤ 1 day).
 - Edit: `deploy/helm/portalai/README.md`, `objectStorage.external.*`: recommend the same expiry on an external, versioned bucket.

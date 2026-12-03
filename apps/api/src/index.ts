@@ -192,8 +192,9 @@ async function start() {
     });
 
   // Fire-and-forget sweep of stale upload rows — the S3 bucket lifecycle
-  // rule is the durability guarantee; this is a UI-visible cleanup so
-  // admin views stay clean.
+  // rule (UploadBucket in infra/cloudformation/backend.yml, #1198) is the
+  // durability guarantee; this is a UI-visible cleanup so admin views stay
+  // clean.
   FileUploadSessionService.sweepStaleUploads()
     .then(({ swept }) => {
       if (swept > 0) {
