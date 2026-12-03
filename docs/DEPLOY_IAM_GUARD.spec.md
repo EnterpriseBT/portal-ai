@@ -124,7 +124,7 @@ Each template names its environment's boundary itself, with no parameter and no 
   - expected `allowed`: the environment's own app stack, own task role with the boundary, and own task policy attach;
 - revert: detach the guard policy.
 
-**`docs/PROD_DEPLOY.runbook.md`:** the prod release that carries step 2 notes the boundary parameter.
+**`docs/PROD_DEPLOY.runbook.md`:** after a release's deploy, check that each prod app role carries `github-oidc-deploy-app-boundary-prod` (`aws iam get-role`). The release that carries step 2 is the first where this applies.
 
 ## Migration / Seed
 

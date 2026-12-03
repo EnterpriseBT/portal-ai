@@ -14,6 +14,11 @@ Description: >-
 #    it regardless of which env deployed it. Deployed once from the deploy-dev
 #    workflow's deploy-infra job, exactly as portalai-dns-email is.
 #
+#    Its IAM is dev's, though: FunctionRole carries dev's app permissions
+#    boundary (#1191), and only the dev deploy role may set that boundary on
+#    a portalai-demo-toolpack-* role. So the stack is deployed from deploy-dev
+#    only, which deploy-parity.test.ts enforces.
+#
 # 2. THE SIGNING SECRETS ARE SET BY HAND, NOT BY THE DEPLOY.
 #    `SigningSecrets` is the PORTALAI_SIGNING_SECRETS allow-list (one whsec_
 #    per demo env). While it's empty every route accepts unsigned calls
@@ -41,8 +46,9 @@ Resources:
   FunctionRole:
     Type: AWS::IAM::Role
     Properties:
-      # #1191: the env's app boundary (github-oidc-deploy-roles), so no
-      # deploy can give this role more than it allows.
+      # #1191: dev's app boundary (github-oidc-deploy-roles), fixed rather
+      # than per env: this shared stack is deployed only by deploy-dev, whose
+      # role is the only one allowed to set it here.
       PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-oidc-deploy-app-boundary-dev"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
