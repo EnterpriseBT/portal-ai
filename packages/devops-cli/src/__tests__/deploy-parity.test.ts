@@ -3220,3 +3220,122 @@ describe("account IAM templates (#1206)", () => {
     }
   });
 });
+
+// #1203 (after #1202): every bucket that logs needs its log bucket to admit
+// S3's logging service, or nothing is ever delivered (all four web log
+// buckets and both upload log buckets sat empty). A guard over every
+// template, so a new logging bucket can't repeat it.
+describe("every S3 access-log destination can receive and expires its logs (#1203)", () => {
+  type Res = { Type: string; Properties: Record<string, unknown> };
+  const templates = fs
+    .readdirSync(path.join(ROOT, "infra/cloudformation"))
+    // Both extensions, so a .yaml template can't escape the guard (code
+    // review, PR #1208).
+    .filter((f) => /\.ya?ml$/.test(f));
+  const load = (file: string) =>
+    (
+      parseDocument(
+        fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
+        { logLevel: "silent" }
+      ).toJS({ maxAliasCount: -1 }) as { Resources?: Record<string, Res> }
+    ).Resources ?? {};
+  const pairs = templates.flatMap((file) => {
+    const res = load(file);
+    return Object.entries(res)
+      .filter(([, r]) => r.Type === "AWS::S3::Bucket")
+      .flatMap(([id, r]) => {
+        const lc = r.Properties.LoggingConfiguration as
+          | { DestinationBucketName?: string; LogFilePrefix?: string }
+          | undefined;
+        return lc
+          ? [
+              {
+                file,
+                source: id,
+                dest: lc.DestinationBucketName,
+                prefix: lc.LogFilePrefix ?? "",
+                res,
+              },
+            ]
+          : [];
+      });
+  });
+
+  it("finds the logging buckets (upload, frontend, site)", () => {
+    expect(pairs.map((p) => `${p.file}#${p.source}`).sort()).toEqual([
+      "backend.yml#UploadBucket",
+      "frontend.yml#FrontendBucket",
+      "site.yml#SiteBucket",
+    ]);
+  });
+
+  it.each(templates)("%s: no bucket logs into itself", (file) => {
+    // No destination means the bucket itself, and naming itself is the
+    // same loop (code review, PR #1208).
+    const selfLogging = pairs.filter(
+      (p) => p.file === file && (p.dest === undefined || p.dest === p.source)
+    );
+    expect(selfLogging.map((p) => p.source)).toEqual([]);
+  });
+
+  it("each destination has a logging-service policy scoped to its source bucket", () => {
+    const missing = pairs.flatMap(({ file, source, dest, prefix, res }) => {
+      const policy = Object.values(res).find(
+        (r) =>
+          r.Type === "AWS::S3::BucketPolicy" && r.Properties.Bucket === dest
+      );
+      const st = (
+        policy?.Properties.PolicyDocument as
+          | {
+              Statement: Array<{
+                Effect: string;
+                Principal?: { Service?: string };
+                Action: unknown;
+                Resource: unknown;
+                Condition?: Record<string, Record<string, unknown>>;
+              }>;
+            }
+          | undefined
+      )?.Statement.find(
+        (s) => s.Principal?.Service === "logging.s3.amazonaws.com"
+      );
+      const ok =
+        st !== undefined &&
+        st.Effect === "Allow" &&
+        st.Action === "s3:PutObject" &&
+        // The source's own prefix, or S3 can't deliver (code review, PR #1208).
+        prefix !== "" &&
+        JSON.stringify(st.Resource).includes(`/${prefix}*`) &&
+        st.Condition?.ArnLike?.["aws:SourceArn"] === `${source}.Arn` &&
+        st.Condition?.StringEquals?.["aws:SourceAccount"] === "AWS::AccountId";
+      return ok ? [] : [`${file}#${dest}`];
+    });
+    expect(missing).toEqual([]);
+  });
+
+  it("each destination keeps its logs 90 days", () => {
+    const wrong = pairs.flatMap(({ file, dest, res }) => {
+      const rules =
+        (
+          res[dest!]?.Properties.LifecycleConfiguration as
+            | {
+                Rules: Array<{
+                  Status?: string;
+                  ExpirationInDays?: number;
+                  ExpiredObjectDeleteMarker?: boolean;
+                  NoncurrentVersionExpiration?: { NoncurrentDays?: number };
+                }>;
+              }
+            | undefined
+        )?.Rules ?? [];
+      const expiring = rules.find((r) => r.ExpirationInDays !== undefined);
+      const ok =
+        expiring?.ExpirationInDays === 90 &&
+        expiring.NoncurrentVersionExpiration?.NoncurrentDays === 1 &&
+        rules.some((r) => r.ExpiredObjectDeleteMarker) &&
+        rules.every((r) => r.Status === "Enabled");
+      return ok ? [] : [`${file}#${dest}`];
+    });
+    expect(wrong).toEqual([]);
+  });
+});
