@@ -108,7 +108,7 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
   - attaching any managed policy except those the app templates attach;
   - creating a role, giving a role an inline or managed policy, or setting its boundary, unless the boundary is the environment's own (`DenyUnboundedRoleWrites`). A role without a boundary can't be given policies;
   - removing any role's boundary (`DenyBoundaryRemoval`).
-- **`github-oidc-deploy-boundary-setter-{dev,prod}`** lets the deploy role put its own environment's boundary on that environment's app roles, and no other boundary.
+- **`github-oidc-deploy-boundary-setter-{dev,prod}`** lets the deploy role put its own environment's boundary on that environment's app roles (`portalai-<env>-*`; dev's also covers the shared `portalai-demo-toolpack-*` role, which only `deploy-dev` deploys), and no other boundary.
 - **`github-oidc-deploy-app-boundary-{dev,prod}`** is the permissions boundary for the roles the app templates create. It caps a role at its own environment's:
   - uploads bucket;
   - `portalai/<env>/` parameters and secrets;
