@@ -2650,7 +2650,13 @@ describe("deploy IAM guard (#1191)", () => {
       expect(statements).toHaveLength(1);
       const [st] = statements;
       expect(st.Effect).toBe("Allow");
-      expect(list(st.Action)).toEqual(["iam:PutRolePermissionsBoundary"]);
+      // Delete too, so a failed update that set the boundary can roll back
+      // (code review, PR #1195); the same condition limits it to this
+      // env's boundary.
+      expect(list(st.Action).sort()).toEqual([
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PutRolePermissionsBoundary",
+      ]);
       const roles = list(st.Resource);
       expect(covers(roles, "role", `portalai-${env}-task-role`)).toBe(true);
       expect(covers(roles, "role", `portalai-${other(env)}-task-role`)).toBe(
@@ -2681,6 +2687,26 @@ describe("deploy IAM guard (#1191)", () => {
     }
   );
 
+  it.each(ENVS)(
+    "guard-%s denies creating a role without its env's boundary",
+    (env) => {
+      // Code review (PR #1195): CreateRole had no boundary condition, so
+      // deleting and recreating a role could shed the boundary.
+      const st = statement(env, "DenyUnboundedCreate");
+      expect(list(st.Action)).toEqual(["iam:CreateRole"]);
+      expect(st.Resource).toBe("*");
+      expect(
+        (st.Condition?.StringNotEquals?.[
+          "iam:PermissionsBoundary"
+        ] as unknown) ?? null
+      ).toBe(`AppBoundary${env === "dev" ? "Dev" : "Prod"}`);
+    }
+  );
+
+  // Counts only the policies these templates attach by `Roles:`. A policy
+  // attached in the console or by another stack isn't visible here, so each
+  // apply's verify step also checks the live count
+  // (aws iam list-attached-role-policies).
   it("no deploy role holds more than IAM's ten managed policies", () => {
     for (const env of ENVS) {
       const attached = ["iam.yml", "iam-tagging.yml", "iam-deploy-roles.yml"]

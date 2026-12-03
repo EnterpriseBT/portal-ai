@@ -76,10 +76,21 @@ Two per-environment boundaries and two per-environment guards in `iam-deploy-rol
 
 CloudFormation puts a boundary on an existing role with `iam:PutRolePermissionsBoundary`. No deploy grant allowed it: the simulator returned `implicitDeny` for both roles, so slice 2's first deploy would have failed.
 
-`github-oidc-deploy-boundary-setter-<env>` allows the deploy role exactly that action, on its own environment's roles (and `portalai-demo-toolpack-*` for dev), only with its own environment's boundary (`iam:PermissionsBoundary`). The guards add `PutRolePermissionsBoundary` and `DeleteRolePermissionsBoundary` to their governing-IAM and other-environment denies, so the operator roles and the other environment stay out of reach.
+`github-oidc-deploy-boundary-setter-<env>` allows the deploy role two actions, on its own environment's roles (and `portalai-demo-toolpack-*` for dev), only with its own environment's boundary (`iam:PermissionsBoundary`):
+- `PutRolePermissionsBoundary`;
+- `DeleteRolePermissionsBoundary`, so a failed update that set the boundary can roll back instead of stranding the stack in `UPDATE_ROLLBACK_FAILED` (code review).
+
+The guards change in two ways:
+- **Boundary changes:** both add `PutRolePermissionsBoundary` and `DeleteRolePermissionsBoundary` to their governing-IAM and other-environment denies, so the operator roles and the other environment stay out of reach.
+- **Creating a role:** a new `DenyUnboundedCreate` refuses `iam:CreateRole` unless the role carries the environment's boundary, so deleting and recreating a role can't shed it (code review). This moves slice 3's `CreateRole` part forward. It's safe now: the app roles already exist, and from 2b on every template creates its roles with the boundary.
 
 - **Its own PR,** merged and applied from `main` **before** 2b merges. 2b's merge triggers `deploy-dev` at once, and that run needs the permission.
-- **Verify:** the simulator returns `allowed` for setting the own boundary on the env's task role. It returns `explicitDeny` for another boundary, the other environment's role and an operator role.
+- **Verify with the simulator:**
+  - setting (and removing) the env's own boundary on its task role → `allowed`;
+  - a different boundary → `implicitDeny` (the setter's condition doesn't match, and no statement denies it);
+  - the other environment's role, or an operator role → `explicitDeny`;
+  - `CreateRole` without the env's boundary → `explicitDeny`, and with it → `allowed`.
+- **Verify the live quota:** `aws iam list-attached-role-policies` shows each deploy role under ten managed policies (dev 5, prod 6 after this apply). The parity test sees only the policies the templates attach.
 
 ## Slice 2 — App roles carry the boundary (second PR)
 
@@ -120,7 +131,7 @@ CloudFormation puts a boundary on an existing role with `iam:PutRolePermissionsB
 
 ## Slice 3 — The guard requires the boundary (third PR)
 
-`DenyUnboundedRoleWrites` and `DenyBoundaryRemoval` are added to both guards. Then termination protection goes on the account stacks.
+`DenyUnboundedRoleWrites` and `DenyBoundaryRemoval` are added to both guards. `CreateRole` is already covered by slice 2a's `DenyUnboundedCreate`. `DenyBoundaryRemoval` overrides 2a's permission to remove a boundary, which is only needed until every role carries one. Then termination protection goes on the account stacks.
 
 **Starts only after** prod's release has carried slice 2 and every prod app role shows the boundary.
 

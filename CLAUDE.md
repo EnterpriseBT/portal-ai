@@ -216,7 +216,7 @@ The rest of the process (ticket kinds, sizing, filing, epics, branch protection)
 
 - Conventional format: `type(scope): subject`
 - Types: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`
-- Scopes: `web`, `api`, `core`, `db`, `smoke`. Comma-separate for cross-cutting changes — e.g. `fix(web,api): …`
+- Scopes: `web`, `api`, `core`, `db`, `smoke`, `infra` (CloudFormation templates, deploy workflows and the operator CLIs' infra side). Comma-separate for cross-cutting changes — e.g. `fix(web,api): …`
 - Reference the issue in the subject when there is one: `fix(web): swap interpret loader in (#63)`
 
 ### Pull requests

@@ -416,6 +416,16 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
+          # A role is created only with this env's app boundary, so deleting
+          # and recreating a role can't shed it (code review, PR #1195).
+          - Sid: DenyUnboundedCreate
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryDev
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -576,6 +586,16 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
+          # A role is created only with this env's app boundary, so deleting
+          # and recreating a role can't shed it (code review, PR #1195).
+          - Sid: DenyUnboundedCreate
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryProd
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -593,7 +613,7 @@ Resources:
   # #1191 slice 2: CloudFormation sets a permissions boundary on an existing
   # role with iam:PutRolePermissionsBoundary, which no deploy grant allowed.
   # Only this env's boundary, only on this env's roles; the guard still
-  # denies it on the operator roles and the other env's.
+  # denies boundary changes on the operator roles and the other env's.
   BoundarySetterDev:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -605,10 +625,15 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
+          # Delete too, on the same condition (the role's current boundary
+          # must be this env's): a failed update that set the boundary rolls
+          # back by removing it, which would otherwise strand the stack in
+          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
           - Sid: SetOwnBoundary
             Effect: Allow
             Action:
               - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-dev-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-demo-toolpack-*"
@@ -619,7 +644,7 @@ Resources:
   # #1191 slice 2: CloudFormation sets a permissions boundary on an existing
   # role with iam:PutRolePermissionsBoundary, which no deploy grant allowed.
   # Only this env's boundary, only on this env's roles; the guard still
-  # denies it on the operator roles and the other env's.
+  # denies boundary changes on the operator roles and the other env's.
   BoundarySetterProd:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -631,10 +656,15 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
+          # Delete too, on the same condition (the role's current boundary
+          # must be this env's): a failed update that set the boundary rolls
+          # back by removing it, which would otherwise strand the stack in
+          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
           - Sid: SetOwnBoundary
             Effect: Allow
             Action:
               - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
             Condition:
