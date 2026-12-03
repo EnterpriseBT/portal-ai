@@ -3026,6 +3026,22 @@ describe("upload bucket lifecycle (#1198)", () => {
 // sticks in UPDATE_ROLLBACK_FAILED. Applied before the upload access-log
 // bucket policy ships.
 describe("deploy roles may delete their stack buckets' policies (#1202)", () => {
+  const OWN_BUCKETS = {
+    dev: [
+      "arn:aws:s3:::portalai-dev-*",
+      "arn:aws:s3:::app-dev.portalsai.io",
+      "arn:aws:s3:::app-dev.portalsai.io-access-logs",
+      "arn:aws:s3:::site-dev.portalsai.io",
+      "arn:aws:s3:::site-dev.portalsai.io-access-logs",
+    ],
+    prod: [
+      "arn:aws:s3:::portalai-prod-*",
+      "arn:aws:s3:::app.portalsai.io",
+      "arn:aws:s3:::app.portalsai.io-access-logs",
+      "arn:aws:s3:::www.portalsai.io",
+      "arn:aws:s3:::www.portalsai.io-access-logs",
+    ],
+  } as const;
   it.each(["dev", "prod"])(
     "the %s deploy role's S3StackBuckets holds s3:DeleteBucketPolicy",
     (env) => {
@@ -3037,6 +3053,11 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
         .flatMap((r) => r.Properties.PolicyDocument.Statement)
         .find((s) => s.Sid === "S3StackBuckets");
       expect(st?.Action).toContain("s3:DeleteBucketPolicy");
+      // Code review (PR #1205): the grant is only as narrow as the
+      // statement's resources, so pin them to this env's own buckets.
+      expect([...(st!.Resource as string[])].sort()).toEqual(
+        [...OWN_BUCKETS[env as "dev" | "prod"]].sort()
+      );
     }
   );
 });
