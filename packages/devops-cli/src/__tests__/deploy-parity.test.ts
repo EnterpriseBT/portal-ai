@@ -2650,13 +2650,10 @@ describe("deploy IAM guard (#1191)", () => {
       expect(statements).toHaveLength(1);
       const [st] = statements;
       expect(st.Effect).toBe("Allow");
-      // Delete too, so a failed update that set the boundary can roll back
-      // (code review, PR #1195); the same condition limits it to this
-      // env's boundary.
-      expect(list(st.Action).sort()).toEqual([
-        "iam:DeleteRolePermissionsBoundary",
-        "iam:PutRolePermissionsBoundary",
-      ]);
+      // Put only. Slice 2a also allowed removal, so a failed update that
+      // first set a boundary could roll back; every role carries one now,
+      // and slice 3's DenyBoundaryRemoval refuses removal outright.
+      expect(list(st.Action)).toEqual(["iam:PutRolePermissionsBoundary"]);
       const roles = list(st.Resource);
       expect(covers(roles, "role", `portalai-${env}-task-role`)).toBe(true);
       expect(covers(roles, "role", `portalai-${other(env)}-task-role`)).toBe(
@@ -2687,21 +2684,47 @@ describe("deploy IAM guard (#1191)", () => {
     }
   );
 
+  // Spec 7 (slice 3): every write that shapes a role's permissions needs
+  // the env's own boundary. iam:PermissionsBoundary is the boundary being
+  // set (CreateRole, PutRolePermissionsBoundary) or the role's current one
+  // (PutRolePolicy, AttachRolePolicy); a role with none fails the check.
   it.each(ENVS)(
-    "guard-%s denies creating a role without its env's boundary",
+    "guard-%s denies role writes without its env's boundary",
     (env) => {
-      // Code review (PR #1195): CreateRole had no boundary condition, so
-      // deleting and recreating a role could shed the boundary.
-      const st = statement(env, "DenyUnboundedCreate");
-      expect(list(st.Action)).toEqual(["iam:CreateRole"]);
-      expect(st.Resource).toBe("*");
+      const st = statement(env, "DenyUnboundedRoleWrites");
+      expect(st.Effect).toBe("Deny");
+      expect(list(st.Action).sort()).toEqual([
+        "iam:AttachRolePolicy",
+        "iam:CreateRole",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+      ]);
+      expect(list(st.Resource)).toEqual([
+        "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*",
+      ]);
+      expect(st.Condition).toEqual({
+        StringNotEquals: {
+          "iam:PermissionsBoundary": `AppBoundary${env === "dev" ? "Dev" : "Prod"}`,
+        },
+      });
+      // It replaces slice 2a's CreateRole-only statement.
       expect(
-        (st.Condition?.StringNotEquals?.[
-          "iam:PermissionsBoundary"
-        ] as unknown) ?? null
-      ).toBe(`AppBoundary${env === "dev" ? "Dev" : "Prod"}`);
+        guard(env).Properties.PolicyDocument!.Statement.some(
+          (s) => s.Sid === "DenyUnboundedCreate"
+        )
+      ).toBe(false);
     }
   );
+
+  it.each(ENVS)("guard-%s denies removing any role's boundary", (env) => {
+    const st = statement(env, "DenyBoundaryRemoval");
+    expect(st.Effect).toBe("Deny");
+    expect(list(st.Action)).toEqual(["iam:DeleteRolePermissionsBoundary"]);
+    expect(list(st.Resource)).toEqual([
+      "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*",
+    ]);
+    expect(st.Condition).toBeUndefined();
+  });
 
   // Counts only the policies these templates attach by `Roles:`. A policy
   // attached in the console or by another stack isn't visible here, so each

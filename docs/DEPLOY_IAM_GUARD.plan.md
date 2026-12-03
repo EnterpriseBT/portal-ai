@@ -126,7 +126,7 @@ The guards change in two ways:
 
 ## Slice 3 — The guard requires the boundary (third PR)
 
-`DenyUnboundedRoleWrites` and `DenyBoundaryRemoval` are added to both guards. `CreateRole` is already covered by slice 2a's `DenyUnboundedCreate`. `DenyBoundaryRemoval` overrides 2a's permission to remove a boundary, which is only needed until every role carries one. Then termination protection goes on the account stacks.
+`DenyUnboundedRoleWrites` and `DenyBoundaryRemoval` are added to both guards. `CreateRole` is already covered by slice 2a's `DenyUnboundedCreate`. `DenyBoundaryRemoval` overrides 2a's permission to remove a boundary, which is only needed until every role carries one; the setters drop that permission too, leaving `PutRolePermissionsBoundary` only. Then termination protection goes on the account stacks.
 
 **Starts only after** prod's release has carried slice 2 and every prod app role shows the boundary.
 
