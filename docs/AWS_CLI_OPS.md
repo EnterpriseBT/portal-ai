@@ -267,7 +267,7 @@ aws cloudtrail lookup-events \
 
 Spend is watched by one account-level stack, `portalai-cost` (`infra/cloudformation/cost.yml`, #1160). It holds a monthly budget, a per-service anomaly monitor and the `portalai-cost-alerts` SNS topic that both email through. Spend is split by environment with two cost-allocation tags that every PortalsAI stack carries: `Project=portalai` and `Env=dev|prod|shared`.
 
-The operator CLIs' one-off ECS tasks (`runApiTask`: `portalai org delete`, `demo delete`, `portalops db seed`, `db upgrade`, `jobs redispatch`) launch with the same two tags (#1167). ECS refuses a tagged launch without `ecs:TagResource`, so each operator write role holds `portalai-<env>-operator-tagging`. That policy lives in `portalai-iam-tagging` and is listed in the role's `ManagedPolicyArns` in `iam.yml`. Apply `portalai-iam-tagging` before `portalai-iam`, so the policy exists when the role lists it.
+The operator CLIs' one-off ECS tasks (`runApiTask`: `portalai org delete`, `demo delete`, `portalops db seed`, `db upgrade`, `jobs redispatch`) launch with the same two tags (#1167). ECS refuses a tagged launch without `ecs:TagResource`, so each operator write role holds `portalai-<env>-operator-tagging`. That policy lives in `portalai-iam-tagging`, and the role lists it in `iam.yml` by importing its ARN, so CloudFormation refuses a `portalai-iam` apply before `portalai-iam-tagging`'s, and the deletion of a policy still in use. A role without it still runs the one-off, untagged, with a warning naming the policy.
 
 ### Where alerts go
 
@@ -301,7 +301,7 @@ aws cloudformation deploy --stack-name portalai-cost --template-file infra/cloud
 
 Run these in order with the `Admin` identity:
 
-1. **Apply the deploy-role tagging permissions.**
+1. **Apply the tagging permissions (`portalai-iam-tagging`), before any `portalai-iam` apply.** The stack holds the deploy roles' tag rights and the operator write roles' one-off tagging policies (#1167). `portalai-iam` imports those policies' ARNs, so CloudFormation refuses it until this stack exists.
    ```bash
    aws cloudformation deploy --stack-name portalai-iam-tagging --template-file infra/cloudformation/iam-tagging.yml \
      --capabilities CAPABILITY_NAMED_IAM --tags Project=portalai Env=shared --no-fail-on-empty-changeset

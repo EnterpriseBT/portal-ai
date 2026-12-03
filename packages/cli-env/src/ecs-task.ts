@@ -30,11 +30,17 @@ import {
   DescribeTasksCommand,
   ECSClient,
   RunTaskCommand,
+  type RunTaskCommandInput,
+  type RunTaskCommandOutput,
   waitUntilTasksStopped,
 } from "@aws-sdk/client-ecs";
 
 import { costEnvTag } from "./aws.js";
-import { EnvInfraError, EnvNotConfiguredError } from "./errors.js";
+import {
+  EnvInfraError,
+  EnvNotAuthorizedError,
+  EnvNotConfiguredError,
+} from "./errors.js";
 import { clusterName, type EnvironmentDefinition } from "./registry.js";
 
 const WAIT_MAX_SECONDS = 900;
@@ -117,6 +123,63 @@ export function scriptErrorLines(text: string): string[] {
     : lines.slice(-FAILURE_LINES);
 }
 
+/** A refusal that names only the tagging, not the launch itself. */
+function isTagRefusal(err: unknown): boolean {
+  const e = err as Error;
+  return (
+    (e?.name === "AccessDeniedException" || e?.name === "AccessDenied") &&
+    /\becs:TagResource\b/.test(e.message ?? "")
+  );
+}
+
+function runTaskError(
+  err: unknown,
+  def: EnvironmentDefinition,
+  spec: ApiTaskSpec
+): Error {
+  const message = (err as Error)?.message ?? String(err);
+  const task = `the ${spec.label.toLowerCase()} task in ${clusterName(def)}`;
+  const name = (err as Error)?.name ?? "";
+  if (name === "AccessDeniedException" || name === "AccessDenied") {
+    return new EnvNotAuthorizedError(
+      `Not authorized to start ${task}: ${message}`,
+      { cause: err }
+    );
+  }
+  return new EnvInfraError(`Could not start ${task}: ${message}`, {
+    cause: err,
+  });
+}
+
+/**
+ * RunTask, tagged. If the role may launch but not tag (its env's
+ * portalai-<env>-operator-tagging isn't attached yet, #1167), the task
+ * still runs, untagged, and says why on stderr: a one-off is an operator's
+ * repair, and a missing cost tag must not block it.
+ */
+async function startTask(
+  client: ECSClient,
+  def: EnvironmentDefinition,
+  spec: ApiTaskSpec,
+  input: RunTaskCommandInput
+): Promise<RunTaskCommandOutput> {
+  try {
+    return await client.send(new RunTaskCommand(input));
+  } catch (err) {
+    if (!isTagRefusal(err) || !input.tags) throw runTaskError(err, def, spec);
+  }
+  process.stderr.write(
+    `warning: started the ${spec.label.toLowerCase()} task untagged: this role can't tag tasks (ecs:TagResource). ` +
+      `Admin applies portalai-iam-tagging, then portalai-iam, to attach portalai-${costEnvTag(def)}-operator-tagging.\n`
+  );
+  const { tags: _untagged, ...rest } = input;
+  try {
+    return await client.send(new RunTaskCommand(rest));
+  } catch (err) {
+    throw runTaskError(err, def, spec);
+  }
+}
+
 export async function runApiTask(
   def: EnvironmentDefinition,
   spec: ApiTaskSpec,
@@ -153,27 +216,27 @@ export async function runApiTask(
     );
   }
 
-  const run = await client.send(
-    new RunTaskCommand({
-      cluster,
-      taskDefinition: svc.taskDefinition,
-      networkConfiguration: svc.networkConfiguration,
-      launchType: "FARGATE",
-      overrides: {
-        containerOverrides: [{ name: containerName, command: spec.command }],
-      },
-      // #1167: the cost-allocation tags #1160 puts on everything else, so a
-      // one-off's Fargate time is split by env in Cost Explorer.
-      tags: [
-        { key: "Project", value: "portalai" },
-        { key: "Env", value: costEnvTag(def) },
-      ],
-    })
-  );
+  const run = await startTask(client, def, spec, {
+    cluster,
+    taskDefinition: svc.taskDefinition,
+    networkConfiguration: svc.networkConfiguration,
+    launchType: "FARGATE",
+    overrides: {
+      containerOverrides: [{ name: containerName, command: spec.command }],
+    },
+    // #1167: the cost-allocation tags #1160 puts on everything else, so a
+    // one-off's Fargate time is split by env in Cost Explorer.
+    tags: [
+      { key: "Project", value: "portalai" },
+      { key: "Env", value: costEnvTag(def) },
+    ],
+  });
   const taskArn = run.tasks?.[0]?.taskArn;
   if (!taskArn) {
+    const reason = run.failures?.[0]?.reason;
     throw new EnvInfraError(
-      `Could not start the ${spec.label.toLowerCase()} task in ${cluster}`
+      `Could not start the ${spec.label.toLowerCase()} task in ${cluster}` +
+        (reason ? `: ${reason}` : "")
     );
   }
 

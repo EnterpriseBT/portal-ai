@@ -33,7 +33,8 @@ jest.unstable_mockModule("@aws-sdk/client-ecs", () => ({
 
 const { runApiTask, apiServiceName, scriptErrorLines } =
   await import("../ecs-task.js");
-const { EnvInfraError, EnvNotConfiguredError } = await import("../errors.js");
+const { EnvInfraError, EnvNotAuthorizedError, EnvNotConfiguredError } =
+  await import("../errors.js");
 const { BUILTIN_ENVIRONMENTS } = await import("../registry.js");
 
 const appDev = BUILTIN_ENVIRONMENTS["app-dev"]!;
@@ -89,6 +90,25 @@ const ecsReturns = (exitCode: number, logConfiguration?: unknown) => {
 
 const noLog = jest.fn(async () => "");
 
+/** ecsReturns(0), but RunTask answers with `onRun` (call index from 0). */
+const runTaskAnswers = (onRun: (call: number, input: unknown) => unknown) => {
+  ecsReturns(0);
+  const base = ecsSend.getMockImplementation()!;
+  let call = 0;
+  ecsSend.mockImplementation(async (cmd) =>
+    cmd.constructor.name === "RunTaskCommand"
+      ? onRun(call++, cmd.input)
+      : base(cmd)
+  );
+};
+const awsError = (name: string, message: string) =>
+  Object.assign(new Error(message), { name });
+const runTaskInputs = () =>
+  ecsSend.mock.calls
+    .map((c) => c[0])
+    .filter((c) => c.constructor.name === "RunTaskCommand")
+    .map((c) => c.input as { tags?: unknown });
+
 beforeEach(() => {
   ecsSend.mockReset();
   waitMock.mockClear();
@@ -139,6 +159,69 @@ describe("runApiTask", () => {
       ],
     });
     expect((runTask.input as { tags: unknown[] }).tags).toHaveLength(2);
+  });
+
+  // #1167 code review: until both IAM stacks are applied, the operator role
+  // can't tag; the one-off still has to run, and say why it isn't tagged.
+  it("starts the task untagged, with a warning, when only the tagging is refused", async () => {
+    runTaskAnswers((call) => {
+      if (call === 0)
+        throw awsError(
+          "AccessDeniedException",
+          "User: arn:aws:sts::1:assumed-role/portalai-dev-operator-write/x is not authorized to perform: ecs:TagResource on resource: arn:aws:ecs:us-east-1:1:task/portalai-dev/*"
+        );
+      return { tasks: [{ taskArn: "arn:aws:ecs:task/abc" }] };
+    });
+    const stderr = jest
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    let warned = "";
+    try {
+      const out = await runApiTask(appDev, SPEC, noLog);
+      expect(out.exitCode).toBe(0);
+      warned = stderr.mock.calls.map((c) => String(c[0])).join("");
+    } finally {
+      stderr.mockRestore();
+    }
+    const inputs = runTaskInputs();
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0]!.tags).toBeDefined();
+    expect(inputs[1]!.tags).toBeUndefined();
+    expect(warned).toContain("untagged");
+    expect(warned).toContain("portalai-dev-operator-tagging");
+  });
+
+  it("any other refusal is not-authorized, naming the task, with no retry", async () => {
+    runTaskAnswers(() => {
+      throw awsError(
+        "AccessDeniedException",
+        "User: x is not authorized to perform: ecs:RunTask"
+      );
+    });
+    const err = await runApiTask(appDev, SPEC, noLog).catch((e) => e);
+    expect(err).toBeInstanceOf(EnvNotAuthorizedError);
+    expect(err.message).toContain("ecs:RunTask");
+    expect(err.message).toContain("portalai-dev");
+    expect(runTaskInputs()).toHaveLength(1);
+  });
+
+  it("any other RunTask failure is an infra error carrying AWS's message", async () => {
+    runTaskAnswers(() => {
+      throw awsError("ClusterNotFoundException", "Cluster not found.");
+    });
+    const err = await runApiTask(appDev, SPEC, noLog).catch((e) => e);
+    expect(err).toBeInstanceOf(EnvInfraError);
+    expect(err.message).toContain("Cluster not found.");
+  });
+
+  it("a launch ECS reports as failed carries ECS's reason", async () => {
+    runTaskAnswers(() => ({
+      tasks: [],
+      failures: [{ arn: "arn:aws:ecs:x", reason: "RESOURCE:MEMORY" }],
+    }));
+    const err = await runApiTask(appDev, SPEC, noLog).catch((e) => e);
+    expect(err).toBeInstanceOf(EnvInfraError);
+    expect(err.message).toContain("RESOURCE:MEMORY");
   });
 
   it("returns the task's awslogs stream so its output can be read back", async () => {

@@ -318,9 +318,11 @@ Resources:
   # The operator CLIs' one-off tasks (runApiTask) launch tagged Project/Env,
   # which ECS allows only with ecs:TagResource on the task. At launch only:
   # retagging a running task, or tagging anything else, isn't allowed.
-  # Attached from iam.yml (the write role's ManagedPolicyArns), never by
-  # Roles: here: a role that declares that list owns its attachments, and a
-  # portalai-iam apply could detach a policy attached from elsewhere.
+  # Attached from iam.yml (the write role's ManagedPolicyArns, through the
+  # export below), never by Roles: here: a role that declares that list owns
+  # its attachments, and a portalai-iam apply could detach a policy attached
+  # from elsewhere. The import makes CloudFormation refuse a portalai-iam
+  # apply before this stack's, and the deletion of a policy still in use.
   DevOperatorTaggingPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -342,9 +344,11 @@ Resources:
   # The operator CLIs' one-off tasks (runApiTask) launch tagged Project/Env,
   # which ECS allows only with ecs:TagResource on the task. At launch only:
   # retagging a running task, or tagging anything else, isn't allowed.
-  # Attached from iam.yml (the write role's ManagedPolicyArns), never by
-  # Roles: here: a role that declares that list owns its attachments, and a
-  # portalai-iam apply could detach a policy attached from elsewhere.
+  # Attached from iam.yml (the write role's ManagedPolicyArns, through the
+  # export below), never by Roles: here: a role that declares that list owns
+  # its attachments, and a portalai-iam apply could detach a policy attached
+  # from elsewhere. The import makes CloudFormation refuse a portalai-iam
+  # apply before this stack's, and the deletion of a policy still in use.
   ProdOperatorTaggingPolicy:
     Type: AWS::IAM::ManagedPolicy
     Properties:
@@ -361,3 +365,14 @@ Resources:
             Condition:
               StringEquals:
                 ecs:CreateAction: RunTask
+
+Outputs:
+  # Imported by iam.yml's operator write roles (#1167).
+  DevOperatorTaggingPolicyArn:
+    Value: !Ref DevOperatorTaggingPolicy
+    Export:
+      Name: portalai-dev-operator-tagging-arn
+  ProdOperatorTaggingPolicyArn:
+    Value: !Ref ProdOperatorTaggingPolicy
+    Export:
+      Name: portalai-prod-operator-tagging-arn

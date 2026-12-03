@@ -169,11 +169,12 @@ export async function getParam(
 /**
  * The `Env` cost-allocation tag for an environment's AWS resources (#1160):
  * the same `dev` / `prod` values the CloudFormation stacks carry, so Cost
- * Explorer groups a secret with the rest of its env. Only envs with AWS
- * config reach it; app-dev is `staging`, which bills as dev.
+ * Explorer groups a secret with the rest of its env. It follows the env's
+ * AWS name, which also picks the cluster and prefixes, not its `kind`: an
+ * override env is always `development`, whatever it targets (#1167).
  */
 export function costEnvTag(def: EnvironmentDefinition): "dev" | "prod" {
-  return def.kind === "production" ? "prod" : "dev";
+  return requireAws(def).envName === "prod" ? "prod" : "dev";
 }
 
 /**

@@ -2909,11 +2909,21 @@ describe("operator one-off task tagging (#1167)", () => {
       ] as unknown as {
         Properties: { ManagedPolicyArns: unknown[] };
       };
+      // !ImportValue, so CloudFormation orders the applies and won't
+      // delete a policy a role still lists (code review, PR #1197).
       const arns = role.Properties.ManagedPolicyArns.map(String);
-      const arn = (e: string) =>
-        `arn:\${AWS::Partition}:iam::\${AWS::AccountId}:policy/portalai-${e}-operator-tagging`;
-      expect(arns).toContain(arn(env));
-      expect(arns).not.toContain(arn(env === "dev" ? "prod" : "dev"));
+      const exported = (e: string) => `portalai-${e}-operator-tagging-arn`;
+      expect(arns).toContain(exported(env));
+      expect(arns).not.toContain(exported(env === "dev" ? "prod" : "dev"));
+      const outputs = (
+        loadIam("iam-tagging.yml") as unknown as {
+          Outputs: Record<string, { Value: unknown; Export: { Name: string } }>;
+        }
+      ).Outputs;
+      const output = Object.values(outputs).find(
+        (o) => o.Export.Name === exported(env)
+      );
+      expect(output?.Value).toBe(`${cap(env)}OperatorTaggingPolicy`);
     }
   );
 });
