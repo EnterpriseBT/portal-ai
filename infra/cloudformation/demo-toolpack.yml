@@ -41,6 +41,9 @@ Resources:
   FunctionRole:
     Type: AWS::IAM::Role
     Properties:
+      # #1191: the env's app boundary (github-oidc-deploy-roles), so no
+      # deploy can give this role more than it allows.
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-oidc-deploy-app-boundary-dev"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:

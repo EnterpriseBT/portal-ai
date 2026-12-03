@@ -122,7 +122,7 @@ The deploy roles' grants in `iam.yml` are scoped by the prefix `portalai-*`. Two
 
 **Rollout**, as `Admin`, one step at a time:
 1. **Apply the stack:** `aws cloudformation deploy --stack-name github-oidc-deploy-roles --template-file infra/cloudformation/iam-deploy-roles.yml --capabilities CAPABILITY_NAMED_IAM --tags Key=Project,Value=portalai Key=Env,Value=shared`. Review the change set first: the policies are added, and the roles are unchanged. Then run the simulator checks below and re-run the latest `deploy-dev`.
-2. **The app templates set the boundary** (they read its ARN from the stack's `AppBoundary{Dev,Prod}Arn` outputs). `deploy-dev` carries it to dev, and the next prod release to prod. Check with `aws iam get-role --role-name portalai-<env>-task-role --query Role.PermissionsBoundary`.
+2. **The app templates set the boundary** on every role they create, naming it by ARN (`github-oidc-deploy-app-boundary-<env>`). `deploy-dev` carries it to dev, and the next prod release to prod. Check with `aws iam get-role --role-name portalai-<env>-task-role --query Role.PermissionsBoundary`.
 3. **The guard requires the boundary** on role writes (follow-up PR, after step 2 has reached prod). Then termination protection goes on the three account stacks.
 
 **Simulator checks.** Run `aws iam simulate-principal-policy --policy-source-arn <deploy role ARN> --action-names <action> --resource-arns <ARN>` for each deploy role.

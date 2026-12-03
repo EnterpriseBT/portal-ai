@@ -103,18 +103,15 @@ This scopes the RDS secret per environment for the boundaries and guards. The ou
 
 ### App templates
 
-**`infra/cloudformation/backend.yml`:**
-- New parameter `AppBoundaryArn` (`Type: String`, no default).
-- `TaskExecutionRole` and `TaskRole` set `PermissionsBoundary: !Ref AppBoundaryArn`.
+Each template names its environment's boundary itself, with no parameter and no workflow change:
 
-**`infra/cloudformation/bastion.yml`:** the same parameter, and `BastionRole` sets `PermissionsBoundary`.
+- **`backend.yml`:** `TaskExecutionRole` and `TaskRole` set `PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/github-oidc-deploy-app-boundary-${Environment}"`. `Environment` allows only `dev` and `prod`.
+- **`bastion.yml`:** `BastionRole`, the same.
+- **`demo-toolpack.yml`:** `FunctionRole`, with `-dev` fixed. The stack is dev's, and its role is named `portalai-demo-toolpack-*`, under dev's boundary setter.
 
-**`infra/cloudformation/demo-toolpack.yml`:** the same parameter, and `FunctionRole` sets `PermissionsBoundary`.
+*Changed in slice 2b.* This section first had a parameter `AppBoundaryArn` that the workflows read from `github-oidc-deploy-roles`' outputs. The deploy roles can't read that stack: their `DescribeStacks` covers `stack/portalai-*` only, and #1165 keeps it out of every deploy grant (the simulator returned `implicitDeny`). Naming the boundary in the template needs no new grant, and a wrong ARN can't be passed in.
 
-**`.github/workflows/deploy-dev.yml` and `deploy-prod.yml`:**
-- Each stack deploy that creates roles passes `AppBoundaryArn`. The value is read at run time from `github-oidc-deploy-roles`' output: `aws cloudformation describe-stacks --stack-name github-oidc-deploy-roles --query "Stacks[0].Outputs[?OutputKey=='AppBoundary<Env>Arn'].OutputValue"`.
-- `CloudFormationGlobalRead` already allows `DescribeStacks` on `*`.
-- `packages/devops-cli` paths that deploy these stacks (`stacks.ts`) pass it too.
+`packages/devops-cli` needs no change: `updateBackendParams` (`stacks.ts`) sends `UsePreviousValue` for every parameter it doesn't set, and the templates gain none.
 
 ### Docs
 
@@ -154,8 +151,8 @@ All in `packages/devops-cli/src/__tests__/deploy-parity.test.ts` (`cd packages/d
 
 ### App templates
 
-10. Every `AWS::IAM::Role` in every `infra/cloudformation/*.yml` other than `iam*.yml` and `iam-deploy-roles.yml` sets `PermissionsBoundary: !Ref AppBoundaryArn`. A new app role without it fails.
-11. Every deploy step that deploys `backend`, `bastion` or `demo-toolpack` passes `AppBoundaryArn`.
+10. Every `AWS::IAM::Role` in every `infra/cloudformation/*.yml` other than `iam*.yml` sets its environment's boundary ARN (dev's for `demo-toolpack.yml`). A new app role without it fails. The name it builds is the boundary's `ManagedPolicyName` in `iam-deploy-roles.yml`, and `Environment` allows only `dev` and `prod`.
+11. Only `deploy-dev.yml` deploys `demo-toolpack.yml`, which names dev's boundary.
 
 ### Reach and size
 
@@ -185,9 +182,7 @@ All in `packages/devops-cli/src/__tests__/deploy-parity.test.ts` (`cd packages/d
 
 - **Edit:**
   - `infra/cloudformation/iam-deploy-roles.yml`: two boundaries, two guards, and the outputs;
-  - `infra/cloudformation/backend.yml`, `bastion.yml`, `demo-toolpack.yml`: the parameter and `PermissionsBoundary`;
-  - `.github/workflows/deploy-dev.yml`, `deploy-prod.yml`: pass `AppBoundaryArn`;
-  - `packages/devops-cli/src/stacks.ts` and any deploy path there that deploys these stacks;
+  - `infra/cloudformation/backend.yml`, `bastion.yml`, `demo-toolpack.yml`: `PermissionsBoundary` on each role;
   - `packages/devops-cli/src/__tests__/deploy-parity.test.ts`;
   - `docs/AWS_CLI_OPS.md`, `docs/PROD_DEPLOY.runbook.md`.
 - **New:** `release-notes/unreleased/1191-deploy-iam-guard.md` (`kind: none`).

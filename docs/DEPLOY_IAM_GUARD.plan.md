@@ -94,25 +94,20 @@ The guards change in two ways:
 
 ## Slice 2 — App roles carry the boundary (second PR)
 
-`backend.yml`, `bastion.yml` and `demo-toolpack.yml` take `AppBoundaryArn` and set it on every role. The deploy workflows read the ARN from slice 1's outputs and pass it.
+`backend.yml`, `bastion.yml` and `demo-toolpack.yml` set `PermissionsBoundary` on every role, naming the environment's boundary by ARN (spec → App templates). No parameter and no workflow change: the deploy roles can't read `github-oidc-deploy-roles`' outputs, which the first version of this slice relied on.
 
 **Files**
 
-- **Edit `infra/cloudformation/backend.yml`, `bastion.yml`, `demo-toolpack.yml`:** the `AppBoundaryArn` parameter, and `PermissionsBoundary` on each role.
-- **Edit `.github/workflows/deploy-dev.yml`:**
-  - a step reading `AppBoundaryDevArn` from `github-oidc-deploy-roles`;
-  - pass it to the `portalai-dev-backend`, `portalai-dev-bastion` and `portalai-demo-toolpack` deploys.
-- **Edit `.github/workflows/deploy-prod.yml`:** the same with `AppBoundaryProdArn`, for `portalai-prod-backend` and `portalai-prod-bastion`.
-- **Edit `packages/devops-cli/src`:** any path that deploys or updates these stacks passes or keeps the parameter, for example `UsePreviousValue` on an update.
+- **Edit `infra/cloudformation/backend.yml`, `bastion.yml`, `demo-toolpack.yml`:** `PermissionsBoundary` on each role.
 - **Edit `packages/devops-cli/src/__tests__/deploy-parity.test.ts`:** spec cases 10 and 11.
-- **Edit `docs/PROD_DEPLOY.runbook.md`:** the release carrying this slice notes the new parameter and the post-deploy `get-role` check.
+- **Edit `docs/AWS_CLI_OPS.md`:** rollout step 2.
 
 **Steps**
 
-1. **Tests:** spec 10 (every app-template role sets `PermissionsBoundary: !Ref AppBoundaryArn`) and 11 (every deploy of those stacks passes it). Run them and confirm they fail.
-2. **Implement** the template and workflow changes, then run the tests to green.
+1. **Tests:** spec 10 (every app-template role names its environment's boundary, and that name is the boundary's) and 11 (only `deploy-dev` deploys `demo-toolpack`). Run them and confirm they fail.
+2. **Implement** the template changes, then run the tests to green. Simulate every live app role's actions with the boundary applied (`--permissions-boundary-policy-input-list`), and each deploy role's `PutRolePermissionsBoundary` on those roles: all `allowed`.
 3. Lint, type-check, format. `validate-template` on the three app templates.
-4. **Merge the PR.** Slice 1 is already applied, so its outputs exist. The merge's `deploy-dev` adds the boundary to dev's roles.
+4. **Merge the PR.** Slices 1 and 2a are applied, so the boundaries exist and each deploy role may set its own. The merge's `deploy-dev` adds the boundary to dev's roles.
 5. **Verify dev:**
    - `aws iam get-role` on each dev app role shows `AppBoundaryDev` as its boundary;
    - an app-dev smoke: upload a file, use a secret-backed feature, open an SSM bastion session.
