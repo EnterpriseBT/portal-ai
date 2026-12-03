@@ -6,4 +6,26 @@
  */
 import type { ReleaseNoteRecord } from "./release-notes.util.js";
 
-export const RELEASE_NOTES: readonly ReleaseNoteRecord[] = [];
+export const RELEASE_NOTES: readonly ReleaseNoteRecord[] = [
+  {
+    version: "1.4.0",
+    date: "2026-12-03",
+    features: [
+      "See what changed in each new version under Help → Version history. After an update, a notice links to the new version's notes.",
+      "The dashboard is rebuilt as a workbench: start a portal with its first question, see your favorite stations and recent portals side by side, view favorite pins as live tiles, browse everything by tag, and follow your jobs that need attention.",
+      "When the assistant changes roles, policies, groups, members, views or tags, the chat now shows a card of what changed, linking to the views, stations, entities and connectors it touched.",
+    ],
+    updates: [
+      "Removing someone from your organization now deletes the portals they started. Results they pinned are kept.",
+      "Portals are now private to the person who started them. Others can open someone's portal only when a policy grants access to it. A custom policy that allows everything no longer reaches other people's portals, so add a statement for portals to keep that access.",
+      "Open Portal and Launch Portal are now separate actions: Open Portal continues one of your recent portals, and Launch Portal starts a new one. The header menu, station pages and the command palette offer your latest portals first.",
+      "Portal answers and pinned results show headings, tables and links in the app's own style. Links to other sites open in a new tab, and images appear as links instead of loading.",
+    ],
+    fixes: [
+      "A pinned result that can't be shown no longer breaks its whole page. It shows an error with a Retry button, and the rest of the page keeps working.",
+      "Recent portals, the launcher and the command palette now list portals you've never opened after the ones you have.",
+      "When you ask the assistant to undo a share it just made, it now puts back the access the person had before instead of removing it, and its tools no longer show raw database errors when something fails on our side.",
+      "When you ask the assistant to undo a share and someone has changed that share since, it now tells you what changed instead of overwriting their change.",
+    ],
+  },
+];
