@@ -3229,7 +3229,9 @@ describe("every S3 access-log destination can receive and expires its logs (#120
   type Res = { Type: string; Properties: Record<string, unknown> };
   const templates = fs
     .readdirSync(path.join(ROOT, "infra/cloudformation"))
-    .filter((f) => f.endsWith(".yml"));
+    // Both extensions, so a .yaml template can't escape the guard (code
+    // review, PR #1208).
+    .filter((f) => /\.ya?ml$/.test(f));
   const load = (file: string) =>
     (
       parseDocument(
@@ -3243,10 +3245,18 @@ describe("every S3 access-log destination can receive and expires its logs (#120
       .filter(([, r]) => r.Type === "AWS::S3::Bucket")
       .flatMap(([id, r]) => {
         const lc = r.Properties.LoggingConfiguration as
-          | { DestinationBucketName?: string }
+          | { DestinationBucketName?: string; LogFilePrefix?: string }
           | undefined;
         return lc
-          ? [{ file, source: id, dest: lc.DestinationBucketName, res }]
+          ? [
+              {
+                file,
+                source: id,
+                dest: lc.DestinationBucketName,
+                prefix: lc.LogFilePrefix ?? "",
+                res,
+              },
+            ]
           : [];
       });
   });
@@ -3260,14 +3270,16 @@ describe("every S3 access-log destination can receive and expires its logs (#120
   });
 
   it.each(templates)("%s: no bucket logs into itself", (file) => {
+    // No destination means the bucket itself, and naming itself is the
+    // same loop (code review, PR #1208).
     const selfLogging = pairs.filter(
-      (p) => p.file === file && p.dest === undefined
+      (p) => p.file === file && (p.dest === undefined || p.dest === p.source)
     );
     expect(selfLogging.map((p) => p.source)).toEqual([]);
   });
 
   it("each destination has a logging-service policy scoped to its source bucket", () => {
-    const missing = pairs.flatMap(({ file, source, dest, res }) => {
+    const missing = pairs.flatMap(({ file, source, dest, prefix, res }) => {
       const policy = Object.values(res).find(
         (r) =>
           r.Type === "AWS::S3::BucketPolicy" && r.Properties.Bucket === dest
@@ -3291,7 +3303,9 @@ describe("every S3 access-log destination can receive and expires its logs (#120
         st !== undefined &&
         st.Effect === "Allow" &&
         st.Action === "s3:PutObject" &&
-        JSON.stringify(st.Resource).includes("s3-access/*") &&
+        // The source's own prefix, or S3 can't deliver (code review, PR #1208).
+        prefix !== "" &&
+        JSON.stringify(st.Resource).includes(`/${prefix}*`) &&
         st.Condition?.ArnLike?.["aws:SourceArn"] === `${source}.Arn` &&
         st.Condition?.StringEquals?.["aws:SourceAccount"] === "AWS::AccountId";
       return ok ? [] : [`${file}#${dest}`];
