@@ -199,7 +199,8 @@ Resources:
           Value: !Sub "portalai-web-${Environment}"
 
   # ── S3 Upload Access Logs Bucket ─────────────────────────
-  # Self-logging bucket that receives server-access logs for UploadBucket.
+  # Receives UploadBucket's S3 server access logs (#1202); it does not log
+  # itself, which would be a loop.
   UploadAccessLogsBucket:
     Type: AWS::S3::Bucket
     Properties:
@@ -254,7 +255,7 @@ Resources:
             Resource: !Sub "${UploadAccessLogsBucket.Arn}/s3-access/*"
             Condition:
               ArnLike:
-                aws:SourceArn: !Sub "arn:${AWS::Partition}:s3:::portalai-${Environment}-uploads"
+                aws:SourceArn: !GetAtt UploadBucket.Arn
               StringEquals:
                 aws:SourceAccount: !Ref AWS::AccountId
 

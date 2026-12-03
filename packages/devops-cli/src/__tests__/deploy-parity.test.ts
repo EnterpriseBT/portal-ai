@@ -3066,9 +3066,9 @@ describe("upload access logs (#1202)", () => {
     expect(st!.Principal).toEqual({ Service: "logging.s3.amazonaws.com" });
     expect(st!.Action).toEqual("s3:PutObject");
     expect(JSON.stringify(st!.Resource)).toContain("s3-access/*");
-    expect(JSON.stringify(st!.Condition?.ArnLike?.["aws:SourceArn"])).toContain(
-      "portalai-${Environment}-uploads"
-    );
+    // The resource itself, not a spelled-out name: a renamed bucket would
+    // otherwise stop delivery silently (code review, PR #1204).
+    expect(st!.Condition?.ArnLike?.["aws:SourceArn"]).toBe("UploadBucket.Arn");
     expect(st!.Condition?.StringEquals?.["aws:SourceAccount"]).toBe(
       "AWS::AccountId"
     );
@@ -3087,19 +3087,4 @@ describe("upload access logs (#1202)", () => {
     expect(rules.find((r) => r.ExpiredObjectDeleteMarker)).toBeDefined();
     expect(logBucket().LoggingConfiguration).toBeUndefined();
   });
-
-  it.each(["dev", "prod"])(
-    "the %s deploy role may delete its stack buckets' policies, so a failed update rolls back",
-    (env) => {
-      const iam = loadIam();
-      const st = Object.values(iam.Resources)
-        .filter(
-          (r) =>
-            r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
-        )
-        .flatMap((r) => r.Properties.PolicyDocument.Statement)
-        .find((s) => s.Sid === "S3StackBuckets");
-      expect(st?.Action).toContain("s3:DeleteBucketPolicy");
-    }
-  );
 });

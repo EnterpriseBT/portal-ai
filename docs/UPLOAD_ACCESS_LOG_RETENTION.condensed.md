@@ -15,22 +15,22 @@
 
 ## Decision — how logs reach the bucket, and how long they stay
 
-- **Delivery:** `UploadAccessLogsBucketPolicy` (`AWS::S3::BucketPolicy`) allows `logging.s3.amazonaws.com` `s3:PutObject` on `<log bucket>/s3-access/*` only, with `aws:SourceArn` = this env's `UploadBucket` and `aws:SourceAccount` = this account. AWS's documented pattern for a bucket with ACLs disabled; nothing else may write.
+- **Delivery:** `UploadAccessLogsBucketPolicy` (`AWS::S3::BucketPolicy`) allows `logging.s3.amazonaws.com` `s3:PutObject` on `<log bucket>/s3-access/*` only, with `aws:SourceArn` = this env's `UploadBucket` (`!GetAtt UploadBucket.Arn`, so a rename can't silently stop delivery; code review) and `aws:SourceAccount` = this account. AWS's documented pattern for a bucket with ACLs disabled; nothing else may write.
 - **Retention, two lifecycle rules** (as #1198, since S3 refuses the marker clean-up beside a day count):
   - `ExpireAccessLogs`: current objects after **90 days**, noncurrent versions after 1 day, incomplete multipart uploads after 1 day;
   - `RemoveExpiredDeleteMarkers`.
 - **Self-logging removed:** the log bucket's prefix-only `LoggingConfiguration` would log the log bucket into itself, a loop AWS advises against, and the policy above wouldn't admit it anyway.
-- **Rollback safety:** `s3:DeleteBucketPolicy` joins both deploy roles' `S3StackBuckets` (their own `portalai-<env>-*` buckets), so a failed update that created the policy can roll back.
+- **Rollback safety:** `s3:DeleteBucketPolicy` joins both deploy roles' `S3StackBuckets` (their own `portalai-<env>-*` buckets), so a failed update that created the policy can roll back. Code review split it into its own PR (#1205), merged and applied by Admin **before** this one merges, so the permission is live when `deploy-dev` first creates the policy.
 
 ## Plan — one slice
 
 **Files**
 - Edit: `infra/cloudformation/backend.yml`: `UploadAccessLogsBucketPolicy`; `UploadAccessLogsBucket` gains the lifecycle rules and loses its self-`LoggingConfiguration`.
-- Edit: `infra/cloudformation/iam.yml`: `s3:DeleteBucketPolicy` in both `S3StackBuckets` (stays under the 51,200-byte limit).
+- Edit, in #1205 (split out in code review): `infra/cloudformation/iam.yml`: `s3:DeleteBucketPolicy` in both `S3StackBuckets` (stays under the 51,200-byte limit).
 - Edit: `packages/devops-cli/src/__tests__/deploy-parity.test.ts`:
   - the log bucket has the two rules, with 90 days on current objects;
   - the policy allows only `logging.s3.amazonaws.com` `s3:PutObject` on `s3-access/*`, with `aws:SourceArn` the upload bucket and `aws:SourceAccount` the account;
-  - each deploy role's `S3StackBuckets` holds `s3:DeleteBucketPolicy`.
+  - (in #1205) each deploy role's `S3StackBuckets` holds `s3:DeleteBucketPolicy`.
 - Edit: `docs/DEPLOYMENT_SECURITY_REVIEW.md`: the upload-retention row names the access logs and their 90 days.
 - New: `release-notes/unreleased/1202-upload-access-log-retention.md`, `kind: none`.
 
@@ -38,7 +38,7 @@
 
 ## Smoke (after merge)
 
-1. Admin applies `portalai-iam` from `main` right after the merge (change set: the two deploy policies modified). The merge's `deploy-dev` starts at once and needs `s3:DeleteBucketPolicy` only to roll back a failed update, which the pre-merge probe guards against. — backend
+1. Precondition: #1205 is merged and Admin has applied `portalai-iam` from `main`, so both deploy roles hold `s3:DeleteBucketPolicy` before this merge's `deploy-dev` creates the policy (simulator: `allowed`). — backend
 2. `deploy-dev` green; `UploadAccessLogsBucketPolicy` created, `UploadAccessLogsBucket` updated in place.
 3. `get-bucket-policy` and `get-bucket-lifecycle-configuration` on `portalai-dev-uploads-access-logs` match the template.
 4. An upload on app-dev, then within about an hour (S3 delivers access logs best-effort, usually within the hour) `aws s3 ls s3://portalai-dev-uploads-access-logs/s3-access/` lists log objects. — backend
