@@ -3020,3 +3020,86 @@ describe("upload bucket lifecycle (#1198)", () => {
     expect(rule?.ExpirationInDays).toBeUndefined();
   });
 });
+
+// #1202: S3 server access logs for the upload bucket. The log bucket enforces
+// bucket-owner ownership (no ACLs), so S3's logging service can deliver only
+// through a bucket policy; without one no log was ever written. Logs are kept
+// 90 days.
+describe("upload access logs (#1202)", () => {
+  type Statement = {
+    Effect: string;
+    Principal?: { Service?: string };
+    Action: string | string[];
+    Resource: unknown;
+    Condition?: Record<string, Record<string, unknown>>;
+  };
+  const resources = () =>
+    (
+      loadTemplate() as unknown as {
+        Resources: Record<
+          string,
+          { Type: string; Properties: Record<string, unknown> }
+        >;
+      }
+    ).Resources;
+  const logBucket = () =>
+    resources().UploadAccessLogsBucket.Properties as {
+      LoggingConfiguration?: unknown;
+      LifecycleConfiguration?: {
+        Rules: Array<{
+          Status?: string;
+          ExpirationInDays?: number;
+          ExpiredObjectDeleteMarker?: boolean;
+          NoncurrentVersionExpiration?: { NoncurrentDays?: number };
+          AbortIncompleteMultipartUpload?: { DaysAfterInitiation?: number };
+        }>;
+      };
+    };
+
+  it("lets only S3's logging service write, for this env's upload bucket", () => {
+    const policy = resources().UploadAccessLogsBucketPolicy;
+    expect(policy?.Type).toBe("AWS::S3::BucketPolicy");
+    const doc = policy.Properties.PolicyDocument as { Statement: Statement[] };
+    expect(doc.Statement).toHaveLength(1);
+    const [st] = doc.Statement;
+    expect(st!.Effect).toBe("Allow");
+    expect(st!.Principal).toEqual({ Service: "logging.s3.amazonaws.com" });
+    expect(st!.Action).toEqual("s3:PutObject");
+    expect(JSON.stringify(st!.Resource)).toContain("s3-access/*");
+    expect(JSON.stringify(st!.Condition?.ArnLike?.["aws:SourceArn"])).toContain(
+      "portalai-${Environment}-uploads"
+    );
+    expect(st!.Condition?.StringEquals?.["aws:SourceAccount"]).toBe(
+      "AWS::AccountId"
+    );
+  });
+
+  it("keeps access logs 90 days, and no longer logs the log bucket into itself", () => {
+    const rules = logBucket().LifecycleConfiguration?.Rules ?? [];
+    expect(rules).toHaveLength(2);
+    expect(rules.every((r) => r.Status === "Enabled")).toBe(true);
+    const expiring = rules.find((r) => r.ExpirationInDays !== undefined);
+    expect(expiring?.ExpirationInDays).toBe(90);
+    expect(expiring?.NoncurrentVersionExpiration?.NoncurrentDays).toBe(1);
+    expect(expiring?.AbortIncompleteMultipartUpload?.DaysAfterInitiation).toBe(
+      1
+    );
+    expect(rules.find((r) => r.ExpiredObjectDeleteMarker)).toBeDefined();
+    expect(logBucket().LoggingConfiguration).toBeUndefined();
+  });
+
+  it.each(["dev", "prod"])(
+    "the %s deploy role may delete its stack buckets' policies, so a failed update rolls back",
+    (env) => {
+      const iam = loadIam();
+      const st = Object.values(iam.Resources)
+        .filter(
+          (r) =>
+            r.Properties.ManagedPolicyName === `portalai-deploy-${env}-infra`
+        )
+        .flatMap((r) => r.Properties.PolicyDocument.Statement)
+        .find((s) => s.Sid === "S3StackBuckets");
+      expect(st?.Action).toContain("s3:DeleteBucketPolicy");
+    }
+  );
+});

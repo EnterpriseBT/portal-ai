@@ -215,11 +215,48 @@ Resources:
               SSEAlgorithm: AES256
       VersioningConfiguration:
         Status: Enabled
-      LoggingConfiguration:
-        LogFilePrefix: self-logs/
+      # #1202: access logs are kept 90 days; versions a delete leaves behind
+      # go a day later. The marker clean-up is its own rule (S3 refuses it
+      # beside a day count). No LoggingConfiguration here: logging the log
+      # bucket into itself is a loop.
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireAccessLogs
+            Status: Enabled
+            ExpirationInDays: 90
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 1
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+          - Id: RemoveExpiredDeleteMarkers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
       Tags:
         - Key: Name
           Value: !Sub "portalai-${Environment}-uploads-access-logs"
+
+  # #1202: the log bucket enforces bucket-owner ownership (no ACLs), so S3's
+  # logging service can deliver only through this policy; without it no
+  # access log was ever written. Only for this env's upload bucket, in this
+  # account, under its s3-access/ prefix.
+  UploadAccessLogsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref UploadAccessLogsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: S3ServerAccessLogsDelivery
+            Effect: Allow
+            Principal:
+              Service: logging.s3.amazonaws.com
+            Action: s3:PutObject
+            Resource: !Sub "${UploadAccessLogsBucket.Arn}/s3-access/*"
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:s3:::portalai-${Environment}-uploads"
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
 
   # ── S3 Upload Bucket ─────────────────────────────────────
   UploadBucket:

@@ -46,4 +46,4 @@
 
 ## Out of scope
 
-- The frontend and site CloudFront log buckets (`<subdomain>.portalsai.io-access-logs`), also empty in app-dev; CloudFront standard logging needs ACLs, so that's a different fix. Filed separately.
+- The frontend and site CloudFront log buckets (`<subdomain>.portalsai.io-access-logs`), also empty in app-dev; CloudFront standard logging needs ACLs, so that's a different fix. Filed as #1203.
