@@ -416,16 +416,30 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
-          # A role is created only with this env's app boundary, so deleting
-          # and recreating a role can't shed it (code review, PR #1195).
-          - Sid: DenyUnboundedCreate
+          # #1191 slice 3: every write that shapes a role's permissions needs
+          # this env's app boundary: the one being set (CreateRole,
+          # PutRolePermissionsBoundary) or the role's current one
+          # (PutRolePolicy, AttachRolePolicy). A role without a boundary
+          # can't be given policies, and none can be created without it.
+          - Sid: DenyUnboundedRoleWrites
             Effect: Deny
             Action:
               - iam:CreateRole
-            Resource: "*"
+              - iam:PutRolePolicy
+              - iam:AttachRolePolicy
+              - iam:PutRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
             Condition:
               StringNotEquals:
                 iam:PermissionsBoundary: !Ref AppBoundaryDev
+          # A boundary, once set, stays (#1191 slice 3).
+          - Sid: DenyBoundaryRemoval
+            Effect: Deny
+            Action:
+              - iam:DeleteRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -586,16 +600,30 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
-          # A role is created only with this env's app boundary, so deleting
-          # and recreating a role can't shed it (code review, PR #1195).
-          - Sid: DenyUnboundedCreate
+          # #1191 slice 3: every write that shapes a role's permissions needs
+          # this env's app boundary: the one being set (CreateRole,
+          # PutRolePermissionsBoundary) or the role's current one
+          # (PutRolePolicy, AttachRolePolicy). A role without a boundary
+          # can't be given policies, and none can be created without it.
+          - Sid: DenyUnboundedRoleWrites
             Effect: Deny
             Action:
               - iam:CreateRole
-            Resource: "*"
+              - iam:PutRolePolicy
+              - iam:AttachRolePolicy
+              - iam:PutRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
             Condition:
               StringNotEquals:
                 iam:PermissionsBoundary: !Ref AppBoundaryProd
+          # A boundary, once set, stays (#1191 slice 3).
+          - Sid: DenyBoundaryRemoval
+            Effect: Deny
+            Action:
+              - iam:DeleteRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*"
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -625,15 +653,12 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          # Delete too, on the same condition (the role's current boundary
-          # must be this env's): a failed update that set the boundary rolls
-          # back by removing it, which would otherwise strand the stack in
-          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
+          # Put only: every app role carries its boundary since slice 2b,
+          # and the guard's DenyBoundaryRemoval refuses removal (slice 3).
           - Sid: SetOwnBoundary
             Effect: Allow
             Action:
               - iam:PutRolePermissionsBoundary
-              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-dev-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-demo-toolpack-*"
@@ -656,15 +681,12 @@ Resources:
       PolicyDocument:
         Version: "2012-10-17"
         Statement:
-          # Delete too, on the same condition (the role's current boundary
-          # must be this env's): a failed update that set the boundary rolls
-          # back by removing it, which would otherwise strand the stack in
-          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
+          # Put only: every app role carries its boundary since slice 2b,
+          # and the guard's DenyBoundaryRemoval refuses removal (slice 3).
           - Sid: SetOwnBoundary
             Effect: Allow
             Action:
               - iam:PutRolePermissionsBoundary
-              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
             Condition:
