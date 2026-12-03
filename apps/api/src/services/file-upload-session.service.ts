@@ -57,6 +57,12 @@ import { SystemUtilities } from "../utils/system.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import type { FileUploadSelect } from "../db/schema/zod.js";
 
+/** An uncommitted upload older than this is swept (#1198). The bucket's
+ *  lifecycle rule must outlast it; deploy-parity.test.ts reads this value. */
+export const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000;
+/** How often a running API sweeps stale uploads, besides at startup. */
+export const STALE_UPLOAD_SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+
 const logger = createLogger({ module: "file-upload-session" });
 
 const SUPPORTED_EXTENSIONS = [".csv", ".tsv", ".xlsx", ".xls"] as const;
@@ -132,7 +138,22 @@ async function parseUploadIntoCache(
     );
   }
 
-  const { stream } = await S3Service.getObjectStream(upload.s3Key);
+  const { stream } = await S3Service.getObjectStream(upload.s3Key).catch(
+    (error: unknown) => {
+      // #1198: the bucket's lifecycle rule expires a current object after
+      // UPLOAD_OBJECT_EXPIRY_DAYS; a session that outlives it gets the
+      // upload-missing error, not a raw S3 failure.
+      const name = (error as Error)?.name;
+      if (name === "NoSuchKey" || name === "NotFound") {
+        throw new ApiError(
+          409,
+          ApiCode.FILE_UPLOAD_S3_NOT_PRESENT,
+          `The file for "${upload.filename}" is no longer stored. Upload it again.`
+        );
+      }
+      throw error;
+    }
+  );
 
   try {
     if (ext === ".csv" || ext === ".tsv") {
@@ -731,14 +752,15 @@ export const FileUploadSessionService = {
    * Sweep stale `file_uploads` rows — any row older than
    * `stalenessMs` in a non-`"committed"` state (`pending`, `uploaded`,
    * `parsed`, `failed`) is soft-deleted + its S3 object is best-effort
-   * deleted. Called at app startup; safe to invoke more than once.
+   * deleted. Called at app startup and every STALE_UPLOAD_SWEEP_INTERVAL_MS
+   * (#1198); safe to invoke more than once, and from several instances.
    *
-   * The S3 bucket-level lifecycle rule is the durability guarantee; this
-   * sweeper is a fast UI-visible cleanup so abandoned draft rows don't
-   * show up in future admin views.
+   * The S3 bucket-level lifecycle rule (UploadBucket, backend.yml) is the
+   * durability guarantee; this sweeper removes abandoned rows well before
+   * the rule expires their objects, so a session never outlives its file.
    */
   async sweepStaleUploads(
-    stalenessMs: number = 24 * 60 * 60 * 1000,
+    stalenessMs: number = STALE_UPLOAD_MS,
     now: number = Date.now()
   ): Promise<{ swept: number }> {
     const cutoff = now - stalenessMs;

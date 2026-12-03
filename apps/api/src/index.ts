@@ -21,7 +21,10 @@ import {
 } from "./queues/maintenance.queue.js";
 import { createMaintenanceWorker } from "./queues/maintenance.worker.js";
 import { processors } from "./queues/processors/index.js";
-import { FileUploadSessionService } from "./services/file-upload-session.service.js";
+import {
+  FileUploadSessionService,
+  STALE_UPLOAD_SWEEP_INTERVAL_MS,
+} from "./services/file-upload-session.service.js";
 import { JobReconciliationService } from "./services/job-reconciliation.service.js";
 import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.service.js";
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
@@ -191,10 +194,10 @@ async function start() {
       logger.warn({ err }, "Failed to register maintenance schedulers");
     });
 
-  // Fire-and-forget sweep of stale upload rows — the S3 bucket lifecycle
-  // rule (UploadBucket in infra/cloudformation/backend.yml, #1198) is the
-  // durability guarantee; this is a UI-visible cleanup so admin views stay
-  // clean.
+  // Fire-and-forget sweep of stale upload rows, at startup and hourly
+  // (#1198) — the S3 bucket lifecycle rule (UploadBucket in
+  // infra/cloudformation/backend.yml) is the durability guarantee; the
+  // sweep removes abandoned rows well before the rule expires their files.
   FileUploadSessionService.sweepStaleUploads()
     .then(({ swept }) => {
       if (swept > 0) {
@@ -204,6 +207,15 @@ async function start() {
     .catch((err) => {
       logger.warn({ err }, "Startup file_uploads sweep failed");
     });
+  setInterval(() => {
+    FileUploadSessionService.sweepStaleUploads()
+      .then(({ swept }) => {
+        if (swept > 0) logger.info({ swept }, "Stale file_uploads swept");
+      })
+      .catch((err) => {
+        logger.warn({ err }, "Periodic file_uploads sweep failed");
+      });
+  }, STALE_UPLOAD_SWEEP_INTERVAL_MS).unref();
 
   // #660: probe the restricted role agent SQL runs under. It never blocks
   // boot: an unusable role makes the SQL tools refuse (PORTAL_SQL_UNAVAILABLE)

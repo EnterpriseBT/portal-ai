@@ -2977,9 +2977,22 @@ describe("upload bucket lifecycle (#1198)", () => {
         >;
       }
     ).Resources.UploadBucket.Properties;
-  // The current-object expiry must outlast the app's own stale sweep
-  // (FileUploadSessionService.sweepStaleUploads, 24 h).
-  const SWEEP_STALENESS_DAYS = 1;
+  // The current-object expiry must outlast the app's own stale sweep, read
+  // from the API source so raising STALE_UPLOAD_MS fails here rather than
+  // letting the rule expire files under live sessions.
+  const SWEEP_STALENESS_DAYS = (() => {
+    const src = fs.readFileSync(
+      path.join(ROOT, "apps/api/src/services/file-upload-session.service.ts"),
+      "utf8"
+    );
+    const m = /export const STALE_UPLOAD_MS = ([\d\s*]+);/.exec(src);
+    if (!m) throw new Error("STALE_UPLOAD_MS not found");
+    const ms = m[1]!
+      .split("*")
+      .map((n) => Number(n.trim()))
+      .reduce((a, b) => a * b, 1);
+    return ms / (24 * 60 * 60 * 1000);
+  })();
 
   // Two rules: S3 refuses ExpiredObjectDeleteMarker in the same Expiration
   // as a day count, so the marker clean-up is a rule of its own.

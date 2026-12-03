@@ -42,7 +42,8 @@ The `uploads-access-logs` bucket is out of scope here (see below).
 - Edit: `apps/api/src/index.ts:194`: the comment names the rule as it now exists (one line, no behaviour change).
 - Edit: `docs/DEPLOYMENT_SECURITY_REVIEW.md`, SaaS baseline: upload retention (current objects ≤ 7 days, deleted versions ≤ 1 day).
 - Edit: `deploy/helm/portalai/README.md`, `objectStorage.external.*`: recommend the same expiry on an external, versioned bucket.
-- New: `release-notes/unreleased/1198-upload-bucket-lifecycle.md`, `kind: none` (only needed if `lint:release-notes` asks).
+- New: `release-notes/unreleased/1198-upload-bucket-lifecycle.md`, `kind: fix`, promising only what the rules guarantee (code review).
+- Edit (code review): `file-upload-session.service.ts` sweeps hourly as well as at startup (`STALE_UPLOAD_SWEEP_INTERVAL_MS`), so a row is swept long before its object expires, and a parse whose object is gone answers `409 FILE_UPLOAD_S3_NOT_PRESENT`; `STALE_UPLOAD_MS` is exported and the parity test reads it.
 
 **Tests:** `cd packages/devops-cli && npm run test:unit` (the parity test); `validate-template` on `backend.yml`.
 

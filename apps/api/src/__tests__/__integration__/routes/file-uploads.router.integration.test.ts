@@ -141,6 +141,7 @@ jest.unstable_mockModule("../../../queues/jobs.queue.js", () => ({
 const { app } = await import("../../../app.js");
 const { FileUploadSessionService } =
   await import("../../../services/file-upload-session.service.js");
+const { DbService } = await import("../../../services/db.service.js");
 
 describe("File uploads streaming router", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -401,6 +402,22 @@ describe("File uploads streaming router", () => {
       );
       return result;
     }
+
+    // #1198: the bucket's lifecycle rule expires a current object after 7
+    // days. A session that outlives its object gets the upload-missing
+    // error, not a raw S3 failure.
+    it("an upload whose file is gone fails as FILE_UPLOAD_S3_NOT_PRESENT", async () => {
+      const [uploadId] = await uploadAndConfirm([
+        { fileName: "gone.csv", bytes: Buffer.from("h\nv\n") },
+      ]);
+      const row = await DbService.repository.fileUploads.findById(uploadId!);
+      s3Bucket.delete(row!.s3Key);
+      const err = await runParseInline([uploadId!]).catch((e: unknown) => e);
+      expect(err).toMatchObject({
+        status: 409,
+        code: ApiCode.FILE_UPLOAD_S3_NOT_PRESENT,
+      });
+    });
 
     it("returns 202 with { uploadSessionId, jobId, status: pending } and persists a pending job", async () => {
       const uploadIds = await uploadAndConfirm([
