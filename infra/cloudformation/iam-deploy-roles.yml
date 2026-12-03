@@ -314,6 +314,8 @@ Resources:
               - iam:UntagPolicy
               - iam:UntagInstanceProfile
               - iam:PassRole
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*-operator-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*-operator-*"
@@ -382,6 +384,8 @@ Resources:
               - iam:UntagPolicy
               - iam:UntagInstanceProfile
               - iam:PassRole
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-*"
@@ -412,6 +416,16 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
+          # A role is created only with this env's app boundary, so deleting
+          # and recreating a role can't shed it (code review, PR #1195).
+          - Sid: DenyUnboundedCreate
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryDev
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -467,6 +481,8 @@ Resources:
               - iam:UntagPolicy
               - iam:UntagInstanceProfile
               - iam:PassRole
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-*-operator-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-*-operator-*"
@@ -537,6 +553,8 @@ Resources:
               - iam:UntagPolicy
               - iam:UntagInstanceProfile
               - iam:PassRole
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
             Resource:
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-dev-*"
               - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-dev-*"
@@ -568,6 +586,16 @@ Resources:
             Action:
               - iam:UpdateAssumeRolePolicy
             Resource: "*"
+          # A role is created only with this env's app boundary, so deleting
+          # and recreating a role can't shed it (code review, PR #1195).
+          - Sid: DenyUnboundedCreate
+            Effect: Deny
+            Action:
+              - iam:CreateRole
+            Resource: "*"
+            Condition:
+              StringNotEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryProd
           # Only the managed policies the app templates attach.
           - Sid: DenyForeignAttach
             Effect: Deny
@@ -581,6 +609,67 @@ Resources:
                   - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/portalai-prod-task-execution-policy"
                   - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
                   - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+
+  # #1191 slice 2: CloudFormation sets a permissions boundary on an existing
+  # role with iam:PutRolePermissionsBoundary, which no deploy grant allowed.
+  # Only this env's boundary, only on this env's roles; the guard still
+  # denies boundary changes on the operator roles and the other env's.
+  BoundarySetterDev:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-boundary-setter-dev
+      Description: >-
+        Lets the dev deploy role put the dev app boundary on dev app
+        roles, and no other boundary.
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Delete too, on the same condition (the role's current boundary
+          # must be this env's): a failed update that set the boundary rolls
+          # back by removing it, which would otherwise strand the stack in
+          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
+          - Sid: SetOwnBoundary
+            Effect: Allow
+            Action:
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-dev-*"
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-demo-toolpack-*"
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryDev
+
+  # #1191 slice 2: CloudFormation sets a permissions boundary on an existing
+  # role with iam:PutRolePermissionsBoundary, which no deploy grant allowed.
+  # Only this env's boundary, only on this env's roles; the guard still
+  # denies boundary changes on the operator roles and the other env's.
+  BoundarySetterProd:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: github-oidc-deploy-boundary-setter-prod
+      Description: >-
+        Lets the prod deploy role put the prod app boundary on prod app
+        roles, and no other boundary.
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Delete too, on the same condition (the role's current boundary
+          # must be this env's): a failed update that set the boundary rolls
+          # back by removing it, which would otherwise strand the stack in
+          # UPDATE_ROLLBACK_FAILED. Slice 3 denies removal outright.
+          - Sid: SetOwnBoundary
+            Effect: Allow
+            Action:
+              - iam:PutRolePermissionsBoundary
+              - iam:DeleteRolePermissionsBoundary
+            Resource:
+              - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/portalai-prod-*"
+            Condition:
+              StringEquals:
+                iam:PermissionsBoundary: !Ref AppBoundaryProd
 
 Outputs:
   AppBoundaryDevArn:

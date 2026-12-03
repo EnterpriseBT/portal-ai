@@ -2639,6 +2639,87 @@ describe("deploy IAM guard (#1191)", () => {
     ]);
   });
 
+  // Slice 2 sets the boundary on existing app roles, which CloudFormation
+  // does with iam:PutRolePermissionsBoundary; no deploy grant allowed it.
+  it.each(ENVS)(
+    "the %s deploy role may set only its own boundary, on its own roles",
+    (env) => {
+      const setter = policyNamed(`github-oidc-deploy-boundary-setter-${env}`);
+      expect(setter.Properties.Roles).toEqual([`github-cicd-deploy-${env}`]);
+      const statements = setter.Properties.PolicyDocument!.Statement;
+      expect(statements).toHaveLength(1);
+      const [st] = statements;
+      expect(st.Effect).toBe("Allow");
+      // Delete too, so a failed update that set the boundary can roll back
+      // (code review, PR #1195); the same condition limits it to this
+      // env's boundary.
+      expect(list(st.Action).sort()).toEqual([
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PutRolePermissionsBoundary",
+      ]);
+      const roles = list(st.Resource);
+      expect(covers(roles, "role", `portalai-${env}-task-role`)).toBe(true);
+      expect(covers(roles, "role", `portalai-${other(env)}-task-role`)).toBe(
+        false
+      );
+      // The pattern also matches the env's operator roles; the guard denies
+      // boundary changes there (and on the other env), so they stay out.
+      for (const sid of ["DenyGoverningIam", "DenyOtherEnvIam"]) {
+        const denied = list(statement(env, sid).Action);
+        expect([
+          sid,
+          denied.includes("iam:PutRolePermissionsBoundary"),
+        ]).toEqual([sid, true]);
+        expect([
+          sid,
+          denied.includes("iam:DeleteRolePermissionsBoundary"),
+        ]).toEqual([sid, true]);
+      }
+      // Only with this env's boundary: a condition naming its ARN.
+      expect(
+        (st.Condition?.StringEquals?.["iam:PermissionsBoundary"] as unknown) ??
+          null
+      ).toBe(`AppBoundary${env === "dev" ? "Dev" : "Prod"}`);
+      // demo-toolpack's auto-named role is dev's.
+      expect(
+        covers(roles, "role", "portalai-demo-toolpack-FunctionRole-x")
+      ).toBe(env === "dev");
+    }
+  );
+
+  it.each(ENVS)(
+    "guard-%s denies creating a role without its env's boundary",
+    (env) => {
+      // Code review (PR #1195): CreateRole had no boundary condition, so
+      // deleting and recreating a role could shed the boundary.
+      const st = statement(env, "DenyUnboundedCreate");
+      expect(list(st.Action)).toEqual(["iam:CreateRole"]);
+      expect(st.Resource).toBe("*");
+      expect(
+        (st.Condition?.StringNotEquals?.[
+          "iam:PermissionsBoundary"
+        ] as unknown) ?? null
+      ).toBe(`AppBoundary${env === "dev" ? "Dev" : "Prod"}`);
+    }
+  );
+
+  // Counts only the policies these templates attach by `Roles:`. A policy
+  // attached in the console or by another stack isn't visible here, so each
+  // apply's verify step also checks the live count
+  // (aws iam list-attached-role-policies).
+  it("no deploy role holds more than IAM's ten managed policies", () => {
+    for (const env of ENVS) {
+      const attached = ["iam.yml", "iam-tagging.yml", "iam-deploy-roles.yml"]
+        .flatMap((file) => Object.values(resourcesOf(file)))
+        .filter(
+          (r) =>
+            r.Type === "AWS::IAM::ManagedPolicy" &&
+            (r.Properties.Roles ?? []).includes(`github-cicd-deploy-${env}`)
+        );
+      expect([env, attached.length <= 10]).toEqual([env, true]);
+    }
+  });
+
   it.each(ENVS)("guard-%s denies every trust change", (env) => {
     // Code review: a boundary caps what a role does, never who assumes it.
     const st = statement(env, "DenyTrustChanges");
