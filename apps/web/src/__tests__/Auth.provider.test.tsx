@@ -125,12 +125,28 @@ afterEach(() => {
 });
 
 describe("useAuth() seam — Auth0 bridge (#607)", () => {
-  it("case 7 — session reflects the mocked useAuth0 values", () => {
+  // #1131: neither SDK is in the initial load. The provider renders nothing
+  // until the selected session provider's chunk arrives, then its children.
+  // First in the file: React.lazy caches a loaded module, so only the first
+  // render of the Auth0 session is genuinely pending.
+  it("#1131 — children wait for the lazily loaded session provider", async () => {
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>
     );
+    expect(screen.queryByTestId("authed")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("authed")).toHaveTextContent("true");
+  });
+
+  it("case 7 — session reflects the mocked useAuth0 values", async () => {
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     expect(screen.getByTestId("authed")).toHaveTextContent("true");
     expect(screen.getByTestId("loading")).toHaveTextContent("false");
     expect(screen.getByTestId("user")).toHaveTextContent("Ada");
@@ -142,6 +158,8 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     fireEvent.click(screen.getByText("token"));
     await waitFor(() =>
       expect(screen.getByTestId("token")).toHaveTextContent("mock-access-token")
@@ -155,12 +173,14 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
     );
   });
 
-  it("case 9 — withGoogle pins the google connection; withUniversal does not", () => {
+  it("case 9 — withGoogle pins the google connection; withUniversal does not", async () => {
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
 
     fireEvent.click(screen.getByText("google"));
     expect(mockLoginWithRedirect).toHaveBeenLastCalledWith(
@@ -179,12 +199,14 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
     expect(lastCall.authorizationParams?.connection).toBeUndefined();
   });
 
-  it("#489 — withQaConnection is a no-op when the build names no QA connection", () => {
+  it("#489 — withQaConnection is a no-op when the build names no QA connection", async () => {
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     fireEvent.click(screen.getByText("qa"));
     expect(mockLoginWithRedirect).not.toHaveBeenCalled();
   });
@@ -201,13 +223,15 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
 
   // #884: the callback returns the user to where they were headed *before*
   // auth settles, so the page Auth0 landed on (the dashboard) never mounts.
-  it("#884 — the redirect callback hands the stashed returnTo to onLoginReturn", () => {
+  it("#884 — the redirect callback hands the stashed returnTo to onLoginReturn", async () => {
     const onLoginReturn = jest.fn((_href: string) => {});
     render(
       <AuthProvider onLoginReturn={onLoginReturn}>
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     mockAuth0Props.onRedirectCallback?.({
       returnTo: "/invitations/accept?token=t#top",
     });
@@ -228,6 +252,8 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     expect(screen.getByTestId("loading")).toHaveTextContent("false");
 
     await act(async () => {
@@ -239,24 +265,28 @@ describe("useAuth() seam — Auth0 bridge (#607)", () => {
     expect(screen.getByTestId("loading")).toHaveTextContent("false");
   });
 
-  it("#884 — with no returnTo it still returns to / (dropping ?code=&state=)", () => {
+  it("#884 — with no returnTo it still returns to / (dropping ?code=&state=)", async () => {
     const onLoginReturn = jest.fn((_href: string) => {});
     render(
       <AuthProvider onLoginReturn={onLoginReturn}>
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     mockAuth0Props.onRedirectCallback?.(undefined);
     mockAuth0Props.onRedirectCallback?.({ returnTo: "//evil.test/x" });
     expect(onLoginReturn.mock.calls).toEqual([["/"], ["/"]]);
   });
 
-  it("case 10 — logout calls the vendor logout with returnTo origin", () => {
+  it("case 10 — logout calls the vendor logout with returnTo origin", async () => {
     render(
       <AuthProvider>
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
     fireEvent.click(screen.getByText("logout"));
     expect(mockLogout).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -285,6 +315,8 @@ describe("useAuth() seam — OIDC bridge (#607)", () => {
         <Probe />
       </AuthProvider>
     );
+    // #1131: the session provider loads lazily.
+    await screen.findByTestId("authed");
 
     // case 21 — a protected view renders under the OIDC provider without crashing.
     expect(screen.getByTestId("authed")).toHaveTextContent("true");

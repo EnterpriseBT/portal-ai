@@ -8,6 +8,11 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1131: a chart or map whose code failed to download.
+  {
+    query: "my map couldn't load in the portal",
+    expect: "troubleshooting:a-chart-or-map-in-a-portal-says-it-couldn-t-load",
+  },
   // #1163: an org URL refused for its port.
   {
     query: "my toolpack url port isn't allowed",

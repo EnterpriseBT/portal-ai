@@ -1,16 +1,26 @@
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { Suspense, useId, useMemo, useRef, useState } from "react";
 import { Box } from "@mui/material";
 
 import { D3BlockContentSchema } from "@portalai/core/contracts";
 import { visualSummary } from "@portalai/core/utils";
+import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
+import { TileErrorBoundary } from "../../components/TileErrorBoundary.component";
 import { useScrollRoot } from "../../utils/scroll-root.context";
-import { D3Widget } from "./D3Widget.component";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
 
 import type { D3BlockContent } from "@portalai/core/contracts";
 import type { BlockRef } from "@portalai/core";
+
+/**
+ * Lazy the widget (#1131): its sandbox frame inlines the whole d3 source
+ * (`sandbox-srcdoc.util.ts`), so a static import put d3 in the main chunk for
+ * every page. It now loads when a `d3` block first comes into view.
+ */
+const D3Widget = React.lazy(() =>
+  import("./D3Widget.component").then((m) => ({ default: m.D3Widget }))
+);
 
 /** Seed height before a widget has ever rendered (matches the sandbox frame). */
 const PLACEHOLDER_SEED_HEIGHT = 360;
@@ -78,6 +88,10 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
   const root = useScrollRoot();
   const inView = useInView(frameRef, { root });
   const [lastHeight, setLastHeight] = useState(PLACEHOLDER_SEED_HEIGHT);
+  // #1131: the widget's chunk loads lazily and can fail (a network failure,
+  // a pruned chunk). The boundary keeps that failure, or a render crash,
+  // in this widget instead of the route's error view.
+  const [failed, setFailed] = useState(false);
 
   // #796: what the placeholder announces, from the block alone.
   const named = useMemo(() => {
@@ -103,13 +117,34 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
 
   return (
     <div ref={frameRef}>
-      {inView ? (
-        <D3Widget
-          content={content}
-          blockRef={blockRef}
-          dataUpdatedAt={dataUpdatedAt}
-          onHeight={setLastHeight}
+      {failed ? (
+        <StatusMessage
+          variant="error"
+          message="This chart couldn't load. Reload the page to try again."
         />
+      ) : inView ? (
+        <TileErrorBoundary
+          resetKey={0}
+          logMessage="A chart failed to load"
+          onError={() => setFailed(true)}
+        >
+          <Suspense
+            fallback={
+              <D3WidgetPlaceholderUI
+                height={lastHeight}
+                title={named?.title}
+                summary={named?.summary}
+              />
+            }
+          >
+            <D3Widget
+              content={content}
+              blockRef={blockRef}
+              dataUpdatedAt={dataUpdatedAt}
+              onHeight={setLastHeight}
+            />
+          </Suspense>
+        </TileErrorBoundary>
       ) : (
         <D3WidgetPlaceholderUI
           height={lastHeight}

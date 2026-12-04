@@ -345,6 +345,14 @@ residency operator most often needs to know about:
   an unknown mode, or `custom` without a valid URL, renders no basemap.
 - **Optional tools and connectors.** Web search, geocoding and the Google and
   Microsoft connectors are off unless their keys are set.
+- **How the web image serves the app (#1131).** Hashed `assets/` are
+  `Cache-Control: public, max-age=31536000, immutable`, and a missing one is a
+  404; `index.html` and app routes are `no-cache`; `config.js` is `no-store`.
+  JS, CSS, HTML, SVG and JSON are pre-compressed at build time and served with
+  `Content-Encoding: gzip` (`gzip_static`) to clients that accept it. The image
+  has no brotli module. An ingress or CDN in front can add brotli, and should
+  keep `Vary: Accept-Encoding` and the cache headers. The `.gz` copies add
+  about 1.5 MB to the image.
 
 ## Security review & image verification
 

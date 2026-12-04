@@ -3,8 +3,10 @@ import { Box } from "@mui/material";
 
 import { GeoBlockContentSchema } from "@portalai/core/contracts";
 import { visualSummary } from "@portalai/core/utils";
+import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
+import { TileErrorBoundary } from "../../components/TileErrorBoundary.component";
 import { useScrollRoot } from "../../utils/scroll-root.context";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
 
@@ -84,6 +86,10 @@ export const MapWidgetGate: React.FC<MapWidgetGateProps> = ({
   const root = useScrollRoot();
   const inView = useInView(frameRef, { root });
   const [lastHeight, setLastHeight] = useState(PLACEHOLDER_SEED_HEIGHT);
+  // #1131: the widget's chunk loads lazily and can fail (a network failure,
+  // a pruned chunk). The boundary keeps that failure, or a render crash,
+  // in this widget instead of the route's error view.
+  const [failed, setFailed] = useState(false);
 
   // #796: what the placeholder announces, from the block alone.
   const named = useMemo(() => {
@@ -118,15 +124,26 @@ export const MapWidgetGate: React.FC<MapWidgetGateProps> = ({
 
   return (
     <div ref={frameRef}>
-      {inView ? (
-        <Suspense fallback={placeholder}>
-          <MapWidget
-            content={content}
-            blockRef={blockRef}
-            dataUpdatedAt={dataUpdatedAt}
-            onHeight={setLastHeight}
-          />
-        </Suspense>
+      {failed ? (
+        <StatusMessage
+          variant="error"
+          message="This map couldn't load. Reload the page to try again."
+        />
+      ) : inView ? (
+        <TileErrorBoundary
+          resetKey={0}
+          logMessage="A map failed to load"
+          onError={() => setFailed(true)}
+        >
+          <Suspense fallback={placeholder}>
+            <MapWidget
+              content={content}
+              blockRef={blockRef}
+              dataUpdatedAt={dataUpdatedAt}
+              onHeight={setLastHeight}
+            />
+          </Suspense>
+        </TileErrorBoundary>
       ) : (
         placeholder
       )}

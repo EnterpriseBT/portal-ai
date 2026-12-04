@@ -52,7 +52,7 @@ Prettier is enforced: a husky pre-commit hook (installed by `npm install`) runs 
 
 ### CI gating
 
-`build`, `type-check` and `lint` (zero-warning in every package) gate every PR through **Static Checks**, alongside the required **Unit Tests** and **Integration Tests**; a local failure of any of them fails the PR. How the suites are sharded and cached, why they don't re-run on merge, and the deploy-time image gate: [`docs/CI.md`](docs/CI.md).
+`build`, `type-check`, `lint` (zero-warning in every package) and the web bundle budget (`lint:web-bundle`, #1131) gate every PR through **Static Checks**, alongside the required **Unit Tests** and **Integration Tests**; a local failure of any of them fails the PR. How the suites are sharded and cached, why they don't re-run on merge, and the deploy-time image gate: [`docs/CI.md`](docs/CI.md).
 
 ## File Naming Conventions
 

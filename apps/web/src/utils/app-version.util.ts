@@ -14,7 +14,8 @@ interface BuildStamp {
   release: string | null;
 }
 
-async function fetchVersion(): Promise<BuildStamp | null> {
+/** The deployed build (`/version.json`), or null when it can't be read. */
+export async function fetchVersion(): Promise<BuildStamp | null> {
   try {
     const res = await fetch("/version.json", { cache: "no-cache" });
     if (!res.ok) return null;

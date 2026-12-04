@@ -51,6 +51,15 @@ COPY apps/web/ apps/web/
 # turbo builds @portalai/core first, then the web bundle.
 RUN npx turbo run build --filter=@portalai/web --env-mode=loose
 
+# Pre-compressed copies for nginx's gzip_static (#1131): each text asset
+# over 1 KB gets a level-9 `.gz` beside it, so nginx serves it with
+# Content-Encoding: gzip without compressing per request. -slim has no brotli
+# module, so the image serves gzip only (`gzip -k` keeps the original for a
+# client that doesn't accept gzip).
+RUN find apps/web/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' \
+      -o -name '*.svg' -o -name '*.json' -o -name '*.webmanifest' \) -size +1k \
+      -exec gzip -9 -k {} +
+
 # --- Runtime stage (nginx, non-root) ---
 # The official nginx image, made unprivileged here (#1096): it listens on 8080
 # and runs as uid 101 (the image's own `nginx` user), so no process in the

@@ -6,6 +6,14 @@ How the required checks are built: what gates a PR, how the test suites are shar
 
 `build`, `type-check` and `lint` gate every PR through the **Static Checks** workflow (#427). If `npm run build`, `npm run type-check` or `npm run lint` fails locally, it will fail the PR.
 
+Static Checks also runs the **web bundle budget** (#1131) after the build: `npm run lint:web-bundle` (`scripts/check-web-bundle.mjs`). It measures the web app's initial load at brotli 11 (the entry script, every `modulepreload` and the entry stylesheet in `apps/web/dist/index.html`) against `apps/web/bundle-budget.json`. It fails when:
+- the total grows past its baseline + max(2%, 5 KB);
+- one initial chunk grows past its baseline + 5 KB;
+- a new chunk joins the initial load;
+- MapLibre, the d3 source or a sign-in SDK (Auth0, OIDC) reaches the initial load.
+
+When the bundle shrinks by more than 5 KB, it prints the ratchet command: `node scripts/check-web-bundle.mjs --write-baseline`, then commit the file. Lowering the baseline is the normal edit; raising it is a reviewed decision. `allowSignatures` in the baseline is a temporary list for #1131's own slices and ends empty. The script reads `dist` itself, so a turbo cache hit is measured the same way, and it runs its fixtures before the real check (`--self-test` for fixtures only).
+
 `lint` is a **zero-warning** gate in every package: `apps/web` and `apps/site` always were, and `apps/api` + `packages/core` joined them (`--report-unused-disable-directives --max-warnings 0`). A warning is a failure, so suppressing one is a deliberate act — an `eslint-disable` **carries its reason in-file**, or the finding gets fixed.
 
 The suites do **not** re-run when a PR merges. `main` requires branches to be up to date and the convention is squash, so the merged commit's *tree* is identical to the branch tree the checks just passed against — re-running it tests nothing. `deploy-dev` therefore runs the suites only for `workflow_dispatch`, which has no PR behind it. **This depends on "require branches to be up to date" staying on**; if it is ever disabled, `deploy-dev.yml`'s test jobs must go back to unconditional (the file says so too).

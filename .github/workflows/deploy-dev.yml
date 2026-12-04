@@ -365,15 +365,29 @@ jobs:
           echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
           echo "dist_id=$DIST_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Sync to S3
-        run: aws s3 sync apps/web/dist/ s3://${{ steps.frontend.outputs.bucket }} --delete
+      # #1131: hashed assets/ go up as immutable and are never deleted by the
+      # upload, so a tab still on the previous build can load its chunks;
+      # everything else goes up no-cache. Assets older than 30 days that this
+      # build doesn't reference are pruned. scripts/publish-web-assets.mjs.
+      - name: Publish to S3
+        run: node scripts/publish-web-assets.mjs --bucket "${{ steps.frontend.outputs.bucket }}" --dist apps/web/dist --retention-days 30
 
+      # #1131: only the unhashed files. A hashed asset's URL changes when its
+      # content does, so the edge's copies of unchanged chunks stay valid
+      # across deploys.
       - name: Invalidate CloudFront cache
         id: invalidate
         run: |
+          # "/" and every file outside assets/ (favicons, samples, …),
+          # space-separated, from the build itself.
+          PATHS=$(node scripts/publish-web-assets.mjs --invalidation-paths --dist apps/web/dist)
+          echo "Invalidating: $PATHS"
+          # Split on spaces, but never glob "/samples/*" against the runner.
+          set -f
+          # shellcheck disable=SC2086 # one path per word
           ID=$(aws cloudfront create-invalidation \
             --distribution-id ${{ steps.frontend.outputs.dist_id }} \
-            --paths "/*" \
+            --paths $PATHS \
             --query Invalidation.Id --output text)
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 

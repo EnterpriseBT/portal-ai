@@ -1,4 +1,14 @@
 import * as dateFns from "date-fns";
+import {
+  add,
+  differenceInCalendarDays,
+  endOfDay,
+  format,
+  isSameDay,
+  startOfDay,
+  sub,
+} from "date-fns";
+import type { Duration } from "date-fns";
 import { TZDate, tz } from "@date-fns/tz";
 
 /**
@@ -87,7 +97,7 @@ export class DateFactory {
    * @see {@link dateFns.format}
    */
   format(date: Date | number | string, formatStr: string): string {
-    return dateFns.format(this.toTZDate(date), formatStr);
+    return format(this.toTZDate(date), formatStr);
   }
 
   /**
@@ -96,8 +106,8 @@ export class DateFactory {
    *
    * @see {@link dateFns.add}
    */
-  add(date: Date | number | string, duration: dateFns.Duration): TZDate {
-    return dateFns.add(this.toTZDate(date), duration, {
+  add(date: Date | number | string, duration: Duration): TZDate {
+    return add(this.toTZDate(date), duration, {
       in: this.tzContext,
     }) as TZDate;
   }
@@ -108,8 +118,8 @@ export class DateFactory {
    *
    * @see {@link dateFns.sub}
    */
-  sub(date: Date | number | string, duration: dateFns.Duration): TZDate {
-    return dateFns.sub(this.toTZDate(date), duration, {
+  sub(date: Date | number | string, duration: Duration): TZDate {
+    return sub(this.toTZDate(date), duration, {
       in: this.tzContext,
     }) as TZDate;
   }
@@ -120,7 +130,7 @@ export class DateFactory {
    * @see {@link dateFns.startOfDay}
    */
   startOfDay(date: Date | number | string): TZDate {
-    return dateFns.startOfDay(this.toTZDate(date), {
+    return startOfDay(this.toTZDate(date), {
       in: this.tzContext,
     }) as TZDate;
   }
@@ -131,7 +141,7 @@ export class DateFactory {
    * @see {@link dateFns.endOfDay}
    */
   endOfDay(date: Date | number | string): TZDate {
-    return dateFns.endOfDay(this.toTZDate(date), {
+    return endOfDay(this.toTZDate(date), {
       in: this.tzContext,
     }) as TZDate;
   }
@@ -169,7 +179,7 @@ export class DateFactory {
     dateLeft: Date | number | string,
     dateRight: Date | number | string
   ): boolean {
-    return dateFns.isSameDay(this.toTZDate(dateLeft), this.toTZDate(dateRight));
+    return isSameDay(this.toTZDate(dateLeft), this.toTZDate(dateRight));
   }
 
   /**
@@ -182,7 +192,7 @@ export class DateFactory {
     dateLeft: Date | number | string,
     dateRight: Date | number | string
   ): number {
-    return dateFns.differenceInCalendarDays(
+    return differenceInCalendarDays(
       this.toTZDate(dateLeft),
       this.toTZDate(dateRight)
     );

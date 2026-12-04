@@ -146,7 +146,16 @@ describe("Application.provider 401 logout registration (#607)", () => {
 });
 
 describe("no consumer imports the vendor auth SDK directly (#607)", () => {
-  it("case 17 / grep guard — @auth0/auth0-react is imported only by Auth.provider", () => {
+  // #1131: each SDK is imported by exactly one lazily loaded session provider,
+  // so the initial load carries neither (lint:web-bundle measures it).
+  // Auth.provider.tsx, the seam every consumer imports, imports neither.
+  const OWNERS: Record<string, string> = {
+    "@auth0/auth0-react": path.join("providers", "Auth0Session.provider.tsx"),
+    "react-oidc-context": path.join("providers", "OidcSession.provider.tsx"),
+    "oidc-client-ts": path.join("providers", "OidcSession.provider.tsx"),
+  };
+
+  it("case 17 / grep guard — each vendor SDK is imported only by its session provider", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
     const srcRoot = path.resolve(here, "..");
 
@@ -160,11 +169,16 @@ describe("no consumer imports the vendor auth SDK directly (#607)", () => {
           continue;
         }
         if (!/\.tsx?$/.test(entry.name)) continue;
-        if (full.endsWith(path.join("providers", "Auth.provider.tsx")))
-          continue;
         const text = fs.readFileSync(full, "utf8");
-        if (text.includes("@auth0/auth0-react") || /\buseAuth0\b/.test(text)) {
-          offenders.push(path.relative(srcRoot, full));
+        const rel = path.relative(srcRoot, full);
+        for (const [sdk, owner] of Object.entries(OWNERS)) {
+          const imports = new RegExp(
+            `from\\s+"${sdk}"|import\\("${sdk}"\\)`
+          ).test(text);
+          if (imports && rel !== owner) offenders.push(`${rel} imports ${sdk}`);
+        }
+        if (/\buseAuth0\b/.test(text) && rel !== OWNERS["@auth0/auth0-react"]) {
+          offenders.push(`${rel} uses useAuth0`);
         }
       }
     };

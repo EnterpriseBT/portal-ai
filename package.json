@@ -18,6 +18,8 @@
 		"lint:review-chain": "node scripts/check-review-chain.mjs",
 		"lint:migrations": "node scripts/check-migrations.mjs",
 		"lint:helm": "node scripts/check-helm.mjs",
+		"lint:web-bundle": "node scripts/check-web-bundle.mjs",
+		"lint:publish-web-assets": "node scripts/publish-web-assets.mjs --self-test",
 		"lint:release-notes": "node scripts/release-notes.mjs --self-test && node scripts/release-notes.mjs check",
 		"release-notes:compile": "node scripts/release-notes.mjs compile",
 		"format": "turbo run format",
