@@ -1053,4 +1053,86 @@ describe("station attachments (#674)", () => {
       });
     });
   });
+
+  // #1215: a station's views had no defined order (findMany with no orderBy),
+  // so the station page, the station list and a session's entity scope could
+  // reorder between reads. Both reads use one total order: oldest attachment
+  // first, then the view id, then the row id.
+  describe("station view order (#1215)", () => {
+    const attach = async (stationId: string, viewId: string, created: number) =>
+      db.insert(stationViews).values({
+        ...base(),
+        created,
+        id: generateId(),
+        organizationId: orgId,
+        stationId,
+        curatedViewId: viewId,
+      } as never);
+    const viewIdsOf = (rows: { curatedViewId: string }[]) =>
+      rows.map((r) => r.curatedViewId);
+
+    it("findByStationId breaks a shared created by the view id, the same on every read", async () => {
+      const stationId = await insertStation();
+      const views = [
+        await insertView("order_a"),
+        await insertView("order_b"),
+        await insertView("order_c"),
+      ];
+      const t = Date.now();
+      // Inserted scrambled, all at one instant.
+      for (const v of [views[2], views[0], views[1]])
+        await attach(stationId, v, t);
+
+      const expected = [...views].sort();
+      for (let i = 0; i < 3; i++) {
+        const rows =
+          await DbService.repository.stationViews.findByStationId(stationId);
+        // Postgres orders text by its collation; the ids are hex UUIDs, which
+        // sort the same either way.
+        expect(viewIdsOf(rows)).toEqual(expected);
+      }
+    });
+
+    it("findByStationId puts an earlier attachment first", async () => {
+      const stationId = await insertStation();
+      const older = await insertView("order_older");
+      const newer = await insertView("order_newer");
+      const t = Date.now();
+      await attach(stationId, newer, t + 1000);
+      await attach(stationId, older, t);
+
+      const rows =
+        await DbService.repository.stationViews.findByStationId(stationId);
+      expect(viewIdsOf(rows)).toEqual([older, newer]);
+    });
+
+    it("findByStationIds gives each station's views in that order, one run per station", async () => {
+      const first = await insertStation();
+      const second = await insertStation();
+      const a = await insertView("order_s1_a");
+      const b = await insertView("order_s1_b");
+      const c = await insertView("order_s2_c");
+      const d = await insertView("order_s2_d");
+      const t = Date.now();
+      // Interleaved across the two stations, one instant.
+      await attach(second, d, t);
+      await attach(first, b, t);
+      await attach(second, c, t);
+      await attach(first, a, t);
+
+      const rows = await DbService.repository.stationViews.findByStationIds([
+        first,
+        second,
+      ]);
+      const forStation = (id: string) =>
+        viewIdsOf(rows.filter((r) => r.stationId === id));
+      expect(forStation(first)).toEqual([a, b].sort());
+      expect(forStation(second)).toEqual([c, d].sort());
+      // Grouped: each station's rows form one unbroken run.
+      const runs = rows
+        .map((r) => r.stationId)
+        .filter((id, i, all) => i === 0 || all[i - 1] !== id);
+      expect(runs).toHaveLength(2);
+    });
+  });
 });
