@@ -78,6 +78,14 @@ The production build will be output to `dist/`.
 
 **Bundle budget (#1131).** Static Checks runs `npm run lint:web-bundle`, which measures the first load (the entry script, its modulepreloads and the entry stylesheet) at brotli 11 against `bundle-budget.json`, and fails when it grows past tolerance or when MapLibre, the d3 source or a sign-in SDK reaches it. After a build that shrinks it, ratchet with `node scripts/check-web-bundle.mjs --write-baseline` and commit the file. Details: `docs/CI.md` → "CI gating".
 
+**Hosted deploy (#1131).** `deploy-dev` and `deploy-prod` publish `dist` with `scripts/publish-web-assets.mjs`:
+- `assets/` (hashed names) goes up as `Cache-Control: public, max-age=31536000, immutable` and is never deleted by the upload, so a tab still on the previous build can load its lazy chunks;
+- everything else (`index.html`, `version.json`, `config.js`, icons) goes up as `no-cache`;
+- assets the current build doesn't reference are pruned once they're more than 30 days old;
+- the CloudFront invalidation covers only `/`, `/index.html`, `/version.json` and `/config.js`.
+
+A tab older than 30 days that misses a chunk reloads once onto the current build (`utils/chunk-reload.util.ts`). `node scripts/publish-web-assets.mjs --bucket <name> --dry-run` prints the upload commands and the prune plan, running only the read-only listing.
+
 ## Available Scripts
 
 - `npm run dev` - Start Vite development server with HMR

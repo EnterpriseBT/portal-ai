@@ -127,6 +127,13 @@ jobs:
       - name: Check the nginx advisory parser
         run: npm run lint:nginx-advisories
 
+      # The hosted deploy's publisher (#1131): its prune planner deletes old
+      # web chunks from the frontend bucket, so its fixtures (keep referenced,
+      # keep young, refuse an empty build, dry-run lists only) gate the PR as
+      # well as every deploy.
+      - name: Check the web asset publisher
+        run: npm run lint:publish-web-assets
+
       # Guards the review-chain merge gate against silent drift between the
       # surfaces that describe it (#634): CLAUDE.md's merge-gate section +
       # coverage matrix + PR checklist, the copilot mirror, and the two skills
