@@ -107,7 +107,7 @@ The Redis port is `!ImportValue ${Environment}-RedisTlsPort`, the same import th
 
 ### `infra/cloudformation/bastion.yml` — `BastionSecurityGroup`
 
-`SecurityGroupEgress`: TCP 443 to `0.0.0.0/0` (SSM, package repos over HTTPS); TCP 5432 to `${Environment}-DbSecurityGroupId`. The description becomes `portalai-${Environment} bastion (SSM + Postgres egress only)`.
+`SecurityGroupEgress`: TCP 443 to `0.0.0.0/0` (SSM, package repos over HTTPS); TCP 5432 to `${Environment}-DbSecurityGroupId`. *Changed in slice 4:* the `GroupDescription` stays as it is, because changing a security group's description makes CloudFormation replace the group.
 
 ### Helm: `deploy/helm/portalai/values.yaml` and `templates/networkpolicy-egress.yaml` (new)
 

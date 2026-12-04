@@ -129,7 +129,7 @@ The network layer: the API and bastion keep only what they use.
 **Files**
 
 - **Edit `infra/cloudformation/backend.yml`:** `ECSSecurityGroup.SecurityGroupEgress`, four rules.
-- **Edit `infra/cloudformation/bastion.yml`:** `BastionSecurityGroup.SecurityGroupEgress`, two rules, and the description.
+- **Edit `infra/cloudformation/bastion.yml`:** `BastionSecurityGroup.SecurityGroupEgress`, two rules. The description is unchanged, since changing it would replace the group.
 - **Edit `packages/devops-cli/src/__tests__/deploy-parity.test.ts`:** cases 16–18, beside "the network posture stays private (#1160)".
 
 **Steps**
