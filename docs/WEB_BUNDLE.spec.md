@@ -88,8 +88,9 @@ export function installChunkReloadRecovery(
 - **Each file is measured** at Node `zlib.brotliCompressSync` quality 11, and keyed by its name with the hash stripped (`index-BLUeLLia.js` → `index.js`).
 - **Baseline `apps/web/bundle-budget.json`:**
   ```json
-  { "version": 1, "measuredAt": "<ISO date>", "totalBrotli": 0, "chunks": { "index.js": 0, "index.css": 0 } }
+  { "version": 1, "measuredAt": "<ISO date>", "totalBrotli": 0, "chunks": { "index.js": 0, "index.css": 0 }, "allowSignatures": [] }
   ```
+  - `allowSignatures` lists signature names (`maplibre`, `d3`, `auth0`, `oidc`) the guard tolerates in the initial load. It exists only so the guard can gate CI from the first slice, while today's build still carries all four. Each fixing slice removes its names, and the final branch state has `[]`. A name in the list that the build no longer trips prints a note to remove it.
 - **Fails (exit 1)**, each with a line naming the chunk, its size, its baseline and the delta:
   - `total > totalBrotli + max(0.02 × totalBrotli, 5120)`;
   - a chunk `> chunks[key] + 5120`;
