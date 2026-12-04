@@ -81,7 +81,7 @@ The production build will be output to `dist/`.
 **Hosted deploy (#1131).** `deploy-dev` and `deploy-prod` publish `dist` with `scripts/publish-web-assets.mjs`:
 - `assets/` (hashed names) goes up as `Cache-Control: public, max-age=31536000, immutable` and is never deleted by the upload, so a tab still on the previous build can load its lazy chunks;
 - everything else (`index.html`, `version.json`, `config.js`, icons) goes up as `no-cache`;
-- each deploy records its asset keys in `deploy-manifests/`, and an asset is pruned once no build live in the last 30 days referenced it (retention runs from when a build was replaced, not from when a file was uploaded);
+- each deploy records its asset keys in `deploy-manifests/`, and an asset is pruned once no build live in the last 30 days referenced it (retention runs from when a build was replaced, not from when a file was uploaded). An unreadable manifest skips the prune, and the manifests are never deleted by hand;
 - the CloudFront invalidation covers `/` and every file outside `assets/` (`--invalidation-paths` lists them from the build), never the hashed assets.
 
 A tab whose lazy chunk is gone reloads onto the current build when `/version.json` names a newer build than the one it booted on (`utils/chunk-reload.util.ts`); a failed import on the current build is left to the route. `node scripts/publish-web-assets.mjs --bucket <name> --dry-run` prints the upload commands and the prune plan, running only the read-only listings and manifest reads.

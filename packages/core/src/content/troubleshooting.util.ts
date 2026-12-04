@@ -258,6 +258,22 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "couldn't load this result",
     ],
   },
+  {
+    symptom: "A chart or map in a portal says it couldn't load",
+    cause:
+      "Charts and maps download their code the first time one appears. If that download fails (a dropped connection, a proxy or extension blocking it, or an app update that replaced it), the chart or map shows this message in its place. The rest of the conversation keeps working.",
+    fix: "Reload the page. If it keeps happening, check your connection and any browser extension or network filter that blocks scripts from this site.",
+    related: [
+      { surface: "faq", title: "How do I save results from a portal session?" },
+    ],
+    aliases: [
+      "chart couldn't load",
+      "map couldn't load",
+      "reload the page to try again",
+      "chart failed to load",
+      "map failed to load",
+    ],
+  },
 ];
 
 /**

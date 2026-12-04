@@ -116,7 +116,10 @@ export function invalidationPaths(dist) {
   const paths = ["/"];
   for (const entry of readdirSync(dist, { withFileTypes: true })) {
     if (entry.name === "assets") continue;
-    paths.push(entry.isDirectory() ? `/${entry.name}/*` : `/${entry.name}`);
+    // Percent-encoded: the workflows split the printed list on spaces, so a
+    // file name with one must stay a single path (CloudFront takes encoded paths).
+    const name = encodeURI(entry.name);
+    paths.push(entry.isDirectory() ? `/${name}/*` : `/${name}`);
   }
   return paths.sort();
 }
@@ -126,6 +129,10 @@ export function invalidationPaths(dist) {
  * its stdout; injected so the self-test can record the commands.
  */
 export function publish({ bucket, dist, retentionDays, dryRun, exec, now, log }) {
+  // Below a day, the build replaced by this deploy would be prunable at once.
+  if (!(Number.isFinite(retentionDays) && retentionDays >= 1)) {
+    throw new Error(`--retention-days must be a number of days, at least 1 (got ${retentionDays})`);
+  }
   if (!existsSync(join(dist, "index.html"))) {
     throw new Error(`${join(dist, "index.html")} not found: build the web app first`);
   }
@@ -155,10 +162,25 @@ export function publish({ bucket, dist, retentionDays, dryRun, exec, now, log })
       return (out ? JSON.parse(out) : {}).Contents ?? [];
     };
     const objects = list("assets/");
+    const readKeys = (key) => {
+      try {
+        const keys = JSON.parse(exec(["s3", "cp", `${s3}/${key}`, "-"])).keys;
+        return Array.isArray(keys) ? keys : null;
+      } catch {
+        return null;
+      }
+    };
     const manifests = list(MANIFEST_PREFIX)
       .map((o) => ({ key: o.Key, deployedAt: manifestTime(o.Key) }))
       .filter((m) => Number.isFinite(m.deployedAt))
-      .map((m) => ({ ...m, keys: JSON.parse(exec(["s3", "cp", `${s3}/${m.key}`, "-"]) || "{}").keys ?? [] }));
+      .map((m) => ({ ...m, keys: readKeys(m.key) }));
+    // A manifest we can't read says nothing about which chunks its build
+    // used, so nothing is safe to prune: keep everything (fail closed).
+    const unreadable = manifests.filter((m) => m.keys === null);
+    if (unreadable.length > 0) {
+      log(`prune: skipped; unreadable manifest(s), so no build's chunks can be ruled out:\n  ${unreadable.map((m) => m.key).join("\n  ")}`);
+      return { assets: [], manifests: [] };
+    }
     if (dryRun) manifests.push({ key: manifestKey(now), deployedAt: now, keys: buildKeys });
 
     const plan = planPrune({ buildKeys, objects, manifests, now, retentionDays });
@@ -294,14 +316,62 @@ const FIXTURES = [
       );
     },
   },
+  {
+    name: "a manifest without a keys list stops the prune (fail closed)",
+    run: () =>
+      withBuild((dist) => {
+        const calls = [];
+        const plan = publish({ bucket: "b", dist, retentionDays: 30, dryRun: false, exec: fakeS3(calls, { [manifestKey(daysAgo(40))]: null }), now: NOW, log: () => {} });
+        return { plan, deletes: calls.filter((c) => c[1] === "delete-objects").length };
+      }),
+    expect: ({ plan, deletes }) => plan.assets.length === 0 && plan.manifests.length === 0 && deletes === 0,
+  },
+  {
+    name: "a manifest that isn't JSON stops the prune without failing the publish",
+    run: () =>
+      withBuild((dist) => {
+        const calls = [];
+        const plan = publish({ bucket: "b", dist, retentionDays: 30, dryRun: false, exec: fakeS3(calls, { [manifestKey(daysAgo(40))]: "<html>" }), now: NOW, log: () => {} });
+        return { plan, deletes: calls.filter((c) => c[1] === "delete-objects").length, uploads: calls.filter((c) => c[0] === "s3" && c[3] !== "-").length };
+      }),
+    expect: ({ plan, deletes, uploads }) => plan.assets.length === 0 && deletes === 0 && uploads === 4,
+  },
+  {
+    name: "a retention below 1 day is refused before any command",
+    run: () =>
+      [0, -5, Number.NaN].map((retentionDays) =>
+        withBuild((dist) => {
+          const calls = [];
+          try {
+            publish({ bucket: "b", dist, retentionDays, dryRun: false, exec: fakeS3(calls), now: NOW, log: () => {} });
+            return "ran";
+          } catch (e) {
+            return calls.length === 0 && /retention/i.test(e.message) ? "refused" : `bad: ${e.message}`;
+          }
+        })
+      ),
+    expect: (r) => r.every((x) => x === "refused"),
+  },
+  {
+    name: "invalidation paths are percent-encoded, so one with a space stays one word",
+    run: () =>
+      withBuild((dist) => {
+        writeFileSync(join(dist, "User Guide.pdf"), "x");
+        return invalidationPaths(dist);
+      }),
+    expect: (r) => r.includes("/User%20Guide.pdf") && r.every((p) => !/\s/.test(p)) && r.includes("/samples/*"),
+  },
 ];
 
 /** A fake `aws`: two old manifests, the oldest one's chunk superseded long ago. */
-function fakeS3(calls) {
+function fakeS3(calls, bodies = {}) {
   const manifests = {
     [manifestKey(daysAgo(70))]: ["assets/ancient-DDDDDDDD.js"],
     [manifestKey(daysAgo(40))]: ["assets/previous-EEEEEEEE.js"],
   };
+  // A body override: null → a manifest with no `keys`; a string → that raw body.
+  const body = (key) =>
+    key in bodies ? (bodies[key] === null ? JSON.stringify({ deployedAt: "x" }) : bodies[key]) : JSON.stringify({ keys: manifests[key] ?? [] });
   return (args) => {
     calls.push(args);
     if (args[1] === "list-objects-v2") {
@@ -313,7 +383,7 @@ function fakeS3(calls) {
       return JSON.stringify({ Contents: keys.map((Key) => ({ Key })) });
     }
     if (args[0] === "s3" && args[1] === "cp" && args[3] === "-") {
-      return JSON.stringify({ keys: manifests[args[2].replace("s3://b/", "")] ?? [] });
+      return body(args[2].replace("s3://b/", ""));
     }
     return "";
   };

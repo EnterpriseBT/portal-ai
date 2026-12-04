@@ -3,8 +3,10 @@ import { Box } from "@mui/material";
 
 import { D3BlockContentSchema } from "@portalai/core/contracts";
 import { visualSummary } from "@portalai/core/utils";
+import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
+import { TileErrorBoundary } from "../../components/TileErrorBoundary.component";
 import { useScrollRoot } from "../../utils/scroll-root.context";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
 
@@ -86,6 +88,10 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
   const root = useScrollRoot();
   const inView = useInView(frameRef, { root });
   const [lastHeight, setLastHeight] = useState(PLACEHOLDER_SEED_HEIGHT);
+  // #1131: the widget's chunk loads lazily and can fail (a network failure,
+  // a pruned chunk). The boundary keeps that failure, or a render crash,
+  // in this widget instead of the route's error view.
+  const [failed, setFailed] = useState(false);
 
   // #796: what the placeholder announces, from the block alone.
   const named = useMemo(() => {
@@ -111,23 +117,34 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
 
   return (
     <div ref={frameRef}>
-      {inView ? (
-        <Suspense
-          fallback={
-            <D3WidgetPlaceholderUI
-              height={lastHeight}
-              title={named?.title}
-              summary={named?.summary}
-            />
-          }
+      {failed ? (
+        <StatusMessage
+          variant="error"
+          message="This chart couldn't load. Reload the page to try again."
+        />
+      ) : inView ? (
+        <TileErrorBoundary
+          resetKey={0}
+          logMessage="A chart failed to load"
+          onError={() => setFailed(true)}
         >
-          <D3Widget
-            content={content}
-            blockRef={blockRef}
-            dataUpdatedAt={dataUpdatedAt}
-            onHeight={setLastHeight}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <D3WidgetPlaceholderUI
+                height={lastHeight}
+                title={named?.title}
+                summary={named?.summary}
+              />
+            }
+          >
+            <D3Widget
+              content={content}
+              blockRef={blockRef}
+              dataUpdatedAt={dataUpdatedAt}
+              onHeight={setLastHeight}
+            />
+          </Suspense>
+        </TileErrorBoundary>
       ) : (
         <D3WidgetPlaceholderUI
           height={lastHeight}
