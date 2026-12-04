@@ -9,6 +9,7 @@
 import React from "react";
 
 import Chip from "@mui/material/Chip";
+import type { StackProps } from "@mui/material/Stack";
 import { Stack, Typography } from "@portalai/core/ui";
 
 export interface InsertToken {
@@ -24,6 +25,8 @@ export interface InsertTokenChipsUIProps {
   groupLabel: string;
   onInsert: (token: string) => void;
   disabled?: boolean;
+  /** A row by default; a column beside the field it pairs with. */
+  direction?: StackProps["direction"];
 }
 
 export const InsertTokenChipsUI: React.FC<InsertTokenChipsUIProps> = ({
@@ -31,12 +34,14 @@ export const InsertTokenChipsUI: React.FC<InsertTokenChipsUIProps> = ({
   groupLabel,
   onInsert,
   disabled = false,
+  direction = "row",
 }) => (
   <Stack
-    direction="row"
+    direction={direction}
     spacing={1}
     useFlexGap
     flexWrap="wrap"
+    alignItems="flex-start"
     role="group"
     aria-label={groupLabel}
     data-testid="insert-token-chips"

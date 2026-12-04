@@ -8,7 +8,7 @@
 import React from "react";
 
 import TextField from "@mui/material/TextField";
-import { Stack } from "@portalai/core/ui";
+import { Box } from "@portalai/core/ui";
 
 import { CodeInputUI } from "../../components/CodeInput.component";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
@@ -36,6 +36,9 @@ export interface GraphqlRequestFieldsUIProps {
   variablesTouched?: boolean;
 }
 
+/** The chips run in a row under a field, in a column beside it. */
+const CHIP_DIRECTION = { xs: "row", sm: "column" } as const;
+
 export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
   query,
   variables,
@@ -60,7 +63,17 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
   );
 
   return (
-    <Stack spacing={2} data-testid="graphql-request-fields">
+    // One grid for both fields, so they share a width and their chips a
+    // column beside them, making each pairing plain. On a narrow screen
+    // it's one column, each field's chips in a row below it.
+    <Box
+      display="grid"
+      gridTemplateColumns={{ xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) auto" }}
+      columnGap={1.5}
+      rowGap={2}
+      alignItems="start"
+      data-testid="graphql-request-fields"
+    >
       <TextField
         label="Query"
         value={query}
@@ -96,6 +109,7 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
         tokens={QUERY_VARIABLE_TOKENS}
         groupLabel="Insert a variable"
         onInsert={queryInsert.insertToken}
+        direction={CHIP_DIRECTION}
       />
       <TextField
         label="Variables (JSON)"
@@ -129,7 +143,8 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
         tokens={PLACEHOLDER_TOKENS}
         groupLabel="Insert a placeholder"
         onInsert={variablesInsert.insertToken}
+        direction={CHIP_DIRECTION}
       />
-    </Stack>
+    </Box>
   );
 };
