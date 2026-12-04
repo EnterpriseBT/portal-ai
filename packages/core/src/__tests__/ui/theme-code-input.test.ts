@@ -1,0 +1,81 @@
+import { readFileSync } from "node:fs";
+import { describe, it, expect } from "@jest/globals";
+
+import { THEME_MAP, codeInputRules } from "../../ui/ThemeProvider";
+
+// #1164: web's CodeInputUI renders a textarea's code highlighted: a
+// `data-code-block` <pre> under a textarea with transparent text. Its layout
+// lives in both theme JSONs under `[data-code-input]`; its colours come from
+// `codeInputRules` over `palette.code`.
+
+const LITERAL = [
+  "[data-code-input]",
+  "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea",
+  "[data-code-input][data-code-input] > pre",
+  "[data-code-input][data-code-input] > textarea",
+];
+const TEXTAREA = "[data-code-input][data-code-input] > textarea";
+
+const jsonBaseline = (file: string) =>
+  JSON.parse(
+    readFileSync(
+      new URL(`../../assets/themes/${file}`, import.meta.url),
+      "utf8"
+    )
+  ).components.MuiCssBaseline.styleOverrides as Record<
+    string,
+    Record<string, unknown>
+  >;
+
+describe("code input theme rules (#1164)", () => {
+  it("keeps the layout identical in both theme JSONs", () => {
+    const light = jsonBaseline("brand-theme.json");
+    const dark = jsonBaseline("brand-theme-dark.json");
+    for (const selector of LITERAL) {
+      expect(light[selector]).toEqual(expect.any(Object));
+      expect(dark[selector]).toEqual(light[selector]);
+    }
+  });
+
+  it("sets the pre and the textarea in one font and line height, so the caret sits on the text", () => {
+    const shared = jsonBaseline("brand-theme.json")[LITERAL[1]!]!;
+    expect(shared).toMatchObject({
+      margin: 0,
+      padding: 0,
+      fontSize: "0.8125rem",
+      lineHeight: 1.6,
+      whiteSpace: "pre-wrap",
+    });
+    // Outranks the code block's own font and padding (0,2,0).
+    expect(LITERAL[1]).toContain("[data-code-input][data-code-input] >");
+  });
+
+  it("hides the textarea's text, keeping its caret in the code text colour, in every theme", () => {
+    for (const theme of Object.values(THEME_MAP)) {
+      const rules = codeInputRules(theme.palette);
+      expect(rules[TEXTAREA]).toEqual({
+        color: "transparent",
+        caretColor: theme.palette.code.text,
+        WebkitTextFillColor: "transparent",
+      });
+      expect(rules[".MuiInputBase-root:has(> [data-code-input])"]).toEqual({
+        backgroundColor: theme.palette.code.background,
+      });
+      // A translucent selection, so the highlighted text shows through.
+      expect(String(rules[`${TEXTAREA}::selection`]!.backgroundColor)).toMatch(
+        /^rgba\(.*, 0\.3\)$/
+      );
+      expect(rules[`${TEXTAREA}::placeholder`]).toMatchObject({
+        color: theme.palette.text.secondary,
+      });
+    }
+  });
+
+  it("merges into every theme's baseline", () => {
+    for (const theme of Object.values(THEME_MAP)) {
+      const baseline = (theme.components?.MuiCssBaseline?.styleOverrides ??
+        {}) as Record<string, Record<string, unknown>>;
+      expect(baseline[TEXTAREA]).toMatchObject({ color: "transparent" });
+    }
+  });
+});

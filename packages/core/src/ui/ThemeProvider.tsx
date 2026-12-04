@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useMemo, useState } from "react";
 import {
   ThemeProvider as MuiThemeProvider,
+  alpha,
   createTheme,
   responsiveFontSizes,
   useTheme as useMuiTheme,
@@ -119,6 +120,40 @@ export function codeBlockRules(
     [`${block} .hljs-class .hljs-title`]: { color: code.type },
     [`${block} .hljs-function .hljs-title`]: { color: code.function },
     [`${block}:focus-visible`]: ring,
+  };
+}
+
+/**
+ * #1164: the palette-derived rules for `CodeInputUI` (web), an editable
+ * field that renders its code highlighted. Its `<pre>` is a
+ * `data-code-block`, so the tokens and the text take `codeBlockRules`'
+ * colours. Over it, the real textarea's text is transparent: its caret
+ * takes the code text colour, its selection a translucent primary tint
+ * (an opaque one would hide the highlighted text beneath), and its
+ * placeholder the secondary text colour. The field takes the code
+ * background. Literal layout lives in the theme JSONs.
+ */
+export function codeInputRules(
+  palette: Palette
+): Record<string, Record<string, unknown>> {
+  const textarea = "[data-code-input][data-code-input] > textarea";
+  return {
+    [textarea]: {
+      color: "transparent",
+      caretColor: palette.code.text,
+      WebkitTextFillColor: "transparent",
+    },
+    [`${textarea}::selection`]: {
+      backgroundColor: alpha(palette.primary.main, 0.3),
+    },
+    [`${textarea}::placeholder`]: {
+      color: palette.text.secondary,
+      WebkitTextFillColor: palette.text.secondary,
+      opacity: 1,
+    },
+    ".MuiInputBase-root:has(> [data-code-input])": {
+      backgroundColor: palette.code.background,
+    },
   };
 }
 
@@ -373,6 +408,7 @@ export function a11yComponents(palette: Palette): ThemeOptions {
           }),
           ...mapPopupRules(palette),
           ...markdownRules(palette),
+          ...codeInputRules(palette),
         },
       },
       MuiButtonBase: {

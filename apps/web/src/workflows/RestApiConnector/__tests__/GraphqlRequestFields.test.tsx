@@ -37,7 +37,9 @@ describe("GraphqlRequestFieldsUI (#1164)", () => {
     ).not.toBeRequired();
     expect(
       screen.getByRole("textbox", { name: /^query/i })
-    ).toHaveAccessibleDescription(/placeholders go in variables/i);
+    ).toHaveAccessibleDescription(
+      /pass values that change per page as \$variables/i
+    );
     expect(
       screen.getByRole("textbox", { name: /variables \(json\)/i })
     ).toHaveAccessibleDescription(
