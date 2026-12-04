@@ -1,4 +1,11 @@
-import React, { Suspense, useId, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Box } from "@mui/material";
 
 import { D3BlockContentSchema } from "@portalai/core/contracts";
@@ -90,7 +97,22 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
   const inView = useInView(frameRef, { root });
   // #1212: the whole live widget's height, measured while it's in view, so
   // the placeholder (and the Suspense fallback) keeps it when swapped in.
-  const lastHeight = useLiveHeight(frameRef, inView, PLACEHOLDER_SEED_HEIGHT);
+  // Measured only once the live widget has drawn, so a remount's short
+  // loading state never overwrites the drawn height (#1212 code review).
+  // Leaving view unmounts the widget, so its readiness resets with it
+  // (adjusted during render, React's pattern for state derived from a prop).
+  const [ready, setReady] = useState(false);
+  const [wasInView, setWasInView] = useState(inView);
+  if (wasInView !== inView) {
+    setWasInView(inView);
+    if (!inView) setReady(false);
+  }
+  const markReady = useCallback(() => setReady(true), []);
+  const lastHeight = useLiveHeight(
+    frameRef,
+    inView && ready,
+    PLACEHOLDER_SEED_HEIGHT
+  );
   // #1131: the widget's chunk loads lazily and can fail (a network failure,
   // a pruned chunk). The boundary keeps that failure, or a render crash,
   // in this widget instead of the route's error view.
@@ -144,6 +166,7 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
               content={content}
               blockRef={blockRef}
               dataUpdatedAt={dataUpdatedAt}
+              onReady={markReady}
             />
           </Suspense>
         </TileErrorBoundary>

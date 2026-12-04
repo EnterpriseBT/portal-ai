@@ -38,10 +38,7 @@ afterAll(() => {
 /** Give the measured element a height and fire the live observers. */
 const resizeTo = (height: number) => {
   const el = screen.getByTestId("measured");
-  Object.defineProperty(el, "offsetHeight", {
-    configurable: true,
-    value: height,
-  });
+  el.getBoundingClientRect = () => ({ height }) as DOMRect;
   act(() => {
     observers
       .filter((o) => !o.disconnected && o.el === el)
@@ -65,10 +62,10 @@ describe("useLiveHeight (#1212)", () => {
     expect(screen.getByTestId("height")).toHaveTextContent("360");
   });
 
-  it("records the measured height while active", () => {
+  it("records the unrounded measured height while active", () => {
     render(<Probe active={true} />);
-    resizeTo(475);
-    expect(screen.getByTestId("height")).toHaveTextContent("475");
+    resizeTo(474.6);
+    expect(screen.getByTestId("height")).toHaveTextContent("474.6");
   });
 
   it("ignores resizes while inactive (the placeholder's own height)", () => {

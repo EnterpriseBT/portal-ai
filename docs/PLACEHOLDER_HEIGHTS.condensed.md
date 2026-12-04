@@ -25,6 +25,8 @@
 - it records the element's `offsetHeight` when it's above 0, and returns the last value (the seed until measured);
 - it records nothing while inactive, so the placeholder's own height never overwrites the measurement.
 
+> **Changed in code review (#1213).** The gate measures only while the widget is in view **and ready**: `D3Widget`/`D3WidgetUI` and `MapWidget`/`MapWidgetUI` gain `onReady`. D3 fires it on the sandbox's `onRendered` or an error; the map fires it once its status isn't `loading`. Readiness resets when the widget leaves view. Without this, a remount's short loading state overwrote the drawn height. The hook reads the unrounded `getBoundingClientRect` height and measures from the observer's first callback, with no forced layout.
+
 Both gates use it on their existing `frameRef`, and the `onHeight` prop is removed from `D3Widget`/`D3WidgetUI`/`MapWidget` (no compatibility alias). The seeds stay for the first view, before anything is measured. The Suspense fallback (#1131) uses the same value.
 
 ## Plan — 1 slice

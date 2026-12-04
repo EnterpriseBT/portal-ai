@@ -2,18 +2,21 @@ import { jest } from "@jest/globals";
 
 import type { GeoBlockContent } from "@portalai/core/contracts";
 
-// #1212: the map's placeholder keeps the live widget's whole height (title,
-// summary, attribution, key hint, feature list), measured by the gate, not
-// just the canvas. The widget itself is stubbed: MapLibre can't run in jsdom,
-// and the gate's job is the swap.
+// #1212: the placeholder keeps the live widget's whole height, measured by
+// the gate once the widget has drawn (onReady), never while it's loading. The
+// widget is stubbed: the gate's job is the swap, and jsdom can't draw it.
 
 let mockInView = true;
+let mockReady: (() => void) | undefined;
 jest.unstable_mockModule("../../../utils/use-in-view.util", () => ({
   useInView: () => mockInView,
   UI_INVIEW_MARGIN: "100% 0px",
 }));
 jest.unstable_mockModule("../MapWidget.component", () => ({
-  MapWidget: () => <div data-testid="map-widget">a map</div>,
+  MapWidget: ({ onReady }: { onReady?: () => void }) => {
+    mockReady = onReady;
+    return <div data-testid="map-widget">live</div>;
+  },
 }));
 
 const { render, screen, act, expectNoAxeViolations } =
@@ -25,35 +28,64 @@ const content = {
   summary: "Three sites.",
 } as unknown as GeoBlockContent;
 
-const callbacks: (() => void)[] = [];
+const observers: { cb: () => void; live: boolean }[] = [];
 const OriginalRO = global.ResizeObserver;
 
 beforeEach(() => {
   mockInView = true;
-  callbacks.length = 0;
+  mockReady = undefined;
+  observers.length = 0;
   global.ResizeObserver = class {
+    private entry: { cb: () => void; live: boolean };
     constructor(cb: () => void) {
-      callbacks.push(cb);
+      this.entry = { cb, live: true };
+      observers.push(this.entry);
     }
     observe() {}
     unobserve() {}
-    disconnect() {}
+    disconnect() {
+      this.entry.live = false;
+    }
   } as unknown as typeof ResizeObserver;
 });
 afterAll(() => {
   global.ResizeObserver = OriginalRO;
 });
 
-describe("MapWidgetGate (#1212)", () => {
-  it("keeps the live widget's measured height when it scrolls out", async () => {
-    const { rerender } = render(<MapWidgetGate content={content} />);
-    const frame = (await screen.findByTestId("map-widget")).parentElement!;
-    Object.defineProperty(frame, "offsetHeight", {
-      configurable: true,
-      value: 657,
-    });
-    act(() => callbacks.forEach((cb) => cb()));
+/** Give the gate's frame a height and fire its observers. */
+const resizeFrameTo = async (height: number) => {
+  const frame = (await screen.findByTestId("map-widget")).parentElement!;
+  frame.getBoundingClientRect = () => ({ height }) as DOMRect;
+  act(() => observers.filter((o) => o.live).forEach((o) => o.cb()));
+};
 
+describe("MapWidgetGate height (#1212)", () => {
+  it("keeps the drawn widget's measured height when it scrolls out", async () => {
+    const { rerender } = render(<MapWidgetGate content={content} />);
+    await screen.findByTestId("map-widget");
+    act(() => mockReady?.());
+    await resizeFrameTo(657);
+
+    mockInView = false;
+    rerender(<MapWidgetGate content={content} />);
+    expect(screen.getByTestId("map-widget-placeholder").style.height).toBe(
+      "657px"
+    );
+  });
+
+  it("doesn't measure a remount that's still loading", async () => {
+    const { rerender } = render(<MapWidgetGate content={content} />);
+    await screen.findByTestId("map-widget");
+    act(() => mockReady?.());
+    await resizeFrameTo(657);
+    mockInView = false;
+    rerender(<MapWidgetGate content={content} />);
+
+    // Back in view: it remounts and shows its short loading state, then
+    // scrolls out again before it draws.
+    mockInView = true;
+    rerender(<MapWidgetGate content={content} />);
+    await resizeFrameTo(120);
     mockInView = false;
     rerender(<MapWidgetGate content={content} />);
     expect(screen.getByTestId("map-widget-placeholder").style.height).toBe(
