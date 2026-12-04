@@ -10,11 +10,11 @@
  *   1. Response has no `Link` header → done (the upstream returned a
  *      single page).
  *   2. `Link` header has no `rel="next"` member → done.
- *   3. `MAX_PAGES` exceeded → `REST_API_PAGINATION_EXCEEDED`.
+ *   3. An empty page → done; a next URL seen before → `REST_API_PAGINATION_NEXT_URL_REPEATED` (#1164). The ceiling is `PageBudget`'s.
  */
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { ApiError } from "../../../services/http.service.js";
-import { MAX_PAGES, type PageContext, type PageIterator } from "./types.js";
+import type { PageContext, PageIterator } from "./types.js";
 
 interface LinkEntry {
   url: string;
@@ -55,8 +55,10 @@ export function parseLinkHeader(value: string): LinkEntry[] {
 export async function* linkHeaderIterator(): PageIterator {
   let pageNumber = 1;
   let overrideUrl: string | undefined = undefined;
+  const seen = new Set<string>();
 
-  for (let count = 0; count < MAX_PAGES; count++) {
+  // #1164: no page bound here; PageBudget enforces the ceiling.
+  for (let count = 0; ; count++) {
     const ctx: PageContext = {
       pageNumber,
       cursor: "",
@@ -70,14 +72,19 @@ export async function* linkHeaderIterator(): PageIterator {
     if (!linkHeader) return;
     const next = parseLinkHeader(linkHeader).find((e) => e.rel === "next");
     if (!next) return;
+    // #1164: an empty page is the end, whatever the Link header says.
+    if (page.records.length === 0) return;
+    // The URL is never echoed: an apiKey placed in the query rides it.
+    if (seen.has(next.url)) {
+      throw new ApiError(
+        502,
+        ApiCode.REST_API_PAGINATION_NEXT_URL_REPEATED,
+        "The API returned the same next-page link twice, so pagination would never end.",
+        { strategy: "linkHeader", pageNumber }
+      );
+    }
+    seen.add(next.url);
     overrideUrl = next.url;
     pageNumber += 1;
   }
-
-  throw new ApiError(
-    502,
-    ApiCode.REST_API_PAGINATION_EXCEEDED,
-    `linkHeader pagination exceeded MAX_PAGES (${MAX_PAGES}); upstream may be misbehaving`,
-    { strategy: "linkHeader", maxPages: MAX_PAGES }
-  );
 }

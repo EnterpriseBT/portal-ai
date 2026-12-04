@@ -12,8 +12,10 @@ const CONFIG: PaginationCursor = {
   cursorResponsePath: "meta.next",
 };
 
-function page(body: unknown): FetchedPage {
-  return { body, headers: {}, status: 200, records: [] };
+// A page carries a record unless a test says otherwise (#1164: an empty
+// page ends the iteration whatever the continuation says).
+function page(body: unknown, records: unknown[] = [{ id: 1 }]): FetchedPage {
+  return { body, headers: {}, status: 200, records };
 }
 
 describe("cursorIterator", () => {
@@ -71,5 +73,35 @@ describe("cursorIterator", () => {
     // Page 2 omits the cursor field entirely → terminate without error.
     r = await iter.next(page({ data: [] }));
     expect(r.done).toBe(true);
+  });
+
+  it("ends on an empty page even when a cursor comes back (#1164)", async () => {
+    const iter = cursorIterator(CONFIG);
+    await iter.next();
+    const r = await iter.next(page({ meta: { next: "c2" } }, []));
+    expect(r.done).toBe(true);
+  });
+
+  it("fails with REST_API_PAGINATION_CURSOR_REPEATED when a cursor comes back twice (#1164)", async () => {
+    const iter = cursorIterator(CONFIG);
+    await iter.next();
+    await iter.next(page({ meta: { next: "c2" } }));
+    await iter.next(page({ meta: { next: "c3" } }));
+    await expect(
+      iter.next(page({ meta: { next: "c2" } }))
+    ).rejects.toMatchObject({
+      status: 502,
+      code: ApiCode.REST_API_PAGINATION_CURSOR_REPEATED,
+      details: { strategy: "cursor", pageNumber: 3 },
+    });
+  });
+
+  it("has no page ceiling of its own (#1164)", async () => {
+    const iter = cursorIterator(CONFIG);
+    let r = await iter.next();
+    for (let i = 0; i < 1001; i++) {
+      r = await iter.next(page({ meta: { next: `c${i}` } }));
+    }
+    expect(r.done).toBe(false);
   });
 });

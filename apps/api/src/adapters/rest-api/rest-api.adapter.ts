@@ -65,7 +65,11 @@ import {
   MAX_RECORDS_SCANNED,
   MAX_SAMPLES_PER_COLUMN,
 } from "./inference.util.js";
-import { resolveIterator, reconstructPagination } from "./pagination/index.js";
+import {
+  PageBudget,
+  resolveIterator,
+  reconstructPagination,
+} from "./pagination/index.js";
 import {
   applyTemplate,
   applyTemplateToConfig,
@@ -610,8 +614,12 @@ async function syncOneEndpoint(
     }
     reportProcessed?.(counts.recordIndex);
   } else {
+    // #1164: the page budget owns the platform ceiling (the iterators no
+    // longer bound themselves). The user's limits join it with truncation.
+    const budget = new PageBudget({ strategy: pagination.strategy });
     let next = await iterator.next();
     while (!next.done) {
+      if (!budget.admitPage()) break;
       const fetched = await fetchOnePage(
         endpoint,
         baseUrl,

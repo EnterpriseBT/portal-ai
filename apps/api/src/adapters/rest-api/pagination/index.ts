@@ -32,6 +32,7 @@ export { pageOffsetIterator } from "./page-offset.iterator.js";
 export { cursorIterator } from "./cursor.iterator.js";
 export { linkHeaderIterator, parseLinkHeader } from "./link-header.iterator.js";
 export { linkBodyIterator } from "./link-body.iterator.js";
+export { PageBudget, type PageBudgetOptions } from "./budget.js";
 
 export function resolveIterator(config: PaginationConfig): PageIterator {
   switch (config.strategy) {

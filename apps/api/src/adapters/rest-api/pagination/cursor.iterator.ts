@@ -9,13 +9,13 @@
  *      config is wrong; fail loud).
  *   3. Missing path on page ≥ 2 → done (the upstream is signaling
  *      end-of-list by omitting the cursor field).
- *   4. `MAX_PAGES` exceeded → `REST_API_PAGINATION_EXCEEDED`.
+ *   4. An empty page → done; a cursor seen before → `REST_API_PAGINATION_CURSOR_REPEATED` (#1164). The ceiling is `PageBudget`'s.
  */
 import type { PaginationCursor } from "@portalai/core/models";
 
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { ApiError } from "../../../services/http.service.js";
-import { MAX_PAGES, type PageIterator } from "./types.js";
+import type { PageIterator } from "./types.js";
 
 const PATH_MISSING = Symbol("path-missing");
 
@@ -42,8 +42,11 @@ function softWalk(body: unknown, path: string): unknown | typeof PATH_MISSING {
 export async function* cursorIterator(config: PaginationCursor): PageIterator {
   let cursor = "";
   let pageNumber = 1;
+  const seen = new Set<string>();
 
-  for (let count = 0; count < MAX_PAGES; count++) {
+  // #1164: no page bound here; PageBudget enforces the ceiling and the
+  // user's limits in the sync loop.
+  for (let count = 0; ; count++) {
     const page = yield {
       pageNumber,
       cursor,
@@ -65,15 +68,20 @@ export async function* cursorIterator(config: PaginationCursor): PageIterator {
       return;
     }
     if (value === null || value === undefined || value === "") return;
+    // #1164: an empty page is the end, whatever cursor came with it.
+    if (page.records.length === 0) return;
 
-    cursor = String(value);
+    const next = String(value);
+    if (seen.has(next)) {
+      throw new ApiError(
+        502,
+        ApiCode.REST_API_PAGINATION_CURSOR_REPEATED,
+        "The API returned the same page cursor twice, so pagination would never end.",
+        { strategy: "cursor", pageNumber }
+      );
+    }
+    seen.add(next);
+    cursor = next;
     pageNumber += 1;
   }
-
-  throw new ApiError(
-    502,
-    ApiCode.REST_API_PAGINATION_EXCEEDED,
-    `cursor pagination exceeded MAX_PAGES (${MAX_PAGES}); upstream may be misbehaving`,
-    { strategy: "cursor", maxPages: MAX_PAGES }
-  );
 }

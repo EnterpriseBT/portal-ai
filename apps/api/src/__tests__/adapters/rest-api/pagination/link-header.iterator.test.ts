@@ -1,13 +1,20 @@
 import { describe, it, expect } from "@jest/globals";
 
+import { ApiCode } from "../../../../constants/api-codes.constants.js";
+
 import {
   linkHeaderIterator,
   parseLinkHeader,
 } from "../../../../adapters/rest-api/pagination/link-header.iterator.js";
 import type { FetchedPage } from "../../../../adapters/rest-api/pagination/types.js";
 
-function page(headers: Record<string, string>): FetchedPage {
-  return { body: [], headers, status: 200, records: [] };
+// A page carries a record unless a test says otherwise (#1164: an empty
+// page ends the iteration whatever the Link header says).
+function page(
+  headers: Record<string, string>,
+  records: unknown[] = [{ id: 1 }]
+): FetchedPage {
+  return { body: records, headers, status: 200, records };
 }
 
 describe("parseLinkHeader", () => {
@@ -97,5 +104,35 @@ describe("linkHeaderIterator", () => {
     );
     expect(r.done).toBe(false);
     expect(r.value!.overrideUrl).toBe("https://x.test/?page=2");
+  });
+
+  it("ends on an empty page even when a next link comes back (#1164)", async () => {
+    const iter = linkHeaderIterator();
+    await iter.next();
+    const r = await iter.next(
+      page({ link: '<https://x.test/?page=2>; rel="next"' }, [])
+    );
+    expect(r.done).toBe(true);
+  });
+
+  it("fails with REST_API_PAGINATION_NEXT_URL_REPEATED when a next link repeats, without echoing it (#1164)", async () => {
+    const iter = linkHeaderIterator();
+    const link = '<https://x.test/items?api_key=SECRET&page=2>; rel="next"';
+    await iter.next();
+    await iter.next(page({ link }));
+    let thrown: unknown;
+    try {
+      await iter.next(page({ link }));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toMatchObject({
+      status: 502,
+      code: ApiCode.REST_API_PAGINATION_NEXT_URL_REPEATED,
+      details: { strategy: "linkHeader", pageNumber: 2 },
+    });
+    expect(JSON.stringify(thrown) + (thrown as Error).message).not.toContain(
+      "SECRET"
+    );
   });
 });

@@ -14,13 +14,13 @@
  *   3. Missing path on page ≥ 2 → done (upstream signals end-of-list
  *      by omitting the field).
  *   4. Extracted value is not a string → `REST_API_NEXT_URL_INVALID`.
- *   5. `MAX_PAGES` exceeded → `REST_API_PAGINATION_EXCEEDED`.
+ *   5. An empty page → done; a next URL seen before → `REST_API_PAGINATION_NEXT_URL_REPEATED` (#1164). The ceiling is `PageBudget`'s.
  */
 import type { PaginationLinkBody } from "@portalai/core/models";
 
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { ApiError } from "../../../services/http.service.js";
-import { MAX_PAGES, type PageContext, type PageIterator } from "./types.js";
+import type { PageContext, PageIterator } from "./types.js";
 
 const PATH_MISSING = Symbol("path-missing");
 
@@ -49,8 +49,10 @@ export async function* linkBodyIterator(
 ): PageIterator {
   let pageNumber = 1;
   let overrideUrl: string | undefined = undefined;
+  const seen = new Set<string>();
 
-  for (let count = 0; count < MAX_PAGES; count++) {
+  // #1164: no page bound here; PageBudget enforces the ceiling.
+  for (let count = 0; ; count++) {
     const ctx: PageContext = {
       pageNumber,
       cursor: "",
@@ -83,14 +85,19 @@ export async function* linkBodyIterator(
       );
     }
 
+    // #1164: an empty page is the end, whatever next link came with it.
+    if (page.records.length === 0) return;
+    // The URL is never echoed: an apiKey placed in the query rides it.
+    if (seen.has(value)) {
+      throw new ApiError(
+        502,
+        ApiCode.REST_API_PAGINATION_NEXT_URL_REPEATED,
+        "The API returned the same next-page link twice, so pagination would never end.",
+        { strategy: "linkBody", pageNumber }
+      );
+    }
+    seen.add(value);
     overrideUrl = value;
     pageNumber += 1;
   }
-
-  throw new ApiError(
-    502,
-    ApiCode.REST_API_PAGINATION_EXCEEDED,
-    `linkBody pagination exceeded MAX_PAGES (${MAX_PAGES}); upstream may be misbehaving`,
-    { strategy: "linkBody", maxPages: MAX_PAGES }
-  );
 }

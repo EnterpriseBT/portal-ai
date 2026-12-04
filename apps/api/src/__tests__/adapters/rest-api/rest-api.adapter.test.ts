@@ -743,6 +743,39 @@ describe("restApiAdapter.syncInstance — pagination + templating", () => {
     expect(recordsWritten()).toBe(4);
   });
 
+  it("fails at the platform ceiling when an upstream never ends, naming the per-endpoint limits (#1164)", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "users", label: "Users" },
+        config: {
+          path: "/users",
+          method: "GET",
+          recordsPath: "",
+          idField: "id",
+          pagination: "linkHeader",
+          paginationConfig: null,
+        },
+      },
+    ]);
+    let n = 0;
+    fetchMock.mockImplementation(async () => {
+      n += 1;
+      return okResponse([{ id: `r${n}` }], {
+        link: `<https://api.example.com/users?page=${n + 1}>; rel="next"`,
+      });
+    });
+
+    await expect(
+      restApiAdapter.syncInstance!(INSTANCE, "u1")
+    ).rejects.toMatchObject({
+      code: ApiCode.REST_API_PAGINATION_EXCEEDED,
+      message: expect.stringContaining(
+        "Set Max pages or Max records on this endpoint"
+      ),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
+  });
+
   // #458 (supersedes the #94 curve regression). Progress during pagination
   // is a cumulative RECORD count, never a synthetic percent: the old
   // asymptotic page curve read 90% at 31% of a 397,960-record layer. The

@@ -817,12 +817,30 @@ export enum ApiCode {
    */
   REST_API_RATE_LIMITED = "REST_API_RATE_LIMITED",
   /**
-   * A pagination iterator yielded more than `MAX_PAGES` pages without
-   * terminating — likely a misbehaving upstream that never returns
-   * an empty array / null cursor. Safety cap to prevent runaway
-   * fetches. 502.
+   * A sync with no user page limit reached the platform ceiling
+   * (`MAX_PAGES`, 1,000) without finding the end — a misbehaving
+   * upstream, or a pagination config that never terminates. Enforced
+   * by `PageBudget` (#1164); the message points at the per-endpoint
+   * Max pages / Max records limits, which stop a sync early as a
+   * success instead. 502.
    */
   REST_API_PAGINATION_EXCEEDED = "REST_API_PAGINATION_EXCEEDED",
+  /**
+   * #1164: the cursor (or relay `endCursor`) strategy got a cursor it
+   * already followed this run, so pagination would never end. 502.
+   */
+  REST_API_PAGINATION_CURSOR_REPEATED = "REST_API_PAGINATION_CURSOR_REPEATED",
+  /**
+   * #1164: `linkHeader` / `linkBody` pagination got a next-page URL it
+   * already followed this run. The URL is never echoed (an apiKey placed
+   * in the query would ride it). 502.
+   */
+  REST_API_PAGINATION_NEXT_URL_REPEATED = "REST_API_PAGINATION_NEXT_URL_REPEATED",
+  /**
+   * #1164: `pageOffset` pagination got the same records as the previous
+   * page, typically an upstream ignoring the page parameter. 502.
+   */
+  REST_API_PAGINATION_PAGE_REPEATED = "REST_API_PAGINATION_PAGE_REPEATED",
   /**
    * The cursor strategy's `cursorResponsePath` doesn't exist on the
    * first page's response body. On subsequent pages the missing path
