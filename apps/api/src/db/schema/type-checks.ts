@@ -367,11 +367,12 @@ type _ConnInstDrizzleToModel = IsAssignable<
 const _connInstDrizzleToModel: _ConnInstDrizzleToModel = true;
 
 // Core Zod model → Drizzle select row (every model value must be a valid row)
-// Omit enabledCapabilityFlags because drizzle-zod widens jsonb to a JSON union
-// type that our specific object shape is not directly assignable to.
+// Omit enabledCapabilityFlags and lastSyncTruncation (#1164) because
+// drizzle-zod widens jsonb to a JSON union type that our specific object
+// shapes are not directly assignable to.
 type _ConnInstModelToDrizzle = IsAssignable<
-  Omit<ConnectorInstance, "enabledCapabilityFlags">,
-  Omit<ConnectorInstanceSelect, "enabledCapabilityFlags">
+  Omit<ConnectorInstance, "enabledCapabilityFlags" | "lastSyncTruncation">,
+  Omit<ConnectorInstanceSelect, "enabledCapabilityFlags" | "lastSyncTruncation">
 >;
 const _connInstModelToDrizzle: _ConnInstModelToDrizzle = true;
 

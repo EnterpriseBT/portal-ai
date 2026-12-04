@@ -1,5 +1,6 @@
 import { pgTable, text, bigint, jsonb, pgEnum } from "drizzle-orm/pg-core";
 import { baseColumns } from "./base.columns.js";
+import type { SyncTruncation } from "@portalai/core/models";
 
 export interface EnabledCapabilityFlags {
   sync?: boolean;
@@ -30,6 +31,9 @@ export const connectorInstances = pgTable("connector_instances", {
   credentials: text("credentials"),
   lastSyncAt: bigint("last_sync_at", { mode: "number" }),
   lastErrorMessage: text("last_error_message"),
+  // #1164: the last successful sync's truncations (SyncTruncation[]), or
+  // null when it reached every endpoint's end.
+  lastSyncTruncation: jsonb("last_sync_truncation").$type<SyncTruncation[]>(),
   enabledCapabilityFlags: jsonb(
     "enabled_capability_flags"
   ).$type<EnabledCapabilityFlags>(),

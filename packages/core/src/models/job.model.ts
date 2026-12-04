@@ -4,6 +4,7 @@ import { ApiErrorSchema } from "../contracts/api.contract.js";
 import { QueryHandleEnvelopeSchema } from "../contracts/portal-sql.contract.js";
 import { DEFAULT_BULK_BATCH } from "../constants/large-data-ops.constants.js";
 import { BatchOutcomeFieldsSchema } from "./batch-outcome.util.js";
+import { SyncTruncationSchema } from "./api-connector.model.js";
 import {
   REPLAY_WARNINGS_MAX,
   ReplayWarningSchema,
@@ -238,6 +239,12 @@ export const ConnectorSyncResultSchema = z.object({
     .optional(),
   /** #1009: how many more warnings there were past the cap. Absent when none. */
   replayWarningsOmitted: z.number().int().positive().optional(),
+  /**
+   * #1164: endpoints that stopped at a user-set page or record limit with
+   * more upstream. A successful outcome; those endpoints skipped their
+   * watermark reap. Absent on a run that reached every endpoint's end.
+   */
+  truncated: z.array(SyncTruncationSchema).min(1).optional(),
 });
 export type ConnectorSyncResult = z.infer<typeof ConnectorSyncResultSchema>;
 

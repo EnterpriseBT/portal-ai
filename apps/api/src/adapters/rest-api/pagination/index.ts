@@ -45,6 +45,13 @@ export function resolveIterator(config: PaginationConfig): PageIterator {
       return linkHeaderIterator();
     case "linkBody":
       return linkBodyIterator(config);
+    case "relay":
+      // #1164: the relay iterator lands with the GraphQL request builder.
+      throw new ApiError(
+        400,
+        ApiCode.REST_API_PAGINATION_INVALID,
+        "Relay pagination isn't available yet."
+      );
   }
 }
 

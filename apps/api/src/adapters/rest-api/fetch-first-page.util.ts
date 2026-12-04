@@ -339,6 +339,9 @@ function paginationRequestParams(
       // Next URL comes from the response body; subsequent requests
       // use `overrideUrl` so query/header injection is bypassed.
       return { query: {}, headers: {} };
+    case "relay":
+      // #1164: the cursor travels as a GraphQL variable, in the body.
+      return { query: {}, headers: {} };
   }
 }
 

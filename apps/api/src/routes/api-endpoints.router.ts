@@ -31,8 +31,10 @@ import {
 } from "../services/connector-instance-access.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
+  ApiEndpointConfigSchema,
   FieldMappingModelFactory,
   type ApiEndpointConfig,
+  type ApiEndpointMethod,
   type PaginationConfig,
 } from "@portalai/core/models";
 import {
@@ -82,6 +84,44 @@ function flattenPaginationForTable(pagination: PaginationConfig): {
   };
 }
 
+/**
+ * #1164: the config a PATCH would leave behind, validated with the full
+ * (refined) schema, so an edit can't leave an endpoint the create route
+ * would refuse (a GRAPHQL endpoint with no query, relay on GET, …).
+ *
+ * Changing the method clears what the new method can't use: a body
+ * template off POST, the GraphQL request off GRAPHQL, and the record-count
+ * probe on GRAPHQL. A partial patch can't send `null`, so without this a
+ * method switch would be refused for a field the client never sent.
+ * Returns the row-level fields the clear sets to null.
+ */
+function patchedConfigCleared(
+  current: ApiEndpointConfig,
+  patch: Partial<ApiEndpointConfig>
+): {
+  merged: ApiEndpointConfig;
+  cleared: { bodyTemplate?: null; graphql?: null; totalCount?: null };
+} {
+  const merged = { ...current, ...patch } as ApiEndpointConfig;
+  const cleared: { bodyTemplate?: null; graphql?: null; totalCount?: null } =
+    {};
+  if (patch.method !== undefined && patch.method !== current.method) {
+    if (merged.method !== "POST" && patch.bodyTemplate === undefined) {
+      delete merged.bodyTemplate;
+      if (current.bodyTemplate !== undefined) cleared.bodyTemplate = null;
+    }
+    if (merged.method !== "GRAPHQL" && patch.graphql === undefined) {
+      delete merged.graphql;
+      if (current.graphql !== undefined) cleared.graphql = null;
+    }
+    if (merged.method === "GRAPHQL" && patch.totalCount === undefined) {
+      delete merged.totalCount;
+      if (current.totalCount !== undefined) cleared.totalCount = null;
+    }
+  }
+  return { merged, cleared };
+}
+
 // ── Wire-shape mapping ────────────────────────────────────────────────
 
 function toWire(pair: ApiEndpoint): {
@@ -96,7 +136,7 @@ function toWire(pair: ApiEndpoint): {
     },
     config: {
       path: pair.config.path,
-      method: pair.config.method as "GET" | "POST",
+      method: pair.config.method as ApiEndpointMethod,
       recordsPath: pair.config.recordsPath,
       transform: pair.config.transform ?? undefined,
       idField: pair.config.idField ?? null,
@@ -105,6 +145,7 @@ function toWire(pair: ApiEndpoint): {
       queryParams:
         (pair.config.queryParams as Record<string, string> | null) ?? undefined,
       bodyTemplate: pair.config.bodyTemplate ?? undefined,
+      graphql: pair.config.graphql ?? undefined,
       totalCount: pair.config.totalCount ?? undefined,
       pagination: reconstructPagination(
         pair.config.pagination,
@@ -536,6 +577,7 @@ apiEndpointsRouter.post(
                 headers: body.config.headers ?? null,
                 queryParams: body.config.queryParams ?? null,
                 bodyTemplate: body.config.bodyTemplate ?? null,
+                graphql: body.config.graphql ?? null,
                 totalCount: body.config.totalCount ?? null,
                 pagination: flattened.pagination,
                 paginationConfig: flattened.paginationConfig,
@@ -786,6 +828,26 @@ apiEndpointsRouter.patch(
           )
       );
 
+      // #1164: the edited config must still be one the create route accepts.
+      const { cleared } = (() => {
+        if (!body.config || Object.keys(body.config).length === 0) {
+          return { cleared: {} };
+        }
+        const result = patchedConfigCleared(
+          toWire(existing).config,
+          body.config as Partial<ApiEndpointConfig>
+        );
+        const check = ApiEndpointConfigSchema.safeParse(result.merged);
+        if (!check.success) {
+          throw invalidPayload(
+            ApiCode.REST_API_INVALID_CONFIG,
+            "Invalid api endpoint patch",
+            check.error
+          );
+        }
+        return result;
+      })();
+
       // #769: refused while a running job holds the entity or its
       // connector. The label and the config change together or not at all.
       const updated = await JobLockService.withUnlocked(
@@ -814,6 +876,7 @@ apiEndpointsRouter.patch(
           const { pagination, ...rest } = body.config;
           const patch = {
             ...rest,
+            ...cleared,
             ...(pagination !== undefined
               ? flattenPaginationForTable(pagination as PaginationConfig)
               : {}),
