@@ -1,6 +1,9 @@
 import { Router, Response, NextFunction } from "express";
 import { eq, and, inArray, sql, type SQL, type Column } from "drizzle-orm";
-import { ConnectorInstanceModelFactory } from "@portalai/core/models";
+import {
+  ConnectorInstanceModelFactory,
+  RestApiInstanceConfigSchema,
+} from "@portalai/core/models";
 import { createLogger } from "../utils/logger.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -797,7 +800,7 @@ connectorInstanceRouter.get(
  *                 payload:
  *                   $ref: '#/components/schemas/ConnectorInstanceCreateResponse'
  *       400:
- *         description: Invalid request body, or a REST `config.baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
+ *         description: Invalid request body, a REST `config.baseUrl` that isn't a URL (REST_API_INVALID_CONFIG), or one on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *         content:
  *           application/json:
  *             schema:
@@ -861,12 +864,27 @@ connectorInstanceRouter.post(
       }
       await ConnectorInstanceAccessService.assertCanCreate(caller);
 
-      // #1163: a REST base URL uses port 80 or 443, refused before the
-      // instance is written. Other connectors carry no baseUrl.
-      const baseUrl = (config as { baseUrl?: unknown } | null | undefined)
-        ?.baseUrl;
-      if (typeof baseUrl === "string") {
-        assertAllowedPort(baseUrl, ApiCode.REST_API_URL_PORT_NOT_ALLOWED);
+      // #1163: a REST base URL is a URL on port 80 or 443, refused before the
+      // instance is written. Other connectors carry no baseUrl. The port rule
+      // skips a URL it can't parse, so the URL itself is checked first: one
+      // that isn't a URL would otherwise be stored and fail every sync.
+      if (config && typeof config === "object" && "baseUrl" in config) {
+        const baseUrlParsed = RestApiInstanceConfigSchema.pick({
+          baseUrl: true,
+        }).safeParse(config);
+        if (!baseUrlParsed.success) {
+          return next(
+            invalidPayload(
+              ApiCode.REST_API_INVALID_CONFIG,
+              "Invalid REST connection config",
+              baseUrlParsed.error
+            )
+          );
+        }
+        assertAllowedPort(
+          baseUrlParsed.data.baseUrl,
+          ApiCode.REST_API_URL_PORT_NOT_ALLOWED
+        );
       }
 
       // Verify the connector definition exists

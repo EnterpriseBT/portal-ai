@@ -277,7 +277,8 @@ ingress:
 # external services' configured ports). Anything else on another port (an AI
 # proxy via ANTHROPIC_BASE_URL, an OIDC issuer, an object store on a custom
 # port the endpoint URL doesn't name) goes in extraEgress, as NetworkPolicy
-# egress rules, verbatim.
+# egress rules, verbatim. Give each rule its ports: a rule with no ports
+# allows every port to its destinations, which undoes the restriction.
 # The migrate (external DB) and upgrade hook Jobs run before Helm applies this
 # policy, so they run under the previous release's (none on a first install):
 # change an external service's port in two upgrades, adding the new port to

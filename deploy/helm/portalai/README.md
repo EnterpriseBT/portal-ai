@@ -164,7 +164,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `networkPolicy.egress.enabled` | `false` | Opt-in egress `NetworkPolicy` for the api, migrate, seed and upgrade pods (#1163). See [Egress](#egress). Decide it per install in the security review's checklist. |
 | `networkPolicy.egress.dnsNamespace` | `kube-system` | Namespace of the cluster DNS the policy allows (UDP/TCP 53). |
 | `networkPolicy.egress.dnsIpBlocks` | `[169.254.20.10/32]` | Node-local DNS addresses the policy also allows on 53 (NodeLocal DNSCache's default, which no selector matches). Set `[]` where the cluster has none. |
-| `networkPolicy.egress.extraEgress` | `[]` | Extra `NetworkPolicy` egress rules, verbatim: an AI proxy (`ANTHROPIC_BASE_URL`), an OIDC issuer or an object store on a port the policy doesn't derive. |
+| `networkPolicy.egress.extraEgress` | `[]` | Extra `NetworkPolicy` egress rules, verbatim: an AI proxy (`ANTHROPIC_BASE_URL`), an OIDC issuer or an object store on a port the policy doesn't derive. Give each its `ports`; a rule with none allows every port. |
 | `migrate.enabled` | `true` | Run first-install migrations: a `pre-install` hook with an external DB; with the bundled DB, a Job that waits for it (the API and seed wait for its migrations). A first install with the bundled DB refuses `false`, since nothing else can migrate it. |
 | `seed.enabled` | `true` | Run first-install global seeds as a `post-install` hook Job. |
 | `upgrade.enabled` | `true` | On `helm upgrade`, run migrations + seeds as one advisory-locked `pre-upgrade` hook Job (`db:upgrade`). |
@@ -336,7 +336,7 @@ residency operator most often needs to know about:
   - DNS in `dnsNamespace` and at `dnsIpBlocks` (NodeLocal DNSCache);
   - Postgres, Redis, object storage and the bundled issuer: the bundled pods by selector, or the external services' ports read from `postgresql.external.port`, `redis.external.url` and `objectStorage.external.endpoint`.
 
-  Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
+  Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. Give each entry its `ports`: Kubernetes reads a rule with none as every port to its destinations, so an entry like `{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}` undoes the restriction. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
 
   The policy is an ordinary release resource, so the `pre-install` migrate Job (external DB) and the `pre-upgrade` upgrade Job run before Helm applies it: under the previous release's policy, or none on a first install. To change an external service's port, upgrade twice: first add the new port to `extraEgress`, then change the port.
 - **Running the web image without this chart.** The image's own default is
