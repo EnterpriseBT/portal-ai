@@ -186,6 +186,8 @@ The seen-set is bounded by the 1000-page ceiling, so memory is trivial. **Lean: 
 
 ## Open questions
 
+> **Resolved 2026-12-04.** All five leans are confirmed, as is Decision 5 (skip the reap on a truncated run). Q1 and Q2 amended the issue's PRD: credentials are not templated into variables, and a mid-sync GraphQL error deletes nothing but keeps earlier pages.
+
 1. **Credentials in variables.** The PRD lists credentials as templatable into variables. Today credentials are never templated anywhere: auth is a header or query param (`auth.util.ts`), which covers GitHub-style bearer GraphQL. Templating a secret into a request body widens where it can leak (an upstream that echoes the request in `errors`, our error bodies, logs). **Lean: don't.** GraphQL auth uses the existing auth modes, and the PRD line is amended to `{{cursor}}`/`{{pageNumber}}` only. Confirm.
 2. **Partial writes on a mid-sync GraphQL error.** "No records are written for that sync" holds when page 1 errors. When page 5 errors, pages 1–4 are already upserted, as with any mid-sync fetch failure today. The reap doesn't run, so nothing is deleted. **Lean: same as today's mid-sync failure.** The sync fails and earlier pages stay. All-or-nothing across pages would need a staging table, which is out of proportion. Amend the acceptance line to "fails the sync and deletes nothing".
 3. **The `maxRecords` bound.** A pages ceiling doesn't bound records directly. **Lean: cap `maxRecords` at 1,000,000.** That's a fixed, documented platform value, validated in the schema with the form's message naming it, and it doesn't depend on page size.
