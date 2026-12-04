@@ -16,6 +16,13 @@ describe("TransformEditorUI", () => {
     expect(screen.getByText(/preview button below/i)).toBeInTheDocument();
   });
 
+  it("names where a GraphQL response keeps its records (#1164)", () => {
+    render(<TransformEditorUI value="" onChange={jest.fn()} />);
+    expect(
+      screen.getByText(/graphql response nests records under data/i)
+    ).toBeInTheDocument();
+  });
+
   it("renders an example expression as the textarea placeholder", () => {
     render(<TransformEditorUI value="" onChange={jest.fn()} />);
     const textarea = screen.getByRole("textbox", {

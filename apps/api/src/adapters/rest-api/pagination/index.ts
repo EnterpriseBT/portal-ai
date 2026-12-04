@@ -19,6 +19,7 @@ import { pageOffsetIterator } from "./page-offset.iterator.js";
 import { cursorIterator } from "./cursor.iterator.js";
 import { linkHeaderIterator } from "./link-header.iterator.js";
 import { linkBodyIterator } from "./link-body.iterator.js";
+import { relayIterator } from "./relay.iterator.js";
 import { type PageIterator } from "./types.js";
 
 export {
@@ -32,6 +33,7 @@ export { pageOffsetIterator } from "./page-offset.iterator.js";
 export { cursorIterator } from "./cursor.iterator.js";
 export { linkHeaderIterator, parseLinkHeader } from "./link-header.iterator.js";
 export { linkBodyIterator } from "./link-body.iterator.js";
+export { relayIterator } from "./relay.iterator.js";
 export { PageBudget, type PageBudgetOptions } from "./budget.js";
 
 export function resolveIterator(config: PaginationConfig): PageIterator {
@@ -47,12 +49,7 @@ export function resolveIterator(config: PaginationConfig): PageIterator {
     case "linkBody":
       return linkBodyIterator(config);
     case "relay":
-      // #1164: the relay iterator lands with the GraphQL request builder.
-      throw new ApiError(
-        400,
-        ApiCode.REST_API_PAGINATION_INVALID,
-        "Relay pagination isn't available yet."
-      );
+      return relayIterator(config);
   }
 }
 

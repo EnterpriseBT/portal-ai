@@ -20,7 +20,10 @@ const NONE_AUTH: ApiAuthConfig = { mode: "none" };
 function makeEndpoint(
   overrides: {
     path?: string;
-    method?: "GET" | "POST";
+    method?: "GET" | "POST" | "GRAPHQL";
+    graphql?: { query: string; variables?: Record<string, unknown> } | null;
+    pagination?: string;
+    paginationConfig?: Record<string, unknown> | null;
     recordsPath?: string;
     transform?: string | null;
     bodyTemplate?: string | null;
@@ -452,5 +455,110 @@ describe("streamFetchOnePage — URL / auth / template routing", () => {
       code: ApiCode.REST_API_FETCH_FAILED,
       details: expect.objectContaining({ status: 500 }),
     });
+  });
+});
+
+describe("GraphQL requests (#1164)", () => {
+  const graphqlEndpoint = (
+    variables: Record<string, unknown> = { first: 2, after: "{{cursor}}" }
+  ) =>
+    makeEndpoint({
+      path: "/graphql",
+      method: "GRAPHQL",
+      recordsPath: "data.issues.nodes",
+      graphql: { query: "query($after: String) { x }", variables },
+      headers: { "Content-Type": "text/plain", "X-Trace": "1" },
+    });
+
+  it("sends a GraphQL endpoint as POST with a JSON content type the endpoint's headers can't override", async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({ data: { issues: { nodes: [{ id: 1 }] } } })
+    );
+    await fetchOnePage(
+      graphqlEndpoint(),
+      "https://api.example.com",
+      NONE_AUTH,
+      null,
+      { strategy: "none" },
+      { pageNumber: 1, cursor: "", isFirstPage: true, isLastPage: true }
+    );
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(init.method).toBe("POST");
+    const headers = new Headers(init.headers);
+    expect(headers.get("content-type")).toBe("application/json");
+    expect(headers.get("accept")).toBe("application/json");
+    expect(headers.get("x-trace")).toBe("1");
+  });
+
+  it("templates the variables structurally into the body", async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({ data: { issues: { nodes: [] } } })
+    );
+    await fetchOnePage(
+      graphqlEndpoint(),
+      "https://api.example.com",
+      NONE_AUTH,
+      null,
+      { strategy: "none" },
+      { pageNumber: 2, cursor: "c2", isFirstPage: false, isLastPage: false }
+    );
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    expect(JSON.parse(String(init.body))).toEqual({
+      query: "query($after: String) { x }",
+      variables: { first: 2, after: "c2" },
+    });
+  });
+
+  it("fails a 200 that carries errors, with the upstream message", async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({
+        data: { issues: { nodes: [{ id: 1 }] } },
+        errors: [{ message: "Bad credentials" }],
+      })
+    );
+    await expect(
+      fetchOnePage(
+        graphqlEndpoint(),
+        "https://api.example.com",
+        NONE_AUTH,
+        null,
+        { strategy: "none" },
+        { pageNumber: 1, cursor: "", isFirstPage: true, isLastPage: true }
+      )
+    ).rejects.toMatchObject({
+      code: ApiCode.REST_API_GRAPHQL_ERRORS,
+      message: "The API returned GraphQL errors: Bad credentials",
+    });
+  });
+
+  it("the probe (fetchFirstPage) fails on errors too", async () => {
+    fetchMock.mockResolvedValueOnce(
+      okResponse({ errors: [{ message: "Bad credentials" }] })
+    );
+    await expect(
+      fetchFirstPage(
+        graphqlEndpoint(),
+        "https://api.example.com",
+        NONE_AUTH,
+        null,
+        {
+          strategy: "none",
+        }
+      )
+    ).rejects.toMatchObject({ code: ApiCode.REST_API_GRAPHQL_ERRORS });
+  });
+
+  it("the Preview pane gets the raw body, errors included, so the user can read them", async () => {
+    const body = { errors: [{ message: "Bad credentials" }] };
+    fetchMock.mockResolvedValueOnce(okResponse(body));
+    const fetched = await fetchFirstPage(
+      graphqlEndpoint(),
+      "https://api.example.com",
+      NONE_AUTH,
+      null,
+      { strategy: "none" },
+      { skipRecordsExtraction: true }
+    );
+    expect(fetched.body).toEqual(body);
   });
 });

@@ -2698,6 +2698,14 @@ describe("isStreamingEligible — eligibility matrix", () => {
       expect(isStreamingEligible(make(pagination, transform))).toBe(expected);
     }
   );
+
+  it("a GraphQL endpoint is never streamed: its errors check needs the whole body (#1164)", () => {
+    const endpoint = make("none", "") as unknown as {
+      config: Record<string, unknown>;
+    };
+    endpoint.config.method = "GRAPHQL";
+    expect(isStreamingEligible(endpoint as never)).toBe(false);
+  });
 });
 
 describe("restApiAdapter.syncInstance — streaming branch", () => {

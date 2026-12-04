@@ -16,6 +16,7 @@ import type {
   ApiAuthConfig,
   ApiCredentials,
   ApiEndpointConfig,
+  ApiEndpointMethod,
   ConnectorInstance,
   PaginationConfig,
   SyncTruncation,
@@ -66,6 +67,7 @@ import {
   MAX_RECORDS_SCANNED,
   MAX_SAMPLES_PER_COLUMN,
 } from "./inference.util.js";
+import { wireMethod } from "./graphql-request.util.js";
 import {
   PageBudget,
   resolveIterator,
@@ -451,7 +453,8 @@ async function fetchEndpointTotalCount(
       ? applyTemplate(endpoint.config.bodyTemplate, vars)
       : undefined;
     const baseInit: RequestInit = {
-      method: endpoint.config.method,
+      // A GraphQL endpoint has no count probe (core refuses it, #1164).
+      method: wireMethod(endpoint.config.method as ApiEndpointMethod),
       ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
       ...(body !== undefined ? { body } : {}),
     };
@@ -735,7 +738,12 @@ async function syncOneEndpoint(
  */
 export function isStreamingEligible(endpoint: ApiEndpoint): boolean {
   const transform = (endpoint.config.transform ?? "").trim();
-  return endpoint.config.pagination === "none" && transform.length === 0;
+  // #1164: a GraphQL response is checked for `errors` as a whole body.
+  return (
+    endpoint.config.method !== "GRAPHQL" &&
+    endpoint.config.pagination === "none" &&
+    transform.length === 0
+  );
 }
 
 /**

@@ -842,6 +842,14 @@ export enum ApiCode {
    */
   REST_API_PAGINATION_PAGE_REPEATED = "REST_API_PAGINATION_PAGE_REPEATED",
   /**
+   * #1164: a GRAPHQL endpoint's response (HTTP 200) carried a non-empty
+   * `errors` array. A failure even alongside partial `data`, so a half
+   * result is never ingested. The message quotes the first upstream
+   * message; `details.messages` holds up to 5 (500 chars each) and
+   * `details.count` all of them. 502.
+   */
+  REST_API_GRAPHQL_ERRORS = "REST_API_GRAPHQL_ERRORS",
+  /**
    * The cursor strategy's `cursorResponsePath` doesn't exist on the
    * first page's response body. On subsequent pages the missing path
    * is interpreted as a termination signal; only the first page
