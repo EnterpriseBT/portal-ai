@@ -299,8 +299,12 @@ describe("StationToolpacksRepository Integration Tests", () => {
       expect(forStation(stationId)).toEqual(["statistics", `org:${packId}`]);
       expect(forStation(otherId)).toEqual(["data_query", "gis"]);
       // Grouped: one station's rows, then the other's.
-      const order = rows.map((r) => r.stationId);
-      expect(order).toEqual([...order].sort());
+      // Grouped: each station's rows form one unbroken run. (Not compared
+      // with a JS sort: Postgres orders text by its collation.)
+      const runs = rows
+        .map((r) => r.stationId)
+        .filter((id, i, all) => i === 0 || all[i - 1] !== id);
+      expect(runs).toHaveLength(2);
     });
   });
 

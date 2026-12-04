@@ -15,6 +15,12 @@ import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { StationToolpackModelFactory } from "@portalai/core/models";
 
 import { organizationToolpacks, stationToolpacks } from "../schema/index.js";
+import type {
+  StationToolpackSelect,
+  StationToolpackInsert,
+} from "../schema/zod.js";
+import { db } from "../client.js";
+import { Repository, type DbClient } from "./base.repository.js";
 
 /**
  * One total order for a station's packs (#1045, #1211): oldest first, then
@@ -28,12 +34,6 @@ const PACK_ORDER = [
   sql`coalesce(${stationToolpacks.builtinSlug}, ${stationToolpacks.organizationToolpackId})`,
   stationToolpacks.id,
 ] as const;
-import type {
-  StationToolpackSelect,
-  StationToolpackInsert,
-} from "../schema/zod.js";
-import { db } from "../client.js";
-import { Repository, type DbClient } from "./base.repository.js";
 
 export interface ReplacePacksPayload {
   /** Built-in pack slugs to enable on the station. */

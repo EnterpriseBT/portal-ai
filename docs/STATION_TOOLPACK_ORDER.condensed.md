@@ -25,7 +25,7 @@
 ## Plan — 1 slice
 
 **Files**
-- Edit: `apps/api/src/db/repositories/station-toolpacks.repository.ts`: a private `ORDER` constant used by both queries; `findByStationIds` gains `orderBy(stationId, …ORDER)`.
+- Edit: `apps/api/src/db/repositories/station-toolpacks.repository.ts`: a module-level `PACK_ORDER` constant used by both queries; `findByStationIds` gains `orderBy(stationId, …ORDER)`.
 - New: `release-notes/unreleased/1211-station-toolpack-order.md` (`kind: fix`: "A station's tool packs are always listed in the same order.").
 
 **Tests** (`cd apps/api && npm run test:integration -- --testPathPattern='station-toolpacks.repository|station-attachments.router'`):
