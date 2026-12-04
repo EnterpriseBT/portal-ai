@@ -24,6 +24,32 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect:
       "troubleshooting:a-toolpack-or-connection-url-is-refused-because-of-its-port",
   },
+  // #1164: the API connector (REST or GraphQL), its limits and failures.
+  {
+    query: "can I connect a graphql api",
+    expect: "faq:can-i-connect-a-rest-or-graphql-api",
+  },
+  {
+    query: "rest api connector",
+    expect: "faq:can-i-connect-a-rest-or-graphql-api",
+  },
+  {
+    query: "my sync stopped early and only imported some records",
+    expect: "troubleshooting:an-api-sync-stopped-before-importing-everything",
+  },
+  {
+    query: "pagination exceeded 1000 pages",
+    expect: "troubleshooting:an-api-sync-fails-at-the-1-000-page-limit",
+  },
+  {
+    query: "graphql errors in my sync",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-returned-graphql-errors",
+  },
+  {
+    query: "the api returned the same cursor twice",
+    expect: "troubleshooting:an-api-sync-fails-because-a-page-repeats",
+  },
   // #1173: a conditional undo the server refused.
   {
     query: "undo share refused",

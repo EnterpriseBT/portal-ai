@@ -86,6 +86,13 @@ describe("RestApiConnectorWorkflowUI — Enter and commit", () => {
     expect(onStepChange).toHaveBeenCalledWith(1);
   });
 
+  it('is titled "Connect an API" (#1164)', async () => {
+    render(<RestApiConnectorWorkflowUI {...makeProps()} />);
+    expect(
+      await screen.findByRole("dialog", { name: /connect an api/i })
+    ).toBeInTheDocument();
+  });
+
   it("has no axe violations when open (#793)", async () => {
     const onStepChange = jest.fn();
     render(<RestApiConnectorWorkflowUI {...makeProps({ onStepChange })} />);

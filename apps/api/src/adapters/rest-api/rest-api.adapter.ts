@@ -1249,7 +1249,7 @@ function toPublicAccountInfo(
   const baseUrl =
     typeof cfg?.baseUrl === "string" && cfg.baseUrl.length > 0
       ? cfg.baseUrl
-      : "REST API";
+      : "API";
   return { identity: baseUrl, metadata: {} };
 }
 

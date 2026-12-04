@@ -176,7 +176,7 @@ export const RestApiConnectorWorkflowUI: React.FC<
     <Modal
       open={open}
       onClose={onClose}
-      title="Connect REST API"
+      title="Connect an API"
       defaultMaximized
       maximizable
       onSubmit={handlePrimary}

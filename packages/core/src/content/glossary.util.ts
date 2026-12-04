@@ -78,10 +78,12 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Connector Definition",
     category: GlossaryCategory.DataSources,
     definition:
-      "A blueprint describing a type of data source you can connect to — File Upload (CSV and Excel files), Google Sheets, Excel on OneDrive, or a REST API.",
+      "A blueprint describing a type of data source you can connect to — File Upload (CSV and Excel files), Google Sheets, Excel on OneDrive, or an API (REST or GraphQL).",
     example:
       "The File Upload connector definition is the template; you can create many file-upload connector instances from it.",
     relatedTerms: ["Connector Instance", "Connector Entity"],
+    // #1164: the API connector, by the names people use for it.
+    aliases: ["API connector", "REST", "GraphQL", "web API"],
   },
   {
     term: "Connector Instance",

@@ -45,7 +45,7 @@ export const USE_CASES: UseCase[] = [
       {
         step: "Connect each system once",
         detail:
-          "Upload the spreadsheet, connect the Google Sheet, point at the REST API. Re-sync any of them when its source changes.",
+          "Upload the spreadsheet, connect the Google Sheet, point at the API. Re-sync any of them when its source changes.",
       },
       {
         step: "Map the fields onto one vocabulary",

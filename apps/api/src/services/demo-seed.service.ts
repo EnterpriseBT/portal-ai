@@ -135,7 +135,7 @@ const INSTANCE_SPECS: Record<
   },
   "rest-api": {
     slug: "rest-api",
-    name: "Demo REST API",
+    name: "Demo API",
     config: {
       baseUrl: "https://www.portalsai.io/demo",
       auth: { mode: "none" },

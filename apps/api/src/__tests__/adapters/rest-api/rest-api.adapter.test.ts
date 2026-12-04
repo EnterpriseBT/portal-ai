@@ -1610,12 +1610,12 @@ describe("restApiAdapter.toPublicAccountInfo", () => {
       ...INSTANCE,
       config: { auth: { mode: "none" } },
     } as never);
-    expect(out.identity).toBe("REST API");
+    expect(out.identity).toBe("API");
   });
 
   it("falls back to a generic label when instance is not provided", () => {
     const out = restApiAdapter.toPublicAccountInfo!(null);
-    expect(out.identity).toBe("REST API");
+    expect(out.identity).toBe("API");
   });
 });
 

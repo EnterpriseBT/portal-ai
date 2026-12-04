@@ -49,7 +49,7 @@ describe("DemoSeedService (integration): counts", () => {
 
     // Instances created (Sandbox is not used until the transactions slice).
     expect(result.instances.map((i) => i.name).sort()).toEqual([
-      "Demo REST API",
+      "Demo API",
       "File Upload — CSV",
       "File Upload — XLSX",
     ]);
@@ -82,7 +82,7 @@ describe("DemoSeedService (integration): counts", () => {
     for (const name of [
       "File Upload — CSV",
       "File Upload — XLSX",
-      "Demo REST API",
+      "Demo API",
     ]) {
       const inst = instanceRows.find((i) => i.name === name);
       expect(inst).toBeDefined();

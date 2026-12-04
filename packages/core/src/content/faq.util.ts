@@ -46,7 +46,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What is Portals AI and what can I do with it?",
     answer:
-      "Portals AI is a workspace for connecting your data sources, normalizing them into a shared vocabulary, and asking questions about them in chat-style sessions called portals. You can pull in data from CSV and Excel files, Google Sheets, Excel on OneDrive, and REST APIs, define how their fields relate, and then explore or analyze the combined data through portals.",
+      "Portals AI is a workspace for connecting your data sources, normalizing them into a shared vocabulary, and asking questions about them in chat-style sessions called portals. You can pull in data from CSV and Excel files, Google Sheets, Excel on OneDrive, and APIs (REST or GraphQL), define how their fields relate, and then explore or analyze the combined data through portals.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Connector Instance", "Station", "Portal"],
   },
@@ -145,9 +145,26 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What's the difference between a connector and an entity?",
     answer:
-      "A connector instance is the live link to a source (your uploaded file, your Google Sheet, your REST API). A connector entity is one specific data object exposed through that connection — a single sheet, table, or collection. One connector instance often surfaces several connector entities.",
+      "A connector instance is the live link to a source (your uploaded file, your Google Sheet, your API). A connector entity is one specific data object exposed through that connection — a single sheet, table, or collection. One connector instance often surfaces several connector entities.",
     category: FAQCategory.Data,
     relatedGlossaryTerms: ["Connector Instance", "Connector Entity"],
+  },
+  {
+    // #1164: the API connector, REST or GraphQL, and its sync limits.
+    question: "Can I connect a REST or GraphQL API?",
+    answer:
+      "Yes, with the API connector. Give it the API's base URL and how to sign in (an API key, a bearer token or basic auth), then add an endpoint for each kind of record you want. A REST endpoint is a GET or POST request; a GraphQL endpoint sends your query and its variables, and can page through results with Relay's pageInfo. Each endpoint can also set Max pages or Max records, so a sync imports only part of a very large source and keeps what it imported.",
+    category: FAQCategory.Data,
+    relatedGlossaryTerms: ["Connector Definition"],
+    aliases: [
+      "api connector",
+      "rest api",
+      "graphql",
+      "connect an api",
+      "relay pagination",
+      "pageinfo",
+      "limit how many records a sync imports",
+    ],
   },
   {
     question: "What are column definitions and why do they matter?",
