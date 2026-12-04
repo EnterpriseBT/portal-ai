@@ -71,6 +71,13 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The web bundle budget (#1131): the initial load at brotli 11 against
+      # apps/web/bundle-budget.json. It reads apps/web/dist, which a turbo
+      # cache hit restores, so a replayed build is measured the same way. A
+      # step, not a job: rule 8 of lint:ci-cache caps concurrent jobs.
+      - name: Web bundle budget
+        run: npm run lint:web-bundle
+
       # Web's build regenerates the route tree and fails on a route file the
       # generator rejects (#899). This catches the other half: a tree, or a
       # route file's id, the generator changes but nobody committed. It runs
