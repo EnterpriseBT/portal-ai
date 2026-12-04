@@ -46,6 +46,8 @@ Pins the contract for [#1131](https://github.com/EnterpriseBT/portal-ai/issues/1
 - The barrels (`modules/D3Widget/index.ts`, `modules/MapWidget/index.ts`) keep their exports, since no eager module imports them after this change. The guard enforces that.
 
 ### `apps/web/src/utils/chunk-reload.util.ts` (new)
+
+> **Changed in code review (#1210).** The built util is `installChunkReloadRecovery(win, readVersion)`. It reloads only when `/version.json` names a different build than the one the page booted on, at most once per page. It uses no storage and never calls `preventDefault`. As first specified, it reloaded on any failed import, which threw away unsaved work on a network blip. It could also loop where storage was blocked, and `preventDefault` resolved the import to `undefined`, which crashed the gates.
 ```ts
 export const CHUNK_RELOAD_KEY = "portalai-chunk-reload-at";
 export const CHUNK_RELOAD_WINDOW_MS = 10_000;
@@ -104,6 +106,8 @@ export function installChunkReloadRecovery(
 - A missing `dist/index.html` is an error naming `npm run build --workspace @portalai/web`.
 
 ### `scripts/publish-web-assets.mjs` (new)
+
+> **Changed in code review (#1210).** Retention is measured from when a build was replaced, through per-deploy manifests in `deploy-manifests/`. It is not measured from an object's `LastModified`, which is its first upload, since `sync` skips unchanged files: a release after a quiet month would have pruned the build live a minute earlier. Kept: the current build, every build deployed inside the window, and the build live when the window opened. Nothing is pruned until the manifests reach back past the window's start. `--invalidation-paths` lists `/` and every file outside `assets/` for the workflows, replacing the four fixed paths below.
 - Usage: `node scripts/publish-web-assets.mjs --bucket <name> --dist apps/web/dist [--retention-days 30] [--dry-run]`. It shells out to `aws` with `execFileSync`, with the same credentials the workflow already has. In order:
   1. `aws s3 sync <dist>/assets s3://<bucket>/assets --cache-control "public, max-age=31536000, immutable"` (no `--delete`).
   2. `aws s3 cp <dist> s3://<bucket> --recursive --exclude "assets/*" --cache-control "no-cache"`.

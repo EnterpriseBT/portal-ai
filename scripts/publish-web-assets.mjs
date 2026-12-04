@@ -10,21 +10,32 @@
  *      (hashed names: a changed file is a new key);
  *   2. everything else (index.html, version.json, config.js, …) → `no-cache`,
  *      always re-uploaded so the header is set from the first deploy on;
- *   3. a sync with --delete outside assets/ removes stale non-asset keys;
- *   4. prune: delete assets/ keys the current build doesn't reference that
- *      were last modified more than --retention-days ago. Versioning keeps
- *      each deleted object as a noncurrent version, as `--delete` always did.
+ *   3. a sync with --delete outside assets/ and deploy-manifests/ removes
+ *      stale entry files;
+ *   4. a manifest of this build's asset keys → deploy-manifests/<time>.json;
+ *   5. prune (see planPrune): delete assets/ keys no build live in the last
+ *      --retention-days referenced, and manifests older than the window needs.
+ *      Versioning keeps each deleted object as a noncurrent version, as
+ *      `--delete` always did.
  * Assets go up before the entry points, so a new index.html never names a
  * chunk that isn't there yet. It refuses to run without a built index.html
  * and assets/, so an empty dist can't prune a live build.
  *
+ * Retention is measured from when a build stopped being live, which only the
+ * manifests know. An object's LastModified is when it was first uploaded, and
+ * `s3 sync` skips unchanged files, so a chunk unchanged since an old release
+ * would look "old" the moment a new release stopped using it.
+ *
  * Usage:
  *   node scripts/publish-web-assets.mjs --bucket <name> [--dist apps/web/dist]
  *        [--retention-days 30] [--dry-run]
+ *   node scripts/publish-web-assets.mjs --invalidation-paths [--dist apps/web/dist]
+ *        prints the CloudFront paths a deploy must invalidate: "/" and every
+ *        file outside assets/ (a directory as "/<dir>/*"), space-separated
  *   node scripts/publish-web-assets.mjs --self-test        (npm run lint:publish-web-assets)
- * The fixtures run first on every invocation.
+ * The fixtures run first on every invocation (quietly for --invalidation-paths).
  * --dry-run prints the upload commands and the prune plan, running only the
- * read-only listing the plan needs.
+ * read-only listings and manifest reads the plan needs.
  */
 
 import { execFileSync } from "node:child_process";
@@ -34,23 +45,47 @@ import { join, sep } from "node:path";
 
 export const ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable";
 export const ENTRY_CACHE_CONTROL = "no-cache";
+export const MANIFEST_PREFIX = "deploy-manifests/";
 export const DELETE_BATCH = 1000;
 const DAY_MS = 86_400_000;
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
 
+/** `deploy-manifests/2026-12-04T01-02-03-456Z.json` ↔ its deploy time. */
+export function manifestKey(deployedAt) {
+  return `${MANIFEST_PREFIX}${new Date(deployedAt).toISOString().replace(/[:.]/g, "-")}.json`;
+}
+export function manifestTime(key) {
+  const m = /^deploy-manifests\/(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.json$/.exec(key);
+  return m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : NaN;
+}
+
 /**
- * The assets/ keys to delete: not in the current build, and last modified
- * more than `retentionDays` before `now`.
- * objects: [{ Key, LastModified }] from list-objects-v2.
+ * What to delete. A build is live from its deploy until the next one. The
+ * kept set is the current build, every build deployed inside the window
+ * (`now − retentionDays` … `now`), and the build that was live when the window
+ * opened (the last one deployed before it). An assets/ key outside that set
+ * is pruned, along with manifests older than that window-opening build.
+ *
+ * Until the manifests reach back past the window's start, nothing is pruned:
+ * a key no manifest names may belong to a build still inside the window.
+ *
+ * objects: [{ Key }] under assets/; manifests: [{ key, deployedAt, keys }].
+ * → { assets: string[], manifests: string[] }
  */
-export function planPrune({ buildKeys, objects, now, retentionDays }) {
-  const live = new Set(buildKeys);
-  const cutoff = now - retentionDays * DAY_MS;
-  return objects
-    .filter((o) => o.Key.startsWith("assets/") && !live.has(o.Key))
-    .filter((o) => Date.parse(o.LastModified) < cutoff)
-    .map((o) => o.Key);
+export function planPrune({ buildKeys, objects, manifests, now, retentionDays }) {
+  const windowStart = now - retentionDays * DAY_MS;
+  const sorted = [...manifests].sort((a, b) => a.deployedAt - b.deployedAt);
+  const before = sorted.filter((m) => m.deployedAt <= windowStart);
+  if (before.length === 0) return { assets: [], manifests: [] };
+
+  const opening = before[before.length - 1];
+  const kept = [opening, ...sorted.filter((m) => m.deployedAt > windowStart)];
+  const live = new Set([...buildKeys, ...kept.flatMap((m) => m.keys)]);
+  return {
+    assets: objects.map((o) => o.Key).filter((key) => key.startsWith("assets/") && !live.has(key)),
+    manifests: before.slice(0, -1).map((m) => m.key),
+  };
 }
 
 /** Split keys into delete-objects batches. */
@@ -66,11 +101,24 @@ export function listBuildKeys(dist) {
   if (!existsSync(root)) return [];
   const walk = (dir, prefix) =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? walk(join(dir, entry.name), `${prefix}${entry.name}/`)
-        : [`${prefix}${entry.name}`]
+      entry.isDirectory() ? walk(join(dir, entry.name), `${prefix}${entry.name}/`) : [`${prefix}${entry.name}`]
     );
   return walk(root, "assets/");
+}
+
+/**
+ * The paths a deploy invalidates: "/" and every file outside assets/, a
+ * subdirectory as "/<dir>/*". Hashed assets need none (a new hash is a new
+ * URL); the rest are few, and an unhashed file the edge cached (a favicon, a
+ * sample download) must not outlive the deploy that changed it.
+ */
+export function invalidationPaths(dist) {
+  const paths = ["/"];
+  for (const entry of readdirSync(dist, { withFileTypes: true })) {
+    if (entry.name === "assets") continue;
+    paths.push(entry.isDirectory() ? `/${entry.name}/*` : `/${entry.name}`);
+  }
+  return paths.sort();
 }
 
 /**
@@ -87,93 +135,106 @@ export function publish({ bucket, dist, retentionDays, dryRun, exec, now, log })
   }
 
   const s3 = `s3://${bucket}`;
-  const uploads = [
-    ["s3", "sync", join(dist, "assets"), `${s3}/assets`, "--cache-control", ASSET_CACHE_CONTROL, "--no-progress"],
-    ["s3", "cp", dist, s3, "--recursive", "--exclude", "assets/*", "--cache-control", ENTRY_CACHE_CONTROL, "--no-progress"],
-    ["s3", "sync", dist, s3, "--exclude", "assets/*", "--delete", "--no-progress"],
-  ];
-  for (const cmd of uploads) {
-    if (dryRun) log(`would run: aws ${cmd.map((x) => (/[\s*]/.test(x) ? JSON.stringify(x) : x)).join(" ")}`);
-    else exec(cmd);
-  }
-
-  const listing = exec(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", "assets/", "--output", "json"]);
-  const objects = (listing ? JSON.parse(listing) : {}).Contents ?? [];
-  const prune = planPrune({ buildKeys, objects, now, retentionDays });
-  log(
-    `prune: ${prune.length} of ${objects.length} assets/ object(s) unreferenced by this build and older than ${retentionDays} days` +
-      (prune.length ? `\n  ${prune.join("\n  ")}` : "")
-  );
-  if (dryRun || prune.length === 0) return { prune };
-
   const tmp = mkdtempSync(join(tmpdir(), "publish-web-"));
   try {
-    batches(prune).forEach((batch, i) => {
+    const manifestFile = join(tmp, "manifest.json");
+    writeFileSync(manifestFile, JSON.stringify({ deployedAt: new Date(now).toISOString(), keys: buildKeys }));
+    const writes = [
+      ["s3", "sync", join(dist, "assets"), `${s3}/assets`, "--cache-control", ASSET_CACHE_CONTROL, "--no-progress"],
+      ["s3", "cp", dist, s3, "--recursive", "--exclude", "assets/*", "--cache-control", ENTRY_CACHE_CONTROL, "--no-progress"],
+      ["s3", "sync", dist, s3, "--exclude", "assets/*", "--exclude", `${MANIFEST_PREFIX}*`, "--delete", "--no-progress"],
+      ["s3", "cp", manifestFile, `${s3}/${manifestKey(now)}`, "--cache-control", ENTRY_CACHE_CONTROL, "--no-progress"],
+    ];
+    for (const cmd of writes) {
+      if (dryRun) log(`would run: aws ${cmd.map((x) => (/[\s*]/.test(x) ? JSON.stringify(x) : x)).join(" ")}`);
+      else exec(cmd);
+    }
+
+    const list = (prefix) => {
+      const out = exec(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", prefix, "--output", "json"]);
+      return (out ? JSON.parse(out) : {}).Contents ?? [];
+    };
+    const objects = list("assets/");
+    const manifests = list(MANIFEST_PREFIX)
+      .map((o) => ({ key: o.Key, deployedAt: manifestTime(o.Key) }))
+      .filter((m) => Number.isFinite(m.deployedAt))
+      .map((m) => ({ ...m, keys: JSON.parse(exec(["s3", "cp", `${s3}/${m.key}`, "-"]) || "{}").keys ?? [] }));
+    if (dryRun) manifests.push({ key: manifestKey(now), deployedAt: now, keys: buildKeys });
+
+    const plan = planPrune({ buildKeys, objects, manifests, now, retentionDays });
+    log(
+      `prune: ${plan.assets.length} of ${objects.length} assets/ object(s) no build live in the last ${retentionDays} days referenced` +
+        ` (${manifests.length} manifest(s); ${plan.manifests.length} superseded)` +
+        (plan.assets.length ? `\n  ${plan.assets.join("\n  ")}` : "")
+    );
+    if (dryRun) return plan;
+
+    batches([...plan.assets, ...plan.manifests]).forEach((batch, i) => {
       const file = join(tmp, `delete-${i}.json`);
       writeFileSync(file, JSON.stringify({ Objects: batch.map((Key) => ({ Key })), Quiet: true }));
       exec(["s3api", "delete-objects", "--bucket", bucket, "--delete", `file://${file}`]);
     });
+    return plan;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-  return { prune };
 }
 
 // ── Self-test ────────────────────────────────────────────────────────────────
 
 const NOW = Date.parse("2026-12-04T00:00:00Z");
-const daysAgo = (d) => new Date(NOW - d * DAY_MS).toISOString();
+const daysAgo = (d) => NOW - d * DAY_MS;
+const m = (d, keys) => ({ key: manifestKey(daysAgo(d)), deployedAt: daysAgo(d), keys });
+const obj = (...keys) => keys.map((Key) => ({ Key }));
+const plan = (o) => planPrune({ now: NOW, retentionDays: 30, ...o });
 
 const FIXTURES = [
   {
-    name: "a key the build references is kept, however old",
-    run: () =>
-      planPrune({
-        buildKeys: ["assets/maplibre-AAAAAAAA.js"],
-        objects: [{ Key: "assets/maplibre-AAAAAAAA.js", LastModified: daysAgo(400) }],
-        now: NOW,
-        retentionDays: 30,
-      }),
-    expect: (r) => r.length === 0,
+    name: "a key the current build references is kept",
+    run: () => plan({ buildKeys: ["assets/a.js"], objects: obj("assets/a.js"), manifests: [m(400, ["assets/a.js"])] }),
+    expect: (r) => r.assets.length === 0,
   },
   {
-    name: "an unreferenced key younger than the window is kept",
-    run: () =>
-      planPrune({
-        buildKeys: [],
-        objects: [{ Key: "assets/index-BBBBBBBB.js", LastModified: daysAgo(29) }],
-        now: NOW,
-        retentionDays: 30,
-      }),
-    expect: (r) => r.length === 0,
+    name: "before the manifests cover the window, nothing is pruned (the first deploys)",
+    run: () => plan({ buildKeys: ["assets/new.js"], objects: obj("assets/old.js", "assets/new.js"), manifests: [m(2, ["assets/new.js"])] }),
+    expect: (r) => r.assets.length === 0 && r.manifests.length === 0,
   },
   {
-    name: "an unreferenced key older than the window is deleted",
-    run: () =>
-      planPrune({
-        buildKeys: ["assets/index-CCCCCCCC.js"],
-        objects: [
-          { Key: "assets/index-BBBBBBBB.js", LastModified: daysAgo(31) },
-          { Key: "assets/index-CCCCCCCC.js", LastModified: daysAgo(0) },
-        ],
-        now: NOW,
-        retentionDays: 30,
-      }),
-    expect: (r) => JSON.stringify(r) === JSON.stringify(["assets/index-BBBBBBBB.js"]),
+    name: "a release after a quiet month keeps the previous release's chunks (the review's case)",
+    // v1.4.0 deployed 33 days ago and was live until now; v1.5.0 deploys now.
+    run: () => plan({ buildKeys: ["assets/v15.js"], objects: obj("assets/v14.js", "assets/v15.js"), manifests: [m(33, ["assets/v14.js"])] }),
+    expect: (r) => r.assets.length === 0,
   },
   {
-    name: "keys outside assets/ are never pruned",
+    name: "a build superseded more than the window ago is pruned",
+    // v1.4.0 (70 days ago) was replaced by v1.5.0 (40 days ago), live until now.
     run: () =>
-      planPrune({
-        buildKeys: [],
-        objects: [
-          { Key: "index.html", LastModified: daysAgo(400) },
-          { Key: "assetsX/old.js", LastModified: daysAgo(400) },
-        ],
-        now: NOW,
-        retentionDays: 30,
+      plan({
+        buildKeys: ["assets/v16.js"],
+        objects: obj("assets/v14.js", "assets/v15.js", "assets/v16.js", "assets/shared.js"),
+        manifests: [m(70, ["assets/v14.js", "assets/shared.js"]), m(40, ["assets/v15.js", "assets/shared.js"])],
       }),
-    expect: (r) => r.length === 0,
+    expect: (r) => JSON.stringify(r.assets) === JSON.stringify(["assets/v14.js"]) && r.manifests.length === 1,
+  },
+  {
+    name: "every build deployed inside the window keeps its keys",
+    run: () =>
+      plan({
+        buildKeys: ["assets/c.js"],
+        objects: obj("assets/a.js", "assets/b.js", "assets/c.js"),
+        manifests: [m(45, ["assets/a.js"]), m(10, ["assets/b.js"])],
+      }),
+    expect: (r) => r.assets.length === 0,
+  },
+  {
+    name: "keys outside assets/ are never pruned as assets",
+    run: () => plan({ buildKeys: [], objects: obj("index.html", "assetsX/old.js"), manifests: [m(60, []), m(40, [])] }),
+    expect: (r) => r.assets.length === 0,
+  },
+  {
+    name: "manifest keys round-trip to their deploy time",
+    run: () => manifestTime(manifestKey(Date.parse("2026-12-04T01:02:03.456Z"))),
+    expect: (t) => t === Date.parse("2026-12-04T01:02:03.456Z"),
   },
   {
     name: "an empty build refuses before any command",
@@ -197,76 +258,84 @@ const FIXTURES = [
     expect: (r) => r.length === 3 && r[0].length === 1000 && r[2].length === 345,
   },
   {
-    name: "--dry-run runs only the read-only listing",
-    run: () => withBuild((dist) => {
-      const calls = [];
-      publish({
-        bucket: "b",
-        dist,
-        retentionDays: 30,
-        dryRun: true,
-        exec: (a) => (calls.push(a), JSON.stringify({ Contents: [{ Key: "assets/old-DDDDDDDD.js", LastModified: daysAgo(90) }] })),
-        now: NOW,
-        log: () => {},
-      });
-      return calls;
-    }),
-    expect: (calls) => calls.length === 1 && calls[0][0] === "s3api" && calls[0][1] === "list-objects-v2",
+    name: "invalidation paths: / and every file outside assets/, a directory as a wildcard",
+    run: () => withBuild((dist) => invalidationPaths(dist)),
+    expect: (r) => JSON.stringify(r) === JSON.stringify(["/", "/index.html", "/samples/*", "/version.json"]),
   },
   {
-    name: "a real run uploads assets first, then entry points, then prunes",
-    run: () => withBuild((dist) => {
-      const calls = [];
-      publish({
-        bucket: "b",
-        dist,
-        retentionDays: 30,
-        dryRun: false,
-        exec: (a) => (calls.push(a), a[1] === "list-objects-v2"
-          ? JSON.stringify({ Contents: [
-              { Key: "assets/index-AAAAAAAA.js", LastModified: daysAgo(400) },
-              { Key: "assets/old-DDDDDDDD.js", LastModified: daysAgo(90) },
-            ] })
-          : ""),
-        now: NOW,
-        log: () => {},
-      });
-      return calls;
-    }),
-    expect: (calls) => {
-      const [assets, entry, stale, list, del] = calls;
+    name: "--dry-run runs only listings and manifest reads",
+    run: () =>
+      withBuild((dist) => {
+        const calls = [];
+        publish({ bucket: "b", dist, retentionDays: 30, dryRun: true, exec: fakeS3(calls), now: NOW, log: () => {} });
+        return calls;
+      }),
+    expect: (calls) =>
+      calls.every((c) => (c[0] === "s3api" && c[1] === "list-objects-v2") || (c[0] === "s3" && c[1] === "cp" && c[3] === "-")),
+  },
+  {
+    name: "a real run uploads assets, entry files, the manifest, then prunes what no recent build used",
+    run: () =>
+      withBuild((dist) => {
+        const calls = [];
+        const plan = publish({ bucket: "b", dist, retentionDays: 30, dryRun: false, exec: fakeS3(calls), now: NOW, log: () => {} });
+        return { calls, plan };
+      }),
+    expect: ({ calls, plan }) => {
+      const [assets, entry, stale, manifest] = calls;
+      const del = calls.find((c) => c[1] === "delete-objects");
       return (
-        calls.length === 5 &&
         assets[1] === "sync" && assets.includes(ASSET_CACHE_CONTROL) && !assets.includes("--delete") && assets[2].endsWith(`${sep}assets`) &&
         entry[1] === "cp" && entry.includes(ENTRY_CACHE_CONTROL) && entry.includes("assets/*") &&
-        stale[1] === "sync" && stale.includes("--delete") && stale.includes("assets/*") &&
-        list[1] === "list-objects-v2" &&
-        del[1] === "delete-objects" && del.some((x) => String(x).startsWith("file://"))
+        stale[1] === "sync" && stale.includes("--delete") && stale.includes("assets/*") && stale.includes(`${MANIFEST_PREFIX}*`) &&
+        manifest[1] === "cp" && manifest[3].startsWith(`s3://b/${MANIFEST_PREFIX}`) &&
+        JSON.stringify(plan.assets) === JSON.stringify(["assets/ancient-DDDDDDDD.js"]) &&
+        del && del.some((x) => String(x).startsWith("file://"))
       );
     },
   },
 ];
 
-/** A throwaway dist with an index.html and one asset. */
+/** A fake `aws`: two old manifests, the oldest one's chunk superseded long ago. */
+function fakeS3(calls) {
+  const manifests = {
+    [manifestKey(daysAgo(70))]: ["assets/ancient-DDDDDDDD.js"],
+    [manifestKey(daysAgo(40))]: ["assets/previous-EEEEEEEE.js"],
+  };
+  return (args) => {
+    calls.push(args);
+    if (args[1] === "list-objects-v2") {
+      const prefix = args[args.indexOf("--prefix") + 1];
+      const keys =
+        prefix === MANIFEST_PREFIX
+          ? Object.keys(manifests)
+          : ["assets/ancient-DDDDDDDD.js", "assets/previous-EEEEEEEE.js", "assets/index-AAAAAAAA.js"];
+      return JSON.stringify({ Contents: keys.map((Key) => ({ Key })) });
+    }
+    if (args[0] === "s3" && args[1] === "cp" && args[3] === "-") {
+      return JSON.stringify({ keys: manifests[args[2].replace("s3://b/", "")] ?? [] });
+    }
+    return "";
+  };
+}
+
+/** A throwaway dist with an index.html, version.json, a samples/ dir and one asset. */
 function withBuild(fn) {
   const dist = mkdtempSync(join(tmpdir(), "publish-web-"));
   try {
     writeFileSync(join(dist, "index.html"), "<!doctype html>");
     writeFileSync(join(dist, "version.json"), "{}");
-    const assets = join(dist, "assets");
-    mkdirIfMissing(assets);
-    writeFileSync(join(assets, "index-AAAAAAAA.js"), "x");
+    mkdirSync(join(dist, "samples"), { recursive: true });
+    writeFileSync(join(dist, "samples", "layouts.csv"), "a");
+    mkdirSync(join(dist, "assets"), { recursive: true });
+    writeFileSync(join(dist, "assets", "index-AAAAAAAA.js"), "x");
     return fn(dist);
   } finally {
     rmSync(dist, { recursive: true, force: true });
   }
 }
 
-function mkdirIfMissing(dir) {
-  mkdirSync(dir, { recursive: true });
-}
-
-function runSelfTest() {
+function runSelfTest({ quiet = false } = {}) {
   let failed = 0;
   for (const fx of FIXTURES) {
     let ok = false;
@@ -287,7 +356,7 @@ function runSelfTest() {
     console.error(`publish-web-assets self-test: ${failed} of ${FIXTURES.length} case(s) failed`);
     return false;
   }
-  console.log(`publish-web-assets self-test: ${FIXTURES.length} case(s) passed`);
+  if (!quiet) console.log(`publish-web-assets self-test: ${FIXTURES.length} case(s) passed`);
   return true;
 }
 
@@ -299,24 +368,32 @@ function arg(name, fallback) {
 }
 
 function main() {
+  const pathsOnly = process.argv.includes("--invalidation-paths");
   // The fixtures run before every publish too: a planner that suddenly
   // prunes referenced keys must fail the deploy, not delete a live chunk.
-  if (!runSelfTest()) process.exit(1);
+  if (!runSelfTest({ quiet: pathsOnly })) process.exit(1);
   if (process.argv.includes("--self-test")) return;
+
+  const dist = arg("--dist", "apps/web/dist");
+  if (pathsOnly) {
+    console.log(invalidationPaths(dist).join(" "));
+    return;
+  }
+
   const bucket = arg("--bucket");
   if (!bucket) {
     console.error("publish-web-assets: --bucket is required");
     process.exit(2);
   }
-  // Uploads stream their output; the listing is captured to plan the prune.
+  // Uploads stream their output; listings and manifest reads are captured.
   const exec = (args) =>
-    args[0] === "s3api" && args[1] === "list-objects-v2"
+    (args[0] === "s3api" && args[1] === "list-objects-v2") || (args[0] === "s3" && args[1] === "cp" && args[3] === "-")
       ? execFileSync("aws", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
       : (execFileSync("aws", args, { stdio: "inherit" }), "");
   try {
     publish({
       bucket,
-      dist: arg("--dist", "apps/web/dist"),
+      dist,
       retentionDays: Number(arg("--retention-days", "30")),
       dryRun: process.argv.includes("--dry-run"),
       exec,

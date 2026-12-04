@@ -29,10 +29,18 @@ const sourceFiles = (dir: string): string[] =>
       : [];
   });
 
-// A statement at column 0 that calls something: `register(…)`, `x.y(…)`,
-// `void init()`, `(() => …)()`. Declarations and exports start with keywords.
+// A statement at column 0 that runs something at load:
+// - a call: `register(…)`, `x.y(…)`, `void init()`, `(() => …)()`;
+// - a member assignment, i.e. a patch: `Foo.prototype.bar = …`,
+//   `globalThis.x = …`, `window["y"] = …`.
+// Declarations and exports start with keywords, so neither matches. A
+// `const x = f(…)` initializer isn't flagged: core's are pure factories
+// (zod schemas, registries built from literals), and a module whose export a
+// page uses keeps its initializers anyway.
 const TOP_LEVEL_CALL =
   /^(?:void\s+|await\s+)?(?:[A-Za-z_$][\w$.]*|\(.*\))\s*\(/;
+const TOP_LEVEL_PATCH =
+  /^[A-Za-z_$][\w$]*(?:\.[\w$]+|\[[^\]]+\])+\s*(?:=(?!=)|\+=|\|\|=|\?\?=)/;
 
 describe("core sideEffects (#1131)", () => {
   it('declares "sideEffects": ["*.css"]', () => {
@@ -42,19 +50,58 @@ describe("core sideEffects (#1131)", () => {
     expect(pkg.sideEffects).toEqual(["*.css"]);
   });
 
-  it("no source module runs a call at load", () => {
+  it("the detectors catch a call and a patch", () => {
+    for (const line of [
+      "registerBuiltin();",
+      "void init();",
+      "Array.prototype.last = function () {};",
+      'globalThis["x"] = 1;',
+    ]) {
+      expect(TOP_LEVEL_CALL.test(line) || TOP_LEVEL_PATCH.test(line)).toBe(
+        true
+      );
+    }
+    for (const line of [
+      "export const x = z.object({});",
+      "const a = b === c;",
+      "  foo.bar = 1;",
+    ]) {
+      expect(TOP_LEVEL_CALL.test(line) || TOP_LEVEL_PATCH.test(line)).toBe(
+        false
+      );
+    }
+  });
+
+  it("no source module runs a call or patch at load", () => {
     const files = sourceFiles(SRC);
     expect(files.length).toBeGreaterThan(100);
-    const offenders = files.flatMap((file) =>
-      readFileSync(file, "utf8")
+    const offenders = files.flatMap((file) => {
+      const text = readFileSync(file, "utf8");
+      // Setting a property on the module's own binding (`X.displayName = …`)
+      // patches nothing outside it, so dropping it with the module is safe.
+      const declaredHere = (line: string): boolean => {
+        const base = /^([A-Za-z_$][\w$]*)/.exec(line)?.[1];
+        return (
+          base !== undefined &&
+          new RegExp(
+            `^(?:export\\s+)?(?:const|let|var|function|class)\\s+${base}\\b`,
+            "m"
+          ).test(text)
+        );
+      };
+      return text
         .split("\n")
         .map((line, i) => ({ line, i }))
-        .filter(({ line }) => TOP_LEVEL_CALL.test(line))
+        .filter(
+          ({ line }) =>
+            TOP_LEVEL_CALL.test(line) ||
+            (TOP_LEVEL_PATCH.test(line) && !declaredHere(line))
+        )
         .map(
           ({ line, i }) =>
             `${path.relative(ROOT, file)}:${i + 1}: ${line.trim()}`
-        )
-    );
+        );
+    });
     expect(offenders).toEqual([]);
   });
 });

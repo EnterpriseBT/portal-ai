@@ -1,14 +1,13 @@
 import { jest } from "@jest/globals";
 
-import {
-  CHUNK_RELOAD_KEY,
-  CHUNK_RELOAD_WINDOW_MS,
-  installChunkReloadRecovery,
-} from "../utils/chunk-reload.util";
+import { installChunkReloadRecovery } from "../utils/chunk-reload.util";
 
-// #1131: a deploy keeps the previous build's chunks for 30 days, so a tab
-// older than that asks for a chunk that's gone. Vite fires `vite:preloadError`
-// when a dynamic import fails; the app reloads once onto the current build.
+// #1131: a deploy keeps the previous builds' chunks for 30 days, so a tab
+// older than that asks for one that's gone. Vite fires `vite:preloadError`
+// when a dynamic import fails. The app reloads onto the new build only when
+// one has been deployed since it booted: a failed import on the current build
+// (a network blip) is left alone, and a reload can't loop, since the reloaded
+// page boots on the deployed version.
 
 type Listener = (event: Event) => void;
 
@@ -33,88 +32,72 @@ const makeWindow = () => {
   return { win, reload, fire, listeners };
 };
 
-const makeStorage = () => {
-  const data = new Map<string, string>();
-  return {
-    getItem: (k: string) => data.get(k) ?? null,
-    setItem: (k: string, v: string) => void data.set(k, v),
-    data,
-  };
+/** Versions /version.json answers, in order (the boot read first). */
+const versions = (...answers: (string | null)[]) => {
+  const queue = [...answers];
+  return jest.fn(async () => (queue.length > 1 ? queue.shift()! : queue[0]));
 };
 
-describe("installChunkReloadRecovery (#1131)", () => {
-  it("reloads on the first failed chunk and records when", () => {
-    const { win, reload, fire } = makeWindow();
-    const storage = makeStorage();
-    installChunkReloadRecovery(win, storage, () => 1_000);
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-    const event = fire();
+describe("installChunkReloadRecovery (#1131)", () => {
+  it("reloads when a newer build has been deployed since boot", async () => {
+    const { win, reload, fire } = makeWindow();
+    installChunkReloadRecovery(win, versions("build-1", "build-2"));
+
+    fire();
+    await settle();
 
     expect(reload).toHaveBeenCalledTimes(1);
-    expect(event.defaultPrevented).toBe(true);
-    expect(storage.data.get(CHUNK_RELOAD_KEY)).toBe("1000");
   });
 
-  it("doesn't reload again within the window, so it can't loop", () => {
+  it("leaves a failed import on the current build alone (a network blip)", async () => {
     const { win, reload, fire } = makeWindow();
-    const storage = makeStorage();
-    storage.setItem(CHUNK_RELOAD_KEY, "1000");
-    installChunkReloadRecovery(
-      win,
-      storage,
-      () => 1_000 + CHUNK_RELOAD_WINDOW_MS - 1
-    );
+    installChunkReloadRecovery(win, versions("build-1", "build-1"));
 
     const event = fire();
+    await settle();
 
     expect(reload).not.toHaveBeenCalled();
-    // The error surfaces as it did before #1131.
+    // The error surfaces to the route as it did before #1131.
     expect(event.defaultPrevented).toBe(false);
   });
 
-  it("reloads again once the window has passed", () => {
+  it("doesn't reload when either version can't be read", async () => {
+    const boot = makeWindow();
+    installChunkReloadRecovery(boot.win, versions(null, "build-2"));
+    boot.fire();
+    const later = makeWindow();
+    installChunkReloadRecovery(later.win, versions("build-1", null));
+    later.fire();
+    await settle();
+
+    expect(boot.reload).not.toHaveBeenCalled();
+    expect(later.reload).not.toHaveBeenCalled();
+  });
+
+  it("reloads once for a burst of failed imports", async () => {
     const { win, reload, fire } = makeWindow();
-    const storage = makeStorage();
-    storage.setItem(CHUNK_RELOAD_KEY, "1000");
-    installChunkReloadRecovery(
-      win,
-      storage,
-      () => 1_000 + CHUNK_RELOAD_WINDOW_MS + 1
-    );
+    installChunkReloadRecovery(win, versions("build-1", "build-2"));
 
     fire();
+    fire();
+    fire();
+    await settle();
 
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("still reloads once when storage throws (private mode)", () => {
-    const { win, reload, fire } = makeWindow();
-    const storage = {
-      getItem: () => {
-        throw new Error("denied");
-      },
-      setItem: () => {
-        throw new Error("denied");
-      },
-    };
-    installChunkReloadRecovery(win, storage, () => 1_000);
-
-    fire();
-    fire();
-
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("the uninstaller removes the listener", () => {
+  it("the uninstaller removes the listener", async () => {
     const { win, reload, fire, listeners } = makeWindow();
     const uninstall = installChunkReloadRecovery(
       win,
-      makeStorage(),
-      () => 1_000
+      versions("build-1", "build-2")
     );
 
     uninstall();
     fire();
+    await settle();
 
     expect(listeners).toHaveLength(0);
     expect(reload).not.toHaveBeenCalled();

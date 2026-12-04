@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 
 import { ensureNotificationsRoot } from "./utils/notifications-root.util";
 import { installChunkReloadRecovery } from "./utils/chunk-reload.util";
+import { fetchVersion } from "./utils/app-version.util";
 import { Application } from "./Application";
 
 // #1131: each module's register util, never its barrel. A barrel re-exports
@@ -29,11 +30,9 @@ registerMarkdownCodeHighlighting();
 
 // A tab older than the deploy's asset retention reloads onto the current build
 // when a lazy chunk is gone, rather than failing the route (#1131).
-// Reading sessionStorage itself throws where site data is blocked.
-installChunkReloadRecovery(window, {
-  getItem: (key) => window.sessionStorage.getItem(key),
-  setItem: (key, value) => window.sessionStorage.setItem(key, value),
-});
+installChunkReloadRecovery(window, () =>
+  fetchVersion().then((stamp) => stamp?.version ?? null)
+);
 
 // The Notifications region toasts and the update notice portal into (#797).
 ensureNotificationsRoot();
