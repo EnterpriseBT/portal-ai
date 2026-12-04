@@ -6,6 +6,7 @@ import { visualSummary } from "@portalai/core/utils";
 import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
+import { useLiveHeight } from "../../utils/use-live-height.util";
 import { TileErrorBoundary } from "../../components/TileErrorBoundary.component";
 import { useScrollRoot } from "../../utils/scroll-root.context";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
@@ -87,7 +88,9 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
   const frameRef = useRef<HTMLDivElement>(null);
   const root = useScrollRoot();
   const inView = useInView(frameRef, { root });
-  const [lastHeight, setLastHeight] = useState(PLACEHOLDER_SEED_HEIGHT);
+  // #1212: the whole live widget's height, measured while it's in view, so
+  // the placeholder (and the Suspense fallback) keeps it when swapped in.
+  const lastHeight = useLiveHeight(frameRef, inView, PLACEHOLDER_SEED_HEIGHT);
   // #1131: the widget's chunk loads lazily and can fail (a network failure,
   // a pruned chunk). The boundary keeps that failure, or a render crash,
   // in this widget instead of the route's error view.
@@ -141,7 +144,6 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
               content={content}
               blockRef={blockRef}
               dataUpdatedAt={dataUpdatedAt}
-              onHeight={setLastHeight}
             />
           </Suspense>
         </TileErrorBoundary>

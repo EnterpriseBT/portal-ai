@@ -47,7 +47,7 @@ jest.unstable_mockModule("../../../api/sdk", () => ({
   },
 }));
 
-const { render, screen, expectNoAxeViolations } =
+const { render, screen, act, expectNoAxeViolations } =
   await import("../../../__tests__/test-utils");
 const { D3WidgetGate } = await import("../D3WidgetGate.component");
 
@@ -132,6 +132,38 @@ describe("D3WidgetGate (#271)", () => {
     expect(
       screen.getByRole("figure", { name: "Sales" })
     ).toHaveAccessibleDescription("Chart: Sales. 5,000 rows; fields x.");
+  });
+
+  // #1212: the placeholder keeps the live widget's whole height (its title,
+  // summary and controls), measured by the gate, not just the chart frame.
+  it("keeps the live widget's measured height when it scrolls out", async () => {
+    const callbacks: (() => void)[] = [];
+    const OriginalRO = global.ResizeObserver;
+    global.ResizeObserver = class {
+      constructor(cb: () => void) {
+        callbacks.push(cb);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { rerender } = render(<D3WidgetGate content={handleContent} />);
+      const frame = (await screen.findByTestId("d3-widget")).parentElement!;
+      Object.defineProperty(frame, "offsetHeight", {
+        configurable: true,
+        value: 475,
+      });
+      act(() => callbacks.forEach((cb) => cb()));
+
+      mockInView = false;
+      rerender(<D3WidgetGate content={handleContent} />);
+      expect(screen.getByTestId("d3-widget-placeholder").style.height).toBe(
+        "475px"
+      );
+    } finally {
+      global.ResizeObserver = OriginalRO;
+    }
   });
 
   it("swaps live → placeholder when it scrolls out of view", async () => {
