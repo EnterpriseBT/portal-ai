@@ -230,6 +230,39 @@ describe("POST /api/connector-instances/:id/test-connection — outbound guard (
   });
 });
 
+// #1163: an instance stored on another port is refused by the runtime guard,
+// reported like any other refused request, with the port named.
+describe("POST /api/connector-instances/:id/test-connection — port rule (#1163)", () => {
+  it("returns { ok: false, code: REST_API_URL_BLOCKED } naming the port, without fetching", async () => {
+    const entityId = await createUsersEndpoint();
+    await db
+      .update(schema.connectorInstances)
+      .set({
+        config: {
+          baseUrl: "https://api.example.com:8443",
+          auth: { mode: "none" },
+        },
+      } as never)
+      .where(eq(schema.connectorInstances.id, restApiInstanceId));
+    const fetchSpy = jest.spyOn(globalThis, "fetch");
+
+    const res = await request(app)
+      .post(`/api/connector-instances/${restApiInstanceId}/test-connection`)
+      .send({ endpointEntityId: entityId });
+
+    expect(res.status).toBe(200);
+    expect(res.body.payload).toMatchObject({
+      ok: false,
+      code: ApiCode.REST_API_URL_BLOCKED,
+    });
+    expect(JSON.stringify(res.body.payload)).toMatch(
+      /port other than 80 or 443/
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
+
 describe("POST /api/connector-instances/:id/test-connection — route guards", () => {
   it("returns 404 TEST_CONNECTION_NOT_SUPPORTED when the adapter doesn't implement testConnection", async () => {
     const res = await request(app)

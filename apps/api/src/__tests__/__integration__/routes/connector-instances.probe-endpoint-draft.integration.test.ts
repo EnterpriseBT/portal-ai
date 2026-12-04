@@ -238,3 +238,33 @@ describe("POST /api/connector-instances/preview-endpoint-page — validation", (
     expect(res.body.details.issues[0].path).toEqual(["baseUrl"]);
   });
 });
+
+// #1163: a draft URL on a port other than 80/443 is refused before any fetch.
+describe("probe-endpoint-draft / preview-endpoint-page — port rule (#1163)", () => {
+  it.each(["probe-endpoint-draft", "preview-endpoint-page"])(
+    "%s refuses https://host:8443 with 400 REST_API_URL_PORT_NOT_ALLOWED",
+    async (route) => {
+      const fetchSpy = jest.fn<typeof fetch>();
+      globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
+      const res = await request(app)
+        .post(`/api/connector-instances/${route}`)
+        .send({ ...validBody, baseUrl: "https://api.example.com:8443" });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe("REST_API_URL_PORT_NOT_ALLOWED");
+      expect(res.body.message).toMatch(/80 and 443/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    }
+  );
+
+  it("accepts the same URL on 443", async () => {
+    globalThis.fetch = jest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse([{ id: "a" }])
+      ) as unknown as typeof globalThis.fetch;
+    const res = await request(app)
+      .post("/api/connector-instances/probe-endpoint-draft")
+      .send({ ...validBody, baseUrl: "https://api.example.com:443" });
+    expect(res.status).toBe(200);
+  });
+});

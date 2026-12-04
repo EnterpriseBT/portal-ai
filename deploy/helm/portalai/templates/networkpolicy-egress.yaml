@@ -1,0 +1,96 @@
+{{- /*
+#1163: an opt-in egress policy for the app's own pods (api, migrate, seed,
+upgrade). Off by default; decided per install in the security review's
+residency checklist. When on, those pods may reach only:
+  - TCP 443/80 anywhere (AI provider, identity, toolpack and REST URLs,
+    which the app also holds to ports 80/443);
+  - DNS in the cluster resolver's namespace;
+  - Postgres, Redis, object storage and the bundled issuer: the bundled pods
+    by selector, or the external services' configured ports;
+  - anything listed in networkPolicy.egress.extraEgress (an AI proxy, an
+    OIDC issuer or an object store on another port).
+An ordinary release resource: the pre-install/pre-upgrade hook Jobs (migrate
+with an external DB, upgrade) run before Helm applies it, so they run under
+the previous release's policy (none on a first install). Change an external
+service's port in two upgrades: add the new port to extraEgress first.
+*/}}
+{{- if .Values.networkPolicy.egress.enabled }}
+{{- $egress := .Values.networkPolicy.egress }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "portalai.fullname" . }}-egress
+  labels:
+    {{- include "portalai.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "portalai.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - api
+          - migrate
+          - seed
+          - upgrade
+  policyTypes:
+    - Egress
+  egress:
+    {{- /* 443/80 anywhere, IPv4 and IPv6. The namespaceSelector peer covers
+         in-cluster pods (an ingress controller in front of the bundled
+         issuer), which some CNIs don't match against an ipBlock. */}}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        - ipBlock:
+            cidr: ::/0
+        - namespaceSelector: {}
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    {{- /* DNS: the cluster resolver's pods, and node-local addresses such as
+         NodeLocal DNSCache's 169.254.20.10, which no selector matches. */}}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $egress.dnsNamespace }}
+        {{- range $egress.dnsIpBlocks }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.postgresql.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "postgresql" "port" 5432) | nindent 4 }}
+    {{- else }}
+    {{- include "portalai.egressToPort" (int .Values.postgresql.external.port) | nindent 4 }}
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "redis" "port" 6379) | nindent 4 }}
+    {{- else }}
+    {{- $redisPort := int (include "portalai.urlPort" (default "" .Values.redis.external.url)) }}
+    {{- if eq $redisPort 0 }}{{- $redisPort = 6379 }}{{- end }}
+    {{- include "portalai.egressToPort" $redisPort | nindent 4 }}
+    {{- end }}
+    {{- if .Values.objectStorage.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "object-storage" "port" 8333) | nindent 4 }}
+    {{- else if .Values.objectStorage.external.endpoint }}
+    {{- $osPort := int (include "portalai.urlPort" .Values.objectStorage.external.endpoint) }}
+    {{- if and (ne $osPort 0) (not (has $osPort (list 80 443))) }}
+    {{- include "portalai.egressToPort" $osPort | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.bundledIssuer.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "keycloak" "port" 8080) | nindent 4 }}
+    {{- end }}
+    {{- with $egress.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

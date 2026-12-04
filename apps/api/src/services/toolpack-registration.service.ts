@@ -210,6 +210,13 @@ export function blockedToApiError(
         `The toolpack server at ${url} answered with a redirect (${err.status}). Toolpack URLs aren't followed through redirects; register the final URL.`,
         details
       );
+    case "disallowed-port": // #1163
+      return new ApiError(
+        502,
+        ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED,
+        `The toolpack URL ${url} uses a port other than 80 or 443, which aren't allowed.`,
+        details
+      );
     case "unresolvable": // the host answered with no address
       return new ApiError(
         502,

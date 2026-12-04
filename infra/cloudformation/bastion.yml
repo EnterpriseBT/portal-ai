@@ -49,6 +49,20 @@ Resources:
       GroupDescription: !Sub "portalai-${Environment} bastion (SSM egress only)"
       VpcId: !ImportValue
         Fn::Sub: "${Environment}-VpcId"
+      # #1163: SSM (and package repos) over HTTPS, and Postgres for the
+      # operators' port-forwarded tunnel. The bastion never talks to Redis.
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: "HTTPS: SSM, package repos (#1163)"
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          DestinationSecurityGroupId: !ImportValue
+            Fn::Sub: "${Environment}-DbSecurityGroupId"
+          Description: "Postgres for the SSM tunnel (#1163)"
       Tags:
         - Key: Name
           Value: !Sub "portalai-${Environment}-bastion-sg"

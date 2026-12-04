@@ -75,6 +75,22 @@
         "audience": { "type": "string", "minLength": 1 }
       }
     },
+    "networkPolicy": {
+      "type": "object",
+      "description": "#1163: opt-in egress NetworkPolicy for the app's pods.",
+      "properties": {
+        "egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "dnsNamespace": { "type": "string", "minLength": 1 },
+            "dnsIpBlocks": { "type": "array", "items": { "type": "string" } },
+            "extraEgress": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
     "minio": {
       "not": {},
       "description": "Replaced by objectStorage (#946)."

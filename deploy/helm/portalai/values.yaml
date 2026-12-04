@@ -270,6 +270,30 @@ ingress:
     enabled: false
     secretName: ""
 
+# #1163: an egress NetworkPolicy for the app's pods (api, migrate, seed,
+# upgrade). Off by default: decide per install (the security review's residency
+# checklist). When on, they may reach TCP 443/80 anywhere, DNS, and Postgres,
+# Redis, object storage and the bundled issuer (bundled pods by selector, or the
+# external services' configured ports). Anything else on another port (an AI
+# proxy via ANTHROPIC_BASE_URL, an OIDC issuer, an object store on a custom
+# port the endpoint URL doesn't name) goes in extraEgress, as NetworkPolicy
+# egress rules, verbatim. Give each rule its ports: a rule with no ports
+# allows every port to its destinations, which undoes the restriction.
+# The migrate (external DB) and upgrade hook Jobs run before Helm applies this
+# policy, so they run under the previous release's (none on a first install):
+# change an external service's port in two upgrades, adding the new port to
+# extraEgress first.
+networkPolicy:
+  egress:
+    enabled: false
+    # Namespace of the cluster DNS (CoreDNS / kube-dns).
+    dnsNamespace: kube-system
+    # Node-local DNS addresses no selector matches (NodeLocal DNSCache's
+    # default). Set [] where the cluster has none.
+    dnsIpBlocks:
+      - 169.254.20.10/32
+    extraEgress: []
+
 # ── Bundled identity issuer (Keycloak) ───────────────────────────────────
 # Optional OIDC issuer for residency installs with no customer IdP: the
 # official Keycloak image, a realm imported at start with one public SPA

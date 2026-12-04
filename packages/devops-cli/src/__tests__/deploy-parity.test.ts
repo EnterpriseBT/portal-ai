@@ -3339,3 +3339,90 @@ describe("every S3 access-log destination can receive and expires its logs (#120
     expect(wrong).toEqual([]);
   });
 });
+
+// #1163: egress is declared, not AWS's allow-all default. The API task keeps
+// HTTPS/HTTP out plus the database and cache by security group; the bastion
+// keeps SSM and the database. Every other security group either declares
+// egress or is exempt here with a reason, so a new one can't inherit
+// allow-all unnoticed.
+describe("security-group egress is declared (#1163)", () => {
+  type Rule = Record<string, unknown>;
+  type Sg = {
+    Type: string;
+    Properties: { SecurityGroupEgress?: Rule[] } & Record<string, unknown>;
+  };
+  const templates = fs
+    .readdirSync(path.join(ROOT, "infra/cloudformation"))
+    .filter((f) => /\.ya?ml$/.test(f));
+  const load = (file: string) =>
+    (
+      parseDocument(
+        fs.readFileSync(path.join(ROOT, "infra/cloudformation", file), "utf8"),
+        { logLevel: "silent" }
+      ).toJS({ maxAliasCount: -1 }) as { Resources?: Record<string, Sg> }
+    ).Resources ?? {};
+  /** A rule as (protocol, from, to, destination), the destination named by
+   *  its CIDR or by the export a security-group import names. */
+  const shape = (r: Rule) => {
+    const port = (v: unknown) =>
+      typeof v === "number"
+        ? v
+        : JSON.stringify(v).includes("RedisTlsPort")
+          ? "redis-port"
+          : v;
+    const dest =
+      (r.CidrIp as string | undefined) ??
+      JSON.stringify(r.DestinationSecurityGroupId).match(
+        /(DbSecurityGroupId|CacheSecurityGroupId)/
+      )?.[1] ??
+      "?";
+    return [r.IpProtocol, port(r.FromPort), port(r.ToPort), dest];
+  };
+
+  it("the API task: HTTPS and HTTP out, Postgres and Redis to their security groups, nothing else", () => {
+    const egress =
+      load("backend.yml").ECSSecurityGroup.Properties.SecurityGroupEgress ?? [];
+    expect(egress.map(shape)).toEqual([
+      ["tcp", 443, 443, "0.0.0.0/0"],
+      ["tcp", 80, 80, "0.0.0.0/0"],
+      ["tcp", 5432, 5432, "DbSecurityGroupId"],
+      ["tcp", "redis-port", "redis-port", "CacheSecurityGroupId"],
+    ]);
+  });
+
+  it("the bastion: HTTPS out for SSM and Postgres to the database, nothing else", () => {
+    const egress =
+      load("bastion.yml").BastionSecurityGroup.Properties.SecurityGroupEgress ??
+      [];
+    expect(egress.map(shape)).toEqual([
+      ["tcp", 443, 443, "0.0.0.0/0"],
+      ["tcp", 5432, 5432, "DbSecurityGroupId"],
+    ]);
+  });
+
+  // Managed services (RDS, ElastiCache) don't originate connections; the ALB
+  // only forwards to its targets, and tightening it is a separate change.
+  const EXEMPT: Record<string, string> = {
+    "database.yml#DBSecurityGroup": "RDS doesn't originate connections",
+    "cache.yml#CacheSecurityGroup": "ElastiCache doesn't originate connections",
+    "backend.yml#ALBSecurityGroup":
+      "forwards only to its targets; tightening it is separate from #1163",
+  };
+
+  it("every security group declares egress or is exempt with a reason", () => {
+    const groups = templates.flatMap((file) =>
+      Object.entries(load(file))
+        .filter(([, r]) => r.Type === "AWS::EC2::SecurityGroup")
+        .map(([id, r]) => ({ key: `${file}#${id}`, r }))
+    );
+    expect(groups.length).toBeGreaterThanOrEqual(5);
+    const undeclared = groups
+      .filter(({ r }) => !r.Properties.SecurityGroupEgress?.length)
+      .map(({ key }) => key)
+      .filter((key) => !(key in EXEMPT));
+    expect(undeclared).toEqual([]);
+    // An exemption that no longer matches a real group is stale.
+    const keys = new Set(groups.map((g) => g.key));
+    expect(Object.keys(EXEMPT).filter((k) => !keys.has(k))).toEqual([]);
+  });
+});

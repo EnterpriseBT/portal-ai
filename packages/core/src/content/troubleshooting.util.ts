@@ -212,6 +212,24 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1163: org URLs must use port 80 or 443, the only ports the service
+    // reaches out on.
+    symptom: "A toolpack or connection URL is refused because of its port",
+    cause:
+      "Toolpack and REST API connection URLs must use port 80 or 443. A URL on any other port (for example https://api.example.com:8443) is refused when you register it or save it, with a message naming the allowed ports. A toolpack or connection saved before this rule fails its next tool call, refresh, test or sync, with a message saying its port isn't allowed.",
+    fix: "Serve the endpoint on port 443 (or 80 for http), for example behind a reverse proxy or load balancer, then update the URL to drop the port.",
+    related: [{ surface: "glossary", title: "Custom Toolpack" }],
+    aliases: [
+      "port not allowed",
+      "only ports 80 and 443",
+      "8443",
+      "8080",
+      "custom port",
+      "non-standard port",
+      "url port refused",
+    ],
+  },
+  {
     symptom: "Something couldn't reach the server",
     cause:
       "The app got no answer from the server: your connection dropped, or the service was briefly unavailable. A change may still have been saved if the connection dropped after it was sent.",

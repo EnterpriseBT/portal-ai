@@ -51,6 +51,11 @@ const defaultProps = {
 };
 
 describe("EditToolpackDialogUI", () => {
+  it("tells the user each endpoint takes port 80 or 443 only (#1163)", () => {
+    render(<EditToolpackDialogUI {...defaultProps} />);
+    expect(screen.getAllByText(/Port 80 or 443 only\./)).toHaveLength(3);
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
   });

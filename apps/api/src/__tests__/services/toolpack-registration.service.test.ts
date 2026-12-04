@@ -583,6 +583,27 @@ describe("ToolpackRegistrationService", () => {
       }
     });
 
+    it("maps a refused port to TOOLPACK_URL_PORT_NOT_ALLOWED (#1163)", async () => {
+      mockFetch.mockRejectedValue(
+        new TypeError("fetch failed", {
+          cause: new OutboundFetchBlockedError(
+            "disallowed-port",
+            "https://example.com:8443/schema"
+          ),
+        })
+      );
+      const err = await ToolpackRegistrationService.fetchSchema(
+        "https://example.com:8443/schema",
+        undefined
+      ).catch((e: unknown) => e);
+      expect(err).toMatchObject({
+        status: 502,
+        code: ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED,
+        details: { reason: "disallowed-port" },
+      });
+      expect((err as Error).message).toMatch(/port other than 80 or 443/);
+    });
+
     it("still registers without metadata when the metadata host doesn't resolve", async () => {
       mockFetch.mockRejectedValue(
         new TypeError("fetch failed", {

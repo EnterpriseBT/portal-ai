@@ -299,7 +299,7 @@ export const EditToolpackDialogUI: React.FC<EditToolpackDialogUIProps> = ({
           error={touched.schemaUrl && !!fieldError("endpoints.schema")}
           helperText={
             (touched.schemaUrl && fieldError("endpoints.schema")) ||
-            "Editing endpoints triggers a re-fetch of the cached schema."
+            "Editing endpoints triggers a re-fetch of the cached schema. Port 80 or 443 only."
           }
           slotProps={{
             htmlInput: {
@@ -315,7 +315,10 @@ export const EditToolpackDialogUI: React.FC<EditToolpackDialogUIProps> = ({
           onChange={(e) => handleChange("runtimeUrl", e.target.value)}
           onBlur={blurUnlessDialogControl(() => handleBlur("runtimeUrl"))}
           error={touched.runtimeUrl && !!fieldError("endpoints.runtime")}
-          helperText={touched.runtimeUrl && fieldError("endpoints.runtime")}
+          helperText={
+            (touched.runtimeUrl && fieldError("endpoints.runtime")) ||
+            "Port 80 or 443 only."
+          }
           slotProps={{
             htmlInput: {
               "aria-invalid":
@@ -328,6 +331,7 @@ export const EditToolpackDialogUI: React.FC<EditToolpackDialogUIProps> = ({
           label="Metadata endpoint (optional)"
           value={form.metadataUrl}
           onChange={(e) => handleChange("metadataUrl", e.target.value)}
+          helperText="Port 80 or 443 only."
           fullWidth
         />
         <Stack spacing={0.75}>
