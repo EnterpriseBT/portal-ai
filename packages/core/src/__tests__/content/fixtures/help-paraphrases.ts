@@ -8,6 +8,17 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1163: an org URL refused for its port.
+  {
+    query: "my toolpack url port isn't allowed",
+    expect:
+      "troubleshooting:a-toolpack-or-connection-url-is-refused-because-of-its-port",
+  },
+  {
+    query: "rest api connection on port 8443 refused",
+    expect:
+      "troubleshooting:a-toolpack-or-connection-url-is-refused-because-of-its-port",
+  },
   // #1173: a conditional undo the server refused.
   {
     query: "undo share refused",
