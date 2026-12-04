@@ -1,4 +1,11 @@
-import React, { Suspense, useId, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Box } from "@mui/material";
 
 import { GeoBlockContentSchema } from "@portalai/core/contracts";
@@ -6,6 +13,7 @@ import { visualSummary } from "@portalai/core/utils";
 import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
+import { useLiveHeight } from "../../utils/use-live-height.util";
 import { TileErrorBoundary } from "../../components/TileErrorBoundary.component";
 import { useScrollRoot } from "../../utils/scroll-root.context";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
@@ -85,7 +93,24 @@ export const MapWidgetGate: React.FC<MapWidgetGateProps> = ({
   const frameRef = useRef<HTMLDivElement>(null);
   const root = useScrollRoot();
   const inView = useInView(frameRef, { root });
-  const [lastHeight, setLastHeight] = useState(PLACEHOLDER_SEED_HEIGHT);
+  // #1212: the whole live widget's height, measured while it's in view, so
+  // the placeholder (and the Suspense fallback) keeps it when swapped in.
+  // Measured only once the live widget has drawn, so a remount's short
+  // loading state never overwrites the drawn height (#1212 code review).
+  // Leaving view unmounts the widget, so its readiness resets with it
+  // (adjusted during render, React's pattern for state derived from a prop).
+  const [ready, setReady] = useState(false);
+  const [wasInView, setWasInView] = useState(inView);
+  if (wasInView !== inView) {
+    setWasInView(inView);
+    if (!inView) setReady(false);
+  }
+  const markReady = useCallback(() => setReady(true), []);
+  const lastHeight = useLiveHeight(
+    frameRef,
+    inView && ready,
+    PLACEHOLDER_SEED_HEIGHT
+  );
   // #1131: the widget's chunk loads lazily and can fail (a network failure,
   // a pruned chunk). The boundary keeps that failure, or a render crash,
   // in this widget instead of the route's error view.
@@ -140,7 +165,7 @@ export const MapWidgetGate: React.FC<MapWidgetGateProps> = ({
               content={content}
               blockRef={blockRef}
               dataUpdatedAt={dataUpdatedAt}
-              onHeight={setLastHeight}
+              onReady={markReady}
             />
           </Suspense>
         </TileErrorBoundary>

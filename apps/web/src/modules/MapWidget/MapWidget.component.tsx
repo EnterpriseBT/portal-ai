@@ -143,7 +143,9 @@ export interface MapWidgetUIProps {
    *  flips to a degraded chip while the map keeps its last-good data. */
   degraded?: boolean;
   status?: "loading" | "ready" | "error" | "refreshing";
-  onHeight?: (height: number) => void;
+  /** #1212: the map has its rows (or failed), so the gate may measure its
+   *  height for the offscreen placeholder. Not while it's still loading. */
+  onReady?: () => void;
   /** The install-wide basemap (#910); `custom`/`none` override the spec's.
    *  Pass a stable reference — the map is rebuilt when it changes. */
   installBasemap?: InstallBasemap;
@@ -175,11 +177,15 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   notRefreshable = false,
   degraded = false,
   status = "ready",
-  onHeight,
+  onReady,
   installBasemap = DEFAULT_INSTALL_BASEMAP,
   layout = "stacked",
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
+  // #1212: settled once it isn't loading: its figure has its final shape.
+  useEffect(() => {
+    if (status !== "loading") onReady?.();
+  }, [status, onReady]);
   const colours =
     coloursProp ??
     THEME_MAP[mode === "dark" ? "brand.dark" : "brand"].palette.dataViz;
@@ -528,7 +534,6 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           }
         }
       });
-      onHeight?.(MAP_HEIGHT);
     } catch {
       // Construction failure (e.g. no WebGL) — chrome still renders.
     }
@@ -563,7 +568,6 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     mlLayers,
     colorByForLayer,
     bounds,
-    onHeight,
     installBasemap,
     keysHintId,
   ]);
@@ -947,13 +951,14 @@ export interface MapWidgetProps {
   /** Epoch ms the block was persisted. Not shown: a stored map shows the
    *  time of the read that drew it (#1038). */
   dataUpdatedAt?: number;
-  onHeight?: (height: number) => void;
+  /** #1212: see `MapWidgetUIProps.onReady`. */
+  onReady?: () => void;
 }
 
 export const MapWidget: React.FC<MapWidgetProps> = ({
   content,
   blockRef,
-  onHeight,
+  onReady,
 }) => {
   const muiTheme = useTheme();
   const mode = muiTheme.palette.mode === "dark" ? "dark" : "light";
@@ -1014,6 +1019,7 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
         summary="This map couldn't be read."
         error="Invalid map block content."
         status="error"
+        onReady={onReady}
       />
     );
   }
@@ -1125,8 +1131,8 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
       degraded={refreshError != null && rows.length > 0}
       status={status}
       lastUpdatedAt={lastUpdatedAt}
-      onHeight={onHeight}
       installBasemap={installBasemap}
+      onReady={onReady}
     />
   );
 };

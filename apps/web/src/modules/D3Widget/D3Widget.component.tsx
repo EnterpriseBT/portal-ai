@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Box, CircularProgress, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 
@@ -70,9 +70,9 @@ export interface D3WidgetUIProps {
   /** Fetch or sandbox error — replaces the chart area. */
   error: string | null;
   onFrameError: (event: { message: string }) => void;
-  /** Last rendered content height, forwarded from the sandbox frame (#271) —
-   *  the gate reuses it to size a torn-down widget's placeholder. */
-  onHeight?: (height: number) => void;
+  /** #1212: the chart has drawn (or failed), so the gate may measure its
+   *  height for the offscreen placeholder. Not while it's still loading. */
+  onReady?: () => void;
   // ── refresh affordance (#270) ──
   /** Show the always-present manual refresh control (persisted widgets). */
   canRefresh?: boolean;
@@ -111,7 +111,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   loading,
   error,
   onFrameError,
-  onHeight,
+  onReady,
   canRefresh = false,
   isRefreshing = false,
   onRefresh,
@@ -121,6 +121,11 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   status = "ready",
   frameKey,
 }) => {
+  // #1212: a failed chart never draws, but its error is what stays on screen.
+  useEffect(() => {
+    if (error) onReady?.();
+  }, [error, onReady]);
+
   // #340: display the TRUE matched total (fallback to totalRows for pre-#340
   // blocks); "N+" only when it's a lower bound, not exact.
   const matched = matchedCount ?? totalRows;
@@ -188,7 +193,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
             params={params}
             theme={theme}
             batches={batches}
-            onRendered={(event) => onHeight?.(event.height)}
+            onRendered={() => onReady?.()}
             onError={onFrameError}
           />
         </div>
@@ -227,15 +232,14 @@ export interface D3WidgetProps {
   /** Epoch ms the block was persisted (the message's `created`). Not shown:
    *  a persisted chart shows the time of the read that drew it (#1038). */
   dataUpdatedAt?: number;
-  /** Forwarded rendered height (#271) — the gate reuses it to size the
-   *  placeholder when the widget is torn down offscreen. */
-  onHeight?: (height: number) => void;
+  /** #1212: see `D3WidgetUIProps.onReady`. */
+  onReady?: () => void;
 }
 
 export const D3Widget: React.FC<D3WidgetProps> = ({
   content,
   blockRef,
-  onHeight,
+  onReady,
 }) => {
   const muiTheme = useTheme();
   const sandboxTheme = useMemo(() => buildSandboxTheme(muiTheme), [muiTheme]);
@@ -444,7 +448,6 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
       loading={loading}
       error={error}
       onFrameError={(event) => setFrameError(event.message)}
-      onHeight={onHeight}
       canRefresh={refreshAllowed && !notRefreshable}
       isRefreshing={isRefreshing}
       onRefresh={refresh}
@@ -455,6 +458,7 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
       degraded={refreshError != null && hasData}
       status={status}
       frameKey={frameKey}
+      onReady={onReady}
     />
   );
 };
