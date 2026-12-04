@@ -1,4 +1,4 @@
-import _ from "lodash";
+import { merge } from "lodash-es";
 import { z } from "zod";
 import { DateFactory, IDFactory, UUIDv4Factory } from "../utils/index.js";
 
@@ -45,7 +45,7 @@ export abstract class AbstractModel<T> {
   }
 
   update(data: Partial<T>) {
-    this._model = _.merge({}, this._model, data);
+    this._model = merge({}, this._model, data);
     return this;
   }
 }
