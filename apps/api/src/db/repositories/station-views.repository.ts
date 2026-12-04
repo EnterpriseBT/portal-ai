@@ -14,6 +14,19 @@ import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
 import type { StationViewSelect, StationViewInsert } from "../schema/zod.js";
 
+/**
+ * One total order for a station's views (#1215): the oldest attachment
+ * first, then the view id, then the row id. A live (station, view) pair is
+ * unique, so the first two settle it; the id keeps it total. findMany adds
+ * no ORDER BY of its own, so these reads used to come back in whatever order
+ * Postgres found the rows.
+ */
+const VIEW_ORDER = [
+  stationViews.created,
+  stationViews.curatedViewId,
+  stationViews.id,
+] as const;
+
 export class StationViewsRepository extends Repository<
   typeof stationViews,
   StationViewSelect,
@@ -23,12 +36,16 @@ export class StationViewsRepository extends Repository<
     super(stationViews);
   }
 
-  /** Non-deleted view attachments for a station. */
+  /** Non-deleted view attachments for a station, in `VIEW_ORDER`. */
   async findByStationId(
     stationId: string,
     client: DbClient = db
   ): Promise<StationViewSelect[]> {
-    return this.findMany(eq(stationViews.stationId, stationId), {}, client);
+    return (await (client as typeof db)
+      .select()
+      .from(stationViews)
+      .where(this.withSoftDelete(eq(stationViews.stationId, stationId)))
+      .orderBy(...VIEW_ORDER)) as StationViewSelect[];
   }
 
   /** #1036: non-deleted view attachments for many stations, in one query. */
@@ -37,11 +54,12 @@ export class StationViewsRepository extends Repository<
     client: DbClient = db
   ): Promise<StationViewSelect[]> {
     if (stationIds.length === 0) return [];
-    return this.findMany(
-      inArray(stationViews.stationId, stationIds),
-      {},
-      client
-    );
+    // Each station's views together, each in `VIEW_ORDER`.
+    return (await (client as typeof db)
+      .select()
+      .from(stationViews)
+      .where(this.withSoftDelete(inArray(stationViews.stationId, stationIds)))
+      .orderBy(stationViews.stationId, ...VIEW_ORDER)) as StationViewSelect[];
   }
 
   /**
