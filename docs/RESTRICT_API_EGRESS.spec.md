@@ -140,7 +140,9 @@ When enabled, one `NetworkPolicy` with `policyTypes: [Egress]` selects the pods 
 
 ### `apps/api/src/scripts/inventory-outbound-ports.ts` (new)
 
-A read-only script that prints `{orgId, kind: "toolpack"|"rest", id, name, url, port}` for every `organization_toolpacks.url` and REST `connector_instances.config->>'baseUrl'` whose effective port isn't 80/443, excluding soft-deleted rows. It's run against app-dev and prod by the operator; the output, with ids only and no org names, is recorded on #1163 before the SG rules merge.
+*As built (slice 3):* its own small port parser with production semantics, not `disallowedPort`, so a standalone read-only script doesn't load the API's environment module. It reads rows from `DATABASE_URL`, or as JSON on stdin from `portalops db psql` (`--print-sql` gives the query), since the AWS databases are reached through the bastion.
+
+A read-only script that prints `{orgId, kind: "toolpack"|"rest", id, url, port}` (no names) for every `organization_toolpacks.url` and REST `connector_instances.config->>'baseUrl'` whose effective port isn't 80/443, excluding soft-deleted rows. It's run against app-dev and prod by the operator; the output, with ids only and no org names, is recorded on #1163 before the SG rules merge.
 
 ### Docs
 
