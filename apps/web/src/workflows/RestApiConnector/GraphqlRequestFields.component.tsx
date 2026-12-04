@@ -5,12 +5,18 @@
  * the draft, touched state and errors.
  */
 
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 
 import TextField from "@mui/material/TextField";
 import { Stack } from "@portalai/core/ui";
 
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
+import { TemplatePlaceholderChipsUI } from "./TemplatePlaceholderChips.component";
+import {
+  TEMPLATE_PLACEHOLDERS,
+  insertJsonPlaceholder,
+  type TemplatePlaceholder,
+} from "./utils/template-insert.util";
 
 export interface GraphqlRequestFieldsUIProps {
   query: string;
@@ -42,6 +48,31 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
   const queryInvalid = queryTouched && !!queryError;
   const variablesInvalid = variablesTouched && !!variablesError;
 
+  // #1164: a placeholder chip inserts at the Variables caret. Until the
+  // field has had focus its caret means nothing, so the chip appends.
+  const variablesRef = useRef<HTMLTextAreaElement | null>(null);
+  const variablesHadFocus = useRef(false);
+  const pendingCaret = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    const el = variablesRef.current;
+    if (pendingCaret.current === null || !el) return;
+    el.focus();
+    el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  }, [variables]);
+
+  const insertPlaceholder = (name: TemplatePlaceholder) => {
+    const el = variablesRef.current;
+    const start =
+      el && variablesHadFocus.current ? el.selectionStart : variables.length;
+    const end =
+      el && variablesHadFocus.current ? el.selectionEnd : variables.length;
+    const next = insertJsonPlaceholder(variables, start, end, name);
+    pendingCaret.current = next.caret;
+    onVariablesChange(next.text);
+  };
+
   return (
     <Stack spacing={2} data-testid="graphql-request-fields">
       <TextField
@@ -61,7 +92,7 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
         error={queryInvalid}
         helperText={
           (queryTouched && queryError) ||
-          "Sent as written. With Relay pagination, the cursor variable is set for you."
+          "Sent as written: placeholders go in Variables, never in the query."
         }
         slotProps={{
           htmlInput: {
@@ -80,13 +111,17 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
           onVariablesChange(e.target.value)
         }
         onBlur={blurUnlessDialogControl(onVariablesBlur)}
+        onFocus={() => {
+          variablesHadFocus.current = true;
+        }}
+        inputRef={variablesRef}
         multiline
         minRows={3}
         fullWidth
         error={variablesInvalid}
         helperText={
           (variablesTouched && variablesError) ||
-          'Optional. Use "{{cursor}}" or "{{pageNumber}}" as a whole value to page by hand.'
+          "Optional. A placeholder is replaced by a typed value on each page. With Relay, the cursor variable is set for you."
         }
         slotProps={{
           htmlInput: {
@@ -96,6 +131,10 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
           },
           inputLabel: { shrink: true },
         }}
+      />
+      <TemplatePlaceholderChipsUI
+        placeholders={TEMPLATE_PLACEHOLDERS}
+        onInsert={insertPlaceholder}
       />
     </Stack>
   );

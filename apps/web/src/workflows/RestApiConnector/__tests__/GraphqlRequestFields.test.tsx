@@ -36,8 +36,13 @@ describe("GraphqlRequestFieldsUI (#1164)", () => {
       screen.getByRole("textbox", { name: /variables \(json\)/i })
     ).not.toBeRequired();
     expect(
-      screen.getByText(/the cursor variable is set for you/i)
-    ).toBeInTheDocument();
+      screen.getByRole("textbox", { name: /^query/i })
+    ).toHaveAccessibleDescription(/placeholders go in variables/i);
+    expect(
+      screen.getByRole("textbox", { name: /variables \(json\)/i })
+    ).toHaveAccessibleDescription(
+      /with relay, the cursor variable is set for you/i
+    );
     await expectNoAxeViolations(container);
   });
 
@@ -96,5 +101,32 @@ describe("GraphqlRequestFieldsUI (#1164)", () => {
     expect(
       screen.getByRole("textbox", { name: /^query/i })
     ).toHaveAccessibleDescription("Enter a GraphQL query.");
+  });
+});
+
+describe("GraphqlRequestFieldsUI — placeholder chips (#1164)", () => {
+  it("inserts a quoted placeholder at the Variables caret", async () => {
+    const props = makeProps({ variables: '{ "first": 50, "after":  }' });
+    render(<GraphqlRequestFieldsUI {...props} />);
+    const variables = screen.getByRole("textbox", {
+      name: /variables \(json\)/i,
+    }) as HTMLTextAreaElement;
+    variables.focus();
+    variables.setSelectionRange(24, 24);
+    await userEvent.click(
+      screen.getByRole("button", { name: /insert \{\{cursor\}\}/i })
+    );
+    expect(props.onVariablesChange).toHaveBeenCalledWith(
+      '{ "first": 50, "after": "{{cursor}}" }'
+    );
+  });
+
+  it("appends when the field hasn't had focus", async () => {
+    const props = makeProps({ variables: "" });
+    render(<GraphqlRequestFieldsUI {...props} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: /insert \{\{pageNumber\}\}/i })
+    );
+    expect(props.onVariablesChange).toHaveBeenCalledWith('"{{pageNumber}}"');
   });
 });

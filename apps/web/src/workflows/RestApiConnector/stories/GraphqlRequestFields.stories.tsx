@@ -1,7 +1,33 @@
+import { useState } from "react";
+
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
-import { GraphqlRequestFieldsUI } from "../GraphqlRequestFields.component";
+import {
+  GraphqlRequestFieldsUI,
+  type GraphqlRequestFieldsUIProps,
+} from "../GraphqlRequestFields.component";
+
+/** Holds the text, so typing and the placeholder chips work. */
+function Interactive(args: GraphqlRequestFieldsUIProps) {
+  const [query, setQuery] = useState(args.query);
+  const [variables, setVariables] = useState(args.variables);
+  return (
+    <GraphqlRequestFieldsUI
+      {...args}
+      query={query}
+      variables={variables}
+      onQueryChange={(value) => {
+        setQuery(value);
+        args.onQueryChange(value);
+      }}
+      onVariablesChange={(value) => {
+        setVariables(value);
+        args.onVariablesChange(value);
+      }}
+    />
+  );
+}
 
 const QUERY = `query($after: String) {
   repository(owner: "octocat", name: "hello-world") {
@@ -15,6 +41,7 @@ const QUERY = `query($after: String) {
 const meta = {
   title: "Workflows/RestApiConnector/GraphqlRequestFields",
   component: GraphqlRequestFieldsUI,
+  render: (args) => <Interactive {...args} />,
   args: {
     query: "",
     variables: "",
