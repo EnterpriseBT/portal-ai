@@ -296,3 +296,30 @@ app's own DATABASE_URL. Call with the root context; `name` is fixed.
   securityContext:
     {{- toYaml .Values.containerSecurityContext | nindent 4 }}
 {{- end -}}
+
+{{/*
+#1163: one egress rule to a bundled component's pods on a port. Call with
+  (dict "root" . "component" "postgresql" "port" 5432)
+*/}}
+{{- define "portalai.egressToComponent" -}}
+- to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: {{ .root.Release.Name }}
+          app.kubernetes.io/component: {{ .component }}
+  ports:
+    - protocol: TCP
+      port: {{ .port }}
+{{- end -}}
+
+{{/*
+#1163: one egress rule to an external service's port, anywhere.
+*/}}
+{{- define "portalai.egressToPort" -}}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+  ports:
+    - protocol: TCP
+      port: {{ . }}
+{{- end -}}

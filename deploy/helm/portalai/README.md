@@ -161,6 +161,9 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `objectStorage.bucket` | `portalai-uploads` | Bundled bucket, created by a post-install/post-upgrade Job. It isn't versioned, so the API's deletes (on import, and the hourly sweep of uploads left uncommitted for 24 h) remove an upload at once; it has no expiry rule of its own, so an upload whose delete failed stays until removed by hand. |
 | `objectStorage.auth.accessKey` / `.secretKey` | `portalai` / `""` | The app's S3 credentials, scoped to the bucket. The secret key is generated on first install and kept in the `<release>-portalai-s3` Secret unless set. |
 | `objectStorage.external.*` | see values | External S3 endpoint/region/bucket/path style. Credentials come from `secrets` (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`) or the pod's cloud identity. Uploads are transient (deleted on import; uploads left uncommitted for 24 h are deleted by an hourly sweep), so give the bucket an expiry rule: current objects after 7 days and, if it is versioned, noncurrent versions after 1 day, or a deleted upload's bytes stay. |
+| `networkPolicy.egress.enabled` | `false` | Opt-in egress `NetworkPolicy` for the api, migrate, seed and upgrade pods (#1163). See [Egress](#egress). Decide it per install in the security review's checklist. |
+| `networkPolicy.egress.dnsNamespace` | `kube-system` | Namespace of the cluster DNS the policy allows (UDP/TCP 53). |
+| `networkPolicy.egress.extraEgress` | `[]` | Extra `NetworkPolicy` egress rules, verbatim: an AI proxy (`ANTHROPIC_BASE_URL`), an OIDC issuer or an object store on a port the policy doesn't derive. |
 | `migrate.enabled` | `true` | Run first-install migrations: a `pre-install` hook with an external DB; with the bundled DB, a Job that waits for it (the API and seed wait for its migrations). A first install with the bundled DB refuses `false`, since nothing else can migrate it. |
 | `seed.enabled` | `true` | Run first-install global seeds as a `post-install` hook Job. |
 | `upgrade.enabled` | `true` | On `helm upgrade`, run migrations + seeds as one advisory-locked `pre-upgrade` hook Job (`db:upgrade`). |
@@ -327,6 +330,12 @@ residency operator most often needs to know about:
   basemap URL. If a `custom` basemap fails (its style errors or hasn't loaded
   within 10 seconds, or its tiles fail before any loads), maps still render
   their data and show "Basemap unavailable".
+- **Network egress (opt-in).** `networkPolicy.egress.enabled=true` limits the app's pods (api, migrate, seed, upgrade) to:
+  - TCP 443/80 anywhere: the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443;
+  - DNS in `dnsNamespace`;
+  - Postgres, Redis, object storage and the bundled issuer: the bundled pods by selector, or the external services' ports read from `postgresql.external.port`, `redis.external.url` and `objectStorage.external.endpoint`.
+
+  Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
 - **Running the web image without this chart.** The image's own default is
   `BASEMAP_MODE=default` (CARTO + OpenStreetMap), the SaaS behaviour. Set
   `BASEMAP_MODE` (and `BASEMAP_STYLE_URL` for `custom`) in its environment;

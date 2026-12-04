@@ -82,6 +82,20 @@ const BUNDLED_ISSUER_ARGS = [
  */
 const rejectScenarios = [
   {
+    // #1163: a typo'd flag ("yes", "on") must fail, not render a policy
+    // the operator didn't mean to turn on.
+    name: "a non-boolean networkPolicy.egress.enabled (#1163)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "networkPolicy.egress.enabled=yes",
+    ],
+    error: /networkPolicy|enabled|boolean/,
+  },
+  {
     // #946 review: the api pods wait for the bundled DB's first migration,
     // which only the migrate job runs, so this would hang forever.
     name: "bundled DB with migrate disabled on install (#946)",
@@ -489,7 +503,151 @@ const CUSTOM_BASEMAP_ARGS = [
   "web.basemap.attribution=© Corp tiles",
 ];
 
+// #1163: the egress NetworkPolicy document, normalised to single spaces so
+// assertions read as rules rather than indentation.
+function egressPolicy(out) {
+  const doc = out
+    .split(/^---$/m)
+    .find((d) => /kind: NetworkPolicy/.test(d) && /-egress\b/.test(d));
+  return doc ? doc.replace(/\s+/g, " ") : "";
+}
+const EGRESS_ON = ["--set", "networkPolicy.egress.enabled=true"];
+
 const scenarios = [
+  {
+    name: "egress NetworkPolicy off by default (#1163)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS],
+    assertions: [
+      ["renders no NetworkPolicy", (out) => !/kind: NetworkPolicy/.test(out)],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy with the bundled services (#1163)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS, ...EGRESS_ON],
+    assertions: [
+      [
+        "selects the api, migrate, seed and upgrade pods, egress only",
+        (out) =>
+          /operator: In values: - api - migrate - seed - upgrade/.test(
+            egressPolicy(out)
+          ) && /policyTypes: - Egress /.test(egressPolicy(out)),
+      ],
+      [
+        "HTTPS and HTTP to anywhere",
+        (out) =>
+          egressPolicy(out).includes(
+            "- to: - ipBlock: cidr: 0.0.0.0/0 ports: - protocol: TCP port: 443 - protocol: TCP port: 80"
+          ),
+      ],
+      [
+        "DNS to kube-system, UDP and TCP",
+        (out) =>
+          egressPolicy(out).includes(
+            "namespaceSelector: matchLabels: kubernetes.io/metadata.name: kube-system ports: - protocol: UDP port: 53 - protocol: TCP port: 53"
+          ),
+      ],
+      [
+        "Postgres, Redis and object storage to their bundled pods",
+        (out) =>
+          ["postgresql port: 5432", "redis port: 6379", "object-storage port: 8333"].every(
+            (rule) =>
+              egressPolicy(out).includes(
+                "app.kubernetes.io/component: " +
+                  rule.replace(" port:", " ports: - protocol: TCP port:")
+              )
+          ),
+      ],
+      [
+        "no Keycloak rule while the bundled issuer is off",
+        (out) => !egressPolicy(out).includes("component: keycloak"),
+      ],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy with external services (#1163)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...EXTERNAL_ARGS,
+      "--set",
+      "postgresql.external.port=6543",
+      "--set",
+      "redis.external.url=rediss://cache.example.com:6380",
+      "--set",
+      "objectStorage.external.endpoint=http://minio.example.com:9000",
+      ...EGRESS_ON,
+    ],
+    assertions: [
+      [
+        "the external ports, to anywhere",
+        (out) =>
+          [6543, 6380, 9000].every((port) =>
+            egressPolicy(out).includes(
+              `- to: - ipBlock: cidr: 0.0.0.0/0 ports: - protocol: TCP port: ${port}`
+            )
+          ),
+      ],
+      [
+        "no bundled-pod rules",
+        (out) =>
+          !/component: (postgresql|redis|object-storage)/.test(egressPolicy(out)),
+      ],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy defaults an external Redis to 6379 and skips a 443 object store (#1163)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS, ...EXTERNAL_ARGS, ...EGRESS_ON],
+    assertions: [
+      [
+        "Postgres 5432 and Redis 6379; the HTTPS object store needs no extra rule",
+        (out) => {
+          const p = egressPolicy(out);
+          const extra = [...p.matchAll(/cidr: 0\.0\.0\.0\/0 ports: - protocol: TCP port: (\d+)/g)].map(
+            (m) => m[1]
+          );
+          return JSON.stringify(extra) === JSON.stringify(["443", "5432", "6379"]);
+        },
+      ],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy with the bundled issuer and extraEgress (#1163)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...BUNDLED_ISSUER_ARGS,
+      ...EGRESS_ON,
+      "--set",
+      "networkPolicy.egress.dnsNamespace=dns-system",
+      "--set-json",
+      'networkPolicy.egress.extraEgress=[{"to":[{"ipBlock":{"cidr":"10.1.2.3/32"}}],"ports":[{"protocol":"TCP","port":11434}]}]',
+    ],
+    assertions: [
+      [
+        "Keycloak 8080 to its bundled pods",
+        (out) =>
+          egressPolicy(out).includes(
+            "app.kubernetes.io/component: keycloak ports: - protocol: TCP port: 8080"
+          ),
+      ],
+      [
+        "the configured DNS namespace",
+        (out) =>
+          egressPolicy(out).includes("kubernetes.io/metadata.name: dns-system"),
+      ],
+      [
+        "extraEgress verbatim",
+        (out) =>
+          egressPolicy(out).includes(
+            "- ports: - port: 11434 protocol: TCP to: - ipBlock: cidr: 10.1.2.3/32"
+          ),
+      ],
+    ],
+  },
   {
     name: "custom basemap with an upper-case scheme (#910)",
     args: [

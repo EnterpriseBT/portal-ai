@@ -278,6 +278,21 @@ ingress:
 # public hostname, which browsers and the API pods must both resolve. Users
 # are created by an operator in Keycloak's admin console; the realm has no
 # self-registration.
+# #1163: an egress NetworkPolicy for the app's pods (api, migrate, seed,
+# upgrade). Off by default: decide per install (the security review's residency
+# checklist). When on, they may reach TCP 443/80 anywhere, DNS, and Postgres,
+# Redis, object storage and the bundled issuer (bundled pods by selector, or the
+# external services' configured ports). Anything else on another port (an AI
+# proxy via ANTHROPIC_BASE_URL, an OIDC issuer, an object store on a custom
+# port the endpoint URL doesn't name) goes in extraEgress, as NetworkPolicy
+# egress rules, verbatim.
+networkPolicy:
+  egress:
+    enabled: false
+    # Namespace of the cluster DNS (CoreDNS / kube-dns).
+    dnsNamespace: kube-system
+    extraEgress: []
+
 bundledIssuer:
   enabled: false
   host: ""

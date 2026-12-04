@@ -158,6 +158,7 @@ Residency's opt-in equivalent.
 - **New `deploy/helm/portalai/templates/networkpolicy-egress.yaml`.**
 - **Edit `scripts/check-helm.mjs`:** scenarios 19–22.
 - **Edit `deploy/helm/portalai/README.md`:** the values rows, and the "## Egress" section.
+- **Edit `deploy/helm/portalai/values.schema.json`:** `networkPolicy.egress` typed, so a non-boolean `enabled` fails rather than rendering a policy (added in slice 5, with a reject scenario).
 
 **Steps**
 

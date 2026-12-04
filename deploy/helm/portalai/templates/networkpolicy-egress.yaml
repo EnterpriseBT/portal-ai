@@ -1,0 +1,84 @@
+{{- /*
+#1163: an opt-in egress policy for the app's own pods (api, migrate, seed,
+upgrade). Off by default; decided per install in the security review's
+residency checklist. When on, those pods may reach only:
+  - TCP 443/80 anywhere (AI provider, identity, toolpack and REST URLs,
+    which the app also holds to ports 80/443);
+  - DNS in the cluster resolver's namespace;
+  - Postgres, Redis, object storage and the bundled issuer: the bundled pods
+    by selector, or the external services' configured ports;
+  - anything listed in networkPolicy.egress.extraEgress (an AI proxy, an
+    OIDC issuer or an object store on another port).
+*/}}
+{{- if .Values.networkPolicy.egress.enabled }}
+{{- $egress := .Values.networkPolicy.egress }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "portalai.fullname" . }}-egress
+  labels:
+    {{- include "portalai.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "portalai.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values:
+          - api
+          - migrate
+          - seed
+          - upgrade
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+        - protocol: TCP
+          port: 80
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $egress.dnsNamespace }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.postgresql.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "postgresql" "port" 5432) | nindent 4 }}
+    {{- else }}
+    {{- include "portalai.egressToPort" (int .Values.postgresql.external.port) | nindent 4 }}
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "redis" "port" 6379) | nindent 4 }}
+    {{- else }}
+    {{- $redisHost := (urlParse (default "" .Values.redis.external.url)).host }}
+    {{- $redisPort := 6379 }}
+    {{- if contains ":" $redisHost }}{{- $redisPort = int (last (splitList ":" $redisHost)) }}{{- end }}
+    {{- include "portalai.egressToPort" $redisPort | nindent 4 }}
+    {{- end }}
+    {{- if .Values.objectStorage.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "object-storage" "port" 8333) | nindent 4 }}
+    {{- else if .Values.objectStorage.external.endpoint }}
+    {{- $osHost := (urlParse .Values.objectStorage.external.endpoint).host }}
+    {{- if contains ":" $osHost }}
+    {{- $osPort := int (last (splitList ":" $osHost)) }}
+    {{- if not (has $osPort (list 80 443)) }}
+    {{- include "portalai.egressToPort" $osPort | nindent 4 }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.bundledIssuer.enabled }}
+    {{- include "portalai.egressToComponent" (dict "root" . "component" "keycloak" "port" 8080) | nindent 4 }}
+    {{- end }}
+    {{- with $egress.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
