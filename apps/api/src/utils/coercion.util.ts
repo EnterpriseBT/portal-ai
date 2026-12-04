@@ -166,7 +166,12 @@ function parseDate(value: unknown, format?: string | null): Date | null {
   try {
     if (format) {
       const normalizedFormat = normalizeDateFormat(format);
-      const parsed = parse(str, normalizedFormat, new Date(0));
+      // In UTC, like the rest of this file: without `in`, date-fns builds
+      // the date in the server's local zone, and on a server ahead of UTC a
+      // date-only value landed a day early (#1217 code review).
+      const parsed = parse(str, normalizedFormat, new Date(0), {
+        in: utcDateFactory.tzContext,
+      });
       if (isValid(parsed)) return parsed;
       // A format describes how a text date is written. A typed spreadsheet
       // date reaches us as ISO 8601, which is unambiguous, so it still
