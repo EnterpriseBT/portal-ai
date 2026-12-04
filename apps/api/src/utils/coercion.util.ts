@@ -1,3 +1,5 @@
+import { isValid, parse } from "date-fns";
+
 import { DateFactory } from "@portalai/core/utils";
 import type { ColumnDataType } from "@portalai/core/models";
 
@@ -155,7 +157,7 @@ const ISO_8601 =
 function parseDate(value: unknown, format?: string | null): Date | null {
   // A typed spreadsheet date (#968): already a date, whatever the format.
   if (value instanceof Date) {
-    return utcDateFactory.fns.isValid(value) ? value : null;
+    return isValid(value) ? value : null;
   }
   const str = String(value).trim();
   if (str === "") return null;
@@ -164,12 +166,8 @@ function parseDate(value: unknown, format?: string | null): Date | null {
   try {
     if (format) {
       const normalizedFormat = normalizeDateFormat(format);
-      const parsed = utcDateFactory.fns.parse(
-        str,
-        normalizedFormat,
-        new Date(0)
-      );
-      if (utcDateFactory.fns.isValid(parsed)) return parsed;
+      const parsed = parse(str, normalizedFormat, new Date(0));
+      if (isValid(parsed)) return parsed;
       // A format describes how a text date is written. A typed spreadsheet
       // date reaches us as ISO 8601, which is unambiguous, so it still
       // parses when it doesn't match the binding's format (#968).
@@ -178,7 +176,7 @@ function parseDate(value: unknown, format?: string | null): Date | null {
 
     // No format: try native parsing via DateFactory
     const tzDate = utcDateFactory.toTZDate(str);
-    return utcDateFactory.fns.isValid(tzDate) ? tzDate : null;
+    return isValid(tzDate) ? tzDate : null;
   } catch {
     return null;
   }

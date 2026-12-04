@@ -58,6 +58,7 @@
     "chardet": "^2.1.1",
     "cors": "^2.8.5",
     "csv-parse": "^7.0.2",
+    "date-fns": "^4.1.0",
     "drizzle-orm": "^0.45.2",
     "drizzle-zod": "^0.8.3",
     "exceljs": "^4.4.0",
