@@ -793,6 +793,17 @@ apiEndpointsRouter.patch(
         );
       }
       const body = parsedBody.data;
+      // #1164: `.partial()` still fills a field's schema default
+      // (`recordsPath: ""`), so a patch that left a field out reset it.
+      // Keep only the fields the client sent.
+      if (body.config) {
+        const sent = new Set(
+          Object.keys((req.body as { config?: object }).config ?? {})
+        );
+        body.config = Object.fromEntries(
+          Object.entries(body.config).filter(([key]) => sent.has(key))
+        ) as typeof body.config;
+      }
 
       // #685: the endpoint's entity must be in the caller's org and on the
       // instance in the URL. It was looked up by entity id alone, so another

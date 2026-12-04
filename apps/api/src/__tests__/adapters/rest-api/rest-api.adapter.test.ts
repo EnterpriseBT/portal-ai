@@ -78,6 +78,9 @@ const softDeleteBeforeWatermarkMock =
     ) => Promise<string[]>
   >();
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+// #441/#456/#450: the reap mark is best-effort + self-healing; a clean run
+// reports `degraded: false`. Named so #1164 can assert a truncated run skips it.
+const markDeletedMock = jest.fn(async () => ({ degraded: false, marked: 0 }));
 const findColumnDefinitionsMock = jest.fn<
   (orgId: string) => Promise<
     Array<{
@@ -115,10 +118,7 @@ jest.unstable_mockModule("../../../services/db.service.js", () => ({
         upsertMany: upsertWideManyMock,
         // #441/#456/#450: the reap mark is best-effort + self-healing; a clean
         // run reports `degraded: false`.
-        markDeletedFromRecordsBestEffort: jest.fn(async () => ({
-          degraded: false,
-          marked: 0,
-        })),
+        markDeletedFromRecordsBestEffort: markDeletedMock,
         selectMissingWideRowIds: jest.fn(async () => []),
       },
     },
@@ -2894,5 +2894,153 @@ describe("restApiAdapter.syncInstance — streaming branch", () => {
 
     // JSONata-extracted records — exercises the buffered path's applyTransform.
     expect(result.recordCounts.created).toBe(2);
+  });
+});
+
+describe("restApiAdapter.syncInstance — pagination limits and truncation (#1164)", () => {
+  let originalFetch: typeof globalThis.fetch;
+  let fetchMock: jest.Mock<typeof globalThis.fetch>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = jest.fn<typeof globalThis.fetch>();
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    bulkUpdateSyncedAtMock.mockResolvedValue(0);
+    softDeleteBeforeWatermarkMock.mockReset();
+    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    markDeletedMock.mockClear();
+    updateInstanceMock.mockReset();
+    updateInstanceMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  /** A cursor upstream of `pages` pages of `size` records, cursor `p<n>`. */
+  function cursorUpstream(pages: number, size: number) {
+    fetchMock.mockImplementation(async (input) => {
+      const cursor = new URL(String(input)).searchParams.get("after");
+      const n = cursor ? Number(cursor.slice(1)) : 1;
+      const items = Array.from({ length: size }, (_, i) => ({
+        id: `r${(n - 1) * size + i}`,
+      }));
+      return new Response(
+        JSON.stringify({ items, next: n < pages ? `p${n + 1}` : null }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+  }
+
+  function cursorEndpoint(limits: Record<string, number>) {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: "id",
+          pagination: "cursor",
+          paginationConfig: {
+            cursorParam: "after",
+            cursorPlacement: "query",
+            cursorResponsePath: "next",
+            ...limits,
+          },
+        },
+      },
+    ]);
+  }
+
+  const lastInstanceUpdate = () =>
+    updateInstanceMock.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+
+  it("stops at maxPages, skips the reap and cascade, and reports the truncation", async () => {
+    cursorEndpoint({ maxPages: 3 });
+    cursorUpstream(10, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(recordsWritten()).toBe(30);
+    expect(softDeleteBeforeWatermarkMock).not.toHaveBeenCalled();
+    expect(markDeletedMock).not.toHaveBeenCalled();
+    expect(result.recordCounts.deleted).toBe(0);
+    const truncated = [
+      {
+        connectorEntityId: "e1",
+        limit: "maxPages",
+        value: 3,
+        pagesFetched: 3,
+        recordsImported: 30,
+      },
+    ];
+    expect(result.truncated).toEqual(truncated);
+    expect(lastInstanceUpdate()).toMatchObject({
+      lastSyncTruncation: truncated,
+      lastErrorMessage: null,
+    });
+  });
+
+  it("cuts the last page to exactly maxRecords", async () => {
+    cursorEndpoint({ maxRecords: 25 });
+    cursorUpstream(10, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(recordsWritten()).toBe(25);
+    expect(result.truncated?.[0]).toMatchObject({
+      limit: "maxRecords",
+      recordsImported: 25,
+    });
+  });
+
+  it("an upstream that ends at the limit reaps as before and clears the instance's truncation", async () => {
+    cursorEndpoint({ maxPages: 3 });
+    cursorUpstream(3, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.truncated).toBeUndefined();
+    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
+    expect(markDeletedMock).toHaveBeenCalledTimes(1);
+    expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
+  });
+
+  it("streams no more than maxRecords on a `none` endpoint", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e-items", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "data.items",
+          idField: "id",
+          pagination: "none",
+          paginationConfig: { maxRecords: 2 },
+        },
+      },
+    ]);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: { items: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(recordsWritten()).toBe(2);
+    expect(softDeleteBeforeWatermarkMock).not.toHaveBeenCalled();
+    expect(result.truncated?.[0]).toMatchObject({
+      connectorEntityId: "e-items",
+      limit: "maxRecords",
+      value: 2,
+      recordsImported: 2,
+    });
   });
 });

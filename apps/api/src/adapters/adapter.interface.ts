@@ -2,6 +2,7 @@ import type {
   ConnectorInstance,
   ColumnDataType,
   GeoRole,
+  SyncTruncation,
 } from "@portalai/core/models";
 import type {
   PublicAccountInfo,
@@ -77,6 +78,10 @@ export interface SyncInstanceResult {
   replayWarnings?: ReplayWarning[];
   /** #1009: warnings past the cap. Omitted when none. */
   replayWarningsOmitted?: number;
+  /** #1164: endpoints that stopped at a user page/record limit with more
+   *  upstream. Those endpoints skipped their watermark reap. Omitted when
+   *  every endpoint reached its end. */
+  truncated?: SyncTruncation[];
   // #460 deliberately does NOT add a `superseded` field here. A pass that
   // cannot take the instance's sync lock never reaches an adapter at all —
   // the lock is held in `connector-sync.processor.ts`, the single call site

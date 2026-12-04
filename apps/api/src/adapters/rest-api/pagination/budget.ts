@@ -57,6 +57,11 @@ export class PageBudget {
     return this.records;
   }
 
+  /** A user limit has stopped this endpoint (a page cut, or a page refused). */
+  get stopped(): boolean {
+    return this.stoppedBy !== null;
+  }
+
   /**
    * Before each page. `false` stops the sync at a user limit (recorded as
    * a truncation); throws at the ceiling when no user limit applies.

@@ -419,6 +419,32 @@ describe("PATCH /api/connector-instances/:instanceId/api-endpoints/:entityId", (
     expect(res.body.payload.config.method).toBe("GET");
   });
 
+  it("a patch that leaves recordsPath out keeps it (#1164)", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${restApiInstanceId}/api-endpoints`)
+      .send({
+        key: "keeps_path",
+        label: "Keeps path",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "data.items",
+          pagination: { strategy: "none" },
+        },
+      })
+      .expect(201);
+
+    const res = await request(app)
+      .patch(
+        `/api/connector-instances/${restApiInstanceId}/api-endpoints/${created.body.payload.entity.id}`
+      )
+      .send({ config: { path: "/other" } })
+      .expect(200);
+
+    expect(res.body.payload.config.path).toBe("/other");
+    expect(res.body.payload.config.recordsPath).toBe("data.items");
+  });
+
   it("#745: a malformed patch body names the field, without a Zod JSON dump", async () => {
     const res = await request(app)
       .patch(

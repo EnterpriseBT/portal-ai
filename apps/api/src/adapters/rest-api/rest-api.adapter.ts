@@ -18,6 +18,7 @@ import type {
   ApiEndpointConfig,
   ConnectorInstance,
   PaginationConfig,
+  SyncTruncation,
 } from "@portalai/core/models";
 import { createHash } from "node:crypto";
 
@@ -266,6 +267,7 @@ async function syncInstance(
   // #441/#456: set when any endpoint's reap cascade degraded. Sticky across
   // endpoints — one stale mirror is the whole run's mirror being stale.
   let mirrorDegraded = false;
+  const truncations: SyncTruncation[] = [];
   // #805: U+0000 stripped from records across every endpoint.
   let totalNulStrippedValues = 0;
 
@@ -316,6 +318,7 @@ async function syncInstance(
     totalGeometryRepaired += counts.geometryRepaired;
     totalGeometryRejected += counts.geometryRejected;
     if (counts.mirrorDegraded) mirrorDegraded = true;
+    if (counts.truncation) truncations.push(counts.truncation);
     totalNulStrippedValues += counts.nulStrippedValues;
     for (const sid of counts.geometryRejectedSample) {
       if (geometryRejectedSample.length < GEOMETRY_REJECTED_SAMPLE_CAP) {
@@ -327,6 +330,8 @@ async function syncInstance(
   await DbService.repository.connectorInstances.update(instance.id, {
     lastSyncAt: Date.now(),
     lastErrorMessage: null,
+    // #1164: this run's truncations, or null to clear an earlier one.
+    lastSyncTruncation: truncations.length > 0 ? truncations : null,
     updatedBy: userId,
   });
   progress?.({ percent: 100 });
@@ -355,6 +360,7 @@ async function syncInstance(
       deleted: totalDeleted,
     },
     ...(mirrorDegraded ? { mirrorDegraded: true as const } : {}),
+    ...(truncations.length > 0 ? { truncated: truncations } : {}),
     ...(totalNulStrippedValues > 0
       ? { nulStrippedValues: totalNulStrippedValues }
       : {}),
@@ -507,6 +513,8 @@ async function syncOneEndpoint(
   mirrorDegraded: boolean;
   /** #805: strings whose U+0000 was stripped before the write. */
   nulStrippedValues: number;
+  /** #1164: set when a user limit stopped this endpoint with more upstream. */
+  truncation: SyncTruncation | null;
 }> {
   const pagination = reconstructPagination(
     endpoint.config.pagination,
@@ -585,11 +593,21 @@ async function syncOneEndpoint(
   // before the watermark reap below — an unflushed record would have no
   // advanced `syncedAt` and the reaper would soft-delete it.
   const writer = createSyncRecordWriter(ctx);
+  // #1164: the user's page / record limits and the platform ceiling, for
+  // both paths. A truncated endpoint skips its reap below.
+  const budget = new PageBudget({
+    strategy: pagination.strategy,
+    maxPages: "maxPages" in pagination ? pagination.maxPages : undefined,
+    maxRecords: pagination.maxRecords,
+  });
   if (isStreamingEligible(endpoint)) {
     const streamStartedAt = Date.now();
+    budget.admitPage();
     const page = await streamFetchOnePage(endpoint, baseUrl, auth, credentials);
     try {
       for await (const record of page.recordsStream) {
+        // Leaving the loop returns the stream, which stops reading the body.
+        if (!budget.admitRecord()) break;
         await writer.add(record);
         // #458: a single streamed page used to report only at start + drain,
         // so a 400K-record stream showed no motion. `counts.recordIndex` is
@@ -614,9 +632,6 @@ async function syncOneEndpoint(
     }
     reportProcessed?.(counts.recordIndex);
   } else {
-    // #1164: the page budget owns the platform ceiling (the iterators no
-    // longer bound themselves). The user's limits join it with truncation.
-    const budget = new PageBudget({ strategy: pagination.strategy });
     let next = await iterator.next();
     while (!next.done) {
       if (!budget.admitPage()) break;
@@ -629,14 +644,46 @@ async function syncOneEndpoint(
         next.value
       );
 
-      for (const record of fetched.records) {
+      for (const record of budget.take(fetched.records)) {
         await writer.add(record);
       }
 
       reportProcessed?.(counts.recordIndex);
+      // A page cut at maxRecords ends the endpoint here.
+      if (budget.stopped) break;
       next = await iterator.next(fetched);
     }
     await writer.flush();
+  }
+
+  // #1164: a run stopped at a user limit never saw the records past it, so
+  // it can't prove they're gone upstream: keep them. No reap, no cascade.
+  const truncation = budget.truncation(endpoint.entity.id);
+  if (truncation) {
+    logger.info(
+      {
+        event: "rest-api.sync.reap-skipped",
+        connectorInstanceId: instance.id,
+        connectorEntityId: endpoint.entity.id,
+        limit: truncation.limit,
+        value: truncation.value,
+        pagesFetched: truncation.pagesFetched,
+        recordsImported: truncation.recordsImported,
+      },
+      "Sync stopped at a user limit; records past it are kept"
+    );
+    return {
+      created: counts.created,
+      updated: counts.updated,
+      unchanged: counts.unchanged,
+      deleted: 0,
+      mirrorDegraded: false,
+      geometryRepaired: counts.geometryRepaired,
+      geometryRejected: counts.geometryRejected,
+      geometryRejectedSample: counts.geometryRejectedSample,
+      nulStrippedValues: counts.nulStrippedValues,
+      truncation,
+    };
   }
 
   // Watermark reap runs once per endpoint, AFTER all pages have synced.
@@ -670,6 +717,7 @@ async function syncOneEndpoint(
     geometryRejected: counts.geometryRejected,
     geometryRejectedSample: counts.geometryRejectedSample,
     nulStrippedValues: counts.nulStrippedValues,
+    truncation: null,
   };
 }
 
