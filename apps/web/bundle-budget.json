@@ -1,13 +1,10 @@
 {
   "version": 1,
   "measuredAt": "2026-12-04",
-  "totalBrotli": 484653,
+  "totalBrotli": 428065,
   "chunks": {
-    "index.js": 484033,
+    "index.js": 427445,
     "index.css": 620
   },
-  "allowSignatures": [
-    "auth0",
-    "oidc"
-  ]
+  "allowSignatures": []
 }
