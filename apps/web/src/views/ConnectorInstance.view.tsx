@@ -37,6 +37,7 @@ import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLoc
 import { ConnectorInstanceReconnectButtonUI } from "../components/ConnectorInstanceReconnectButton.component";
 import { ConnectorInstanceSyncButtonUI } from "../components/ConnectorInstanceSyncButton.component";
 import { ConnectorInstanceSyncFeedbackUI } from "../components/ConnectorInstanceSyncFeedback.component";
+import { SyncTruncationNoteUI } from "../components/SyncTruncationNote.component";
 import { jobLockReason } from "../utils/running-job-label.util";
 import { connectorInstanceActionGates } from "../utils/connector-instance-actions.util";
 import { decideActionGate } from "../utils/action-gate.util";
@@ -526,6 +527,16 @@ export const ConnectorInstanceView = ({
                           hidden: !ci.lastSyncAt,
                         },
                         {
+                          // #1164: endpoints the last sync stopped at a limit.
+                          label: "Sync limits",
+                          value: (
+                            <SyncTruncationNoteUI
+                              truncations={ci.lastSyncTruncation ?? []}
+                            />
+                          ),
+                          hidden: !ci.lastSyncTruncation?.length,
+                        },
+                        {
                           label: "Error",
                           value: ci.lastErrorMessage ?? "",
                           hidden: !(
@@ -716,6 +727,7 @@ export const ConnectorInstanceView = ({
                       recordCounts={syncState.recordCounts}
                       replayWarnings={syncState.replayWarnings}
                       replayWarningsOmitted={syncState.replayWarningsOmitted}
+                      truncations={syncState.truncations}
                       editLayoutPlanLink={
                         // #1009: the same condition as the Modify Layout
                         // Plan menu item, so the link only goes where the

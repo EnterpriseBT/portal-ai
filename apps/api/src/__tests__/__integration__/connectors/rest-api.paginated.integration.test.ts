@@ -347,6 +347,7 @@ describe("REST API connector — pagination limits (#1164)", () => {
     expect(await activeRecords(entityId)).toHaveLength(30);
     const truncation = {
       connectorEntityId: entityId,
+      entityLabel: "Items",
       limit: "maxPages",
       value: 3,
       pagesFetched: 3,
@@ -356,6 +357,14 @@ describe("REST API connector — pagination limits (#1164)", () => {
     const instance = await loadInstance();
     expect(instance.lastSyncTruncation).toEqual([truncation]);
     expect(instance.lastErrorMessage).toBeNull();
+
+    // The connector page reads it from the instance GET.
+    const get = await request(app)
+      .get(`/api/connector-instances/${instanceId}`)
+      .expect(200);
+    expect(get.body.payload.connectorInstance.lastSyncTruncation).toEqual([
+      truncation,
+    ]);
   });
 
   it("a truncated re-sync keeps the records past the limit from an earlier full sync", async () => {

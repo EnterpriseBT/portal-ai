@@ -395,6 +395,8 @@ export type ApiEndpointConfig = z.infer<typeof ApiEndpointConfigSchema>;
 
 export const SyncTruncationSchema = z.object({
   connectorEntityId: z.string(),
+  /** The endpoint's label at sync time, so a note needs no entity lookup. */
+  entityLabel: z.string(),
   limit: z.enum(["maxPages", "maxRecords"]),
   /** The limit's value that stopped the sync. */
   value: z.number().int().positive(),

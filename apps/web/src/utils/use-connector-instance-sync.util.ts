@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ReplayWarning } from "@portalai/core/contracts";
 import { ConnectorSyncResultSchema } from "@portalai/core/models";
-import type { JobProgressDetail, JobStatus } from "@portalai/core/models";
+import type {
+  JobProgressDetail,
+  JobStatus,
+  SyncTruncation,
+} from "@portalai/core/models";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { sdk, queryKeys } from "../api/sdk";
@@ -31,6 +35,8 @@ export interface ConnectorInstanceSyncState {
   replayWarnings: ReplayWarning[] | null;
   /** #1009: warnings past the result's cap (0 when none). */
   replayWarningsOmitted: number;
+  /** #1164: API endpoints the completed sync stopped at a limit, or null. */
+  truncations: SyncTruncation[] | null;
   /** Error message rendered on POST failure or stream failure (else null). */
   errorMessage: string | null;
   /** Click handler — fires the sync mutation. */
@@ -84,6 +90,22 @@ function extractReplayWarnings(result: Record<string, unknown> | null): {
     replayWarnings: warnings.data,
     replayWarningsOmitted: omitted.success ? (omitted.data ?? 0) : 0,
   };
+}
+
+/**
+ * #1164: the completed sync's truncations (endpoints stopped at a page or
+ * record limit). Parsed rather than trusted, like the replay warnings.
+ */
+function extractTruncations(
+  result: Record<string, unknown> | null
+): SyncTruncation[] | null {
+  if (!result) return null;
+  const parsed = ConnectorSyncResultSchema.shape.truncated.safeParse(
+    result.truncated
+  );
+  return parsed.success && parsed.data && parsed.data.length > 0
+    ? parsed.data
+    : null;
 }
 
 /**
@@ -186,6 +208,8 @@ export const useConnectorInstanceSync = (
     stream.status === "completed"
       ? extractReplayWarnings(stream.result)
       : { replayWarnings: null, replayWarningsOmitted: 0 };
+  const truncations =
+    stream.status === "completed" ? extractTruncations(stream.result) : null;
   const errorMessage =
     mutationError ?? (stream.status === "failed" ? stream.error : null);
 
@@ -197,6 +221,7 @@ export const useConnectorInstanceSync = (
     recordCounts,
     replayWarnings,
     replayWarningsOmitted,
+    truncations,
     errorMessage,
     onSync,
     onDismissResult,

@@ -14,6 +14,7 @@ import {
   validateEndpointsList,
   validatePlaceholders,
   validateGraphqlVariables,
+  graphqlConfig,
   validatePaginationLimits,
   validateRelayDraft,
   type PaginationDraft,
@@ -812,6 +813,39 @@ describe("GraphQL endpoints (#1164)", () => {
         bodyTemplate: '{"q": 1}',
         totalCountPath: "count",
       })
+    ).toEqual({});
+  });
+});
+
+describe("graphqlConfig (#1164)", () => {
+  it("sends the query and the parsed variables for a GraphQL endpoint", () => {
+    expect(
+      graphqlConfig({
+        method: "GRAPHQL",
+        graphqlQuery: "query { x }",
+        graphqlVariables: '{"first": 50, "after": "{{cursor}}"}',
+      })
+    ).toEqual({
+      graphql: {
+        query: "query { x }",
+        variables: { first: 50, after: "{{cursor}}" },
+      },
+    });
+  });
+
+  it("leaves out blank or invalid variables", () => {
+    expect(
+      graphqlConfig({
+        method: "GRAPHQL",
+        graphqlQuery: "query { x }",
+        graphqlVariables: "{nope",
+      })
+    ).toEqual({ graphql: { query: "query { x }" } });
+  });
+
+  it("sends nothing for a REST endpoint, whatever the draft holds", () => {
+    expect(
+      graphqlConfig({ method: "GET", graphqlQuery: "query { x }" })
     ).toEqual({});
   });
 });

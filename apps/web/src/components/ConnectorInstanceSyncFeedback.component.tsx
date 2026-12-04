@@ -62,8 +62,6 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
   /** #1164: API endpoints that stopped at a sync limit. The sync still
    *  succeeded; the success names which endpoints stopped early. */
   truncations?: SyncTruncation[] | null;
-  /** #1164: endpoint labels by entity id, for the truncation lines. */
-  truncationEntityLabels?: Record<string, string>;
 }
 
 /**
@@ -106,7 +104,6 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   replayWarningsOmitted = 0,
   editLayoutPlanLink,
   truncations,
-  truncationEntityLabels = {},
 }: ConnectorInstanceSyncFeedbackUIProps) => {
   const isLive = jobStatus !== null && !JobModel.isTerminalStatus(jobStatus);
   const open = isLive || recordCounts !== null || errorMessage !== null;
@@ -208,10 +205,7 @@ export const ConnectorInstanceSyncFeedbackUI = ({
             removed
           </Typography>
           {truncations && truncations.length > 0 ? (
-            <SyncTruncationNoteUI
-              truncations={truncations}
-              entityLabels={truncationEntityLabels}
-            />
+            <SyncTruncationNoteUI truncations={truncations} />
           ) : null}
         </Stack>
       </Alert>

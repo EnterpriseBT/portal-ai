@@ -2978,6 +2978,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     const truncated = [
       {
         connectorEntityId: "e1",
+        entityLabel: "Items",
         limit: "maxPages",
         value: 3,
         pagesFetched: 3,
@@ -3046,6 +3047,7 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     expect(softDeleteBeforeWatermarkMock).not.toHaveBeenCalled();
     expect(result.truncated?.[0]).toMatchObject({
       connectorEntityId: "e-items",
+      entityLabel: "Items",
       limit: "maxRecords",
       value: 2,
       recordsImported: 2,

@@ -913,6 +913,7 @@ describe("ConnectorSyncResultSchema.truncated (#1164)", () => {
     const truncated = [
       {
         connectorEntityId: "e1",
+        entityLabel: "Issues",
         limit: "maxRecords" as const,
         value: 250,
         pagesFetched: 3,

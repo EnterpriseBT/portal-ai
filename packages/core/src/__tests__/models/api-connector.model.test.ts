@@ -782,6 +782,7 @@ describe("SyncTruncationSchema (#1164)", () => {
     expect(
       SyncTruncationSchema.parse({
         connectorEntityId: "e1",
+        entityLabel: "Issues",
         limit: "maxPages",
         value: 50,
         pagesFetched: 50,

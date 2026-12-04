@@ -115,12 +115,13 @@ export class PageBudget {
   }
 
   /** The truncation to record for this endpoint, or null when it reached the end. */
-  truncation(connectorEntityId: string): SyncTruncation | null {
+  truncation(entity: { id: string; label: string }): SyncTruncation | null {
     if (!this.stoppedBy) return null;
     const value =
       this.stoppedBy === "maxPages" ? this.maxPages! : this.maxRecords!;
     return {
-      connectorEntityId,
+      connectorEntityId: entity.id,
+      entityLabel: entity.label,
       limit: this.stoppedBy,
       value,
       pagesFetched: this.pages,

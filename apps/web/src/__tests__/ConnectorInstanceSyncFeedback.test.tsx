@@ -50,13 +50,13 @@ describe("ConnectorInstanceSyncFeedbackUI", () => {
         truncations={[
           {
             connectorEntityId: "e1",
+            entityLabel: "Issues",
             limit: "maxPages",
             value: 3,
             pagesFetched: 3,
             recordsImported: 30,
           },
         ]}
-        truncationEntityLabels={{ e1: "Issues" }}
       />
     );
     expect(screen.getByText(/sync complete: 30 added/i)).toBeInTheDocument();

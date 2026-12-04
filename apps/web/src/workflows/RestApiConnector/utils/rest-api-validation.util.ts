@@ -219,6 +219,28 @@ export function validateGraphqlVariables(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * #1164: the endpoint config's `graphql`, spread into the create body and
+ * the preview/probe request: `{ graphql }` for a GraphQL endpoint (its
+ * variables only when set and valid), otherwise nothing.
+ */
+export function graphqlConfig(ep: {
+  method: string;
+  graphqlQuery?: string;
+  graphqlVariables?: string;
+}): {
+  graphql?: { query: string; variables?: Record<string, unknown> };
+} {
+  if (ep.method !== "GRAPHQL") return {};
+  const variables = graphqlVariablesValue(ep.graphqlVariables ?? "");
+  return {
+    graphql: {
+      query: ep.graphqlQuery ?? "",
+      ...(variables ? { variables } : {}),
+    },
+  };
+}
+
 /** The variables text as an object, or undefined when blank or invalid. */
 export function graphqlVariablesValue(
   text: string

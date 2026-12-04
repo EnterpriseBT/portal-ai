@@ -46,6 +46,7 @@ import { ReviewStep } from "./ReviewStep.component";
 import { useSingleFlight } from "../../utils/use-single-flight.util";
 import {
   EMPTY_CREDENTIALS_DRAFT,
+  graphqlConfig,
   paginationDraftToConfig,
   queryParamsConfig,
   totalCountDraftToConfig,
@@ -654,10 +655,13 @@ export const RestApiConnectorWorkflow: React.FC<ConnectorWorkflowProps> = ({
               ...(ep.method === "POST" && ep.bodyTemplate
                 ? { bodyTemplate: ep.bodyTemplate }
                 : {}),
+              // #1164: a GraphQL endpoint's query and variables.
+              ...graphqlConfig(ep),
               pagination: paginationDraftToConfig(ep.pagination),
               // #458: optional total-count probe — gives the sync progress
-              // meter its denominator.
+              // meter its denominator. A GraphQL endpoint has none (#1164).
               ...(() => {
+                if (ep.method === "GRAPHQL") return {};
                 const totalCount = totalCountDraftToConfig(
                   ep.totalCountParams,
                   ep.totalCountPath
@@ -875,6 +879,8 @@ function projectEndpointForHash(ep: EndpointDraft): Record<string, unknown> {
     ...(ep.method === "POST" && ep.bodyTemplate
       ? { bodyTemplate: ep.bodyTemplate }
       : {}),
+    // #1164: the query and variables change what a GraphQL endpoint returns.
+    ...graphqlConfig(ep),
     pagination: paginationDraftToConfig(ep.pagination),
   };
 }

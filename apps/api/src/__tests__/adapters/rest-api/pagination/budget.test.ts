@@ -4,6 +4,8 @@ import { ApiCode } from "../../../../constants/api-codes.constants.js";
 import { PageBudget } from "../../../../adapters/rest-api/pagination/budget.js";
 import { MAX_PAGES } from "../../../../adapters/rest-api/pagination/types.js";
 
+const E1 = { id: "e1", label: "Issues" };
+
 const records = (n: number, offset = 0) =>
   Array.from({ length: n }, (_, i) => ({ id: offset + i }));
 
@@ -22,8 +24,9 @@ describe("PageBudget (#1164)", () => {
   it("stops at maxPages and records the truncation when another page is offered", () => {
     const budget = new PageBudget({ maxPages: 3, strategy: "cursor" });
     expect(run(budget, 10, 100)).toBe(3);
-    expect(budget.truncation("e1")).toEqual({
+    expect(budget.truncation(E1)).toEqual({
       connectorEntityId: "e1",
+      entityLabel: "Issues",
       limit: "maxPages",
       value: 3,
       pagesFetched: 3,
@@ -34,7 +37,7 @@ describe("PageBudget (#1164)", () => {
   it("isn't truncated when the upstream ends exactly at maxPages", () => {
     const budget = new PageBudget({ maxPages: 3, strategy: "cursor" });
     expect(run(budget, 3, 100)).toBe(3);
-    expect(budget.truncation("e1")).toBeNull();
+    expect(budget.truncation(E1)).toBeNull();
   });
 
   it("cuts the last page so exactly maxRecords are imported", () => {
@@ -45,7 +48,7 @@ describe("PageBudget (#1164)", () => {
     }
     expect(kept).toHaveLength(250);
     expect(kept[249]).toEqual({ id: 249 });
-    expect(budget.truncation("e1")).toMatchObject({
+    expect(budget.truncation(E1)).toMatchObject({
       limit: "maxRecords",
       value: 250,
       pagesFetched: 3,
@@ -56,11 +59,11 @@ describe("PageBudget (#1164)", () => {
   it("marks a maxRecords limit reached on a page boundary only when another page is offered", () => {
     const exact = new PageBudget({ maxRecords: 200, strategy: "cursor" });
     expect(run(exact, 2, 100)).toBe(2);
-    expect(exact.truncation("e1")).toBeNull();
+    expect(exact.truncation(E1)).toBeNull();
 
     const more = new PageBudget({ maxRecords: 200, strategy: "cursor" });
     expect(run(more, 5, 100)).toBe(2);
-    expect(more.truncation("e1")).toMatchObject({
+    expect(more.truncation(E1)).toMatchObject({
       limit: "maxRecords",
       recordsImported: 200,
     });
@@ -71,7 +74,7 @@ describe("PageBudget (#1164)", () => {
     expect(budget.admitPage()).toBe(true);
     const admitted = [1, 2, 3, 4, 5].filter(() => budget.admitRecord());
     expect(admitted).toHaveLength(3);
-    expect(budget.truncation("e1")).toMatchObject({
+    expect(budget.truncation(E1)).toMatchObject({
       limit: "maxRecords",
       value: 3,
       pagesFetched: 1,
@@ -84,7 +87,7 @@ describe("PageBudget (#1164)", () => {
     budget.admitPage();
     for (let i = 0; i < 5; i++) expect(budget.admitRecord()).toBe(true);
     expect(budget.recordsImported).toBe(5);
-    expect(budget.truncation("e1")).toBeNull();
+    expect(budget.truncation(E1)).toBeNull();
   });
 
   it("throws at the platform ceiling with no user limit, naming the per-endpoint limits", () => {
@@ -108,7 +111,7 @@ describe("PageBudget (#1164)", () => {
   it("a user maxPages equal to the ceiling truncates instead of throwing", () => {
     const budget = new PageBudget({ maxPages: MAX_PAGES, strategy: "cursor" });
     expect(run(budget, MAX_PAGES + 1, 1)).toBe(MAX_PAGES);
-    expect(budget.truncation("e1")).toMatchObject({ limit: "maxPages" });
+    expect(budget.truncation(E1)).toMatchObject({ limit: "maxPages" });
   });
 
   it("honours the ceiling it's given", () => {
@@ -125,7 +128,7 @@ describe("PageBudget (#1164)", () => {
     budget.admitPage();
     expect(budget.take(records(8))).toHaveLength(5);
     expect(budget.admitPage()).toBe(false);
-    expect(budget.truncation("e1")).toMatchObject({
+    expect(budget.truncation(E1)).toMatchObject({
       limit: "maxRecords",
       pagesFetched: 1,
     });

@@ -66,12 +66,12 @@ export const Truncated: Story = {
     truncations: [
       {
         connectorEntityId: "e1",
+        entityLabel: "Issues",
         limit: "maxPages",
         value: 50,
         pagesFetched: 50,
         recordsImported: 5000,
       },
     ],
-    truncationEntityLabels: { e1: "Issues" },
   },
 };

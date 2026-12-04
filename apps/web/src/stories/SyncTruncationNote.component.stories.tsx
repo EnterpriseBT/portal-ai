@@ -9,13 +9,13 @@ const meta = {
     truncations: [
       {
         connectorEntityId: "e1",
+        entityLabel: "Issues",
         limit: "maxPages",
         value: 50,
         pagesFetched: 50,
         recordsImported: 5000,
       },
     ],
-    entityLabels: { e1: "Issues", e2: "Pull requests" },
   },
 } satisfies Meta<typeof SyncTruncationNoteUI>;
 
@@ -29,6 +29,7 @@ export const RecordLimit: Story = {
     truncations: [
       {
         connectorEntityId: "e2",
+        entityLabel: "Pull requests",
         limit: "maxRecords",
         value: 250,
         pagesFetched: 3,
@@ -43,6 +44,7 @@ export const TwoEndpoints: Story = {
     truncations: [
       {
         connectorEntityId: "e1",
+        entityLabel: "Issues",
         limit: "maxPages",
         value: 50,
         pagesFetched: 50,
@@ -50,6 +52,7 @@ export const TwoEndpoints: Story = {
       },
       {
         connectorEntityId: "e2",
+        entityLabel: "Pull requests",
         limit: "maxRecords",
         value: 250,
         pagesFetched: 3,

@@ -661,7 +661,7 @@ async function syncOneEndpoint(
 
   // #1164: a run stopped at a user limit never saw the records past it, so
   // it can't prove they're gone upstream: keep them. No reap, no cascade.
-  const truncation = budget.truncation(endpoint.entity.id);
+  const truncation = budget.truncation(endpoint.entity);
   if (truncation) {
     logger.info(
       {
