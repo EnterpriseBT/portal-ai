@@ -187,6 +187,127 @@ describe("StationToolpacksRepository Integration Tests", () => {
     ]);
   });
 
+  async function customPack(): Promise<string> {
+    const now = Date.now();
+    const id = generateId();
+    await (db as ReturnType<typeof drizzle>)
+      .insert(schema.organizationToolpacks)
+      .values({
+        id,
+        organizationId,
+        name: `Custom ${id.slice(0, 8)}`,
+        endpoints: [],
+        signingSecret: "secret",
+        tools: [],
+        schemaFetchedAt: now,
+        created: now,
+        createdBy: "SYSTEM_TEST",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+    return id;
+  }
+
+  // #1211: packs attached in one save can share a `created`, and the list read
+  // had no order at all, so the station's packs came back shuffled between
+  // reads. Both reads use one total order: oldest first, then built-ins before
+  // custom packs, then by ref, then id.
+  describe("a stable order (#1211)", () => {
+    it("findByStationId breaks a shared created by kind, then ref", async () => {
+      const t = Date.now();
+      const packId = await customPack();
+      // Inserted scrambled, all at one instant.
+      await repo.create(
+        makeRow({
+          builtinSlug: null,
+          organizationToolpackId: packId,
+          created: t,
+        }) as never,
+        db
+      );
+      await repo.create(
+        makeRow({ builtinSlug: "statistics", created: t }) as never,
+        db
+      );
+      await repo.create(
+        makeRow({ builtinSlug: "data_query", created: t }) as never,
+        db
+      );
+
+      for (let i = 0; i < 3; i++) {
+        const found = await repo.findByStationId(stationId, db);
+        expect(
+          found.map((r) => r.builtinSlug ?? `org:${r.organizationToolpackId}`)
+        ).toEqual(["data_query", "statistics", `org:${packId}`]);
+      }
+    });
+
+    it("findByStationIds groups by station in the same order", async () => {
+      const t = Date.now();
+      const otherId = generateId();
+      await (db as ReturnType<typeof drizzle>).insert(schema.stations).values({
+        id: otherId,
+        organizationId,
+        name: "Other Station",
+        description: null,
+        toolPacks: [],
+        created: t,
+        createdBy: "SYSTEM_TEST",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+      const packId = await customPack();
+      // Interleaved across the two stations, one instant.
+      await repo.create(
+        makeRow({
+          stationId: otherId,
+          builtinSlug: "gis",
+          created: t,
+        }) as never,
+        db
+      );
+      await repo.create(
+        makeRow({
+          builtinSlug: null,
+          organizationToolpackId: packId,
+          created: t,
+        }) as never,
+        db
+      );
+      await repo.create(
+        makeRow({
+          stationId: otherId,
+          builtinSlug: "data_query",
+          created: t,
+        }) as never,
+        db
+      );
+      await repo.create(
+        makeRow({ builtinSlug: "statistics", created: t }) as never,
+        db
+      );
+
+      const rows = await repo.findByStationIds([stationId, otherId], db);
+      const ref = (r: (typeof rows)[number]) =>
+        r.builtinSlug ?? `org:${r.organizationToolpackId}`;
+      const forStation = (id: string) =>
+        rows.filter((r) => r.stationId === id).map(ref);
+      expect(forStation(stationId)).toEqual(["statistics", `org:${packId}`]);
+      expect(forStation(otherId)).toEqual(["data_query", "gis"]);
+      // Grouped: one station's rows, then the other's.
+      // Grouped: each station's rows form one unbroken run. (Not compared
+      // with a JS sort: Postgres orders text by its collation.)
+      const runs = rows
+        .map((r) => r.stationId)
+        .filter((id, i, all) => i === 0 || all[i - 1] !== id);
+      expect(runs).toHaveLength(2);
+    });
+  });
+
   // ── replaceForStation ───────────────────────────────────────────
 
   // Case 23
@@ -336,29 +457,6 @@ describe("StationToolpacksRepository Integration Tests", () => {
   describe("applyChanges (#1052)", () => {
     const actor = { userId: "SYSTEM_TEST" };
     const none = { builtinSlugs: [], organizationToolpackIds: [] };
-
-    async function customPack(): Promise<string> {
-      const now = Date.now();
-      const id = generateId();
-      await (db as ReturnType<typeof drizzle>)
-        .insert(schema.organizationToolpacks)
-        .values({
-          id,
-          organizationId,
-          name: `Custom ${id.slice(0, 8)}`,
-          endpoints: [],
-          signingSecret: "secret",
-          tools: [],
-          schemaFetchedAt: now,
-          created: now,
-          createdBy: "SYSTEM_TEST",
-          updated: null,
-          updatedBy: null,
-          deleted: null,
-          deletedBy: null,
-        } as never);
-      return id;
-    }
 
     const liveRefs = async () =>
       (await repo.findByStationId(stationId, db))

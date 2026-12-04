@@ -22,6 +22,19 @@ import type {
 import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
 
+/**
+ * One total order for a station's packs (#1045, #1211): oldest first, then
+ * built-ins before custom packs, then by ref, then id. Packs attached in one
+ * save share `created` (one loop inserts them), so without the ref the order
+ * fell to a random UUID and the packs came back shuffled between reads.
+ */
+const PACK_ORDER = [
+  stationToolpacks.created,
+  sql`${stationToolpacks.builtinSlug} is null`,
+  sql`coalesce(${stationToolpacks.builtinSlug}, ${stationToolpacks.organizationToolpackId})`,
+  stationToolpacks.id,
+] as const;
+
 export interface ReplacePacksPayload {
   /** Built-in pack slugs to enable on the station. */
   builtinSlugs: string[];
@@ -67,10 +80,7 @@ export class StationToolpacksRepository extends Repository<
         // #1045: a defined order. The system prompt lists a station's packs
         // from this read every turn, and without one the lists could reorder
         // between turns for no reason.
-        .orderBy(
-          stationToolpacks.created,
-          stationToolpacks.id
-        )) as StationToolpackSelect[]
+        .orderBy(...PACK_ORDER)) as StationToolpackSelect[]
     );
   }
 
@@ -295,15 +305,22 @@ export class StationToolpacksRepository extends Repository<
     client: DbClient = db
   ): Promise<StationToolpackSelect[]> {
     if (stationIds.length === 0) return [];
-    return (await (client as typeof db)
-      .select()
-      .from(stationToolpacks)
-      .where(
-        and(
-          inArray(stationToolpacks.stationId, stationIds),
-          isNull(stationToolpacks.deleted)
+    return (
+      (await (client as typeof db)
+        .select()
+        .from(stationToolpacks)
+        .where(
+          and(
+            inArray(stationToolpacks.stationId, stationIds),
+            isNull(stationToolpacks.deleted)
+          )
         )
-      )) as StationToolpackSelect[];
+        // #1211: each station's packs in the same order as findByStationId.
+        .orderBy(
+          stationToolpacks.stationId,
+          ...PACK_ORDER
+        )) as StationToolpackSelect[]
+    );
   }
 }
 
