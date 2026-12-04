@@ -409,6 +409,27 @@ describe("date coercion with a format, given ISO input (#968)", () => {
   });
 });
 
+// #1217 code review: a formatted date was parsed in the server's local time
+// zone (date-fns parse with no `in`), while everything else here is UTC. On a
+// server ahead of UTC, local midnight is the previous day in UTC, so a
+// date-only value landed a day early. These only bite when the process runs
+// outside UTC (jest's sandboxed process.env can't switch the zone mid-run):
+// `TZ=Pacific/Auckland npm run test:unit -- --testPathPattern=coercion`
+// failed 8 cases before the fix.
+describe("formatted dates parse in UTC whatever the server's time zone", () => {
+  it("keeps the day of a formatted date", () => {
+    expect(coerceDate("01/15/2024", "MM/dd/yyyy")).toEqual({
+      value: "2024-01-15",
+    });
+  });
+
+  it("keeps the wall-clock time of a formatted datetime, as UTC", () => {
+    expect(coerceDatetime("01/15/2024 14:30", "MM/dd/yyyy HH:mm")).toEqual({
+      value: "2024-01-15T14:30:00.000Z",
+    });
+  });
+});
+
 describe("coerceDatetime", () => {
   it("returns null for null", () => {
     expect(coerceDatetime(null)).toEqual({ value: null });

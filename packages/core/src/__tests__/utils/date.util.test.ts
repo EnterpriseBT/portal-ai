@@ -1,5 +1,7 @@
-import { DateFactory } from "../../utils/date.factory.js";
+import { format, startOfMonth } from "date-fns";
 import { TZDate } from "@date-fns/tz";
+
+import { DateFactory } from "../../utils/date.factory.js";
 
 // ── Tests ───────────────────────────────────────────────────────────
 
@@ -21,19 +23,21 @@ describe("DateFactory", () => {
       );
     });
 
-    it("exposes date-fns via the fns property", () => {
+    // #1217: the factory no longer carries the date-fns namespace. A
+    // namespace held in a property can't be tree-shaken, so it kept all of
+    // date-fns in the web app's first load.
+    it("doesn't carry the date-fns namespace", () => {
       const factory = new DateFactory(NY);
-      expect(typeof factory.fns.format).toBe("function");
-      expect(typeof factory.fns.addDays).toBe("function");
+      expect("fns" in factory).toBe(false);
     });
 
     it("should enable using the tzContext with arbitrary date-fns functions", () => {
       const factory = new DateFactory(TOKYO);
       const date = new Date("2025-03-15T00:00:00Z"); // Mar 15 09:00 JST
-      const result = factory.fns.startOfMonth(date, {
+      const result = startOfMonth(date, {
         in: factory.tzContext,
       });
-      expect(factory.fns.format(result, "yyyy-MM-dd")).toBe("2025-03-01");
+      expect(format(result, "yyyy-MM-dd")).toBe("2025-03-01");
       expect((result as TZDate).timeZone).toBe(TOKYO);
     });
   });
@@ -218,15 +222,15 @@ describe("DateFactory", () => {
 
   // ── fns passthrough with tzContext ────────────────────────────────
 
-  describe("fns + tzContext passthrough", () => {
+  describe("date-fns + tzContext passthrough", () => {
     it("allows using arbitrary date-fns functions with the tz context", () => {
       const factory = new DateFactory(TOKYO);
       const date = new Date("2025-03-15T00:00:00Z"); // Mar 15 09:00 JST
-      const result = factory.fns.startOfMonth(factory.toTZDate(date), {
+      const result = startOfMonth(factory.toTZDate(date), {
         in: factory.tzContext,
       });
 
-      expect(factory.fns.format(result, "yyyy-MM-dd")).toBe("2025-03-01");
+      expect(format(result, "yyyy-MM-dd")).toBe("2025-03-01");
       expect((result as TZDate).timeZone).toBe(TOKYO);
     });
   });

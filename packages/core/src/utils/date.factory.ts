@@ -1,4 +1,3 @@
-import * as dateFns from "date-fns";
 import {
   add,
   differenceInCalendarDays,
@@ -14,9 +13,11 @@ import { TZDate, tz } from "@date-fns/tz";
 /**
  * Factory that wraps date-fns with a fixed IANA time zone.
  *
- * Every date-fns function that supports the `in` context option will
- * automatically operate in the configured time zone, and helper methods
- * always return `TZDate` instances bound to it.
+ * Its helper methods always return `TZDate` instances bound to the zone.
+ * For any other date-fns function, import it from `date-fns` and pass the
+ * factory's `tzContext` as its `in` option. The factory deliberately doesn't
+ * re-export the date-fns namespace (#1217): a namespace held in a property
+ * can't be tree-shaken, so it kept all of date-fns in the web app's bundle.
  *
  * @example
  * ```ts
@@ -25,9 +26,12 @@ import { TZDate, tz } from "@date-fns/tz";
  * // current moment in New York
  * const now = dates.now();
  *
- * // date-fns functions — timezone is injected automatically
- * const formatted = dates.fns.format(now, "yyyy-MM-dd HH:mm:ssXXX");
- * const tomorrow  = dates.fns.addDays(now, 1);
+ * // the factory's wrappers apply the zone
+ * const formatted = dates.format(now, "yyyy-MM-dd HH:mm:ssXXX");
+ *
+ * // any other date-fns function: import it and pass the zone
+ * import { addDays } from "date-fns";
+ * const tomorrow = addDays(now, 1, { in: dates.tzContext });
  * ```
  */
 export class DateFactory {
@@ -40,16 +44,10 @@ export class DateFactory {
    *
    * Pass it directly to any date-fns option bag:
    * ```ts
-   * dateFns.startOfDay(date, { in: factory.tzContext });
+   * startOfDay(date, { in: factory.tzContext }); // from "date-fns"
    * ```
    */
   readonly tzContext: ReturnType<typeof tz>;
-
-  /**
-   * The full date-fns module, re-exported for convenience so that
-   * consumers do not need a separate import.
-   */
-  readonly fns = dateFns;
 
   /**
    * Creates a new `DateFactory` bound to the given IANA time zone.
