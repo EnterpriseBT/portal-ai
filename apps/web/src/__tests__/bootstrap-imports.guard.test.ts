@@ -26,6 +26,15 @@ describe("bootstrap imports (#1131)", () => {
     expect(barrels).toEqual([]);
   });
 
+  // A tab older than the deploy's asset retention reloads onto the current
+  // build instead of failing its next lazy route.
+  it("main.tsx installs the chunk reload recovery before the first render", () => {
+    const main = read("main.tsx");
+    const install = main.indexOf("installChunkReloadRecovery(");
+    expect(install).toBeGreaterThan(-1);
+    expect(install).toBeLessThan(main.indexOf("createRoot("));
+  });
+
   it("the D3 gate has no static import of the D3 widget", () => {
     const sources = importSources(
       read("modules/D3Widget/D3WidgetGate.component.tsx")
