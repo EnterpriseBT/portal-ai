@@ -64,7 +64,7 @@ describe("registerD3BlockRenderer (spec case 25)", () => {
     expect(hasBlockRenderer("d3")).toBe(true);
   });
 
-  it("dispatches a d3 block through ContentBlockRenderer to the D3Widget", () => {
+  it("dispatches a d3 block through ContentBlockRenderer to the D3Widget", async () => {
     registerD3BlockRenderer();
     render(
       <ContentBlockRenderer
@@ -77,7 +77,8 @@ describe("registerD3BlockRenderer (spec case 25)", () => {
         }}
       />
     );
-    expect(screen.getByTestId("d3-widget")).toBeInTheDocument();
+    // #1131: the widget loads lazily behind the gate.
+    expect(await screen.findByTestId("d3-widget")).toBeInTheDocument();
     expect(mutateAsync).not.toHaveBeenCalled();
   });
 });

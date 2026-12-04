@@ -91,9 +91,11 @@ describe("D3WidgetGate (#271)", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("mounts the live widget when in view", () => {
+  // #1131: the widget (and the d3 source it inlines) loads lazily, so an
+  // in-view gate shows its placeholder until the chunk arrives.
+  it("mounts the live widget when in view", async () => {
     render(<D3WidgetGate content={handleContent} />);
-    expect(screen.getByTestId("d3-widget")).toBeInTheDocument();
+    expect(await screen.findByTestId("d3-widget")).toBeInTheDocument();
     expect(
       screen.queryByTestId("d3-widget-placeholder")
     ).not.toBeInTheDocument();
@@ -132,9 +134,9 @@ describe("D3WidgetGate (#271)", () => {
     ).toHaveAccessibleDescription("Chart: Sales. 5,000 rows; fields x.");
   });
 
-  it("swaps live → placeholder when it scrolls out of view", () => {
+  it("swaps live → placeholder when it scrolls out of view", async () => {
     const { rerender } = render(<D3WidgetGate content={handleContent} />);
-    expect(screen.getByTestId("d3-widget")).toBeInTheDocument();
+    expect(await screen.findByTestId("d3-widget")).toBeInTheDocument();
 
     mockInView = false;
     rerender(<D3WidgetGate content={handleContent} />);

@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { Suspense, useId, useMemo, useRef, useState } from "react";
 import { Box } from "@mui/material";
 
 import { D3BlockContentSchema } from "@portalai/core/contracts";
@@ -6,11 +6,19 @@ import { visualSummary } from "@portalai/core/utils";
 
 import { useInView } from "../../utils/use-in-view.util";
 import { useScrollRoot } from "../../utils/scroll-root.context";
-import { D3Widget } from "./D3Widget.component";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
 
 import type { D3BlockContent } from "@portalai/core/contracts";
 import type { BlockRef } from "@portalai/core";
+
+/**
+ * Lazy the widget (#1131): its sandbox frame inlines the whole d3 source
+ * (`sandbox-srcdoc.util.ts`), so a static import put d3 in the main chunk for
+ * every page. It now loads when a `d3` block first comes into view.
+ */
+const D3Widget = React.lazy(() =>
+  import("./D3Widget.component").then((m) => ({ default: m.D3Widget }))
+);
 
 /** Seed height before a widget has ever rendered (matches the sandbox frame). */
 const PLACEHOLDER_SEED_HEIGHT = 360;
@@ -104,12 +112,22 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
   return (
     <div ref={frameRef}>
       {inView ? (
-        <D3Widget
-          content={content}
-          blockRef={blockRef}
-          dataUpdatedAt={dataUpdatedAt}
-          onHeight={setLastHeight}
-        />
+        <Suspense
+          fallback={
+            <D3WidgetPlaceholderUI
+              height={lastHeight}
+              title={named?.title}
+              summary={named?.summary}
+            />
+          }
+        >
+          <D3Widget
+            content={content}
+            blockRef={blockRef}
+            dataUpdatedAt={dataUpdatedAt}
+            onHeight={setLastHeight}
+          />
+        </Suspense>
       ) : (
         <D3WidgetPlaceholderUI
           height={lastHeight}

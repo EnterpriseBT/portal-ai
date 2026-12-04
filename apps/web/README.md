@@ -76,6 +76,8 @@ npm run build
 
 The production build will be output to `dist/`.
 
+**Bundle budget (#1131).** Static Checks runs `npm run lint:web-bundle`, which measures the first load (the entry script, its modulepreloads and the entry stylesheet) at brotli 11 against `bundle-budget.json`, and fails when it grows past tolerance or when MapLibre, the d3 source or a sign-in SDK reaches it. After a build that shrinks it, ratchet with `node scripts/check-web-bundle.mjs --write-baseline` and commit the file. Details: `docs/CI.md` → "CI gating".
+
 ## Available Scripts
 
 - `npm run dev` - Start Vite development server with HMR
@@ -262,6 +264,8 @@ modules/
 - Stories (`*.stories.tsx`) in the `stories/` subfolder — co-located with the module
 - Each module exports a **container** (wires hooks) and a **pure UI component** (props-only, no hooks) for Storybook/testing
 - `index.ts` re-exports the public API
+
+**Bootstrap imports a module's `register.util`, never its barrel (#1131).** A barrel re-exports the module's heavy components, so importing it from `main.tsx` puts them in every page's first load: MapLibre did, despite its lazy gate. A heavy widget loads behind `React.lazy` in its gate (`MapWidgetGate`, `D3WidgetGate`). `bootstrap-imports.guard.test.ts` names the cause, and the bundle budget (below) measures the result.
 
 **Module vs. Workflow vs. Component:**
 

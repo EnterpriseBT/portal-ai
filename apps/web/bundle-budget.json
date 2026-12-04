@@ -1,15 +1,12 @@
 {
   "version": 1,
   "measuredAt": "2026-12-04",
-  "totalBrotli": 820552,
+  "totalBrotli": 484653,
   "chunks": {
-    "index.js": 574895,
-    "maplibre.js": 236493,
-    "index.css": 9164
+    "index.js": 484033,
+    "index.css": 620
   },
   "allowSignatures": [
-    "maplibre",
-    "d3",
     "auth0",
     "oidc"
   ]
