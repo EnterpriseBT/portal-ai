@@ -22,6 +22,8 @@ const ROW: EndpointDraft = {
   recordsPath: "",
   idField: "id",
   bodyTemplate: "",
+  graphqlQuery: "",
+  graphqlVariables: "",
   pagination: EMPTY_PAGINATION_DRAFT,
   queryParams: [],
   totalCountParams: [],

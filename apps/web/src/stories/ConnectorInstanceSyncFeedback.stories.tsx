@@ -57,3 +57,21 @@ export const WithReplayWarningsNoLink: Story = {
   name: "Replay warnings, no edit access (#1009)",
   args: { replayWarnings: warnings, replayWarningsOmitted: 2 },
 };
+
+/** #1164: an API endpoint stopped at its page limit; the sync succeeded. */
+export const Truncated: Story = {
+  name: "Sync complete, stopped at a limit (#1164)",
+  args: {
+    recordCounts: { created: 5000, updated: 0, unchanged: 0, deleted: 0 },
+    truncations: [
+      {
+        connectorEntityId: "e1",
+        limit: "maxPages",
+        value: 50,
+        pagesFetched: 50,
+        recordsImported: 5000,
+      },
+    ],
+    truncationEntityLabels: { e1: "Issues" },
+  },
+};

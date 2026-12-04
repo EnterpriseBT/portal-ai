@@ -41,6 +41,33 @@ describe("ConnectorInstanceSyncFeedbackUI", () => {
     expect(document.querySelector(".MuiSnackbar-root")).not.toBeNull();
   });
 
+  it("names the endpoints that stopped at a sync limit under the success (#1164)", async () => {
+    render(
+      <ConnectorInstanceSyncFeedbackUI
+        {...baseProps}
+        jobStatus="completed"
+        recordCounts={{ created: 30, updated: 0, unchanged: 0, deleted: 0 }}
+        truncations={[
+          {
+            connectorEntityId: "e1",
+            limit: "maxPages",
+            value: 3,
+            pagesFetched: 3,
+            recordsImported: 30,
+          },
+        ]}
+        truncationEntityLabels={{ e1: "Issues" }}
+      />
+    );
+    expect(screen.getByText(/sync complete: 30 added/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Issues: stopped at the 3-page limit, 30 records imported."
+      )
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("renders a progress bar while the job is active", () => {
     const { container } = render(
       <ConnectorInstanceSyncFeedbackUI

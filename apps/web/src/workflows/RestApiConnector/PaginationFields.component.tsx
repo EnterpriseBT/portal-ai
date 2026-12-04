@@ -13,12 +13,14 @@ import React from "react";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import MenuItem from "@mui/material/MenuItem";
+import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
 import { Stack, Typography } from "@portalai/core/ui";
 
 import type { FormErrors } from "../../utils/form-validation.util";
 import type { PaginationDraft } from "./utils/rest-api-validation.util";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
+import { PaginationLimitsFieldsUI } from "./PaginationLimitsFields.component";
 
 export interface PaginationFieldsUIProps {
   draft: PaginationDraft;
@@ -29,6 +31,11 @@ export interface PaginationFieldsUIProps {
   onBlur: (field: keyof PaginationDraft) => void;
   errors: FormErrors;
   touched: Record<string, boolean>;
+  /**
+   * #1164: a GraphQL endpoint pages with Relay or not at all; a REST one
+   * never with Relay. The parent resets a strategy the method can't use.
+   */
+  graphql?: boolean;
 }
 
 export const PaginationFieldsUI: React.FC<PaginationFieldsUIProps> = ({
@@ -37,6 +44,7 @@ export const PaginationFieldsUI: React.FC<PaginationFieldsUIProps> = ({
   onBlur,
   errors,
   touched,
+  graphql = false,
 }) => {
   const textField = (
     name: keyof PaginationDraft,
@@ -81,10 +89,26 @@ export const PaginationFieldsUI: React.FC<PaginationFieldsUIProps> = ({
         fullWidth
       >
         <MenuItem value="none">None (single page)</MenuItem>
-        <MenuItem value="pageOffset">Page / offset</MenuItem>
-        <MenuItem value="cursor">Cursor</MenuItem>
-        <MenuItem value="linkHeader">Link header (RFC 5988)</MenuItem>
-        <MenuItem value="linkBody">Next link in response body</MenuItem>
+        {graphql
+          ? [
+              <MenuItem key="relay" value="relay">
+                Relay (pageInfo)
+              </MenuItem>,
+            ]
+          : [
+              <MenuItem key="pageOffset" value="pageOffset">
+                Page / offset
+              </MenuItem>,
+              <MenuItem key="cursor" value="cursor">
+                Cursor
+              </MenuItem>,
+              <MenuItem key="linkHeader" value="linkHeader">
+                Link header (RFC 5988)
+              </MenuItem>,
+              <MenuItem key="linkBody" value="linkBody">
+                Next link in response body
+              </MenuItem>,
+            ]}
       </TextField>
 
       {draft.strategy === "pageOffset" ? (
@@ -181,6 +205,60 @@ export const PaginationFieldsUI: React.FC<PaginationFieldsUIProps> = ({
           {textField("nextUrlPath", "Next-URL response path", "links.next")}
         </Stack>
       ) : null}
+
+      {draft.strategy === "relay" ? (
+        <Stack spacing={2}>
+          <Typography variant="caption" color="text.secondary">
+            Follows the connection&apos;s <code>pageInfo</code>: requests
+            continue while <code>hasNextPage</code> is true, passing{" "}
+            <code>endCursor</code> in the cursor variable (null on the first
+            request).
+          </Typography>
+          {draft.splitRelayPaths ? (
+            <>
+              {textField(
+                "hasNextPagePath",
+                "hasNextPage path",
+                "data.repository.issues.pageInfo.hasNextPage"
+              )}
+              {textField(
+                "endCursorPath",
+                "endCursor path",
+                "data.repository.issues.pageInfo.endCursor"
+              )}
+            </>
+          ) : (
+            textField(
+              "pageInfoPath",
+              "pageInfo path",
+              "data.repository.issues.pageInfo"
+            )
+          )}
+          <FormControlLabel
+            control={
+              <Switch
+                checked={draft.splitRelayPaths}
+                onChange={(e) => onChange("splitRelayPaths", e.target.checked)}
+              />
+            }
+            label="Set the hasNextPage and endCursor paths separately"
+          />
+          {textField("cursorVariable", "Cursor variable", "after")}
+        </Stack>
+      ) : null}
+
+      <PaginationLimitsFieldsUI
+        maxPages={draft.maxPages}
+        maxRecords={draft.maxRecords}
+        onChange={(field, value) => onChange(field, value)}
+        onBlur={(field) => onBlur(field)}
+        errors={{ maxPages: errors.maxPages, maxRecords: errors.maxRecords }}
+        touched={{
+          maxPages: touched.maxPages,
+          maxRecords: touched.maxRecords,
+        }}
+        showMaxPages={draft.strategy !== "none"}
+      />
     </Stack>
   );
 };

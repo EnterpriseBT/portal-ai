@@ -1,0 +1,100 @@
+import "@testing-library/jest-dom";
+import { jest } from "@jest/globals";
+import userEvent from "@testing-library/user-event";
+
+import {
+  render,
+  screen,
+  fireEvent,
+  expectNoAxeViolations,
+} from "../../../__tests__/test-utils";
+
+import {
+  GraphqlRequestFieldsUI,
+  type GraphqlRequestFieldsUIProps,
+} from "../GraphqlRequestFields.component";
+
+function makeProps(
+  overrides: Partial<GraphqlRequestFieldsUIProps> = {}
+): GraphqlRequestFieldsUIProps {
+  return {
+    query: "",
+    variables: "",
+    onQueryChange: jest.fn(),
+    onVariablesChange: jest.fn(),
+    onQueryBlur: jest.fn(),
+    onVariablesBlur: jest.fn(),
+    ...overrides,
+  };
+}
+
+describe("GraphqlRequestFieldsUI (#1164)", () => {
+  it("renders a required query and optional variables, with no axe violations", async () => {
+    const { container } = render(<GraphqlRequestFieldsUI {...makeProps()} />);
+    expect(screen.getByRole("textbox", { name: /^query/i })).toBeRequired();
+    expect(
+      screen.getByRole("textbox", { name: /variables \(json\)/i })
+    ).not.toBeRequired();
+    expect(
+      screen.getByText(/the cursor variable is set for you/i)
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("reports edits and blurs", async () => {
+    const props = makeProps();
+    render(<GraphqlRequestFieldsUI {...props} />);
+    const query = screen.getByRole("textbox", { name: /^query/i });
+    await userEvent.type(query, "q");
+    expect(props.onQueryChange).toHaveBeenCalledWith("q");
+    fireEvent.blur(query);
+    expect(props.onQueryBlur).toHaveBeenCalled();
+
+    const variables = screen.getByRole("textbox", {
+      name: /variables \(json\)/i,
+    });
+    fireEvent.change(variables, { target: { value: '{"first":1}' } });
+    expect(props.onVariablesChange).toHaveBeenCalledWith('{"first":1}');
+  });
+
+  it("shows an error only once its field is touched, marking the field invalid", async () => {
+    const { rerender, container } = render(
+      <GraphqlRequestFieldsUI
+        {...makeProps({ variablesError: "Variables must be valid JSON." })}
+      />
+    );
+    expect(
+      screen.queryByText("Variables must be valid JSON.")
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <GraphqlRequestFieldsUI
+        {...makeProps({
+          variablesError: "Variables must be valid JSON.",
+          variablesTouched: true,
+        })}
+      />
+    );
+    expect(
+      screen.getByText("Variables must be valid JSON.")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /variables \(json\)/i })
+    ).toHaveAttribute("aria-invalid", "true");
+    await expectNoAxeViolations(container);
+  });
+
+  it("names a missing query", () => {
+    render(
+      <GraphqlRequestFieldsUI
+        {...makeProps({
+          queryError: "Enter a GraphQL query.",
+          queryTouched: true,
+        })}
+      />
+    );
+    expect(
+      screen.getByRole("textbox", { name: /^query/i })
+    ).toHaveAccessibleDescription("Enter a GraphQL query.");
+  });
+});

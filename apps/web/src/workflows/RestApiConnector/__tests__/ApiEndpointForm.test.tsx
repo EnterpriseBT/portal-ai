@@ -1004,3 +1004,125 @@ describe("ApiEndpointForm — query parameters (#808)", () => {
     );
   });
 });
+
+describe("ApiEndpointForm — GraphQL (#1164)", () => {
+  const graphqlDraft = (overrides: Partial<EndpointDraft> = {}) =>
+    makeDraft({
+      key: "issues",
+      label: "Issues",
+      path: "/graphql",
+      method: "GRAPHQL",
+      recordsPath: "data.issues.nodes",
+      graphqlQuery:
+        "query($after: String) { issues(after: $after) { nodes { id } } }",
+      ...overrides,
+    });
+
+  it("switching to GraphQL shows the query and variables, and hides the body template and record total", async () => {
+    render(<ApiEndpointForm open onSubmit={jest.fn()} onClose={jest.fn()} />);
+    expect(screen.getByText(/record total \(optional\)/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText(/^method/i));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /^graphql$/i })
+    );
+    expect(
+      screen.getByRole("textbox", { name: /^query/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /variables \(json\)/i })
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText(/body template/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/record total \(optional\)/i)
+    ).not.toBeInTheDocument();
+  });
+
+  it("switching to GraphQL resets a REST-only strategy to None", async () => {
+    render(
+      <ApiEndpointForm
+        open
+        initial={makeDraft({
+          pagination: { ...EMPTY_PAGINATION_DRAFT, strategy: "cursor" },
+        })}
+        onSubmit={jest.fn()}
+        onClose={jest.fn()}
+      />
+    );
+    expect(
+      screen.getByRole("textbox", { name: /cursor parameter name/i })
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText(/^method/i));
+    await userEvent.click(
+      await screen.findByRole("option", { name: /^graphql$/i })
+    );
+    expect(
+      screen.queryByRole("textbox", { name: /cursor parameter name/i })
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/pagination strategy/i)).toHaveTextContent(
+      /none/i
+    );
+  });
+
+  it("submits a valid GraphQL endpoint with its query, variables and Relay paging", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <ApiEndpointForm
+        open
+        initial={graphqlDraft({
+          graphqlVariables: '{"first": 50}',
+          pagination: {
+            ...EMPTY_PAGINATION_DRAFT,
+            strategy: "relay",
+            pageInfoPath: "data.issues.pageInfo",
+            maxPages: "3",
+          },
+        })}
+        onSubmit={onSubmit}
+        onClose={jest.fn()}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]![0]).toMatchObject({
+      method: "GRAPHQL",
+      graphqlVariables: '{"first": 50}',
+      pagination: { strategy: "relay", maxPages: "3" },
+    });
+  });
+
+  it("blocks submit on invalid variables, naming them under the field", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <ApiEndpointForm
+        open
+        initial={graphqlDraft({ graphqlVariables: "{first: 50}" })}
+        onSubmit={onSubmit}
+        onClose={jest.fn()}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: /variables \(json\)/i })
+      ).toHaveAttribute("aria-invalid", "true")
+    );
+    expect(
+      screen.getByText("Variables must be valid JSON.")
+    ).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("has no axe violations in GraphQL mode with Relay", async () => {
+    render(
+      <ApiEndpointForm
+        open
+        initial={graphqlDraft({
+          pagination: { ...EMPTY_PAGINATION_DRAFT, strategy: "relay" },
+        })}
+        onSubmit={jest.fn()}
+        onClose={jest.fn()}
+      />
+    );
+    await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+});
