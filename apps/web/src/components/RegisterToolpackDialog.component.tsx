@@ -332,7 +332,7 @@ export const RegisterToolpackDialogUI: React.FC<
           helperText={
             touched.schemaUrl && fieldError("endpoints.schema")
               ? fieldError("endpoints.schema")
-              : "GET endpoint that returns the pack's tools schema."
+              : "GET endpoint that returns the pack's tools schema. Port 80 or 443 only."
           }
           slotProps={{
             htmlInput: {
@@ -353,7 +353,7 @@ export const RegisterToolpackDialogUI: React.FC<
           helperText={
             touched.runtimeUrl && fieldError("endpoints.runtime")
               ? fieldError("endpoints.runtime")
-              : "POST endpoint invoked per tool call with `{tool, input}` (plus `records`, `source` or `output` for tools that take data)."
+              : "POST endpoint invoked per tool call with `{tool, input}` (plus `records`, `source` or `output` for tools that take data). Port 80 or 443 only."
           }
           slotProps={{
             htmlInput: {
@@ -369,6 +369,7 @@ export const RegisterToolpackDialogUI: React.FC<
           value={form.metadataUrl}
           onChange={(e) => handleChange("metadataUrl", e.target.value)}
           placeholder="https://api.example.com/toolpacks/customer_intel/metadata"
+          helperText="Port 80 or 443 only."
           fullWidth
         />
         <TextField

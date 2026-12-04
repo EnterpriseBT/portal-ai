@@ -533,17 +533,17 @@ const scenarios = [
           ) && /policyTypes: - Egress /.test(egressPolicy(out)),
       ],
       [
-        "HTTPS and HTTP to anywhere",
+        "HTTPS and HTTP to anywhere, IPv4 and IPv6, and to in-cluster pods",
         (out) =>
           egressPolicy(out).includes(
-            "- to: - ipBlock: cidr: 0.0.0.0/0 ports: - protocol: TCP port: 443 - protocol: TCP port: 80"
+            "- to: - ipBlock: cidr: 0.0.0.0/0 - ipBlock: cidr: ::/0 - namespaceSelector: {} ports: - protocol: TCP port: 443 - protocol: TCP port: 80"
           ),
       ],
       [
         "DNS to kube-system, UDP and TCP",
         (out) =>
           egressPolicy(out).includes(
-            "namespaceSelector: matchLabels: kubernetes.io/metadata.name: kube-system ports: - protocol: UDP port: 53 - protocol: TCP port: 53"
+            "namespaceSelector: matchLabels: kubernetes.io/metadata.name: kube-system - ipBlock: cidr: 169.254.20.10/32 ports: - protocol: UDP port: 53 - protocol: TCP port: 53"
           ),
       ],
       [
@@ -585,7 +585,7 @@ const scenarios = [
         (out) =>
           [6543, 6380, 9000].every((port) =>
             egressPolicy(out).includes(
-              `- to: - ipBlock: cidr: 0.0.0.0/0 ports: - protocol: TCP port: ${port}`
+              `- to: - ipBlock: cidr: 0.0.0.0/0 - ipBlock: cidr: ::/0 ports: - protocol: TCP port: ${port}`
             )
           ),
       ],
@@ -604,11 +604,63 @@ const scenarios = [
         "Postgres 5432 and Redis 6379; the HTTPS object store needs no extra rule",
         (out) => {
           const p = egressPolicy(out);
-          const extra = [...p.matchAll(/cidr: 0\.0\.0\.0\/0 ports: - protocol: TCP port: (\d+)/g)].map(
-            (m) => m[1]
-          );
+          const extra = [
+            ...p.matchAll(
+              /cidr: ::\/0 (?:- namespaceSelector: \{\} )?ports: - protocol: TCP port: (\d+)/g
+            ),
+          ].map((m) => m[1]);
           return JSON.stringify(extra) === JSON.stringify(["443", "5432", "6379"]);
         },
+      ],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy with IPv6 literal hosts and no port (#1163)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...EXTERNAL_ARGS,
+      "--set",
+      "redis.external.url=rediss://[fd00::5]",
+      "--set",
+      "objectStorage.external.endpoint=https://[fd00::9]",
+      ...EGRESS_ON,
+    ],
+    assertions: [
+      [
+        "Redis defaults to 6379, the object store adds no rule, and no port is 0",
+        (out) => {
+          const p = egressPolicy(out);
+          return (
+            p.includes("ipBlock: cidr: ::/0 ports: - protocol: TCP port: 6379") &&
+            !/port: 0\b/.test(p) &&
+            !p.includes("port: 5]") &&
+            !p.includes("port: 9]")
+          );
+        },
+      ],
+    ],
+  },
+  {
+    name: "egress NetworkPolicy with no node-local DNS address (#1163)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...EGRESS_ON,
+      "--set-json",
+      "networkPolicy.egress.dnsIpBlocks=[]",
+    ],
+    assertions: [
+      [
+        "DNS only to the DNS namespace",
+        (out) =>
+          egressPolicy(out).includes(
+            "kubernetes.io/metadata.name: kube-system ports: - protocol: UDP port: 53"
+          ),
       ],
     ],
   },

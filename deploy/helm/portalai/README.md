@@ -163,6 +163,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `objectStorage.external.*` | see values | External S3 endpoint/region/bucket/path style. Credentials come from `secrets` (`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`) or the pod's cloud identity. Uploads are transient (deleted on import; uploads left uncommitted for 24 h are deleted by an hourly sweep), so give the bucket an expiry rule: current objects after 7 days and, if it is versioned, noncurrent versions after 1 day, or a deleted upload's bytes stay. |
 | `networkPolicy.egress.enabled` | `false` | Opt-in egress `NetworkPolicy` for the api, migrate, seed and upgrade pods (#1163). See [Egress](#egress). Decide it per install in the security review's checklist. |
 | `networkPolicy.egress.dnsNamespace` | `kube-system` | Namespace of the cluster DNS the policy allows (UDP/TCP 53). |
+| `networkPolicy.egress.dnsIpBlocks` | `[169.254.20.10/32]` | Node-local DNS addresses the policy also allows on 53 (NodeLocal DNSCache's default, which no selector matches). Set `[]` where the cluster has none. |
 | `networkPolicy.egress.extraEgress` | `[]` | Extra `NetworkPolicy` egress rules, verbatim: an AI proxy (`ANTHROPIC_BASE_URL`), an OIDC issuer or an object store on a port the policy doesn't derive. |
 | `migrate.enabled` | `true` | Run first-install migrations: a `pre-install` hook with an external DB; with the bundled DB, a Job that waits for it (the API and seed wait for its migrations). A first install with the bundled DB refuses `false`, since nothing else can migrate it. |
 | `seed.enabled` | `true` | Run first-install global seeds as a `post-install` hook Job. |
@@ -331,11 +332,13 @@ residency operator most often needs to know about:
   within 10 seconds, or its tiles fail before any loads), maps still render
   their data and show "Basemap unavailable".
 - **Network egress (opt-in).** `networkPolicy.egress.enabled=true` limits the app's pods (api, migrate, seed, upgrade) to:
-  - TCP 443/80 anywhere: the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443;
-  - DNS in `dnsNamespace`;
+  - TCP 443/80 anywhere, IPv4 and IPv6, including in-cluster pods (an ingress controller in front of the bundled issuer): the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443;
+  - DNS in `dnsNamespace` and at `dnsIpBlocks` (NodeLocal DNSCache);
   - Postgres, Redis, object storage and the bundled issuer: the bundled pods by selector, or the external services' ports read from `postgresql.external.port`, `redis.external.url` and `objectStorage.external.endpoint`.
 
   Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
+
+  The policy is an ordinary release resource, so the `pre-install` migrate Job (external DB) and the `pre-upgrade` upgrade Job run before Helm applies it: under the previous release's policy, or none on a first install. To change an external service's port, upgrade twice: first add the new port to `extraEgress`, then change the port.
 - **Running the web image without this chart.** The image's own default is
   `BASEMAP_MODE=default` (CARTO + OpenStreetMap), the SaaS behaviour. Set
   `BASEMAP_MODE` (and `BASEMAP_STYLE_URL` for `custom`) in its environment;

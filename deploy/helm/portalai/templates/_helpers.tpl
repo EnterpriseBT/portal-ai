@@ -319,7 +319,19 @@ app's own DATABASE_URL. Call with the root context; `name` is fixed.
 - to:
     - ipBlock:
         cidr: 0.0.0.0/0
+    - ipBlock:
+        cidr: ::/0
   ports:
     - protocol: TCP
       port: {{ . }}
+{{- end -}}
+
+{{/*
+#1163: the explicit port of a URL's host, or 0 when it names none. Matches
+only a trailing ":digits", so an IPv6 literal ("[fd00::5]") isn't misread.
+*/}}
+{{- define "portalai.urlPort" -}}
+{{- $host := (urlParse .).host -}}
+{{- $m := regexFind ":[0-9]+$" $host -}}
+{{- if $m }}{{ trimPrefix ":" $m }}{{ else }}0{{ end -}}
 {{- end -}}

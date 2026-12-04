@@ -105,7 +105,9 @@ export const BasicsStepUI: React.FC<BasicsStepUIProps> = ({
         required
         fullWidth
         error={touched.baseUrl && !!errors.baseUrl}
-        helperText={touched.baseUrl && errors.baseUrl}
+        helperText={
+          (touched.baseUrl && errors.baseUrl) || "Port 80 or 443 only."
+        }
         slotProps={{
           htmlInput: { "aria-invalid": touched.baseUrl && !!errors.baseUrl },
         }}

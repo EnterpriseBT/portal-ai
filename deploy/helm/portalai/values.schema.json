@@ -85,6 +85,7 @@
           "properties": {
             "enabled": { "type": "boolean" },
             "dnsNamespace": { "type": "string", "minLength": 1 },
+            "dnsIpBlocks": { "type": "array", "items": { "type": "string" } },
             "extraEgress": { "type": "array", "items": { "type": "object" } }
           }
         }
