@@ -383,7 +383,16 @@ export class EntityRecordsRepository extends Repository<
     watermarkMs: number,
     deletedBy: string,
     client: DbClient = db,
-    opts?: { chunkSize?: number }
+    opts?: {
+      chunkSize?: number;
+      /**
+       * #1164: reap only rows whose source id matches this Postgres regex.
+       * A sync stopped at a user limit reaps only synthetic ids (earlier
+       * runs' copies, which no run can see again), keeping keyed rows past
+       * the limit.
+       */
+      sourceIdPattern?: string;
+    }
   ): Promise<string[]> {
     const chunkSize = opts?.chunkSize ?? REAP_CHUNK_SIZE;
     const now = Date.now();
@@ -404,7 +413,10 @@ export class EntityRecordsRepository extends Repository<
           and(
             eq(entityRecords.connectorEntityId, connectorEntityId),
             lt(entityRecords.syncedAt, watermarkMs),
-            this.notDeleted()
+            this.notDeleted(),
+            opts?.sourceIdPattern
+              ? sql`${entityRecords.sourceId} ~ ${opts.sourceIdPattern}`
+              : undefined
           )
         )
         .limit(chunkSize);

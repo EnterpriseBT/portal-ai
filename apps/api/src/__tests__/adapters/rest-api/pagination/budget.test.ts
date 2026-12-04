@@ -133,4 +133,21 @@ describe("PageBudget (#1164)", () => {
       pagesFetched: 1,
     });
   });
+
+  it("leaves a refused page's stop open, and an empty peek clears it (code review)", () => {
+    const budget = new PageBudget({ maxPages: 2, strategy: "pageOffset" });
+    expect(run(budget, 3, 10)).toBe(2);
+    expect(budget.stoppedAtLimitBoundary).toBe(true);
+    budget.reachedEnd();
+    expect(budget.truncation(E1)).toBeNull();
+  });
+
+  it("a page cut at maxRecords is truncated for certain: no peek, and reachedEnd can't clear it", () => {
+    const budget = new PageBudget({ maxRecords: 5, strategy: "pageOffset" });
+    budget.admitPage();
+    budget.take(records(8));
+    expect(budget.stoppedAtLimitBoundary).toBe(false);
+    budget.reachedEnd();
+    expect(budget.truncation(E1)).toMatchObject({ limit: "maxRecords" });
+  });
 });

@@ -63,17 +63,10 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
   );
 
   return (
-    // One grid for both fields, so they share a width and their chips a
-    // column beside them, making each pairing plain. On a narrow screen
-    // it's one column, each field's chips in a row below it.
-    <Box
-      display="grid"
-      gridTemplateColumns={{ xs: "minmax(0, 1fr)", sm: "minmax(0, 1fr) auto" }}
-      columnGap={1.5}
-      rowGap={2}
-      alignItems="start"
-      data-testid="graphql-request-fields"
-    >
+    // One grid for both fields (the theme's [data-field-pairs]), so they
+    // share a width and their chips a column beside them, making each
+    // pairing plain. Below `sm` it's one column, chips in a row under each.
+    <Box data-field-pairs data-testid="graphql-request-fields">
       <TextField
         label="Query"
         value={query}

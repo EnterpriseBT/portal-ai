@@ -142,6 +142,18 @@ describe("pageOffsetIterator", () => {
     expect(pages).toBe(MAX_PAGES + 1);
   });
 
+  it("doesn't compare pages when told not to: keyless rows can repeat (code review)", async () => {
+    const iter = pageOffsetIterator(
+      fixtureConfig({ stopOnShortPage: false, pageSize: 2 }),
+      { detectRepeatedPages: false }
+    );
+    const same = [{ value: 0 }, { value: 0 }];
+    await iter.next();
+    await iter.next(page([...same]));
+    const r = await iter.next(page([...same]));
+    expect(r.done).toBe(false);
+  });
+
   it("fails with REST_API_PAGINATION_PAGE_REPEATED when a page repeats the previous one (#1164)", async () => {
     const iter = pageOffsetIterator(
       fixtureConfig({ stopOnShortPage: false, pageSize: 2 })

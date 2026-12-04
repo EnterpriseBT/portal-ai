@@ -9,12 +9,16 @@ import { THEME_MAP, codeInputRules } from "../../ui/ThemeProvider";
 // `codeInputRules` over `palette.code`.
 
 const LITERAL = [
+  // A field beside its insert chips, one column below `sm` (#1164 review).
+  "[data-field-pairs]",
   "[data-code-input]",
   "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea",
   "[data-code-input][data-code-input] > pre",
   "[data-code-input][data-code-input] > textarea",
 ];
 const TEXTAREA = "[data-code-input][data-code-input] > textarea";
+const SHARED =
+  "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea";
 
 const jsonBaseline = (file: string) =>
   JSON.parse(
@@ -38,7 +42,7 @@ describe("code input theme rules (#1164)", () => {
   });
 
   it("sets the pre and the textarea in one font and line height, so the caret sits on the text", () => {
-    const shared = jsonBaseline("brand-theme.json")[LITERAL[1]!]!;
+    const shared = jsonBaseline("brand-theme.json")[SHARED]!;
     expect(shared).toMatchObject({
       margin: 0,
       padding: 0,
@@ -47,7 +51,7 @@ describe("code input theme rules (#1164)", () => {
       whiteSpace: "pre-wrap",
     });
     // Outranks the code block's own font and padding (0,2,0).
-    expect(LITERAL[1]).toContain("[data-code-input][data-code-input] >");
+    expect(SHARED).toContain("[data-code-input][data-code-input] >");
   });
 
   it("hides the textarea's text, keeping its caret in the code text colour, in every theme", () => {

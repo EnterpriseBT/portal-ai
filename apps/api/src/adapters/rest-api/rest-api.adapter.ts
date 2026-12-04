@@ -177,6 +177,9 @@ export function buildUrl(
  * Full replacement per sync is unchanged and still intentional; whether
  * that is the right semantic for a keyless endpoint is #442's question.
  */
+/** #1164: matches `deriveSourceId`'s synthetic `api:<generationKey>:<index>`. */
+export const SYNTHETIC_SOURCE_ID_PATTERN = "^api:[^:]+:[0-9]+$";
+
 export function deriveSourceId(
   record: Record<string, unknown>,
   idField: string | null | undefined,
@@ -523,7 +526,11 @@ async function syncOneEndpoint(
     endpoint.config.pagination,
     (endpoint.config.paginationConfig as Record<string, unknown> | null) ?? null
   );
-  const iterator = resolveIterator(pagination);
+  // #1164 code review: a repeated page is only certain when records carry
+  // an id; keyless rows (zero-filled buckets) can legitimately repeat.
+  const iterator = resolveIterator(pagination, {
+    detectRepeatedPages: !!endpoint.config.idField,
+  });
 
   // `counts` is a mutable bag so the batch writer (shared with the
   // slice-4 streaming branch) can mutate counters through the same
@@ -637,7 +644,24 @@ async function syncOneEndpoint(
   } else {
     let next = await iterator.next();
     while (!next.done) {
-      if (!budget.admitPage()) break;
+      if (!budget.admitPage()) {
+        // #1164 code review: a page/offset strategy only learns its end from
+        // the next page, so an upstream that ends exactly at the limit still
+        // offers one. Peek it; an empty page means nothing was cut short.
+        // A peek that fails leaves the run truncated (it reaps less).
+        if (budget.stoppedAtLimitBoundary) {
+          const peek = await fetchOnePage(
+            endpoint,
+            baseUrl,
+            auth,
+            credentials,
+            pagination,
+            next.value
+          ).catch(() => null);
+          if (peek && peek.records.length === 0) budget.reachedEnd();
+        }
+        break;
+      }
       const fetched = await fetchOnePage(
         endpoint,
         baseUrl,
@@ -659,8 +683,11 @@ async function syncOneEndpoint(
     await writer.flush();
   }
 
-  // #1164: a run stopped at a user limit never saw the records past it, so
-  // it can't prove they're gone upstream: keep them. No reap, no cascade.
+  // #1164: a run stopped at a user limit never saw the keyed records past
+  // it, so it can't prove they're gone upstream: keep them. Synthetic ids
+  // (no idField) are minted per run, so earlier runs' copies can never be
+  // seen again; they're still reaped, or every truncated run would add one
+  // (code review).
   const truncation = budget.truncation(endpoint.entity);
   if (truncation) {
     logger.info(
@@ -673,14 +700,28 @@ async function syncOneEndpoint(
         pagesFetched: truncation.pagesFetched,
         recordsImported: truncation.recordsImported,
       },
-      "Sync stopped at a user limit; records past it are kept"
+      "Sync stopped at a user limit; keyed records past it are kept"
     );
+    const reapedSynthetic =
+      await DbService.repository.entityRecords.softDeleteBeforeWatermark(
+        endpoint.entity.id,
+        runStartedAt,
+        userId,
+        undefined,
+        { sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN }
+      );
+    const truncatedCascade =
+      reapedSynthetic.length > 0
+        ? await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
+            endpoint.entity.id
+          )
+        : { degraded: false };
     return {
       created: counts.created,
       updated: counts.updated,
       unchanged: counts.unchanged,
-      deleted: 0,
-      mirrorDegraded: false,
+      deleted: reapedSynthetic.length,
+      mirrorDegraded: truncatedCascade.degraded,
       geometryRepaired: counts.geometryRepaired,
       geometryRejected: counts.geometryRejected,
       geometryRejectedSample: counts.geometryRejectedSample,

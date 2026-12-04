@@ -343,7 +343,8 @@ describe("REST API connector — pagination limits (#1164)", () => {
 
     const result = await sync();
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // Three pages, then a peek at the fourth to confirm there was more.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(await activeRecords(entityId)).toHaveLength(30);
     const truncation = {
       connectorEntityId: entityId,
@@ -408,6 +409,39 @@ describe("REST API connector — pagination limits (#1164)", () => {
     expect(result.truncated).toBeUndefined();
     expect((await loadInstance()).lastSyncTruncation).toBeNull();
     expect(await activeRecords(entityId)).toHaveLength(30);
+  });
+
+  it("a keyless endpoint's truncated syncs don't pile up copies (code review)", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "keyless",
+        label: "Keyless",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: null,
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+            maxPages: 2,
+          },
+        },
+      })
+      .expect(201);
+    const entityId = created.body.payload.entity.id as string;
+
+    cursorUpstream(10, 5);
+    await sync();
+    cursorUpstream(10, 5);
+    const second = await sync();
+
+    expect(second.truncated).toHaveLength(1);
+    expect(second.recordCounts.deleted).toBe(10);
+    expect(await activeRecords(entityId)).toHaveLength(10);
   });
 
   it("a repeated cursor fails with its own code and deletes nothing", async () => {

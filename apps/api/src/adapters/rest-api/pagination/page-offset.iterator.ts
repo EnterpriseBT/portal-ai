@@ -22,7 +22,8 @@ import { ApiError } from "../../../services/http.service.js";
 import type { PageIterator } from "./types.js";
 
 export async function* pageOffsetIterator(
-  config: PaginationPageOffset
+  config: PaginationPageOffset,
+  opts: { detectRepeatedPages?: boolean } = { detectRepeatedPages: true }
 ): PageIterator {
   let pageNumber = config.startPage;
   // page-style → +1 per page; offset-style → +pageSize per page (the
@@ -40,7 +41,12 @@ export async function* pageOffsetIterator(
     if (page.records.length === 0) return;
     if (config.stopOnShortPage && page.records.length < config.pageSize) return;
     // #1164: an upstream that ignores the page parameter returns the same
-    // records every time; stop it here rather than at the ceiling.
+    // records every time; stop it here rather than at the ceiling. Only
+    // when records carry an id: keyless rows can legitimately repeat.
+    if (!opts.detectRepeatedPages) {
+      pageNumber += step;
+      continue;
+    }
     const digest = createHash("sha256")
       .update(JSON.stringify(page.records))
       .digest("hex");

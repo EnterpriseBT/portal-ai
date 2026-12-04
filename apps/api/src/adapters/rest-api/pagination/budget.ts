@@ -41,6 +41,8 @@ export class PageBudget {
   private pages = 0;
   private records = 0;
   private stoppedBy: Limit | null = null;
+  /** The stop came from a page refused at a limit, not a page cut short. */
+  private stoppedAtPage = false;
 
   constructor(opts: PageBudgetOptions) {
     this.maxPages = opts.maxPages;
@@ -63,6 +65,21 @@ export class PageBudget {
   }
 
   /**
+   * The stop is a page refused at a limit, so whether the upstream had more
+   * is still open: a strategy that learns its end from the next page
+   * (page/offset) offers one even when the upstream ended exactly at the
+   * limit. The caller peeks that page and calls `reachedEnd` if it's empty.
+   */
+  get stoppedAtLimitBoundary(): boolean {
+    return this.stoppedBy !== null && this.stoppedAtPage;
+  }
+
+  /** The page past the limit was empty: the upstream ended there. */
+  reachedEnd(): void {
+    if (this.stoppedAtPage) this.stoppedBy = null;
+  }
+
+  /**
    * Before each page. `false` stops the sync at a user limit (recorded as
    * a truncation); throws at the ceiling when no user limit applies.
    */
@@ -70,10 +87,12 @@ export class PageBudget {
     if (this.stoppedBy) return false;
     if (this.maxRecords !== undefined && this.records >= this.maxRecords) {
       this.stoppedBy = "maxRecords";
+      this.stoppedAtPage = true;
       return false;
     }
     if (this.maxPages !== undefined && this.pages >= this.maxPages) {
       this.stoppedBy = "maxPages";
+      this.stoppedAtPage = true;
       return false;
     }
     if (this.pages >= this.ceilingPages) {

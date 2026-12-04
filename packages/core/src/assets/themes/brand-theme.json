@@ -433,6 +433,16 @@
           "position": "relative",
           "width": "100%"
         },
+        "[data-field-pairs]": {
+          "display": "grid",
+          "gridTemplateColumns": "minmax(0, 1fr)",
+          "columnGap": "12px",
+          "rowGap": "16px",
+          "alignItems": "start",
+          "@media (min-width: 600px)": {
+            "gridTemplateColumns": "minmax(0, 1fr) auto"
+          }
+        },
         "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea": {
           "margin": 0,
           "padding": 0,
