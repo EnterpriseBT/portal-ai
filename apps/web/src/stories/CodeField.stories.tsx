@@ -102,3 +102,42 @@ export const Large: Story = {
     minRows: 8,
   },
 };
+
+export const GraphqlUnformatted: Story = {
+  args: {
+    label: "Query",
+    language: "graphql",
+    minRows: 6,
+    value:
+      'query($after: String) { # one page of issues\n repository(owner: "octocat", name: "hello-world") { issues(first: 50, after: $after) { nodes { id number title } pageInfo { hasNextPage endCursor } } } }',
+  },
+};
+
+export const GraphqlInvalid: Story = {
+  name: "GraphQL invalid (press Format)",
+  args: {
+    label: "Query",
+    language: "graphql",
+    minRows: 6,
+    value: "query {\n  viewer {\n    login\n}",
+  },
+};
+
+export const SqlUnformatted: Story = {
+  args: {
+    label: "SQL filter",
+    language: "sql",
+    value:
+      "(region = 'west' or region = 'east') and amount >= 1000 and name ilike '%acme  inc%' and not archived",
+    helperText: "A condition over this entity's columns, e.g. amount > cost",
+  },
+};
+
+export const SqlReadOnly: Story = {
+  args: {
+    label: "SQL filter",
+    language: "sql",
+    readOnly: true,
+    value: "amount > cost\nand status = 'open'",
+  },
+};

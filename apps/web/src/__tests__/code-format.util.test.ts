@@ -71,10 +71,123 @@ describe("formatCode", () => {
   });
 });
 
+describe("formatCode — GraphQL", () => {
+  it("lays a one-line query out over lines, indented", async () => {
+    const result = await formatCode(
+      "graphql",
+      'query($after: String) { repository(owner: "o", name: "r") { issues(first: 50, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } } }'
+    );
+    expect(result).toEqual({
+      ok: true,
+      text: [
+        "query ($after: String) {",
+        '  repository(owner: "o", name: "r") {',
+        "    issues(first: 50, after: $after) {",
+        "      nodes {",
+        "        id",
+        "        title",
+        "      }",
+        "      pageInfo {",
+        "        hasNextPage",
+        "        endCursor",
+        "      }",
+        "    }",
+        "  }",
+        "}",
+      ].join("\n"),
+    });
+  });
+
+  it("keeps # comments", async () => {
+    const result = await formatCode(
+      "graphql",
+      "query { # the viewer\n viewer { login } }"
+    );
+    expect(result.ok && result.text).toContain("# the viewer");
+  });
+
+  it("sends the same request: only whitespace (and the query's spacing) changes", async () => {
+    const text = 'query($n:Int){search(first:$n,query:"a  b"){nodes{id}}}';
+    const result = await formatCode("graphql", text);
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.text).toContain('"a  b"'); // string arguments untouched
+    expect(result.text.replace(/[\s,]+/g, "")).toBe(
+      text.replace(/[\s,]+/g, "")
+    );
+  });
+
+  it("says where an invalid query fails", async () => {
+    await expect(
+      formatCode("graphql", "query {\n  viewer {\n}")
+    ).resolves.toEqual({
+      ok: false,
+      reason: expect.stringMatching(
+        /^Can't format: the query isn't valid at line 3, column \d+\.$/
+      ),
+    });
+  });
+});
+
+describe("formatCode — SQL", () => {
+  it("lays out a filter, changing only whitespace", async () => {
+    const text =
+      "(region = 'west' or region = 'east') and name ilike '%acme  inc%'";
+    await expect(formatCode("sql", text)).resolves.toEqual({
+      ok: true,
+      text: "(\n  region = 'west'\n  or region = 'east'\n)\nand name ilike '%acme  inc%'",
+    });
+  });
+
+  it("refuses a layout that would change the filter", async () => {
+    const result = await formatCode("sql", "a = 1 and b = 2", {
+      prettier: () => Promise.reject(new Error("unused")),
+      sqlFormatter: async () =>
+        ({
+          formatDialect: () => "a = 1\nAND b = 2",
+          postgresql: {},
+        }) as never,
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "Can't format this filter without changing it.",
+    });
+  });
+
+  it("says where invalid SQL fails", async () => {
+    await expect(formatCode("sql", "amount > and (")).resolves.toEqual({
+      ok: false,
+      reason: "Can't format: the SQL isn't valid at line 1, column 15.",
+    });
+  });
+});
+
+describe("formatCode — a formatter that won't load", () => {
+  it("says so and changes nothing", async () => {
+    const failing = {
+      prettier: () => Promise.reject(new Error("chunk failed to load")),
+      sqlFormatter: () => Promise.reject(new Error("chunk failed to load")),
+    };
+    const reason = "Couldn't load the formatter. Try again.";
+    await expect(formatCode("graphql", "{ a }", failing)).resolves.toEqual({
+      ok: false,
+      reason,
+    });
+    await expect(formatCode("sql", "a = 1", failing)).resolves.toEqual({
+      ok: false,
+      reason,
+    });
+  });
+});
+
 describe("isFormattable", () => {
-  it("is true for JSON and templates, false for the rest", () => {
-    expect(isFormattable("json")).toBe(true);
-    expect(isFormattable("json-template")).toBe(true);
-    expect(isFormattable("graphql")).toBe(false);
+  it("is true for JSON, templates, GraphQL and SQL", () => {
+    for (const language of [
+      "json",
+      "json-template",
+      "graphql",
+      "sql",
+    ] as const) {
+      expect(isFormattable(language)).toBe(true);
+    }
   });
 });

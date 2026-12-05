@@ -146,16 +146,13 @@ describe("CodeFieldUI (#1220)", () => {
     expect(formatButton()).toHaveTextContent("Format");
   });
 
-  it("has no Format for a language without a formatter, a read-only field or a disabled one", () => {
+  it("has no Format on a read-only or disabled field", () => {
     const { rerender } = render(
-      <CodeFieldUI
-        label="Query"
-        language="graphql"
-        value=""
-        onChange={() => {}}
-      />
+      <CodeFieldUI label="Q" language="json" value="" onChange={() => {}} />
     );
-    expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /^format/i })
+    ).toBeInTheDocument();
     rerender(
       <CodeFieldUI
         label="Q"
