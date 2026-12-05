@@ -309,4 +309,58 @@ describe("CodeFieldUI (#1220)", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
   });
+
+  describe("a format too large for browser undo (smoke walk)", () => {
+    // 201 lines once formatted: past UNDOABLE_FORMAT_MAX_LINES.
+    const big = `[${Array.from({ length: 199 }, (_, i) => i).join(",")}]`;
+    const bigFormatted = `[\n${Array.from({ length: 199 }, (_, i) => `  ${i}`).join(",\n")}\n]`;
+
+    it("sets the text without insertText, and offers Undo format", async () => {
+      const original = document.execCommand;
+      const execCommand = jest.fn(() => true);
+      document.execCommand = execCommand as typeof document.execCommand;
+      try {
+        render(<Controlled initial={big} />);
+        await userEvent.click(formatButton());
+        await waitFor(() => expect(field()).toHaveValue(bigFormatted));
+        expect(execCommand).not.toHaveBeenCalled();
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "Formatted. Ctrl+Z can't undo a format this large."
+        );
+        await userEvent.click(
+          screen.getByRole("button", { name: "Undo format" })
+        );
+        expect(field()).toHaveValue(big);
+        expect(
+          screen.queryByRole("button", { name: "Undo format" })
+        ).toBeNull();
+      } finally {
+        document.execCommand = original;
+      }
+    });
+
+    it("still uses insertText for a format within the limit", async () => {
+      const original = document.execCommand;
+      const execCommand = jest.fn(() => true);
+      document.execCommand = execCommand as typeof document.execCommand;
+      try {
+        render(<Controlled />);
+        await userEvent.click(formatButton());
+        await waitFor(() => expect(execCommand).toHaveBeenCalled());
+        expect(
+          screen.queryByRole("button", { name: "Undo format" })
+        ).toBeNull();
+      } finally {
+        document.execCommand = original;
+      }
+    });
+
+    it("drops Undo format on the next edit", async () => {
+      render(<Controlled initial={big} />);
+      await userEvent.click(formatButton());
+      await screen.findByRole("button", { name: "Undo format" });
+      fireEvent.change(field(), { target: { value: `${bigFormatted} ` } });
+      expect(screen.queryByRole("button", { name: "Undo format" })).toBeNull();
+    });
+  });
 });

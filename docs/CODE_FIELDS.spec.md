@@ -189,7 +189,7 @@ export interface CodeFieldUIProps {
     - **Copy**, when `copyable` (every migrated field passes it, read-only ones included): named "Copy code", then "Copied" for 2 seconds;
   - then, under the field, the last failure reason (`[data-code-field-status]`, indented like helper text) and a visually hidden `StatusMessage` mounted for the field's lifetime.
 - **While a format runs:** the button reads "Formatting…" and is `aria-disabled`, and a second activation is ignored.
-- **On `{ ok: true }` with changed text:** `replaceText(el, 0, value.length, text)`, falling back to `onChange(text)`.
+- **On `{ ok: true }` with changed text:** when the result is at most `UNDOABLE_FORMAT_MAX_LINES` (200) lines, `replaceText(el, 0, value.length, text)`, falling back to `onChange(text)`. A larger result goes straight to `onChange(text)` and the field offers its own **Undo format** ("Formatted. Ctrl+Z can't undo a format this large."), cleared by the next edit. Amended from the smoke walk: Chrome's `insertText` grows with the line breaks it inserts (~150 ms at 200 lines, 68 s at 8,400), which froze the page on a large value.
 - **On unchanged text:** nothing.
 - **On `{ ok: false }`:** the status shows the reason and the value is untouched.
 - **Clearing:** any `onChange` clears the status.

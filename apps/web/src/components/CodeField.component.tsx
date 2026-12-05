@@ -27,7 +27,7 @@ import Typography from "@mui/material/Typography";
 import CheckIcon from "@mui/icons-material/Check";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import FormatAlignLeftIcon from "@mui/icons-material/FormatAlignLeft";
-import { StatusMessage } from "@portalai/core/ui";
+import { Button, StatusMessage } from "@portalai/core/ui";
 
 import { CodeInputUI } from "./CodeInput.component";
 import {
@@ -74,6 +74,24 @@ export interface CodeFieldUIProps {
 const isFormatShortcut = (e: React.KeyboardEvent) =>
   e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyF";
 
+/**
+ * The most lines a format replaces through the browser's editing path, so
+ * Ctrl/Cmd+Z undoes it. Chrome's insertText slows with every line break it
+ * inserts: ~150 ms at 200 lines, ~0.75 s at 860, a minute at 8,400. A larger
+ * format sets the value directly (≈100 ms) and offers its own Undo instead.
+ */
+export const UNDOABLE_FORMAT_MAX_LINES = 200;
+
+const LARGE_FORMAT_NOTE = "Formatted. Ctrl+Z can't undo a format this large.";
+
+function lineCount(text: string): number {
+  let lines = 1;
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) {
+    lines += 1;
+  }
+  return lines;
+}
+
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
   if (typeof ref === "function") ref(value);
   else if (ref) (ref as React.MutableRefObject<T | null>).current = value;
@@ -104,6 +122,8 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
   const [status, setStatus] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [copied, setCopied] = useState(false);
+  /** The text before a format too large for browser undo, for Undo format. */
+  const [undoSource, setUndoSource] = useState<string | null>(null);
 
   useEffect(() => {
     live.current = true;
@@ -130,6 +150,7 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
     if (!isFormattable(language) || running.current) return;
     running.current = true;
     setPending(true);
+    setUndoSource(null);
     const source = value;
     let result: FormatResult;
     try {
@@ -155,9 +176,26 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
     }
     setStatus(null);
     if (result.text === source) return;
-    if (!(el && replaceText(el, 0, source.length, result.text))) {
-      onChange(result.text);
+    if (
+      lineCount(result.text) <= UNDOABLE_FORMAT_MAX_LINES &&
+      el &&
+      replaceText(el, 0, source.length, result.text)
+    ) {
+      return;
     }
+    onChange(result.text);
+    // Past the limit (or where the browser refused the edit) undo can't
+    // cover it, so the field offers its own.
+    if (lineCount(result.text) > UNDOABLE_FORMAT_MAX_LINES) {
+      setUndoSource(source);
+    }
+  };
+
+  const handleUndoFormat = () => {
+    if (undoSource === null) return;
+    onChange(undoSource);
+    setUndoSource(null);
+    fieldRef.current?.focus();
   };
 
   const handleCopy = async () => {
@@ -191,6 +229,7 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
         value={value}
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
           setStatus(null);
+          setUndoSource(null);
           onChange(e.target.value);
         }}
         onBlur={onBlur}
@@ -264,8 +303,31 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
               {status}
             </Typography>
           )}
+          {undoSource !== null && (
+            <div data-code-field-status>
+              <Typography
+                component="span"
+                variant="body2"
+                color="text.secondary"
+                aria-hidden
+              >
+                {LARGE_FORMAT_NOTE}
+              </Typography>{" "}
+              <Button
+                type="button"
+                variant="text"
+                size="small"
+                onClick={handleUndoFormat}
+              >
+                Undo format
+              </Button>
+            </div>
+          )}
           {/* Mounted for the field's lifetime, so a new reason is announced. */}
-          <StatusMessage visuallyHidden message={status ?? ""} />
+          <StatusMessage
+            visuallyHidden
+            message={status ?? (undoSource !== null ? LARGE_FORMAT_NOTE : "")}
+          />
         </>
       )}
     </div>

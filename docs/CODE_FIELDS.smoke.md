@@ -114,6 +114,7 @@ Start from Connectors → Connect an API, then add an endpoint with method **Gra
 3. Large values:
    - [ ] Paste a JSON value of about 60,000 characters into a record's JSON field — manual, for the responsiveness judgment.
    - [ ] **Expected:** it shows as plain (uncoloured) text, and typing stays responsive.
+   - [ ] Press Format on it. **Expected:** it lays out at once and the page stays responsive. Under the field: "Formatted. Ctrl+Z can't undo a format this large." with **Undo format**, which restores the original text.
    - [ ] Paste over 200,000 characters and press Format. **Expected:** "Too large to format (over 200,000 characters)."
 4. Formatter fails to load:
    - [ ] In DevTools, set Network to **Offline** and press Format on a GraphQL query, on a fresh page load where no Format has run yet.
