@@ -8,6 +8,26 @@ import type { ReleaseNoteRecord } from "./release-notes.util.js";
 
 export const RELEASE_NOTES: readonly ReleaseNoteRecord[] = [
   {
+    version: "1.5.0",
+    date: "2026-12-05",
+    features: [
+      "Connect GraphQL APIs, and cap how many pages or records an API sync imports: a sync that reaches your limit keeps what it imported. The connector for REST and GraphQL APIs is now called API.",
+      "Code fields now highlight like an editor, with a Format button (or Shift+Alt+F) that lays out JSON, GraphQL and SQL, which you can undo, and a Copy button. Pages without code also load faster, since highlighting downloads only when code appears.",
+    ],
+    updates: [
+      "Pages load faster: the app downloads less code up front and fetches maps and charts only when a page shows one.",
+      "Toolpack and API connector URLs must now use port 80 or 443. A URL on another port is refused with a message saying so.",
+    ],
+    fixes: [
+      "In both themes, a switch that is turned on now shows its knob clearly, and a focused chip is easy to read.",
+      "Files you upload for an import are no longer kept after they are used. They are removed from storage within a few days once imported, deleted or abandoned, including when an organization is deleted, and never kept longer than about nine days.",
+      "A station's tool packs are always listed in the same order.",
+      "Charts and maps no longer make a portal conversation jump as you scroll past them.",
+      "A station's views are always listed in the same order.",
+      "Imported dates with a set format no longer land a day early when the server runs in a time zone ahead of UTC.",
+    ],
+  },
+  {
     version: "1.4.0",
     date: "2026-12-03",
     features: [
