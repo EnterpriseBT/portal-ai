@@ -630,6 +630,10 @@
           "color": "#3d2a8a",
           "&:hover": {
             "backgroundColor": "rgba(91,63,192,0.18)"
+          },
+          "&.Mui-focusVisible, &.Mui-focusVisible:hover": {
+            "backgroundColor": "#5b3fc0",
+            "color": "#ffffff"
           }
         },
         "colorSecondary": {
@@ -875,6 +879,7 @@
         },
         "switchBase": {
           "&.Mui-checked": {
+            "color": "#ffffff",
             "& + .MuiSwitch-track": {
               "backgroundColor": "#5b3fc0",
               "opacity": 1

@@ -262,6 +262,48 @@ describe.each(Object.keys(THEME_MAP) as ThemeName[])("%s contrast", (name) => {
     );
   });
 
+  describe("focus and checked states (#1164 smoke)", () => {
+    const overrides = THEME_MAP[name].components ?? {};
+    const chipFocus = (
+      overrides.MuiChip?.styleOverrides?.colorPrimary as Record<
+        string,
+        Record<string, string>
+      >
+    )["&.Mui-focusVisible, &.Mui-focusVisible:hover"]!;
+    const checked = (
+      overrides.MuiSwitch?.styleOverrides?.switchBase as Record<
+        string,
+        Record<string, unknown>
+      >
+    )["&.Mui-checked"]!;
+    const checkedTrack = checked["& + .MuiSwitch-track"] as Record<
+      string,
+      string
+    >;
+
+    // MUI's own focused fill for a primary chip was primary.dark, close to
+    // the chip's text in both themes; the theme now inverts it.
+    it("a focused primary chip's label reads on its fill", () => {
+      expect(opaque(chipFocus.backgroundColor!)).toBe(true);
+      expect(
+        getContrastRatio(chipFocus.color!, chipFocus.backgroundColor!)
+      ).toBeGreaterThanOrEqual(TEXT);
+    });
+
+    it("a focused primary chip stands out from the page", () => {
+      expect(
+        getContrastRatio(chipFocus.backgroundColor!, palette.background.default)
+      ).toBeGreaterThanOrEqual(NON_TEXT);
+    });
+
+    // MUI colours a checked thumb primary.main, the track's colour too.
+    it("a checked switch's thumb stands out on its track", () => {
+      expect(
+        getContrastRatio(checked.color as string, checkedTrack.backgroundColor!)
+      ).toBeGreaterThanOrEqual(NON_TEXT);
+    });
+  });
+
   describe("code tokens (#799)", () => {
     const code = palette.code;
 
