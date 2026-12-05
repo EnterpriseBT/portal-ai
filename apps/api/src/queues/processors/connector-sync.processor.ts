@@ -65,16 +65,27 @@ async function identifyHolder(
  * connector's lock through the budget. Anything else (a network failure
  * included) stays retryable. The original error is the `cause`, so the job's
  * error text, built from the cause chain, still names the code.
+ *
+ * #1164: so do the pagination guards. A repeated cursor, next link or page is
+ * the upstream's or the config's, the same on every attempt, and retrying the
+ * platform ceiling would repeat its 1,000 requests. GraphQL `errors` stay
+ * retryable: an upstream can send them transiently (a rate limit).
  */
+const FINAL_CODES: ReadonlySet<unknown> = new Set([
+  ApiCode.REST_API_URL_BLOCKED,
+  ApiCode.REST_API_PAGINATION_CURSOR_REPEATED,
+  ApiCode.REST_API_PAGINATION_NEXT_URL_REPEATED,
+  ApiCode.REST_API_PAGINATION_PAGE_REPEATED,
+  ApiCode.REST_API_PAGINATION_EXCEEDED,
+]);
+
 async function runUnlessRefused<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     let cursor: unknown = err;
     for (let depth = 0; depth < 6 && cursor; depth++) {
-      if (
-        (cursor as { code?: unknown }).code === ApiCode.REST_API_URL_BLOCKED
-      ) {
+      if (FINAL_CODES.has((cursor as { code?: unknown }).code)) {
         const refused = new UnrecoverableError((cursor as Error).message);
         refused.cause = cursor;
         throw refused;
