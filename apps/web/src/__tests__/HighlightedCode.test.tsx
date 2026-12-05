@@ -4,8 +4,63 @@ const { render, screen, fireEvent, waitFor, expectNoAxeViolations } =
   await import("./test-utils");
 const { HighlightedCode } =
   await import("../components/HighlightedCode.component");
+const { loadHighlighter, peekHighlighter } =
+  await import("../utils/code-highlight.util");
+
+// #1220: highlight.js loads on demand. This block runs first, while this
+// file's module registry hasn't loaded it yet.
+describe("HighlightedCode before the highlighter loads (#1220)", () => {
+  it("renders plain text in the same box, then highlights in place", async () => {
+    expect(peekHighlighter()).toBeNull();
+    render(
+      <HighlightedCode
+        label="Result"
+        code='{"id": 1923}'
+        language="json"
+        data-testid="hc-lazy"
+      />
+    );
+    const block = screen.getByTestId("hc-lazy");
+    expect(block).toHaveTextContent('{"id": 1923}');
+    expect(block.querySelector("[class^='hljs-']")).toBeNull();
+
+    await waitFor(() =>
+      expect(block.querySelector(".hljs-number")).toHaveTextContent("1923")
+    );
+    // The same element: highlighting arrived in place, nothing remounted.
+    expect(screen.getByTestId("hc-lazy")).toBe(block);
+  });
+
+  it("keeps its copy button while loading and after", async () => {
+    const { unmount } = render(
+      <HighlightedCode
+        label="Result"
+        code="SELECT 1;"
+        language="sql"
+        data-testid="hc-copy"
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy code" })
+    ).toBeInTheDocument();
+    await loadHighlighter();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("hc-copy").querySelector(".hljs-keyword")
+      ).not.toBeNull()
+    );
+    expect(
+      screen.getByRole("button", { name: "Copy code" })
+    ).toBeInTheDocument();
+    unmount();
+  });
+});
 
 describe("HighlightedCode", () => {
+  beforeAll(async () => {
+    await loadHighlighter();
+  });
+
   it("renders plain monospaced code when no language is provided", () => {
     render(
       <HighlightedCode

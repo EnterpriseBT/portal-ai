@@ -3,8 +3,19 @@ import { createRef } from "react";
 import { jest } from "@jest/globals";
 import TextField from "@mui/material/TextField";
 
-import { render, screen, fireEvent, expectNoAxeViolations } from "./test-utils";
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  expectNoAxeViolations,
+} from "./test-utils";
 import { CodeInputUI } from "../components/CodeInput.component";
+import {
+  HIGHLIGHT_MAX_CHARS,
+  loadHighlighter,
+  peekHighlighter,
+} from "../utils/code-highlight.util";
 
 function Field(props: {
   value: string;
@@ -33,7 +44,35 @@ function Field(props: {
   );
 }
 
+// #1220: highlight.js loads on demand. This block runs first, while this
+// file's module registry hasn't loaded it yet.
+describe("CodeInputUI before the highlighter loads (#1220)", () => {
+  it("shows the code as plain text in the copy, then highlights it", async () => {
+    expect(peekHighlighter()).toBeNull();
+    const { container } = render(<Field value='{ "first": 50 }' />);
+    const pre = container.querySelector("[data-code-input] > pre")!;
+    expect(pre).toHaveTextContent('{ "first": 50 }');
+    expect(pre.querySelector("[class^='hljs-']")).toBeNull();
+    await waitFor(() =>
+      expect(pre.querySelector(".hljs-number")).toHaveTextContent("50")
+    );
+  });
+
+  it("renders plain text past the size limit, however long it waits", async () => {
+    await loadHighlighter();
+    const big = `[${"1,".repeat(HIGHLIGHT_MAX_CHARS / 2)}1]`;
+    const { container } = render(<Field value={big} />);
+    const pre = container.querySelector("[data-code-input] > pre")!;
+    expect(pre.querySelector("[class^='hljs-']")).toBeNull();
+    expect(pre.textContent).toBe(`${big}\n`);
+  });
+});
+
 describe("CodeInputUI (#1164)", () => {
+  beforeAll(async () => {
+    await loadHighlighter();
+  });
+
   it("is a labelled textarea over a hidden highlighted copy, with no axe violations", async () => {
     const { container } = render(<Field value='{ "first": 50 }' />);
     const textarea = screen.getByRole("textbox", { name: "Variables (JSON)" });

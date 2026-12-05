@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -7,30 +7,8 @@ import { useTheme } from "@mui/material/styles";
 import CheckIcon from "@mui/icons-material/Check";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
-import typescript from "highlight.js/lib/languages/typescript";
-import python from "highlight.js/lib/languages/python";
-import csharp from "highlight.js/lib/languages/csharp";
-import json from "highlight.js/lib/languages/json";
-import sql from "highlight.js/lib/languages/sql";
-import bash from "highlight.js/lib/languages/bash";
-import yaml from "highlight.js/lib/languages/yaml";
-
+import { useHighlightedHtml } from "../utils/code-highlight.util";
 import { useScrollOverflow } from "../utils/use-scroll-overflow.util";
-
-// Register only the languages we actually highlight. Each grammar is
-// a few KB; keeping the list tight keeps the bundle small. Add new
-// languages here as call sites need them.
-hljs.registerLanguage("javascript", javascript);
-hljs.registerLanguage("typescript", typescript);
-hljs.registerLanguage("python", python);
-hljs.registerLanguage("csharp", csharp);
-hljs.registerLanguage("json", json);
-// #1138: the fence languages agents write most in portal answers.
-hljs.registerLanguage("sql", sql);
-hljs.registerLanguage("bash", bash);
-hljs.registerLanguage("yaml", yaml);
 
 export type HighlightLanguage =
   | "typescript"
@@ -109,15 +87,9 @@ export const HighlightedCode: React.FC<HighlightedCodeProps> = ({
     }
   };
 
-  const highlighted = useMemo(() => {
-    if (!language) return null;
-    if (!hljs.getLanguage(language)) return null;
-    try {
-      return hljs.highlight(code, { language, ignoreIllegals: true }).value;
-    } catch {
-      return null;
-    }
-  }, [code, language]);
+  // #1220: the highlighter loads with the first code that needs it; until
+  // then (and for a language it doesn't know) the block is plain text.
+  const highlighted = useHighlightedHtml(code, language);
 
   return (
     <Box sx={{ position: "relative" }}>

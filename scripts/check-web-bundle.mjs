@@ -27,7 +27,13 @@
  * The real check always runs the fixtures first.
  */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
@@ -50,6 +56,11 @@ export const SIGNATURES = {
   auth0: { markers: ['"auth0-spa-js"'] },
   // oidc-client-ts's logger name for its client class.
   oidc: { markers: ['"OidcClient"'] },
+  // highlight.js core's missing-grammar error (#1220): the highlighter loads
+  // with the first code that needs it (utils/highlight.loader.ts).
+  highlightjs: {
+    markers: ["did you forget to load/include a language module"],
+  },
 };
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────
@@ -69,8 +80,13 @@ export function initialLoadPaths(indexHtml) {
     const [, el, attrs] = m;
     const attr = (n) => new RegExp(`\\b${n}="([^"]*)"`, "i").exec(attrs)?.[1];
     let url;
-    if (el.toLowerCase() === "script" && attr("type") === "module") url = attr("src");
-    if (el.toLowerCase() === "link" && /^(modulepreload|stylesheet)$/i.test(attr("rel") ?? "")) url = attr("href");
+    if (el.toLowerCase() === "script" && attr("type") === "module")
+      url = attr("src");
+    if (
+      el.toLowerCase() === "link" &&
+      /^(modulepreload|stylesheet)$/i.test(attr("rel") ?? "")
+    )
+      url = attr("href");
     if (url && url.startsWith("/assets/")) paths.push(url.slice(1));
   }
   return paths;
@@ -101,7 +117,9 @@ export function evaluate(files, baseline) {
   const total = files.reduce((sum, file) => sum + file.brotli, 0);
   const allowed = new Set(baseline.allowSignatures ?? []);
 
-  const totalLimit = baseline.totalBrotli + Math.max(baseline.totalBrotli * TOTAL_TOLERANCE_RATIO, TOLERANCE_BYTES);
+  const totalLimit =
+    baseline.totalBrotli +
+    Math.max(baseline.totalBrotli * TOTAL_TOLERANCE_RATIO, TOLERANCE_BYTES);
   if (total > totalLimit) {
     failures.push(
       `initial load total is ${n(total)} B brotli, baseline ${n(baseline.totalBrotli)} (${delta(total - baseline.totalBrotli)}); the limit is ${n(Math.floor(totalLimit))}`
@@ -112,7 +130,9 @@ export function evaluate(files, baseline) {
   for (const file of files) {
     const base = baseline.chunks[file.key];
     if (base === undefined) {
-      failures.push(`${file.key} (${file.name}) is a new initial chunk: ${n(file.brotli)} B brotli, not in the baseline`);
+      failures.push(
+        `${file.key} (${file.name}) is a new initial chunk: ${n(file.brotli)} B brotli, not in the baseline`
+      );
     } else if (file.brotli > base + TOLERANCE_BYTES) {
       failures.push(
         `${file.key} (${file.name}) is ${n(file.brotli)} B brotli, baseline ${n(base)} (${delta(file.brotli - base)}); the limit is ${n(base + TOLERANCE_BYTES)}`
@@ -121,14 +141,18 @@ export function evaluate(files, baseline) {
     for (const sig of file.signatures) {
       tripped.add(sig);
       if (!allowed.has(sig)) {
-        failures.push(`${file.key} (${file.name}) puts ${sig} in the initial load; it's a lazy-only or sign-in library, so load it with a dynamic import()`);
+        failures.push(
+          `${file.key} (${file.name}) puts ${sig} in the initial load; it's a lazy-only or sign-in library, so load it with a dynamic import()`
+        );
       }
     }
   }
 
   for (const sig of allowed) {
     if (!tripped.has(sig)) {
-      notes.push(`${sig} is no longer in the initial load: remove it from allowSignatures in apps/web/bundle-budget.json`);
+      notes.push(
+        `${sig} is no longer in the initial load: remove it from allowSignatures in apps/web/bundle-budget.json`
+      );
     }
   }
   if (total < baseline.totalBrotli - TOLERANCE_BYTES) {
@@ -152,7 +176,12 @@ export function baselineFrom(files, allowSignatures, measuredAt) {
 
 // ── Self-test ────────────────────────────────────────────────────────────────
 
-const f = (name, brotli, signatures = []) => ({ name, key: keyOf(name), brotli, signatures });
+const f = (name, brotli, signatures = []) => ({
+  name,
+  key: keyOf(name),
+  brotli,
+  signatures,
+});
 const BASE = {
   version: 1,
   measuredAt: "2026-12-04",
@@ -160,7 +189,10 @@ const BASE = {
   chunks: { "index.js": 390_000, "index.css": 10_000 },
   allowSignatures: [],
 };
-const OK_FILES = [f("index-AAAAAAAA.js", 390_000), f("index-BBBBBBBB.css", 10_000)];
+const OK_FILES = [
+  f("index-AAAAAAAA.js", 390_000),
+  f("index-BBBBBBBB.css", 10_000),
+];
 
 const FIXTURES = [
   {
@@ -171,62 +203,133 @@ const FIXTURES = [
   {
     name: "total over its tolerance fails, naming the delta",
     run: () =>
-      evaluate([f("index-AAAAAAAA.js", 394_000), f("index-BBBBBBBB.css", 14_500)], BASE),
+      evaluate(
+        [f("index-AAAAAAAA.js", 394_000), f("index-BBBBBBBB.css", 14_500)],
+        BASE
+      ),
     // total 408,500 > 400,000 + max(8,000, 5,120); each chunk within +5 KB
-    expect: (r) => r.failures.length === 1 && /total/.test(r.failures[0]) && /\+8,500/.test(r.failures[0]),
+    expect: (r) =>
+      r.failures.length === 1 &&
+      /total/.test(r.failures[0]) &&
+      /\+8,500/.test(r.failures[0]),
   },
   {
     name: "one chunk over its tolerance fails, naming it",
-    run: () => evaluate([f("index-AAAAAAAA.js", 396_000), f("index-BBBBBBBB.css", 4_000)], BASE),
-    expect: (r) => r.failures.length === 1 && /index\.js/.test(r.failures[0]) && /\+6,000/.test(r.failures[0]),
+    run: () =>
+      evaluate(
+        [f("index-AAAAAAAA.js", 396_000), f("index-BBBBBBBB.css", 4_000)],
+        BASE
+      ),
+    expect: (r) =>
+      r.failures.length === 1 &&
+      /index\.js/.test(r.failures[0]) &&
+      /\+6,000/.test(r.failures[0]),
   },
   {
     name: "a new initial chunk fails",
-    run: () => evaluate([...OK_FILES.slice(0, 1), f("vendor-CCCCCCCC.js", 1_000), OK_FILES[1]], BASE),
-    expect: (r) => r.failures.some((x) => /vendor\.js/.test(x) && /new initial chunk/.test(x)),
+    run: () =>
+      evaluate(
+        [...OK_FILES.slice(0, 1), f("vendor-CCCCCCCC.js", 1_000), OK_FILES[1]],
+        BASE
+      ),
+    expect: (r) =>
+      r.failures.some(
+        (x) => /vendor\.js/.test(x) && /new initial chunk/.test(x)
+      ),
   },
   {
     name: "a maplibre modulepreload fails",
     run: () =>
       evaluate(
-        [...OK_FILES, f("maplibre-DDDDDDDD.js", 1_000, signaturesIn("maplibre-DDDDDDDD.js", ""))],
-        { ...BASE, chunks: { ...BASE.chunks, "maplibre.js": 1_000 }, totalBrotli: 401_000 }
+        [
+          ...OK_FILES,
+          f(
+            "maplibre-DDDDDDDD.js",
+            1_000,
+            signaturesIn("maplibre-DDDDDDDD.js", "")
+          ),
+        ],
+        {
+          ...BASE,
+          chunks: { ...BASE.chunks, "maplibre.js": 1_000 },
+          totalBrotli: 401_000,
+        }
       ),
-    expect: (r) => r.failures.some((x) => /maplibre/.test(x) && /lazy|sign-in|initial load/.test(x)),
+    expect: (r) =>
+      r.failures.some(
+        (x) => /maplibre/.test(x) && /lazy|sign-in|initial load/.test(x)
+      ),
   },
   {
     name: "the d3 source in the entry fails",
-    run: () => evaluate([f("index-AAAAAAAA.js", 390_000, signaturesIn("index-AAAAAAAA.js", "x='// https://d3js.org v7.9.0'")), OK_FILES[1]], BASE),
+    run: () =>
+      evaluate(
+        [
+          f(
+            "index-AAAAAAAA.js",
+            390_000,
+            signaturesIn("index-AAAAAAAA.js", "x='// https://d3js.org v7.9.0'")
+          ),
+          OK_FILES[1],
+        ],
+        BASE
+      ),
     expect: (r) => r.failures.some((x) => /d3/.test(x)),
   },
   {
     name: "the Auth0 SDK in the entry fails",
-    run: () => evaluate([f("index-AAAAAAAA.js", 390_000, signaturesIn("index-AAAAAAAA.js", '{name:"auth0-spa-js"}')), OK_FILES[1]], BASE),
+    run: () =>
+      evaluate(
+        [
+          f(
+            "index-AAAAAAAA.js",
+            390_000,
+            signaturesIn("index-AAAAAAAA.js", '{name:"auth0-spa-js"}')
+          ),
+          OK_FILES[1],
+        ],
+        BASE
+      ),
     expect: (r) => r.failures.some((x) => /auth0/.test(x)),
   },
   {
     name: "the OIDC client in the entry fails",
-    run: () => evaluate([f("index-AAAAAAAA.js", 390_000, signaturesIn("index-AAAAAAAA.js", 'new L("OidcClient")')), OK_FILES[1]], BASE),
+    run: () =>
+      evaluate(
+        [
+          f(
+            "index-AAAAAAAA.js",
+            390_000,
+            signaturesIn("index-AAAAAAAA.js", 'new L("OidcClient")')
+          ),
+          OK_FILES[1],
+        ],
+        BASE
+      ),
     expect: (r) => r.failures.some((x) => /oidc/.test(x)),
   },
   {
     name: "an allowed signature passes",
     run: () =>
-      evaluate(
-        [f("index-AAAAAAAA.js", 390_000, ["auth0"]), OK_FILES[1]],
-        { ...BASE, allowSignatures: ["auth0"] }
-      ),
+      evaluate([f("index-AAAAAAAA.js", 390_000, ["auth0"]), OK_FILES[1]], {
+        ...BASE,
+        allowSignatures: ["auth0"],
+      }),
     expect: (r) => r.failures.length === 0,
   },
   {
     name: "an allowed signature the build no longer trips notes its removal",
     run: () => evaluate(OK_FILES, { ...BASE, allowSignatures: ["d3"] }),
-    expect: (r) => r.failures.length === 0 && r.notes.some((x) => /d3/.test(x) && /allowSignatures/.test(x)),
+    expect: (r) =>
+      r.failures.length === 0 &&
+      r.notes.some((x) => /d3/.test(x) && /allowSignatures/.test(x)),
   },
   {
     name: "a shrink of more than 5 KB notes the ratchet command",
     run: () => evaluate([f("index-AAAAAAAA.js", 384_000), OK_FILES[1]], BASE),
-    expect: (r) => r.failures.length === 0 && r.notes.some((x) => /--write-baseline/.test(x)),
+    expect: (r) =>
+      r.failures.length === 0 &&
+      r.notes.some((x) => /--write-baseline/.test(x)),
   },
   {
     name: "initialLoadPaths reads the entry, modulepreloads and stylesheets",
@@ -238,7 +341,11 @@ const FIXTURES = [
       ),
     expect: (r) =>
       JSON.stringify(r) ===
-      JSON.stringify(["assets/index-AAAAAAAA.js", "assets/maplibre-DDDDDDDD.js", "assets/index-BBBBBBBB.css"]),
+      JSON.stringify([
+        "assets/index-AAAAAAAA.js",
+        "assets/maplibre-DDDDDDDD.js",
+        "assets/index-BBBBBBBB.css",
+      ]),
   },
   {
     name: "--write-baseline round-trips: a fresh baseline passes its own files",
@@ -247,7 +354,10 @@ const FIXTURES = [
       return { b, r: evaluate(OK_FILES, b) };
     },
     expect: ({ b, r }) =>
-      b.totalBrotli === 400_000 && b.chunks["index.js"] === 390_000 && b.allowSignatures[0] === "d3" && r.failures.length === 0,
+      b.totalBrotli === 400_000 &&
+      b.chunks["index.js"] === 390_000 &&
+      b.allowSignatures[0] === "d3" &&
+      r.failures.length === 0,
   },
   {
     name: "a dist without index.html is an error naming the build command",
@@ -262,7 +372,9 @@ const FIXTURES = [
         rmSync(dir, { recursive: true, force: true });
       }
     },
-    expect: (msg) => /index\.html/.test(msg) && /npm run build --workspace @portalai\/web/.test(msg),
+    expect: (msg) =>
+      /index\.html/.test(msg) &&
+      /npm run build --workspace @portalai\/web/.test(msg),
   },
 ];
 
@@ -284,7 +396,9 @@ function runSelfTest() {
     }
   }
   if (failed) {
-    console.error(`web-bundle self-test: ${failed} of ${FIXTURES.length} case(s) failed`);
+    console.error(
+      `web-bundle self-test: ${failed} of ${FIXTURES.length} case(s) failed`
+    );
     return false;
   }
   console.log(`web-bundle self-test: ${FIXTURES.length} case(s) passed`);
@@ -297,7 +411,9 @@ function runSelfTest() {
 export function measureDist(distDir) {
   const indexPath = join(distDir, "index.html");
   if (!existsSync(indexPath)) {
-    throw new Error(`${indexPath} not found: run \`npm run build --workspace @portalai/web\` first`);
+    throw new Error(
+      `${indexPath} not found: run \`npm run build --workspace @portalai/web\` first`
+    );
   }
   return initialLoadPaths(readFileSync(indexPath, "utf8")).map((rel) => {
     const buf = readFileSync(join(distDir, rel));
@@ -305,7 +421,9 @@ export function measureDist(distDir) {
     return {
       name,
       key: keyOf(name),
-      brotli: brotliCompressSync(buf, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }).length,
+      brotli: brotliCompressSync(buf, {
+        params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+      }).length,
       signatures: signaturesIn(name, buf.toString("utf8")),
     };
   });
@@ -331,23 +449,39 @@ function main() {
   }
 
   if (process.argv.includes("--write-baseline")) {
-    const previous = existsSync(baselinePath) ? JSON.parse(readFileSync(baselinePath, "utf8")) : {};
+    const previous = existsSync(baselinePath)
+      ? JSON.parse(readFileSync(baselinePath, "utf8"))
+      : {};
     // Keep only the allowed signatures this build still trips.
     const tripped = new Set(files.flatMap((file) => file.signatures));
-    const allow = (previous.allowSignatures ?? []).filter((sig) => tripped.has(sig));
-    const baseline = baselineFrom(files, allow, new Date().toISOString().slice(0, 10));
+    const allow = (previous.allowSignatures ?? []).filter((sig) =>
+      tripped.has(sig)
+    );
+    const baseline = baselineFrom(
+      files,
+      allow,
+      new Date().toISOString().slice(0, 10)
+    );
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
-    console.log(`web-bundle: wrote ${baselinePath}: ${n(baseline.totalBrotli)} B brotli initial load`);
+    console.log(
+      `web-bundle: wrote ${baselinePath}: ${n(baseline.totalBrotli)} B brotli initial load`
+    );
     return;
   }
 
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8"));
   const { failures, notes, total } = evaluate(files, baseline);
-  for (const file of files) console.log(`  ${file.key.padEnd(24)} ${n(file.brotli).padStart(10)} B  (${file.name})`);
-  console.log(`  ${"total".padEnd(24)} ${n(total).padStart(10)} B  (baseline ${n(baseline.totalBrotli)})`);
+  for (const file of files)
+    console.log(
+      `  ${file.key.padEnd(24)} ${n(file.brotli).padStart(10)} B  (${file.name})`
+    );
+  console.log(
+    `  ${"total".padEnd(24)} ${n(total).padStart(10)} B  (baseline ${n(baseline.totalBrotli)})`
+  );
   for (const note of notes) console.log(`note: ${note}`);
   if (failures.length) {
-    for (const failure of failures) console.error(`::error::web-bundle: ${failure}`);
+    for (const failure of failures)
+      console.error(`::error::web-bundle: ${failure}`);
     process.exit(1);
   }
   console.log("web-bundle: initial load within budget");
