@@ -12,6 +12,7 @@
  */
 
 import type { CodeLanguage } from "./code-highlight.util";
+import { graphqlMeaning } from "./graphql-meaning.util";
 import { JSON_LAYOUT_MAX_DEPTH, layoutJson } from "./json-layout.util";
 
 export type FormattableLanguage = "json" | "json-template" | "graphql" | "sql";
@@ -77,7 +78,15 @@ async function formatGraphql(
       plugins: [mods.graphql],
       printWidth: 80,
     });
-    return { ok: true, text: out.replace(/\n$/, "") };
+    const formatted = out.replace(/\n$/, "");
+    // Only what GraphQL ignores may change, so the request means the same.
+    if (graphqlMeaning(formatted) !== graphqlMeaning(text)) {
+      return {
+        ok: false,
+        reason: "Can't format this query without changing it.",
+      };
+    }
+    return { ok: true, text: formatted };
   } catch (err) {
     const loc = (
       err as { loc?: { start?: { line?: number; column?: number } } }

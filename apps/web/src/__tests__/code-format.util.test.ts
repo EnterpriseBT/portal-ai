@@ -116,6 +116,22 @@ describe("formatCode — GraphQL", () => {
     );
   });
 
+  it("refuses a layout that would change a block string's value (adversarial walk)", async () => {
+    const text = 'query { a(s: """ \n   keep   this \n """) { b } }';
+    await expect(formatCode("graphql", text)).resolves.toEqual({
+      ok: false,
+      reason: "Can't format this query without changing it.",
+    });
+  });
+
+  it("formats a block string whose value survives the layout", async () => {
+    const result = await formatCode(
+      "graphql",
+      'query { a(s: """\n  x\n""") { b } }'
+    );
+    expect(result.ok).toBe(true);
+  });
+
   it("says where an invalid query fails", async () => {
     await expect(
       formatCode("graphql", "query {\n  viewer {\n}")
