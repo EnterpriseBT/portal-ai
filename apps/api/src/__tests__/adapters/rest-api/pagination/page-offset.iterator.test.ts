@@ -50,6 +50,11 @@ function page(records: unknown[]): FetchedPage {
   return { body: records, headers: {}, status: 200, records };
 }
 
+/** `n` distinct records, ids from `offset`. */
+function rows(n: number, offset: number): unknown[] {
+  return Array.from({ length: n }, (_, i) => ({ id: offset + i }));
+}
+
 describe("pageOffsetIterator", () => {
   it("yields pageNumber=1, 2, 3 and terminates on an empty array", async () => {
     const iter = pageOffsetIterator(
@@ -119,27 +124,48 @@ describe("pageOffsetIterator", () => {
     expect(flags).toEqual([true, false]);
   });
 
-  it("throws REST_API_PAGINATION_EXCEEDED past MAX_PAGES", async () => {
+  // #1164: the ceiling moved to PageBudget (budget.test.ts), which the
+  // sync loop consults before every page; the iterator has no bound of its
+  // own, so a user limit and the ceiling are enforced in one place.
+  it("has no page ceiling of its own: it keeps yielding past MAX_PAGES", async () => {
     const iter = pageOffsetIterator(
       fixtureConfig({ stopOnShortPage: false, pageSize: 1 })
     );
 
-    // Always return a full page → never terminate naturally.
     let r = await iter.next();
     let pages = 0;
-    try {
-      while (!r.done) {
-        pages++;
-        r = await iter.next(page([{ id: pages }]));
-      }
-      // Should never get here.
-      throw new Error("iterator returned without throwing");
-    } catch (err) {
-      expect(err).toMatchObject({
-        code: ApiCode.REST_API_PAGINATION_EXCEEDED,
-      });
-      expect(pages).toBe(MAX_PAGES);
+    while (!r.done && pages <= MAX_PAGES) {
+      pages++;
+      r = await iter.next(page([{ id: pages }]));
     }
+    expect(r.done).toBe(false);
+    expect(pages).toBe(MAX_PAGES + 1);
+  });
+
+  it("doesn't compare pages when told not to: keyless rows can repeat (code review)", async () => {
+    const iter = pageOffsetIterator(
+      fixtureConfig({ stopOnShortPage: false, pageSize: 2 }),
+      { detectRepeatedPages: false }
+    );
+    const same = [{ value: 0 }, { value: 0 }];
+    await iter.next();
+    await iter.next(page([...same]));
+    const r = await iter.next(page([...same]));
+    expect(r.done).toBe(false);
+  });
+
+  it("fails with REST_API_PAGINATION_PAGE_REPEATED when a page repeats the previous one (#1164)", async () => {
+    const iter = pageOffsetIterator(
+      fixtureConfig({ stopOnShortPage: false, pageSize: 2 })
+    );
+    const same = [{ id: "a" }, { id: "b" }];
+    await iter.next();
+    await iter.next(page([...same]));
+    await expect(iter.next(page([...same]))).rejects.toMatchObject({
+      status: 502,
+      code: ApiCode.REST_API_PAGINATION_PAGE_REPEATED,
+      details: { strategy: "pageOffset", pageNumber: 2 },
+    });
   });
 });
 
@@ -161,10 +187,10 @@ describe("pageOffsetIterator — offset-style", () => {
     let r = await iter.next();
     while (!r.done) {
       yielded.push(r.value.pageNumber);
-      if (yielded.length === 1)
-        r = await iter.next(page(new Array(1000).fill({})));
+      // Distinct records per page: identical pages are a repeat (#1164).
+      if (yielded.length === 1) r = await iter.next(page(rows(1000, 0)));
       else if (yielded.length === 2)
-        r = await iter.next(page(new Array(1000).fill({})));
+        r = await iter.next(page(rows(1000, 1000)));
       else r = await iter.next(page([]));
     }
     expect(yielded).toEqual([0, 1000, 2000]);
@@ -182,10 +208,9 @@ describe("pageOffsetIterator — offset-style", () => {
     let r = await iter.next();
     while (!r.done) {
       yielded.push(r.value.pageNumber);
-      if (yielded.length === 1)
-        r = await iter.next(page(new Array(100).fill({})));
-      else if (yielded.length === 2)
-        r = await iter.next(page(new Array(100).fill({})));
+      // Distinct records per page: identical pages are a repeat (#1164).
+      if (yielded.length === 1) r = await iter.next(page(rows(100, 0)));
+      else if (yielded.length === 2) r = await iter.next(page(rows(100, 100)));
       else r = await iter.next(page([]));
     }
     expect(yielded).toEqual([0, 100, 200]);

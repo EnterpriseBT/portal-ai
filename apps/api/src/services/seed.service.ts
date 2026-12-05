@@ -535,7 +535,7 @@ export class SeedService {
         .create(SystemUtilities.id.system)
         .update({
           slug: "rest-api",
-          display: "REST API",
+          display: "API",
           category: "API",
           // Phase 2 widens the auth surface to four user-selectable
           // modes (none, apiKey, bearer, basic). The `authType` here

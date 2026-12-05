@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
+import { SyncTruncationSchema } from "./api-connector.model.js";
 
 /**
  * Connector Instances model.
@@ -20,6 +21,12 @@ export const ConnectorInstanceSchema = CoreSchema.extend({
   credentials: z.string().nullable(),
   lastSyncAt: z.number().nullable(),
   lastErrorMessage: z.string().nullable(),
+  /**
+   * #1164: the last successful sync's truncations (endpoints stopped at a
+   * user limit), or null when it reached every endpoint's end. Optional so
+   * the existing create paths needn't set it.
+   */
+  lastSyncTruncation: z.array(SyncTruncationSchema).nullable().optional(),
   enabledCapabilityFlags: z
     .object({
       sync: z.boolean().optional(),

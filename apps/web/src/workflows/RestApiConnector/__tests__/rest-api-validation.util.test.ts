@@ -13,6 +13,11 @@ import {
   validateEndpoint,
   validateEndpointsList,
   validatePlaceholders,
+  validateGraphqlVariables,
+  graphqlConfig,
+  validatePaginationLimits,
+  validateRelayDraft,
+  type PaginationDraft,
 } from "../utils/rest-api-validation.util";
 import { newKeyValueRow } from "../../../utils/key-value-rows.util";
 
@@ -647,5 +652,200 @@ describe("withSplitPath (#808)", () => {
       ["a", "1"],
       ["b", "2"],
     ]);
+  });
+});
+
+describe("pagination limits (#1164)", () => {
+  const draft = (over: Partial<PaginationDraft>): PaginationDraft => ({
+    ...EMPTY_PAGINATION_DRAFT,
+    ...over,
+  });
+
+  it("maps typed limits onto the config, and leaves blanks out", () => {
+    expect(
+      paginationDraftToConfig(
+        draft({
+          strategy: "cursor",
+          cursorResponsePath: "next",
+          maxPages: "50",
+          maxRecords: " 5000 ",
+        })
+      )
+    ).toMatchObject({ strategy: "cursor", maxPages: 50, maxRecords: 5000 });
+    expect(paginationDraftToConfig(draft({ strategy: "linkHeader" }))).toEqual({
+      strategy: "linkHeader",
+    });
+  });
+
+  it("gives `none` only its record limit", () => {
+    expect(
+      paginationDraftToConfig(draft({ maxPages: "3", maxRecords: "10" }))
+    ).toEqual({ strategy: "none", maxRecords: 10 });
+  });
+
+  it("names a non-number, a zero and a value over the ceiling", () => {
+    expect(
+      validatePaginationLimits(draft({ strategy: "cursor", maxPages: "abc" }))
+    ).toEqual({ maxPages: "Enter a whole number of 1 or more." });
+    expect(
+      validatePaginationLimits(draft({ strategy: "cursor", maxRecords: "0" }))
+    ).toEqual({ maxRecords: "Enter a whole number of 1 or more." });
+    expect(
+      validatePaginationLimits(
+        draft({ strategy: "cursor", maxPages: "1001", maxRecords: "1000001" })
+      )
+    ).toEqual({
+      maxPages: "Max pages can't be more than 1,000, the platform limit.",
+      maxRecords:
+        "Max records can't be more than 1,000,000, the platform limit.",
+    });
+    expect(
+      validatePaginationLimits(
+        draft({ strategy: "cursor", maxPages: "1000", maxRecords: "" })
+      )
+    ).toEqual({});
+  });
+
+  it("validateEndpoint surfaces a limit error under its field", () => {
+    const errors = validateEndpoint({
+      key: "users",
+      label: "Users",
+      path: "/users",
+      method: "GET",
+      recordsPath: "",
+      idField: "id",
+      pagination: draft({ strategy: "linkHeader", maxPages: "1001" }),
+    });
+    expect(errors.maxPages).toBe(
+      "Max pages can't be more than 1,000, the platform limit."
+    );
+  });
+});
+
+describe("Relay pagination (#1164)", () => {
+  const relay = (over: Partial<PaginationDraft> = {}): PaginationDraft => ({
+    ...EMPTY_PAGINATION_DRAFT,
+    strategy: "relay",
+    pageInfoPath: "data.issues.pageInfo",
+    ...over,
+  });
+
+  it("fills both paths from the pageInfo path, or takes them split", () => {
+    expect(paginationDraftToConfig(relay({ maxPages: "3" }))).toEqual({
+      strategy: "relay",
+      hasNextPagePath: "data.issues.pageInfo.hasNextPage",
+      endCursorPath: "data.issues.pageInfo.endCursor",
+      cursorVariable: "after",
+      maxPages: 3,
+    });
+    expect(
+      paginationDraftToConfig(
+        relay({
+          splitRelayPaths: true,
+          hasNextPagePath: "a.more",
+          endCursorPath: "b.next",
+        })
+      )
+    ).toMatchObject({ hasNextPagePath: "a.more", endCursorPath: "b.next" });
+  });
+
+  it("names a missing path and a bad cursor variable", () => {
+    expect(
+      validateRelayDraft(relay({ pageInfoPath: "", cursorVariable: "$after" }))
+    ).toEqual({
+      pageInfoPath:
+        "Enter the path to pageInfo, e.g. data.repository.issues.pageInfo.",
+      cursorVariable: "Use a GraphQL variable name, without the $.",
+    });
+    expect(validateRelayDraft(relay({ splitRelayPaths: true }))).toEqual({
+      hasNextPagePath: "Enter the path to hasNextPage.",
+      endCursorPath: "Enter the path to endCursor.",
+    });
+  });
+});
+
+describe("GraphQL endpoints (#1164)", () => {
+  const base = {
+    key: "issues",
+    label: "Issues",
+    path: "/graphql",
+    method: "GRAPHQL",
+    recordsPath: "data.issues.nodes",
+    idField: "id",
+  };
+
+  it("checks the variables text: blank, JSON, an object, whole placeholders", () => {
+    expect(validateGraphqlVariables("")).toBeUndefined();
+    expect(
+      validateGraphqlVariables('{"first": 50, "after": "{{cursor}}"}')
+    ).toBeUndefined();
+    expect(validateGraphqlVariables("{first: 50}")).toBe(
+      "Variables must be valid JSON."
+    );
+    expect(validateGraphqlVariables("[1]")).toBe(
+      'Variables must be a JSON object, like { "first": 50 }.'
+    );
+    expect(validateGraphqlVariables('{"after": "x-{{cursor}}"}')).toBe(
+      "Variables can only use {{cursor}} or {{pageNumber}}, as a whole value."
+    );
+  });
+
+  it("needs a query, and accepts a valid GraphQL endpoint", () => {
+    expect(
+      validateEndpoint({ ...base, graphqlQuery: "  ", graphqlVariables: "" })
+        .graphqlQuery
+    ).toBe("Enter a GraphQL query.");
+    expect(
+      validateEndpoint({
+        ...base,
+        graphqlQuery: "query { issues { nodes { id } } }",
+        graphqlVariables: '{"first": 2}',
+        pagination: { ...EMPTY_PAGINATION_DRAFT },
+      })
+    ).toEqual({});
+  });
+
+  it("ignores a body template or record total left in the draft", () => {
+    expect(
+      validateEndpoint({
+        ...base,
+        graphqlQuery: "query { x }",
+        bodyTemplate: '{"q": 1}',
+        totalCountPath: "count",
+      })
+    ).toEqual({});
+  });
+});
+
+describe("graphqlConfig (#1164)", () => {
+  it("sends the query and the parsed variables for a GraphQL endpoint", () => {
+    expect(
+      graphqlConfig({
+        method: "GRAPHQL",
+        graphqlQuery: "query { x }",
+        graphqlVariables: '{"first": 50, "after": "{{cursor}}"}',
+      })
+    ).toEqual({
+      graphql: {
+        query: "query { x }",
+        variables: { first: 50, after: "{{cursor}}" },
+      },
+    });
+  });
+
+  it("leaves out blank or invalid variables", () => {
+    expect(
+      graphqlConfig({
+        method: "GRAPHQL",
+        graphqlQuery: "query { x }",
+        graphqlVariables: "{nope",
+      })
+    ).toEqual({ graphql: { query: "query { x }" } });
+  });
+
+  it("sends nothing for a REST endpoint, whatever the draft holds", () => {
+    expect(
+      graphqlConfig({ method: "GET", graphqlQuery: "query { x }" })
+    ).toEqual({});
   });
 });

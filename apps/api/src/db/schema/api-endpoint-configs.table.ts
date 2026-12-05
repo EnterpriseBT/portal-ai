@@ -36,6 +36,12 @@ export const apiEndpointConfigs = pgTable(
     headers: jsonb("headers").$type<Record<string, string>>(),
     queryParams: jsonb("query_params").$type<Record<string, string>>(),
     bodyTemplate: text("body_template"),
+    // #1164: a GRAPHQL endpoint's query + variables (see
+    // `ApiGraphqlRequestSchema` in @portalai/core). Null otherwise.
+    graphql: jsonb("graphql").$type<{
+      query: string;
+      variables?: Record<string, unknown>;
+    }>(),
     pagination: text("pagination").notNull(),
     paginationConfig:
       jsonb("pagination_config").$type<Record<string, unknown>>(),
@@ -55,11 +61,11 @@ export const apiEndpointConfigs = pgTable(
       .where(sql`deleted IS NULL`),
     check(
       "api_endpoint_configs_method_check",
-      sql`${table.method} IN ('GET', 'POST')`
+      sql`${table.method} IN ('GET', 'POST', 'GRAPHQL')`
     ),
     check(
       "api_endpoint_configs_pagination_check",
-      sql`${table.pagination} IN ('none', 'pageOffset', 'cursor', 'linkHeader', 'linkBody')`
+      sql`${table.pagination} IN ('none', 'pageOffset', 'cursor', 'linkHeader', 'linkBody', 'relay')`
     ),
   ]
 );

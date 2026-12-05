@@ -22,6 +22,8 @@ import Link from "@mui/material/Link";
 import TextField from "@mui/material/TextField";
 import { Stack, Typography } from "@portalai/core/ui";
 
+// The placeholder shows a REST shape; the caption below names the GraphQL
+// one (#1164), where records sit under `data` (often `edges.node`).
 const EXAMPLE_TRANSFORM = `data.items.{ "id": id, "user_name": user.name }`;
 
 export interface TransformEditorUIProps {
@@ -48,7 +50,8 @@ export const TransformEditorUI: React.FC<TransformEditorUIProps> = ({
         JSONata expression — evaluates against the raw HTTP response and should
         return an array of records (a single object is treated as one record;
         nested values become JSON columns). Use the Preview button below to see
-        the transformed output as you type.{" "}
+        the transformed output as you type. A GraphQL response nests records
+        under data, for example data.repository.issues.edges.node.{" "}
         <Link
           href="https://docs.jsonata.org/"
           target="_blank"

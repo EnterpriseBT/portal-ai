@@ -905,3 +905,33 @@ describe("replayWarnings on connector sync results (#1009)", () => {
     ).toBe(false);
   });
 });
+
+describe("ConnectorSyncResultSchema.truncated (#1164)", () => {
+  const counts = { created: 1, updated: 0, unchanged: 0, deleted: 0 };
+
+  it("carries per-endpoint truncations and is absent on a full run", () => {
+    const truncated = [
+      {
+        connectorEntityId: "e1",
+        entityLabel: "Issues",
+        limit: "maxRecords" as const,
+        value: 250,
+        pagesFetched: 3,
+        recordsImported: 250,
+      },
+    ];
+    expect(
+      ConnectorSyncResultSchema.parse({ recordCounts: counts, truncated })
+        .truncated
+    ).toEqual(truncated);
+    expect(
+      ConnectorSyncResultSchema.parse({ recordCounts: counts }).truncated
+    ).toBeUndefined();
+    expect(
+      ConnectorSyncResultSchema.safeParse({
+        recordCounts: counts,
+        truncated: [],
+      }).success
+    ).toBe(false);
+  });
+});

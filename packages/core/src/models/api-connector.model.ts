@@ -90,7 +90,40 @@ export type RestApiInstanceConfig = z.infer<typeof RestApiInstanceConfigSchema>;
 // jsonb column; the route flattens / unflattens between the structured
 // model shape and the table shape.
 
-export const PaginationNoneSchema = z.object({ strategy: z.literal("none") });
+// ── Per-endpoint limits (#1164) ─────────────────────────────────────
+//
+// Optional caps a user sets so a sync stops early and keeps what it
+// fetched (a truncated sync, not a failure). Both are bounded by fixed
+// platform ceilings; the page ceiling is also the hard stop for a sync
+// with no user limit, which still fails there (REST_API_PAGINATION_EXCEEDED).
+
+export const PAGINATION_MAX_PAGES_CEILING = 1000;
+export const PAGINATION_MAX_RECORDS_CEILING = 1_000_000;
+
+const maxPagesField = z
+  .number()
+  .int()
+  .min(1)
+  .max(PAGINATION_MAX_PAGES_CEILING, {
+    message: "Max pages can't be more than 1,000, the platform limit.",
+  });
+const maxRecordsField = z
+  .number()
+  .int()
+  .min(1)
+  .max(PAGINATION_MAX_RECORDS_CEILING, {
+    message: "Max records can't be more than 1,000,000, the platform limit.",
+  });
+const PaginationLimitsShape = {
+  maxPages: maxPagesField.optional(),
+  maxRecords: maxRecordsField.optional(),
+};
+
+// `none` fetches one page, so only a record limit applies.
+export const PaginationNoneSchema = z.object({
+  strategy: z.literal("none"),
+  maxRecords: maxRecordsField.optional(),
+});
 export type PaginationNone = z.infer<typeof PaginationNoneSchema>;
 
 // pageOffset splits on `style`: page-style endpoints (`?page=1&per_page=…`)
@@ -114,6 +147,7 @@ const PaginationPageOffsetPageStyleSchema = z.object({
   pageSizeParam: z.string().optional(),
   startPage: z.number().int().nonnegative().default(1),
   stopOnShortPage: z.boolean().default(true),
+  ...PaginationLimitsShape,
 });
 
 const PaginationPageOffsetOffsetStyleSchema = z.object({
@@ -131,6 +165,7 @@ const PaginationPageOffsetOffsetStyleSchema = z.object({
    *  the same value (some are 1-indexed). Force the user to declare. */
   startPage: z.number().int().nonnegative(),
   stopOnShortPage: z.boolean().default(true),
+  ...PaginationLimitsShape,
 });
 
 export const PaginationPageOffsetSchema = z.union([
@@ -144,11 +179,13 @@ export const PaginationCursorSchema = z.object({
   cursorParam: z.string().min(1),
   cursorPlacement: z.enum(["query", "header", "body"]).default("query"),
   cursorResponsePath: z.string().min(1),
+  ...PaginationLimitsShape,
 });
 export type PaginationCursor = z.infer<typeof PaginationCursorSchema>;
 
 export const PaginationLinkHeaderSchema = z.object({
   strategy: z.literal("linkHeader"),
+  ...PaginationLimitsShape,
 });
 export type PaginationLinkHeader = z.infer<typeof PaginationLinkHeaderSchema>;
 
@@ -160,8 +197,24 @@ export type PaginationLinkHeader = z.infer<typeof PaginationLinkHeaderSchema>;
 export const PaginationLinkBodySchema = z.object({
   strategy: z.literal("linkBody"),
   nextUrlPath: z.string().min(1),
+  ...PaginationLimitsShape,
 });
 export type PaginationLinkBody = z.infer<typeof PaginationLinkBodySchema>;
+
+// `relay` is GraphQL's cursor connection (#1164): the iteration reads
+// `hasNextPage` / `endCursor` from the response and passes the cursor in
+// the `cursorVariable` GraphQL variable (null on the first page). Only
+// valid on a `GRAPHQL` endpoint (see the endpoint refines).
+export const PaginationRelaySchema = z.object({
+  strategy: z.literal("relay"),
+  hasNextPagePath: z.string().min(1),
+  endCursorPath: z.string().min(1),
+  cursorVariable: z.string().regex(/^[A-Za-z_]\w*$/, {
+    message: "Use a GraphQL variable name, without the $.",
+  }),
+  ...PaginationLimitsShape,
+});
+export type PaginationRelay = z.infer<typeof PaginationRelaySchema>;
 
 // `z.union` rather than `z.discriminatedUnion` because
 // `PaginationPageOffsetSchema` is itself a union over `style` (with
@@ -173,6 +226,7 @@ export const PaginationConfigSchema = z.union([
   PaginationCursorSchema,
   PaginationLinkHeaderSchema,
   PaginationLinkBodySchema,
+  PaginationRelaySchema,
 ]);
 export type PaginationConfig = z.infer<typeof PaginationConfigSchema>;
 
@@ -183,9 +237,43 @@ export type PaginationConfig = z.infer<typeof PaginationConfigSchema>;
 // method` refine on top. PATCH-style partial validation derives from
 // the base — Zod's `.partial()` cannot be applied after a refine.
 
+// ── GraphQL request (#1164) ─────────────────────────────────────────
+//
+// A `GRAPHQL` endpoint is sent as POST `{query, variables}` with a JSON
+// content type. Variables are templated structurally: a string value that
+// is exactly `{{cursor}}` or `{{pageNumber}}` becomes the typed value, and
+// the query text is never templated. Credentials are never templated in;
+// auth stays in the instance's auth mode (a header or query param).
+
+export const ApiEndpointMethodSchema = z.enum(["GET", "POST", "GRAPHQL"]);
+export type ApiEndpointMethod = z.infer<typeof ApiEndpointMethodSchema>;
+
+export const ApiGraphqlRequestSchema = z.object({
+  query: z.string().min(1).max(32_768),
+  variables: z.record(z.string(), z.unknown()).optional(),
+});
+export type ApiGraphqlRequest = z.infer<typeof ApiGraphqlRequestSchema>;
+
+/** A whole-value template placeholder in GraphQL variables. */
+export const GRAPHQL_VARIABLE_PLACEHOLDER =
+  /^\{\{\s*(cursor|pageNumber)\s*\}\}$/;
+
+/** Every string in `value` that contains `{{` is a whole placeholder. */
+export function graphqlVariablesUsePlaceholdersOnly(value: unknown): boolean {
+  if (typeof value === "string") {
+    return !value.includes("{{") || GRAPHQL_VARIABLE_PLACEHOLDER.test(value);
+  }
+  if (Array.isArray(value))
+    return value.every(graphqlVariablesUsePlaceholdersOnly);
+  if (value !== null && typeof value === "object") {
+    return Object.values(value).every(graphqlVariablesUsePlaceholdersOnly);
+  }
+  return true;
+}
+
 export const ApiEndpointConfigBaseSchema = z.object({
   path: z.string().min(1),
-  method: z.enum(["GET", "POST"]),
+  method: ApiEndpointMethodSchema,
   recordsPath: z.string().default(""),
   // JSONata expression applied to the raw HTTP response before
   // inference / sync; mutually exclusive with recordsPath (see refine
@@ -196,6 +284,7 @@ export const ApiEndpointConfigBaseSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   queryParams: z.record(z.string(), z.string()).optional(),
   bodyTemplate: z.string().optional(),
+  graphql: ApiGraphqlRequestSchema.optional(),
   pagination: PaginationConfigSchema,
   /**
    * Optional pre-sync total-count probe (#458): the endpoint is re-requested
@@ -214,21 +303,104 @@ export const ApiEndpointConfigBaseSchema = z.object({
 });
 
 export const ApiEndpointConfigSchema = ApiEndpointConfigBaseSchema.refine(
-  (cfg) => !(cfg.method === "GET" && cfg.bodyTemplate !== undefined),
+  (cfg) => !(cfg.method !== "POST" && cfg.bodyTemplate !== undefined),
   {
     message: "bodyTemplate is only valid when method is POST",
     path: ["bodyTemplate"],
   }
-).refine(
-  (cfg) => {
-    const recordsPathSet = !!cfg.recordsPath && cfg.recordsPath.length > 0;
-    const transformSet = !!cfg.transform && cfg.transform.length > 0;
-    return !(recordsPathSet && transformSet);
-  },
-  {
-    message:
-      "transform and recordsPath cannot both be set; choose one to extract records",
-    path: ["transform"],
-  }
-);
+)
+  .refine(
+    (cfg) => {
+      const recordsPathSet = !!cfg.recordsPath && cfg.recordsPath.length > 0;
+      const transformSet = !!cfg.transform && cfg.transform.length > 0;
+      return !(recordsPathSet && transformSet);
+    },
+    {
+      message:
+        "transform and recordsPath cannot both be set; choose one to extract records",
+      path: ["transform"],
+    }
+  )
+  .superRefine((cfg, ctx) => {
+    // #1164: the GraphQL rules.
+    const isGraphql = cfg.method === "GRAPHQL";
+    if (isGraphql && !cfg.graphql) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["graphql"],
+        message: "A GraphQL endpoint needs a query.",
+      });
+    }
+    if (!isGraphql && cfg.graphql !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["graphql"],
+        message: "graphql is only valid when method is GRAPHQL",
+      });
+    }
+    const strategy = cfg.pagination.strategy;
+    if (!isGraphql && strategy === "relay") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pagination"],
+        message: "Relay pagination is only for GraphQL endpoints.",
+      });
+    }
+    if (isGraphql && strategy !== "none" && strategy !== "relay") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["pagination"],
+        message: "A GraphQL endpoint pages with Relay or not at all.",
+      });
+    }
+    if (isGraphql && cfg.totalCount !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["totalCount"],
+        message: "A record-count probe isn't available for GraphQL endpoints.",
+      });
+    }
+    const variables = cfg.graphql?.variables;
+    if (variables && !graphqlVariablesUsePlaceholdersOnly(variables)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["graphql", "variables"],
+        message:
+          "Variables can only use {{cursor}} or {{pageNumber}}, as a whole value.",
+      });
+    }
+    if (variables && cfg.pagination.strategy === "relay") {
+      const own = variables[cfg.pagination.cursorVariable];
+      if (
+        own !== undefined &&
+        own !== null &&
+        !(typeof own === "string" && GRAPHQL_VARIABLE_PLACEHOLDER.test(own))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["graphql", "variables"],
+          message:
+            "The cursor variable is set by pagination; remove it from Variables or leave it null.",
+        });
+      }
+    }
+  });
 export type ApiEndpointConfig = z.infer<typeof ApiEndpointConfigSchema>;
+
+// ── Sync truncation (#1164) ─────────────────────────────────────────
+//
+// One endpoint's sync stopped at a user limit with more pages upstream.
+// Rides the `connector_sync` job result and the instance's
+// `lastSyncTruncation`; a truncated endpoint skips its watermark reap.
+
+export const SyncTruncationSchema = z.object({
+  connectorEntityId: z.string(),
+  /** The endpoint's label at sync time, so a note needs no entity lookup. */
+  entityLabel: z.string(),
+  limit: z.enum(["maxPages", "maxRecords"]),
+  /** The limit's value that stopped the sync. */
+  value: z.number().int().positive(),
+  pagesFetched: z.number().int().nonnegative(),
+  recordsImported: z.number().int().nonnegative(),
+});
+export type SyncTruncation = z.infer<typeof SyncTruncationSchema>;

@@ -71,7 +71,10 @@ export const HELP_RANKING = {
  * against the paraphrase and nonsense fixtures
  * (`__tests__/content/fixtures/help-paraphrases.ts`).
  */
-export const HELP_MATCH_FLOOR = 3;
+// #1164: 3 → 3.25. Body scores grow with the corpus (IDF), and #1164's
+// five entries lifted "football scores tonight" to 3.05 on the Custom
+// Toolpack example's "risk scores".
+export const HELP_MATCH_FLOOR = 3.25;
 
 /** Words that carry no topic. Kept short on purpose: every word here is one
  *  that can never be searched for. Particles and negation that change a

@@ -4,6 +4,12 @@ import {
   PaginationConfigSchema,
   RestApiInstanceConfigSchema,
   ApiEndpointConfigSchema,
+  PAGINATION_MAX_PAGES_CEILING,
+  PAGINATION_MAX_RECORDS_CEILING,
+  PaginationCursorSchema,
+  PaginationNoneSchema,
+  PaginationRelaySchema,
+  SyncTruncationSchema,
 } from "../../models/api-connector.model.js";
 
 const NONE_PAGINATION = { strategy: "none" as const };
@@ -530,5 +536,258 @@ describe("ApiEndpointConfigSchema.totalCount (#458)", () => {
       totalCount: { responsePath: "count" },
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("pagination limits (#1164)", () => {
+  const cursor = {
+    strategy: "cursor" as const,
+    cursorParam: "after",
+    cursorResponsePath: "next",
+  };
+
+  it("accepts limits of 1 and at the platform ceilings", () => {
+    expect(
+      PaginationConfigSchema.safeParse({
+        ...cursor,
+        maxPages: 1,
+        maxRecords: 1,
+      }).success
+    ).toBe(true);
+    expect(
+      PaginationConfigSchema.safeParse({
+        ...cursor,
+        maxPages: PAGINATION_MAX_PAGES_CEILING,
+        maxRecords: PAGINATION_MAX_RECORDS_CEILING,
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a limit above its ceiling with a message naming the platform limit", () => {
+    const pages = PaginationCursorSchema.safeParse({
+      ...cursor,
+      maxPages: PAGINATION_MAX_PAGES_CEILING + 1,
+    });
+    expect(pages.success).toBe(false);
+    expect(pages.error?.issues[0]?.message).toBe(
+      "Max pages can't be more than 1,000, the platform limit."
+    );
+    const records = PaginationCursorSchema.safeParse({
+      ...cursor,
+      maxRecords: PAGINATION_MAX_RECORDS_CEILING + 1,
+    });
+    expect(records.error?.issues[0]?.message).toBe(
+      "Max records can't be more than 1,000,000, the platform limit."
+    );
+  });
+
+  it("refuses 0 and non-integers", () => {
+    expect(
+      PaginationCursorSchema.safeParse({ ...cursor, maxPages: 0 }).success
+    ).toBe(false);
+    expect(
+      PaginationCursorSchema.safeParse({ ...cursor, maxRecords: 2.5 }).success
+    ).toBe(false);
+  });
+
+  it("offers limits on every paging strategy", () => {
+    const configs = [
+      { strategy: "pageOffset", style: "page", param: "page" },
+      {
+        strategy: "pageOffset",
+        style: "offset",
+        param: "offset",
+        pageSize: 10,
+        pageSizeParam: "limit",
+        startPage: 0,
+      },
+      cursor,
+      { strategy: "linkHeader" },
+      { strategy: "linkBody", nextUrlPath: "links.next" },
+    ];
+    for (const config of configs) {
+      const parsed = PaginationConfigSchema.parse({
+        ...config,
+        maxPages: 5,
+        maxRecords: 50,
+      });
+      expect(parsed).toMatchObject({ maxPages: 5, maxRecords: 50 });
+    }
+  });
+
+  it("gives `none` a record limit but no page limit", () => {
+    expect(
+      PaginationNoneSchema.parse({ strategy: "none", maxRecords: 10 })
+    ).toEqual({ strategy: "none", maxRecords: 10 });
+    expect(
+      PaginationNoneSchema.strict().safeParse({ strategy: "none", maxPages: 2 })
+        .success
+    ).toBe(false);
+  });
+
+  it("parses a stored config with no limits unchanged", () => {
+    expect(PaginationConfigSchema.parse(cursor)).toEqual({
+      ...cursor,
+      cursorPlacement: "query",
+    });
+  });
+});
+
+describe("GraphQL endpoints (#1164)", () => {
+  const relay = {
+    strategy: "relay" as const,
+    hasNextPagePath: "data.issues.pageInfo.hasNextPage",
+    endCursorPath: "data.issues.pageInfo.endCursor",
+    cursorVariable: "after",
+  };
+  const graphql = {
+    path: "/graphql",
+    method: "GRAPHQL" as const,
+    graphql: {
+      query: "query($after: String) { issues(after: $after) { nodes { id } } }",
+    },
+    pagination: relay,
+  };
+
+  it("accepts a GraphQL endpoint with relay pagination", () => {
+    expect(ApiEndpointConfigSchema.safeParse(graphql).success).toBe(true);
+  });
+
+  it("needs a query on a GraphQL endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      graphql: undefined,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["graphql"]);
+  });
+
+  it("refuses `graphql` on a GET or POST endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      method: "POST",
+      pagination: NONE_PAGINATION,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((i) => i.path)).toContainEqual(["graphql"]);
+  });
+
+  it("refuses a body template on a GraphQL endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      bodyTemplate: "{}",
+    });
+    expect(result.error?.issues.map((i) => i.path)).toContainEqual([
+      "bodyTemplate",
+    ]);
+  });
+
+  it("refuses relay pagination on a REST endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      path: "/items",
+      method: "GET",
+      pagination: relay,
+    });
+    expect(result.error?.issues.map((i) => i.message)).toContain(
+      "Relay pagination is only for GraphQL endpoints."
+    );
+  });
+
+  it("allows only `none` or `relay` on a GraphQL endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      pagination: {
+        strategy: "cursor",
+        cursorParam: "after",
+        cursorResponsePath: "next",
+      },
+    });
+    expect(result.error?.issues.map((i) => i.message)).toContain(
+      "A GraphQL endpoint pages with Relay or not at all."
+    );
+    expect(
+      ApiEndpointConfigSchema.safeParse({
+        ...graphql,
+        pagination: NONE_PAGINATION,
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a record-count probe on a GraphQL endpoint", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      totalCount: { queryParams: {}, responsePath: "count" },
+    });
+    expect(result.error?.issues.map((i) => i.path)).toContainEqual([
+      "totalCount",
+    ]);
+  });
+
+  it("accepts {{cursor}} and {{pageNumber}} as whole variable values, nested too", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      pagination: NONE_PAGINATION,
+      graphql: {
+        query: "query { x }",
+        variables: {
+          page: "{{ pageNumber }}",
+          filter: { after: "{{cursor}}" },
+        },
+      },
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it("refuses a placeholder embedded in text, or an unknown one", () => {
+    for (const value of ["after-{{cursor}}", "{{token}}"]) {
+      const result = ApiEndpointConfigSchema.safeParse({
+        ...graphql,
+        pagination: NONE_PAGINATION,
+        graphql: { query: "query { x }", variables: { v: value } },
+      });
+      expect(result.error?.issues.map((i) => i.message)).toContain(
+        "Variables can only use {{cursor}} or {{pageNumber}}, as a whole value."
+      );
+    }
+  });
+
+  it("refuses a variable that collides with the relay cursor variable", () => {
+    const result = ApiEndpointConfigSchema.safeParse({
+      ...graphql,
+      graphql: { query: graphql.graphql.query, variables: { after: "abc" } },
+    });
+    expect(result.error?.issues.map((i) => i.path)).toContainEqual([
+      "graphql",
+      "variables",
+    ]);
+    // Null (or the placeholder) leaves it to pagination.
+    expect(
+      ApiEndpointConfigSchema.safeParse({
+        ...graphql,
+        graphql: { query: graphql.graphql.query, variables: { after: null } },
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a relay cursor variable that isn't a GraphQL name", () => {
+    expect(
+      PaginationRelaySchema.safeParse({ ...relay, cursorVariable: "$after" })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe("SyncTruncationSchema (#1164)", () => {
+  it("parses a page-limit truncation", () => {
+    expect(
+      SyncTruncationSchema.parse({
+        connectorEntityId: "e1",
+        entityLabel: "Issues",
+        limit: "maxPages",
+        value: 50,
+        pagesFetched: 50,
+        recordsImported: 5000,
+      })
+    ).toMatchObject({ limit: "maxPages", value: 50 });
   });
 });

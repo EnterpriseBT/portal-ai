@@ -428,6 +428,47 @@
         },
         "[data-code-block][data-code-block]": {
           "fontFamily": "'Space Mono', 'Courier New', monospace"
+        },
+        "[data-code-input]": {
+          "position": "relative",
+          "width": "100%"
+        },
+        "[data-field-pairs]": {
+          "display": "grid",
+          "gridTemplateColumns": "minmax(0, 1fr)",
+          "columnGap": "12px",
+          "rowGap": "16px",
+          "alignItems": "start",
+          "@media (min-width: 600px)": {
+            "gridTemplateColumns": "minmax(0, 1fr) auto"
+          }
+        },
+        "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea": {
+          "margin": 0,
+          "padding": 0,
+          "border": 0,
+          "fontFamily": "'Space Mono', 'Courier New', monospace",
+          "fontSize": "0.8125rem",
+          "lineHeight": 1.6,
+          "letterSpacing": 0,
+          "tabSize": 2,
+          "whiteSpace": "pre-wrap",
+          "overflowWrap": "anywhere"
+        },
+        "[data-code-input][data-code-input] > pre": {
+          "minHeight": "calc(var(--code-input-min-rows, 3) * 1.6em)",
+          "overflow": "hidden",
+          "pointerEvents": "none"
+        },
+        "[data-code-input][data-code-input] > textarea": {
+          "position": "absolute",
+          "inset": 0,
+          "width": "100%",
+          "height": "100%",
+          "overflow": "hidden",
+          "resize": "none",
+          "outline": "none",
+          "background": "transparent"
         }
       }
     },
@@ -598,6 +639,10 @@
           "color": "#c4b5fd",
           "&:hover": {
             "backgroundColor": "rgba(98,70,196,0.32)"
+          },
+          "&.Mui-focusVisible, &.Mui-focusVisible:hover": {
+            "backgroundColor": "#8b6fe0",
+            "color": "#0f0f1f"
           }
         },
         "colorSecondary": {
@@ -850,6 +895,7 @@
         },
         "switchBase": {
           "&.Mui-checked": {
+            "color": "#f0eeff",
             "& + .MuiSwitch-track": {
               "backgroundColor": "#8b6fe0",
               "opacity": 1

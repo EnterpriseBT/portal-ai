@@ -9,13 +9,18 @@ import LinkOffIcon from "@mui/icons-material/LinkOff";
 
 import { Box, Progress, Stack, Typography } from "@portalai/core/ui";
 import { JobModel } from "@portalai/core/models";
-import type { JobProgressDetail, JobStatus } from "@portalai/core/models";
+import type {
+  JobProgressDetail,
+  JobStatus,
+  SyncTruncation,
+} from "@portalai/core/models";
 
 import type { ReplayWarning } from "@portalai/core/contracts";
 
 import type { SyncRecordCounts } from "../utils/use-connector-instance-sync.util";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { formatReplayWarning } from "../utils/replay-warning.util";
+import { SyncTruncationNoteUI } from "./SyncTruncationNote.component";
 
 /** #1009: how many regions the warning names before "+N more". */
 const SHOWN_REPLAY_WARNINGS = 3;
@@ -54,6 +59,9 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
   /** #1009: the instance whose layout editor the warning links to; null or
    *  absent when the caller can't edit the plan, so no link renders. */
   editLayoutPlanLink?: { connectorInstanceId: string } | null;
+  /** #1164: API endpoints that stopped at a sync limit. The sync still
+   *  succeeded; the success names which endpoints stopped early. */
+  truncations?: SyncTruncation[] | null;
 }
 
 /**
@@ -95,6 +103,7 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   replayWarnings,
   replayWarningsOmitted = 0,
   editLayoutPlanLink,
+  truncations,
 }: ConnectorInstanceSyncFeedbackUIProps) => {
   const isLive = jobStatus !== null && !JobModel.isTerminalStatus(jobStatus);
   const open = isLive || recordCounts !== null || errorMessage !== null;
@@ -189,11 +198,16 @@ export const ConnectorInstanceSyncFeedbackUI = ({
         onClose={onDismissResult}
         sx={{ minWidth: 320 }}
       >
-        <Typography variant="body2">
-          Sync complete: {recordCounts.created} added, {recordCounts.updated}{" "}
-          updated, {recordCounts.unchanged} unchanged, {recordCounts.deleted}{" "}
-          removed
-        </Typography>
+        <Stack spacing={0.5}>
+          <Typography variant="body2">
+            Sync complete: {recordCounts.created} added, {recordCounts.updated}{" "}
+            updated, {recordCounts.unchanged} unchanged, {recordCounts.deleted}{" "}
+            removed
+          </Typography>
+          {truncations && truncations.length > 0 ? (
+            <SyncTruncationNoteUI truncations={truncations} />
+          ) : null}
+        </Stack>
       </Alert>
     );
   } else if (errorMessage) {

@@ -8,12 +8,14 @@
  * response (its own per-strategy logic) and either yields the next
  * context or returns.
  *
- * `MAX_PAGES` is the safety cap that protects against misbehaving
- * upstreams that never terminate — every iterator throws
- * `REST_API_PAGINATION_EXCEEDED` past it.
+ * `MAX_PAGES` is the platform ceiling that protects against misbehaving
+ * upstreams that never terminate. #1164: it is enforced by `PageBudget`
+ * in the sync loop, with the per-endpoint limits, not by the iterators,
+ * which no longer bound their own loops.
  */
+import { PAGINATION_MAX_PAGES_CEILING } from "@portalai/core/models";
 
-export const MAX_PAGES = 1000;
+export const MAX_PAGES = PAGINATION_MAX_PAGES_CEILING;
 
 export interface PageContext {
   /** 1-based by default; can be customized via pageOffset's startPage. */

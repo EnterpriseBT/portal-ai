@@ -74,10 +74,15 @@ const softDeleteBeforeWatermarkMock =
     (
       connectorEntityId: string,
       runStartedAt: number,
-      userId: string
+      userId: string,
+      client?: unknown,
+      opts?: { chunkSize?: number; sourceIdPattern?: string }
     ) => Promise<string[]>
   >();
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+// #441/#456/#450: the reap mark is best-effort + self-healing; a clean run
+// reports `degraded: false`. Named so #1164 can assert a truncated run skips it.
+const markDeletedMock = jest.fn(async () => ({ degraded: false, marked: 0 }));
 const findColumnDefinitionsMock = jest.fn<
   (orgId: string) => Promise<
     Array<{
@@ -115,10 +120,7 @@ jest.unstable_mockModule("../../../services/db.service.js", () => ({
         upsertMany: upsertWideManyMock,
         // #441/#456/#450: the reap mark is best-effort + self-healing; a clean
         // run reports `degraded: false`.
-        markDeletedFromRecordsBestEffort: jest.fn(async () => ({
-          degraded: false,
-          marked: 0,
-        })),
+        markDeletedFromRecordsBestEffort: markDeletedMock,
         selectMissingWideRowIds: jest.fn(async () => []),
       },
     },
@@ -149,6 +151,7 @@ const {
   buildUrl,
   deriveSourceId,
   isStreamingEligible,
+  SYNTHETIC_SOURCE_ID_PATTERN,
   configureRestApiAdapterDeps,
   __resetRestApiAdapterDepsForTests,
 } = await import("../../../adapters/rest-api/rest-api.adapter.js");
@@ -741,6 +744,39 @@ describe("restApiAdapter.syncInstance — pagination + templating", () => {
     expect(new URL(urls[1]).searchParams.get("page")).toBe("2");
     expect(new URL(urls[2]).searchParams.get("page")).toBe("3");
     expect(recordsWritten()).toBe(4);
+  });
+
+  it("fails at the platform ceiling when an upstream never ends, naming the per-endpoint limits (#1164)", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "users", label: "Users" },
+        config: {
+          path: "/users",
+          method: "GET",
+          recordsPath: "",
+          idField: "id",
+          pagination: "linkHeader",
+          paginationConfig: null,
+        },
+      },
+    ]);
+    let n = 0;
+    fetchMock.mockImplementation(async () => {
+      n += 1;
+      return okResponse([{ id: `r${n}` }], {
+        link: `<https://api.example.com/users?page=${n + 1}>; rel="next"`,
+      });
+    });
+
+    await expect(
+      restApiAdapter.syncInstance!(INSTANCE, "u1")
+    ).rejects.toMatchObject({
+      code: ApiCode.REST_API_PAGINATION_EXCEEDED,
+      message: expect.stringContaining(
+        "Set Max pages or Max records on this endpoint"
+      ),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1000);
   });
 
   // #458 (supersedes the #94 curve regression). Progress during pagination
@@ -1577,12 +1613,12 @@ describe("restApiAdapter.toPublicAccountInfo", () => {
       ...INSTANCE,
       config: { auth: { mode: "none" } },
     } as never);
-    expect(out.identity).toBe("REST API");
+    expect(out.identity).toBe("API");
   });
 
   it("falls back to a generic label when instance is not provided", () => {
     const out = restApiAdapter.toPublicAccountInfo!(null);
-    expect(out.identity).toBe("REST API");
+    expect(out.identity).toBe("API");
   });
 });
 
@@ -2665,6 +2701,14 @@ describe("isStreamingEligible — eligibility matrix", () => {
       expect(isStreamingEligible(make(pagination, transform))).toBe(expected);
     }
   );
+
+  it("a GraphQL endpoint is never streamed: its errors check needs the whole body (#1164)", () => {
+    const endpoint = make("none", "") as unknown as {
+      config: Record<string, unknown>;
+    };
+    endpoint.config.method = "GRAPHQL";
+    expect(isStreamingEligible(endpoint as never)).toBe(false);
+  });
 });
 
 describe("restApiAdapter.syncInstance — streaming branch", () => {
@@ -2861,5 +2905,238 @@ describe("restApiAdapter.syncInstance — streaming branch", () => {
 
     // JSONata-extracted records — exercises the buffered path's applyTransform.
     expect(result.recordCounts.created).toBe(2);
+  });
+});
+
+describe("restApiAdapter.syncInstance — pagination limits and truncation (#1164)", () => {
+  let originalFetch: typeof globalThis.fetch;
+  let fetchMock: jest.Mock<typeof globalThis.fetch>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = jest.fn<typeof globalThis.fetch>();
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    bulkUpdateSyncedAtMock.mockResolvedValue(0);
+    softDeleteBeforeWatermarkMock.mockReset();
+    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    markDeletedMock.mockClear();
+    updateInstanceMock.mockReset();
+    updateInstanceMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  /** A cursor upstream of `pages` pages of `size` records, cursor `p<n>`. */
+  function cursorUpstream(pages: number, size: number) {
+    fetchMock.mockImplementation(async (input) => {
+      const cursor = new URL(String(input)).searchParams.get("after");
+      const n = cursor ? Number(cursor.slice(1)) : 1;
+      const items = Array.from({ length: size }, (_, i) => ({
+        id: `r${(n - 1) * size + i}`,
+      }));
+      return new Response(
+        JSON.stringify({ items, next: n < pages ? `p${n + 1}` : null }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      );
+    });
+  }
+
+  function cursorEndpoint(limits: Record<string, number>) {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: "id",
+          pagination: "cursor",
+          paginationConfig: {
+            cursorParam: "after",
+            cursorPlacement: "query",
+            cursorResponsePath: "next",
+            ...limits,
+          },
+        },
+      },
+    ]);
+  }
+
+  const lastInstanceUpdate = () =>
+    updateInstanceMock.mock.calls.at(-1)?.[1] as Record<string, unknown>;
+
+  it("stops at maxPages, reaps only earlier runs' synthetic ids, and reports the truncation", async () => {
+    cursorEndpoint({ maxPages: 3 });
+    cursorUpstream(10, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    // Three pages plus a peek at the fourth, which had records (code review).
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(recordsWritten()).toBe(30);
+    // Keyed records past the limit are kept: the reap is synthetic-only.
+    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
+    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toEqual({
+      sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN,
+    });
+    // Nothing synthetic was reaped, so no cascade.
+    expect(markDeletedMock).not.toHaveBeenCalled();
+    expect(result.recordCounts.deleted).toBe(0);
+    const truncated = [
+      {
+        connectorEntityId: "e1",
+        entityLabel: "Items",
+        limit: "maxPages",
+        value: 3,
+        pagesFetched: 3,
+        recordsImported: 30,
+      },
+    ];
+    expect(result.truncated).toEqual(truncated);
+    expect(lastInstanceUpdate()).toMatchObject({
+      lastSyncTruncation: truncated,
+      lastErrorMessage: null,
+    });
+  });
+
+  it("cuts the last page to exactly maxRecords", async () => {
+    cursorEndpoint({ maxRecords: 25 });
+    cursorUpstream(10, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(recordsWritten()).toBe(25);
+    expect(result.truncated?.[0]).toMatchObject({
+      limit: "maxRecords",
+      recordsImported: 25,
+    });
+  });
+
+  it("an upstream that ends at the limit reaps as before and clears the instance's truncation", async () => {
+    cursorEndpoint({ maxPages: 3 });
+    cursorUpstream(3, 10);
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.truncated).toBeUndefined();
+    expect(softDeleteBeforeWatermarkMock).toHaveBeenCalledTimes(1);
+    expect(markDeletedMock).toHaveBeenCalledTimes(1);
+    expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
+  });
+
+  it("streams no more than maxRecords on a `none` endpoint", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e-items", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "data.items",
+          idField: "id",
+          pagination: "none",
+          paginationConfig: { maxRecords: 2 },
+        },
+      },
+    ]);
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: { items: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }] },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    );
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(recordsWritten()).toBe(2);
+    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toEqual({
+      sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN,
+    });
+    expect(result.truncated?.[0]).toMatchObject({
+      connectorEntityId: "e-items",
+      entityLabel: "Items",
+      limit: "maxRecords",
+      value: 2,
+      recordsImported: 2,
+    });
+  });
+
+  it("isn't truncated when a page/offset upstream ends exactly at the limit: the peeked page is empty (code review)", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "",
+          idField: "id",
+          pagination: "pageOffset",
+          paginationConfig: {
+            style: "page",
+            param: "page",
+            pageSize: 2,
+            startPage: 1,
+            stopOnShortPage: false,
+            maxPages: 3,
+          },
+        },
+      },
+    ]);
+    fetchMock.mockImplementation(async (input) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      const items = page <= 3 ? [{ id: `a${page}` }, { id: `b${page}` }] : [];
+      return new Response(JSON.stringify(items), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(recordsWritten()).toBe(6);
+    expect(result.truncated).toBeUndefined();
+    // A full reap, not the synthetic-only one.
+    expect(softDeleteBeforeWatermarkMock.mock.calls[0]![4]).toBeUndefined();
+    expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
+  });
+
+  it("a keyless endpoint pages past identical pages: the repeat guard needs an id (code review)", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "",
+          idField: null,
+          pagination: "pageOffset",
+          paginationConfig: {
+            style: "page",
+            param: "page",
+            pageSize: 2,
+            startPage: 1,
+            stopOnShortPage: false,
+          },
+        },
+      },
+    ]);
+    fetchMock.mockImplementation(async (input) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      const items = page <= 3 ? [{ value: 0 }, { value: 0 }] : [];
+      return new Response(JSON.stringify(items), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(recordsWritten()).toBe(6);
   });
 });

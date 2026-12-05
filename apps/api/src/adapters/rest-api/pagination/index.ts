@@ -19,6 +19,7 @@ import { pageOffsetIterator } from "./page-offset.iterator.js";
 import { cursorIterator } from "./cursor.iterator.js";
 import { linkHeaderIterator } from "./link-header.iterator.js";
 import { linkBodyIterator } from "./link-body.iterator.js";
+import { relayIterator } from "./relay.iterator.js";
 import { type PageIterator } from "./types.js";
 
 export {
@@ -32,19 +33,32 @@ export { pageOffsetIterator } from "./page-offset.iterator.js";
 export { cursorIterator } from "./cursor.iterator.js";
 export { linkHeaderIterator, parseLinkHeader } from "./link-header.iterator.js";
 export { linkBodyIterator } from "./link-body.iterator.js";
+export { relayIterator } from "./relay.iterator.js";
+export { PageBudget, type PageBudgetOptions } from "./budget.js";
 
-export function resolveIterator(config: PaginationConfig): PageIterator {
+export function resolveIterator(
+  config: PaginationConfig,
+  opts: {
+    /** #1164: fail a page/offset page that repeats the previous one. Only
+     *  certain when records carry an id; a sync sets it from `idField`. */
+    detectRepeatedPages?: boolean;
+  } = {}
+): PageIterator {
   switch (config.strategy) {
     case "none":
       return noneIterator();
     case "pageOffset":
-      return pageOffsetIterator(config);
+      return pageOffsetIterator(config, {
+        detectRepeatedPages: opts.detectRepeatedPages ?? false,
+      });
     case "cursor":
       return cursorIterator(config);
     case "linkHeader":
       return linkHeaderIterator();
     case "linkBody":
       return linkBodyIterator(config);
+    case "relay":
+      return relayIterator(config);
   }
 }
 

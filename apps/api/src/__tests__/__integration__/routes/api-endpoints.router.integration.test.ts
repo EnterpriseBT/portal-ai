@@ -419,6 +419,32 @@ describe("PATCH /api/connector-instances/:instanceId/api-endpoints/:entityId", (
     expect(res.body.payload.config.method).toBe("GET");
   });
 
+  it("a patch that leaves recordsPath out keeps it (#1164)", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${restApiInstanceId}/api-endpoints`)
+      .send({
+        key: "keeps_path",
+        label: "Keeps path",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "data.items",
+          pagination: { strategy: "none" },
+        },
+      })
+      .expect(201);
+
+    const res = await request(app)
+      .patch(
+        `/api/connector-instances/${restApiInstanceId}/api-endpoints/${created.body.payload.entity.id}`
+      )
+      .send({ config: { path: "/other" } })
+      .expect(200);
+
+    expect(res.body.payload.config.path).toBe("/other");
+    expect(res.body.payload.config.recordsPath).toBe("data.items");
+  });
+
   it("#745: a malformed patch body names the field, without a Zod JSON dump", async () => {
     const res = await request(app)
       .patch(
@@ -681,5 +707,100 @@ describe("api-endpoints by another org's entity id (#685)", () => {
       .patch(`/api/connector-instances/${second}/api-endpoints/${entityId}`)
       .send({ label: "Wrong parent" });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("api-endpoints GraphQL and pagination limits (#1164)", () => {
+  const GRAPHQL_CONFIG = {
+    path: "/graphql",
+    method: "GRAPHQL",
+    recordsPath: "data.issues.nodes",
+    graphql: {
+      query: "query($after: String) { issues(after: $after) { nodes { id } } }",
+      variables: { first: 50 },
+    },
+    pagination: {
+      strategy: "relay",
+      hasNextPagePath: "data.issues.pageInfo.hasNextPage",
+      endCursorPath: "data.issues.pageInfo.endCursor",
+      cursorVariable: "after",
+      maxPages: 3,
+      maxRecords: 250,
+    },
+  };
+  const base = () =>
+    `/api/connector-instances/${restApiInstanceId}/api-endpoints`;
+
+  it("stores a GraphQL endpoint with relay pagination and limits, and reads it back unchanged", async () => {
+    const created = await request(app)
+      .post(base())
+      .send({ key: "issues", label: "Issues", config: GRAPHQL_CONFIG })
+      .expect(201);
+    expect(created.body.payload.config).toMatchObject(GRAPHQL_CONFIG);
+
+    const entityId = created.body.payload.entity.id;
+    const get = await request(app).get(`${base()}/${entityId}`).expect(200);
+    expect(get.body.payload.config).toMatchObject(GRAPHQL_CONFIG);
+  });
+
+  it("refuses a limit above the platform ceiling, naming the field", async () => {
+    const res = await request(app)
+      .post(base())
+      .send({
+        key: "too_many",
+        label: "Too many",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "",
+          pagination: { strategy: "linkHeader", maxPages: 1001 },
+        },
+      })
+      .expect(400);
+    expect(res.body.code).toBe("REST_API_INVALID_CONFIG");
+    expect(res.body.message).toContain(
+      "Max pages can't be more than 1,000, the platform limit."
+    );
+  });
+
+  it("refuses a patch that turns an endpoint into GraphQL without a query", async () => {
+    const created = await request(app)
+      .post(base())
+      .send({
+        key: "plain",
+        label: "Plain",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "",
+          pagination: { strategy: "none" },
+        },
+      })
+      .expect(201);
+    const res = await request(app)
+      .patch(`${base()}/${created.body.payload.entity.id}`)
+      .send({ config: { method: "GRAPHQL" } })
+      .expect(400);
+    expect(res.body.code).toBe("REST_API_INVALID_CONFIG");
+    expect(res.body.message).toContain("A GraphQL endpoint needs a query.");
+  });
+
+  it("switching a GraphQL endpoint to GET clears its query", async () => {
+    const created = await request(app)
+      .post(base())
+      .send({ key: "switching", label: "Switching", config: GRAPHQL_CONFIG })
+      .expect(201);
+    const res = await request(app)
+      .patch(`${base()}/${created.body.payload.entity.id}`)
+      .send({
+        config: {
+          method: "GET",
+          path: "/items",
+          pagination: { strategy: "none" },
+        },
+      })
+      .expect(200);
+    expect(res.body.payload.config.method).toBe("GET");
+    expect(res.body.payload.config.graphql).toBeUndefined();
   });
 });

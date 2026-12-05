@@ -33,6 +33,7 @@ import {
 } from "./utils/rest-api-validation.util";
 import { PaginationFieldsUI } from "./PaginationFields.component";
 import { BodyTemplateFieldUI } from "./BodyTemplateField.component";
+import { GraphqlRequestFieldsUI } from "./GraphqlRequestFields.component";
 import { TransformEditorUI } from "./TransformEditor.component";
 import { TransformSuggesterUI } from "./TransformSuggester.component";
 import { PreviewPaneUI } from "./PreviewPane.component";
@@ -46,7 +47,7 @@ export interface EndpointDraft {
   key: string;
   label: string;
   path: string;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "GRAPHQL";
   recordsPath: string;
   /** JSONata transform expression (slice 8 wires the editor; slice 7
    *  already invalidates the probe hash on changes). Mutually exclusive
@@ -54,6 +55,9 @@ export interface EndpointDraft {
   transform?: string;
   idField: string;
   bodyTemplate: string;
+  /** #1164: a GraphQL endpoint's query, and its variables as JSON text. */
+  graphqlQuery: string;
+  graphqlVariables: string;
   pagination: PaginationDraft;
   /** #808 — query params sent with every request (`config.queryParams`). */
   queryParams: KeyValueRow[];
@@ -72,6 +76,8 @@ export const EMPTY_DRAFT: EndpointDraft = {
   recordsPath: "",
   idField: "",
   bodyTemplate: "",
+  graphqlQuery: "",
+  graphqlVariables: "",
   pagination: EMPTY_PAGINATION_DRAFT,
   queryParams: [],
   totalCountParams: [],
@@ -298,16 +304,44 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
           select
           label="Method"
           value={draft.method}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-            onChange("method", e.target.value as EndpointDraft["method"])
-          }
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+            const method = e.target.value as EndpointDraft["method"];
+            onChange("method", method);
+            // #1164: GraphQL pages with Relay or not at all, and REST never
+            // with Relay; a strategy the new method can't use resets.
+            const strategy = draft.pagination.strategy;
+            const allowed =
+              method === "GRAPHQL"
+                ? strategy === "none" || strategy === "relay"
+                : strategy !== "relay";
+            if (!allowed) {
+              onChange("pagination", { ...draft.pagination, strategy: "none" });
+            }
+          }}
           fullWidth
         >
           <MenuItem value="GET">GET</MenuItem>
           <MenuItem value="POST">POST</MenuItem>
+          <MenuItem value="GRAPHQL">GraphQL</MenuItem>
         </TextField>
 
+        {draft.method === "GRAPHQL" ? (
+          <GraphqlRequestFieldsUI
+            query={draft.graphqlQuery}
+            variables={draft.graphqlVariables}
+            onQueryChange={(value) => onChange("graphqlQuery", value)}
+            onVariablesChange={(value) => onChange("graphqlVariables", value)}
+            onQueryBlur={() => onBlur("graphqlQuery")}
+            onVariablesBlur={() => onBlur("graphqlVariables")}
+            queryError={errors.graphqlQuery}
+            variablesError={errors.graphqlVariables}
+            queryTouched={touched.graphqlQuery}
+            variablesTouched={touched.graphqlVariables}
+          />
+        ) : null}
+
         <PaginationFieldsUI
+          graphql={draft.method === "GRAPHQL"}
           draft={draft.pagination}
           onChange={(field_, value) =>
             onChange("pagination", {
@@ -471,56 +505,59 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
           "e.g. id — leave empty for full replacement on each sync"
         )}
 
-        <Box
-          sx={{
-            border: 1,
-            borderColor: "divider",
-            borderRadius: 1,
-            p: 1.5,
-          }}
-        >
-          <FormLabel
-            component="legend"
-            sx={{ fontSize: 13, fontWeight: 500, mb: 0.5 }}
+        {/* #1164: a GraphQL endpoint has no record-count probe. */}
+        {draft.method !== "GRAPHQL" ? (
+          <Box
+            sx={{
+              border: 1,
+              borderColor: "divider",
+              borderRadius: 1,
+              p: 1.5,
+            }}
           >
-            Record total (optional)
-          </FormLabel>
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            component="p"
-            sx={{ mb: 1.5 }}
-          >
-            Lets the sync progress meter show &ldquo;X of Y records&rdquo;. The
-            endpoint is requested once before syncing with these query params
-            merged over its own, reading the total from the response path — e.g.
-            ArcGIS: a row <code>returnCountOnly</code> = <code>true</code>, path{" "}
-            <code>count</code>. Leave empty to show a running record count
-            instead.
-          </Typography>
-          <Stack spacing={2}>
-            <Box>
-              <FormLabel component="legend" sx={{ mb: 0.5 }}>
-                Count query parameters
-              </FormLabel>
-              <KeyValueTableUI
-                rows={draft.totalCountParams}
-                ariaLabelPrefix="Count"
-                onChange={(rows) => onChange("totalCountParams", rows)}
-                onKeyBlur={(i) => onParamKeyBlur("totalCountParams", i)}
-                onValueBlur={(i) => onParamValueBlur("totalCountParams", i)}
-                keyErrors={rowErrors("totalCountParams", keyValueRowErrorKey)}
-                valueErrors={rowErrors(
-                  "totalCountParams",
-                  keyValueRowValueErrorKey
-                )}
-                keyPlaceholder="e.g. returnCountOnly"
-                valuePlaceholder="e.g. true"
-              />
-            </Box>
-            {field("totalCountPath", "Count response path", "e.g. count")}
-          </Stack>
-        </Box>
+            <FormLabel
+              component="legend"
+              sx={{ fontSize: 13, fontWeight: 500, mb: 0.5 }}
+            >
+              Record total (optional)
+            </FormLabel>
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              component="p"
+              sx={{ mb: 1.5 }}
+            >
+              Lets the sync progress meter show &ldquo;X of Y records&rdquo;.
+              The endpoint is requested once before syncing with these query
+              params merged over its own, reading the total from the response
+              path — e.g. ArcGIS: a row <code>returnCountOnly</code> ={" "}
+              <code>true</code>, path <code>count</code>. Leave empty to show a
+              running record count instead.
+            </Typography>
+            <Stack spacing={2}>
+              <Box>
+                <FormLabel component="legend" sx={{ mb: 0.5 }}>
+                  Count query parameters
+                </FormLabel>
+                <KeyValueTableUI
+                  rows={draft.totalCountParams}
+                  ariaLabelPrefix="Count"
+                  onChange={(rows) => onChange("totalCountParams", rows)}
+                  onKeyBlur={(i) => onParamKeyBlur("totalCountParams", i)}
+                  onValueBlur={(i) => onParamValueBlur("totalCountParams", i)}
+                  keyErrors={rowErrors("totalCountParams", keyValueRowErrorKey)}
+                  valueErrors={rowErrors(
+                    "totalCountParams",
+                    keyValueRowValueErrorKey
+                  )}
+                  keyPlaceholder="e.g. returnCountOnly"
+                  valuePlaceholder="e.g. true"
+                />
+              </Box>
+              {field("totalCountPath", "Count response path", "e.g. count")}
+            </Stack>
+          </Box>
+        ) : null}
 
         {draft.method === "POST" ? (
           <BodyTemplateFieldUI
@@ -803,6 +840,15 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
       pageSize: true,
       cursorParam: true,
       cursorResponsePath: true,
+      // #1164: the GraphQL request, the Relay fields and the limits.
+      graphqlQuery: true,
+      graphqlVariables: true,
+      pageInfoPath: true,
+      hasNextPagePath: true,
+      endCursorPath: true,
+      cursorVariable: true,
+      maxPages: true,
+      maxRecords: true,
     });
     if (Object.keys(validation).length === 0) {
       onSubmit(submitted);

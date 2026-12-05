@@ -10,8 +10,10 @@ const CONFIG: PaginationLinkBody = {
   nextUrlPath: "links.next",
 };
 
-function page(body: unknown): FetchedPage {
-  return { body, headers: {}, status: 200, records: [] };
+// A page carries a record unless a test says otherwise (#1164: an empty
+// page ends the iteration whatever the continuation says).
+function page(body: unknown, records: unknown[] = [{ id: 1 }]): FetchedPage {
+  return { body, headers: {}, status: 200, records };
 }
 
 describe("linkBodyIterator", () => {
@@ -83,5 +85,35 @@ describe("linkBodyIterator", () => {
     ).rejects.toMatchObject({
       code: ApiCode.REST_API_NEXT_URL_INVALID,
     });
+  });
+
+  it("ends on an empty page even when a next link comes back (#1164)", async () => {
+    const iter = linkBodyIterator(CONFIG);
+    await iter.next();
+    const r = await iter.next(
+      page({ links: { next: "https://x.test/?page=2" } }, [])
+    );
+    expect(r.done).toBe(true);
+  });
+
+  it("fails with REST_API_PAGINATION_NEXT_URL_REPEATED when a next link repeats, without echoing it (#1164)", async () => {
+    const iter = linkBodyIterator(CONFIG);
+    const next = "https://x.test/items?api_key=SECRET&page=2";
+    await iter.next();
+    await iter.next(page({ links: { next } }));
+    let thrown: unknown;
+    try {
+      await iter.next(page({ links: { next } }));
+    } catch (err) {
+      thrown = err;
+    }
+    expect(thrown).toMatchObject({
+      status: 502,
+      code: ApiCode.REST_API_PAGINATION_NEXT_URL_REPEATED,
+      details: { strategy: "linkBody", pageNumber: 2 },
+    });
+    expect(JSON.stringify(thrown) + (thrown as Error).message).not.toContain(
+      "SECRET"
+    );
   });
 });

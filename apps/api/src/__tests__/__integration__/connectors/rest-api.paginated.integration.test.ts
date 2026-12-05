@@ -274,3 +274,189 @@ describe("REST API connector — paginated cursor sync", () => {
     expect(finalInstance.lastErrorMessage).toBeNull();
   });
 });
+
+describe("REST API connector — pagination limits (#1164)", () => {
+  /** A cursor upstream: `pages` pages of `size` records, cursor `p<n>`. */
+  function cursorUpstream(pages: number, size: number) {
+    const fetchMock = jest.fn<typeof fetch>(async (input) => {
+      const cursor = new URL(String(input)).searchParams.get("cursor");
+      const n = cursor ? Number(cursor.slice(1)) : 1;
+      const items = Array.from({ length: size }, (_, i) => ({
+        id: `r${(n - 1) * size + i}`,
+      }));
+      return jsonResponse({
+        items,
+        meta: { next: n < pages ? `p${n + 1}` : null },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    return fetchMock;
+  }
+
+  async function createEndpoint(limits: Record<string, number> = {}) {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "items",
+        label: "Items",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: "id",
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+            ...limits,
+          },
+        },
+      })
+      .expect(201);
+    return created.body.payload.entity.id as string;
+  }
+
+  async function setLimits(entityId: string, limits: Record<string, number>) {
+    await request(app)
+      .patch(`/api/connector-instances/${instanceId}/api-endpoints/${entityId}`)
+      .send({
+        config: {
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+            ...limits,
+          },
+        },
+      })
+      .expect(200);
+  }
+
+  const sync = async () =>
+    restApiAdapter.syncInstance!((await loadInstance()) as never, userId);
+
+  it("max pages 3 of 10 imports 3 pages, succeeds, and records the truncation on the instance", async () => {
+    const entityId = await createEndpoint({ maxPages: 3 });
+    const fetchMock = cursorUpstream(10, 10);
+
+    const result = await sync();
+
+    // Three pages, then a peek at the fourth to confirm there was more.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(await activeRecords(entityId)).toHaveLength(30);
+    const truncation = {
+      connectorEntityId: entityId,
+      entityLabel: "Items",
+      limit: "maxPages",
+      value: 3,
+      pagesFetched: 3,
+      recordsImported: 30,
+    };
+    expect(result.truncated).toEqual([truncation]);
+    const instance = await loadInstance();
+    expect(instance.lastSyncTruncation).toEqual([truncation]);
+    expect(instance.lastErrorMessage).toBeNull();
+
+    // The connector page reads it from the instance GET.
+    const get = await request(app)
+      .get(`/api/connector-instances/${instanceId}`)
+      .expect(200);
+    expect(get.body.payload.connectorInstance.lastSyncTruncation).toEqual([
+      truncation,
+    ]);
+  });
+
+  it("a truncated re-sync keeps the records past the limit from an earlier full sync", async () => {
+    const entityId = await createEndpoint();
+    cursorUpstream(10, 10);
+    await sync();
+    expect(await activeRecords(entityId)).toHaveLength(100);
+
+    await setLimits(entityId, { maxPages: 3 });
+    cursorUpstream(10, 10);
+    const result = await sync();
+
+    expect(result.recordCounts.deleted).toBe(0);
+    expect(await activeRecords(entityId)).toHaveLength(100);
+  });
+
+  it("max records 250 at page size 100 imports exactly 250", async () => {
+    const entityId = await createEndpoint({ maxRecords: 250 });
+    cursorUpstream(10, 100);
+
+    const result = await sync();
+
+    expect(await activeRecords(entityId)).toHaveLength(250);
+    expect(result.truncated?.[0]).toMatchObject({
+      limit: "maxRecords",
+      value: 250,
+      pagesFetched: 3,
+      recordsImported: 250,
+    });
+  });
+
+  it("an upstream that ends at the limit isn't truncated, and clears an earlier truncation", async () => {
+    const entityId = await createEndpoint({ maxPages: 3 });
+    cursorUpstream(10, 10);
+    await sync();
+    expect((await loadInstance()).lastSyncTruncation).not.toBeNull();
+
+    cursorUpstream(3, 10);
+    const result = await sync();
+
+    expect(result.truncated).toBeUndefined();
+    expect((await loadInstance()).lastSyncTruncation).toBeNull();
+    expect(await activeRecords(entityId)).toHaveLength(30);
+  });
+
+  it("a keyless endpoint's truncated syncs don't pile up copies (code review)", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "keyless",
+        label: "Keyless",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: null,
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+            maxPages: 2,
+          },
+        },
+      })
+      .expect(201);
+    const entityId = created.body.payload.entity.id as string;
+
+    cursorUpstream(10, 5);
+    await sync();
+    cursorUpstream(10, 5);
+    const second = await sync();
+
+    expect(second.truncated).toHaveLength(1);
+    expect(second.recordCounts.deleted).toBe(10);
+    expect(await activeRecords(entityId)).toHaveLength(10);
+  });
+
+  it("a repeated cursor fails with its own code and deletes nothing", async () => {
+    const entityId = await createEndpoint();
+    cursorUpstream(2, 5);
+    await sync();
+    expect(await activeRecords(entityId)).toHaveLength(10);
+
+    globalThis.fetch = jest.fn<typeof fetch>(async () =>
+      jsonResponse({ items: [{ id: "r0" }], meta: { next: "same" } })
+    ) as unknown as typeof globalThis.fetch;
+
+    await expect(sync()).rejects.toMatchObject({
+      code: "REST_API_PAGINATION_CURSOR_REPEATED",
+    });
+    expect(await activeRecords(entityId)).toHaveLength(10);
+  });
+});

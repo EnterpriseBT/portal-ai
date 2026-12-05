@@ -1,6 +1,8 @@
 import {
   CreateApiEndpointColumnDraftSchema,
   CreateApiEndpointRequestBodySchema,
+  PatchApiEndpointRequestBodySchema,
+  ProbeEndpointDraftRequestBodySchema,
   SuggestTransformRequestBodySchema,
   SuggestTransformResponseSchema,
 } from "../../contracts/api-connector.contract.js";
@@ -225,6 +227,59 @@ describe("CreateApiEndpointRequestBodySchema columns (#838)", () => {
       CreateApiEndpointRequestBodySchema.safeParse(
         body([column("id"), column("alt_id")])
       ).success
+    ).toBe(true);
+  });
+});
+
+describe("GraphQL endpoints in the request contracts (#1164)", () => {
+  const config = {
+    path: "/graphql",
+    method: "GRAPHQL",
+    graphql: {
+      query: "query($after: String) { issues(after: $after) { nodes { id } } }",
+    },
+    pagination: {
+      strategy: "relay",
+      hasNextPagePath: "data.issues.pageInfo.hasNextPage",
+      endCursorPath: "data.issues.pageInfo.endCursor",
+      cursorVariable: "after",
+      maxPages: 3,
+    },
+  };
+
+  it("lets the probe-draft body carry a GraphQL endpoint and stays strict", () => {
+    const body = {
+      baseUrl: "https://api.example.com",
+      auth: { mode: "bearer" },
+      credentials: { mode: "bearer", token: "t" },
+      endpoint: config,
+    };
+    expect(ProbeEndpointDraftRequestBodySchema.safeParse(body).success).toBe(
+      true
+    );
+    expect(
+      ProbeEndpointDraftRequestBodySchema.safeParse({ ...body, extra: 1 })
+        .success
+    ).toBe(false);
+  });
+
+  it("lets the create body carry a GraphQL endpoint with limits", () => {
+    const parsed = CreateApiEndpointRequestBodySchema.parse({
+      key: "issues",
+      label: "Issues",
+      config,
+    });
+    expect(parsed.config).toMatchObject({
+      method: "GRAPHQL",
+      pagination: { strategy: "relay", maxPages: 3 },
+    });
+  });
+
+  it("lets the patch body change the query alone", () => {
+    expect(
+      PatchApiEndpointRequestBodySchema.safeParse({
+        config: { graphql: { query: "query { viewer { id } }" } },
+      }).success
     ).toBe(true);
   });
 });

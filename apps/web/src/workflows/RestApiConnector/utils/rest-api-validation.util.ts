@@ -10,6 +10,10 @@
 
 import {
   ApiEndpointConfigSchema,
+  GRAPHQL_VARIABLE_PLACEHOLDER,
+  PAGINATION_MAX_PAGES_CEILING,
+  PAGINATION_MAX_RECORDS_CEILING,
+  graphqlVariablesUsePlaceholdersOnly,
   type PaginationConfig,
 } from "@portalai/core/models";
 import {
@@ -43,7 +47,13 @@ export type AuthMode = "none" | "apiKey" | "bearer" | "basic";
  * strategy back into a structured `PaginationConfig` on commit.
  */
 export interface PaginationDraft {
-  strategy: "none" | "pageOffset" | "cursor" | "linkHeader" | "linkBody";
+  strategy:
+    | "none"
+    | "pageOffset"
+    | "cursor"
+    | "linkHeader"
+    | "linkBody"
+    | "relay";
   // pageOffset
   style: "page" | "offset";
   param: string;
@@ -57,6 +67,15 @@ export interface PaginationDraft {
   cursorResponsePath: string;
   // linkBody
   nextUrlPath: string;
+  // relay (#1164): one pageInfo path fills both, unless split.
+  pageInfoPath: string;
+  splitRelayPaths: boolean;
+  hasNextPagePath: string;
+  endCursorPath: string;
+  cursorVariable: string;
+  // limits (#1164), as typed: "" is no limit.
+  maxPages: string;
+  maxRecords: string;
 }
 
 export const EMPTY_PAGINATION_DRAFT: PaginationDraft = {
@@ -71,13 +90,175 @@ export const EMPTY_PAGINATION_DRAFT: PaginationDraft = {
   cursorPlacement: "query",
   cursorResponsePath: "",
   nextUrlPath: "",
+  pageInfoPath: "",
+  splitRelayPaths: false,
+  hasNextPagePath: "",
+  endCursorPath: "",
+  cursorVariable: "after",
+  maxPages: "",
+  maxRecords: "",
 };
+
+/** A typed limit as a number, or undefined when blank or not a whole number ≥ 1. */
+function limitValue(text: string): number | undefined {
+  const t = text.trim();
+  if (!/^\d+$/.test(t)) return undefined;
+  const n = Number(t);
+  return n >= 1 ? n : undefined;
+}
+
+/** The draft's limits as config fields; `none` takes only Max records. */
+function limitsConfig(d: PaginationDraft): {
+  maxPages?: number;
+  maxRecords?: number;
+} {
+  const maxPages = d.strategy === "none" ? undefined : limitValue(d.maxPages);
+  const maxRecords = limitValue(d.maxRecords);
+  return {
+    ...(maxPages !== undefined ? { maxPages } : {}),
+    ...(maxRecords !== undefined ? { maxRecords } : {}),
+  };
+}
+
+/** The relay paths, filled from the pageInfo path unless split. */
+export function relayPaths(d: PaginationDraft): {
+  hasNextPagePath: string;
+  endCursorPath: string;
+} {
+  if (d.splitRelayPaths) {
+    return {
+      hasNextPagePath: d.hasNextPagePath.trim(),
+      endCursorPath: d.endCursorPath.trim(),
+    };
+  }
+  const base = d.pageInfoPath.trim().replace(/\.+$/, "");
+  return base === ""
+    ? { hasNextPagePath: "", endCursorPath: "" }
+    : {
+        hasNextPagePath: `${base}.hasNextPage`,
+        endCursorPath: `${base}.endCursor`,
+      };
+}
+
+const LIMIT_FORMAT_MESSAGE = "Enter a whole number of 1 or more.";
+
+/**
+ * #1164: the limit fields, keyed by their draft names. Blank is no limit.
+ * The ceiling messages are core's, so the form and the API's 400 read the
+ * same.
+ */
+export function validatePaginationLimits(d: PaginationDraft): {
+  maxPages?: string;
+  maxRecords?: string;
+} {
+  const errors: { maxPages?: string; maxRecords?: string } = {};
+  const check = (
+    text: string,
+    ceiling: number,
+    ceilingMessage: string
+  ): string | undefined => {
+    if (text.trim() === "") return undefined;
+    const n = limitValue(text);
+    if (n === undefined) return LIMIT_FORMAT_MESSAGE;
+    return n > ceiling ? ceilingMessage : undefined;
+  };
+  if (d.strategy !== "none") {
+    const pages = check(
+      d.maxPages,
+      PAGINATION_MAX_PAGES_CEILING,
+      "Max pages can't be more than 1,000, the platform limit."
+    );
+    if (pages) errors.maxPages = pages;
+  }
+  const records = check(
+    d.maxRecords,
+    PAGINATION_MAX_RECORDS_CEILING,
+    "Max records can't be more than 1,000,000, the platform limit."
+  );
+  if (records) errors.maxRecords = records;
+  return errors;
+}
+
+/** #1164: the relay fields, keyed by their draft names. */
+export function validateRelayDraft(d: PaginationDraft): FormErrors {
+  if (d.strategy !== "relay") return {};
+  const errors: FormErrors = {};
+  if (d.splitRelayPaths) {
+    if (!d.hasNextPagePath.trim())
+      errors.hasNextPagePath = "Enter the path to hasNextPage.";
+    if (!d.endCursorPath.trim())
+      errors.endCursorPath = "Enter the path to endCursor.";
+  } else if (!d.pageInfoPath.trim()) {
+    errors.pageInfoPath =
+      "Enter the path to pageInfo, e.g. data.repository.issues.pageInfo.";
+  }
+  if (!/^[A-Za-z_]\w*$/.test(d.cursorVariable.trim())) {
+    errors.cursorVariable = "Use a GraphQL variable name, without the $.";
+  }
+  return errors;
+}
+
+/**
+ * #1164: the Variables (JSON) field. Blank is no variables. Returns the
+ * message for the field, or undefined when it's valid.
+ */
+export function validateGraphqlVariables(text: string): string | undefined {
+  if (text.trim() === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return "Variables must be valid JSON.";
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return 'Variables must be a JSON object, like { "first": 50 }.';
+  }
+  if (!graphqlVariablesUsePlaceholdersOnly(parsed)) {
+    return "Variables can only use {{cursor}} or {{pageNumber}}, as a whole value.";
+  }
+  return undefined;
+}
+
+/**
+ * #1164: the endpoint config's `graphql`, spread into the create body and
+ * the preview/probe request: `{ graphql }` for a GraphQL endpoint (its
+ * variables only when set and valid), otherwise nothing.
+ */
+export function graphqlConfig(ep: {
+  method: string;
+  graphqlQuery?: string;
+  graphqlVariables?: string;
+}): {
+  graphql?: { query: string; variables?: Record<string, unknown> };
+} {
+  if (ep.method !== "GRAPHQL") return {};
+  const variables = graphqlVariablesValue(ep.graphqlVariables ?? "");
+  return {
+    graphql: {
+      query: ep.graphqlQuery ?? "",
+      ...(variables ? { variables } : {}),
+    },
+  };
+}
+
+/** The variables text as an object, or undefined when blank or invalid. */
+export function graphqlVariablesValue(
+  text: string
+): Record<string, unknown> | undefined {
+  if (validateGraphqlVariables(text) !== undefined || text.trim() === "") {
+    return undefined;
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+// Re-exported for the GraphQL fields' helper text.
+export { GRAPHQL_VARIABLE_PLACEHOLDER };
 
 /** Project the flat draft into a structured `PaginationConfig`. */
 export function paginationDraftToConfig(d: PaginationDraft): PaginationConfig {
   switch (d.strategy) {
     case "none":
-      return { strategy: "none" };
+      return { strategy: "none", ...limitsConfig(d) };
     case "pageOffset":
       // pageOffset is a union over `style`; build the variant
       // explicitly so the inferred type narrows to the right branch.
@@ -92,6 +273,7 @@ export function paginationDraftToConfig(d: PaginationDraft): PaginationConfig {
           pageSizeParam: d.pageSizeParam,
           startPage: d.startPage,
           stopOnShortPage: d.stopOnShortPage,
+          ...limitsConfig(d),
         };
       }
       return {
@@ -104,6 +286,7 @@ export function paginationDraftToConfig(d: PaginationDraft): PaginationConfig {
           : {}),
         startPage: d.startPage,
         stopOnShortPage: d.stopOnShortPage,
+        ...limitsConfig(d),
       };
     case "cursor":
       return {
@@ -111,11 +294,23 @@ export function paginationDraftToConfig(d: PaginationDraft): PaginationConfig {
         cursorParam: d.cursorParam,
         cursorPlacement: d.cursorPlacement,
         cursorResponsePath: d.cursorResponsePath,
+        ...limitsConfig(d),
       };
     case "linkHeader":
-      return { strategy: "linkHeader" };
+      return { strategy: "linkHeader", ...limitsConfig(d) };
     case "linkBody":
-      return { strategy: "linkBody", nextUrlPath: d.nextUrlPath };
+      return {
+        strategy: "linkBody",
+        nextUrlPath: d.nextUrlPath,
+        ...limitsConfig(d),
+      };
+    case "relay":
+      return {
+        strategy: "relay",
+        ...relayPaths(d),
+        cursorVariable: d.cursorVariable.trim(),
+        ...limitsConfig(d),
+      };
   }
 }
 
@@ -368,6 +563,9 @@ export function validateEndpoint(input: {
   transform?: string;
   idField: string;
   bodyTemplate?: string;
+  /** #1164: a GRAPHQL endpoint's query and variables (JSON text). */
+  graphqlQuery?: string;
+  graphqlVariables?: string;
   pagination?: PaginationDraft;
   queryParams?: KeyValueRow[];
   totalCountParams?: KeyValueRow[];
@@ -398,12 +596,33 @@ export function validateEndpoint(input: {
   const pagination = input.pagination
     ? paginationDraftToConfig(input.pagination)
     : { strategy: "none" as const };
+  if (input.pagination) {
+    Object.assign(
+      errors,
+      validatePaginationLimits(input.pagination),
+      validateRelayDraft(input.pagination)
+    );
+  }
+
+  // #1164: the GraphQL request, checked field by field before the schema.
+  const isGraphql = input.method === "GRAPHQL";
+  const graphqlQuery = input.graphqlQuery?.trim() ?? "";
+  if (isGraphql) {
+    if (graphqlQuery === "") errors.graphqlQuery = "Enter a GraphQL query.";
+    const variablesError = validateGraphqlVariables(
+      input.graphqlVariables ?? ""
+    );
+    if (variablesError) errors.graphqlVariables = variablesError;
+  }
+  const graphqlVariables = graphqlVariablesValue(input.graphqlVariables ?? "");
 
   // Lint the body template before Zod sees it so we surface a more
-  // actionable error than the schema's generic refine.
-  const bodyTemplate = input.bodyTemplate?.trim()
-    ? input.bodyTemplate
-    : undefined;
+  // actionable error than the schema's generic refine. Only a POST sends
+  // one: a template left in the draft after switching methods is ignored.
+  const bodyTemplate =
+    input.method === "POST" && input.bodyTemplate?.trim()
+      ? input.bodyTemplate
+      : undefined;
   if (bodyTemplate !== undefined) {
     const check = validatePlaceholders(bodyTemplate);
     if (!check.ok) errors.bodyTemplate = check.message;
@@ -428,11 +647,25 @@ export function validateEndpoint(input: {
     ...(transform.length > 0 ? { transform } : {}),
     idField: input.idField || null,
     ...(bodyTemplate !== undefined ? { bodyTemplate } : {}),
+    ...(isGraphql && graphqlQuery !== ""
+      ? {
+          graphql: {
+            query: graphqlQuery,
+            ...(graphqlVariables ? { variables: graphqlVariables } : {}),
+          },
+        }
+      : {}),
     pagination,
-    ...(totalCount !== undefined ? { totalCount } : {}),
+    ...(totalCount !== undefined && !isGraphql ? { totalCount } : {}),
   });
   if (!result.success) {
-    return { ...errors, ...result.errors };
+    // The schema keys GraphQL issues by path; the form's fields are flat.
+    const schemaErrors = { ...result.errors };
+    if (schemaErrors["graphql.variables"] && !errors.graphqlVariables) {
+      errors.graphqlVariables = schemaErrors["graphql.variables"];
+    }
+    delete schemaErrors["graphql.variables"];
+    return { ...errors, ...schemaErrors };
   }
   return errors;
 }

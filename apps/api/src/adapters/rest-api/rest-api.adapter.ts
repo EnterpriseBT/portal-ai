@@ -16,8 +16,10 @@ import type {
   ApiAuthConfig,
   ApiCredentials,
   ApiEndpointConfig,
+  ApiEndpointMethod,
   ConnectorInstance,
   PaginationConfig,
+  SyncTruncation,
 } from "@portalai/core/models";
 import { createHash } from "node:crypto";
 
@@ -65,7 +67,12 @@ import {
   MAX_RECORDS_SCANNED,
   MAX_SAMPLES_PER_COLUMN,
 } from "./inference.util.js";
-import { resolveIterator, reconstructPagination } from "./pagination/index.js";
+import { wireMethod } from "./graphql-request.util.js";
+import {
+  PageBudget,
+  resolveIterator,
+  reconstructPagination,
+} from "./pagination/index.js";
 import {
   applyTemplate,
   applyTemplateToConfig,
@@ -170,6 +177,9 @@ export function buildUrl(
  * Full replacement per sync is unchanged and still intentional; whether
  * that is the right semantic for a keyless endpoint is #442's question.
  */
+/** #1164: matches `deriveSourceId`'s synthetic `api:<generationKey>:<index>`. */
+export const SYNTHETIC_SOURCE_ID_PATTERN = "^api:[^:]+:[0-9]+$";
+
 export function deriveSourceId(
   record: Record<string, unknown>,
   idField: string | null | undefined,
@@ -262,6 +272,7 @@ async function syncInstance(
   // #441/#456: set when any endpoint's reap cascade degraded. Sticky across
   // endpoints — one stale mirror is the whole run's mirror being stale.
   let mirrorDegraded = false;
+  const truncations: SyncTruncation[] = [];
   // #805: U+0000 stripped from records across every endpoint.
   let totalNulStrippedValues = 0;
 
@@ -312,6 +323,7 @@ async function syncInstance(
     totalGeometryRepaired += counts.geometryRepaired;
     totalGeometryRejected += counts.geometryRejected;
     if (counts.mirrorDegraded) mirrorDegraded = true;
+    if (counts.truncation) truncations.push(counts.truncation);
     totalNulStrippedValues += counts.nulStrippedValues;
     for (const sid of counts.geometryRejectedSample) {
       if (geometryRejectedSample.length < GEOMETRY_REJECTED_SAMPLE_CAP) {
@@ -323,6 +335,8 @@ async function syncInstance(
   await DbService.repository.connectorInstances.update(instance.id, {
     lastSyncAt: Date.now(),
     lastErrorMessage: null,
+    // #1164: this run's truncations, or null to clear an earlier one.
+    lastSyncTruncation: truncations.length > 0 ? truncations : null,
     updatedBy: userId,
   });
   progress?.({ percent: 100 });
@@ -351,6 +365,7 @@ async function syncInstance(
       deleted: totalDeleted,
     },
     ...(mirrorDegraded ? { mirrorDegraded: true as const } : {}),
+    ...(truncations.length > 0 ? { truncated: truncations } : {}),
     ...(totalNulStrippedValues > 0
       ? { nulStrippedValues: totalNulStrippedValues }
       : {}),
@@ -441,7 +456,8 @@ async function fetchEndpointTotalCount(
       ? applyTemplate(endpoint.config.bodyTemplate, vars)
       : undefined;
     const baseInit: RequestInit = {
-      method: endpoint.config.method,
+      // A GraphQL endpoint has no count probe (core refuses it, #1164).
+      method: wireMethod(endpoint.config.method as ApiEndpointMethod),
       ...(headers && Object.keys(headers).length > 0 ? { headers } : {}),
       ...(body !== undefined ? { body } : {}),
     };
@@ -503,12 +519,18 @@ async function syncOneEndpoint(
   mirrorDegraded: boolean;
   /** #805: strings whose U+0000 was stripped before the write. */
   nulStrippedValues: number;
+  /** #1164: set when a user limit stopped this endpoint with more upstream. */
+  truncation: SyncTruncation | null;
 }> {
   const pagination = reconstructPagination(
     endpoint.config.pagination,
     (endpoint.config.paginationConfig as Record<string, unknown> | null) ?? null
   );
-  const iterator = resolveIterator(pagination);
+  // #1164 code review: a repeated page is only certain when records carry
+  // an id; keyless rows (zero-filled buckets) can legitimately repeat.
+  const iterator = resolveIterator(pagination, {
+    detectRepeatedPages: !!endpoint.config.idField,
+  });
 
   // `counts` is a mutable bag so the batch writer (shared with the
   // slice-4 streaming branch) can mutate counters through the same
@@ -581,11 +603,21 @@ async function syncOneEndpoint(
   // before the watermark reap below — an unflushed record would have no
   // advanced `syncedAt` and the reaper would soft-delete it.
   const writer = createSyncRecordWriter(ctx);
+  // #1164: the user's page / record limits and the platform ceiling, for
+  // both paths. A truncated endpoint skips its reap below.
+  const budget = new PageBudget({
+    strategy: pagination.strategy,
+    maxPages: "maxPages" in pagination ? pagination.maxPages : undefined,
+    maxRecords: pagination.maxRecords,
+  });
   if (isStreamingEligible(endpoint)) {
     const streamStartedAt = Date.now();
+    budget.admitPage();
     const page = await streamFetchOnePage(endpoint, baseUrl, auth, credentials);
     try {
       for await (const record of page.recordsStream) {
+        // Leaving the loop returns the stream, which stops reading the body.
+        if (!budget.admitRecord()) break;
         await writer.add(record);
         // #458: a single streamed page used to report only at start + drain,
         // so a 400K-record stream showed no motion. `counts.recordIndex` is
@@ -612,6 +644,24 @@ async function syncOneEndpoint(
   } else {
     let next = await iterator.next();
     while (!next.done) {
+      if (!budget.admitPage()) {
+        // #1164 code review: a page/offset strategy only learns its end from
+        // the next page, so an upstream that ends exactly at the limit still
+        // offers one. Peek it; an empty page means nothing was cut short.
+        // A peek that fails leaves the run truncated (it reaps less).
+        if (budget.stoppedAtLimitBoundary) {
+          const peek = await fetchOnePage(
+            endpoint,
+            baseUrl,
+            auth,
+            credentials,
+            pagination,
+            next.value
+          ).catch(() => null);
+          if (peek && peek.records.length === 0) budget.reachedEnd();
+        }
+        break;
+      }
       const fetched = await fetchOnePage(
         endpoint,
         baseUrl,
@@ -621,14 +671,63 @@ async function syncOneEndpoint(
         next.value
       );
 
-      for (const record of fetched.records) {
+      for (const record of budget.take(fetched.records)) {
         await writer.add(record);
       }
 
       reportProcessed?.(counts.recordIndex);
+      // A page cut at maxRecords ends the endpoint here.
+      if (budget.stopped) break;
       next = await iterator.next(fetched);
     }
     await writer.flush();
+  }
+
+  // #1164: a run stopped at a user limit never saw the keyed records past
+  // it, so it can't prove they're gone upstream: keep them. Synthetic ids
+  // (no idField) are minted per run, so earlier runs' copies can never be
+  // seen again; they're still reaped, or every truncated run would add one
+  // (code review).
+  const truncation = budget.truncation(endpoint.entity);
+  if (truncation) {
+    logger.info(
+      {
+        event: "rest-api.sync.reap-skipped",
+        connectorInstanceId: instance.id,
+        connectorEntityId: endpoint.entity.id,
+        limit: truncation.limit,
+        value: truncation.value,
+        pagesFetched: truncation.pagesFetched,
+        recordsImported: truncation.recordsImported,
+      },
+      "Sync stopped at a user limit; keyed records past it are kept"
+    );
+    const reapedSynthetic =
+      await DbService.repository.entityRecords.softDeleteBeforeWatermark(
+        endpoint.entity.id,
+        runStartedAt,
+        userId,
+        undefined,
+        { sourceIdPattern: SYNTHETIC_SOURCE_ID_PATTERN }
+      );
+    const truncatedCascade =
+      reapedSynthetic.length > 0
+        ? await DbService.repository.wideTable.markDeletedFromRecordsBestEffort(
+            endpoint.entity.id
+          )
+        : { degraded: false };
+    return {
+      created: counts.created,
+      updated: counts.updated,
+      unchanged: counts.unchanged,
+      deleted: reapedSynthetic.length,
+      mirrorDegraded: truncatedCascade.degraded,
+      geometryRepaired: counts.geometryRepaired,
+      geometryRejected: counts.geometryRejected,
+      geometryRejectedSample: counts.geometryRejectedSample,
+      nulStrippedValues: counts.nulStrippedValues,
+      truncation,
+    };
   }
 
   // Watermark reap runs once per endpoint, AFTER all pages have synced.
@@ -662,6 +761,7 @@ async function syncOneEndpoint(
     geometryRejected: counts.geometryRejected,
     geometryRejectedSample: counts.geometryRejectedSample,
     nulStrippedValues: counts.nulStrippedValues,
+    truncation: null,
   };
 }
 
@@ -679,7 +779,12 @@ async function syncOneEndpoint(
  */
 export function isStreamingEligible(endpoint: ApiEndpoint): boolean {
   const transform = (endpoint.config.transform ?? "").trim();
-  return endpoint.config.pagination === "none" && transform.length === 0;
+  // #1164: a GraphQL response is checked for `errors` as a whole body.
+  return (
+    endpoint.config.method !== "GRAPHQL" &&
+    endpoint.config.pagination === "none" &&
+    transform.length === 0
+  );
 }
 
 /**
@@ -1185,7 +1290,7 @@ function toPublicAccountInfo(
   const baseUrl =
     typeof cfg?.baseUrl === "string" && cfg.baseUrl.length > 0
       ? cfg.baseUrl
-      : "REST API";
+      : "API";
   return { identity: baseUrl, metadata: {} };
 }
 

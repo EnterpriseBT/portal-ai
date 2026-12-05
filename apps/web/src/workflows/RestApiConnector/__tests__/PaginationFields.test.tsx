@@ -160,3 +160,95 @@ describe("PaginationFieldsUI — accessibility", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+describe("PaginationFieldsUI — limits and Relay (#1164)", () => {
+  it("offers None and Relay for a GraphQL endpoint, and no REST strategies", async () => {
+    render(<PaginationFieldsUI {...makeProps({ graphql: true })} />);
+    await userEvent.click(screen.getByLabelText(/pagination strategy/i));
+    expect(
+      await screen.findByRole("option", { name: /relay/i })
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+  });
+
+  it("never offers Relay for a REST endpoint", async () => {
+    render(<PaginationFieldsUI {...makeProps()} />);
+    await userEvent.click(screen.getByLabelText(/pagination strategy/i));
+    await screen.findByRole("option", { name: /^cursor$/i });
+    expect(
+      screen.queryByRole("option", { name: /relay/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the limits under every strategy, and only Max records under None", () => {
+    const { rerender } = render(<PaginationFieldsUI {...makeProps()} />);
+    expect(
+      screen.queryByRole("textbox", { name: /max pages/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /max records/i })
+    ).toBeInTheDocument();
+
+    for (const strategy of [
+      "pageOffset",
+      "cursor",
+      "linkHeader",
+      "linkBody",
+    ] as const) {
+      rerender(
+        <PaginationFieldsUI
+          {...makeProps({
+            draft: { ...EMPTY_PAGINATION_DRAFT, strategy },
+          })}
+        />
+      );
+      expect(
+        screen.getByRole("textbox", { name: /max pages/i })
+      ).toBeInTheDocument();
+    }
+  });
+
+  it("the Relay sub-form takes one pageInfo path, or the two paths when split, plus the cursor variable", async () => {
+    const onChange = jest.fn();
+    const relay: PaginationDraft = {
+      ...EMPTY_PAGINATION_DRAFT,
+      strategy: "relay",
+    };
+    const { rerender, container } = render(
+      <PaginationFieldsUI
+        {...makeProps({ graphql: true, draft: relay, onChange })}
+      />
+    );
+    expect(
+      screen.getByRole("textbox", { name: /pageinfo path/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /cursor variable/i })
+    ).toHaveValue("after");
+    await userEvent.click(
+      screen.getByRole("switch", {
+        name: /set the hasnextpage and endcursor paths separately/i,
+      })
+    );
+    expect(onChange).toHaveBeenCalledWith("splitRelayPaths", true);
+    await expectNoAxeViolations(container);
+
+    rerender(
+      <PaginationFieldsUI
+        {...makeProps({
+          graphql: true,
+          draft: { ...relay, splitRelayPaths: true },
+        })}
+      />
+    );
+    expect(
+      screen.queryByRole("textbox", { name: /pageinfo path/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /hasnextpage path/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: /endcursor path/i })
+    ).toBeInTheDocument();
+  });
+});

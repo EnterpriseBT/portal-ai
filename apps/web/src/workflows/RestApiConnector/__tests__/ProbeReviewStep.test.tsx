@@ -22,6 +22,8 @@ function endpoint(overrides: Partial<EndpointDraft> = {}): EndpointDraft {
     recordsPath: "",
     idField: "id",
     bodyTemplate: "",
+    graphqlQuery: "",
+    graphqlVariables: "",
     pagination: EMPTY_PAGINATION_DRAFT,
     queryParams: [],
     totalCountParams: [],

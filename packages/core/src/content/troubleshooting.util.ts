@@ -216,7 +216,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     // reaches out on.
     symptom: "A toolpack or connection URL is refused because of its port",
     cause:
-      "Toolpack and REST API connection URLs must use port 80 or 443. A URL on any other port (for example https://api.example.com:8443) is refused when you register it or save it, with a message naming the allowed ports. A toolpack or connection saved before this rule fails its next tool call, refresh, test or sync, with a message saying its port isn't allowed.",
+      "Toolpack and API connection URLs must use port 80 or 443. A URL on any other port (for example https://api.example.com:8443) is refused when you register it or save it, with a message naming the allowed ports. A toolpack or connection saved before this rule fails its next tool call, refresh, test or sync, with a message saying its port isn't allowed.",
     fix: "Serve the endpoint on port 443 (or 80 for http), for example behind a reverse proxy or load balancer, then update the URL to drop the port.",
     related: [{ surface: "glossary", title: "Custom Toolpack" }],
     aliases: [
@@ -227,6 +227,77 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "custom port",
       "non-standard port",
       "url port refused",
+    ],
+  },
+  {
+    // #1164: a sync stopped at the endpoint's own page or record limit.
+    symptom: "An API sync stopped before importing everything",
+    cause:
+      "The endpoint has a Max pages or Max records limit, and the API had more. The sync still succeeded: it kept what it imported, and it didn't remove records past the limit that earlier syncs brought in. The connector's page shows which endpoint stopped, under Sync limits.",
+    fix: "Raise or clear the endpoint's limit, then sync again. Changing an endpoint needs permission to edit its entity.",
+    related: [
+      { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
+    ],
+    aliases: [
+      "sync stopped early",
+      "sync truncated",
+      "only some records imported",
+      "partial sync",
+      "max pages",
+      "max records",
+      "sync limit",
+    ],
+  },
+  {
+    // #1164: the platform ceiling, with no user limit set.
+    symptom: "An API sync fails at the 1,000-page limit",
+    cause:
+      "With no limit of its own, an API sync stops at 1,000 pages, the platform limit, and fails rather than import part of a source whose paging may never end. Usually the API keeps returning a next page, or the endpoint's pagination settings don't match how the API pages.",
+    fix: "Check the endpoint's pagination settings against the API's documentation. If the source really is that large, set Max pages or Max records on the endpoint to import part of it.",
+    related: [
+      { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
+    ],
+    aliases: [
+      "pagination exceeded",
+      "too many pages",
+      "1000 pages",
+      "page limit reached",
+      "sync never ends",
+    ],
+  },
+  {
+    // #1164: a GraphQL response's errors list fails the request.
+    symptom: "An API sync fails because the API returned GraphQL errors",
+    cause:
+      "A GraphQL API reports a failed request as a list of errors, sometimes alongside part of the data. The sync, the probe and the column review stop on it rather than import half a result, and the message quotes the API's first error. Records from pages fetched before the error stay, and nothing is removed.",
+    fix: "Read the quoted error: it usually names a field the query asks for that doesn't exist, a variable of the wrong type, or a token without access. Fix the query, its variables or the connection's credentials, then sync again. Preview response shows the API's full reply.",
+    related: [
+      { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
+    ],
+    aliases: [
+      "graphql error",
+      "graphql errors",
+      "errors array",
+      "graphql query failed",
+      "field doesn't exist on type",
+    ],
+  },
+  {
+    // #1164: a repeated cursor, next link or page.
+    symptom: "An API sync fails because a page repeats",
+    cause:
+      "The API returned the same cursor, next-page link or page of records twice, so paging would never end. Often the page parameter's name isn't the one the API reads, so it's ignored, or the cursor is read from the wrong field.",
+    fix: "Check the endpoint's pagination settings against the API's documentation: the page parameter's name for page or offset paging, the cursor response path for cursor paging, or the pageInfo path for Relay.",
+    related: [
+      { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
+    ],
+    aliases: [
+      "same cursor twice",
+      "cursor repeated",
+      "next link repeated",
+      "page repeated",
+      "pagination loop",
+      "same page twice",
     ],
   },
   {

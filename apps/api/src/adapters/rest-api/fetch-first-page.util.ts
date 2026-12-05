@@ -20,6 +20,8 @@
 import type {
   ApiAuthConfig,
   ApiCredentials,
+  ApiEndpointMethod,
+  ApiGraphqlRequest,
   PaginationConfig,
 } from "@portalai/core/models";
 
@@ -27,6 +29,11 @@ import { ApiCode } from "../../constants/api-codes.constants.js";
 import { ApiError } from "../../services/http.service.js";
 import type { ApiEndpoint } from "../../db/repositories/api-endpoints.repository.js";
 import { applyAuth } from "./auth.util.js";
+import {
+  assertNoGraphqlErrors,
+  buildGraphqlBody,
+  wireMethod,
+} from "./graphql-request.util.js";
 import { fetchJson, type FetchJsonResult } from "./fetch.util.js";
 import { resolveIterator } from "./pagination/index.js";
 import type { FetchedPage, PageContext } from "./pagination/types.js";
@@ -96,14 +103,32 @@ export async function fetchOnePage(
       undefined,
     vars
   );
-  const allHeaders = { ...templatedHeaders, ...paginationParams.headers };
+  const isGraphql = endpoint.config.method === "GRAPHQL";
+  // #1164: a GraphQL request is JSON whatever the endpoint's own headers
+  // say, so these are set last and win (header names are case-insensitive).
+  const allHeaders = isGraphql
+    ? {
+        ...withoutHeaders(
+          { ...templatedHeaders, ...paginationParams.headers },
+          ["content-type", "accept"]
+        ),
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      }
+    : { ...templatedHeaders, ...paginationParams.headers };
 
-  const body = endpoint.config.bodyTemplate
-    ? applyTemplate(endpoint.config.bodyTemplate, vars)
-    : undefined;
+  const body = isGraphql
+    ? buildGraphqlBody(
+        endpoint.config.graphql as ApiGraphqlRequest,
+        pagination,
+        ctx
+      )
+    : endpoint.config.bodyTemplate
+      ? applyTemplate(endpoint.config.bodyTemplate, vars)
+      : undefined;
 
   const baseInit: RequestInit = {
-    method: endpoint.config.method,
+    method: wireMethod(endpoint.config.method as ApiEndpointMethod),
     ...(Object.keys(allHeaders).length > 0 ? { headers: allHeaders } : {}),
     ...(body !== undefined ? { body } : {}),
   };
@@ -115,6 +140,13 @@ export async function fetchOnePage(
     result = await withRetry(() => fetchJson(url, init));
   } catch (err) {
     throw remapAuthFailure(err, url);
+  }
+
+  // #1164: GraphQL reports failures as a 200 with `errors`. The probe and
+  // the sync fail on it; the Preview pane (skipRecordsExtraction) gets the
+  // raw body so the user can read what the API said.
+  if (isGraphql && !options.skipRecordsExtraction) {
+    assertNoGraphqlErrors(result.body);
   }
 
   // Records extraction: JSONata transform takes precedence when set
@@ -290,7 +322,8 @@ export async function streamFetchOnePage(
     : undefined;
 
   const baseInit: RequestInit = {
-    method: endpoint.config.method,
+    // Never GRAPHQL here: isStreamingEligible excludes it (#1164).
+    method: wireMethod(endpoint.config.method as ApiEndpointMethod),
     ...(Object.keys(templatedHeaders).length > 0
       ? { headers: templatedHeaders }
       : {}),
@@ -304,6 +337,17 @@ export async function streamFetchOnePage(
   } catch (err) {
     throw remapAuthFailure(err, url);
   }
+}
+
+/** `headers` without the named ones, matched case-insensitively. */
+function withoutHeaders(
+  headers: Record<string, string>,
+  names: string[]
+): Record<string, string> {
+  const drop = new Set(names.map((n) => n.toLowerCase()));
+  return Object.fromEntries(
+    Object.entries(headers).filter(([k]) => !drop.has(k.toLowerCase()))
+  );
 }
 
 function paginationRequestParams(
@@ -338,6 +382,9 @@ function paginationRequestParams(
     case "linkBody":
       // Next URL comes from the response body; subsequent requests
       // use `overrideUrl` so query/header injection is bypassed.
+      return { query: {}, headers: {} };
+    case "relay":
+      // #1164: the cursor travels as a GraphQL variable, in the body.
       return { query: {}, headers: {} };
   }
 }

@@ -72,7 +72,7 @@ export function buildApiClassifierPrompt(args: {
   const candidatesSection = candidates.map(formatCandidate).join("\n");
 
   return [
-    "You are matching REST API record fields to a catalog of ColumnDefinitions.",
+    "You are matching API record fields to a catalog of ColumnDefinitions.",
     "For each candidate, choose the single best ColumnDefinition id, or null if none fits.",
     "Also propose a snake_case `suggestedNormalizedKey` and an optional refinement of the heuristic type",
     "to a more specific ColumnDataType (e.g. string → date when the samples look like ISO timestamps).",

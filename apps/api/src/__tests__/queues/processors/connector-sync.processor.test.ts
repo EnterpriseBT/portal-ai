@@ -226,6 +226,34 @@ describe("connectorSyncProcessor — a refused outbound request (#931)", () => {
     expect((err as Error).message).toBe(refused.message);
   });
 
+  // #1164 adversarial walk: a pagination guard's failure is deterministic,
+  // so a retry only repeats the same requests (the ceiling, 1,000 of them).
+  it.each([
+    "REST_API_PAGINATION_CURSOR_REPEATED",
+    "REST_API_PAGINATION_NEXT_URL_REPEATED",
+    "REST_API_PAGINATION_PAGE_REPEATED",
+    "REST_API_PAGINATION_EXCEEDED",
+  ])("fails %s on the first attempt (#1164)", async (code) => {
+    const { ApiError } = await import("../../../services/http.service.js");
+    const refused = new ApiError(502, code as never, `${code} message`);
+    mockSyncInstance.mockRejectedValue(refused);
+    const err = await run();
+    expect(err).toBeInstanceOf(UnrecoverableError);
+    expect((err as Error).cause).toBe(refused);
+  });
+
+  it("leaves GraphQL errors retryable: an upstream can send them transiently (#1164)", async () => {
+    const { ApiError } = await import("../../../services/http.service.js");
+    mockSyncInstance.mockRejectedValue(
+      new ApiError(
+        502,
+        "REST_API_GRAPHQL_ERRORS" as never,
+        "The API returned GraphQL errors: rate limited"
+      )
+    );
+    expect(await run()).not.toBeInstanceOf(UnrecoverableError);
+  });
+
   it("leaves a network failure retryable", async () => {
     const { ApiError } = await import("../../../services/http.service.js");
     mockSyncInstance.mockRejectedValue(

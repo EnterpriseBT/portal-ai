@@ -210,3 +210,42 @@ describe("useConnectorInstanceSync — replay warnings", () => {
     expect(result.current.recordCounts).toEqual(counts);
   });
 });
+
+// #1164: a completed sync's truncations (endpoints stopped at a limit).
+describe("useConnectorInstanceSync — truncations", () => {
+  const counts = { created: 30, updated: 0, unchanged: 0, deleted: 0 };
+  const truncation = {
+    connectorEntityId: "e1",
+    entityLabel: "Issues",
+    limit: "maxPages",
+    value: 3,
+    pagesFetched: 3,
+    recordsImported: 30,
+  };
+
+  it("keeps the truncations from a completed stream", () => {
+    currentStream = {
+      ...idleStream(),
+      status: "completed",
+      result: { recordCounts: counts, truncated: [truncation] },
+    };
+    const { result } = renderHook(() => useConnectorInstanceSync("ci-1"), {
+      wrapper,
+    });
+    expect(result.current.truncations).toEqual([truncation]);
+  });
+
+  it("is null when the result carries none, or malformed ones", () => {
+    for (const truncated of [undefined, [{ limit: "nope" }]]) {
+      currentStream = {
+        ...idleStream(),
+        status: "completed",
+        result: { recordCounts: counts, truncated },
+      };
+      const { result } = renderHook(() => useConnectorInstanceSync("ci-1"), {
+        wrapper,
+      });
+      expect(result.current.truncations).toBeNull();
+    }
+  });
+});
