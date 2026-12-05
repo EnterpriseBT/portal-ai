@@ -1,4 +1,4 @@
 ---
 kind: feature
 ---
-Pages without code load faster: code highlighting now downloads only when a page shows code, such as a code block in an answer or a code field.
+Code fields now highlight like an editor and have a Format button (or Shift+Alt+F) that lays out JSON, GraphQL and SQL, which you can undo. Pages without code also load faster, since highlighting downloads only when code appears.
