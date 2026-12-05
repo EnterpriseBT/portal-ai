@@ -9,7 +9,7 @@ jest.unstable_mockModule("react-markdown", () => ({
 }));
 jest.unstable_mockModule("remark-gfm", () => ({ default: () => {} }));
 
-const { render, screen, fireEvent, expectNoAxeViolations } =
+const { render, screen, fireEvent, waitFor, expectNoAxeViolations } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { DynamicRecordField } =
@@ -515,5 +515,26 @@ describe("DynamicRecordField — interaction", () => {
       />
     );
     expect(ref.current).toBeInstanceOf(HTMLInputElement);
+  });
+});
+
+describe("DynamicRecordField — Format (#1220)", () => {
+  it("formats a JSON value when asked, never on blur", async () => {
+    render(
+      <DynamicRecordField
+        column={col("meta", "json")}
+        value='{"a":1,"b":[2]}'
+        onChange={noop}
+      />
+    );
+    fireEvent.blur(screen.getByLabelText("Meta"));
+    expect(noop).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: /^format/i }));
+    await waitFor(() =>
+      expect(noop).toHaveBeenCalledWith(
+        "meta",
+        '{\n  "a": 1,\n  "b": [\n    2\n  ]\n}'
+      )
+    );
   });
 });

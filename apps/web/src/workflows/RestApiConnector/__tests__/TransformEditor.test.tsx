@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom";
 import { jest } from "@jest/globals";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 
 import { render, expectNoAxeViolations } from "../../../__tests__/test-utils";
 
@@ -102,5 +102,29 @@ describe("TransformEditorUI — accessibility", () => {
       />
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+describe("TransformEditorUI — highlighting (#1220)", () => {
+  it("offers no Format: JSONata has no formatter", () => {
+    render(<TransformEditorUI value="data.items" onChange={jest.fn()} />);
+    expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
+  });
+
+  it("highlights the expression as JSONata", async () => {
+    const { container } = render(
+      <TransformEditorUI
+        value='$sum(data.items.price) & "x"'
+        onChange={jest.fn()}
+      />
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-code-input] pre .hljs-built_in")
+      ).toHaveTextContent("$sum")
+    );
+    expect(
+      container.querySelector("[data-code-input] pre .hljs-string")
+    ).toHaveTextContent('"x"');
   });
 });

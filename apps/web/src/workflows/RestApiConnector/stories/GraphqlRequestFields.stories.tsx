@@ -77,3 +77,12 @@ export const MissingQuery: Story = {
     queryTouched: true,
   },
 };
+
+/** #1220: press Format on each field (or Shift+Alt+F in it). */
+export const Minified: Story = {
+  args: {
+    query:
+      'query($after: String) { # one page of issues\n repository(owner: "octocat", name: "hello-world") { issues(first: 50, after: $after) { nodes { id title } pageInfo { hasNextPage endCursor } } } }',
+    variables: '{"first":50,"after":"{{cursor}}"}',
+  },
+};

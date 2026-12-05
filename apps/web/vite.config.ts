@@ -127,6 +127,18 @@ export default defineConfig({
   worker: {
     format: "es",
   },
+  // #1220: the code formatters are reached only through import() on the
+  // first Format, so the dev server would discover them mid-session,
+  // re-optimise, and answer that first import with a 504 ("Outdated
+  // Optimize Dep"). Pre-bundle them at startup. Dev only: a build splits
+  // them into their own chunks either way.
+  optimizeDeps: {
+    include: [
+      "prettier/standalone",
+      "prettier/plugins/graphql",
+      "sql-formatter",
+    ],
+  },
   build: {
     rollupOptions: {
       output: {
