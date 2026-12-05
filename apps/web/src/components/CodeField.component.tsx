@@ -110,20 +110,40 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
 
   const canFormat = isFormattable(language) && !readOnly && !disabled;
 
+  // Set synchronously, so a second trigger before the next render (a
+  // double press, the shortcut then the button) can't start another run.
+  const running = useRef(false);
+
   const runFormat = async () => {
-    if (!isFormattable(language) || pending) return;
+    if (!isFormattable(language) || running.current) return;
+    running.current = true;
     setPending(true);
-    const result = await format(language, value);
+    const source = value;
+    let result: FormatResult;
+    try {
+      result = await format(language, source);
+    } catch {
+      result = { ok: false, reason: "Couldn't format. Try again." };
+    } finally {
+      running.current = false;
+    }
     if (!live.current) return;
     setPending(false);
     if (!result.ok) {
       setStatus(result.reason);
       return;
     }
-    setStatus(null);
-    if (result.text === value) return;
+    // The first GraphQL or SQL format downloads its formatter, and typing
+    // goes on meanwhile: laying out the old text over the new would lose
+    // what was typed, so a stale result is dropped.
     const el = fieldRef.current;
-    if (!(el && replaceText(el, 0, value.length, result.text))) {
+    if ((el?.value ?? source) !== source) {
+      setStatus("The text changed while formatting. Press Format again.");
+      return;
+    }
+    setStatus(null);
+    if (result.text === source) return;
+    if (!(el && replaceText(el, 0, source.length, result.text))) {
       onChange(result.text);
     }
   };

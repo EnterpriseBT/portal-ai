@@ -199,4 +199,20 @@ describe("GraphqlRequestFieldsUI — Format (#1220)", () => {
       screen.getAllByRole("button", { name: /^format/i })[0]
     ).toHaveFocus();
   });
+
+  it("places the caret at once when an insert changes nothing (code review)", async () => {
+    const props = makeProps({ variables: '{ "after": "{{cursor}}" }' });
+    render(<GraphqlRequestFieldsUI {...props} />);
+    const variables = screen.getByRole("textbox", {
+      name: /variables \(json\)/i,
+    }) as HTMLTextAreaElement;
+    variables.focus();
+    // Select the placeholder, quotes included: inserting it changes nothing.
+    variables.setSelectionRange(11, 23);
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /insert \{\{cursor\}\}/i })[0]
+    );
+    expect(props.onVariablesChange).not.toHaveBeenCalled();
+    expect(variables.selectionStart).toBe(variables.selectionEnd);
+  });
 });

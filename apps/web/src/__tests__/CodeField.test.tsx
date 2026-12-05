@@ -234,4 +234,47 @@ describe("CodeFieldUI (#1220)", () => {
       screen.getByRole("textbox", { name: "Body template" })
     ).toBeInTheDocument();
   });
+
+  it("drops a format whose text was edited while it ran, keeping what was typed (code review)", async () => {
+    let finish: (r: FormatResult) => void = () => {};
+    const format = jest.fn(
+      () => new Promise<FormatResult>((resolve) => (finish = resolve))
+    );
+    render(<Controlled format={format} />);
+    await userEvent.click(formatButton());
+    fireEvent.change(field(), { target: { value: `${MINIFIED} ` } });
+    finish({ ok: true, text: FORMATTED });
+    await waitFor(() => expect(formatButton()).toHaveTextContent(/^Format$/));
+    expect(field()).toHaveValue(`${MINIFIED} `);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The text changed while formatting. Press Format again."
+    );
+  });
+
+  it("runs one format for two triggers in the same moment", async () => {
+    const format = jest.fn(
+      async (): Promise<FormatResult> => ({ ok: true, text: FORMATTED })
+    );
+    render(<Controlled format={format} />);
+    const chord = { code: "KeyF", shiftKey: true, altKey: true };
+    fireEvent.keyDown(field(), chord);
+    fireEvent.keyDown(field(), chord);
+    await waitFor(() => expect(field()).toHaveValue(FORMATTED));
+    expect(format).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers from a formatter that throws: says so and can format again", async () => {
+    const format = jest
+      .fn<() => Promise<FormatResult>>()
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ ok: true, text: FORMATTED });
+    render(<Controlled format={format} />);
+    await userEvent.click(formatButton());
+    expect(
+      await screen.findByText("Couldn't format. Try again.", { selector: "p" })
+    ).toBeVisible();
+    expect(formatButton()).toHaveTextContent(/^Format$/);
+    await userEvent.click(formatButton());
+    await waitFor(() => expect(field()).toHaveValue(FORMATTED));
+  });
 });
