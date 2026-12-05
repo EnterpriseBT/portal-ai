@@ -74,7 +74,9 @@ const softDeleteBeforeWatermarkMock =
     (
       connectorEntityId: string,
       runStartedAt: number,
-      userId: string
+      userId: string,
+      client?: unknown,
+      opts?: { chunkSize?: number; sourceIdPattern?: string }
     ) => Promise<string[]>
   >();
 const updateInstanceMock = jest.fn<(...args: unknown[]) => Promise<unknown>>();
