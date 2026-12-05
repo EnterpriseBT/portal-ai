@@ -131,4 +131,32 @@ describe("GraphqlRequestFieldsUI — placeholder chips (#1164)", () => {
     );
     expect(props.onVariablesChange).toHaveBeenCalledWith('"{{pageNumber}}"');
   });
+
+  it("inserts through the browser's editing path where it can, so undo covers it (#1220)", async () => {
+    const original = document.execCommand;
+    const execCommand = jest.fn(() => true);
+    document.execCommand = execCommand as typeof document.execCommand;
+    try {
+      const props = makeProps({ variables: '{ "first": 50, "after":  }' });
+      render(<GraphqlRequestFieldsUI {...props} />);
+      const variables = screen.getByRole("textbox", {
+        name: /variables \(json\)/i,
+      }) as HTMLTextAreaElement;
+      variables.focus();
+      variables.setSelectionRange(24, 24);
+      await userEvent.click(
+        screen.getByRole("button", { name: /insert \{\{cursor\}\}/i })
+      );
+      // Only the inserted text goes through the command; the browser's
+      // input event reports the new value, so onChange isn't called here.
+      expect(execCommand).toHaveBeenCalledWith(
+        "insertText",
+        false,
+        '"{{cursor}}"'
+      );
+      expect(props.onVariablesChange).not.toHaveBeenCalled();
+    } finally {
+      document.execCommand = original;
+    }
+  });
 });
