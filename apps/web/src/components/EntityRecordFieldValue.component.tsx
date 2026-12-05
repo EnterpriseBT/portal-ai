@@ -1,13 +1,9 @@
 import React from "react";
 
 import type { ColumnDataType } from "@portalai/core/models";
-import Box from "@mui/material/Box";
-import IconButton from "@mui/material/IconButton";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
 
+import { HighlightedCode } from "./HighlightedCode.component";
 import { Formatter } from "../utils/format.util";
 
 // ── Types ────────────────────────────────────────────────────────────
@@ -16,6 +12,11 @@ export interface EntityRecordFieldValueProps {
   value: unknown;
   type: ColumnDataType;
   canonicalFormat?: string | null;
+  /**
+   * Names a JSON value's code block while it scrolls (a focusable region
+   * needs a name), e.g. "meta value". Distinct per page.
+   */
+  label?: string;
 }
 
 // ── Component ────────────────────────────────────────────────────────
@@ -24,9 +25,8 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
   value,
   type,
   canonicalFormat,
+  label = "Field value",
 }) => {
-  const [copied, setCopied] = React.useState(false);
-
   if (value == null) {
     return (
       <Typography variant="body2" color="text.disabled">
@@ -46,47 +46,15 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
     }
     const text = JSON.stringify(parsed, null, 2);
 
-    const handleCopy = () => {
-      void navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      });
-    };
-
+    // #1220: highlighted like every other read-only code block, with the
+    // same copy button and the theme's code colours.
     return (
-      <Box sx={{ position: "relative" }}>
-        <Tooltip title={copied ? "Copied!" : "Copy"} placement="top">
-          <IconButton
-            size="small"
-            onClick={handleCopy}
-            sx={{ position: "absolute", top: 4, right: 4 }}
-            aria-label="Copy value"
-          >
-            {copied ? (
-              <CheckIcon fontSize="inherit" color="success" />
-            ) : (
-              <ContentCopyIcon fontSize="inherit" />
-            )}
-          </IconButton>
-        </Tooltip>
-        <Box
-          component="pre"
-          sx={{
-            fontFamily: "monospace",
-            fontSize: "0.8125rem",
-            backgroundColor: "action.hover",
-            borderRadius: 1,
-            p: 1.5,
-            pr: 4,
-            m: 0,
-            overflowX: "auto",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
-          }}
-        >
-          {text}
-        </Box>
-      </Box>
+      <HighlightedCode
+        code={text}
+        language="json"
+        label={label}
+        fontSize="0.8125rem"
+      />
     );
   }
 

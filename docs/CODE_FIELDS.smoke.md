@@ -101,6 +101,7 @@ Start from Connectors → Connect an API, then add an endpoint with method **Gra
 - [ ] Press the JSON field's **Format**.
 - [ ] **Expected:** the JSON is laid out over lines, with `12345678901234567890` unchanged (not rounded).
 - [ ] Cancel the dialog.
+- [ ] On the record's details page (Fields). **Expected:** its JSON and array values are highlighted like other code blocks, each with a copy button.
 
 ## §7 — Errors and edge cases
 
