@@ -3,6 +3,7 @@ import React, { useState, useCallback } from "react";
 import { TextField, Checkbox, FormControlLabel, MenuItem } from "@mui/material";
 import type { ResolvedColumn } from "@portalai/core/contracts";
 
+import { CodeFieldUI } from "./CodeField.component";
 import { geoJsonGeometryError } from "../utils/record-field-serialization.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 
@@ -82,13 +83,6 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
     },
     [column.type, onBlur]
   );
-
-  const codeEditorSx = {
-    "& .MuiInputBase-input, & .MuiInputBase-inputMultiline": {
-      typography: "monospace",
-      backgroundColor: "action.hover",
-    },
-  };
 
   switch (column.type) {
     case "boolean":
@@ -234,29 +228,30 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
     case "json":
     case "array":
     case "geometry":
+      // #1220: highlighted JSON with Format. #757 still holds: Format is
+      // explicit, never on blur, which only validates.
       return (
-        <TextField
+        <CodeFieldUI
           label={column.label}
-          value={value ?? ""}
-          onChange={(e) => onChange(column.normalizedKey, e.target.value)}
-          onBlur={(e) => handleBlurCodeEditor(e.target.value)}
-          fullWidth
+          language="json"
           size="small"
-          multiline
           minRows={4}
+          value={typeof value === "string" ? value : String(value ?? "")}
+          onChange={(next) => onChange(column.normalizedKey, next)}
+          onBlur={(e) => handleBlurCodeEditor(e.target.value)}
           placeholder={CODE_EDITOR_PLACEHOLDER[column.type]}
           disabled={disabled}
-          inputRef={inputRef}
+          // The dialog's autofocus ref is typed for an input; the element
+          // here is a textarea, which focus() treats the same.
+          inputRef={
+            inputRef as React.Ref<HTMLTextAreaElement | HTMLInputElement>
+          }
           required={column.required}
           error={showError}
           helperText={
             errorText ||
             (column.type === "geometry" ? GEOMETRY_HELPER_TEXT : undefined)
           }
-          sx={codeEditorSx}
-          slotProps={{
-            htmlInput: { "aria-invalid": showError },
-          }}
         />
       );
 

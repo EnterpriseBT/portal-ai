@@ -6,6 +6,7 @@ import {
   render,
   screen,
   fireEvent,
+  waitFor,
   expectNoAxeViolations,
 } from "../../../__tests__/test-utils";
 
@@ -158,5 +159,44 @@ describe("GraphqlRequestFieldsUI — placeholder chips (#1164)", () => {
     } finally {
       document.execCommand = original;
     }
+  });
+});
+
+describe("GraphqlRequestFieldsUI — Format (#1220)", () => {
+  it("formats the query", async () => {
+    const props = makeProps({ query: "query { viewer { login } }" });
+    render(<GraphqlRequestFieldsUI {...props} />);
+    const [formatQuery] = screen.getAllByRole("button", { name: /^format/i });
+    await userEvent.click(formatQuery);
+    await waitFor(() =>
+      expect(props.onQueryChange).toHaveBeenCalledWith(
+        "query {\n  viewer {\n    login\n  }\n}"
+      )
+    );
+  });
+
+  it("formats the variables, keeping their placeholders", async () => {
+    const props = makeProps({ variables: '{"first":50,"after":"{{cursor}}"}' });
+    render(<GraphqlRequestFieldsUI {...props} />);
+    const [, formatVariables] = screen.getAllByRole("button", {
+      name: /^format/i,
+    });
+    await userEvent.click(formatVariables);
+    await waitFor(() =>
+      expect(props.onVariablesChange).toHaveBeenCalledWith(
+        '{\n  "first": 50,\n  "after": "{{cursor}}"\n}'
+      )
+    );
+  });
+
+  it("lets Tab leave the query field", async () => {
+    render(<GraphqlRequestFieldsUI {...makeProps()} />);
+    const query = screen.getByRole("textbox", { name: /^query/i });
+    query.focus();
+    await userEvent.tab();
+    expect(query).not.toHaveFocus();
+    expect(
+      screen.getAllByRole("button", { name: /^format/i })[0]
+    ).toHaveFocus();
   });
 });

@@ -5,7 +5,8 @@
  * JSON (and a JSON template, whose `{{placeholders}}` may stand unquoted)
  * is re-indented in place by `layoutJson`, which changes only whitespace.
  * GraphQL goes through prettier (it keeps `#` comments, which graphql-js's
- * printer drops) and SQL through sql-formatter. Both load on the first
+ * printer drops) and SQL through sql-formatter (`sql-format.loader.ts`).
+ * Both load on the first
  * Format that needs them, in their own chunks, never in the first load
  * (`code-lazy-imports.guard.test.ts`).
  */
@@ -40,7 +41,7 @@ export interface FormatterImports {
     standalone: typeof import("prettier/standalone");
     graphql: typeof import("prettier/plugins/graphql");
   }>;
-  sqlFormatter: () => Promise<typeof import("sql-formatter")>;
+  sqlFormatter: () => Promise<typeof import("./sql-format.loader")>;
 }
 
 const IMPORTS: FormatterImports = {
@@ -51,7 +52,7 @@ const IMPORTS: FormatterImports = {
     ]);
     return { standalone, graphql };
   },
-  sqlFormatter: () => import("sql-formatter"),
+  sqlFormatter: () => import("./sql-format.loader"),
 };
 
 /** "… line 3, column 7" from a parser's message, if it names one. */
@@ -103,11 +104,7 @@ async function formatSql(
   }
   let out: string;
   try {
-    out = mod.formatDialect(text, {
-      dialect: mod.postgresql,
-      keywordCase: "preserve",
-      tabWidth: 2,
-    });
+    out = mod.formatPostgres(text);
   } catch (err) {
     const at = positionIn(err instanceof Error ? err.message : "");
     return {

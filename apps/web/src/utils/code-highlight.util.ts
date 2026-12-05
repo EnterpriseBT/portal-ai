@@ -12,7 +12,12 @@ import { useEffect, useMemo, useState } from "react";
 import type { Highlighter } from "./highlight.loader";
 
 /** The languages an editable code field takes. */
-export type CodeLanguage = "json" | "json-template" | "graphql" | "sql";
+export type CodeLanguage =
+  | "json"
+  | "json-template"
+  | "graphql"
+  | "sql"
+  | "jsonata";
 
 /** Above this many characters code renders plain: highlighting every keystroke would lag. */
 export const HIGHLIGHT_MAX_CHARS = 50_000;

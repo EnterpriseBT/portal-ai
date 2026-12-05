@@ -16,12 +16,15 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import yaml from "highlight.js/lib/languages/yaml";
 
+import { jsonata } from "./jsonata-grammar.util";
+
 const GRAMMARS = {
   bash,
   csharp,
   graphql,
   javascript,
   json,
+  jsonata,
   python,
   sql,
   typescript,

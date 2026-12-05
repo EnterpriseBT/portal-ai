@@ -141,11 +141,9 @@ describe("formatCode — SQL", () => {
   it("refuses a layout that would change the filter", async () => {
     const result = await formatCode("sql", "a = 1 and b = 2", {
       prettier: () => Promise.reject(new Error("unused")),
-      sqlFormatter: async () =>
-        ({
-          formatDialect: () => "a = 1\nAND b = 2",
-          postgresql: {},
-        }) as never,
+      sqlFormatter: async () => ({
+        formatPostgres: () => "a = 1\nAND b = 2",
+      }),
     });
     expect(result).toEqual({
       ok: false,

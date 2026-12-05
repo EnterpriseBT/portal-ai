@@ -19,8 +19,9 @@ import React from "react";
 
 import Alert from "@mui/material/Alert";
 import Link from "@mui/material/Link";
-import TextField from "@mui/material/TextField";
 import { Stack, Typography } from "@portalai/core/ui";
+
+import { CodeFieldUI } from "../../components/CodeField.component";
 
 // The placeholder shows a REST shape; the caption below names the GraphQL
 // one (#1164), where records sit under `data` (often `edges.node`).
@@ -63,24 +64,14 @@ export const TransformEditorUI: React.FC<TransformEditorUIProps> = ({
         </Link>
       </Typography>
 
-      <TextField
+      {/* #1220: highlighted JSONata. No Format: JSONata has no formatter. */}
+      <CodeFieldUI
         label="Transform expression"
+        language="jsonata"
+        minRows={4}
         value={value}
         placeholder={EXAMPLE_TRANSFORM}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-          onChange(e.target.value)
-        }
-        multiline
-        minRows={4}
-        fullWidth
-        slotProps={{
-          htmlInput: {
-            "aria-label": "Transform expression",
-            spellCheck: false,
-            style: { fontFamily: "monospace", fontSize: 13 },
-          },
-          inputLabel: { shrink: true },
-        }}
+        onChange={onChange}
       />
 
       {serverError ? (

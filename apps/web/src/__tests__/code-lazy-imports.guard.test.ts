@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LOADER = "utils/highlight.loader.ts";
 const LOADER_IMPORTER = "utils/code-highlight.util.ts";
+const SQL_LOADER = "utils/sql-format.loader.ts";
+const FORMAT_IMPORTER = "utils/code-format.util.ts";
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
@@ -52,8 +54,9 @@ describe("code highlighting and formatting load lazily (#1220)", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("nothing imports prettier or sql-formatter statically", () => {
+  it("nothing imports prettier statically, nor sql-formatter outside its loader", () => {
     const offenders = files
+      .filter((f) => f.rel !== SQL_LOADER)
       .filter((f) =>
         staticImports(f.source).some((s) =>
           /^(prettier|sql-formatter)(\/|$)/.test(s)
@@ -74,5 +77,18 @@ describe("code highlighting and formatting load lazily (#1220)", () => {
       staticImports(importer.source).filter((s) => /highlight\.loader/.test(s))
     ).toEqual([]);
     expect(importer.source).toMatch(/import\("\.\/highlight\.loader"\)/);
+  });
+
+  it("the SQL formatter's loader is reached only by code-format.util's dynamic import", () => {
+    const offenders = files
+      .filter((f) => f.rel !== FORMAT_IMPORTER && f.rel !== SQL_LOADER)
+      .filter((f) => /sql-format\.loader/.test(f.source))
+      .map((f) => f.rel);
+    expect(offenders).toEqual([]);
+    const importer = files.find((f) => f.rel === FORMAT_IMPORTER)!;
+    expect(
+      staticImports(importer.source).filter((s) => /sql-format\.loader/.test(s))
+    ).toEqual([]);
+    expect(importer.source).toMatch(/import\("\.\/sql-format\.loader"\)/);
   });
 });

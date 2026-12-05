@@ -41,8 +41,8 @@ export interface CodeFieldUIProps {
   "aria-label"?: string;
   onBlur?: (event: React.FocusEvent<HTMLTextAreaElement>) => void;
   onFocus?: () => void;
-  /** Merged with the field's own ref. */
-  inputRef?: React.Ref<HTMLTextAreaElement>;
+  /** Merged with the field's own ref; the element is always a textarea. */
+  inputRef?: React.Ref<HTMLTextAreaElement | HTMLInputElement>;
   /** The field's height in lines before its content grows it. */
   minRows?: number;
   placeholder?: string;

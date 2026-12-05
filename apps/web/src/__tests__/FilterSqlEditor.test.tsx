@@ -1,6 +1,7 @@
 import { jest } from "@jest/globals";
 
-const { render, screen, expectNoAxeViolations } = await import("./test-utils");
+const { render, screen, waitFor, expectNoAxeViolations } =
+  await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FilterSqlEditorUI } =
   await import("../components/FilterSqlEditor.component");
@@ -134,5 +135,31 @@ describe("FilterSqlEditorUI accessibility", () => {
       <FilterSqlEditorUI {...props()} touched error="Filter is required" />
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+describe("FilterSqlEditorUI — Format (#1220)", () => {
+  it("formats the filter, changing only whitespace", async () => {
+    const p = props();
+    render(
+      <FilterSqlEditorUI
+        {...p}
+        value="(region = 'west' or region = 'east') and amount > cost"
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^format/i }));
+    await waitFor(() =>
+      expect(p.onChange).toHaveBeenCalledWith(
+        "(\n  region = 'west'\n  or region = 'east'\n)\nand amount > cost"
+      )
+    );
+  });
+
+  it("offers no Format on a filter the plan no longer lets anyone edit", () => {
+    render(<FilterSqlEditorUI {...props()} readOnly />);
+    expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
+    expect(
+      screen.getByRole("textbox", { name: /sql filter/i })
+    ).toHaveAttribute("readonly");
   });
 });

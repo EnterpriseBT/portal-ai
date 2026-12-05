@@ -146,6 +146,18 @@ describe("CodeFieldUI (#1220)", () => {
     expect(formatButton()).toHaveTextContent("Format");
   });
 
+  it("has no Format for JSONata, which has no formatter", () => {
+    render(
+      <CodeFieldUI
+        label="Transform expression"
+        language="jsonata"
+        value="data.items"
+        onChange={() => {}}
+      />
+    );
+    expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
+  });
+
   it("has no Format on a read-only or disabled field", () => {
     const { rerender } = render(
       <CodeFieldUI label="Q" language="json" value="" onChange={() => {}} />
