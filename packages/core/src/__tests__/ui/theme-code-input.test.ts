@@ -11,6 +11,13 @@ import { THEME_MAP, codeInputRules } from "../../ui/ThemeProvider";
 const LITERAL = [
   // A field beside its insert chips, one column below `sm` (#1164 review).
   "[data-field-pairs]",
+  // #1220: Format and Copy, floating over the field's top-right corner.
+  "[data-code-field]",
+  "[data-code-field-actions]",
+  "[data-code-field-actions] .MuiIconButton-root",
+  // A format failure, indented like the helper text above it; doubled to
+  // outrank Typography's own margin.
+  "[data-code-field-status][data-code-field-status]",
   "[data-code-input]",
   "[data-code-input][data-code-input] > pre, [data-code-input][data-code-input] > textarea",
   "[data-code-input][data-code-input] > pre",
@@ -72,6 +79,27 @@ describe("code input theme rules (#1164)", () => {
       expect(rules[`${TEXTAREA}::placeholder`]).toMatchObject({
         color: theme.palette.text.secondary,
       });
+    }
+  });
+
+  it("puts the field's actions over its top-right corner, readable over the code (#1220)", () => {
+    const light = jsonBaseline("brand-theme.json");
+    expect(light["[data-code-field]"]).toEqual({ position: "relative" });
+    expect(light["[data-code-field-actions]"]).toMatchObject({
+      position: "absolute",
+      top: "4px",
+      right: "4px",
+    });
+    for (const theme of Object.values(THEME_MAP)) {
+      const rules = codeInputRules(theme.palette);
+      expect(
+        rules["[data-code-field-actions] .MuiIconButton-root"]
+      ).toMatchObject({
+        color: theme.palette.code.text,
+      });
+      expect(
+        rules["[data-code-field-actions] .MuiIconButton-root:hover"]
+      ).toEqual({ backgroundColor: theme.palette.code.background });
     }
   });
 

@@ -10,9 +10,10 @@
 
 import React from "react";
 
-import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import { Stack, Typography } from "@portalai/core/ui";
+
+import { CodeFieldUI } from "../../components/CodeField.component";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
 
 export interface BodyTemplateFieldUIProps {
@@ -48,26 +49,18 @@ export const BodyTemplateFieldUI: React.FC<BodyTemplateFieldUIProps> = ({
         </Typography>
       </Tooltip>
     </Stack>
-    <TextField
-      value={value}
-      onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-        onChange(e.target.value)
-      }
-      onBlur={blurUnlessDialogControl(() => onBlur?.())}
-      multiline
+    {/* #1220: highlighted, with Format; an unquoted {{pageNumber}} stays unquoted. */}
+    <CodeFieldUI
+      copyable
+      aria-label="Body template"
+      language="json-template"
       minRows={3}
-      maxRows={10}
-      fullWidth
+      value={value}
+      onChange={onChange}
+      onBlur={blurUnlessDialogControl(() => onBlur?.())}
       placeholder='{"page":{{pageNumber}},"size":50}'
       error={touched && !!error}
       helperText={touched && error}
-      slotProps={{
-        htmlInput: {
-          "aria-label": "Body template",
-          "aria-invalid": touched && !!error,
-          spellCheck: false,
-        },
-      }}
     />
   </Stack>
 );

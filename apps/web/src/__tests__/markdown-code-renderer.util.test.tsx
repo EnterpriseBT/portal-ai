@@ -3,7 +3,8 @@
  * an answer renders through HighlightedCode (the app's code colours, copy
  * button, scroll region), with markdown's language tags mapped to its own.
  */
-const { expectNoAxeViolations, render, screen } = await import("./test-utils");
+const { expectNoAxeViolations, render, screen, waitFor } =
+  await import("./test-utils");
 const { hasMarkdownCodeRenderer, registerMarkdownCodeRenderer } =
   await import("@portalai/core/ui");
 const {
@@ -78,7 +79,10 @@ describe("markdown code highlighting (#1138)", () => {
     );
     const block = container.querySelector("[data-code-block]");
     expect(block).toHaveTextContent("SELECT region FROM orders;");
-    expect(block?.querySelector(".hljs-keyword")).not.toBeNull();
+    // #1220: highlighting arrives once the highlighter has loaded.
+    await waitFor(() =>
+      expect(block?.querySelector(".hljs-keyword")).not.toBeNull()
+    );
     expect(screen.getByRole("button", { name: /copy/i })).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import {
   render,
   screen,
+  waitFor,
   expectNoAxeViolations,
 } from "../../../__tests__/test-utils";
 
@@ -83,5 +84,18 @@ describe("BodyTemplateFieldUI — accessibility", () => {
       <BodyTemplateFieldUI {...makeProps({ value: '{"q":1}' })} />
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+describe("BodyTemplateFieldUI — Format (#1220)", () => {
+  it("formats a template, keeping an unquoted placeholder unquoted", async () => {
+    const props = makeProps({ value: '{"page":{{pageNumber}},"size":50}' });
+    render(<BodyTemplateFieldUI {...props} />);
+    await userEvent.click(screen.getByRole("button", { name: /^format/i }));
+    await waitFor(() =>
+      expect(props.onChange).toHaveBeenCalledWith(
+        '{\n  "page": {{pageNumber}},\n  "size": 50\n}'
+      )
+    );
   });
 });

@@ -12,17 +12,20 @@
  * from `palette.code`) sizes the field; the real textarea sits over it with
  * transparent text, keeping the caret, selection, typing and paste. Its
  * layout and colours are the theme's `[data-code-input]` rules. Pure UI.
+ *
+ * The highlighter loads on demand (#1220); until it arrives the copy is
+ * plain text, so the field's size and caret never move.
  */
 
-import React, { useMemo } from "react";
+import React from "react";
 
 import {
-  highlightToHtml,
-  type CodeInputLanguage,
+  useHighlightedHtml,
+  type CodeLanguage,
 } from "../utils/code-highlight.util";
 
 export interface CodeInputUIProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
-  language: CodeInputLanguage;
+  language: CodeLanguage;
   /** The field's height in lines before its content grows it. */
   minRows?: number;
   /** Passed by MUI's InputBase to a custom input; not a DOM attribute. */
@@ -37,7 +40,9 @@ export const CodeInputUI = React.forwardRef<
   ref
 ) {
   const text = String(value);
-  const html = useMemo(() => highlightToHtml(text, language), [text, language]);
+  // #1220: null until the highlighter loads (or past its size limit), when
+  // the copy renders as plain text in the same box.
+  const html = useHighlightedHtml(text, language);
   return (
     <div
       data-code-input
@@ -45,7 +50,11 @@ export const CodeInputUI = React.forwardRef<
     >
       {/* The trailing newline gives a final empty line its height. */}
       <pre data-code-block aria-hidden="true">
-        <code dangerouslySetInnerHTML={{ __html: `${html}\n` }} />
+        {html === null ? (
+          <code>{`${text}\n`}</code>
+        ) : (
+          <code dangerouslySetInnerHTML={{ __html: `${html}\n` }} />
+        )}
       </pre>
       <textarea ref={ref} value={text} spellCheck={false} {...rest} />
     </div>

@@ -6,6 +6,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import { Button, Stack } from "@portalai/core/ui";
 
+import { CodeFieldUI } from "./CodeField.component";
 import { FilterSqlPreviewUI } from "./FilterSqlPreview.component";
 import { FormAlert } from "./FormAlert.component";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
@@ -92,27 +93,21 @@ export const FilterSqlEditorUI: React.FC<FilterSqlEditorUIProps> = ({
           )}
         </Stack>
       )}
-      <TextField
+      {/* #1220: highlighted SQL, with Format (whitespace only). */}
+      <CodeFieldUI
+        copyable
         label="SQL filter"
+        language="sql"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         onBlur={blurUnlessDialogControl(onBlur)}
         error={invalid}
         helperText={
           (touched && error) ||
           "A condition over this entity's columns, e.g. amount > cost"
         }
-        slotProps={{
-          htmlInput: {
-            "aria-invalid": invalid,
-            readOnly,
-            spellCheck: false,
-            style: { fontFamily: "monospace" },
-          },
-        }}
+        readOnly={readOnly}
         required
-        fullWidth
-        multiline
         minRows={3}
       />
       {columnKeys.length > 0 && (

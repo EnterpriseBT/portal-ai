@@ -1,4 +1,4 @@
-import { render, screen, expectNoAxeViolations } from "./test-utils";
+import { render, screen, waitFor, expectNoAxeViolations } from "./test-utils";
 import { EntityRecordFieldValue } from "../components/EntityRecordFieldValue.component";
 
 describe("EntityRecordFieldValue", () => {
@@ -72,5 +72,35 @@ describe("EntityRecordFieldValue", () => {
       </>
     );
     await expectNoAxeViolations(container);
+  });
+
+  it("highlights a json value like other read-only code, with a copy button (#1220)", async () => {
+    const { container } = render(
+      <EntityRecordFieldValue
+        value={{ a: 1, tags: ["x"] }}
+        type="json"
+        label="meta value"
+      />
+    );
+    const pre = container.querySelector("pre[data-code-block]")!;
+    await waitFor(() =>
+      expect(pre.querySelector(".hljs-number")).toHaveTextContent("1")
+    );
+    expect(pre.querySelector(".hljs-attr")).toHaveTextContent('"a"');
+    expect(
+      screen.getByRole("button", { name: "Copy code" })
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("highlights an array value too", async () => {
+    const { container } = render(
+      <EntityRecordFieldValue value={["vip", "west"]} type="array" />
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelectorAll("pre[data-code-block] .hljs-string")
+      ).toHaveLength(2)
+    );
   });
 });

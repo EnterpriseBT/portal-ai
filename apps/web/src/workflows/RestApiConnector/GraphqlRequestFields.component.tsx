@@ -7,10 +7,9 @@
 
 import React from "react";
 
-import TextField from "@mui/material/TextField";
 import { Box } from "@portalai/core/ui";
 
-import { CodeInputUI } from "../../components/CodeInput.component";
+import { CodeFieldUI } from "../../components/CodeField.component";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
 import { InsertTokenChipsUI } from "./InsertTokenChips.component";
 import {
@@ -67,36 +66,26 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
     // share a width and their chips a column beside them, making each
     // pairing plain. Below `sm` it's one column, chips in a row under each.
     <Box data-field-pairs data-testid="graphql-request-fields">
-      <TextField
+      {/* #1164: highlighted like an editor; #1220: Format. */}
+      <CodeFieldUI
+        copyable
         label="Query"
+        language="graphql"
+        minRows={6}
         value={query}
         placeholder={
           'query($after: String) {\n  repository(owner: "…", name: "…") {\n    issues(first: 50, after: $after) {\n      nodes { id title }\n      pageInfo { hasNextPage endCursor }\n    }\n  }\n}'
         }
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-          onQueryChange(e.target.value)
-        }
+        onChange={onQueryChange}
         onBlur={blurUnlessDialogControl(onQueryBlur)}
         onFocus={queryInsert.onFocus}
         inputRef={queryInsert.inputRef}
-        multiline
-        fullWidth
         required
         error={queryInvalid}
         helperText={
           (queryTouched && queryError) ||
           "Sent as written. Pass values that change per page as $variables (e.g. after: $after) and set them in Variables below."
         }
-        slotProps={{
-          // #1164: rendered highlighted, like an editor.
-          input: { inputComponent: CodeInputUI as never },
-          htmlInput: {
-            "aria-invalid": queryInvalid,
-            language: "graphql",
-            minRows: 6,
-          },
-          inputLabel: { shrink: true },
-        }}
       />
       <InsertTokenChipsUI
         tokens={QUERY_VARIABLE_TOKENS}
@@ -104,33 +93,22 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
         onInsert={queryInsert.insertToken}
         direction={CHIP_DIRECTION}
       />
-      <TextField
+      <CodeFieldUI
+        copyable
         label="Variables (JSON)"
+        language="json"
+        minRows={3}
         value={variables}
         placeholder={'{ "first": 50 }'}
-        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-          onVariablesChange(e.target.value)
-        }
+        onChange={onVariablesChange}
         onBlur={blurUnlessDialogControl(onVariablesBlur)}
         onFocus={variablesInsert.onFocus}
         inputRef={variablesInsert.inputRef}
-        multiline
-        fullWidth
         error={variablesInvalid}
         helperText={
           (variablesTouched && variablesError) ||
           "Optional. A placeholder is replaced by a typed value on each page. With Relay, the cursor variable is set for you."
         }
-        slotProps={{
-          // #1164: rendered highlighted, like an editor.
-          input: { inputComponent: CodeInputUI as never },
-          htmlInput: {
-            "aria-invalid": variablesInvalid,
-            language: "json",
-            minRows: 3,
-          },
-          inputLabel: { shrink: true },
-        }}
       />
       <InsertTokenChipsUI
         tokens={PLACEHOLDER_TOKENS}

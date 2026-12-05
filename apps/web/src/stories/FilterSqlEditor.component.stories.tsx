@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 import type { ResolvedColumn } from "@portalai/core/contracts";
@@ -96,3 +98,27 @@ export const WithPreview: Story = {
   },
 };
 export const ReadOnlyAfterDowngrade: Story = { args: { readOnly: true } };
+
+/** Holds the filter, so Format works (#1220). */
+function InteractiveFilter(args: FilterSqlEditorUIProps) {
+  const [value, setValue] = useState(args.value);
+  return (
+    <FilterSqlEditorUI
+      {...args}
+      value={value}
+      onChange={(next) => {
+        setValue(next);
+        args.onChange(next);
+      }}
+    />
+  );
+}
+
+/** #1220: press Format (or Shift+Alt+F in the field). */
+export const Minified: Story = {
+  render: (args) => <InteractiveFilter {...args} />,
+  args: {
+    value:
+      "(payload->>'status' = 'active' or payload->>'status' = 'trial') and amount > cost and name ilike '%acme  inc%'",
+  },
+};
