@@ -52,7 +52,7 @@ export function graphqlMeaning(text: string): string {
       i = j + 1;
     } else if (c === "#") {
       while (i < text.length && text[i] !== "\n" && text[i] !== "\r") i += 1;
-    } else if (/[\s,﻿]/.test(c)) {
+    } else if (/[\s,\uFEFF]/.test(c)) {
       i += 1;
     } else {
       out.push(c);
