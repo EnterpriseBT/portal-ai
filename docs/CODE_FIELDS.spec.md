@@ -138,14 +138,11 @@ Rules that apply to every language:
 
 Rules per language:
 
-**`json`**
-- Formats as `JSON.stringify(JSON.parse(text), null, 2)`.
-- A parse error returns `Can't format: the JSON isn't valid at line L, column C.`. The line and column come from the error's position, or from the line and column in its message, whichever the engine gives. With neither, it returns `Can't format: the JSON isn't valid.`
-
-**`json-template`**
-- A scanner that tracks string state (quotes and escapes) replaces each `{{name}}` *outside* a string with `"__portalai_placeholder_<i>__"`. It then formats as `json` and swaps each quoted sentinel back to its original `{{name}}`.
-- Placeholders inside strings are ordinary characters.
-- Errors read as for `json`. The positions refer to the sentinel text, which is acceptable because the sentinels are longer than the placeholders and the line numbers match.
+**`json`** and **`json-template`** (amended in slice 3)
+- Format re-indents in place with `layoutJson` (`utils/json-layout.util.ts`), a strict, iterative JSON scanner that changes only the whitespace between tokens (2 spaces a level, `{}` and `[]` kept compact). It replaces the `JSON.parse`/`JSON.stringify` round trip, which rounded large integers (`12345678901234567890` → `12345678901234567000`), rewrote `1.0` and `\u00e9`, and dropped duplicate keys. Current V8 also no longer reports a parse position.
+- An invalid input returns `Can't format: the JSON isn't valid at line L, column C.`, with the scanner's own position, so it's the same in every browser.
+- `json-template` takes `{{name}}` as a value wherever one may stand, so no sentinels are needed. Placeholders inside strings are ordinary characters.
+- Nesting past `JSON_LAYOUT_MAX_DEPTH` (64) returns `Can't format: the JSON nests more than 64 levels deep.`, because indentation grows with depth squared.
 
 **`graphql`**
 - Formats with `format(text, { parser: "graphql", plugins: [graphqlPlugin], printWidth: 80 })` from `prettier/standalone`.

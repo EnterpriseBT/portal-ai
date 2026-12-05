@@ -1,0 +1,195 @@
+/**
+ * A field for writing code (#1220): highlighted like an editor
+ * (`CodeInputUI`), with Format (a button and Shift+Alt+F) for the
+ * languages that have a formatter. Every code field renders through it.
+ *
+ * It's a MUI `TextField`, so the label, helper text, `aria-invalid` and
+ * `aria-describedby` work as for any field, and Tab leaves it as from any
+ * textarea. Format replaces the text through the browser's editing path
+ * (`replaceText`), so Ctrl/Cmd+Z undoes it. A format that can't run (the
+ * code doesn't parse, it's too large, the formatter didn't load) changes
+ * nothing and says why under the field; it isn't a validation error, so
+ * the field's error state and helper text stay the caller's.
+ *
+ * Pure UI: the value, its validation and saving stay the caller's; the
+ * format status is local UI state.
+ */
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+
+import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
+import { Button, Stack, StatusMessage } from "@portalai/core/ui";
+
+import { CodeInputUI } from "./CodeInput.component";
+import {
+  formatCode,
+  isFormattable,
+  type FormatResult,
+  type FormattableLanguage,
+} from "../utils/code-format.util";
+import type { CodeLanguage } from "../utils/code-highlight.util";
+import { replaceText } from "../utils/replace-text.util";
+
+export interface CodeFieldUIProps {
+  value: string;
+  onChange: (value: string) => void;
+  language: CodeLanguage;
+  /** The field's label; omit it when the caller labels the field another way. */
+  label?: string;
+  /** The textarea's accessible name when there's no label. */
+  "aria-label"?: string;
+  onBlur?: (event: React.FocusEvent<HTMLTextAreaElement>) => void;
+  onFocus?: () => void;
+  /** Merged with the field's own ref. */
+  inputRef?: React.Ref<HTMLTextAreaElement>;
+  /** The field's height in lines before its content grows it. */
+  minRows?: number;
+  placeholder?: string;
+  required?: boolean;
+  readOnly?: boolean;
+  disabled?: boolean;
+  /** Drives the field's error state and `aria-invalid`. */
+  error?: boolean;
+  helperText?: React.ReactNode;
+  size?: "small" | "medium";
+  /** The formatter; tests and stories inject one. */
+  format?: (
+    language: FormattableLanguage,
+    text: string
+  ) => Promise<FormatResult>;
+}
+
+/** Shift+Alt+F, as in VS Code. Matched by key position: on a Mac, Option+Shift+F types "Ï". */
+const isFormatShortcut = (e: React.KeyboardEvent) =>
+  e.shiftKey && e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyF";
+
+function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null) {
+  if (typeof ref === "function") ref(value);
+  else if (ref) (ref as React.MutableRefObject<T | null>).current = value;
+}
+
+export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
+  value,
+  onChange,
+  language,
+  label,
+  "aria-label": ariaLabel,
+  onBlur,
+  onFocus,
+  inputRef,
+  minRows = 3,
+  placeholder,
+  required,
+  readOnly = false,
+  disabled = false,
+  error = false,
+  helperText,
+  size,
+  format = formatCode,
+}) => {
+  const fieldRef = useRef<HTMLTextAreaElement | null>(null);
+  const live = useRef(true);
+  const [status, setStatus] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  const setRefs = useCallback(
+    (el: HTMLTextAreaElement | null) => {
+      fieldRef.current = el;
+      assignRef(inputRef, el);
+    },
+    [inputRef]
+  );
+
+  const canFormat = isFormattable(language) && !readOnly && !disabled;
+
+  const runFormat = async () => {
+    if (!isFormattable(language) || pending) return;
+    setPending(true);
+    const result = await format(language, value);
+    if (!live.current) return;
+    setPending(false);
+    if (!result.ok) {
+      setStatus(result.reason);
+      return;
+    }
+    setStatus(null);
+    if (result.text === value) return;
+    const el = fieldRef.current;
+    if (!(el && replaceText(el, 0, value.length, result.text))) {
+      onChange(result.text);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (!canFormat || !isFormatShortcut(e)) return;
+    e.preventDefault();
+    void runFormat();
+  };
+
+  return (
+    <Stack spacing={0.5}>
+      <TextField
+        label={label}
+        value={value}
+        onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => {
+          setStatus(null);
+          onChange(e.target.value);
+        }}
+        onBlur={onBlur}
+        onFocus={onFocus}
+        onKeyDown={handleKeyDown}
+        inputRef={setRefs}
+        placeholder={placeholder}
+        required={required}
+        disabled={disabled}
+        error={error}
+        helperText={helperText}
+        size={size}
+        multiline
+        fullWidth
+        slotProps={{
+          input: { inputComponent: CodeInputUI as never },
+          htmlInput: {
+            language,
+            minRows,
+            readOnly,
+            "aria-invalid": error,
+            "aria-label": ariaLabel,
+          },
+          inputLabel: label ? { shrink: true } : undefined,
+        }}
+      />
+      {canFormat && (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <Button
+            type="button"
+            variant="text"
+            size="small"
+            aria-keyshortcuts="Shift+Alt+F"
+            aria-disabled={pending || undefined}
+            // Keep the field's focus and caret: Format edits it in place.
+            onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+            onClick={() => void runFormat()}
+          >
+            {pending ? "Formatting…" : "Format"}
+          </Button>
+          {status && (
+            <Typography variant="body2" color="warning.main" aria-hidden>
+              {status}
+            </Typography>
+          )}
+          {/* Mounted for the field's lifetime, so a new reason is announced. */}
+          <StatusMessage visuallyHidden message={status ?? ""} />
+        </Stack>
+      )}
+    </Stack>
+  );
+};
