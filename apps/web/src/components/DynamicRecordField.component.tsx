@@ -232,6 +232,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
       // explicit, never on blur, which only validates.
       return (
         <CodeFieldUI
+          copyable
           label={column.label}
           language="json"
           size="small"

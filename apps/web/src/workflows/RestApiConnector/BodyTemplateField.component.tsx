@@ -51,6 +51,7 @@ export const BodyTemplateFieldUI: React.FC<BodyTemplateFieldUIProps> = ({
     </Stack>
     {/* #1220: highlighted, with Format; an unquoted {{pageNumber}} stays unquoted. */}
     <CodeFieldUI
+      copyable
       aria-label="Body template"
       language="json-template"
       minRows={3}

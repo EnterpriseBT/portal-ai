@@ -154,6 +154,16 @@ export function codeInputRules(
     ".MuiInputBase-root:has(> [data-code-input])": {
       backgroundColor: palette.code.background,
     },
+    // #1220: Format and Copy float over the field's top-right corner, on
+    // the code background so they read over any text beneath them, in the
+    // code text colour (held at AA on that background).
+    "[data-code-field-actions] .MuiIconButton-root": {
+      color: palette.code.text,
+      backgroundColor: alpha(palette.code.background, 0.92),
+    },
+    "[data-code-field-actions] .MuiIconButton-root:hover": {
+      backgroundColor: palette.code.background,
+    },
   };
 }
 

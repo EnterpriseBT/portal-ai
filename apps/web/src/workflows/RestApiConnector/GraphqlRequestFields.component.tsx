@@ -68,6 +68,7 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
     <Box data-field-pairs data-testid="graphql-request-fields">
       {/* #1164: highlighted like an editor; #1220: Format. */}
       <CodeFieldUI
+        copyable
         label="Query"
         language="graphql"
         minRows={6}
@@ -93,6 +94,7 @@ export const GraphqlRequestFieldsUI: React.FC<GraphqlRequestFieldsUIProps> = ({
         direction={CHIP_DIRECTION}
       />
       <CodeFieldUI
+        copyable
         label="Variables (JSON)"
         language="json"
         minRows={3}

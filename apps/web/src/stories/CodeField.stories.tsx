@@ -32,6 +32,7 @@ const meta: Meta<typeof CodeFieldUI> = {
     label: "Variables (JSON)",
     language: "json",
     minRows: 3,
+    copyable: true,
     onChange: fn(),
     helperText: "Press Format or Shift+Alt+F to lay it out.",
   },

@@ -6,7 +6,7 @@ This spec pins three things: the shared code editor (`CodeFieldUI`), the lazy hi
 
 ## Key decisions (flag for review)
 
-1. **The editor is still `CodeInputUI`** (a textarea over highlighted text), wrapped by a new `CodeFieldUI` with a Format footer. CodeMirror is out.
+1. **The editor is still `CodeInputUI`** (a textarea over highlighted text), wrapped by a new `CodeFieldUI` with Format (and an optional Copy) as icon buttons floating over the field's top-right corner (amended after the slice 5 review; first a text button in a footer). CodeMirror is out.
 2. **Highlighting loads through one async loader** (`loadHighlighter`) and one hook (`useHighlightedHtml`). Until it resolves, code renders as escaped plain text in the same box. One `highlight.loader` chunk holds hljs core and every grammar.
 3. **Formatters load on the Format click:**
 
@@ -19,7 +19,7 @@ This spec pins three things: the shared code editor (`CodeFieldUI`), the lazy hi
 
    JSONata is highlighted, not formatted. That is waived because no printer exists.
 4. **Format and the caret inserts are undoable.** They replace text through `document.execCommand("insertText")`. Where that fails (jsdom), they fall back to `onChange`, without undo.
-5. **A format failure changes nothing.** It shows a `role="status"` message in the field's footer and leaves `aria-invalid` and the helper text alone. The message clears on the next change.
+5. **A format failure changes nothing.** It shows a `role="status"` message under the field (taking room only while there is one) and leaves `aria-invalid` and the helper text alone. The message clears on the next change.
 6. **Limits** (constants):
    - highlighting is skipped above 50,000 characters;
    - Format refuses above 200,000 characters.
@@ -184,15 +184,16 @@ export interface CodeFieldUIProps {
 
 - **Render:** a `Stack` holding:
   - a `TextField` (`multiline`, `fullWidth`, `inputLabel.shrink`, `input.inputComponent: CodeInputUI`, `htmlInput: { language, minRows, "aria-invalid": error, readOnly, spellCheck: false, "aria-label" }`);
-  - then, **only when `isFormattable(language) && !readOnly && !disabled`**, a footer row with:
-    - a text `Button` "Format" (`type="button"`, `aria-keyshortcuts="Shift+Alt+F"`), which calls `preventDefault` on `mousedown` so the field keeps focus;
-    - a core `StatusMessage` (`variant="warning"`, mounted for the field's lifetime) showing the last failure reason.
+  - then, in `[data-code-field-actions]` (absolutely positioned over the field's top-right corner by the theme, both JSONs; colours from `codeInputRules`), icon buttons:
+    - **Format**, only when `isFormattable(language) && !readOnly && !disabled`: an `IconButton` named "Format" ("Formatting…" while it runs, `aria-disabled`), `aria-keyshortcuts="Shift+Alt+F"`, a tooltip "Format (Shift+Alt+F)", calling `preventDefault` on `mousedown` so the field keeps focus;
+    - **Copy**, when `copyable` (every migrated field passes it, read-only ones included): named "Copy code", then "Copied" for 2 seconds;
+  - then, under the field, the last failure reason (`[data-code-field-status]`, indented like helper text) and a visually hidden `StatusMessage` mounted for the field's lifetime.
 - **While a format runs:** the button reads "Formatting…" and is `aria-disabled`, and a second activation is ignored.
 - **On `{ ok: true }` with changed text:** `replaceText(el, 0, value.length, text)`, falling back to `onChange(text)`.
 - **On unchanged text:** nothing.
 - **On `{ ok: false }`:** the status shows the reason and the value is untouched.
 - **Clearing:** any `onChange` clears the status.
-- **Shortcut:** the textarea's `onKeyDown` runs Format when `shiftKey && altKey && !ctrlKey && !metaKey && code === "KeyF"`, calling `preventDefault` only then. With no footer, the shortcut does nothing.
+- **Shortcut:** the textarea's `onKeyDown` runs Format when `shiftKey && altKey && !ctrlKey && !metaKey && code === "KeyF"`, calling `preventDefault` only then. Where Format isn't offered, the shortcut does nothing.
 - **Unchanged behaviour:** Tab and Shift+Tab are never handled, so they leave the field as today.
 - **`CodeInputUI` changes:**
   - `language: CodeLanguage`;
@@ -207,7 +208,7 @@ export interface CodeFieldUIProps {
 | GraphQL Query | `workflows/RestApiConnector/GraphqlRequestFields.component.tsx:70-100` | `language="graphql"`, `minRows={6}`, existing label, `required`, helper, `inputRef` / `onFocus` from `useCaretInsert` | the raw `TextField` |
 | GraphQL Variables | same, `:107-134` | `language="json"`, `minRows={3}` | the raw `TextField` |
 | Body template | `workflows/RestApiConnector/BodyTemplateField.component.tsx:51-72` | `language="json-template"`, `aria-label="Body template"`, `minRows={3}`, the existing error / touched / blur wiring | `maxRows={10}` |
-| Transform | `workflows/RestApiConnector/TransformEditor.component.tsx:66-84` | `language="jsonata"`, `label="Transform expression"`, `minRows={4}`; no footer | the inline `style` monospace |
+| Transform | `workflows/RestApiConnector/TransformEditor.component.tsx:66-84` | `language="jsonata"`, `label="Transform expression"`, `minRows={4}`; no Format | the inline `style` monospace |
 | SQL filter | `components/FilterSqlEditor.component.tsx:95-117` | `language="sql"`, `required`, `readOnly`, the existing helper and blur | the inline `style` |
 | Record json / array / geometry | `components/DynamicRecordField.component.tsx:234-262` | `language="json"`, `size="small"`, `minRows={4}`, `disabled`, `inputRef`, the existing blur validation | `codeEditorSx` |
 

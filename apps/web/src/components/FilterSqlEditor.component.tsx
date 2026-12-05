@@ -95,6 +95,7 @@ export const FilterSqlEditorUI: React.FC<FilterSqlEditorUIProps> = ({
       )}
       {/* #1220: highlighted SQL, with Format (whitespace only). */}
       <CodeFieldUI
+        copyable
         label="SQL filter"
         language="sql"
         value={value}

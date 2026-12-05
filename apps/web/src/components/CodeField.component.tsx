@@ -1,7 +1,10 @@
 /**
  * A field for writing code (#1220): highlighted like an editor
- * (`CodeInputUI`), with Format (a button and Shift+Alt+F) for the
- * languages that have a formatter. Every code field renders through it.
+ * (`CodeInputUI`), with Format (an icon button and Shift+Alt+F) for the
+ * languages that have a formatter, and an optional Copy. Every code field
+ * renders through it. The two buttons float over the field's top-right
+ * corner (the theme's `[data-code-field-actions]`), so they take no height
+ * of their own; a first line is rarely long enough to run under them.
  *
  * It's a MUI `TextField`, so the label, helper text, `aria-invalid` and
  * `aria-describedby` work as for any field, and Tab leaves it as from any
@@ -17,9 +20,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
+import IconButton from "@mui/material/IconButton";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { Button, Stack, StatusMessage } from "@portalai/core/ui";
+import CheckIcon from "@mui/icons-material/Check";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import FormatAlignLeftIcon from "@mui/icons-material/FormatAlignLeft";
+import { StatusMessage } from "@portalai/core/ui";
 
 import { CodeInputUI } from "./CodeInput.component";
 import {
@@ -53,6 +61,8 @@ export interface CodeFieldUIProps {
   error?: boolean;
   helperText?: React.ReactNode;
   size?: "small" | "medium";
+  /** Offer a Copy button beside Format. */
+  copyable?: boolean;
   /** The formatter; tests and stories inject one. */
   format?: (
     language: FormattableLanguage,
@@ -86,12 +96,14 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
   error = false,
   helperText,
   size,
+  copyable = false,
   format = formatCode,
 }) => {
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
   const live = useRef(true);
   const [status, setStatus] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     live.current = true;
@@ -148,14 +160,32 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
     }
   };
 
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      // No clipboard (an insecure context, or permission refused): the
+      // text can still be selected and copied by hand.
+      return;
+    }
+    if (!live.current) return;
+    setCopied(true);
+    setTimeout(() => {
+      if (live.current) setCopied(false);
+    }, 2000);
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!canFormat || !isFormatShortcut(e)) return;
     e.preventDefault();
     void runFormat();
   };
 
+  const formatLabel = pending ? "Formatting…" : "Format";
+  const copyLabel = copied ? "Copied" : "Copy code";
+
   return (
-    <Stack spacing={0.5}>
+    <div data-code-field>
       <TextField
         label={label}
         value={value}
@@ -187,29 +217,57 @@ export const CodeFieldUI: React.FC<CodeFieldUIProps> = ({
           inputLabel: label ? { shrink: true } : undefined,
         }}
       />
+      {(canFormat || copyable) && (
+        <div data-code-field-actions>
+          {canFormat && (
+            <Tooltip title={pending ? formatLabel : "Format (Shift+Alt+F)"}>
+              <IconButton
+                size="small"
+                aria-label={formatLabel}
+                aria-keyshortcuts="Shift+Alt+F"
+                aria-disabled={pending || undefined}
+                // Keep the field's focus and caret: Format edits it in place.
+                onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
+                onClick={() => void runFormat()}
+              >
+                <FormatAlignLeftIcon fontSize="inherit" />
+              </IconButton>
+            </Tooltip>
+          )}
+          {copyable && (
+            <Tooltip title={copied ? "Copied" : "Copy"}>
+              <IconButton
+                size="small"
+                aria-label={copyLabel}
+                onClick={() => void handleCopy()}
+              >
+                {copied ? (
+                  <CheckIcon fontSize="inherit" />
+                ) : (
+                  <ContentCopyIcon fontSize="inherit" />
+                )}
+              </IconButton>
+            </Tooltip>
+          )}
+        </div>
+      )}
       {canFormat && (
-        <Stack direction="row" spacing={1} alignItems="center">
-          <Button
-            type="button"
-            variant="text"
-            size="small"
-            aria-keyshortcuts="Shift+Alt+F"
-            aria-disabled={pending || undefined}
-            // Keep the field's focus and caret: Format edits it in place.
-            onMouseDown={(e: React.MouseEvent) => e.preventDefault()}
-            onClick={() => void runFormat()}
-          >
-            {pending ? "Formatting…" : "Format"}
-          </Button>
+        <>
+          {/* Takes room only while there's a reason to show. */}
           {status && (
-            <Typography variant="body2" color="warning.main" aria-hidden>
+            <Typography
+              data-code-field-status
+              variant="body2"
+              color="warning.main"
+              aria-hidden
+            >
               {status}
             </Typography>
           )}
           {/* Mounted for the field's lifetime, so a new reason is announced. */}
           <StatusMessage visuallyHidden message={status ?? ""} />
-        </Stack>
+        </>
       )}
-    </Stack>
+    </div>
   );
 };

@@ -66,6 +66,7 @@ export const TransformEditorUI: React.FC<TransformEditorUIProps> = ({
 
       {/* #1220: highlighted JSONata. No Format: JSONata has no formatter. */}
       <CodeFieldUI
+        copyable
         label="Transform expression"
         language="jsonata"
         minRows={4}

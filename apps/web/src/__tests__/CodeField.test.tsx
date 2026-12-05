@@ -137,13 +137,13 @@ describe("CodeFieldUI (#1220)", () => {
     );
     render(<Controlled format={format} />);
     await userEvent.click(formatButton());
-    expect(formatButton()).toHaveTextContent("Formatting…");
+    expect(formatButton()).toHaveAccessibleName("Formatting…");
     expect(formatButton()).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(formatButton());
     expect(format).toHaveBeenCalledTimes(1);
     finish({ ok: true, text: FORMATTED });
     await waitFor(() => expect(field()).toHaveValue(FORMATTED));
-    expect(formatButton()).toHaveTextContent("Format");
+    expect(formatButton()).toHaveAccessibleName("Format");
   });
 
   it("has no Format for JSONata, which has no formatter", () => {
@@ -244,7 +244,7 @@ describe("CodeFieldUI (#1220)", () => {
     await userEvent.click(formatButton());
     fireEvent.change(field(), { target: { value: `${MINIFIED} ` } });
     finish({ ok: true, text: FORMATTED });
-    await waitFor(() => expect(formatButton()).toHaveTextContent(/^Format$/));
+    await waitFor(() => expect(formatButton()).toHaveAccessibleName("Format"));
     expect(field()).toHaveValue(`${MINIFIED} `);
     expect(screen.getByRole("status")).toHaveTextContent(
       "The text changed while formatting. Press Format again."
@@ -273,8 +273,40 @@ describe("CodeFieldUI (#1220)", () => {
     expect(
       await screen.findByText("Couldn't format. Try again.", { selector: "p" })
     ).toBeVisible();
-    expect(formatButton()).toHaveTextContent(/^Format$/);
+    expect(formatButton()).toHaveAccessibleName("Format");
     await userEvent.click(formatButton());
     await waitFor(() => expect(field()).toHaveValue(FORMATTED));
+  });
+
+  it("floats Format over the field's top-right corner, with no Copy unless asked", () => {
+    const { container } = render(<Controlled />);
+    const actions = container.querySelector(
+      "[data-code-field] > [data-code-field-actions]"
+    );
+    expect(actions).toContainElement(formatButton());
+    expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
+  });
+
+  it("copies the field's text with Copy, then says Copied", async () => {
+    const writeText = jest.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const { container } = render(<Controlled copyable />);
+    await userEvent.click(screen.getByRole("button", { name: "Copy code" }));
+    expect(writeText).toHaveBeenCalledWith(MINIFIED);
+    expect(
+      await screen.findByRole("button", { name: "Copied" })
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("offers Copy on a read-only field, without Format", () => {
+    render(<Controlled readOnly copyable />);
+    expect(
+      screen.getByRole("button", { name: "Copy code" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^format/i })).toBeNull();
   });
 });
