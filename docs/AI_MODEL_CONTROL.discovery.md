@@ -129,7 +129,7 @@ A. Refuse on SaaS; endpoints are operator-declared catalog entries only. B. Allo
 Decided: caps are sized for the costliest allowed agent model, with no weighting.
 
 Open:
-- **Which tiers get `byoModelCredentials`.** **Decided: every tier, free `standard` included.** An org paying its own provider costs us no model spend, and the goal is that any org can use the platform. The flag stays on the tier so a custom tier or an operator can still switch it off.
+- **Which tiers get `byoModelCredentials`.** **Decided: `plus`, `pro` and `enterprise`**, not free `standard`. Own keys are a low-cost reason to move from free to paid, and free orgs keep generous caps on the platform's account. The flag lives on the tier, so this is revisited with `tier apply` once client data supports a change.
 - **What a bring-your-own org gets:** `agent` caps are lifted (the per-minute rate stays) while `agent` is on its own account, and `visualize_d3` drops from 80 units to the expensive-tool baseline while `chart_codegen` is.
 - **Residency:** a customer-run model removes our LLM cost from the deal floor.
 - **The pricing re-run needs:**
@@ -174,15 +174,15 @@ A. Not our subprocessor: the org directs the processing under its own contract. 
 - **The defensible differentiators:**
   - (i) a model running **inside the customer's own cluster**, with network-level proof of zero third-party egress (no vendor documents this; Tableau's gateway is closest);
   - (ii) per-feature model choice with an **explicit account per feature and a label on every output**;
-  - (iii) own credentials on every plan, including free (Hex limits them to Enterprise);
+  - (iii) own credentials from Plus, not only enterprise (Hex limits them to Enterprise);
   - (iv) station, view and RBAC scoping of what each model sees.
 
 ## Tradeoff comparison
 
-| | D1 verdicts | D4 two resources | D5 catalog + `byoOnly` | D6 no org endpoints | D8 BYO on every tier | D9 AAD + key ring |
+| | D1 verdicts | D4 two resources | D5 catalog + `byoOnly` | D6 no org endpoints | D8 BYO on Plus+ | D9 AAD + key ring |
 |---|---|---|---|---|---|---|
 | Spreads to | #1176, #1223 | #1179, #1181 | #1176, #1179, #1181 | #1181 | #1177, #1181, #1183 | #1181 |
-| New risk | Prompt tuning per model | None | Catalog upkeep | Lost demand (small) | None to margin (they pay); free orgs gain full AI on their own key | Crypto change touches existing secrets |
+| New risk | Prompt tuning per model | None | Catalog upkeep | Lost demand (small) | None to margin (they pay); revisit with client data | Crypto change touches existing secrets |
 
 ## Recommendation
 
@@ -197,7 +197,7 @@ A. Not our subprocessor: the org directs the processing under its own contract. 
 6. **Endpoints:** org-entered endpoints are refused on SaaS; operator-declared endpoints bypass `guardedFetch`.
 7. **The AI models section:** groups *Portal* and *Connector & view setup*, with *Provider accounts* gated separately. The lost-context warning shows only on an `agent` provider or account change.
 8. **Billing:**
-   - `byoModelCredentials` true on every tier, free included.
+   - `byoModelCredentials` on `plus`, `pro` and `enterprise`.
    - Per role, `agent` caps lift and `visualize_d3` drops to the baseline while that role runs on the org's own account.
    - #1176 enables prompt caching where supported.
 9. **Secrets:** add AAD (org and credential id) and a key ring that honours `v`; return presence and a masked suffix only.
