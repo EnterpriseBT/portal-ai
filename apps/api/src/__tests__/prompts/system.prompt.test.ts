@@ -383,8 +383,9 @@ describe("buildSystemPrompt — tool-caller role (#146)", () => {
     expect(prompt).toMatch(/If no tool fits, say so/i);
   });
 
-  // #1071 (adversarial walk): history marks earlier turns' results, and the
-  // prompt says what the mark means, whatever packs the station carries.
+  // #1071 (adversarial walk): the prompt says an earlier turn's result is
+  // history, whatever packs the station carries. #1226: by position (before
+  // the user's latest message), not a per-result mark.
   it.each([["tag_management"], ["data_query"], ["rbac_management"]])(
     "treats an earlier turn's result as history when %s is enabled",
     (pack) => {
@@ -392,8 +393,10 @@ describe("buildSystemPrompt — tool-caller role (#146)", () => {
         makeContext({ effectiveToolPacks: [pack] })
       );
       expect(prompt).toMatch(/earlier turn's result is history/i);
-      expect(prompt).toContain("`fromEarlierTurn`");
-      expect(prompt).toContain("`[From an earlier turn]`");
+      expect(prompt).toMatch(
+        /every tool result before the user's latest message[^.]*came from an earlier turn/i
+      );
+      expect(prompt).not.toContain("fromEarlierTurn");
       expect(prompt).toMatch(/call the tool again in this turn/i);
       expect(prompt).toMatch(/never say a call was already made this turn/i);
       expect(prompt).toMatch(/its pack isn't on this station/i);

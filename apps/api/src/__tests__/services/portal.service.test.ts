@@ -246,9 +246,13 @@ const {
   renderedBlockReminder,
   changeCardReminder,
   NEXT_TOOL_REMINDER,
-  EARLIER_TURN_PREFIX,
+  EARLIER_RESULTS_REMINDER,
 } = await import("../../services/portal.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
+const { wrapWithModelOutputCap } =
+  await import("../../services/model-output.util.js");
+type ModelOutputTool =
+  import("../../services/model-output.util.js").ModelOutputTool;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1516,34 +1520,26 @@ describe("PortalService", () => {
       expect(Buffer.byteLength(output.value, "utf8")).toBeLessThan(1_000);
     });
 
-    // #1071 (adversarial walk): the model read a previous turn's tag_list /
-    // tag_target_list results as this turn's. Every replayed result says it
-    // is from an earlier turn.
-    it("marks a replayed JSON result as from an earlier turn", async () => {
-      const result = { tags: [{ id: "t1", name: "Finance Ops" }], total: 1 };
-      const messages = [
-        {
-          id: "u1",
-          role: "user",
-          blocks: [{ type: "text", content: "tags?" }],
-        },
+    // #1226 (adversarial walk): a replayed result is exactly what its live
+    // step sent (the cap wrap's toModelOutput), so the next turn reads that
+    // history from the prompt cache. #1071's "from an earlier turn" is said by
+    // position instead (EARLIER_RESULTS_REMINDER, the system prompt).
+    const liveOutput = async (output: unknown) => {
+      const tool: ModelOutputTool = {};
+      wrapWithModelOutputCap({ t: tool });
+      return tool.toModelOutput!({ toolCallId: "tc", input: {}, output });
+    };
+    const replayedOutput = async (toolName: string, content: unknown) => {
+      mockFindById_portal.mockResolvedValue(PORTAL);
+      mockFindByPortal.mockResolvedValue([
+        { id: "u1", role: "user", blocks: [{ type: "text", content: "q" }] },
         {
           id: "a1",
           role: "assistant",
           blocks: [
-            {
-              type: "tool-call",
-              toolCallId: "tc-tags",
-              toolName: "tag_list",
-              input: {},
-            },
-            {
-              type: "tool-result",
-              toolCallId: "tc-tags",
-              toolName: "tag_list",
-              content: result,
-            },
-            { type: "text", content: "One tag." },
+            { type: "tool-call", toolCallId: "tc", toolName, input: {} },
+            { type: "tool-result", toolCallId: "tc", toolName, content },
+            { type: "text", content: "Done." },
           ],
         },
         {
@@ -1551,58 +1547,43 @@ describe("PortalService", () => {
           role: "user",
           blocks: [{ type: "text", content: "again" }],
         },
-      ];
-      mockFindById_portal.mockResolvedValue(PORTAL);
-      mockFindByPortal.mockResolvedValue(messages);
-
+      ]);
       const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
       const toolMsg = coreMessages.find((m) => m.role === "tool") as {
         content: Array<{ output: unknown }>;
       };
+      return toolMsg.content[0].output;
+    };
 
-      expect(toolMsg.content[0].output).toEqual({
+    it("replays a JSON result exactly as the live step sent it", async () => {
+      const result = { tags: [{ id: "t1", name: "Finance Ops" }], total: 1 };
+      expect(await replayedOutput("tag_list", result)).toEqual(
+        await liveOutput(result)
+      );
+      expect(await replayedOutput("tag_list", result)).toEqual({
         type: "json",
-        value: { fromEarlierTurn: true, result },
+        value: result,
       });
     });
 
-    it("prefixes a replayed text result as from an earlier turn", async () => {
-      const messages = [
-        {
-          id: "u1",
-          role: "user",
-          blocks: [{ type: "text", content: "time?" }],
-        },
-        {
-          id: "a1",
-          role: "assistant",
-          blocks: [
-            {
-              type: "tool-call",
-              toolCallId: "tc-t",
-              toolName: "current_time",
-              input: {},
-            },
-            {
-              type: "tool-result",
-              toolCallId: "tc-t",
-              toolName: "current_time",
-              content: "2026-11-24T06:00:00Z",
-            },
-          ],
-        },
-      ];
-      mockFindById_portal.mockResolvedValue(PORTAL);
-      mockFindByPortal.mockResolvedValue(messages);
-
-      const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
-      const toolMsg = coreMessages.find((m) => m.role === "tool") as {
-        content: Array<{ output: unknown }>;
-      };
-
-      expect(toolMsg.content[0].output).toEqual({
+    it("replays a text result exactly as the live step sent it", async () => {
+      const result = "2026-11-24T06:00:00Z";
+      expect(await replayedOutput("current_time", result)).toEqual(
+        await liveOutput(result)
+      );
+      expect(await replayedOutput("current_time", result)).toEqual({
         type: "text",
-        value: `${EARLIER_TURN_PREFIX} 2026-11-24T06:00:00Z`,
+        value: result,
+      });
+    });
+
+    it("replays a capped result exactly as the live step sent it", async () => {
+      const result = { blob: "x".repeat(200_000) };
+      const replayed = await replayedOutput("custom_tool", result);
+      expect(replayed).toEqual(await liveOutput(result));
+      expect(replayed).toMatchObject({
+        type: "json",
+        value: { truncated: true },
       });
     });
 
@@ -3491,6 +3472,101 @@ describe("narrationStepPrep (#1102)", () => {
           text: "<system-reminder>\none\n\ntwo\n</system-reminder>",
         },
       ],
+    });
+  });
+
+  // #1071 / #1226: a replayed result no longer carries its own "earlier turn"
+  // mark, so a step whose history holds one says it after the history.
+  describe("earlier turns' tool results", () => {
+    const HISTORY: ModelMessage[] = [
+      { role: "user", content: "tags?" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "tag_list",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "tag_list",
+            output: { type: "json", value: { total: 1 } },
+          },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "One tag." }] },
+      { role: "user", content: "again" },
+    ];
+    const reminderText = (messages: ModelMessage[]) => {
+      const sent = prep({ messages, steps: [] }).messages;
+      const last = sent[sent.length - 1] as {
+        content: Array<{ text: string }>;
+      };
+      return last.content[0].text;
+    };
+
+    it("adds the earlier-results reminder first when history holds a tool result", () => {
+      expect(prep({ messages: HISTORY, steps: [] })).toEqual({
+        messages: [
+          ...HISTORY,
+          stepReminderMessage([EARLIER_RESULTS_REMINDER, NEXT_TOOL_REMINDER]),
+        ],
+      });
+    });
+
+    it("keeps it on later steps of the turn, after this turn's own results", () => {
+      const thisTurn: ModelMessage[] = [
+        ...HISTORY,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "tc2",
+              toolName: "tag_list",
+              input: {},
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "tc2",
+              toolName: "tag_list",
+              output: { type: "json", value: { total: 2 } },
+            },
+          ],
+        },
+      ];
+      expect(reminderText(thisTurn)).toContain(EARLIER_RESULTS_REMINDER);
+    });
+
+    it("leaves it out when only this turn has tool results", () => {
+      const thisTurnOnly: ModelMessage[] = [
+        { role: "user", content: "tags?" },
+        ...HISTORY.slice(1, 3),
+      ];
+      expect(reminderText(thisTurnOnly)).not.toContain(
+        EARLIER_RESULTS_REMINDER
+      );
+      expect(reminderText(MESSAGES)).not.toContain(EARLIER_RESULTS_REMINDER);
+    });
+
+    it("says the results are from earlier turns and to call the tool again", () => {
+      expect(EARLIER_RESULTS_REMINDER).toMatch(
+        /before the user's latest message come from earlier turns/
+      );
+      expect(EARLIER_RESULTS_REMINDER).toMatch(/call the tool in this turn/);
     });
   });
 });

@@ -269,6 +269,36 @@ export const NEXT_TOOL_REMINDER =
   "explanation for your reply after your last tool call.";
 
 /**
+ * The reminder for every step of a turn whose history holds tool results from
+ * earlier turns (#1071, moved by #1226). Replayed results used to carry the
+ * mark themselves (`{ fromEarlierTurn: true, result }`), which made each one
+ * differ from what its live step sent, so the turn after any tool call
+ * rewrote that history at the cache-write price instead of reading it.
+ * History now replays results byte for byte, and the mark is positional:
+ * this reminder, sent after the history, and the system prompt's rule.
+ */
+export const EARLIER_RESULTS_REMINDER =
+  "Tool results before the user's latest message come from earlier turns. " +
+  "They were true when that turn ran, not necessarily now. To list, check " +
+  "or act on something again, call the tool in this turn; never say a call " +
+  "was made this turn unless you made it in this turn.";
+
+/** Whether a step's history holds a tool result from an earlier turn: a tool
+ *  message before the user's latest message. */
+function hasEarlierToolResults(messages: readonly ModelMessage[]): boolean {
+  let latestUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") {
+      latestUser = i;
+      break;
+    }
+  }
+  return messages
+    .slice(0, Math.max(latestUser, 0))
+    .some((m) => m.role === "tool");
+}
+
+/**
  * One step's reminders as the message sent after the step's history (#1226).
  * It goes last so the system prompt and every message before it stay
  * byte-identical from step to step, and keep their cache, while the
@@ -308,8 +338,14 @@ export function narrationStepPrep() {
     }>;
     messages: ModelMessage[];
   }): { messages: ModelMessage[] } => {
+    const earlier = hasEarlierToolResults(messages);
     const withReminders = (reminders: string[]) => ({
-      messages: [...messages, stepReminderMessage(reminders)],
+      messages: [
+        ...messages,
+        stepReminderMessage(
+          earlier ? [EARLIER_RESULTS_REMINDER, ...reminders] : reminders
+        ),
+      ],
     });
     const last = steps[steps.length - 1];
     if (!last) return withReminders([NEXT_TOOL_REMINDER]);
@@ -1451,30 +1487,18 @@ function storedSummary(toolName: string, content: unknown): string | null {
     : null;
 }
 
-/** Prefixes a replayed text result (see {@link replayResult}). */
-export const EARLIER_TURN_PREFIX = "[From an earlier turn]";
-
 /**
  * #726: a recent turn's tool result as the model reads it on replay — the same
  * projection the live step sent (`toModelOutput`), so the model's account of
  * a result doesn't change between turns. A row result is its stored summary.
  *
- * #1071 (adversarial walk): every replayed result is from an earlier turn,
- * and it says so. Unmarked, the model took a previous turn's `tag_list` and
- * `tag_target_list` results for this turn's ("Already done this turn"),
- * naming a station deleted since and a pack removed since. A row summary
- * already reads "[Previous … result: …]"; anything else is wrapped as
- * `{ fromEarlierTurn: true, result }`, or prefixed when it's text, and the
- * prompt says what the mark means.
+ * #1226: byte for byte what the live step sent, so the next turn reads that
+ * history from the prompt cache instead of rewriting it. That it is from an
+ * earlier turn (#1071) is said by its position, before the user's latest
+ * message: {@link EARLIER_RESULTS_REMINDER} and the system prompt's rule.
  */
 function replayResult(toolName: string, content: unknown): unknown {
-  const summary = storedSummary(toolName, content);
-  if (summary) return summary;
-  const view = toModelView(content);
-  if (view === undefined) return view;
-  return typeof view === "string"
-    ? `${EARLIER_TURN_PREFIX} ${view}`
-    : { fromEarlierTurn: true, result: view };
+  return storedSummary(toolName, content) ?? toModelView(content);
 }
 
 /**
@@ -1619,10 +1643,12 @@ function reconstructModelMessages(
           ? summarizeToolResult(toolName, block.content)
           : replayResult(toolName, block.content);
 
+        // The SDK's default model output (`defaultModelOutput`), so a replay
+        // matches the live step: text for a string, else JSON, null for none.
         const output =
           typeof raw === "string"
             ? { type: "text" as const, value: raw }
-            : { type: "json" as const, value: raw };
+            : { type: "json" as const, value: raw ?? null };
 
         pendingResults.push({
           type: "tool-result",

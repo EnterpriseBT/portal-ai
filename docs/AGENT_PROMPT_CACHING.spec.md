@@ -36,6 +36,22 @@ This spec pins how the `agent` and `chart_codegen` roles ask the provider to cac
 4. **Tests:** `cacheMarkers` returns `tail`; the stream cases expect `message:<last>` in place of `request`; two new cases cover an appended message (unmarked, the step's last input message marked) and a replaced message list (no tail); the narration unit and contract tests read the reminders from the last message and assert the system prompt is identical on every step.
 5. **Acceptance addition:** in a turn whose second step follows a rendered block, that step reads the history as well as the prefix (its read exceeds the prefix size P).
 
+## Amendment (adversarial walk, 2026-12-07)
+
+The walk found that the first turn after any turn that used tools read only the prefix and about 350 tokens of history. Replayed tool results carried #1071's per-result mark (`{ fromEarlierTurn: true, result }`, or a `[From an earlier turn]` prefix on text), so they never matched what the live step had sent, and everything after the turn's first tool call was rewritten at 1.25× instead of read at 0.1×. This supersedes the parts of the surface above where they differ:
+
+1. **Replay sends each result exactly as its live step did.** `replayResult` returns the stored summary for a row result, else `toModelView(content)`, with no wrapper and no prefix. The tool message uses the SDK's default model output (text for a string, JSON otherwise, `null` for none), matching `wrapWithModelOutputCap`. `EARLIER_TURN_PREFIX` is removed.
+2. **"From an earlier turn" is said by position.**
+   - `EARLIER_RESULTS_REMINDER` joins a step's reminders, first, whenever its messages hold a tool message before the user's latest message. It goes after the history, so it costs nothing cached.
+   - The system prompt's rule says that every tool result before the user's latest message came from an earlier turn, a row result's "[Previous … result …]" included.
+3. **What still changes bytes:**
+   - A result whose rows aren't stored (#1038) replays as its summary.
+   - A result older than the full-results window is summarized when the window moves.
+   - A tool's own `toModelOutput` shape is not stored.
+
+   Each costs one history rewrite, then reads resume.
+4. **Tests:** replay equals the cap wrap's live output for a JSON, a text and a capped result. The narration step adds the reminder when history holds an earlier tool result, keeps it on later steps, and leaves it out otherwise. The system prompt states the positional rule and no longer names `fromEarlierTurn`.
+
 ## Scope
 
 ### In scope
