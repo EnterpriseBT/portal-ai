@@ -103,7 +103,7 @@ export function assertAiModelConfig(env?: AiModelEnv): void;
 
 | Role | `defaultModelId` | `reasoning` | `timeout` | `maxRetries` |
 |---|---|---|---|---|
-| `agent` | `claude-sonnet-4-6` | — | `{ stepMs: 180_000, chunkMs: 60_000 }` | 3 |
+| `agent` | `claude-sonnet-4-6` | — | none (code review: the SDK's step and chunk timers also run while tools execute, so they ended turns mid-tool) | 3 |
 | `chart_codegen` | `claude-opus-4-8` | `high` | `180_000` | 2 |
 | `spreadsheet_interpret` | `claude-haiku-4-5-20251001` | — | `30_000` | 2 |
 | `api_field_classifier` | `claude-haiku-4-5-20251001` | — | `30_000` | 2 |
@@ -165,7 +165,7 @@ How the wrappers behave:
   - With a test model set for the role, it returns that model with the role's real call settings, and the attribution's `modelId` is the configured id.
   - Otherwise it returns `getAnthropic()(roleModel(role).model)`.
   - `organizationId` is accepted and unused.
-- **Timeouts and retries:** every wrapper applies `maxRetries` and `providerOptions` from `callSettings`; a caller can't pass them, because they are omitted from the argument types. A **total** timeout is enforced by the wrapper itself, with an abort signal on its own timer: the SDK's `generateObject` ignores `timeout`, and one timer for both single-shot wrappers keeps them identical (found in slice 3). `stream` passes the agent's `{ stepMs, chunkMs }` to the SDK, which supports them for `streamText`.
+- **Timeouts and retries:** every wrapper applies `maxRetries` and `providerOptions` from `callSettings`; a caller can't pass them, because they are omitted from the argument types. A **total** timeout is enforced by the wrapper itself, with an abort signal on its own timer: the SDK's `generateObject` ignores `timeout`, and one timer for both single-shot wrappers keeps them identical (found in slice 3). `stream` passes no timeout for the agent: in AI SDK 6.0.280 the step and chunk timers run until the step's tools finish, so a slow tool (`visualize_d3`) would end the turn (found in code review). Each tool bounds its own work.
 - **`generateText` / `generateObject`:**
   - They await the SDK call, then log one `ai.usage` line.
   - On a throw they log one `ai.error` line and rethrow `toAiCallError(role, err)`.
@@ -180,7 +180,7 @@ How the wrappers behave:
 ### `AiCallError` (exported from `ai.service.ts`)
 
 ```ts
-export type AiCallErrorKind = "timeout" | "unavailable" | "auth" | "invalid_output" | "provider_error";
+export type AiCallErrorKind = "timeout" | "unavailable" | "auth" | "invalid_output" | "provider_error" | "cancelled";
 export class AiCallError extends Error {
   readonly name = "AiCallError";
   constructor(readonly role: AiModelRole, readonly kind: AiCallErrorKind, options?: ErrorOptions);
@@ -192,6 +192,7 @@ Classification unwraps a `RetryError` to its `lastError` first, then:
 
 | Condition | `kind` | Message |
 |---|---|---|
+| The caller's own `abortSignal` was aborted (added in code review) | `cancelled` | The request was cancelled. |
 | Error `name` is `AbortError` or `TimeoutError`, or the timeout signal fired | `timeout` | The AI model took too long to respond. Try again. |
 | `APICallError` with status 429, 503 or 529 | `unavailable` | The AI service is busy right now. Try again in a moment. |
 | `APICallError` with status 401 or 403 | `auth` | The AI service isn't set up correctly. Contact your administrator. |
@@ -376,7 +377,7 @@ Run from each package: `npm run test:unit -- --testPathPattern <file>` and, for 
 - [ ] `INTERPRET_CLASSIFIER_MODEL` / `INTERPRET_AXIS_NAME_MODEL` are read nowhere and documented nowhere.
 - [ ] No file in `apps/api/src` other than `ai.service.ts` and `ai-models.config.ts` imports a provider package, references `providerOptions`, or calls `streamText` / `generateText` / `generateObject`. The guard enforces it.
 - [ ] Every model call logs one `ai.usage` line with role, model, account, organization and token counts, the agent loop included.
-- [ ] Every model call carries its role's timeout. A hung call fails with the timeout message.
+- [ ] Every single-shot model call carries its role's timeout, and a hung one fails with the timeout message. The agent stream has none, so a tool can run as long as it needs.
 - [ ] No provider error text reaches the agent stream, a tool result or an HTTP body.
 - [ ] The per-file AI seams and the two `__set…ForTesting` setters are gone, and every AI test uses `setModelForTesting`.
 - [ ] The provider is still Anthropic, through `ANTHROPIC_BASE_URL` when it is set, and nothing changes for users beyond the error wording.

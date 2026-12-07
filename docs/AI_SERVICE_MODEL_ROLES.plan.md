@@ -212,6 +212,8 @@ This slice moves the four `generateObject` callers onto `AiService.generateObjec
 
 **Risk:** stream-mock fidelity. The old tests stubbed `fullStream` directly; a `MockLanguageModelV3` stream goes through the real SDK, so a test that relied on an impossible chunk order will need rewriting. That is a fidelity gain, but note any case whose assertion changed meaning.
 
+**As built (code review):** the agent role has no timeout. In AI SDK 6.0.280 the step and chunk timers also run while the step's tools execute, so `{ stepMs, chunkMs }` ended a turn in the middle of a slow tool; `ai.service.test.ts` now pins a four-minute tool finishing. A caller's own abort is `cancelled`, not `timeout`; `visualize_d3` passes the turn's abort signal to codegen; a failure in the portal's own chunk handling sends its own fixed copy instead of the AI service's.
+
 **As built:** `portal.service.test.ts` mocks `AiService.stream` (the boundary `PortalService` now calls) instead of moving to `mockStreamModel`. Its cases script `fullStream` chunks that no real SDK stream emits (a `tool-result` with no tool run), so a mock-model rewrite would have dropped unit-level coverage of the chunk handlers. The real-SDK path stays pinned by the two contract tests, and the wrapper by `ai.service.test.ts`. This replaces a jest module mock that was already there (`ai`), not a production seam.
 
 ---

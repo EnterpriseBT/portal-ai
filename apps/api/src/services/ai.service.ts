@@ -73,7 +73,8 @@ export type AiCallErrorKind =
   | "unavailable"
   | "auth"
   | "invalid_output"
-  | "provider_error";
+  | "provider_error"
+  | "cancelled";
 
 export const AI_CALL_ERROR_MESSAGES: Record<AiCallErrorKind, string> = {
   timeout: "The AI model took too long to respond. Try again.",
@@ -82,6 +83,7 @@ export const AI_CALL_ERROR_MESSAGES: Record<AiCallErrorKind, string> = {
   invalid_output:
     "The AI model returned a response that couldn't be used. Try again.",
   provider_error: "The AI service returned an error. Try again.",
+  cancelled: "The request was cancelled.",
 };
 
 /** A failed model call. `message` is always fixed copy; the provider's error
@@ -140,7 +142,7 @@ type ProviderOptions = NonNullable<
 export interface ResolvedModel {
   model: LanguageModel;
   callSettings: {
-    timeout: AiTimeout;
+    timeout?: AiTimeout;
     maxRetries: number;
     providerOptions?: ProviderOptions;
   };
@@ -223,8 +225,8 @@ function logError(
  * the SDK: `generateObject` ignores `timeout`, and one timer for both
  * single-shot wrappers keeps the behaviour identical.
  */
-function totalTimeoutMs(timeout: AiTimeout): number | undefined {
-  return typeof timeout === "number" ? timeout : timeout.totalMs;
+function totalTimeoutMs(timeout: AiTimeout | undefined): number | undefined {
+  return typeof timeout === "number" ? timeout : timeout?.totalMs;
 }
 
 function withTimeout(
@@ -260,7 +262,9 @@ export class AiService {
     return {
       model,
       callSettings: {
-        timeout: settings.timeout,
+        ...(settings.timeout !== undefined
+          ? { timeout: settings.timeout }
+          : {}),
         maxRetries: settings.maxRetries,
         ...(settings.reasoning
           ? { providerOptions: reasoningOptions(settings.reasoning) }
@@ -279,6 +283,19 @@ export class AiService {
   static toAiCallError(role: AiModelRole, err: unknown): AiCallError {
     if (err instanceof AiCallError) return err;
     return new AiCallError(role, classify(err), { cause: err });
+  }
+
+  /** As toAiCallError, but a failure after the caller aborted its own signal
+   *  is `cancelled`, not a timeout. */
+  private static failure(
+    role: AiModelRole,
+    err: unknown,
+    callerSignal: AbortSignal | undefined
+  ): AiCallError {
+    if (callerSignal?.aborted && !(err instanceof AiCallError)) {
+      return new AiCallError(role, "cancelled", { cause: err });
+    }
+    return AiService.toAiCallError(role, err);
   }
 
   /** Streams a multi-step call (the agent loop). Returns synchronously, so
@@ -310,7 +327,7 @@ export class AiService {
         logError(
           attribution,
           organizationId,
-          classify(event.error),
+          AiService.failure(role, event.error, rest.abortSignal).kind,
           event.error,
           started
         );
@@ -345,7 +362,7 @@ export class AiService {
       logUsage(attribution, organizationId, result.totalUsage, started);
       return { result, attribution };
     } catch (err) {
-      const error = AiService.toAiCallError(role, err);
+      const error = AiService.failure(role, err, abortSignal);
       logError(attribution, organizationId, error.kind, err, started);
       throw error;
     } finally {
@@ -390,7 +407,7 @@ export class AiService {
         attribution,
       };
     } catch (err) {
-      const error = AiService.toAiCallError(role, err);
+      const error = AiService.failure(role, err, abortSignal);
       logError(attribution, organizationId, error.kind, err, started);
       throw error;
     } finally {

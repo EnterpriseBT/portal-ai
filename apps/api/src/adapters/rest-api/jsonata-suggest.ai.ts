@@ -43,9 +43,8 @@ const SuggesterResponseSchema = z.object({
  * lazily on first read so module load doesn't touch the Anthropic
  * provider in tests that never invoke the route.
  *
- * Mutable so tests can swap in a stub via
- * `__setJsonataSuggesterForTesting`. Mirrors the `probeCache` /
- * `columnClassifier` deps on `rest-api.adapter.ts`.
+ * Tests serve its model role from a mock with
+ * `AiService.setModelForTesting("api_transform_suggester", …)` (#1172).
  */
 let _suggester: JsonataSuggester | null = null;
 

@@ -347,6 +347,11 @@ export function asToolInput(value: unknown): Record<string, unknown> {
 }
 
 /** Handle a text-delta chunk: accumulate text and send SSE. */
+/** Sent when the turn fails in our own handling rather than in the model
+ *  call (#1172); fixed copy, like the AI service's. */
+export const PORTAL_TURN_FAILED_MESSAGE =
+  "Something went wrong while answering. Try again.";
+
 function handleTextDelta(ctx: StreamContext, text: string): void {
   ctx.currentText += text;
   const event: DeltaEvent = { type: "delta", content: text };
@@ -1199,8 +1204,12 @@ export class PortalService {
       invalidToolCalls: new Map(),
     };
 
+    // Set while one of our own handlers runs, so a failure there isn't
+    // reported as the AI service's (#1172).
+    let handling = false;
     try {
       for await (const chunk of result.fullStream) {
+        handling = true;
         if (chunk.type === "text-delta") {
           handleTextDelta(ctx, chunk.text);
         } else if (chunk.type === "tool-call") {
@@ -1228,9 +1237,15 @@ export class PortalService {
             ctx.currentText = "";
           }
         }
+        handling = false;
       }
     } catch (error) {
-      // Thrown errors (e.g. network failures, validation) also land here.
+      if (handling) {
+        logger.error({ portalId, error }, "Portal stream handler failed");
+        sse.sendError(PORTAL_TURN_FAILED_MESSAGE);
+        return;
+      }
+      // The stream itself threw (a network failure, a provider error).
       logger.error({ portalId, error }, "AI stream error");
       sse.sendError(AiService.toAiCallError("agent", error).message);
       return;

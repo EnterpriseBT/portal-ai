@@ -131,7 +131,13 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
     // Codegen runs on the chart_codegen model role (#1172): Opus 4.8 at
     // high reasoning effort by default, which VISUALIZE_D3_UNITS_PER_CALL
     // was sized from.
-    const generateCode = async (args: { system: string; prompt: string }) =>
+    // The turn's abort signal rides along, so an aborted turn stops a
+    // codegen call instead of leaving it running (and billed).
+    const generateCode = async (args: {
+      system: string;
+      prompt: string;
+      abortSignal?: AbortSignal;
+    }) =>
       (
         await AiService.generateText({
           role: "chart_codegen",
@@ -143,7 +149,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
     return tool({
       description: this.description,
       inputSchema: this.schema,
-      execute: async (input) => {
+      execute: async (input, options) => {
         const { sql, instruction, title, summary } = this.validate(input);
 
         const delivery = await resolveSqlDelivery(
@@ -166,6 +172,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
           let program: string;
           try {
             const raw = await generateCode({
+              abortSignal: options?.abortSignal,
               system: VISUALIZE_D3_CODEGEN_SYSTEM,
               prompt: buildCodegenPrompt({
                 instruction,

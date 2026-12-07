@@ -11,6 +11,8 @@ import {
   JSONParseError,
   NoObjectGeneratedError,
   RetryError,
+  stepCountIs,
+  tool,
 } from "ai";
 import { z } from "zod";
 
@@ -21,6 +23,7 @@ import {
   mockStreamModel,
   mockTextModel,
   textStep,
+  toolCallStep,
 } from "../helpers/ai-mock-model.util.js";
 
 const logInfo = jest.fn();
@@ -137,12 +140,12 @@ describe("AiService model roles (#1172)", () => {
     });
 
     it("takes timeouts and retries from the role table", () => {
-      expect(
-        AiService.resolveModel({ role: "agent" }).callSettings
-      ).toMatchObject({
-        timeout: { stepMs: 180_000, chunkMs: 60_000 },
-        maxRetries: 3,
-      });
+      const agent = AiService.resolveModel({ role: "agent" }).callSettings;
+      expect(agent).toMatchObject({ maxRetries: 3 });
+      // The SDK's step and chunk timers also run while a tool executes, so
+      // they would end a turn mid-tool; the agent has no timeout (code
+      // review, #1172).
+      expect(agent).not.toHaveProperty("timeout");
       expect(
         AiService.resolveModel({ role: "view_filter_suggester" }).callSettings
       ).toMatchObject({ timeout: 30_000, maxRetries: 2 });
@@ -229,6 +232,25 @@ describe("AiService model roles (#1172)", () => {
       expect((err as Error).message).toBe(AI_CALL_ERROR_MESSAGES.timeout);
     });
 
+    it("reports a caller's own abort as cancelled, not as a timeout", async () => {
+      AiService.setModelForTesting("api_field_classifier", mockHangingModel());
+      const caller = new AbortController();
+      const call = AiService.generateObject({
+        role: "api_field_classifier",
+        schema,
+        prompt: "p",
+        abortSignal: caller.signal,
+      });
+      caller.abort();
+      const err = await call.catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AiCallError);
+      expect((err as InstanceType<typeof AiCallError>).kind).toBe("cancelled");
+      expect((err as Error).message).toBe(AI_CALL_ERROR_MESSAGES.cancelled);
+      expect(logged(logWarn, "ai.error")[0]).toMatchObject({
+        kind: "cancelled",
+      });
+    });
+
     it("never lets the provider's text out, and logs the sanitized error once", async () => {
       AiService.setModelForTesting(
         "api_transform_suggester",
@@ -293,6 +315,19 @@ describe("AiService model roles (#1172)", () => {
       });
     });
 
+    it("reports a caller's own abort as cancelled", async () => {
+      AiService.setModelForTesting("chart_codegen", mockHangingModel());
+      const caller = new AbortController();
+      const call = AiService.generateText({
+        role: "chart_codegen",
+        prompt: "p",
+        abortSignal: caller.signal,
+      });
+      caller.abort();
+      const err = await call.catch((e: unknown) => e);
+      expect((err as InstanceType<typeof AiCallError>).kind).toBe("cancelled");
+    });
+
     it("fails a hung call with the timeout message", async () => {
       jest.useFakeTimers();
       AiService.setModelForTesting("chart_codegen", mockHangingModel());
@@ -345,6 +380,38 @@ describe("AiService model roles (#1172)", () => {
       });
     });
 
+    it("lets a tool run longer than a minute without ending the turn", async () => {
+      jest.useFakeTimers();
+      AiService.setModelForTesting(
+        "agent",
+        mockStreamModel([toolCallStep("slow", {}), textStep("done")])
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        prompt: "hello",
+        stopWhen: stepCountIs(3),
+        tools: {
+          slow: tool({
+            inputSchema: z.object({}),
+            execute: () =>
+              new Promise<string>((resolve) =>
+                setTimeout(() => resolve("ok"), 240_000)
+              ),
+          }),
+        },
+      });
+      const parts: string[] = [];
+      const drained = (async () => {
+        for await (const part of result.fullStream) parts.push(part.type);
+      })();
+      await jest.advanceTimersByTimeAsync(241_000);
+      await drained;
+      expect(parts).not.toContain("error");
+      expect(parts).not.toContain("abort");
+      expect(parts).toContain("tool-result");
+      expect(await result.text).toBe("done");
+    });
+
     it("logs ai.error when the stream fails", async () => {
       AiService.setModelForTesting("agent", mockErrorModel(apiError(529)));
       const { result } = AiService.stream({ role: "agent", prompt: "hello" });
@@ -376,6 +443,12 @@ describe("AiService model roles (#1172)", () => {
       [500, "provider_error"],
     ])("classifies HTTP %i as %s", (status, expected) => {
       expect(kind(apiError(status))).toBe(expected);
+    });
+
+    it("has fixed copy for every kind, cancelled included", () => {
+      expect(AI_CALL_ERROR_MESSAGES.cancelled).toBe(
+        "The request was cancelled."
+      );
     });
 
     it("classifies timeouts and aborts", () => {

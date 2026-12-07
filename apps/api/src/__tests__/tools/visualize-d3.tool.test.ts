@@ -6,9 +6,13 @@ import {
 } from "../../services/ai.service.js";
 import { VisualizeD3Tool } from "../../tools/visualize-d3.tool.js";
 import type { VisualizeD3Deps } from "../../tools/visualize-d3.tool.js";
-import { mockModelFromGenerateText } from "../helpers/ai-mock-model.util.js";
+import {
+  mockModelFromGenerateText,
+  mockTextModel,
+} from "../helpers/ai-mock-model.util.js";
 
-// The tool composes resolveSqlDelivery (#164) + AiService.generateCode (#269).
+// The tool composes resolveSqlDelivery (#164) + codegen on the chart_codegen
+// model role (#269, #1172).
 // Both are injected via build()'s deps seam so the test drives the branches
 // without a live SQL run or model call.
 
@@ -83,6 +87,28 @@ function buildTool({
 }
 
 describe("VisualizeD3Tool.execute (#269)", () => {
+  it("passes the turn's abort signal to codegen, so an aborted turn stops it (#1172)", async () => {
+    const model = mockTextModel(PROGRAM);
+    AiService.setModelForTesting("chart_codegen", model);
+    const built = new VisualizeD3Tool().build("station-1", "org-1", "user-1", {
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    }) as unknown as {
+      execute: (
+        a: unknown,
+        o: { abortSignal: AbortSignal }
+      ) => Promise<unknown>;
+    };
+    const turn = new AbortController();
+    await built.execute(
+      { summary: SUMMARY, sql: "SELECT ...", instruction: "bar chart" },
+      { abortSignal: turn.signal }
+    );
+    const signal = model.doGenerateCalls[0].abortSignal!;
+    expect(signal.aborted).toBe(false);
+    turn.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
   it("inline delivery + valid program → d3 block with inline rows; codegen sees schema+sample, not the full rows", async () => {
     const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
       async () => PROGRAM

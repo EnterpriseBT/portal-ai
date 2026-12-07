@@ -49,7 +49,8 @@ export type AiTimeout =
 export interface AiRoleSettings {
   defaultModelId: string;
   reasoning?: AiReasoning;
-  timeout: AiTimeout;
+  /** Absent: the call has no time limit of its own. */
+  timeout?: AiTimeout;
   maxRetries: number;
 }
 
@@ -58,11 +59,11 @@ const SETUP_TIMEOUT_MS = 30_000;
 export const AI_ROLE_SETTINGS: Record<AiModelRole, AiRoleSettings> = {
   // The agent turn caps (#498) were sized from Sonnet 4.6's cost. Changing
   // this role's model in prod means re-running docs/TIER_PRICING_MODEL.md §7.
-  // No total cap: a 10-step turn with tools is legitimately long; the chunk
-  // limit catches a stalled stream.
+  // No timeout: the AI SDK's step and chunk timers keep running while the
+  // step's tools execute, so they would end a turn in the middle of a slow
+  // tool (visualize_d3, a webhook). Each tool bounds its own work instead.
   agent: {
     defaultModelId: "claude-sonnet-4-6",
-    timeout: { stepMs: 180_000, chunkMs: 60_000 },
     maxRetries: 3,
   },
   // VISUALIZE_D3_UNITS_PER_CALL (tools/visualize-d3.tool.ts) was sized from

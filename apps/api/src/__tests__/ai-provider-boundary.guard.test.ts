@@ -24,7 +24,20 @@ const ALLOWED = new Set([
 ]);
 
 /** The SDK functions that make a model call. */
-const MODEL_CALLS = new Set(["streamText", "generateText", "generateObject"]);
+const MODEL_CALLS = new Set([
+  "streamText",
+  "generateText",
+  "generateObject",
+  "streamObject",
+  "embed",
+  "embedMany",
+  "generateImage",
+  "experimental_generateImage",
+  "generateSpeech",
+  "experimental_generateSpeech",
+  "transcribe",
+  "experimental_transcribe",
+]);
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -67,6 +80,11 @@ export function violations(path: string, source: string): string[] {
       }
     }
   }
+  for (const m of source.matchAll(
+    /import\s+\*\s+as\s+\w+\s+from\s*["']ai["']/g
+  )) {
+    at(m.index!, 'imports the whole "ai" module');
+  }
   return found;
 }
 
@@ -98,6 +116,20 @@ describe("AI provider boundary (#1172)", () => {
     expect(found).toEqual([
       "x.ts:1: uses AiService.providers.anthropic",
       "x.ts:2: sets providerOptions",
+    ]);
+  });
+
+  it("flags every SDK model call and a namespace import of ai", () => {
+    const found = violations(
+      "x.ts",
+      'import { streamObject, embed, embedMany } from "ai";\nimport { experimental_generateImage } from "ai";\nimport * as ai from "ai";\n'
+    );
+    expect(found).toEqual([
+      'x.ts:1: imports streamObject from "ai"',
+      'x.ts:1: imports embed from "ai"',
+      'x.ts:1: imports embedMany from "ai"',
+      'x.ts:2: imports experimental_generateImage from "ai"',
+      'x.ts:3: imports the whole "ai" module',
     ]);
   });
 

@@ -1704,6 +1704,31 @@ describe("PortalService", () => {
       expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
     });
 
+    it("doesn't blame the AI service when handling a chunk fails (#1172)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "text-delta", text: "Hi" }]),
+      });
+      const sse = {
+        send: jest.fn(() => {
+          throw new Error("write after end");
+        }),
+        end: jest.fn(),
+        sendError: jest.fn(),
+      };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      expect(mockToAiCallError).not.toHaveBeenCalled();
+      expect(sse.sendError).toHaveBeenCalledWith(
+        "Something went wrong while answering. Try again."
+      );
+    });
+
     it("streams delta events and sends done on completion", async () => {
       const chunks = [
         { type: "text-delta", text: "Hello " },

@@ -345,6 +345,48 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "map failed to load",
     ],
   },
+  {
+    symptom: "An AI feature says the model took too long or is busy",
+    cause:
+      'The assistant, chart building, spreadsheet reading and the connector and view suggestions each call an AI model. "The AI model took too long to respond" means the call ran past its time limit; "The AI service is busy right now" means the model provider was overloaded or rate-limited the request. Neither is caused by your data, and nothing was saved from the failed call.',
+    fix: "Wait a moment and try again. If it keeps happening, try a shorter request (a smaller sample, fewer columns, a simpler chart), and report it with the time it happened if it persists.",
+    aliases: [
+      "ai took too long",
+      "model took too long to respond",
+      "ai service is busy",
+      "ai timeout",
+      "ai overloaded",
+      "try again in a moment",
+    ],
+  },
+  {
+    symptom: "An AI feature says the AI service isn't set up correctly",
+    cause:
+      "The AI model provider refused the platform's credentials, so no AI feature can run until they're fixed. It's a configuration problem on the platform's side, not something in your account or data.",
+    fix: "Report it, with the time it happened. On a self-hosted installation, the people who run it should check the AI provider key and address the installation is configured with. Features that don't use AI keep working meanwhile.",
+    aliases: [
+      "ai service isn't set up correctly",
+      "ai not configured",
+      "ai credentials refused",
+      "ai authentication error",
+      "contact your administrator ai",
+    ],
+  },
+  {
+    symptom:
+      "An AI feature says the AI service returned an error or an unusable response",
+    cause:
+      '"The AI service returned an error" means the model provider rejected or failed the request. "The AI model returned a response that couldn\'t be used" means the model answered, but not in the form the feature needs (for example a transform or filter it couldn\'t read). Neither leaves anything half-saved.',
+    fix: "Try again: the next answer is often usable. For a transform or view filter suggestion, rewording your description or writing the expression by hand also works. If the same request fails every time, report it with the time it happened.",
+    aliases: [
+      "ai returned an error",
+      "ai service error",
+      "response couldn't be used",
+      "suggest transform failed",
+      "suggest filter failed",
+      "suggestion failed",
+    ],
+  },
 ];
 
 /**

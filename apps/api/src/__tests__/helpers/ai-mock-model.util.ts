@@ -163,9 +163,9 @@ export function mockErrorModel(error: unknown): MockLanguageModelV3 {
 export function mockHangingModel(): MockLanguageModelV3 {
   const hang = (options: { abortSignal?: AbortSignal }) =>
     new Promise<never>((_, reject) => {
-      options.abortSignal?.addEventListener("abort", () =>
-        reject(options.abortSignal!.reason)
-      );
+      const signal = options.abortSignal;
+      if (signal?.aborted) return reject(signal.reason);
+      signal?.addEventListener("abort", () => reject(signal.reason));
     });
   return new MockLanguageModelV3({
     doGenerate: hang,

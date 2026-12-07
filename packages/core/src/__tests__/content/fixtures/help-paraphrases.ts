@@ -8,6 +8,27 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1172: the AI service's fixed error messages.
+  {
+    query: "the ai took too long to respond",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-model-took-too-long-or-is-busy",
+  },
+  {
+    query: "assistant says the ai service is busy",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-model-took-too-long-or-is-busy",
+  },
+  {
+    query: "ai service isn't set up correctly",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-ai-service-isn-t-set-up-correctly",
+  },
+  {
+    query: "suggest transform returned an error",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-ai-service-returned-an-error-or-an-unusable-response",
+  },
   // #1131: a chart or map whose code failed to download.
   {
     query: "my map couldn't load in the portal",
