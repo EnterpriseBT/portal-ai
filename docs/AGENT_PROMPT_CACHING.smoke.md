@@ -63,6 +63,11 @@ On an agent line the numbers are summed over the turn's steps.
 - [ ] That turn's `agent` line still has `cacheReadTokens ≥ P`, because the 1h prefix outlived the 5m history entry. It may show a `cacheWrite5mTokens` rewrite of the history, which is expected. — backend
 - [ ] Across §1–§2 there is no `ai.error` and no 400. — backend
 
+### §2c — The step after a rendered block reads the history (spec amendment)
+
+- [ ] In a new portal, send the §1 prompt, then **"Without using any tools, write about 600 words on good practices for naming columns in a sales dataset."** (about 1K tokens of history), then within 5 minutes **"Make a bar chart of these sales by city: London 120, Arlington 85, Paris 60, Tokyo 140."**
+- [ ] The chart turn's `agent` line has `cacheReadTokens` greater than `2 × P` by at least the long answer's `outputTokens`: its second step, after the chart rendered, read the history and not just the prefix. Its `uncachedInputTokens` is only the reminders (under ~200). — backend
+
 ## §3 — Chart codegen: two charts within 5 minutes
 
 - [ ] In a portal on the station, send **"Make a bar chart of total amount by city"** (or the same shape over the entity you chose). A chart renders.
