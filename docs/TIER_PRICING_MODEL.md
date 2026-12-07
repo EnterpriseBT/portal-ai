@@ -101,16 +101,18 @@ What the walk shows:
 
 | Part | Before #1232 | After #1232 |
 |---|---|---|
-| Tool block | 29,195 | 25,272 (2,657 of it tool-use overhead no single tool carries) |
-| System prompt, stable | 8,840 (one part) | 6,348 |
-| System prompt, variable | — | 782 |
-| **Prefix** | **38,035** | **32,402** |
+| Tool block | 29,195 | 25,421 (2,657 of it tool-use overhead no single tool carries) |
+| System prompt, stable | 8,840 (one part) | 6,408 |
+| System prompt, variable | — | 786 |
+| **Prefix** | **38,035** | **32,615** |
+
+The final figures include the column-naming rules that #1232's smoke walk added (each column's `normalizedKey` and `wideColumnName` from `station_context`, never a built name): 213 tokens more than the trimmed 32,402.
 
 Turn costs at §1's rates, modelled on the cold row above (a 2-step turn: the first step writes, the second reads), until a walk measures them in `ai.usage`:
 
 | Turn | Before #1232 | After #1232 |
 |---|---|---|
-| **Cold**: no turn on this toolpack set in the last hour, anywhere in the deployment | $0.242 (walk: $0.239) | **$0.205** |
+| **Cold**: no turn on this toolpack set in the last hour, anywhere in the deployment | $0.242 (walk: $0.239) | **$0.206** |
 | **Station-cold**: first turn on this station or for this user in an hour, the toolpack set warm | $0.076 (the system prompt was per station and user, so its 1h write repeated) | **$0.025** |
 | Warm, 1 step | $0.012 | $0.011 |
 
@@ -147,13 +149,13 @@ Thresholds (**confirmed by the operator 2026-09-02**, as proposed in the spec):
 
 Computed at the **proposed** prices and allocations in §6 (netRevenue: $29 → $27.86; $99 → $95.83). Three structural findings frame the table:
 
-> **#1226 / #1232 re-run (2026-12-07), turn cost from §3.** `turnCost = f × $0.205 + (1 − f) × $0.03` (#1226 used a $0.24 cold turn), so `f = 0.1` gives $0.0475 and `f = 0.2` gives $0.065. Expected uses §3's turns and gated-tool costs; the ceiling uses #498's turn caps × 30 days, with every turn cold ($0.205), plus #499's tool ceilings. The warm turn stays at the walk's $0.03 basis.
+> **#1226 / #1232 re-run (2026-12-07), turn cost from §3.** `turnCost = f × $0.206 + (1 − f) × $0.03` (#1226 used a $0.24 cold turn), so `f = 0.1` gives $0.0476 and `f = 0.2` gives $0.0652. Expected uses §3's turns and gated-tool costs; the ceiling uses #498's turn caps × 30 days, with every turn cold ($0.206), plus #499's tool ceilings. The warm turn stays at the walk's $0.03 basis.
 >
 > | Tier | expectedCost (f = 0.1 / 0.2) | Margin @ expected | ceiling (all cold) | T1 (80%) | T2 (≤ 2× price) | T3 |
 > |---|---|---|---|---|---|---|
-> | standard | $5.10 / $6.85 | — | 9×30×0.205 + 4.08 = **$59.4** | — | — | expected **fails** $5 (by $0.10 at f = 0.1); worst over $25 |
-> | plus ($29) | $7.18 / $9.45 | 74.2% / 66.1% | 13×30×0.205 + 25.50 = **$105.5** | **fail** | **fail** (> $58) | — |
-> | pro ($99) | $24.00 / $31.00 | 75.0% / 67.7% | 26×30×0.205 + 135 = **$294.9** | **fail** | **fail** (> $198) | — |
+> | standard | $5.11 / $6.87 | — | 9×30×0.206 + 4.08 = **$59.7** | — | — | expected **fails** $5 (by $0.11 at f = 0.1); worst over $25 |
+> | plus ($29) | $7.19 / $9.48 | 74.2% / 66.0% | 13×30×0.206 + 25.50 = **$105.8** | **fail** | **fail** (> $58) | — |
+> | pro ($99) | $24.04 / $31.08 | 74.9% / 67.6% | 26×30×0.206 + 135 = **$295.7** | **fail** | **fail** (> $198) | — |
 >
 > At #1226's $0.24 the same rows were $5.45 / $7.55, $7.63 / $10.36 (72.6% / 62.8%) and $25.40 / $33.80 (73.5% / 64.7%), with ceilings $68.9, $119.1 and $322.2. T1 holds for plus once `f` ≤ 0.03 (it needed 0.02). These failures are not caused by #1226: before it, every turn cost the cold price, so the 2026-09-02 pass understated turn cost about 7×. Since #1232 `f` counts toolpack sets going cold rather than stations (§3), so an active deployment keeps it low, but the all-cold ceiling stays the bound for a deployment with little traffic. The remaining levers are the turn caps and the prices, each a decision for its own ticket (§6).
 
@@ -199,7 +201,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
   - **Annual prices** — **rejected(premature):** one subscriber; checkout/site-config/plan cards assume one price per tier, so annual is real plumbing for zero retention benefit today. Revisit at ≥20 paying orgs.
   - **Top-up credit packs** — **rejected(premature):** hard-deny + the upgrade ladder is sufficient until quota denials actually appear in the ledger. Revisit on first organic `TOOL_USAGE_QUOTA_EXCEEDED` from a paying org.
   - **Per-seat pricing** — out of scope here (#198 RBAC), but noted as the durable fix: LLM cost scales with users, and org-flat pricing cannot track it forever.
-- **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,402 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.205 and a station-cold one ≈ $0.025 (§3).
+- **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,615 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.206 and a station-cold one ≈ $0.025 (§3).
 - **T4 custom-deal floor:** quote ≥ heavy-scenario variable cost at the negotiated allocations **+ $20/mo fixed share**, computed from this model at deal time.
 - **`rbac_management` pack entitlement (2026-09-23, #629):** the new RBAC-admin toolpack is **baseline on every tier** (added to `standard` + `plus`; `pro`/`enterprise` include it via the all-packs spread). Margin-neutral — every tool is `free`-class and touches no vendor cost. It is not gated by tier *availability* because member-role assignment and object sharing (two of its tools) are not custom-RBAC features and must work on every tier, mirroring the app UI; the custom-RBAC-authoring tools (policy/role/group) self-gate on the separate **`customRbac` entitlement** (enterprise-only today) at the service layer, returning a surfaced `TOOL_PERMISSION_DENIED` on tiers without it. So pack availability ≠ operation entitlement here — deliberately.
 

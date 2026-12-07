@@ -376,7 +376,7 @@ const GIS_PACK: BuiltinToolpackSpec = {
             "The address column's `normalizedKey`, from `station_context`."
           ),
           targetColumnKey: stringField(
-            "The `normalizedKey` of the geometry column to write GeoJSON Points into, from `station_context`."
+            'The `normalizedKey` of a column whose `type` is `"geometry"` in `station_context`, to write GeoJSON Points into; never another column. If the entity has none, tell the user or add one with field_mapping_create first.'
           ),
           acknowledgeCost: {
             type: "boolean",

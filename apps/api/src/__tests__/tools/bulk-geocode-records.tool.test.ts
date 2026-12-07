@@ -66,6 +66,17 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
     }
   );
 
+  // #1232 re-walk: with no geometry column on customers, the agent sent
+  // `latitude` (a number) as the target. The target's help says it must be a
+  // `type: "geometry"` column and what to do when there is none.
+  it("says the target must be a geometry column, and what to do without one", () => {
+    const target = new BulkGeocodeRecordsTool().schema.shape.targetColumnKey
+      .description;
+    expect(target).toContain('`type` is `"geometry"`');
+    expect(target).toMatch(/none.*field_mapping_create/i);
+    expect(target).toMatch(/never another column/i);
+  });
+
   it("refuses a target that isn't a geometry column, naming the geometry ones", async () => {
     const recordRejection = jest.fn(async () => {});
     const t = build({ recordRejection });

@@ -43,7 +43,7 @@ grep '"ai.usage"' /tmp/api.log | sed 's/^[^{]*//' | jq -c '{time, role, steps, i
 ## §1 — The prefix is within its targets
 
 - [ ] From `apps/api`, run `npm run measure:agent-prefix`. It prints the table without errors and names `claude-sonnet-4-6`. — backend
-- [ ] **Tool block (80 tools) ≤ 25,300** tokens, with a "tool-use overhead" row under it. Record the number as **T**. — backend
+- [ ] **Tool block (80 tools) ≤ 25,450** tokens, with a "tool-use overhead" row under it. Record the number as **T**. — backend
 - [ ] **System: stable + System: variable ≤ 7,300** tokens. Record stable as **S**. — backend
 - [ ] The per-tool rows plus the overhead row add up to the tool block. — backend
 
@@ -103,8 +103,8 @@ As the owner, in new portals on **Smoke 1232 A**, send each prompt and read the 
 
 ## §6 — The pricing model records the change
 
-- [ ] `docs/TIER_PRICING_MODEL.md` §3 has the #1232 tables: the prefix by part before and after (38,035 → 32,402 tokens), and the cold, station-cold and warm turn costs ($0.205, $0.025, $0.011). — manual (doc read)
-- [ ] §5 has the "#1226 / #1232 re-run" block: `turnCost = f × $0.205 + (1 − f) × $0.03`, the re-run margins (plus 74.2% / 66.1%, pro 75.0% / 67.7%) and ceilings, with #1226's $0.24 figures kept for comparison. — manual (doc read)
+- [ ] `docs/TIER_PRICING_MODEL.md` §3 has the #1232 tables: the prefix by part before and after (38,035 → 32,615 tokens), and the cold, station-cold and warm turn costs ($0.206, $0.025, $0.011). — manual (doc read)
+- [ ] §5 has the "#1226 / #1232 re-run" block: `turnCost = f × $0.206 + (1 − f) × $0.03`, the re-run margins (plus 74.2% / 66.0%, pro 74.9% / 67.6%) and ceilings, with #1226's $0.24 figures kept for comparison. — manual (doc read)
 - [ ] If §2's numbers differ much from the model (P far from 31,600, or a station-cold turn well over $0.03 at §1's rates), note them for the pricing doc. — manual
 
 ## §7 — Error and edge cases

@@ -20,7 +20,7 @@ import type { StationContext } from "../../prompts/system.prompt.js";
 export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   amortize: 1_000, // trimmed (slice 5)
   bond_math: 1_300, // trimmed (slice 5)
-  bulk_geocode_records: 1_300, // trimmed (slice 7)
+  bulk_geocode_records: 1_550, // column keys from station_context + geometry-only target (#1232 sweep)
   cluster: 1_550, // trimmed (slice 7)
   connector_entity_create: 1_000, // trimmed (slice 5)
   connector_entity_delete: 800, // trimmed (slice 5)
