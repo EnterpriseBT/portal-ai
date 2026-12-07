@@ -87,6 +87,54 @@ describe("PendingInvitationListUI", () => {
   });
 });
 
+describe("PendingInvitationListUI delivery (#1184)", () => {
+  const renderWith = (rows: InvitationResponse[], showDelivery = true) =>
+    render(
+      <PendingInvitationListUI
+        invitations={rows}
+        onResend={jest.fn()}
+        onRevoke={jest.fn()}
+        now={NOW}
+        showDelivery={showDelivery}
+      />
+    );
+
+  it.each([
+    ["sent", "Emailed"],
+    ["failed", "Not delivered"],
+    ["bounced", "Bounced"],
+    ["complained", "Marked as spam"],
+  ] as const)("shows %s as %s, in text", (emailStatus, label) => {
+    renderWith([invite({ emailStatus })]);
+    expect(
+      screen.getByRole("columnheader", { name: "Delivery" })
+    ).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+  });
+
+  it("shows a dash for an invitation never emailed", () => {
+    renderWith([invite({ emailStatus: null })]);
+    const row = screen.getByText("pending@example.com").closest("tr")!;
+    expect(row).toHaveTextContent("—");
+  });
+
+  it("has no Delivery column with email off", () => {
+    renderWith([invite({ emailStatus: "sent" })], false);
+    expect(
+      screen.queryByRole("columnheader", { name: "Delivery" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Emailed")).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations with the Delivery column", async () => {
+    const { container } = renderWith([
+      invite({ emailStatus: "sent" }),
+      invite({ id: "inv-2", email: "b@example.com", emailStatus: "bounced" }),
+    ]);
+    await expectNoAxeViolations(container);
+  });
+});
+
 describe("PendingInvitationListUI accessibility", () => {
   it("has no axe violations with an active and an expired invitation", async () => {
     const { container } = render(

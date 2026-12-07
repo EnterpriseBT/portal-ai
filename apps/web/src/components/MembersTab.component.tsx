@@ -4,6 +4,7 @@ import { CircularProgress, Divider, Alert } from "@mui/material";
 
 import {
   Box,
+  Button,
   GatedButton,
   Stack,
   Typography,
@@ -16,6 +17,7 @@ import type {
   SeatUsage,
   InvitationResponse,
   InviteCreateRequest,
+  EmailDelivery,
 } from "@portalai/core/contracts";
 
 import { sdk } from "../api/sdk";
@@ -30,8 +32,20 @@ import { RemoveMemberDialog } from "./RemoveMemberDialog.component";
 import { InviteMemberDialog } from "./InviteMemberDialog.component";
 import { PendingInvitationListUI } from "./PendingInvitationList.component";
 import { InviteLinkFieldUI } from "./InviteLinkField.component";
+import { ResendInvitationDialog } from "./ResendInvitationDialog.component";
+import {
+  invitationOutcomeMessage,
+  invitationOutcomeSeverity,
+} from "../utils/invitation-delivery.util";
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
+
+/** The latest invite or resend: its one-time link, and what its email did. */
+export interface LastInvite {
+  url: string;
+  email: string;
+  delivery: EmailDelivery["status"];
+}
 
 export interface MembersTabUIProps {
   members: Member[];
@@ -58,8 +72,10 @@ export interface MembersTabUIProps {
   inviteGate: ActionGate;
   /** #691: the caller may remove members (`can("member.remove")`). */
   canRemove: boolean;
-  /** The one-time invite link from the latest invite/resend; null when none. */
-  lastInviteUrl: string | null;
+  /** The latest invite/resend and its one-time link; null when none. */
+  lastInvite: LastInvite | null;
+  /** #1184: the server can send email, so the Delivery column shows. */
+  emailEnabled?: boolean;
   onCopyLink: (url: string) => void;
   onDismissLink: () => void;
   isLoading?: boolean;
@@ -91,7 +107,8 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
   onRevoke,
   inviteGate,
   canRemove,
-  lastInviteUrl,
+  lastInvite,
+  emailEnabled = false,
   onCopyLink,
   onDismissLink,
   isLoading = false,
@@ -101,6 +118,14 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
 }) => {
   // The visible heading names the invitations table (#794).
   const pendingHeadingId = React.useId();
+  // #1184: an emailed invite keeps its link one click away, not in the way.
+  const [linkShown, setLinkShown] = React.useState(false);
+  const lastUrl = lastInvite?.url;
+  React.useEffect(() => setLinkShown(false), [lastUrl]);
+  const emailed = lastInvite?.delivery === "sent";
+  const emailMissed =
+    lastInvite?.delivery === "failed" ||
+    lastInvite?.delivery === "rate_limited";
   return (
     <Stack spacing={2}>
       <Stack
@@ -121,9 +146,23 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
         </GatedButton>
       </Stack>
 
-      {lastInviteUrl && (
-        <Alert severity="success" onClose={onDismissLink}>
-          <InviteLinkFieldUI url={lastInviteUrl} onCopy={onCopyLink} />
+      {lastInvite && (
+        <Alert
+          severity={emailMissed ? "warning" : "success"}
+          onClose={onDismissLink}
+        >
+          {emailed && !linkShown ? (
+            <Stack direction="row" spacing={1} alignItems="center">
+              <Typography variant="body2">
+                Invitation emailed to {lastInvite.email}.
+              </Typography>
+              <Button size="small" onClick={() => setLinkShown(true)}>
+                Copy link instead
+              </Button>
+            </Stack>
+          ) : (
+            <InviteLinkFieldUI url={lastInvite.url} onCopy={onCopyLink} />
+          )}
         </Alert>
       )}
 
@@ -158,6 +197,7 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
         onResend={onResend}
         onRevoke={onRevoke}
         isPending={invitesMutating}
+        showDelivery={emailEnabled}
         aria-labelledby={pendingHeadingId}
       />
     </Stack>
@@ -170,9 +210,9 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
  * The Members/Team tab, gated on `member.invite` (#585) — mounted lazily behind Settings
  * › Members, so its queries fire only while active. The server enforces the
  * gate (403) + all mutations; this shapes affordances and surfaces outcomes as
- * toasts. Members can be re-roled (owner-only) / removed; new members are
- * invited by a one-time link (no email is sent), and pending invites can be
- * resent (fresh link) or revoked.
+ * toasts. Members can be re-roled / removed; new members are invited by a
+ * one-time link, emailed to them when the server can send email (#1184), and
+ * pending invites can be resent (fresh link) or revoked.
  */
 export const MembersTab: React.FC = () => {
   const { can } = useCapabilities();
@@ -196,13 +236,17 @@ export const MembersTab: React.FC = () => {
 
   const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [lastInviteUrl, setLastInviteUrl] = useState<string | null>(null);
+  const [lastInvite, setLastInvite] = useState<LastInvite | null>(null);
+  const [resendTarget, setResendTarget] = useState<InvitationResponse | null>(
+    null
+  );
 
   const members = membersQuery.data?.members ?? [];
   const seatUsage: SeatUsage = membersQuery.data?.seatUsage ?? {
     used: 0,
     max: null,
   };
+  const emailEnabled = invitationsQuery.data?.emailEnabled ?? false;
   const invitations = (invitationsQuery.data?.invitations ?? []).filter(
     (i) => i.status === "pending"
   );
@@ -269,14 +313,29 @@ export const MembersTab: React.FC = () => {
     );
   };
 
+  const showOutcome = (invitation: InvitationResponse) =>
+    setLastInvite(
+      invitation.inviteUrl
+        ? {
+            url: invitation.inviteUrl,
+            email: invitation.email,
+            delivery: invitation.emailDelivery?.status ?? "not_requested",
+          }
+        : null
+    );
+
   const handleInvite = (req: InviteCreateRequest) => {
     inviteCreate.mutate(req, {
       // #970: run by the hook, so they land even if the user navigates away
-      // while the invite is pending.
+      // while the invite is pending. #1184: the toast says what the email
+      // did, and warns when it didn't go.
       invalidate: [queryKeys.invitations.root, queryKeys.members.root],
-      toast: { success: "Invitation created" },
+      toast: {
+        success: (invitation) => invitationOutcomeMessage(invitation),
+        successSeverity: invitationOutcomeSeverity,
+      },
       onSuccess: (invitation) => {
-        setLastInviteUrl(invitation.inviteUrl ?? null);
+        showOutcome(invitation);
         setInviteOpen(false);
       },
       // Stay open on error so the server message (cap reached, already a member)
@@ -284,18 +343,36 @@ export const MembersTab: React.FC = () => {
     });
   };
 
-  const handleResend = (invitation: InvitationResponse) => {
+  const resend = (
+    invitation: InvitationResponse,
+    sendEmail: boolean,
+    fromDialog: boolean
+  ) => {
     invitationResend.mutate(
-      { id: invitation.id, sendEmail: false },
+      { id: invitation.id, sendEmail },
       {
         invalidate: [queryKeys.invitations.root],
         toast: {
-          success: "New invite link generated",
-          error: "Failed to resend",
+          success: (updated) => invitationOutcomeMessage(updated, true),
+          successSeverity: invitationOutcomeSeverity,
+          // From the dialog, its FormAlert shows the error instead.
+          ...(fromDialog ? {} : { error: "Failed to resend" }),
         },
-        onSuccess: (updated) => setLastInviteUrl(updated.inviteUrl ?? null),
+        onSuccess: (updated) => {
+          showOutcome(updated);
+          setResendTarget(null);
+        },
       }
     );
+  };
+
+  // #1184: with email on, Resend asks whether to email the new link; with it
+  // off there's nothing to choose, so it resends at once, as before.
+  const handleResend = (invitation: InvitationResponse) => {
+    if (emailEnabled) {
+      invitationResend.reset();
+      setResendTarget(invitation);
+    } else resend(invitation, false, false);
   };
 
   const handleRevoke = (invitation: InvitationResponse) => {
@@ -334,9 +411,10 @@ export const MembersTab: React.FC = () => {
         onRevoke={handleRevoke}
         inviteGate={inviteGate}
         canRemove={can("member.remove")}
-        lastInviteUrl={lastInviteUrl}
+        lastInvite={lastInvite}
+        emailEnabled={emailEnabled}
         onCopyLink={handleCopyLink}
-        onDismissLink={() => setLastInviteUrl(null)}
+        onDismissLink={() => setLastInvite(null)}
         isLoading={membersQuery.isLoading}
         error={membersQuery.error}
         mutating={setRoles.isPending || setGroups.isPending || remove.isPending}
@@ -364,6 +442,20 @@ export const MembersTab: React.FC = () => {
         onSubmit={handleInvite}
         isPending={inviteCreate.isPending}
         serverError={toServerError(inviteCreate.error)}
+        emailEnabled={emailEnabled}
+      />
+      <ResendInvitationDialog
+        open={resendTarget !== null}
+        onClose={() => {
+          invitationResend.reset();
+          setResendTarget(null);
+        }}
+        invitation={resendTarget}
+        onConfirm={(sendEmail) => {
+          if (resendTarget) resend(resendTarget, sendEmail, true);
+        }}
+        isPending={invitationResend.isPending}
+        serverError={toServerError(invitationResend.error)}
       />
     </>
   );

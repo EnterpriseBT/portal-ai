@@ -30,7 +30,7 @@ const base = {
   onRevoke: jest.fn(),
   inviteGate: { kind: "allow" } as const,
   canRemove: true,
-  lastInviteUrl: null,
+  lastInvite: null,
   onCopyLink: jest.fn(),
   onDismissLink: jest.fn(),
 };
@@ -108,7 +108,11 @@ describe("MembersTabUI invite + pending (#585)", () => {
       <MembersTabUI
         {...base}
         seatUsage={{ used: 2, max: 5 }}
-        lastInviteUrl="https://app.local/accept?token=abc"
+        lastInvite={{
+          url: "https://app.local/accept?token=abc",
+          email: "sam@x.com",
+          delivery: "not_requested",
+        }}
         onCopyLink={onCopyLink}
       />
     );
@@ -153,6 +157,68 @@ describe("MembersTabUI invite + pending (#585)", () => {
   });
 });
 
+describe("MembersTabUI invitation email (#1184)", () => {
+  const last = (
+    delivery: "sent" | "failed" | "rate_limited" | "not_requested"
+  ) => ({
+    url: "https://app.local/accept?token=abc",
+    email: "sam@x.com",
+    delivery,
+  });
+
+  it("after an emailed invite, says so and keeps the link behind Copy link instead", () => {
+    render(
+      <MembersTabUI
+        {...base}
+        seatUsage={{ used: 2, max: 5 }}
+        lastInvite={last("sent")}
+      />
+    );
+    expect(
+      screen.getByText("Invitation emailed to sam@x.com.")
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Invite link")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Copy link instead" }));
+    expect(screen.getByLabelText("Invite link")).toHaveValue(
+      "https://app.local/accept?token=abc"
+    );
+  });
+
+  it.each(["failed", "rate_limited"] as const)(
+    "when the email %s, shows the link at once as a warning",
+    (delivery) => {
+      render(
+        <MembersTabUI
+          {...base}
+          seatUsage={{ used: 2, max: 5 }}
+          lastInvite={last(delivery)}
+        />
+      );
+      expect(screen.getByLabelText("Invite link")).toHaveValue(
+        "https://app.local/accept?token=abc"
+      );
+      expect(
+        screen.getByLabelText("Invite link").closest(".MuiAlert-root")
+      ).toHaveClass("MuiAlert-colorWarning");
+    }
+  );
+
+  it("shows the Delivery column only when email is on", () => {
+    const { rerender } = render(
+      <MembersTabUI {...base} seatUsage={{ used: 2, max: 5 }} />
+    );
+    expect(
+      screen.queryByRole("columnheader", { name: "Delivery" })
+    ).not.toBeInTheDocument();
+    rerender(
+      <MembersTabUI {...base} seatUsage={{ used: 2, max: 5 }} emailEnabled />
+    );
+    expect(
+      screen.getByRole("columnheader", { name: "Delivery" })
+    ).toBeInTheDocument();
+  });
+});
+
 describe("MembersTabUI accessibility", () => {
   it("has no axe violations with members, an invite link and a pending invitation", async () => {
     const member: Member = {
@@ -168,7 +234,11 @@ describe("MembersTabUI accessibility", () => {
         {...base}
         members={[owner, member]}
         seatUsage={{ used: 3, max: 5 }}
-        lastInviteUrl="https://app.local/accept?token=abc"
+        lastInvite={{
+          url: "https://app.local/accept?token=abc",
+          email: "sam@x.com",
+          delivery: "not_requested",
+        }}
         invitations={[
           {
             id: "inv-1",

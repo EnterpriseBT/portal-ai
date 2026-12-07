@@ -17,6 +17,7 @@ const defaultProps = {
   onSubmit: jest.fn(),
   isPending: false,
   serverError: null,
+  emailEnabled: false,
 };
 
 describe("InviteMemberDialog", () => {
@@ -158,6 +159,76 @@ describe("InviteMemberDialog", () => {
   it("marks the email field required", () => {
     render(<InviteMemberDialog {...defaultProps} />);
     expect(screen.getByLabelText(/Email/)).toBeRequired();
+  });
+
+  describe("emailing the invitation (#1184)", () => {
+    it("offers the email ticked by default, and submits it", async () => {
+      const onSubmit = jest.fn();
+      render(
+        <InviteMemberDialog
+          {...defaultProps}
+          emailEnabled
+          onSubmit={onSubmit}
+        />
+      );
+      const box = screen.getByRole("checkbox", {
+        name: "Email the invitation",
+      });
+      expect(box).toBeChecked();
+      fireEvent.change(
+        screen.getByLabelText(/Email/, { selector: "input[type=email]" }),
+        {
+          target: { value: "sam@example.com" },
+        }
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          email: "sam@example.com",
+          role: "member",
+          sendEmail: true,
+        })
+      );
+    });
+
+    it("submits sendEmail: false when unticked", async () => {
+      const onSubmit = jest.fn();
+      render(
+        <InviteMemberDialog
+          {...defaultProps}
+          emailEnabled
+          onSubmit={onSubmit}
+        />
+      );
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: "Email the invitation" })
+      );
+      fireEvent.change(
+        screen.getByLabelText(/Email/, { selector: "input[type=email]" }),
+        {
+          target: { value: "sam@example.com" },
+        }
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ sendEmail: false })
+        )
+      );
+    });
+
+    it("with email off, offers no checkbox and says the link is the way", () => {
+      render(<InviteMemberDialog {...defaultProps} />);
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/Email is off on this server/)
+      ).toBeInTheDocument();
+    });
+
+    it("has no axe violations with the checkbox showing", async () => {
+      render(<InviteMemberDialog {...defaultProps} emailEnabled />);
+      await expectNoAxeViolations(await screen.findByRole("dialog"));
+    });
   });
 
   it("offers member and admin roles but never owner", () => {

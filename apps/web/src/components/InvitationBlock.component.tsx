@@ -69,6 +69,9 @@ export const InvitationBlockUI: React.FC<InvitationBlockUIProps> = ({
             dateStyle: "medium",
           } as Intl.DateTimeFormatOptions)}
         </Typography>
+        {content.emailDelivery?.status === "sent" && (
+          <Typography variant="body2">Emailed to {content.email}</Typography>
+        )}
         <Stack direction="row">
           <GatedButton
             type="button"
