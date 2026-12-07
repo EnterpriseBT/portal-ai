@@ -1,6 +1,6 @@
 # EMAIL_INVITATIONS — Adversarial Review
 
-Adversarial probes for [#1184](https://github.com/EnterpriseBT/portal-ai/issues/1184): invitation emails from Settings → Members, `member_invite` and `portalai member invite`, the `invitation_emails` send record and per-org daily limit, and the public SES bounce webhook. **Branch under test:** `feat/1184-email-invitations` (no PR yet).
+Adversarial probes for [#1184](https://github.com/EnterpriseBT/portal-ai/issues/1184): invitation emails from Settings → Members, `member_invite` and `portalai member invite`, the `invitation_emails` send record and per-org daily limit, and the public SES bounce webhook. **Branch under test:** `feat/1184-email-invitations` (PR [#1236](https://github.com/EnterpriseBT/portal-ai/pull/1236)).
 
 The change adds an outbound channel that carries a join credential, a public unauthenticated webhook, a per-tenant quota and new user-authored text inside email headers and HTML. So every category is engaged. Probes tagged `— backend` are API/CLI/DB requests outside a browser walk; API probes in the browser run as an in-page `fetch` with the session's auth0spajs token.
 

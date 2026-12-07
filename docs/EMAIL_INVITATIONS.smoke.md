@@ -1,6 +1,6 @@
 # EMAIL_INVITATIONS — Smoke Suite
 
-Manual smoke test for [#1184](https://github.com/EnterpriseBT/portal-ai/issues/1184): invitation links emailed to the invitee from Settings → Members, the agent's `member_invite` and `portalai member invite`, with a delivery status per invitation, a per-org daily limit, SES bounce intake, and email off as a supported mode. **Branch under test:** `feat/1184-email-invitations` (no PR yet).
+Manual smoke test for [#1184](https://github.com/EnterpriseBT/portal-ai/issues/1184): invitation links emailed to the invitee from Settings → Members, the agent's `member_invite` and `portalai member invite`, with a delivery status per invitation, a per-org daily limit, SES bounce intake, and email off as a supported mode. **Branch under test:** `feat/1184-email-invitations` (PR [#1236](https://github.com/EnterpriseBT/portal-ai/pull/1236)).
 
 Run **§Preflight** once; each section after it is independent. Steps tagged `— manual` need a human (a second identity, a real inbox, a deployed env, judgment); `— backend` steps are a terminal, psql or log check; untagged steps are `/smoke-walk`-eligible (the app at :3000 and the Mailpit inbox at :8025).
 
