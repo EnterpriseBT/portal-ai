@@ -23,6 +23,8 @@ const EXEMPT: Record<string, string> = {
     "an AWS SNS SubscribeURL, fetched only after the message's signature check",
   "src/scripts/mock-toolpack-server.ts":
     "the dev-only mock toolpack, calling back to the local API",
+  "src/scripts/measure-agent-prefix.ts":
+    "dev-only token measurement against Anthropic's count_tokens (the configured ANTHROPIC_BASE_URL or its default)",
 };
 
 function sourceFiles(dir: string): string[] {

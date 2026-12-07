@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, it, expect, jest } from "@jest/globals";
 
 import { BulkGeocodeRecordsTool } from "../../tools/bulk-geocode-records.tool.js";
@@ -11,11 +13,19 @@ import { TOOL_AUTHORIZATION } from "@portalai/core/registries";
 type Built = { execute: (input: unknown) => Promise<Record<string, unknown>> };
 const run = (t: unknown, input: unknown) => (t as Built).execute(input);
 
+// Columns are named by `normalizedKey`, as `station_context` gives them; the
+// processor reads and writes by it (sweep after the #1232 smoke walk).
 const baseInput = {
   connectorEntityId: "ce_parcels",
-  sourceColumnKey: "c_address",
-  targetColumnKey: "c_geometry",
+  sourceColumnKey: "address",
+  targetColumnKey: "location",
 };
+
+const PARCEL_COLUMNS = [
+  { normalizedKey: "address", type: "string" },
+  { normalizedKey: "location", type: "geometry" },
+  { normalizedKey: "owner", type: "string" },
+];
 
 function build(deps: BulkGeocodeToolDeps) {
   return new BulkGeocodeRecordsTool().build(
@@ -23,11 +33,81 @@ function build(deps: BulkGeocodeToolDeps) {
     "station-1",
     "org-1",
     "user-1",
-    { assertEntityInScope: async () => {}, ...deps }
+    {
+      assertEntityInScope: async () => {},
+      loadColumns: async () => PARCEL_COLUMNS,
+      ...deps,
+    }
   );
 }
 
 describe("BulkGeocodeRecordsTool (#315)", () => {
+  // Sweep after the #1232 smoke walk: a column the entity doesn't have was
+  // only found inside the queued job. It is refused up front, naming the
+  // entity's columns, before any cost step or job.
+  it.each([
+    ["an unknown source column", { sourceColumnKey: "c_address" }, "c_address"],
+    ["an unknown target column", { targetColumnKey: "geom" }, "geom"],
+  ])(
+    "refuses %s before the cost step, listing the entity's columns",
+    async (_label, override, named) => {
+      const recordRejection = jest.fn(async () => {});
+      const createJob = jest.fn(async () => ({ id: "job-x" }));
+      const t = build({ recordRejection, createJob });
+
+      const out = await run(t, { ...baseInput, ...override });
+
+      expect(out).toMatchObject({
+        success: false,
+        code: ApiCode.TOOL_COLUMN_INVALID,
+      });
+      expect(String(out.message)).toContain(`"${named}"`);
+      expect(String(out.message)).toContain("address, location, owner");
+      expect(recordRejection).not.toHaveBeenCalled();
+      expect(createJob).not.toHaveBeenCalled();
+    }
+  );
+
+  // #1232 re-walk: with no geometry column on customers, the agent sent
+  // `latitude` (a number) as the target. The target's help says it must be a
+  // `type: "geometry"` column and what to do when there is none.
+  it("says the target must be a geometry column, and to offer one without adding it", () => {
+    const target = new BulkGeocodeRecordsTool().schema.shape.targetColumnKey
+      .description;
+    expect(target).toContain('`type` is `"geometry"`');
+    // The re-walk after that saw the agent add a geometry column unasked:
+    // the help offers one, it doesn't license the schema change.
+    expect(target).toMatch(/none, say so and offer to add one/i);
+    expect(target).toMatch(/only if the user agrees/i);
+    expect(target).toMatch(/never another column/i);
+  });
+
+  // #1232 review: the column check read the process-local wide-table
+  // statement cache, so a geometry mapping added on another API instance was
+  // reported missing ("this entity has none"). It reads the field mappings.
+  it("checks columns against the field mappings, not a process-local cache", () => {
+    const src = readFileSync(
+      new URL("../../tools/bulk-geocode-records.tool.ts", import.meta.url),
+      "utf8"
+    );
+    expect(src).toContain("NormalizationService.loadMappings(");
+    expect(src).not.toContain("wideTableStatementCache");
+  });
+
+  it("refuses a target that isn't a geometry column, naming the geometry ones", async () => {
+    const recordRejection = jest.fn(async () => {});
+    const t = build({ recordRejection });
+
+    const out = await run(t, { ...baseInput, targetColumnKey: "owner" });
+
+    expect(out).toMatchObject({
+      success: false,
+      code: ApiCode.TOOL_COLUMN_INVALID,
+    });
+    expect(String(out.message)).toContain("location");
+    expect(recordRejection).not.toHaveBeenCalled();
+  });
+
   it("#802: refuses an entity that's deleted or outside the station, before anything else", async () => {
     const recordRejection = jest.fn(async () => {});
     const createJob = jest.fn(async () => ({ id: "job-x" }));
@@ -102,8 +182,8 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
     ];
     expect(params.metadata).toMatchObject({
       connectorEntityId: "ce_parcels",
-      sourceColumnKey: "c_address",
-      targetColumnKey: "c_geometry",
+      sourceColumnKey: "address",
+      targetColumnKey: "location",
       targetConnectorEntityIds: ["ce_parcels"],
       portalId: "portal-1",
       expectedRecords: 250,

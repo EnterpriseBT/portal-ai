@@ -46,7 +46,7 @@ export class CuratedViewDetachTool extends Tool<typeof InputSchema> {
   slug = "curated_view_detach";
   name = "curated_view_detach";
   description =
-    "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error. The chat shows the result as a change card.";
+    "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views aren't changed; sessions there stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error.";
 
   get schema() {
     return InputSchema;

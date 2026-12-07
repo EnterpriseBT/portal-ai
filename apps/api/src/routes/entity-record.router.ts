@@ -1534,19 +1534,21 @@ entityRecordRouter.delete(
         { kind: "record", connectorEntityId },
         { organizationId: req.application!.metadata.organizationId },
         async (tx) => {
+          // One stamp for the record and its wide row (#1232).
+          const deletedAt = Date.now();
           await DbService.repository.entityRecords.softDelete(
             recordId,
             userId,
-            tx
+            tx,
+            deletedAt
           );
-          await EntityRecordCountCache.invalidate(connectorEntityId);
           // #450: mark the wide row deleted (not physically delete) in the SAME
           // tx as the record soft-delete, so the session view can filter locally
           // and no orphan window exists.
           await DbService.repository.wideTable.markDeletedByEntityRecordIds(
             connectorEntityId,
             [recordId],
-            Date.now(),
+            deletedAt,
             tx
           );
         }
@@ -1558,6 +1560,9 @@ entityRecordRouter.delete(
           error instanceof Error ? error.message : "Failed to delete record"
         );
       });
+      // After the commit, so a count read can't cache the pre-delete total
+      // under the bumped version (#1232).
+      await EntityRecordCountCache.invalidate(connectorEntityId);
 
       logger.info(
         { connectorEntityId, recordId },

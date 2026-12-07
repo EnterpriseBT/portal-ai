@@ -8,6 +8,8 @@ const mockFindRecordById = jest
   .fn<any>()
   .mockResolvedValue({ id: "rec-1", connectorEntityId: "ce-1" });
 const mockSoftDeleteMany = jest.fn<any>().mockResolvedValue(1);
+const mockMarkWideDeleted = jest.fn<any>().mockResolvedValue(undefined);
+const mockInvalidateCount = jest.fn<any>().mockResolvedValue(undefined);
 const mockTransaction = jest
   .fn<(fn: (tx: unknown) => Promise<unknown>) => Promise<unknown>>()
   .mockImplementation((fn) => fn("mock-tx"));
@@ -28,8 +30,12 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
         softDeleteMany: mockSoftDeleteMany,
       },
       connectorEntities: { findById: mockFindEntityById },
+      wideTable: { markDeletedByEntityRecordIds: mockMarkWideDeleted },
     },
   },
+}));
+jest.unstable_mockModule("../../services/entity-record-count.cache.js", () => ({
+  EntityRecordCountCache: { invalidate: mockInvalidateCount },
 }));
 
 jest.unstable_mockModule("../../db/repositories/base.repository.js", () => ({
@@ -52,6 +58,61 @@ const exec = (input: { items: ItemInput[] }) =>
   });
 
 describe("EntityRecordDeleteTool", () => {
+  // #1232 walk: the tool soft-deleted `entity_records` but left the wide row
+  // live, so a deleted record stayed in every query, chart and map (the REST
+  // route marks it, #450). Each entity's wide rows are marked in the same
+  // transaction, and its count cache is cleared.
+  it("marks each entity's wide rows deleted in the same transaction", async () => {
+    mockFindRecordById
+      .mockResolvedValueOnce({ id: "rec-1", connectorEntityId: "ce-1" })
+      .mockResolvedValueOnce({ id: "rec-2", connectorEntityId: "ce-2" })
+      .mockResolvedValueOnce({ id: "rec-3", connectorEntityId: "ce-1" });
+
+    const result: any = await exec({
+      items: [
+        { connectorEntityId: "ce-1", entityRecordId: "rec-1" },
+        { connectorEntityId: "ce-2", entityRecordId: "rec-2" },
+        { connectorEntityId: "ce-1", entityRecordId: "rec-3" },
+      ],
+    });
+
+    expect(result.success).toBe(true);
+    const stamp = mockSoftDeleteMany.mock.calls[0][3];
+    expect(typeof stamp).toBe("number");
+    // The wide rows take the records' own stamp, as the entity-wide mark does.
+    expect(mockMarkWideDeleted.mock.calls).toEqual([
+      ["ce-1", ["rec-1", "rec-3"], stamp, "mock-tx"],
+      ["ce-2", ["rec-2"], stamp, "mock-tx"],
+    ]);
+    expect(mockInvalidateCount.mock.calls).toEqual([["ce-1"], ["ce-2"]]);
+  });
+
+  it("clears the count cache after the transaction commits", async () => {
+    const commit = jest.fn();
+    mockTransaction.mockImplementationOnce(async (fn) => {
+      const out = await fn("mock-tx");
+      commit();
+      return out;
+    });
+    await exec({
+      items: [{ connectorEntityId: "ce-1", entityRecordId: "rec-1" }],
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateCount.mock.invocationCallOrder[0]).toBeGreaterThan(
+      commit.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("marks no wide row when the record soft-delete fails", async () => {
+    mockSoftDeleteMany.mockRejectedValueOnce(new Error("db down"));
+    const result: any = await exec({
+      items: [{ connectorEntityId: "ce-1", entityRecordId: "rec-1" }],
+    });
+    expect(result.success).not.toBe(true);
+    expect(mockMarkWideDeleted).not.toHaveBeenCalled();
+    expect(mockInvalidateCount).not.toHaveBeenCalled();
+  });
+
   it("single-item regression — soft-deletes the record", async () => {
     const result: any = await exec({
       items: [{ connectorEntityId: "ce-1", entityRecordId: "rec-1" }],
@@ -63,7 +124,8 @@ describe("EntityRecordDeleteTool", () => {
     expect(mockSoftDeleteMany).toHaveBeenCalledWith(
       ["rec-1"],
       "user-1",
-      "mock-tx"
+      "mock-tx",
+      expect.any(Number)
     );
   });
 
@@ -90,7 +152,8 @@ describe("EntityRecordDeleteTool", () => {
     expect(mockSoftDeleteMany).toHaveBeenCalledWith(
       ["rec-1", "rec-2", "rec-3"],
       "user-1",
-      "mock-tx"
+      "mock-tx",
+      expect.any(Number)
     );
   });
 

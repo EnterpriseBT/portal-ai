@@ -5,27 +5,17 @@ import { AnalyticsService } from "../services/analytics.service.js";
 import { Tool } from "../types/tools.js";
 
 const InputSchema = z.object({
-  rate: z
-    .number()
-    .describe("Discount rate per year as decimal (e.g. 0.10 for 10%)."),
+  rate: z.number().describe("Annual discount rate as a decimal (0.10 = 10%)."),
   cashFlows: z
     .array(
       z.object({
-        date: z
-          .string()
-          .describe(
-            "ISO date string (YYYY-MM-DD or any format Date can parse)."
-          ),
-        amount: z
-          .number()
-          .describe(
-            "Cash flow amount. Initial investment is typically negative."
-          ),
+        date: z.string().describe("Date, YYYY-MM-DD."),
+        amount: z.number().describe("Amount; an investment is negative."),
       })
     )
     .min(2)
     .describe(
-      "Cash flows with explicit dates. Order does not matter; the earliest date is the discount anchor."
+      "Dated cash flows in any order; the earliest date is the anchor."
     ),
 });
 

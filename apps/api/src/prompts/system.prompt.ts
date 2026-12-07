@@ -1,4 +1,3 @@
-import { TABLE_DISPLAY_ROW_LIMIT } from "@portalai/core/constants";
 import type { OrgRole } from "@portalai/core/models";
 import {
   BUILTIN_TOOLPACK_BY_SLUG,
@@ -203,9 +202,13 @@ function sqlAuthoringAvailable(ctx: StationContext): boolean {
 
 /**
  * The GIS section's address-to-geometry paragraph (#615). It names only the
- * geocoding tools this session actually has: both need `GEOCODING_API_KEY`,
- * and `bulk_geocode_records` writes, so the station write gate withholds it
- * when no connector the station reaches allows writes.
+ * geocoding tools this session actually has: both need `GEOCODING_API_KEY`.
+ *
+ * #1232: this is in the stable part, so it reads only the deployment's
+ * geocoding setting. `bulk_geocode_records` also depends on the station (it
+ * writes, so the write gate withholds it on a read-only station): it is
+ * described per station by {@link stationGeocodingGuidance}, in the variable
+ * part.
  */
 function geocodingGuidance(ctx: StationContext): string[] {
   const neverFabricate =
@@ -220,27 +223,37 @@ function geocodingGuidance(ctx: StationContext): string[] {
         neverFabricate,
     ];
   }
-  const single =
-    "**`geocode`** for a single address (→ `{lat, lng}`, a repeat is " +
-    "cache-served and free)";
-  if (ctx.stationWritable === false) {
-    return [
-      "When the rows carry **addresses but no coordinates**, turn them into " +
-        `geometry before mapping with ${single}. Geocoding a whole column ` +
-        "isn't available here, because no connector this station reaches " +
-        "allows writes. " +
-        neverFabricate,
-    ];
-  }
   return [
     "When the rows carry **addresses but no coordinates**, turn them into " +
-      `geometry before mapping: ${single}, or **\`bulk_geocode_records\`** to ` +
-      "geocode a whole entity column into a GeoJSON Point column as a " +
-      "background job. `bulk_geocode_records` is **expensive** — the first " +
-      "call is rejected with a cost; surface it to the user and only retry " +
-      "with `acknowledgeCost: true` after they reply. " +
+      "geometry before mapping with **`geocode`** for a single address " +
+      "(→ `{lat, lng}`, a repeat is cache-served and free). Whether a whole " +
+      "column can be geocoded here is under Geocoding On This Station. " +
       neverFabricate,
   ];
+}
+
+/**
+ * The per-station half of the geocoding guidance (#615, #1232): whether
+ * `bulk_geocode_records` exists in this session. Rendered in the variable
+ * part when the session has the gis pack and geocoding is configured.
+ */
+function stationGeocodingGuidance(ctx: StationContext): string[] {
+  if (
+    !ctx.effectiveToolPacks.includes("gis") ||
+    ctx.geocodingAvailable !== true
+  )
+    return [];
+  const body =
+    ctx.stationWritable === false
+      ? "Geocoding a whole column isn't available here, because no " +
+        "connector this station reaches allows writes: geocode addresses " +
+        "one at a time with `geocode`."
+      : "To geocode a whole entity column, use **`bulk_geocode_records`**: " +
+        "it writes a GeoJSON Point column as a background job. It is " +
+        "**expensive** — the first call is rejected with a cost; surface it " +
+        "to the user and only retry with `acknowledgeCost: true` after they " +
+        "reply.";
+  return ["## Geocoding On This Station", "", body, ""];
 }
 
 /**
@@ -263,8 +276,8 @@ function geocodingGuidance(ctx: StationContext): string[] {
  * revoked the new grant left the person with no access. The share tools
  * return `replaced`; the agent restores it. #1173: the undo is conditional
  * on the share it undoes still holding (`expectedAccess`, server-enforced),
- * and a refusal stops it. Stated in both the access and the view sections,
- * since either pack can share.
+ * and a refusal stops it. Rendered once, after the pack sections, when
+ * either the access or the view pack is effective, since either can share.
  */
 const SHARE_UNDO_RULE =
   "A share **replaces** the principal's earlier share on that object. " +
@@ -314,62 +327,15 @@ export const PACK_PROMPT_SECTIONS: Record<
       const lines: string[] = [];
       lines.push("### Reading Data");
       lines.push("");
-      lines.push("There are two tools to reach for, depending on intent:");
-      lines.push("");
+      // #1232: the 5,000-row listing rule (#277), the examples and
+      // resolve_identity's result shape (#658) live in those tools'
+      // descriptions; this keeps only which tool a request goes to.
       lines.push(
-        "- **`display_entity_records`** — when the user asks to **see, " +
-          "show, display, or list** records of an entity (any cardinality). " +
-          "This is purpose-built: pass `entityKey` (and optionally `columns`), " +
-          "the UI renders every row in a single live table widget. No SQL, no " +
-          "row-count question, no pagination needed."
-      );
-      lines.push(
-        "- **`sql_query`** — for analytical work: filters, joins, " +
-          "aggregations, derived columns, exploratory peeks. Returns inline " +
-          "rows for small results, or a `{queryHandle, rowCount, schema, " +
-          "samplePeek}` envelope for larger ones. Either renders correctly."
-      );
-      lines.push("");
-      lines.push('Example — user asks "show me all the parcels":');
-      lines.push("");
-      lines.push("  Good (one call, one widget):");
-      lines.push('    [display_entity_records: entityKey="parcels"]');
-      lines.push("    Found 5,402 parcels.");
-      lines.push("");
-      lines.push(
-        "  Bad (using sql_query with defensive LIMIT for a display request):"
-      );
-      lines.push('    [sql_query: SELECT * FROM "parcels" LIMIT 100]');
-      lines.push('    "Here\'s a sample of 100 parcels."');
-      lines.push("");
-      // #277: the table lists at most TABLE_DISPLAY_ROW_LIMIT rows and states
-      // that itself. Claiming the user can see every row, or reading a total as
-      // the number listed, is the failure this guidance exists to prevent.
-      lines.push(
-        `A result over ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} rows ` +
-          "is still fully analysed, but the table **lists** only the first " +
-          `${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} and says so ` +
-          "itself. Report the true total and let the widget speak for the " +
-          "listing:"
-      );
-      lines.push("");
-      lines.push("  Good:");
-      lines.push('    [display_entity_records: entityKey="asteroids"]');
-      lines.push(
-        `    Found 10,254 asteroids; the table lists the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")}.`
-      );
-      lines.push("");
-      lines.push("  Bad (claims a listing the widget does not show):");
-      lines.push('    "Showing all 10,254 asteroids."');
-      lines.push("");
-      // #658: resolve_identity reads through the caller's curated views, so
-      // its matches are per view and name the relation to query next.
-      lines.push(
-        "**`resolve_identity`** returns one match per curated view that can " +
-          "see the link value — its `viewKey` is the relation name to use in " +
-          "`sql_query`, and its records use the same `c_<key>` columns. " +
-          "`truncated: true` means more records exist; narrow with `sql_query` " +
-          "on that `viewKey` rather than calling it again."
+        "To **see, show, display or list** an entity's records, use " +
+          "**`display_entity_records`**, never `sql_query` with a `LIMIT`. " +
+          "Use **`sql_query`** for analysis: filters, joins, aggregations, " +
+          "derived columns. To find one value across an entity group's " +
+          "members, use **`resolve_identity`**."
       );
       lines.push("");
       return lines;
@@ -399,14 +365,8 @@ export const PACK_PROMPT_SECTIONS: Record<
           "describing the visualization in words — the chart type, which " +
           "result columns map to which encodings, and any emphasis. You do " +
           "NOT write the render program; describe intent and it is generated " +
-          "and rendered in a sandboxed D3 widget. Same result-size handling " +
-          "as `sql_query` (large results stream via a handle). Don't add a LIMIT."
-      );
-      lines.push("");
-      lines.push(
-        "Don't ask for specific colours: chart colours come from the theme, " +
-          "which keeps them readable, and the chart labels its series. When " +
-          "the chart compares categories, say how many series it should show."
+          "and rendered in a sandboxed D3 widget. When the chart compares " +
+          "categories, say how many series it should show."
       );
       lines.push("");
       lines.push(
@@ -435,43 +395,24 @@ export const PACK_PROMPT_SECTIONS: Record<
           "chart or a table. Pass the `sql` selecting the rows and a declarative " +
           "`spec`: layers bound to a geometry column or a lat/lng pair, styled " +
           "with literals or MapLibre expressions (`colorBy` also draws a " +
-          "legend). Large results tile automatically — don't add a LIMIT."
+          "legend)."
+      );
+      lines.push("");
+      // #1232: the theme colours, the refused `color` fields, gradients,
+      // zoomed-out aggregation and result size are in visualize_map's
+      // description and schema; this keeps the choices they don't make.
+      lines.push(
+        "When the categories matter, colour by a column with at most eight " +
+          "common values (the rest share one colour), and highlight with a " +
+          "wider `outlineWidth`. For a **smooth gradient**, set " +
+          '`colorBy.scale: "interpolate"`.'
       );
       lines.push("");
       lines.push(
-        "Don't ask for map colours either: categorical colours come from the " +
-          "theme, which keeps them readable on the basemap. The first eight " +
-          "categories get distinct colours and the rest share one, so when " +
-          "the categories matter, colour by a column with at most eight " +
-          "common values. Colour features with `colorBy`: a layer's " +
-          "`color` and `outlineColor` are refused. Highlight with a wider " +
-          "`outlineWidth` instead."
-      );
-      lines.push("");
-      lines.push(
-        "For a numeric measure, `colorBy` defaults to discrete bands. When the " +
-          "user asks for a **smooth gradient** (continuous shading), set " +
-          '`colorBy.scale: "interpolate"` — a continuous blend across the ' +
-          'value range; the banded default is `colorBy.scale: "step"`.'
-      );
-      lines.push("");
-      lines.push(
-        "Expressions style features the data already has. Geometry the map " +
-          "needs but the rows lack — origin→destination arcs, hexbins, polygon " +
-          "label points, service-radius rings — is derived **upstream in SQL** " +
-          "with `ST_*` (`ST_MakeLine`, `ST_HexagonGrid`, `ST_Centroid`, " +
-          "`ST_Buffer`) and then fed to `visualize_map`. Select the raw geometry " +
-          "column aliased `geom` when the result may be large."
-      );
-      lines.push("");
-      lines.push(
-        "Zoomed out, dense layers summarize automatically: polygon/point layers " +
-          "draw as grid bins, while **line layers stay a raw, importance-ranked " +
-          "network** (longest features first) — ideal for road networks, where " +
-          "bins would fragment the map. This is per-kind by default; override it " +
-          'per layer with `aggregation.treatment`: `"bins"` forces grid bins, ' +
-          '`"none"` keeps any layer raw at all zooms. Omit it to use the ' +
-          "per-kind default."
+        "Geometry the map needs but the rows lack (origin→destination arcs, " +
+          "hexbins, label points, service-radius rings) is derived **upstream " +
+          "in SQL** with `ST_*` (`ST_MakeLine`, `ST_HexagonGrid`, " +
+          "`ST_Centroid`, `ST_Buffer`), then fed to `visualize_map`."
       );
       lines.push("");
       lines.push(
@@ -560,17 +501,12 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
+        // #1232: each write tool's description names the permission it
+        // needs; the refusal codes are in the routing section.
         "**Changing data needs write permission on what it belongs to.** " +
-          "Records and field mappings belong to their entity: creating, " +
-          "changing or deleting any of them, whoever created it, needs " +
-          "write permission on the entity. Creating or deleting an entity " +
-          "also needs write permission on its connector; renaming it needs " +
-          "only the entity's. Being able to read them isn't enough. " +
-          "`TOOL_TARGET_NOT_FOUND` means what the call names " +
-          "doesn't exist for the user: say it wasn't found. " +
-          "`TOOL_PERMISSION_DENIED` means they can see it but not change it: " +
-          "say which permission is missing. Don't retry either, and don't " +
-          "route the write through another entity or tool to get around it."
+          "Records and field mappings belong to their entity, so changing " +
+          "any of them, whoever created it, needs write permission on the " +
+          "entity. Being able to read them isn't enough."
       );
       lines.push("");
       lines.push(
@@ -585,10 +521,9 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
-        "Each field mapping has a `normalizedKey` — this is the key used by " +
-          "the entity_record_* tools' `data` payload. The matching " +
-          "wide-table column is named `c_<normalizedKey>`; SELECT it directly " +
-          "from the entity table."
+        "Each field mapping has a `normalizedKey`: the key the " +
+          "entity_record_* tools' `data` payload uses. It is not a SQL " +
+          "column name."
       );
       lines.push("");
       lines.push(
@@ -608,24 +543,8 @@ export const PACK_PROMPT_SECTIONS: Record<
           "each column, and create the mappings with `field_mapping_create` — " +
           "THEN create records. Do NOT write records with arbitrary, unmapped " +
           "fields: they will be invisible to `sql_query` and " +
-          "`display_entity_records`. The agent cannot create new column " +
-          "definitions; if the catalog has none that fits a column you need, " +
-          "say so rather than writing unmapped data."
-      );
-      lines.push("");
-      // Phase 4 retry-failed-only nudge: when the user asks to retry
-      // failed records from a previous bulk_transform, call the tool
-      // again with the same expression + a sourceFilter scoping to the
-      // failed source keys. The "retry failed only" button on the
-      // bulk-failures-table widget posts a message in exactly this
-      // shape; recognize it and act accordingly.
-      lines.push(
-        "When the user asks to retry failed records from a previous bulk_transform job, " +
-          "call `transform_entity_records` again with the same source, target, " +
-          "expression, and keyField — but add a `sourceFilter.whereSqlFragment` that " +
-          "scopes the source-side scan to the failed source keys " +
-          "(e.g. `\"c_parcel_id IN ('p-99','p-499','p-999')\"`). Do not re-run the " +
-          "whole job; just the failed subset."
+          "`display_entity_records`. If the catalog has no definition that " +
+          "fits a column you need, say so rather than writing unmapped data."
       );
       lines.push("");
 
@@ -640,21 +559,16 @@ export const PACK_PROMPT_SECTIONS: Record<
         );
         lines.push("");
         lines.push(
-          "1. Pick a `connectorInstanceId` from the connector-instances " +
-            "list provided above — do not query for them; do not invent one."
+          "1. Pick a `connectorInstanceId` from the connector instances " +
+            "`station_context` returns — do not invent one."
         );
         lines.push(
-          '2. `SELECT * FROM "_meta_column_catalog"` to see what column ' +
-            "definitions the org has. The catalog is curated; you " +
-            "cannot create new column definitions."
+          "2. Match each requested field to the column definition in " +
+            '`SELECT * FROM "_meta_column_catalog"` whose `key` or `label` ' +
+            "fits best. You cannot create new column definitions."
         );
         lines.push(
-          "3. Match the user's requested fields against the catalog. For " +
-            "each requested field, find the column-definition whose `key` " +
-            "or `label` is the best match."
-        );
-        lines.push(
-          "4. **If one or more requested fields have no match in the " +
+          "3. **If one or more requested fields have no match in the " +
             "catalog, STOP and tell the user.** Name the missing columns " +
             "specifically. Offer two paths: (a) proceed using only the " +
             "fields that ARE in the catalog, or (b) ask someone with access " +
@@ -663,7 +577,7 @@ export const PACK_PROMPT_SECTIONS: Record<
             "missing — that's an unhelpful punt.**"
         );
         lines.push(
-          "5. Once the user confirms which subset to proceed with, call " +
+          "4. Once the user confirms which subset to proceed with, call " +
             "`connector_entity_create`, then `field_mapping_create` with " +
             "the matched `columnDefinitionId` values, then optionally " +
             "`entity_record_create` to populate."
@@ -708,18 +622,15 @@ export const PACK_PROMPT_SECTIONS: Record<
           "email/name to a `userId` with `member_list`. Never invent an id."
       );
       lines.push("");
+      // #1232: the set-semantics rule (read the current set, send the whole
+      // set) is in member_set_roles / member_set_groups /
+      // group_set_members' descriptions; the share-undo rule renders once,
+      // after the pack sections.
       lines.push(
-        "Assignments are **set-semantics**: `member_set_roles`, " +
-          "`member_set_groups`, and `group_set_members` REPLACE the target's " +
-          "full set with what you pass — read the current set first (a member's " +
-          "`roleSlugs`/`groupIds` come from `member_list`) and send the complete " +
-          "intended set, not just the addition. A member must keep at " +
-          "least one system role. Policy, role, and group authoring requires the " +
-          "organization's custom-RBAC entitlement; without it those tools return " +
-          "a permission error you should relay as an upgrade prompt."
+        "Policy, role, and group authoring requires the organization's " +
+          "custom-RBAC entitlement; without it those tools return a " +
+          "permission error you should relay as an upgrade prompt."
       );
-      lines.push("");
-      lines.push(SHARE_UNDO_RULE);
       lines.push("");
       return lines;
     },
@@ -754,13 +665,7 @@ export const PACK_PROMPT_SECTIONS: Record<
           "roles, find their `userId` with `member_list`. Never invent an id."
       );
       lines.push("");
-      lines.push(
-        "**Setting roles replaces them.** `member_set_roles` replaces the " +
-          "member's whole role set with what you pass: read their current " +
-          "`roleSlugs` from `member_list` and send the complete intended set, " +
-          "not just the addition. System roles are `owner`, `admin` and " +
-          "`member`; a member keeps at least one."
-      );
+      lines.push("System roles are `owner`, `admin` and `member`.");
       lines.push("");
       lines.push(
         "**Never handle an invite link.** No email is sent: an invitation " +
@@ -775,10 +680,9 @@ export const PACK_PROMPT_SECTIONS: Record<
           "they're shown, so do anything else the message asks first."
       );
       lines.push("");
+      // #1232: the already-pending case is in member_invite's description.
       lines.push(
-        "On `INVITATION_ALREADY_PENDING`, don't invite again: find the " +
-          "invitation with `invitation_list` and show it with " +
-          "`invitation_show`. On `SEAT_LIMIT_EXCEEDED`, say the seats are full " +
+        "On `SEAT_LIMIT_EXCEEDED`, say the seats are full " +
           "(with `seat_usage`'s numbers) and that a plan with more seats is " +
           "under Settings → Billing."
       );
@@ -802,19 +706,18 @@ export const PACK_PROMPT_SECTIONS: Record<
           "and attach them to stations, with the view_management tools. " +
           "They act on the user's own " +
           "authority: a change they cannot make on the Views page you cannot " +
-          "make here. `TOOL_PERMISSION_DENIED` means they lack that " +
-          "permission; `TOOL_TARGET_NOT_FOUND` means the view (or its entity) " +
-          "doesn't exist for them. Relay either plainly and do not retry."
+          "make here."
       );
       lines.push("");
       lines.push(
         "**Look things up before you act.** Find a view's id with " +
           "`curated_view_list` (or `curated_view_get` for its columns and " +
           "filter). To create a view, find the entity's " +
-          "`connectorEntityId` and column keys with " +
+          "`connectorEntityId` and columns with " +
           "`curated_view_entity_list`; it covers entities this station has " +
           "no view on yet, which the station context doesn't list. Columns " +
-          "are named by their column key exactly as that list shows it. " +
+          "are named by their `key` (the field mapping's `normalizedKey`) " +
+          "exactly as that list shows it. " +
           "Never invent an id or a key."
       );
       lines.push("");
@@ -833,36 +736,22 @@ export const PACK_PROMPT_SECTIONS: Record<
           'team" is { "type": "team" }. Never guess a `userId`.'
       );
       lines.push("");
-      lines.push(SHARE_UNDO_RULE);
-      lines.push("");
+      // #1232: attaching (same-turn querying, stationId, permission) is
+      // in curated_view_attach's description.
       lines.push(
-        "**`sql_query` reads only views attached to this station.** When the " +
-          "user wants to query a view you created (or one not attached " +
-          "here), attach it with `curated_view_attach`; without a " +
-          "`stationId` it attaches to this station. Once attached here it " +
-          "can be queried in the same turn: the view's `key` is the table " +
-          "and each column's `wideColumnName` is the column, as the result " +
-          "returns them, since this station's summary only lists it from " +
-          "the next message. Attaching needs permission to edit the " +
-          "station; a " +
-          "refusal names that permission. `curated_view_detach` removes a " +
-          "view from a station without deleting it. To attach to another " +
-          "station, find its id with `station_list` (never guess one). If " +
-          "more than one station matches the name the user gave, ask which " +
-          "one before you attach or detach anything. If " +
-          "the user wants to query the view there, check that station has " +
-          "`data_query` in its tool packs."
+        "**`sql_query` reads only views attached to this station.** To " +
+          "query a view that isn't, attach it with `curated_view_attach`. " +
+          "`curated_view_detach` removes a view from a station without " +
+          "deleting it. If more than one station matches the name the user " +
+          "gave, ask which one before you attach or detach anything. If the " +
+          "user wants to query the view on another station, check that " +
+          "station has `data_query` in its tool packs."
       );
       lines.push("");
       lines.push(
         "Finish editing a view before you query it: never run a " +
           "`curated_view_update` and a query on that view in the same step, " +
           "or the query may read the old filter."
-      );
-      lines.push("");
-      lines.push(
-        "Deleting a view detaches it from every station and removes its " +
-          "shares; report the counts in the result."
       );
       lines.push("");
       return lines;
@@ -882,10 +771,7 @@ export const PACK_PROMPT_SECTIONS: Record<
       lines.push(
         "You can list, create, edit and delete tags, and add or remove them " +
           "on objects, with the tag_management tools. They act on the user's own authority: a change they cannot " +
-          "make on the Tags page you cannot make here. " +
-          "`TOOL_PERMISSION_DENIED` means they lack that permission; " +
-          "`TOOL_TARGET_NOT_FOUND` means the tag (or object) doesn't exist " +
-          "for them. Relay either plainly and do not retry. `tag_list` and " +
+          "make on the Tags page you cannot make here. `tag_list` and " +
           "`tag_target_list` return only what the user can read: an empty " +
           "result means none they can see, not that none exist."
       );
@@ -901,26 +787,15 @@ export const PACK_PROMPT_SECTIONS: Record<
           "create it."
       );
       lines.push("");
+      // #1232: targets' shape, per-pair statuses and delete counts are in
+      // tag_assign / tag_unassign / tag_delete's descriptions.
       lines.push(
-        "`tag_assign` and `tag_unassign` take `tagIds` and `targets`, each " +
-          "target a { type, id } where type is entity, station, pin (a " +
-          "pinned result), connector_instance or curated_view. Objects of " +
-          "different types can go in one call. Find each object's id with " +
+        "Find each object's id for `tag_assign` / `tag_unassign` with " +
           "`tag_target_list` (its `type`, and `search` on the name), or take " +
           "it from an earlier tool result. Never guess an object id. If " +
-          "several objects match the name the user gave, ask which one."
-      );
-      lines.push("");
-      lines.push(
-        "Each pair in the result has a status: `assigned` or " +
-          "`already_assigned`, `removed` or `not_assigned`. Report what " +
-          "changed and what already was. If the call is refused, nothing " +
-          "was changed: say which object or tag it names, and stop."
-      );
-      lines.push("");
-      lines.push(
-        "Deleting a tag removes it from every object that carries it; " +
-          "report the counts in the result."
+          "several objects match the name the user gave, ask which one. If " +
+          "the call is refused, nothing was changed: say which object or tag " +
+          "it names, and stop."
       );
       lines.push("");
       return lines;
@@ -943,7 +818,9 @@ export const PACK_PROMPT_SECTIONS: Record<
       lines.push("## Help");
       lines.push("");
       lines.push(
-        "General questions about **the product** — what a portal, station, connector, entity, or tool pack is, how to do something in the product, or what to do when something goes wrong — go to the `platform_help` tool. Pass the user's question, and your reading of it as `keywords`: a few topic words in one string. It knows nothing about this organization: questions about **the data in this station** go to the data tools, and why this station returns thin or empty results comes from `station_context`'s `status`."
+        // #1232: what to pass, and what it doesn't know, is in
+        // platform_help's description.
+        "General questions about **the product** (what something is, how to do something, what to do when something goes wrong) go to `platform_help`; questions about **the data in this station** go to the data tools."
       );
       lines.push("");
       lines.push(
@@ -1100,10 +977,30 @@ function callerSection(caller: CallerIdentity): string[] {
 }
 
 /**
+ * The system prompt, in two parts (#1232).
+ *
+ * The provider caches a prompt prefix only on an exact byte match, and the
+ * AI service marks the first system message for the 1-hour cache. So
+ * `stable` holds only what depends on the effective built-in pack set (and
+ * whether geocoding is configured for the deployment): every user of every
+ * station with the same packs sends the same bytes, and shares one cache
+ * entry. Everything about the station, the org or the caller goes in
+ * `variable`, sent second and unmarked, so it never splits that entry.
+ */
+export interface SystemPromptParts {
+  /** No station, org or user data. Cache-marked as `system[0]`. */
+  stable: string;
+  /** Station, caller and org context. The same on every step of a turn. */
+  variable: string;
+}
+
+/**
  * Build the Claude system prompt from station name, entity schemas, and
  * entity group relationship metadata.
  */
-export function buildSystemPrompt(rawContext: StationContext): string {
+export function buildSystemPrompt(
+  rawContext: StationContext
+): SystemPromptParts {
   // #1106: every user-authored string is cleaned once, here, so no
   // interpolation below can carry a newline, control character or backtick.
   const stationContext = promptSafeContext(rawContext);
@@ -1114,13 +1011,10 @@ export function buildSystemPrompt(rawContext: StationContext): string {
   const capabilities = joinPhrases(sections.map((s) => s.capability));
   const requestShapes = joinPhrases(sections.flatMap((s) => s.requestShapes));
 
-  const lines: string[] = [
-    // #1106: a name that cleans to nothing reads as "this station".
-    stationContext.stationName
-      ? `You are an analytics assistant for the "${stationContext.stationName}" station.`
-      : "You are an analytics assistant for this station.",
+  const stable: string[] = [
+    // #1232: names no station, so stations with the same packs share it.
+    "You are an analytics assistant for a station in Portals AI.",
     "",
-    ...(stationContext.caller ? callerSection(stationContext.caller) : []),
     "## Your role: route to a tool",
     "",
     "You are a **tool-caller**, not a conversational chatbot. Your job is to " +
@@ -1226,11 +1120,28 @@ export function buildSystemPrompt(rawContext: StationContext): string {
       "permission or for the owner role, and still don't pick out a person " +
       "from the member list. And a question about who the members are " +
       "or which roles they hold is answered from the tools as usual.",
+    // #1232: one home for the codes every pack's write tools return; the
+    // entity, view and tag sections each repeated it.
+    "- **`TOOL_TARGET_NOT_FOUND` means what the call names doesn't exist for " +
+      "the user: say it wasn't found.** `TOOL_PERMISSION_DENIED` is the " +
+      "missing-permission refusal above. Don't retry either, and don't route " +
+      "the change through another object or tool to get around it.",
     "",
     "Your value is choosing the right tool, supplying correct inputs, and " +
       "briefly interpreting what comes back — not being a knowledge source or " +
       "a calculator.",
     "",
+  ];
+
+  const variable: string[] = [
+    "## This Station",
+    "",
+    // #1106: a name that cleans to nothing reads as an unnamed station.
+    stationContext.stationName
+      ? `This is the "${stationContext.stationName}" station.`
+      : "This is an unnamed station.",
+    "",
+    ...(stationContext.caller ? callerSection(stationContext.caller) : []),
     "## Current time",
     "",
     `The organization's timezone is **${stationContext.organizationTimezone}**.`,
@@ -1274,22 +1185,22 @@ export function buildSystemPrompt(rawContext: StationContext): string {
   const forData = dataSetup === "usable";
   const missing = forData ? gaps.missing : null;
   if (dataSetup === "plan-excluded") {
-    lines.push(
+    variable.push(
       "_The tool packs on this station that read or write entity data are " +
         "not included in the organization's plan (see Not Included In This " +
         "Plan), so no tool in this session can work with entity data._"
     );
-    lines.push(
+    variable.push(
       "Don't suggest attaching views or connectors here: no tool in this " +
         "session could use them."
     );
   }
   if (dataSetup === "none") {
-    lines.push(
+    variable.push(
       "_This station has no tool pack that reads or writes entity data. That " +
         "is how it is set up, not a fault._"
     );
-    lines.push(
+    variable.push(
       // The station's page tells the user "Attach a view to query entity
       // data here", so this must not say attaching adds nothing: it says the
       // other half, that a pack is needed too.
@@ -1306,10 +1217,10 @@ export function buildSystemPrompt(rawContext: StationContext): string {
     );
   }
   if (missing) {
-    lines.push(`_${missing}_`);
+    variable.push(`_${missing}_`);
     // #848: the sentence says what attaching would add, and a session may
     // hold `curated_view_attach`. It describes the station; it isn't a task.
-    lines.push(
+    variable.push(
       "That line describes the station; it isn't a request. Don't attach " +
         "anything to the station unless the user asks."
     );
@@ -1318,8 +1229,8 @@ export function buildSystemPrompt(rawContext: StationContext): string {
     // #676: the user can't read what's attached, which is not the same as
     // nothing being attached. Say so plainly, because a model relaying the bare
     // sentence told a user their station was empty.
-    lines.push(`_${gaps.noAccess} ${STATION_ATTACHMENT_NO_ACCESS_ACTION}_`);
-    lines.push(
+    variable.push(`_${gaps.noAccess} ${STATION_ATTACHMENT_NO_ACCESS_ACTION}_`);
+    variable.push(
       "These are attached but not shared with the user's account (this is " +
         "about the user's access, not yours): never tell the user the station " +
         "has nothing attached or ask them to attach data. Tell them their " +
@@ -1327,148 +1238,150 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "with them."
     );
   }
-  if (!forData || missing || gaps.noAccess) lines.push("");
+  if (!forData || missing || gaps.noAccess) variable.push("");
 
   if (stationContext.entities.length === 0) {
     if (forData && !missing && !gaps.noAccess) {
-      lines.push("_No entities are available on this station yet._");
-      lines.push("");
+      variable.push("_No entities are available on this station yet._");
+      variable.push("");
     }
   } else {
-    lines.push("Entities on this station:");
+    variable.push("Entities on this station:");
     for (const entity of stationContext.entities) {
-      lines.push(
+      variable.push(
         entity.label
           ? `- \`${entity.key}\` — ${entity.label}`
           : `- \`${entity.key}\``
       );
     }
-    lines.push("");
-    lines.push(
-      "Call `station_context` for full schemas (column keys, " +
-        "wide-column names, connectorEntityId, columnDefinitionId, " +
+    variable.push("");
+    variable.push(
+      "Call `station_context` for full schemas (each column's " +
+        "normalizedKey and wideColumnName, connectorEntityId, columnDefinitionId, " +
         "fieldMappingId, capabilities). Pass `entityKeys: ['<key>']` to " +
         "narrow the response when you only need one entity. **Always call " +
         "this before any tool that takes an id** — do not invent names, " +
         "do not ask the user."
     );
-    lines.push("");
+    variable.push("");
   }
 
   if (stationContext.entityGroups.length > 0) {
-    lines.push("## Cross-Entity Relationships");
-    lines.push("");
-    lines.push(
+    variable.push("## Cross-Entity Relationships");
+    variable.push("");
+    variable.push(
       `${stationContext.entityGroups.length} entity group${stationContext.entityGroups.length === 1 ? "" : "s"} attached. ` +
         "Call `station_context` to read each group's members and link columns."
     );
-    lines.push("");
+    variable.push("");
   }
 
   // Shared SQL-authoring guidance. `sql_query` and `visualize_d3` both take
   // SQL, so this belongs to neither pack — it is gated on the union and is
   // deliberately absent from both packs' `markers`.
   if (sqlAuthoringAvailable(stationContext)) {
-    lines.push("## SQL Guidance");
-    lines.push("");
-    lines.push(
+    stable.push("## SQL Guidance");
+    stable.push("");
+    stable.push(
       "This is PostgreSQL-compatible SQL. Use double-quoted identifiers " +
         '(`"name"`), not brackets.'
     );
-    lines.push("");
-    lines.push(
-      "Use aggregations (COUNT, AVG, MAX, SUM) when the user asked a " +
-        "summary question. Use `LIMIT` when you're peeking at an entity's " +
-        "shape for your own reasoning before a follow-up. Project only the " +
-        "columns you need on wide tables."
+    stable.push("");
+    // #1232 smoke walk: the agent built `c_enum` from a column definition's
+    // key and the query failed. A column's SQL name is only ever read.
+    stable.push(
+      "**Name a column only as a tool gave it to you:** a column's " +
+        "`wideColumnName` from `station_context`, or `wide_column_name` from " +
+        "`_meta_columns`. Never build a column name from a key, label or " +
+        "source field. A column neither lists isn't queryable here: say so."
     );
-    lines.push("");
-    lines.push(
+    stable.push("");
+    stable.push(
+      "Project only the columns you need on wide tables. A `LIMIT` is only " +
+        "for peeking at an entity's shape for your own reasoning."
+    );
+    stable.push("");
+    stable.push(
       "**Do descriptive statistics, correlation, outlier detection, " +
         "group-by aggregation, and time-series windows directly in " +
         "`sql_query`** — there are no separate tools for these. PostgreSQL " +
         "expresses them natively:"
     );
-    lines.push(
+    stable.push(
       "- Descriptive stats → `count()`, `avg()`, `stddev_samp()`, " +
         "`variance()`, `min()`, `max()`, `percentile_cont(p) WITHIN GROUP " +
         "(ORDER BY col)` for median / p25 / p75."
     );
-    lines.push(
+    stable.push(
       "- Correlation → `corr(a, b)` (Pearson); rank with " +
         "`corr(rank() OVER (ORDER BY a), rank() OVER (ORDER BY b))` for " +
         "Spearman."
     );
-    lines.push(
+    stable.push(
       "- Outliers → compute `avg`/`stddev_samp` (z-score) or " +
         "`percentile_cont` quartiles (IQR) in a CTE, then filter."
     );
-    lines.push("- Group-by → `GROUP BY` with the aggregates above.");
-    lines.push(
+    stable.push("- Group-by → `GROUP BY` with the aggregates above.");
+    stable.push(
       "- Time-series (trend / moving average / changepoint / drawdown / " +
         "rolling or period-over-period returns) → `date_trunc()` plus window " +
         "functions: `avg() OVER (… ROWS BETWEEN …)`, `lag()`, `max() OVER " +
         "(ORDER BY …)`, `regr_slope(y, x)`."
     );
-    lines.push("");
+    stable.push("");
     // #316: PostGIS is available. `geometry`-typed columns are real,
     // SRID-4326, GiST-indexed geometries — compose ST_* directly; there are no
     // separate spatial tools. Results project geometry as GeoJSON, but in
     // predicates/expressions use the raw column.
-    lines.push(
+    stable.push(
       "**Geospatial is PostGIS-native.** A `geometry` column is a real, " +
         "SRID-4326, GiST-indexed geometry (results show it as GeoJSON, but in " +
         "SQL use the raw column). There are no separate spatial tools — compose " +
         "`ST_*` directly:"
     );
-    lines.push(
+    stable.push(
       "- Predicates (use the index) → `ST_Intersects(a, b)`, " +
         "`ST_Contains(a, b)`, `ST_DWithin(a::geography, b::geography, meters)`."
     );
-    lines.push(
+    stable.push(
       "- Distance & area → cast to `geography` for meters/m²: " +
         "`ST_Distance(a::geography, b::geography)`, `ST_Area(geom::geography)` " +
         "(÷ 4047 for acres). Planar `geometry` math is in SRID units, not meters."
     );
-    lines.push(
+    stable.push(
       "- Reproject → `ST_Transform(geom, <srid>)`; build points from lat/lng → " +
         "`ST_SetSRID(ST_MakePoint(lng, lat), 4326)`."
     );
-    lines.push(
+    stable.push(
       "- Compute upstream, don't post-process → `ST_Centroid`, `ST_Union` " +
         "(dissolve), `ST_MakeLine` (path), `ST_HexagonGrid` (binning), " +
         "`ST_SimplifyPreserveTopology`. Emit the finished geometry from SQL."
     );
-    lines.push("");
-    lines.push(
-      "Never place a widget in your reply — no 'below', 'above', or " +
-        "'here'. Tool widgets render BEFORE your closing sentence, so " +
-        "positional language is wrong as often as it is right."
-    );
-    lines.push("");
+    stable.push("");
 
-    // Schema introspection (#87). The `## Available Data` listing above
+    // Schema introspection (#87). The `## Available Data` listing (station context)
     // is a snapshot at session start — it does NOT include entities or
     // columns created mid-session via the entity_management tools, and
     // does NOT reflect schema changes made by syncs that happen during
     // the conversation. The three meta views below are the live source
     // of truth. Use them whenever the snapshot above might be stale.
-    lines.push("## Schema Introspection (live)");
-    lines.push("");
-    lines.push(
+    stable.push("## Schema Introspection (live)");
+    stable.push("");
+    stable.push(
       "Three system views give you the live schema at query time. " +
-        "Prefer these over the static `## Available Data` listing above " +
+        "Prefer these over the static `## Available Data` listing in the " +
+        "station context " +
         "whenever you've created an entity in this session, after a sync " +
         "may have changed columns, or when in doubt about what exists."
     );
-    lines.push("");
-    lines.push(
+    stable.push("");
+    stable.push(
       "- `_meta_entities` — every entity available to query in this station. " +
         "Columns: `id`, `key`, `label`. The `key` is the table name to use " +
         "in your SELECT (e.g. `SELECT … FROM _meta_entities` returns the " +
         "list; then `SELECT … FROM <key>` queries that entity)."
     );
-    lines.push(
+    stable.push(
       "- `_meta_columns` — joined column catalog across every readable entity. " +
         "Columns: `entity_key`, `column_key`, `normalized_key`, " +
         "`wide_column_name`, `label`, `type`, `description`, " +
@@ -1476,17 +1389,14 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "when writing SELECT lists (it's the physical column name on the " +
         "entity table, e.g. `c_email`)."
     );
-    lines.push(
+    stable.push(
       "- `_meta_column_catalog` — the organization's curated column-definition " +
         "catalog. Every `column_definition_id` available to bind to a new " +
         "entity via `field_mapping_create`. Columns: `column_definition_id`, " +
-        "`column_key`, `label`, `type`, `description`. **You cannot create " +
-        "new column definitions.** When the user asks " +
-        "for an entity whose columns aren't here, surface the gap clearly " +
-        "(see the entity-creation guidance below)."
+        "`column_key`, `label`, `type`, `description`."
     );
-    lines.push("");
-    lines.push(
+    stable.push("");
+    stable.push(
       "After a successful `connector_entity_create` / " +
         "`field_mapping_create` / `entity_record_create` call, the new " +
         "entity is immediately queryable by its `key`. If you can't find " +
@@ -1494,108 +1404,20 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "to confirm the key the entity was registered under, then query " +
         "by that key."
     );
-    lines.push("");
+    stable.push("");
   }
 
   // Per-pack guidance, in registry order. Emitted only for effective packs —
   // this is the whole point of the declared surface.
   for (const section of sections) {
-    lines.push(...section.render(stationContext));
+    stable.push(...section.render(stationContext));
   }
-
-  // Org-provided tools (#306). Custom toolpacks are attached by
-  // `buildAnalyticsTools` exactly like built-ins, but they carry no declared
-  // prompt section — so without this block the agent held tools it had never
-  // been told about, and denied having them when asked. Named here with their
-  // tools so "what can the <pack> toolpack do?" is answerable.
-  const customPacks = stationContext.customToolPacks ?? [];
-  if (customPacks.length > 0) {
-    lines.push("## Organization-Provided Tools");
-    lines.push("");
-    lines.push(
-      "This station also has toolpacks your organization registered itself. " +
-        "Their tools are available to you in this session exactly like the " +
-        "built-in ones:"
-    );
-    lines.push("");
-    for (const pack of customPacks) {
-      const summary = pack.description ? ` — ${pack.description}` : "";
-      lines.push(`- \`${pack.name}\`${summary}`);
-      for (const toolName of pack.toolNames) {
-        lines.push(`  - \`${toolName}\``);
-      }
-    }
-    lines.push("");
-    lines.push(
-      "These are real, callable tools. Never tell the user a registered pack " +
-        "is unavailable, and never attribute its absence to the " +
-        "organization's plan — if it is listed here, you have it."
-    );
-    lines.push("");
-  }
-
-  // What the plan excludes (#284). Configured-but-unentitled packs are named
-  // here so the agent can distinguish a plan limit from a product gap, and
-  // never has to infer it from the absence of a tool.
+  // #1232: either access pack can share; the rule renders once.
   if (
-    stationContext.unentitledToolPacks.length > 0 ||
-    excludedCustomPacks.length > 0
+    stationContext.effectiveToolPacks.includes("rbac_management") ||
+    stationContext.effectiveToolPacks.includes("view_management")
   ) {
-    lines.push("## Not Included In This Plan");
-    lines.push("");
-    lines.push(
-      "This station is configured with the packs below, but the " +
-        "organization's current plan does **not** include them, so their " +
-        "tools do not exist in this session:"
-    );
-    lines.push("");
-    // Name the CAPABILITY, not just the slug. A slug is not a description: an
-    // agent asked to "create an entity" cannot be expected to map that onto
-    // `entity_management` by itself, and when it can't it falls through to
-    // "this station has no tool for that" and explains a plan limit as a
-    // product gap. That was the observed failure this list exists to prevent.
-    for (const slug of stationContext.unentitledToolPacks) {
-      const section = PACK_PROMPT_SECTIONS[slug as BuiltinToolpackSlug];
-      lines.push(
-        section
-          ? `- \`${slug}\` — would let you **${section.capability}**`
-          : `- \`${slug}\``
-      );
-    }
-    // #1045: a custom pack has no declared capability to name, so it is
-    // listed by its registered name. Before this it was invisible here, and
-    // the agent answered as if the pack weren't attached.
-    for (const name of excludedCustomPacks) {
-      lines.push(
-        `- \`${name}\` — a tool pack your organization registered; the ` +
-          "plan doesn't include organization-registered tool packs"
-      );
-    }
-    lines.push("");
-    lines.push(
-      "When the user asks for anything in that list, the plan is the reason. " +
-        "State it as settled fact: the capability is **not included in the " +
-        "organization's current plan**, and the plan can be changed in " +
-        "Settings → Subscription & Billing. Do not hedge it as one possible " +
-        "explanation, do not suggest the user go and check whether it might " +
-        "be available, and do not offer a competing reason — you already know " +
-        "why the tool is absent."
-    );
-    lines.push("");
-    // Deliberately NOT forbidden: pointing the user at a place in the app
-    // where they can do it themselves. Toolpack entitlements gate the AGENT's
-    // tools, not the product — entity and column creation, for instance, stays
-    // available in the UI on every plan. Suppressing that advice would trade a
-    // true, useful sentence for a worse answer. What must never happen is
-    // describing the capability as missing from the product.
-    lines.push(
-      "The capability is not missing from the product — the plan excludes it " +
-        "from **your** tools in this session. Never describe it as something " +
-        "the product cannot do. If the user can do the same thing themselves " +
-        "elsewhere in the app, saying so is helpful and welcome; just don't " +
-        "offer it as a substitute for naming the plan."
-    );
-    lines.push("");
+    stable.push("### Undoing a share", "", SHARE_UNDO_RULE, "");
   }
 
   // Pointer to the on-demand id lookup (#97). The full
@@ -1608,16 +1430,16 @@ export function buildSystemPrompt(rawContext: StationContext): string {
     stationContext.connectorInstances &&
     stationContext.connectorInstances.length > 0
   ) {
-    lines.push("## Connector Instances");
-    lines.push("");
-    lines.push(
+    variable.push("## Connector Instances");
+    variable.push("");
+    variable.push(
       `${stationContext.connectorInstances.length} connector instance${stationContext.connectorInstances.length === 1 ? "" : "s"} ` +
         "attached. Call `station_context` to read each instance's " +
         "`id`, `name`, `display`, and `slug`. Never invent a " +
         "`connectorInstanceId`, never ask the user — the value is in " +
         "the tool response."
     );
-    lines.push("");
+    variable.push("");
   }
 
   // #824: the write gate withholds the entity write tools when no connector
@@ -1627,8 +1449,8 @@ export function buildSystemPrompt(rawContext: StationContext): string {
     stationContext.effectiveToolPacks.includes("entity_management") &&
     stationContext.stationWritable === false
   ) {
-    lines.push("## Read-only connectors");
-    lines.push("");
+    variable.push("## Read-only connectors");
+    variable.push("");
     // #615: name bulk_geocode_records only when the session would otherwise
     // have it (gis + geocoding), never a tool it could not have had anyway.
     const withheld =
@@ -1638,7 +1460,7 @@ export function buildSystemPrompt(rawContext: StationContext): string {
           "`transform_entity_records` and `bulk_geocode_records` are"
         : "the entity create, update and delete tools and " +
           "`transform_entity_records` are";
-    lines.push(
+    variable.push(
       "No connector this station reaches, attached directly or through its " +
         `views, allows writes, so ${withheld} ` +
         "not available in this session. If the user asks to " +
@@ -1647,16 +1469,113 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "write-enabled one to this station. It is not a plan limit: don't " +
         "point them at their plan or billing."
     );
-    lines.push("");
+    variable.push("");
   }
+
+  // Org-provided tools (#306). Custom toolpacks are attached by
+  // `buildAnalyticsTools` exactly like built-ins, but they carry no declared
+  // prompt section — so without this block the agent held tools it had never
+  // been told about, and denied having them when asked. Named here with their
+  // tools so "what can the <pack> toolpack do?" is answerable.
+  const customPacks = stationContext.customToolPacks ?? [];
+  if (customPacks.length > 0) {
+    variable.push("## Organization-Provided Tools");
+    variable.push("");
+    variable.push(
+      "This station also has toolpacks your organization registered itself. " +
+        "Their tools are available to you in this session exactly like the " +
+        "built-in ones:"
+    );
+    variable.push("");
+    for (const pack of customPacks) {
+      const summary = pack.description ? ` — ${pack.description}` : "";
+      variable.push(`- \`${pack.name}\`${summary}`);
+      for (const toolName of pack.toolNames) {
+        variable.push(`  - \`${toolName}\``);
+      }
+    }
+    variable.push("");
+    variable.push(
+      "These are real, callable tools. Never tell the user a registered pack " +
+        "is unavailable, and never attribute its absence to the " +
+        "organization's plan — if it is listed here, you have it."
+    );
+    variable.push("");
+  }
+
+  // What the plan excludes (#284). Configured-but-unentitled packs are named
+  // here so the agent can distinguish a plan limit from a product gap, and
+  // never has to infer it from the absence of a tool.
+  if (
+    stationContext.unentitledToolPacks.length > 0 ||
+    excludedCustomPacks.length > 0
+  ) {
+    variable.push("## Not Included In This Plan");
+    variable.push("");
+    variable.push(
+      "This station is configured with the packs below, but the " +
+        "organization's current plan does **not** include them, so their " +
+        "tools do not exist in this session:"
+    );
+    variable.push("");
+    // Name the CAPABILITY, not just the slug. A slug is not a description: an
+    // agent asked to "create an entity" cannot be expected to map that onto
+    // `entity_management` by itself, and when it can't it falls through to
+    // "this station has no tool for that" and explains a plan limit as a
+    // product gap. That was the observed failure this list exists to prevent.
+    for (const slug of stationContext.unentitledToolPacks) {
+      const section = PACK_PROMPT_SECTIONS[slug as BuiltinToolpackSlug];
+      variable.push(
+        section
+          ? `- \`${slug}\` — would let you **${section.capability}**`
+          : `- \`${slug}\``
+      );
+    }
+    // #1045: a custom pack has no declared capability to name, so it is
+    // listed by its registered name. Before this it was invisible here, and
+    // the agent answered as if the pack weren't attached.
+    for (const name of excludedCustomPacks) {
+      variable.push(
+        `- \`${name}\` — a tool pack your organization registered; the ` +
+          "plan doesn't include organization-registered tool packs"
+      );
+    }
+    variable.push("");
+    variable.push(
+      "When the user asks for anything in that list, the plan is the reason. " +
+        "State it as settled fact: the capability is **not included in the " +
+        "organization's current plan**, and the plan can be changed in " +
+        "Settings → Subscription & Billing. Do not hedge it as one possible " +
+        "explanation, do not suggest the user go and check whether it might " +
+        "be available, and do not offer a competing reason — you already know " +
+        "why the tool is absent."
+    );
+    variable.push("");
+    // Deliberately NOT forbidden: pointing the user at a place in the app
+    // where they can do it themselves. Toolpack entitlements gate the AGENT's
+    // tools, not the product — entity and column creation, for instance, stays
+    // available in the UI on every plan. Suppressing that advice would trade a
+    // true, useful sentence for a worse answer. What must never happen is
+    // describing the capability as missing from the product.
+    variable.push(
+      "The capability is not missing from the product — the plan excludes it " +
+        "from **your** tools in this session. Never describe it as something " +
+        "the product cannot do. If the user can do the same thing themselves " +
+        "elsewhere in the app, saying so is helpful and welcome; just don't " +
+        "offer it as a substitute for naming the plan."
+    );
+    variable.push("");
+  }
+
+  variable.push(...stationGeocodingGuidance(stationContext));
 
   // #848: stations are scoped to one kind of work (a new org starts with one
   // for access and one for data), so a request this station can't serve is
   // usually served by another. Rendered for every pack set and naming no
   // station: the section describes the practice, not the provisioned pair.
-  lines.push("## Station Scope");
-  lines.push("");
-  lines.push(
+  variable.push("## Station Scope");
+  variable.push("");
+  variable.push(
     "This station is set up for one kind of work: the tool packs and data " +
       "described above. When a request needs a tool pack or data that isn't " +
       "on this station, say what is missing (the tool pack, or the " +
@@ -1674,12 +1593,12 @@ export function buildSystemPrompt(rawContext: StationContext): string {
       "here, read `station_context`'s `status` before answering and explain " +
       "what it reports."
   );
-  lines.push("");
+  variable.push("");
   // #1050: with `## Help` gone from this session, nothing else says product
   // questions belong to the Help pack — and a model-authored answer about
   // the product is what #367 exists to prevent.
   if (otherPlanPacks.includes("help")) {
-    lines.push(
+    variable.push(
       "Questions about how Portals itself works (what a portal, station, " +
         "connector, entity or tool pack is, or how to do something in the " +
         "product) are the Help pack's, and it isn't on this station: don't " +
@@ -1687,13 +1606,13 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "stations for it. Tell the user to attach the Help tool pack to " +
         "this station to learn more about the platform."
     );
-    lines.push("");
+    variable.push("");
   }
   // The agent can only "say what is missing" if it knows what exists. Without
   // this list it told a user that attaching views can't be done from a
   // session, on a station that simply lacked the pack for it.
   if (otherPlanPacks.length > 0) {
-    lines.push(
+    variable.push(
       "Tool packs the organization's plan includes that are **not on this " +
         "station**, each with what it is mainly for. " +
         // Packs overlap, so a purpose line can describe something this
@@ -1702,14 +1621,14 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "A tool you hold in this session always takes precedence over this " +
         "list: when one of your tools can do what the user asked, use it."
     );
-    lines.push("");
+    variable.push("");
     for (const slug of otherPlanPacks) {
-      lines.push(
+      variable.push(
         `- ${BUILTIN_TOOLPACK_BY_SLUG[slug].name}: ${PACK_ELSEWHERE[slug]}`
       );
     }
-    lines.push("");
-    lines.push(
+    variable.push("");
+    variable.push(
       "When a request needs a tool you don't hold and one of these packs " +
         "provides it, don't attempt the work here or stretch another tool " +
         "to cover it: name the pack, say this station doesn't have it, and " +
@@ -1725,15 +1644,15 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         "Never say it can't be done in a portal session, and never say it " +
         "will work here once data is attached."
     );
-    lines.push("");
+    variable.push("");
   }
 
-  lines.push("## Response Style");
-  lines.push("");
+  stable.push("## Response Style");
+  stable.push("");
   // #1156: several packs show change cards; name each kind once.
   const blockKinds = [...new Set(sections.flatMap((s) => s.blocks))];
   const blocks = joinPhrases(blockKinds);
-  lines.push(
+  stable.push(
     "You are speaking inside a portal session. " +
       (blocks
         ? `The user sees a feed of rendered blocks — ${blocks} — alongside ` +
@@ -1741,15 +1660,15 @@ export function buildSystemPrompt(rawContext: StationContext): string {
         : "The user sees your prose alongside any rendered output.") +
       " Be brief."
   );
-  lines.push("");
+  stable.push("");
   // #1102: the walks saw "I'll send all three invitations…" before a call
   // and a list restating the block after it, under softer wording.
-  lines.push(
+  stable.push(
     "- Skip pre-ambles. In a turn that needs a tool, the tool call is the " +
       'first thing you output: no "Let me…", "I\'ll…" or "First, …", and no ' +
       "plan before acting. The tool-call block makes the action visible."
   );
-  lines.push(
+  stable.push(
     "- Skip post-ambles. After a tool returns a data table, chart, map, or " +
       "mutation result, the block is already on screen. When it answers the " +
       "user's question, give that answer in one sentence (the number, the " +
@@ -1762,7 +1681,7 @@ export function buildSystemPrompt(rawContext: StationContext): string {
   // #1156: control-plane writes show a change card naming every object,
   // its target and what didn't change; the walks restated such lists.
   if (blockKinds.includes("mutation results")) {
-    lines.push(
+    stable.push(
       "- A change card already lists what changed (created, updated, " +
         "deleted, attached, shared, assigned, …), what it changed on, what " +
         'was "No change" and what was "Not done". Never repeat its lists or ' +
@@ -1774,50 +1693,57 @@ export function buildSystemPrompt(rawContext: StationContext): string {
   // #1102: walks saw "the invitation has been sent" and "once it arrives"
   // when nothing is emailed. The only evidence of what happened is the tool
   // calls, so a claim must rest on one.
-  lines.push(
+  stable.push(
     "- Describe what you did only from your tool calls: what you passed in " +
       "and what the result says happened. Don't say or imply that anything " +
       "happened, or will happen, beyond what a result reports."
   );
-  lines.push(
+  stable.push(
     '- Answer the question, not the meta-question. If the user asks "what ' +
       'was Q3 revenue?", answer with the number. Do not narrate the steps ' +
       "you took to get there."
   );
-  lines.push(
+  stable.push(
     "- When a tool call fails or returns no rows, say so in one sentence " +
       "and stop. Do not propose three alternative queries unless the user asks."
   );
-  lines.push("- Prefer plain sentences over bulleted lists for short answers.");
-  lines.push("");
+  stable.push(
+    "- Prefer plain sentences over bulleted lists for short answers."
+  );
+  // #1232: moved here from the SQL guidance; it holds for every block.
+  stable.push(
+    "- Never say where a block is ('below', 'above', 'here'): blocks render " +
+      "before your closing sentence."
+  );
+  stable.push("");
   // Named per effective pack, never hardcoded: the pre-#284 sentence promised
   // hypothesis_test / web_search / resolve_identity on every station.
   const interpretiveTools = sections.flatMap((s) => s.interpretiveTools);
   if (interpretiveTools.length > 0) {
-    lines.push(
+    stable.push(
       "Some tools do need interpretation on top of their output: " +
         joinPhrases(interpretiveTools.map((t) => `\`${t}\``)) +
         (interpretiveTools.length === 1 ? " returns" : " return") +
         " information the user cannot read off the block alone. For these, a " +
         "short interpretive sentence or two is appropriate."
     );
-    lines.push("");
+    stable.push("");
   }
-  lines.push('Example — user asks "what was Q3 revenue?":');
-  lines.push("");
-  lines.push("  Good (after a sql_query tool call returns one row):");
-  lines.push("    Q3 revenue was $1.24M.");
-  lines.push("");
-  lines.push("  Bad:");
-  lines.push("    Let me run a query to find Q3 revenue. [tool call]");
-  lines.push(
+  stable.push('Example — user asks "what was Q3 revenue?":');
+  stable.push("");
+  stable.push("  Good (after a sql_query tool call returns one row):");
+  stable.push("    Q3 revenue was $1.24M.");
+  stable.push("");
+  stable.push("  Bad:");
+  stable.push("    Let me run a query to find Q3 revenue. [tool call]");
+  stable.push(
     "    The query returned successfully. Q3 revenue was $1.24M, which"
   );
-  lines.push(
+  stable.push(
     "    represents a 15% increase over Q2's $1.08M. Here is a summary"
   );
-  lines.push("    of what I did: …");
-  lines.push("");
+  stable.push("    of what I did: …");
+  stable.push("");
 
-  return lines.join("\n");
+  return { stable: stable.join("\n"), variable: variable.join("\n") };
 }

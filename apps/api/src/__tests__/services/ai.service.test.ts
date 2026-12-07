@@ -658,6 +658,36 @@ describe("Prompt caching (#1226)", () => {
       ]);
     });
 
+    // #1232: the portal sends a stable and a variable system message; only
+    // the stable one is shared, so only it is marked.
+    it("marks only the first of a two-message system prompt", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: [
+          { role: "system", content: "stable part" },
+          { role: "system", content: "variable part" },
+        ],
+        messages: history,
+        tools,
+        settledMessages: 3,
+      });
+      await drain(result);
+      const call = model.doStreamCalls[0];
+      expect(cacheMarks(call)).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:4", ttl: "5m" },
+      ]);
+      const systems = call.prompt.filter((m) => m.role === "system");
+      expect(systems.map((m) => m.content)).toEqual([
+        "stable part",
+        "variable part",
+      ]);
+    });
+
     it("marks only the base of a later step's split system prompt", async () => {
       const model = mockStreamModel([
         toolCallStep("first", {}),

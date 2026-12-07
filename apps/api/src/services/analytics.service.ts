@@ -44,6 +44,8 @@ const logger = createLogger({ module: "analytics-service" });
 
 export interface ColumnSchema {
   key: string;
+  /** The field mapping's key: what record data and the wide table use. */
+  normalizedKey: string;
   label: string;
   type: string;
   columnDefinitionId: string;
@@ -335,6 +337,7 @@ export class AnalyticsService {
         .filter((m: any) => m.columnDefinition)
         .map((m: any) => ({
           key: m.columnDefinition.key,
+          normalizedKey: m.normalizedKey,
           label: m.columnDefinition.label,
           type: m.columnDefinition.type,
           columnDefinitionId: m.columnDefinitionId,

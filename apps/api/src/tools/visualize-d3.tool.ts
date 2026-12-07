@@ -43,7 +43,7 @@ const InputSchema = z.object({
     .trim()
     .min(1, "Summary is required")
     .describe(
-      "One to three sentences for someone who can't see the chart: what it shows and the main takeaway. Name the measures and the notable values; don't describe colours."
+      "One to three sentences for someone who can't see the chart: what it shows and its main takeaway, with the notable values, not the colours."
     ),
 });
 
@@ -114,7 +114,9 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
   slug = "visualize_d3";
   name = "Visualize (D3)";
   description =
-    "Render an interactive D3 visualization from a SQL query. Describe the chart you want (type, encodings, emphasis) in `instruction`; the render program is generated for you. Charts use the theme's accessible palette and label their series; you don't choose colours. Do not add a LIMIT — result size is handled automatically (large results stream to the widget via a handle). Each call charges 80 usage units from the organization's expensive allocation — the heaviest single charge in the catalog; prefer one well-specified call over iterating.";
+    "Render an interactive D3 visualization from a SQL query. Describe the chart (type, encodings, emphasis) in `instruction`; the program is generated for you. " +
+    "Charts use the theme's accessible palette and label their series: you don't choose colours. Do not add a LIMIT: result size is handled automatically. " +
+    "Each call charges 80 usage units from the expensive allocation, the heaviest single charge, so prefer one well-specified call over iterating.";
 
   get schema() {
     return InputSchema;

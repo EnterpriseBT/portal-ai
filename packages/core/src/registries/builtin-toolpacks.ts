@@ -177,12 +177,12 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "sql_query",
       description:
-        "Executes a SQL query over the station's data and returns the results. Small results come back inline; larger ones return a handle envelope ({queryHandle, rowCount, schema, samplePeek}) and the table lists at most 5,000 rows. Don't add a LIMIT for delivery. A long or expensive query runs as a background job after the user confirms: the first call is rejected with SQL_QUERY_COST_NOT_ACKNOWLEDGED, then retry with acknowledgeCost: true once they reply.",
+        "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context. Aggregates and analysis see every row, but the table lists at most 5,000 and says so: never tell the user they can see every row, or state a total as the number listed. **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).",
       parameterSchema: objectSchema(
         {
           sql: stringField("The SQL query to execute"),
           acknowledgeCost: booleanField(
-            "Set true to run a long/expensive query as a background job. Only after the user has confirmed."
+            "Confirms a background run. A query too slow or expensive to run inline is first rejected with `SQL_QUERY_COST_NOT_ACKNOWLEDGED`: tell the user it'll run in the background and end your turn, then retry with `true` after they reply. Set on a first attempt or in the same turn as the rejection, it is rejected. The result arrives as the same handle envelope."
           ),
         },
         ["sql"]
@@ -205,14 +205,14 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "display_entity_records",
       description:
-        "Render every record of an entity as a single live table widget for the user. Use for 'show / display / list' requests regardless of row count; rows stream through a query-handle and the UI renders them in one hydrating table. For analytical work (filters, joins, aggregations) use `sql_query` instead.",
+        "Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. The table lists at most 5,000 rows and says so; analysis still sees every row, so never claim the user can see them all, or state a total as the number listed. Returns `{queryHandle, rowCount, schema, samplePeek}`. Acknowledge the count in one sentence ('Found 5,402 parcels.', or 'Found 10,254 asteroids; the table lists the first 5,000.' over the limit), then stop. For filters, joins, aggregations or derived columns, use `sql_query`.",
       parameterSchema: objectSchema(
         {
           entityKey: stringField(
             "The entity's table key as listed in `_meta_entities` (e.g. 'parcels', 'contacts')."
           ),
           columns: stringArrayField(
-            "Optional list of wide-column names (`c_<normalized_key>`) to project. Omit to project every column."
+            "Columns to show, by `wideColumnName` from `station_context`. Omit for every column."
           ),
         },
         ["entityKey"]
@@ -221,7 +221,7 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "resolve_identity",
       description:
-        "Find the records across an Entity Group's member entities that share a link value, as the current user can see them. Returns one match per curated view (`viewKey`, the name to use in `sql_query`), primary entity first. Records use the same column names as `sql_query` (`c_<key>`) and are capped at 100 per match (`truncated: true` means more exist \u2014 narrow with `sql_query`). Only groups listed in `station_context` resolve.",
+        "Find the records across an Entity Group's member entities that share a link value, as the user can see them: one match per curated view (`viewKey`, its `sql_query` name), primary entity first. Records use `sql_query`'s column names (each column's `wideColumnName`), capped at 100 per match; `truncated: true` means more exist, so narrow with `sql_query`. Only groups listed in `station_context` resolve.",
       parameterSchema: objectSchema(
         {
           entityGroupName: stringField("Name of the Entity Group"),
@@ -286,7 +286,7 @@ const GIS_PACK: BuiltinToolpackSpec = {
     {
       name: "visualize_map",
       description:
-        'Render an interactive map from a SQL query and a declarative MapSpec. Bind layers to result columns (a `geometry` column, or a lat/lng pair); Colour features with `colorBy`: the style fields `color` and `outlineColor` are refused. Other style values (radius, width, opacity) take literals or MapLibre expressions. Categorical and banded `colorBy` colours come from the theme: the first eight categories get distinct colours and the rest share one; a gradient (`scale: "interpolate"`) uses the theme\'s sequential ramp. `palette` and `stops` colours are ignored. Large results render as vector tiles automatically, small ones inline — do not add a LIMIT.',
+        "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT.",
       parameterSchema: objectSchema(
         {
           sql: stringField(
@@ -331,7 +331,7 @@ const GIS_PACK: BuiltinToolpackSpec = {
     {
       name: "geocode",
       description:
-        "Convert an address or place name into latitude/longitude coordinates (WGS84). Use before visualize_map when the data has addresses but no coordinates. Never invent coordinates — relay a typed failure if the address can't be resolved.",
+        "Convert an address or place into WGS84 latitude/longitude; use it before visualize_map when the data has addresses but no coordinates. Never invent coordinates: relay a typed failure.",
       parameterSchema: objectSchema(
         { address: stringField("The address or place to geocode.") },
         ["address"]
@@ -347,7 +347,7 @@ const GIS_PACK: BuiltinToolpackSpec = {
     {
       name: "reverse_geocode",
       description:
-        "Convert latitude/longitude coordinates (WGS84) into a human-readable address. Never invent an address — relay a typed failure if the coordinates can't be resolved.",
+        "Convert WGS84 latitude/longitude into an address. Never invent an address: relay a typed failure.",
       parameterSchema: objectSchema(
         {
           lat: numberField("Latitude in WGS84."),
@@ -366,15 +366,17 @@ const GIS_PACK: BuiltinToolpackSpec = {
     {
       name: "bulk_geocode_records",
       description:
-        "Geocode every address in an entity column into GeoJSON Point geometry, as an asynchronous job. Use for high-cardinality columns (≥100 rows) instead of calling geocode in a loop. Returns immediately with a jobId + a live progress widget; the target entity is locked from edits until it completes. Charged per uncached address against the plan's expensive allocation — the first call is rejected with an estimate; surface the cost, then retry with acknowledgeCost: true after the user replies. Needs write permission on the entity.",
+        "Geocode every address in an entity column into GeoJSON Points as a background job; use it for 100 or more rows instead of geocode in a loop. It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes.\n\n**Cost confirmation.** Each uncached address is charged against the plan's expensive allocation; cached ones are free. The first call is rejected with an estimate: tell the user the cost, and retry with `acknowledgeCost: true` only after they reply. Needs write permission on the entity.",
       parameterSchema: objectSchema(
         {
           connectorEntityId: stringField(
             "The entity whose address column is geocoded."
           ),
-          sourceColumnKey: stringField("The address column to read."),
+          sourceColumnKey: stringField(
+            "The address column's `normalizedKey`, from `station_context`."
+          ),
           targetColumnKey: stringField(
-            "The geometry-role column to write GeoJSON Points into."
+            'The `normalizedKey` of a column whose `type` is `"geometry"` in `station_context`, to write GeoJSON Points into; never another column. If the entity has none, say so and offer to add one; add it only if the user agrees.'
           ),
           acknowledgeCost: {
             type: "boolean",
@@ -389,8 +391,8 @@ const GIS_PACK: BuiltinToolpackSpec = {
           title: "Geocode a parcels address column (after cost ack)",
           input: {
             connectorEntityId: "ce_parcels",
-            sourceColumnKey: "c_address",
-            targetColumnKey: "c_geometry",
+            sourceColumnKey: "address",
+            targetColumnKey: "location",
             acknowledgeCost: true,
           },
           output: { jobId: "job_123", blockKind: "bulk-job-progress" },
@@ -409,7 +411,8 @@ const STATISTICS_PACK: BuiltinToolpackSpec = {
   tools: [
     {
       name: "cluster",
-      description: "Perform k-means clustering on specified numeric columns.",
+      description:
+        "k-means clustering on numeric `columns` over a `queryHandle` from sql_query (or inline `rows`). Small data gets an exact fit with per-row assignments; a large handle uses mini-batch k-means and returns `centroids` and cluster `sizes` without per-row assignments.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -447,7 +450,7 @@ const STATISTICS_PACK: BuiltinToolpackSpec = {
     {
       name: "hypothesis_test",
       description:
-        "Run a hypothesis test (one-sample / two-sample / paired t-test, Mann-Whitney U, or chi-squared) and return the statistic and a two-tailed p-value.",
+        "Run a hypothesis test (one-sample, two-sample or paired t-test, Mann-Whitney U, or chi-squared) and return the statistic and a two-tailed p-value. Column tests read a `queryHandle` from sql_query (or inline `rows`); chi_squared takes `observed` and `expected` directly. Mann-Whitney uses the normal approximation, weak for small samples (n < 10) with heavy ties. The two-sample t-test assumes equal variance (Student's, not Welch's).",
       parameterSchema: objectSchema(
         {
           test: enumField(
@@ -501,7 +504,7 @@ const REGRESSION_PACK: BuiltinToolpackSpec = {
     {
       name: "regression",
       description:
-        "Perform linear, multivariate-linear, or polynomial regression over a dataset you provide. Returns coefficients, a parallel `direction` array (increasing/decreasing/flat per coefficient), R-squared, residuals, standard errors, t-statistics, p-values, and confidence intervals on each coefficient. Report a trend's direction from the `direction` field — do not infer it from the coefficient's sign yourself.",
+        "Linear, multivariate-linear or polynomial regression over a `queryHandle` from sql_query (or inline `rows`). Returns coefficients with a parallel `direction` array (increasing, decreasing or flat), R-squared, residuals, standard errors, t-statistics, p-values and confidence intervals. Report a trend's direction from `direction`, not from a coefficient's sign.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -538,7 +541,7 @@ const REGRESSION_PACK: BuiltinToolpackSpec = {
     {
       name: "logistic_regression",
       description:
-        "Binary logistic regression over a dataset you provide. Small datasets get the exact IRLS fit: coefficients (intercept first), per-row predicted probabilities, log-loss, accuracy at threshold 0.5 and iteration count. A large query handle folds online via AdaGrad SGD and returns coefficients with prequential log-loss/accuracy; per-row probabilities are omitted at scale.",
+        "Binary logistic regression over a `queryHandle` from sql_query (or inline `rows`). Small data gets an exact IRLS fit with coefficients, per-row probabilities, log-loss, accuracy and iterations; a large handle uses online SGD and returns coefficients with prequential log-loss and accuracy, without per-row probabilities.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -553,7 +556,7 @@ const REGRESSION_PACK: BuiltinToolpackSpec = {
     {
       name: "forecast",
       description:
-        "Holt-Winters exponential smoothing forecast over a dataset you provide. Returns in-sample fits, multi-step point forecasts, prediction intervals, and MAPE.",
+        "Holt-Winters exponential smoothing forecast over a `queryHandle` from sql_query (or inline `rows`): multi-step point forecasts, prediction intervals and MAPE. It streams in one ordered pass, so any row count works. Smoothing parameters aren't auto-optimized.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -722,7 +725,7 @@ const FINANCIAL_PACK: BuiltinToolpackSpec = {
     {
       name: "amortize",
       description:
-        "Generate a loan amortization schedule with payment, principal, interest, and balance per period. Supports weekly, biweekly, monthly, quarterly, or annual compounding and optional extra principal payments.",
+        "Loan amortization schedule: payment, principal, interest and balance per period, with optional extra principal.",
       parameterSchema: objectSchema(
         {
           principal: numberField("Loan principal"),
@@ -740,7 +743,7 @@ const FINANCIAL_PACK: BuiltinToolpackSpec = {
     {
       name: "var_cvar",
       description:
-        "Compute Value-at-Risk and Conditional VaR (Expected Shortfall) at a confidence level, over a returns series you provide. Both return positive loss magnitudes.",
+        "Value-at-Risk and Conditional VaR (Expected Shortfall) over a returns series (a `queryHandle` from sql_query, or inline `rows`). Both are returned as positive loss magnitudes.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -754,7 +757,7 @@ const FINANCIAL_PACK: BuiltinToolpackSpec = {
     {
       name: "portfolio_metrics",
       description:
-        "Compute portfolio performance metrics over a returns series you provide: total return, CAGR, Sortino, Calmar, max drawdown. With a benchmark source: beta, alpha, information ratio, tracking error, up/down capture. Folds over the source in a single ordered pass, so it scales to an unbounded query handle (any row count) — pass `dateColumn` to fix the chronological order (required to stream past 100k rows).",
+        "Portfolio performance over a returns series (a `queryHandle` from sql_query, or inline `rows`): total return, CAGR, Sortino, Calmar and max drawdown; with a benchmark, also beta, alpha, information ratio, tracking error and up/down capture.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -791,7 +794,7 @@ const FINANCIAL_PACK: BuiltinToolpackSpec = {
     {
       name: "bond_math",
       description:
-        "Fixed-coupon bond pricing: price, yield-to-maturity, Macaulay/modified duration, and convexity. Bullet bonds only.",
+        "Fixed-coupon bullet bond price, yield-to-maturity, Macaulay and modified duration, and convexity. No callable, floating-rate or inflation-linked features, and no day-count conventions.",
       parameterSchema: objectSchema(
         {
           op: enumField(
@@ -816,7 +819,7 @@ const FINANCIAL_PACK: BuiltinToolpackSpec = {
     {
       name: "technical_indicator",
       description:
-        "Compute a technical indicator (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, OBV, Stochastic, ADX, VWAP, Williams %R, CCI, ROC, PSAR, Ichimoku Cloud, Donchian Channels) on a time series you provide. A small input returns the `{ dates, values }` series inline; a large query handle is folded in one ordered pass into a new query handle (a `data-table` you can chart or query further), so it scales to any row count.",
+        "Compute a technical indicator on a time series (a `queryHandle` from sql_query, or inline `rows`). A small input returns `{ dates, values }` inline; a large handle is folded in one ordered pass into a new query handle, returned as a `data-table` you can chart or query further.",
       parameterSchema: objectSchema(
         {
           ...computeSourceFields(),
@@ -892,7 +895,7 @@ const HELP_PACK: BuiltinToolpackSpec = {
     {
       name: "platform_help",
       description:
-        "Answer a general question about Portals AI itself: what portals, stations, connectors, entities, tool packs or pinned results are, how to do things in the product, and what to do when something goes wrong. It ranks the help content (FAQ, glossary and troubleshooting) and shows the user the best entries verbatim as a help block, with links into Help. Not a data-query tool, and it knows nothing about the user's organization.",
+        "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong) from the help content. Pass the user's `question` and a few topic words as `keywords`. The user sees a help block quoting the best entries; fetch further `candidates` with `entryIds`. **Not a data-query tool**: it knows nothing about the user's organization. Use the data tools for their data, and `station_context` for why answers come back empty.",
       parameterSchema: objectSchema({
         question: stringField(
           "The user's question about the product, verbatim. Omit for the Getting Started entries."
@@ -924,7 +927,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "entity_record_create",
       description:
-        "Creates one or more entity records with auto-normalized data. Accepts 1–100 items. A geometry field takes a GeoJSON geometry object or null; any other value fails the whole call and nothing is written. Needs write permission on the entity; read alone is refused.",
+        "Creates entity records (1–100). A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the entity; read alone is refused.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -939,7 +942,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
                 data: {
                   type: "object",
                   description:
-                    "Record payload keyed by each field mapping's normalizedKey",
+                    "Record data keyed by each column's `normalizedKey` from `station_context`",
                 },
               },
               required: ["connectorEntityId", "data"],
@@ -966,7 +969,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "entity_record_update",
       description:
-        "Updates one or more entity records' data and normalized data. Accepts 1–100 items. A geometry field takes a GeoJSON geometry object or null; any other value fails the whole call and nothing is written. Needs write permission on the record's entity, whoever created the record.",
+        "Updates entity records (1–100). A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the record's entity, whoever created the record.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -981,7 +984,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
                 data: {
                   type: "object",
                   description:
-                    "Fields to change, keyed by each field mapping's normalizedKey",
+                    "Updated record data keyed by each column's `normalizedKey` from `station_context`",
                 },
               },
               required: ["connectorEntityId", "entityRecordId", "data"],
@@ -994,7 +997,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "entity_record_delete",
       description:
-        "Soft-deletes one or more entity records. Accepts 1–100 items. Needs write permission on the record's entity, whoever created the record.",
+        "Deletes entity records (1–100). Needs write permission on the record's entity, whoever created the record.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1018,7 +1021,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "connector_entity_create",
       description:
-        "Creates one or more connector entities under attached connector instances. Accepts 1–100 items. An existing key is refused; use `connector_entity_update` to change an entity. Needs write permission on the connector instance; read alone is refused.",
+        "Creates connector entities (1–100) under attached connector instances. An existing key is refused; use `connector_entity_update`. Needs write permission on the connector instance; read alone is refused.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1063,7 +1066,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "connector_entity_delete",
       description:
-        "Deletes one or more connector entities with their field mappings, tags, group memberships and curated views. Each entity is gone as soon as the call returns; its records are removed in the background by the job named in recordsJobId. Accepts 1–100 items. Needs delete permission on the entity and write permission on its connector instance.",
+        "Deletes connector entities (1–100) with their field mappings, tags, group memberships and curated views. The records are removed in the background by the job in recordsJobId. Needs delete permission on the entity and write permission on its connector instance.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1084,7 +1087,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "field_mapping_create",
       description:
-        "Creates one or more field mappings between source fields and column definitions. Accepts 1–100 items. An existing mapping key is refused; use `field_mapping_update` to change it. Get valid `columnDefinitionId`s from `station_context` (the `columnDefinitions` catalog) — map an entity's columns here before creating records, or those records won't be queryable. Needs write permission on the entity; read alone is refused.",
+        "Creates field mappings from source fields to column definitions (1–100). An existing key is refused; use `field_mapping_update`. Take `columnDefinitionId`s from `station_context`'s `columnDefinitions`, and map an entity's columns before creating records, or they won't be queryable. Needs write permission on the entity; read alone is refused.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1121,7 +1124,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "field_mapping_update",
       description:
-        "Updates one or more field mappings' source field, primary key flag, normalizedKey, required, defaultValue, format, or enumValues. A normalizedKey a curated view's filter uses can't be renamed — the call fails with the reason; edit the view's filter first. Accepts 1–100 items. Needs write permission on the mapping's entity, whoever created the mapping.",
+        "Updates field mappings (1–100). A normalizedKey a curated view's filter uses can't be renamed: edit the filter first. Needs write permission on the mapping's entity, whoever created the mapping.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1152,7 +1155,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "field_mapping_delete",
       description:
-        "Deletes one or more field mappings and cascades to dependent group members. A mapping a curated view projects or filters on can't be deleted — the item fails with the reason; edit or delete the view first. Accepts 1–100 items. Needs write permission on the mapping's entity, whoever created the mapping.",
+        "Deletes field mappings (1–100) and their group memberships. A mapping a curated view projects or filters on can't be deleted: edit or delete the view first. Needs write permission on the mapping's entity, whoever created the mapping.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1173,7 +1176,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "transform_entity_records",
       description:
-        "Run a per-record transform across a source entity and upsert the results into one or more target entities, asynchronously. Use for high-cardinality writes (≥100 records) where calling `entity_record_create` in a loop would exhaust the agent's context. Returns a jobId and ETA; the run is tracked as a job and the entity is locked until it completes. Expensive tool dispatches require `acknowledgeCost: true`. Needs write permission on every target entity and read permission on the source.",
+        'Run a per-record transform across a source entity and upsert the results into one or more target entities. Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in `valueFrom: { kind: "sql_alias", alias }`. **Expensive tools:** when `expression.kind === \'tool\'` and the tool is `costHint: "expensive"`, the first call is rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. To retry failed records (the failures table\'s retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys; never re-run the whole job. Needs write permission on every target entity and read permission on the source.',
       parameterSchema: objectSchema(
         {
           sourceConnectorEntityId: stringField(
@@ -1247,7 +1250,7 @@ const granteeSchema = {
 const MEMBER_LIST_TOOL: ToolpackToolSpec = {
   name: "member_list",
   description:
-    "Lists the organization's members with each member's userId, email, name, system roles, all role slugs, and group ids. Use this to resolve a person (by email/name) to their userId before assigning roles/groups or sharing something with them, and to read a member's current role/group set before replacing it.",
+    "Lists the members with userId, email, name, system roles, role slugs and group ids. Use it to resolve a person to a userId, and to read a member's current roles or groups before replacing them.",
   parameterSchema: objectSchema({}),
 };
 
@@ -1260,7 +1263,7 @@ const MEMBER_LIST_TOOL: ToolpackToolSpec = {
 const MEMBER_SET_ROLES_TOOL: ToolpackToolSpec = {
   name: "member_set_roles",
   description:
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.",
+    "Sets a member's roles by slug, replacing their current roles. Read the current set first and pass the complete intended set, not just the addition. A member keeps at least one system role. Needs member.role.assign.",
   parameterSchema: objectSchema(
     {
       userId: stringField("The member's user id"),
@@ -1321,7 +1324,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_create",
       description:
-        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           name: stringField("Policy name"),
@@ -1341,7 +1344,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_update",
       description:
-        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom policy to update"),
@@ -1362,7 +1365,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "policy_delete",
       description:
-        "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Deletes a custom permission policy. System policies cannot be deleted. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom policy to delete") },
         ["id"]
@@ -1377,7 +1380,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_create",
       description:
-        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           name: stringField("Role name"),
@@ -1389,7 +1392,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_update",
       description:
-        "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Replaces a custom role's name and its attached policy set. System roles are immutable. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the custom role to update"),
@@ -1402,7 +1405,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "role_delete",
       description:
-        "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Deletes a custom role. System roles cannot be deleted. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the custom role to delete") },
         ["id"]
@@ -1417,7 +1420,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_create",
       description:
-        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           name: stringField("Group name"),
@@ -1433,7 +1436,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_update",
       description:
-        "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Replaces a group's name, description, and attached policy set. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group to update"),
@@ -1450,7 +1453,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_delete",
       description:
-        "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Deletes a group. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         { id: stringField("Id of the group to delete") },
         ["id"]
@@ -1459,7 +1462,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_set_members",
       description:
-        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first (the current members are the `member_list` entries whose `groupIds` include this group) and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group whose membership to set"),
@@ -1473,7 +1476,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_set_groups",
       description:
-        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Sets a member's complete group membership (the passed group ids replace their current groups). Read the current set first and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.",
       parameterSchema: objectSchema(
         {
           userId: stringField("The member's user id"),
@@ -1485,7 +1488,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_share",
       description:
-        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access. read-write never conveys delete. Sharing replaces the principal's existing share on that object: the result's `replaced` names the access it replaced, or is null. To undo a share, share again at `replaced`, passing `expectedAccess` set to the access your share set (only when undoing); if that's refused with `GRANT_SHARE_CHANGED`, the share changed since: tell the person, don't retry. The caller must be able to share the object. The chat shows the result as a change card.",
+        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.",
       parameterSchema: objectSchema(
         {
           resourceType: {
@@ -1506,7 +1509,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_revoke",
       description:
-        "Revokes a share (removes every access a principal holds on the object via that grant). To undo a grant_share whose `replaced` named an access level, call grant_share again at that level instead; revoke only when `replaced` was null. If an undo's revoke answers `GRANT_NOT_FOUND`, the share changed after yours: tell the person, and don't look it up again to revoke it. The caller must be able to share the object. The chat shows the result as a change card.",
+        "Revokes a share: every access a principal holds on the object through that grant. To undo a grant_share whose `replaced` named an access, call grant_share at that access instead; revoke only when `replaced` was null. If an undo's revoke answers `GRANT_NOT_FOUND`, the share changed after yours: tell the person, and don't look it up again to revoke it. The caller must be able to share the object.",
       parameterSchema: objectSchema(
         {
           grantId: stringField(
@@ -1575,7 +1578,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_list",
       description:
-        "Lists the curated views the user can read, sorted by label, each with its id, key, label, entity, whether it filters rows or selects columns, and what the user may do to it (capabilities). Use this to find a view's id before reading, editing, deleting or sharing it.",
+        "Lists the curated views the user can read, by label, with id, key, label, entity, whether it filters rows or selects columns, and the user's capabilities on it. Use it to find a view's id before reading, editing, deleting or sharing it.",
       parameterSchema: objectSchema({
         search: stringField("Match views whose label contains this text"),
         connectorEntityId: stringField("Only views over this connector entity"),
@@ -1613,7 +1616,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_get",
       description:
-        "Reads one curated view: its key, label, description, entity, projected columns (each with its key; none means all columns), its row filter (only when the user can edit the view), what the user may do to it, and, when the user can share it, who it is shared with.",
+        "Reads one curated view: key, label, description, entity, projected columns (none means all), its row filter (only if the user can edit it), the user's capabilities, and who it is shared with (only if the user can share it).",
       parameterSchema: objectSchema({ curatedViewId: curatedViewIdField }, [
         "curatedViewId",
       ]),
@@ -1621,7 +1624,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_entity_list",
       description:
-        "Lists the connector entities the user can read, sorted by label, each with its id, key, label, connector, and its columns (key, label, type). Use this to find the `connectorEntityId` and column keys for curated_view_create, including entities this station has no view on yet. It lists entities only; to query their data, create a view on one and attach it to the station with curated_view_attach.",
+        "Lists the connector entities the user can read, by label, with id, key, label, connector and columns (key, label, type; a column's `key` is its `normalizedKey`): the `connectorEntityId` and columns for curated_view_create, including entities with no view on this station. To query an entity, create a view on it and attach it with curated_view_attach.",
       parameterSchema: objectSchema({
         search: stringField(
           "Match entities whose key or label contains this text"
@@ -1633,7 +1636,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_create",
       description:
-        "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity. The chat shows the result as a change card.",
+        "Creates a curated view over one connector entity: a unique key, a label, optionally its columns (by `normalizedKey`) and a row filter (structured or advanced SQL, not both). Attach it with curated_view_attach to query it in this session. The user must be allowed to create views and read the entity.",
       parameterSchema: objectSchema(
         {
           connectorEntityId: stringField(
@@ -1645,13 +1648,13 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
           label: stringField("Display name of the view"),
           description: stringField("What the view is for"),
           filter: viewFilterField(
-            "A structured row filter (a FilterGroup over column keys)"
+            "A structured row filter (a FilterGroup over columns by `normalizedKey`)"
           ),
           filterSql: stringField(
-            "An advanced SQL row filter over column keys, instead of `filter`. Needs a plan with advanced view filters"
+            "An advanced SQL row filter over columns by `normalizedKey`, instead of `filter`. Needs a plan with advanced view filters"
           ),
           columns: stringArrayField(
-            "The column keys the view shows, in order; omit for all columns"
+            "The columns the view shows, by `normalizedKey` from `station_context`, in order; omit for all columns"
           ),
         },
         ["connectorEntityId", "key", "label"]
@@ -1660,7 +1663,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_update",
       description:
-        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter. The chat shows the result as a change card.",
+        "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows. Its key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1673,7 +1676,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
             "An advanced SQL row filter; setting it clears any structured filter, null removes it"
           ),
           columns: stringArrayField(
-            "The full set of column keys the view shows, replacing the current set; [] for all columns"
+            "The full set of columns the view shows, by `normalizedKey` from `station_context`, replacing the current set; [] for all columns"
           ),
         },
         ["curatedViewId"]
@@ -1682,7 +1685,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_delete",
       description:
-        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view. The chat shows the result as a change card.",
+        "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view.",
       parameterSchema: objectSchema({ curatedViewId: curatedViewIdField }, [
         "curatedViewId",
       ]),
@@ -1690,7 +1693,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing, passing `expectedAccess` set to the access your share set, only when undoing), or stops sharing it with access \"none\". A change refused with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.",
+        "Shares a curated view with one member or the whole team at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1710,7 +1713,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "station_list",
       description:
-        "Lists the stations the user can see, sorted by name: each with its id, name, description, whether it's this session's station, what the user may do to it (write means they can attach views to it), its tool packs, each a ref and a name (check for the data_query ref before attaching a view the user wants to query there), and the views attached to it. Use it to find a station's id for curated_view_attach or curated_view_detach.",
+        "Lists the stations the user can see, by name, with id, name, description, whether it's this session's, the user's capabilities (write means they can attach views), its tool packs (check for data_query before attaching a view the user wants to query there) and its attached views. Use it to find a station's id for curated_view_attach or curated_view_detach.",
       parameterSchema: objectSchema({
         search: stringField("Match stations whose name contains this text"),
         limit: integerField("Page size, 1-100 (default 25)"),
@@ -1720,7 +1723,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_attach",
       description:
-        "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error. The chat shows the result as a change card.",
+        "Attaches curated views to a station, this session's unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: its key is the table and each column's wideColumnName the column. The user must be able to read every view and edit the station; otherwise nothing is attached. A view already attached is reported, not an error.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField(
@@ -1736,7 +1739,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_detach",
       description:
-        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views themselves aren't changed or deleted; sessions on that station just stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error. The chat shows the result as a change card.",
+        "Detaches curated views from a station, this session's unless you name another with stationId (from station_list). The views aren't changed; sessions there stop seeing them. The user must be allowed to edit the station. A view that isn't attached is reported, not an error.",
       parameterSchema: objectSchema(
         {
           curatedViewIds: stringArrayField("Ids of the views to detach (1-25)"),
@@ -1792,7 +1795,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_list",
       description:
-        "Lists the tags the user can read, sorted by name, each with its id, name, color and description. With a target, lists the tags on that one object instead, each with its assignmentId. Use this to find a tag's id before adding, removing, editing or deleting it.",
+        "Lists the tags the user can read, by name, with id, name, color and description; with a `target` object, the tags on it, each with its assignmentId. Use it to find a tag's id before adding, removing, editing or deleting it.",
       parameterSchema: objectSchema({
         search: stringField(
           "Match tags whose name or description contains this text"
@@ -1825,7 +1828,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_target_list",
       description:
-        "Lists objects of one type the user can read, sorted by name, each with its type, id and name: entities, stations, pins (pinned results), connector_instances (connectors) or curated_views. Use it to find an object's id before adding or removing tags on it. search matches the name (for views and entities, the label or key).",
+        "Lists objects of one type the user can read, by name, with type, id and name. Use it to find an object's id before adding or removing tags on it.",
       parameterSchema: objectSchema(
         {
           type: enumField(
@@ -1854,7 +1857,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_create",
       description:
-        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags. The chat shows the result as a change card.",
+        "Creates a tag: a name unique in the organization, and optionally a color (hex, e.g. #2563EB) and a description. Create one only when the user asks for a new tag. The user must be allowed to create tags.",
       parameterSchema: objectSchema(
         {
           name: stringField("The tag's name, unique in the organization"),
@@ -1867,7 +1870,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_update",
       description:
-        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag. The chat shows the result as a change card.",
+        "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag.",
       parameterSchema: objectSchema(
         {
           tagId: stringField("Id of the tag, from tag_list"),
@@ -1881,7 +1884,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_delete",
       description:
-        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag. The chat shows the result as a change card.",
+        "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag.",
       parameterSchema: objectSchema(
         { tagId: stringField("Id of the tag, from tag_list") },
         ["tagId"]
@@ -1890,7 +1893,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_assign",
       description:
-        "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned. The chat shows the result as a change card.",
+        "Adds tags (from tag_list) to objects, each { type, id }. Objects of different types can go in one call (up to 10 tags and 50 objects). If the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned.",
       parameterSchema: tagAssignmentSchema(),
       examples: [
         {
@@ -1925,7 +1928,7 @@ const TAG_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "tag_unassign",
       description:
-        "Removes tags from objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned. The chat shows the result as a change card.",
+        "Removes tags (from tag_list) from objects, each { type, id }. Objects of different types can go in one call (up to 10 tags and 50 objects). If the user can't edit any one object, nothing is removed. Each pair reports removed or not_assigned.",
       parameterSchema: tagAssignmentSchema(),
     },
   ],
@@ -2000,7 +2003,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "invitation_revoke",
       description:
-        "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.",
+        "Revokes a pending invitation so its link stops working. Needs member.invite.",
       parameterSchema: objectSchema(
         {
           invitationId: stringField(
@@ -2013,7 +2016,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_remove",
       description:
-        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove. The chat shows the result as a change card.",
+        "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove.",
       parameterSchema: objectSchema(
         { userId: stringField("The member's user id, from member_list") },
         ["userId"]

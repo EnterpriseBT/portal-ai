@@ -221,9 +221,20 @@ describe("data_query resolve_identity mirror (#658)", () => {
 
   it("describes per-view matches, the sql_query relation name, and truncation", () => {
     expect(tool).toBeDefined();
-    for (const term of ["viewKey", "sql_query", "truncated", "c_<key>"]) {
+    for (const term of [
+      "viewKey",
+      "sql_query",
+      "truncated",
+      "wideColumnName",
+    ]) {
       expect(tool!.description).toContain(term);
     }
+  });
+
+  // #1232 smoke walk: a `c_<key>` pattern taught the agent to build column
+  // names itself; names come only from `wideColumnName`.
+  it("gives no pattern for building a column name", () => {
+    expect(tool!.description).not.toMatch(/c_</);
   });
 });
 
@@ -262,9 +273,8 @@ describe("gis pack visualize_map colorBy.scale (#336)", () => {
   });
 
   it("says categorical colours come from the theme (#1022)", () => {
-    expect(tool!.description).toContain(
-      "Categorical and banded `colorBy` colours come from the theme"
-    );
+    // #1232: trimmed to the API tool's wording.
+    expect(tool!.description).toContain("Colours come from the theme");
   });
 });
 
@@ -593,7 +603,8 @@ describe("mirror descriptions match tool behaviour (#615)", () => {
   it("sql_query describes the cost gate, not a database connection", () => {
     const sql = tool("sql_query");
     expect(sql.description).not.toMatch(/database connection/i);
-    expect(sql.description).toContain("SQL_QUERY_COST_NOT_ACKNOWLEDGED");
+    // #1232: the gate's steps live on the `acknowledgeCost` field.
+    expect(JSON.stringify(sql)).toContain("SQL_QUERY_COST_NOT_ACKNOWLEDGED");
     expect(
       (sql.parameterSchema as { properties: Record<string, unknown> })
         .properties

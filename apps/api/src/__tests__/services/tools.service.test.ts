@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+import { writeFileSync } from "node:fs";
+
+import { asSchema } from "ai";
+
 import { BUILTIN_TOOLPACKS } from "@portalai/core/registries";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 
@@ -179,6 +183,14 @@ const mockResolveGrantedViewColumns = jest.spyOn(
 const { ResolveIdentityTool } =
   await import("../../tools/resolve-identity.tool.js");
 const callWebhook = ToolService.callWebhook.bind(ToolService);
+const { environment: mockedEnvironment } = await import("../../environment.js");
+const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
+const {
+  ALL_BUILTIN_PACKS,
+  PLAYGROUND_FIXTURE,
+  PROMPT_CHAR_BUDGETS,
+  TOOL_CHAR_BUDGETS,
+} = await import("./agent-prefix.budgets.js");
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1954,6 +1966,363 @@ describe("built-in tool registry consistency (#115)", () => {
   it("BUILTIN_TOOL_NAMES equals the descriptor tool set plus the system tools", () => {
     const expected = new Set([...descriptorNames, ...SYSTEM_TOOLS]);
     expect(new Set(BUILTIN_TOOL_NAMES)).toEqual(expected);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Agent prompt prefix budget (#1232)
+// ---------------------------------------------------------------------------
+// Every turn sends the tool definitions and the system prompt as a prefix the
+// provider caches. These budgets stop it growing back one tool at a time.
+// Sizes are characters (see agent-prefix.budgets.ts); `npm run
+// measure:agent-prefix` reports the same parts in tokens through the dump.
+
+describe("agent prompt prefix budget (#1232)", () => {
+  /** A tool's size as the provider receives it: description + JSON schema. */
+  const toolChars = (t: { description?: string; inputSchema: unknown }) =>
+    (t.description ?? "").length +
+    JSON.stringify(asSchema(t.inputSchema as never).jsonSchema).length;
+
+  /** The widest built-in surface: every pack, writes allowed, a portal,
+   *  geocoding configured, and resolve_identity (registered only when the
+   *  caller can see an entity group; built directly here). */
+  async function widestBuiltinTools() {
+    setupStationMocks(ALL_BUILTIN_PACKS);
+    mockResolveStationCapabilities.mockResolvedValue([
+      {
+        connectorInstanceId: "ci-1",
+        capabilities: { read: true, write: true },
+      },
+    ]);
+    const env = mockedEnvironment as Record<string, unknown>;
+    const previousKey = env.GEOCODING_API_KEY;
+    env.GEOCODING_API_KEY = "test-geocoding-key";
+    try {
+      const tools = await buildAnalyticsTools(
+        ORG_ID,
+        STATION_ID,
+        "user-001",
+        "portal-001"
+      );
+      tools.resolve_identity ??= new ResolveIdentityTool().build(
+        STATION_ID,
+        ORG_ID,
+        "user-001",
+        PLAYGROUND_FIXTURE.entityGroups
+      );
+      return tools as Record<
+        string,
+        { description?: string; inputSchema: unknown }
+      >;
+    } finally {
+      env.GEOCODING_API_KEY = previousKey;
+    }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("budgets every tool in the widest built-in surface", async () => {
+    const tools = await widestBuiltinTools();
+    const unbudgeted = Object.keys(tools).filter(
+      (name) => TOOL_CHAR_BUDGETS[name] === undefined
+    );
+    expect(unbudgeted).toEqual([]);
+  });
+
+  it("budgets no tool that isn't registered", async () => {
+    const tools = await widestBuiltinTools();
+    const stale = Object.keys(TOOL_CHAR_BUDGETS).filter(
+      (name) => tools[name] === undefined
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it("keeps each tool's definition within its budget", async () => {
+    const tools = await widestBuiltinTools();
+    const over = Object.entries(tools)
+      .map(([name, t]) => ({
+        name,
+        size: toolChars(t),
+        budget: TOOL_CHAR_BUDGETS[name],
+      }))
+      .filter((t) => t.budget !== undefined && t.size > t.budget)
+      .map((t) => `${t.name}: ${t.size} chars, budget ${t.budget}`);
+    expect(over).toEqual([]);
+  });
+
+  it("keeps both system prompt parts within their budgets", () => {
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const over = (
+      [
+        ["stable", stable.length],
+        ["variable", variable.length],
+      ] as const
+    )
+      .filter(([part, size]) => size > PROMPT_CHAR_BUDGETS[part])
+      .map(
+        ([part, size]) =>
+          `${part}: ${size} chars, budget ${PROMPT_CHAR_BUDGETS[part]}`
+      );
+    expect(over).toEqual([]);
+  });
+
+  // #1232 (D3): one home per rule. Each rule below used to be said in the
+  // system prompt and in a tool's description; it now lives only in the
+  // tool's description or input schema, which the model reads with the tool.
+  const ONE_HOME: { tool: string; kept: string; removed: string }[] = [
+    {
+      tool: "visualize_d3",
+      kept: "choose colours",
+      removed: "Same result-size handling as `sql_query`",
+    },
+    {
+      tool: "visualize_map",
+      kept: "Colour features with `colorBy`",
+      removed: "Don't ask for map colours either",
+    },
+    {
+      tool: "visualize_map",
+      kept: "per-kind default",
+      removed: "importance-ranked",
+    },
+    {
+      tool: "display_entity_records",
+      kept: "the table lists the first 5,000",
+      removed: "Showing all 10,254 asteroids",
+    },
+    {
+      tool: "resolve_identity",
+      kept: "truncated: true",
+      removed: "`truncated: true` means more records exist",
+    },
+    {
+      tool: "sql_query",
+      kept: "Use aggregations",
+      removed: "Use aggregations (COUNT, AVG, MAX, SUM)",
+    },
+    {
+      tool: "visualize_map",
+      kept: "do not add a LIMIT",
+      removed: "Large results tile automatically",
+    },
+    {
+      tool: "transform_entity_records",
+      kept: "never re-run the whole job",
+      removed: "To retry failed records from a bulk transform",
+    },
+    {
+      // Code review: the read-first rule needs the set's source.
+      tool: "group_set_members",
+      kept: "whose `groupIds` include this group",
+      removed: "`roleSlugs`/`groupIds` come from `member_list`",
+    },
+    {
+      tool: "member_set_roles",
+      kept: "Read the current set first",
+      removed: "**Setting roles replaces them.**",
+    },
+    {
+      tool: "member_set_groups",
+      kept: "Read the current set first",
+      removed: "Assignments are **set-semantics**",
+    },
+    {
+      tool: "group_set_members",
+      kept: "Read the current set first",
+      removed: "Assignments are **set-semantics**",
+    },
+    {
+      tool: "member_invite",
+      kept: "show it with invitation_show instead",
+      removed: "On `INVITATION_ALREADY_PENDING`",
+    },
+    {
+      tool: "curated_view_attach",
+      kept: "in the same turn",
+      removed: "can be queried in the same turn",
+    },
+    {
+      tool: "curated_view_attach",
+      kept: "from station_list",
+      removed: "find its id with `station_list`",
+    },
+    {
+      tool: "curated_view_delete",
+      kept: "counts what was removed",
+      removed: "Deleting a view detaches it",
+    },
+    {
+      tool: "tag_assign",
+      kept: "Objects of different types can go in one call",
+      removed: "Objects of different types can go in one call",
+    },
+    {
+      tool: "tag_assign",
+      kept: "already_assigned",
+      removed: "Each pair in the result has a status",
+    },
+    {
+      tool: "tag_delete",
+      kept: "removes it from every object",
+      removed: "Deleting a tag removes it",
+    },
+    {
+      tool: "transform_entity_records",
+      kept: "retry-failed-only",
+      removed: "sourceFilter.whereSqlFragment",
+    },
+    {
+      tool: "platform_help",
+      kept: "`keywords`",
+      removed: "your reading of it as `keywords`",
+    },
+    {
+      tool: "connector_entity_update",
+      kept: "Needs write permission on the entity",
+      removed: "renaming it needs only the entity's",
+    },
+    {
+      tool: "entity_record_update",
+      kept: "whoever created the record",
+      removed: "Creating or deleting an entity also needs write permission",
+    },
+  ];
+
+  it("states each moved rule in its tool, and not in the system prompt", async () => {
+    const tools = await widestBuiltinTools();
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const prompt = `${stable}\n${variable}`;
+    const misplaced = ONE_HOME.flatMap(({ tool, kept, removed }) => {
+      const t = tools[tool];
+      const text = t
+        ? (t.description ?? "") +
+          JSON.stringify(asSchema(t.inputSchema as never).jsonSchema)
+        : "";
+      return [
+        ...(text.includes(kept) ? [] : [`${tool} lacks "${kept}"`]),
+        ...(prompt.includes(removed) ? [`prompt still says "${removed}"`] : []),
+      ];
+    });
+    expect(misplaced).toEqual([]);
+  });
+
+  // Code review: the block-placement rule holds for every block, so it
+  // lives once, in the prompt's Response Style, and in no tool.
+  it("leaves the block-placement rule to the system prompt", async () => {
+    const tools = await widestBuiltinTools();
+    const restating = Object.entries(tools)
+      .filter(([, t]) => /\('below', 'above'/.test(t.description ?? ""))
+      .map(([name]) => name);
+    expect(restating).toEqual([]);
+  });
+
+  // #1232 smoke walk: the agent built `c_enum` from a column definition's key
+  // and its query failed. A column's SQL name is only read from a tool's
+  // output (`wideColumnName`, `wide_column_name`), so no tool or prompt text
+  // may show a pattern for building one.
+  it("gives the agent no pattern for building a column name", async () => {
+    const tools = await widestBuiltinTools();
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const texts: [string, string][] = [
+      ...Object.entries(tools).map(
+        ([name, t]) =>
+          [
+            name,
+            (t.description ?? "") +
+              JSON.stringify(asSchema(t.inputSchema as never).jsonSchema),
+          ] as [string, string]
+      ),
+      ["system prompt", `${stable}\n${variable}`],
+    ];
+    const teaching = texts
+      .filter(([, text]) => /c_</.test(text))
+      .map(([name]) => name);
+    expect(teaching).toEqual([]);
+    expect(stable).toContain("Name a column only as a tool gave it to you");
+  });
+
+  // #1232 sweep: a field that names an entity's column says which name it
+  // takes, so the agent never has to pick between a column's keys (a column
+  // definition's `key`, a mapping's `normalizedKey`, its SQL
+  // `wideColumnName`) or build one. Tools that address an entity or a view
+  // are checked; the compute and map tools name keys of their own SQL
+  // result rows, and an `…Id` field is an id, not a name.
+  it("says which tool-given name every entity column input takes", async () => {
+    const tools = await widestBuiltinTools();
+    const NAMES = /normalizedKey|wideColumnName|wide_column_name/;
+    const unnamed: string[] = [];
+    const walk = (tool: string, path: string, node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const n = node as Record<string, unknown>;
+      const props = n.properties as Record<string, unknown> | undefined;
+      for (const [key, child] of Object.entries(props ?? {})) {
+        const c = child as Record<string, unknown>;
+        const isColumnInput =
+          (/column/i.test(key) && !/Id$/.test(key)) ||
+          (key === "data" && tool.startsWith("entity_record_"));
+        if (isColumnInput && !NAMES.test(String(c.description ?? ""))) {
+          unnamed.push(`${tool}: ${path}${key}`);
+        }
+        walk(tool, `${path}${key}.`, child);
+      }
+      for (const k of ["items", "anyOf", "oneOf", "allOf"]) {
+        const v = n[k];
+        if (Array.isArray(v)) v.forEach((x) => walk(tool, path, x));
+        else if (v) walk(tool, path, v);
+      }
+    };
+    const checked: string[] = [];
+    for (const [name, t] of Object.entries(tools)) {
+      const schema = asSchema(t.inputSchema as never).jsonSchema;
+      if (
+        !/"(\w*[cC]onnectorEntityIds?|curatedViewId)"/.test(
+          JSON.stringify(schema)
+        )
+      ) {
+        continue;
+      }
+      checked.push(name);
+      walk(name, "", schema);
+    }
+    expect(unnamed).toEqual([]);
+    // The tools the sweep fixed stay in the check's reach.
+    expect(checked).toEqual(
+      expect.arrayContaining([
+        "bulk_geocode_records",
+        "curated_view_create",
+        "curated_view_update",
+        "entity_record_create",
+        "entity_record_update",
+        "transform_entity_records",
+      ])
+    );
+  });
+
+  it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
+    const tools = await widestBuiltinTools();
+    const dump = process.env.AGENT_PREFIX_DUMP;
+    if (!dump) {
+      // Nothing to assert on disk beyond "no path, no write".
+      expect(dump).toBeUndefined();
+      return;
+    }
+    writeFileSync(
+      dump,
+      JSON.stringify(
+        {
+          tools: Object.entries(tools).map(([name, t]) => ({
+            name,
+            description: t.description ?? "",
+            input_schema: asSchema(t.inputSchema as never).jsonSchema,
+          })),
+          system: buildSystemPrompt(PLAYGROUND_FIXTURE),
+        },
+        null,
+        2
+      )
+    );
   });
 });
 

@@ -48,7 +48,7 @@ export class PolicyCreateTool extends Tool<typeof CreateInput> {
   slug = "policy_create";
   name = "policy_create";
   description =
-    "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Creates a custom permission policy from one or more allow/deny statements. Each statement grants or denies a verb on a resource type (optionally a specific instance, optionally owner-scoped). Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return CreateInput;
@@ -76,7 +76,7 @@ export class PolicyUpdateTool extends Tool<typeof UpdateInput> {
   slug = "policy_update";
   name = "policy_update";
   description =
-    "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Replaces a custom policy's name, description, and full statement set. System policies are immutable. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return UpdateInput;
@@ -103,7 +103,7 @@ export class PolicyDeleteTool extends Tool<typeof DeleteInput> {
   slug = "policy_delete";
   name = "policy_delete";
   description =
-    "Deletes a custom permission policy. System policies cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Deletes a custom permission policy. System policies cannot be deleted. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return DeleteInput;

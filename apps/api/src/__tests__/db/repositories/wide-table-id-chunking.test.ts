@@ -82,11 +82,18 @@ const ENTITY = "11111111-2222-3333-4444-555555555555";
 
 const TS = 1_700_000_000_000;
 
+/** The mark checks the table exists first (#1232); here it always does. */
+function markRepo() {
+  const r = repo();
+  r.tableExists = async () => true;
+  return r;
+}
+
 describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
   it("does not throw on the 317k array that overflowed the stack in production", async () => {
     const { client, statements } = fakeClient();
     await expect(
-      repo().markDeletedByEntityRecordIds(ENTITY, ids(317_000), TS, client)
+      markRepo().markDeletedByEntityRecordIds(ENTITY, ids(317_000), TS, client)
     ).resolves.toBeUndefined();
     expect(statements.length).toBe(Math.ceil(317_000 / CHUNK));
     // Every statement stayed shallow enough to serialise, and none carried
@@ -100,19 +107,29 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
 
   it("issues ceil(n / CHUNK) statements", async () => {
     const { client, statements } = fakeClient();
-    await repo().markDeletedByEntityRecordIds(ENTITY, ids(50_000), TS, client);
+    await markRepo().markDeletedByEntityRecordIds(
+      ENTITY,
+      ids(50_000),
+      TS,
+      client
+    );
     expect(statements.length).toBe(100);
   });
 
   it("issues exactly one statement at the chunk boundary", async () => {
     const { client, statements } = fakeClient();
-    await repo().markDeletedByEntityRecordIds(ENTITY, ids(CHUNK), TS, client);
+    await markRepo().markDeletedByEntityRecordIds(
+      ENTITY,
+      ids(CHUNK),
+      TS,
+      client
+    );
     expect(statements.length).toBe(1);
   });
 
   it("issues two statements one past the boundary", async () => {
     const { client, statements } = fakeClient();
-    await repo().markDeletedByEntityRecordIds(
+    await markRepo().markDeletedByEntityRecordIds(
       ENTITY,
       ids(CHUNK + 1),
       TS,
@@ -123,13 +140,21 @@ describe("markDeletedByEntityRecordIds — chunking (#436, #450)", () => {
 
   it("still issues a single statement for a small list (scope of the change)", async () => {
     const { client, statements } = fakeClient();
-    await repo().markDeletedByEntityRecordIds(ENTITY, ids(3), TS, client);
+    await markRepo().markDeletedByEntityRecordIds(ENTITY, ids(3), TS, client);
     expect(statements.length).toBe(1);
   });
 
   it("issues nothing for an empty list", async () => {
     const { client, statements } = fakeClient();
-    await repo().markDeletedByEntityRecordIds(ENTITY, [], TS, client);
+    await markRepo().markDeletedByEntityRecordIds(ENTITY, [], TS, client);
+    expect(statements.length).toBe(0);
+  });
+
+  it("issues nothing when the entity has no wide table yet (#1232)", async () => {
+    const { client, statements } = fakeClient();
+    const r = repo();
+    r.tableExists = async () => false;
+    await r.markDeletedByEntityRecordIds(ENTITY, ids(3), TS, client);
     expect(statements.length).toBe(0);
   });
 });

@@ -13,7 +13,6 @@ import {
 } from "../services/station-diagnostics.service.js";
 import { TierService } from "../services/tier.service.js";
 import { createLogger } from "../utils/logger.util.js";
-import { wideTableStatementCache } from "../services/wide-table-statement.cache.js";
 import { resolveEntityCapabilities } from "../utils/resolve-capabilities.util.js";
 import { isValidIanaTimezone } from "../utils/timezone.util.js";
 import { Tool } from "../types/tools.js";
@@ -67,8 +66,7 @@ const InputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      "Narrow the `entities` array to only those whose `key` matches. " +
-        "Omit to return every entity on the station."
+      "Return only these entities, by `key` (the view) or `entityKey`. Omit for all."
     ),
   include: z
     .array(
@@ -83,11 +81,8 @@ const InputSchema = z.object({
     )
     .optional()
     .describe(
-      "Which top-level sections to include. Omit to include all. " +
-        "`organization` and `status` are always returned. " +
-        "Pass `['entities']` when you only need entity schema and want a smaller response. " +
-        "Pass `['columnDefinitions']` to get the organization's column-definition catalog " +
-        "(the `columnDefinitionId`s available to `field_mapping_create`)."
+      "Sections to return; omit for all. `organization` and `status` always come back. " +
+        "`['entities']` gives a smaller response."
     ),
 });
 
@@ -114,12 +109,15 @@ interface StationContextResponse {
   entities?: Array<{
     id: string;
     key: string;
+    /** The connector entity's own key; a view's `key` can differ. */
+    entityKey: string;
     label: string;
     connectorInstanceId: string;
     connectorInstanceName: string | null;
     capabilities?: { read: boolean; write: boolean; push: boolean };
     columns: Array<{
-      key: string;
+      normalizedKey: string;
+      /** Null while the column isn't in the SQL table yet. */
       wideColumnName: string | null;
       label: string;
       type: string;
@@ -128,6 +126,10 @@ interface StationContextResponse {
       sourceField: string;
     }>;
   }>;
+  /** Requested `entityKeys` that matched no view or entity (#1232). */
+  unmatchedEntityKeys?: string[];
+  /** Every view and entity key on the station, given with an unmatched key. */
+  availableEntityKeys?: string[];
   connectorInstances?: Array<{
     id: string;
     name: string;
@@ -198,31 +200,20 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   slug = "station_context";
   name = "Station Context";
   description =
-    "Return the live, authoritative view of everything attached to the " +
-    "current station: entities (with `connectorEntityId`, `[read,write,push]` " +
-    "capabilities, and every column's `key` / `wideColumnName` / " +
-    "`columnDefinitionId` / `fieldMappingId` / `sourceField`), connector " +
-    "instances (with `connectorInstanceId`), entity groups, and the " +
-    "organization's `columnDefinitions` catalog (the `columnDefinitionId`s " +
-    "available to `field_mapping_create`), and `toolPacks` — the station's " +
-    "packs split into `effective` (built-in, their tools exist in this " +
-    "session), `unentitled` (built-in, attached but not included in the " +
-    "organization's plan, so their tools do NOT exist here), `custom` " +
-    "(toolpacks your organization registered itself, with the `toolNames` " +
-    "each provides — these are live, callable tools), and `customNotInPlan` " +
-    "(names of organization-registered toolpacks attached here that the " +
-    "plan excludes, so their tools do NOT exist here either). **Call this " +
-    "before any tool that " +
-    "asks for a `connectorEntityId`, `connectorInstanceId`, " +
-    "`columnDefinitionId`, `fieldMappingId`, or wide-column name** — do not " +
-    "invent values, do not ask the user, and do not rely on the static " +
-    "`## Available Data` block for ids. To map a new column onto an entity, " +
-    "pick a `columnDefinitionId` from `columnDefinitions` and pass it to " +
-    "`field_mapping_create`; if no definition fits, say so rather than " +
-    "guessing. Pass `entityKeys: ['<key>']` when you only need one entity's " +
-    "schema. Always returns `organization` (its name and plan) and `status`: " +
-    "why this station may return thin or empty answers (no packs, views or " +
-    "connectors not attached or not readable by the user, no records yet, " +
+    "Return the live, authoritative view of the current station: entities (with " +
+    "`connectorEntityId`, `[read,write,push]` capabilities, and each column's " +
+    "`wideColumnName` (its SQL name; null until it's queryable) and `normalizedKey` (its key in record data, view " +
+    "columns and geocode columns), plus `columnDefinitionId`, `fieldMappingId` and " +
+    "`sourceField`; use these names exactly, never derive one), " +
+    "connector instances, entity groups, the organization's `columnDefinitions` catalog, " +
+    "and `toolPacks`: `effective` and `custom` packs (with their `toolNames`) have tools " +
+    "in this session; `unentitled` and `customNotInPlan` ones don't. **Call this before " +
+    "any tool that takes a `connectorEntityId`, `connectorInstanceId`, " +
+    "`columnDefinitionId`, `fieldMappingId` or wide-column name**: never invent ids or " +
+    "ask the user for them. To map a new column, pass a `columnDefinitionId` from " +
+    "`columnDefinitions` to `field_mapping_create`; if none fits, say so. Always returns " +
+    "`organization` (its name and plan) and `status`, which explains thin or empty " +
+    "answers (no packs, views or connectors unattached or unreadable, no records yet, " +
     "packs the plan excludes).";
 
   get schema() {
@@ -339,37 +330,61 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           const stationEntitiesById = new Map(
             stationData.entities.map((e) => [e.id, e])
           );
+          // #1232 re-walk: a view's key can differ from its entity's
+          // (`smoke_1232_sites_view` over `smoke_1232_sites`). Either finds
+          // the entity, and a key that finds nothing is named back with the
+          // keys that exist, so an empty answer is never read as "it has no
+          // such column".
+          const keysOf = (g: (typeof viewResolution.views)[number]) => [
+            g.view.key,
+            stationEntitiesById.get(g.view.connectorEntityId)?.key ??
+              g.view.key,
+          ];
           const granted = entityKeys
             ? viewResolution.views.filter((g) =>
-                entityKeys.includes(g.view.key)
+                keysOf(g).some((k) => entityKeys.includes(k))
               )
             : viewResolution.views;
+          if (entityKeys) {
+            const found = new Set(granted.flatMap(keysOf));
+            const unmatched = entityKeys.filter((k) => !found.has(k));
+            if (unmatched.length > 0) {
+              response.unmatchedEntityKeys = unmatched;
+              response.availableEntityKeys = [
+                ...new Set(viewResolution.views.flatMap(keysOf)),
+              ];
+            }
+          }
 
-          // Per-view wide-column lookup. The view key is the queryable name;
-          // columns are the entity's columns filtered to what the caller may
-          // read. Failures don't abort the whole tool — an entity with no live
-          // wide table still shows up with wideColumnName: null per column.
+          // The view key is the queryable name. Each column's SQL name comes
+          // from the granted view's own columns, keyed by field mapping: the
+          // same resolution the SQL session builds the view from, so the name
+          // given is the one a query can use. A column the view doesn't
+          // expose to the caller isn't listed, so none is listed without a
+          // name. (#1232 smoke walk: looking the name up by the column
+          // definition's `key` returned null whenever the mapping's normalized
+          // key differed, and the agent built a name of its own.) A mapped
+          // column the view shows but the wide table doesn't have yet (its
+          // reconcile hasn't run) is still listed by its `normalizedKey`, with
+          // a null `wideColumnName`: record tools take it, SQL can't yet.
           const entitiesOut = await Promise.all(
             granted.map(async ({ view, columns }) => {
-              const readableFmIds = new Set(
-                columns.map((c) => c.fieldMappingId)
+              const viewColumnByFm = new Map(
+                columns.map((c) => [c.fieldMappingId, c])
               );
-              const e = stationEntitiesById.get(view.connectorEntityId);
-              const wideByKey = new Map<string, string>();
-              try {
-                const stmt = await wideTableStatementCache.get(
-                  view.connectorEntityId
+              const projection =
+                await DbService.repository.curatedViewFieldMappings.findByCuratedViewId(
+                  view.id
                 );
-                for (const c of stmt.columns) {
-                  wideByKey.set(c.normalizedKey, c.columnName);
-                }
-              } catch {
-                // Wide table not yet provisioned — leave wideColumnName null.
-              }
+              const shown = (fieldMappingId: string) =>
+                projection.length === 0 ||
+                projection.some((p) => p.fieldMappingId === fieldMappingId);
+              const e = stationEntitiesById.get(view.connectorEntityId);
 
               return {
                 id: view.connectorEntityId,
                 key: view.key,
+                entityKey: e?.key ?? view.key,
                 label: view.label,
                 connectorInstanceId: e?.connectorInstanceId ?? "",
                 connectorInstanceName: null as string | null,
@@ -377,10 +392,21 @@ export class StationContextTool extends Tool<typeof InputSchema> {
                   ? { capabilities: caps[view.connectorEntityId] }
                   : {}),
                 columns: (e?.columns ?? [])
-                  .filter((col) => readableFmIds.has(col.fieldMappingId))
+                  .filter(
+                    (col) =>
+                      viewColumnByFm.has(col.fieldMappingId) ||
+                      shown(col.fieldMappingId)
+                  )
                   .map((col) => ({
-                    key: col.key,
-                    wideColumnName: wideByKey.get(col.key) ?? null,
+                    // The field mapping's key: what record data, view
+                    // projections and geocode columns take. The column
+                    // definition's own key names no input, so it isn't given.
+                    normalizedKey:
+                      viewColumnByFm.get(col.fieldMappingId)?.normalizedKey ??
+                      col.normalizedKey,
+                    wideColumnName:
+                      viewColumnByFm.get(col.fieldMappingId)?.columnName ??
+                      null,
                     label: col.label,
                     type: col.type,
                     // #316: geometry columns are SRID-4326 — surface it so the

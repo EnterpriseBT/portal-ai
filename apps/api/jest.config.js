@@ -1,4 +1,9 @@
 export default {
+  // CI's "Unit Tests: checks" ran out of heap (about 2 GB) in the api and core
+  // suites at once (#1232, and #1184's branch). A worker that has grown past
+  // 1 GB is restarted between test files, so memory held across files (ESM
+  // module graphs under --experimental-vm-modules) can't accumulate.
+  workerIdleMemoryLimit: "1GB",
   // Use ts-jest preset for ESM
   preset: "ts-jest/presets/default-esm",
 

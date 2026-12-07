@@ -1244,7 +1244,10 @@ export class PortalService {
     settledMessageCount?: number;
     sse: SseUtil;
   }): Promise<void> {
-    const systemPrompt = buildSystemPrompt(stationContext);
+    // #1232: two system messages. The AI service cache-marks the first,
+    // which holds no station or user data, so every user of every station
+    // with these packs shares its cache entry.
+    const { stable, variable } = buildSystemPrompt(stationContext);
 
     const analyticsTools = await ToolService.buildAnalyticsTools(
       organizationId,
@@ -1260,7 +1263,10 @@ export class PortalService {
     const { result, attribution } = AiService.stream({
       role: "agent",
       organizationId,
-      system: systemPrompt,
+      system: [
+        { role: "system", content: stable },
+        { role: "system", content: variable },
+      ],
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],

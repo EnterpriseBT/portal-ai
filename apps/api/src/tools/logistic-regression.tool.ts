@@ -16,18 +16,14 @@ const InputSchema = withComputeInput({
   x: z
     .string()
     .optional()
-    .describe("Single independent-variable column. Use this OR `xColumns`."),
+    .describe("One independent-variable column, or use `xColumns`."),
   xColumns: z
     .array(z.string())
     .optional()
-    .describe(
-      "List of independent-variable columns for multivariate logistic regression."
-    ),
+    .describe("Independent-variable columns (multivariate)."),
   y: z
     .string()
-    .describe(
-      "Binary outcome column. Values must be 0 or 1 (booleans are coerced)."
-    ),
+    .describe("Binary outcome column: 0 or 1 (booleans are coerced)."),
   maxIterations: z
     .number()
     .int()
@@ -40,8 +36,8 @@ export class LogisticRegressionTool extends Tool<typeof InputSchema> {
   slug = "logistic_regression";
   name = "Logistic Regression";
   description =
-    "Binary logistic regression over a dataset you provide. Pass a `queryHandle` from sql_query (or inline `rows`) plus the columns. " +
-    "Small datasets get the exact IRLS fit (coefficients + per-row probabilities + log-loss + accuracy + iterations); a large query handle folds online via AdaGrad SGD — exact-within-tolerance at any N — returning coefficients + prequential log-loss/accuracy (the O(N) per-row probabilities are omitted at scale).";
+    "Binary logistic regression over a `queryHandle` from sql_query (or inline `rows`). " +
+    "Small data gets an exact IRLS fit with coefficients, per-row probabilities, log-loss, accuracy and iterations; a large handle uses online SGD and returns coefficients with prequential log-loss and accuracy, without per-row probabilities.";
 
   get schema() {
     return InputSchema;

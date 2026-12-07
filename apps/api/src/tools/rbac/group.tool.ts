@@ -57,7 +57,7 @@ export class GroupCreateTool extends Tool<typeof CreateInput> {
   slug = "group_create";
   name = "group_create";
   description =
-    "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Creates a group that bundles a set of existing policies (by id); members of the group inherit them. Membership is set separately with group_set_members. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return CreateInput;
@@ -85,7 +85,7 @@ export class GroupUpdateTool extends Tool<typeof UpdateInput> {
   slug = "group_update";
   name = "group_update";
   description =
-    "Replaces a group's name, description, and attached policy set. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Replaces a group's name, description, and attached policy set. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return UpdateInput;
@@ -112,7 +112,7 @@ export class GroupDeleteTool extends Tool<typeof DeleteInput> {
   slug = "group_delete";
   name = "group_delete";
   description =
-    "Deletes a group. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Deletes a group. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return DeleteInput;
@@ -139,7 +139,7 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
   slug = "group_set_members";
   name = "group_set_members";
   description =
-    "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first (the current members are the `member_list` entries whose `groupIds` include this group) and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return SetMembersInput;

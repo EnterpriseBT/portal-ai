@@ -46,7 +46,7 @@ export class TagListTool extends Tool<typeof InputSchema> {
   slug = "tag_list";
   name = "tag_list";
   description =
-    "Lists the tags the user can read, sorted by name, each with its id, name, color and description. With a target ({ type, id }, where type is entity, station, pin, connector_instance or curated_view), lists the tags on that one object instead, each with its assignmentId. Use this to find a tag's id before adding, removing, editing or deleting it.";
+    "Lists the tags the user can read, by name, with id, name, color and description; with a `target` object, the tags on it, each with its assignmentId. Use it to find a tag's id before adding, removing, editing or deleting it.";
 
   get schema() {
     return InputSchema;

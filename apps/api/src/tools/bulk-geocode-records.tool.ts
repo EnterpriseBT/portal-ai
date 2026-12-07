@@ -15,6 +15,7 @@ import { JobLockService } from "../services/job-lock.service.js";
 import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { NormalizationService } from "../services/normalization.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
@@ -27,11 +28,16 @@ const InputSchema = z.object({
     .string()
     .min(1)
     .describe("The entity whose address column is geocoded."),
-  sourceColumnKey: z.string().min(1).describe("The address column to read."),
+  sourceColumnKey: z
+    .string()
+    .min(1)
+    .describe("The address column's `normalizedKey`, from `station_context`."),
   targetColumnKey: z
     .string()
     .min(1)
-    .describe("The geometry-role column to write GeoJSON Points into."),
+    .describe(
+      'The `normalizedKey` of a column whose `type` is `"geometry"` in `station_context`, to write GeoJSON Points into; never another column. If the entity has none, say so and offer to add one; add it only if the user agrees.'
+    ),
   acknowledgeCost: z
     .boolean()
     .optional()
@@ -45,6 +51,13 @@ const InputSchema = z.object({
 export interface BulkGeocodeToolDeps {
   /** #802: the entity must exist and be in the station's scope. */
   assertEntityInScope?: (stationId: string, entityId: string) => Promise<void>;
+  /** The entity's columns by field-mapping `normalizedKey`, with their
+   *  column definition's `type`: what the processor reads and writes by
+   *  (#1232). Read from the field mappings, not a process-local cache, so a
+   *  mapping added on another API instance counts at once. */
+  loadColumns?: (
+    entityId: string
+  ) => Promise<ReadonlyArray<{ normalizedKey: string; type: string | null }>>;
   countRecords?: (entityId: string, organizationId: string) => Promise<number>;
   assertUnlocked?: (ids: string[], organizationId: string) => Promise<void>;
   createJob?: (
@@ -66,6 +79,38 @@ export interface BulkGeocodeToolDeps {
   ) => Promise<{ ok: true } | { ok: false; reason: "missing" | "stale" }>;
 }
 
+/** Refuse a column the entity lacks (or a non-geometry target) before any
+ *  cost step, naming the real keys. Otherwise the job only found out after
+ *  it was queued (#1232). */
+function assertColumns(
+  columns: ReadonlyArray<{ normalizedKey: string; type: string | null }>,
+  sourceColumnKey: string,
+  targetColumnKey: string
+): void {
+  const keys = columns.map((c) => c.normalizedKey);
+  for (const key of [sourceColumnKey, targetColumnKey]) {
+    if (!keys.includes(key)) {
+      throw new ApiError(
+        400,
+        ApiCode.TOOL_COLUMN_INVALID,
+        `This entity has no column "${key}". Its columns are: ${keys.join(", ")}. Use a column's normalizedKey from station_context.`
+      );
+    }
+  }
+  const geometry = columns
+    .filter((c) => c.type === "geometry")
+    .map((c) => c.normalizedKey);
+  if (!geometry.includes(targetColumnKey)) {
+    throw new ApiError(
+      400,
+      ApiCode.TOOL_COLUMN_INVALID,
+      geometry.length > 0
+        ? `"${targetColumnKey}" isn't a geometry column. This entity's geometry columns are: ${geometry.join(", ")}.`
+        : `"${targetColumnKey}" isn't a geometry column, and this entity has none. Add a geometry field mapping first.`
+    );
+  }
+}
+
 function toEnvelope(err: unknown): Record<string, unknown> {
   return bulkPreflightEnvelope(err, {
     tool: "bulk_geocode_records",
@@ -84,13 +129,10 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
   slug = "bulk_geocode_records";
   name = "Bulk Geocode Records";
   description =
-    "Geocode every address in an entity column into GeoJSON Point geometry, as an asynchronous job. " +
-    "Use for high-cardinality columns (≥100 rows) instead of calling geocode in a loop. The job runs " +
-    "in the background: this tool returns immediately with a jobId and a live progress widget, and the " +
-    "target entity is locked from edits until it completes.\n\n" +
-    "**Cost confirmation gate.** Geocoding is charged per uncached address against the plan's expensive allocation. The first call is rejected " +
-    "with an estimate; surface the cost to the user, and only after they reply retry with " +
-    "`acknowledgeCost: true`. Cached addresses are free. Needs write permission on the entity.";
+    "Geocode every address in an entity column into GeoJSON Points as a background job; use it for 100 or more rows instead of geocode in a loop. " +
+    "It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes.\n\n" +
+    "**Cost confirmation.** Each uncached address is charged against the plan's expensive allocation; cached ones are free. " +
+    "The first call is rejected with an estimate: tell the user the cost, and retry with `acknowledgeCost: true` only after they reply. Needs write permission on the entity.";
 
   get schema() {
     return InputSchema;
@@ -104,6 +146,13 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
     deps: BulkGeocodeToolDeps = {}
   ) {
     const assertEntityInScope = deps.assertEntityInScope ?? assertStationScope;
+    const loadColumns =
+      deps.loadColumns ??
+      (async (entityId: string) =>
+        (await NormalizationService.loadMappings(entityId)).map((m) => ({
+          normalizedKey: m.normalizedKey,
+          type: m.columnDefinition?.type ?? null,
+        })));
     const countRecords =
       deps.countRecords ??
       ((entityId: string, orgId: string) =>
@@ -150,6 +199,11 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
           // entity_data_delete job, and nothing else may write them —
           // transform_entity_records refuses the same way.
           await assertEntityInScope(stationId, connectorEntityId);
+          assertColumns(
+            await loadColumns(connectorEntityId),
+            sourceColumnKey,
+            targetColumnKey
+          );
 
           // Server-enforced cost gate (expensive) — record→ack→retry, mirroring
           // transform_entity_records. The agent can't bypass it prompt-side.
