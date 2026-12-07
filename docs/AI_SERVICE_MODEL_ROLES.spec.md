@@ -175,7 +175,7 @@ How the wrappers behave:
 
 **`ai.usage` log fields:** `{ event: "ai.usage", role, modelId, provider, account, organizationId, inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, durationMs, steps? }`. The token counts come from `LanguageModelUsage` (`inputTokenDetails.cacheReadTokens` / `cacheWriteTokens`, `outputTokenDetails.reasoningTokens`). An absent count is logged as `null`, never `0`.
 
-**`ai.error` log fields:** `{ event: "ai.error", role, modelId, organizationId, kind, durationMs, err: sanitizeError(err) }`, at `warn`.
+**`ai.error` log fields:** `{ event: "ai.error", role, modelId, organizationId, kind, durationMs, err }`, where `err` is the raw error and the logger's `err` serializer sanitizes it (sanitizing it first would leave `{ type: "object" }`; found in slice 6), at `warn`.
 
 ### `AiCallError` (exported from `ai.service.ts`)
 
@@ -352,7 +352,7 @@ Run from each package: `npm run test:unit -- --testPathPattern <file>` and, for 
 | `services/spreadsheet-parsing-llm.service.test.ts` | `usage.modelId` comes from attribution; both stages use `spreadsheet_interpret` |
 | `services/layout-plan-interpret.service.test.ts` | `organizationId` threaded |
 | `tools/visualize-d3.tool.test.ts`, `visualize-d3.colour-log.test.ts` | A provider failure returns `VISUALIZE_D3_CODEGEN_FAILED` with fixed copy |
-| `services/portal.service.test.ts` (off `jest.unstable_mockModule("ai")`, onto `mockStreamModel`) | The error chunk sends fixed copy; usage is logged at finish; attribution is logged at start |
+| `services/portal.service.test.ts` (off `jest.unstable_mockModule("ai")`, onto a mock of `AiService.stream`; see the plan's slice 6) | The error chunk sends fixed copy; usage is logged at finish; attribution is logged at start |
 | `rest-api.adapter.test.ts` | `classify` receives `{ organizationId }` |
 
 `portal-narration-step.contract.test.ts`, `portal-tool-error.contract.test.ts` and `ai-sdk-zod.guard.test.ts` pass **unchanged**.

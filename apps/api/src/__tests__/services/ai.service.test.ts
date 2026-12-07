@@ -32,10 +32,6 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
     error: jest.fn(),
     debug: jest.fn(),
   }),
-  sanitizeError: (err: unknown) =>
-    err instanceof Error
-      ? { type: err.name, message: err.message }
-      : { type: typeof err },
 }));
 
 const {
@@ -253,6 +249,9 @@ describe("AiService model roles (#1172)", () => {
         role: "api_transform_suggester",
         kind: "auth",
       });
+      // The raw error, so the logger's err serializer sanitizes it once
+      // (sanitizing here too would leave only { type: "object" }).
+      expect(errors[0].err).toBeInstanceOf(APICallError);
       expect(logged(logInfo, "ai.usage")).toHaveLength(0);
     });
   });

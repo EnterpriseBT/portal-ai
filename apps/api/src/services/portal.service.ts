@@ -8,7 +8,7 @@
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
  */
 
-import { streamText, stepCountIs, type ModelMessage } from "ai";
+import { stepCountIs, type ModelMessage } from "ai";
 
 import type {
   DeltaEvent,
@@ -1176,17 +1176,20 @@ export class PortalService {
       portalId
     );
 
-    // streamText() is lazy in AI SDK v6 — it returns immediately and
-    // errors surface during fullStream iteration or as "error" chunks.
-    const result = streamText({
-      model: AiService.providers.anthropic(AiService.DEFAULT_MODEL),
+    // The agent runs on the `agent` model role (#1172): the AI service picks
+    // the model, timeouts and retries, and logs the turn's usage. The stream
+    // is lazy in AI SDK v6 — it returns immediately and errors surface
+    // during fullStream iteration or as "error" chunks.
+    const { result, attribution } = AiService.stream({
+      role: "agent",
+      organizationId,
       system: systemPrompt,
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
       prepareStep: narrationStepPrep(systemPrompt),
-      maxRetries: 3,
     });
+    logger.info({ portalId, ...attribution }, "Agent turn started");
 
     // Accumulate assistant content blocks (full ModelMessage[] parts)
     const ctx: StreamContext = {
@@ -1208,15 +1211,13 @@ export class PortalService {
           handleToolError(ctx, chunk);
         } else if (chunk.type === "error") {
           // AI SDK v6 emits error chunks instead of always throwing.
-          // Surface the error to the client and abort the stream.
+          // Surface the error to the client and abort the stream. The
+          // client gets the AI service's fixed copy, never the provider's
+          // text (#1172).
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const err = (chunk as any).error;
-          const message =
-            err instanceof Error
-              ? err.message
-              : String(err ?? "Unknown AI error");
           logger.error({ portalId, error: err }, "AI stream error chunk");
-          sse.sendError(message);
+          sse.sendError(AiService.toAiCallError("agent", err).message);
           return;
         } else if (chunk.type === "finish") {
           if (ctx.currentText) {
@@ -1230,12 +1231,8 @@ export class PortalService {
       }
     } catch (error) {
       // Thrown errors (e.g. network failures, validation) also land here.
-      const message =
-        error instanceof Error
-          ? error.message
-          : "An error occurred during streaming";
       logger.error({ portalId, error }, "AI stream error");
-      sse.sendError(message);
+      sse.sendError(AiService.toAiCallError("agent", error).message);
       return;
     }
 

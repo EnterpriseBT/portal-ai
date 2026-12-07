@@ -23,7 +23,7 @@ import {
   type AiTimeout,
 } from "../config/ai-models.config.js";
 import { environment } from "../environment.js";
-import { createLogger, sanitizeError } from "../utils/logger.util.js";
+import { createLogger } from "../utils/logger.util.js";
 
 const aiLogger = createLogger({ module: "ai" });
 
@@ -221,7 +221,8 @@ function logError(
       organizationId: organizationId ?? null,
       kind,
       durationMs: Date.now() - started,
-      err: sanitizeError(err),
+      // The logger's `err` serializer sanitizes it (#540, #948).
+      err,
     },
     "AI model call failed"
   );

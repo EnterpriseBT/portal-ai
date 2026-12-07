@@ -12,7 +12,6 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
     error: jest.fn(),
     debug: jest.fn(),
   }),
-  sanitizeError: (err: unknown) => ({ type: typeof err }),
 }));
 
 const { VisualizeD3Tool } = await import("../../tools/visualize-d3.tool.js");

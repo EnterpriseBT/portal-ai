@@ -149,9 +149,6 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => {
   };
   return {
     createLogger: () => ({ ...stub, child: () => stub }),
-    // ai.service (loaded through the tool modules) logs provider errors
-    // through it (#1172).
-    sanitizeError: (err: unknown) => ({ type: typeof err }),
   };
 });
 
