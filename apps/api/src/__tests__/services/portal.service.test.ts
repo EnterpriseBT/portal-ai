@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import type { ModelMessage } from "ai";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be registered before any dynamic imports
@@ -241,6 +242,7 @@ const {
   resolveDisplayBlock,
   endsOnSelfContainedBlocks,
   narrationStepPrep,
+  stepReminderMessage,
   renderedBlockReminder,
   changeCardReminder,
   NEXT_TOOL_REMINDER,
@@ -3272,11 +3274,12 @@ describe("PortalService.replayTurn (#504)", () => {
 // ---------------------------------------------------------------------------
 
 describe("narrationStepPrep (#1102)", () => {
-  const SYSTEM = "base prompt";
-  const prep = narrationStepPrep(SYSTEM);
+  const prep = narrationStepPrep();
+  const MESSAGES: ModelMessage[] = [{ role: "user", content: "go" }];
   type Result = { toolName: string; output: unknown };
   const after = (toolResults: Result[], toolCalls?: { toolName: string }[]) =>
     prep({
+      messages: MESSAGES,
       steps: [
         {
           toolCalls:
@@ -3285,16 +3288,14 @@ describe("narrationStepPrep (#1102)", () => {
         },
       ],
     });
-  // #1226: the base prompt is its own system message, unchanged every step,
-  // so its cache marker holds; the reminders follow in a second message.
+  // #1226 code review: the reminders follow the step's messages as one more
+  // user message, so the system prompt and the history before them stay
+  // byte-identical across steps and keep their cache.
   const withReminders = (...parts: string[]) => ({
-    system: [
-      { role: "system", content: SYSTEM },
-      { role: "system", content: parts.join("\n\n") },
-    ],
+    messages: [...MESSAGES, stepReminderMessage(parts)],
   });
-  const textOf = (r: { system: Array<{ content: string }> }) =>
-    r.system.map((m) => m.content).join("\n\n");
+  const textOf = (r: { messages: ModelMessage[] }) =>
+    JSON.stringify(r.messages.at(-1));
   const TABLE: Result = {
     toolName: "sql_query",
     output: { rows: [{ id: 1 }] },
@@ -3473,10 +3474,24 @@ describe("narrationStepPrep (#1102)", () => {
   // The #1102 rerun: "Let me look up both the pending invitations…" came in
   // the turn's first step, so the reminder applies from step 0.
   it("gives the first step, and a step after text only, the next-tool reminder", () => {
-    expect(prep({ steps: [] })).toEqual(withReminders(NEXT_TOOL_REMINDER));
-    expect(prep({ steps: [{ toolCalls: [], toolResults: [] }] })).toEqual(
+    expect(prep({ messages: MESSAGES, steps: [] })).toEqual(
       withReminders(NEXT_TOOL_REMINDER)
     );
+    expect(
+      prep({ messages: MESSAGES, steps: [{ toolCalls: [], toolResults: [] }] })
+    ).toEqual(withReminders(NEXT_TOOL_REMINDER));
+  });
+
+  it("wraps the reminders in one user text part, marked as the app's", () => {
+    expect(stepReminderMessage(["one", "two"])).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "<system-reminder>\none\n\ntwo\n</system-reminder>",
+        },
+      ],
+    });
   });
 });
 

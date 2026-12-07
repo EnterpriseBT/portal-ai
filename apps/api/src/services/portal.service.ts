@@ -8,7 +8,7 @@
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
  */
 
-import { stepCountIs, type ModelMessage, type SystemModelMessage } from "ai";
+import { stepCountIs, type ModelMessage, type UserModelMessage } from "ai";
 
 import type {
   DeltaEvent,
@@ -191,12 +191,12 @@ export function endsOnSelfContainedBlocks({
 }
 
 /**
- * The reminder added to the system prompt for the step after a result that
+ * The reminder sent with the step after a result that
  * rendered a block (#1102). Walks saw the agent list the invitations or rows
  * it had just shown; Response Style alone didn't hold, so the rule is
  * repeated at the one step where a recap happens. It names the tools whose
- * results rendered (the system prompt sits before the messages, so "the
- * result above" would point nowhere), keeps the answer to a question the
+ * results rendered (naming them doesn't depend on where the reminder sits),
+ * keeps the answer to a question the
  * block holds ("Q3 revenue was $1.24M."), and, when the step ran other
  * tools, leaves their results to be explained or relayed as usual.
  */
@@ -258,8 +258,8 @@ export function changeCardReminder(
  * preambles between calls ("Let me peek at the data…", "Now charting
  * them:") after scalar results and rendered blocks alike, and in a turn's
  * first step ("Let me look up both the pending invitations…"), with
- * Response Style in the prompt; this repeats the rule at the end of the
- * system prompt on every step. Explanation isn't forbidden, only moved after
+ * Response Style in the prompt; this repeats the rule with every step's
+ * reminders. Explanation isn't forbidden, only moved after
  * the last call, and a step with no tool call (a clarifying question) is
  * untouched by it.
  */
@@ -269,29 +269,47 @@ export const NEXT_TOOL_REMINDER =
   "explanation for your reply after your last tool call.";
 
 /**
+ * One step's reminders as the message sent after the step's history (#1226).
+ * It goes last so the system prompt and every message before it stay
+ * byte-identical from step to step, and keep their cache, while the
+ * reminders change. The tag tells the model the text is the app's, not the
+ * user's. It is sent for that step only and never stored.
+ */
+export function stepReminderMessage(
+  reminders: readonly string[]
+): UserModelMessage {
+  return {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `<system-reminder>\n${reminders.join("\n\n")}\n</system-reminder>`,
+      },
+    ],
+  };
+}
+
+/**
  * The `prepareStep` for a portal turn (#1102): when results of the previous
  * step rendered display blocks (built-in or a custom tool's payload, both
- * via `resolveDisplayBlock`), that step's system prompt gains
- * {@link renderedBlockReminder} naming those tools. The turn carries on, so
- * a table can still be charted. Every step, the first included, gets
- * {@link NEXT_TOOL_REMINDER}.
+ * via `resolveDisplayBlock`), that step gains {@link renderedBlockReminder}
+ * naming those tools. The turn carries on, so a table can still be charted.
+ * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
+ * reminders follow the step's messages ({@link stepReminderMessage}).
  */
-export function narrationStepPrep(system: string) {
+export function narrationStepPrep() {
   return ({
     steps,
+    messages,
   }: {
     steps: ReadonlyArray<{
       toolCalls?: ReadonlyArray<{ toolName: string }>;
       toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
     }>;
-  }): { system: SystemModelMessage[] } => {
-    // #1226: the base prompt goes unchanged as its own system message, so its
-    // cache marker holds across steps; the step's reminders follow it.
+    messages: ModelMessage[];
+  }): { messages: ModelMessage[] } => {
     const withReminders = (reminders: string[]) => ({
-      system: [
-        { role: "system" as const, content: system },
-        { role: "system" as const, content: reminders.join("\n\n") },
-      ],
+      messages: [...messages, stepReminderMessage(reminders)],
     });
     const last = steps[steps.length - 1];
     if (!last) return withReminders([NEXT_TOOL_REMINDER]);
@@ -1210,7 +1228,7 @@ export class PortalService {
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: narrationStepPrep(systemPrompt),
+      prepareStep: narrationStepPrep(),
       settledMessages: settledMessageCount,
     });
     logger.info({ portalId, ...attribution }, "Agent turn started");

@@ -251,15 +251,20 @@ export interface CachePlan {
   system: boolean;
   /** The index into `messages` to mark, or null. */
   message: number | null;
-  /** Turn on the provider's automatic caching of the growing tail. */
-  automatic: boolean;
+  /** Mark each step's last input message: the growing tail. */
+  tail: boolean;
 }
 
 /**
- * The cache markers for one call. At most 3 explicit markers plus the
- * automatic one: Anthropic allows 4 breakpoints in all, counts the automatic
- * one, and refuses a request over the limit. The settled-history marker is
- * never the last message, where its TTL could clash with the automatic one's.
+ * The cache markers for one call: at most 4, Anthropic's limit (a request
+ * over it is refused). The settled-history marker always comes before the
+ * last message, which the tail marker takes.
+ *
+ * The tail is an explicit marker on the step's last input message rather
+ * than the provider's automatic caching, which marks the last block sent: a
+ * per-step message that `prepareStep` appends (the portal's reminders) would
+ * take that marker and change every step, so nothing written there would be
+ * read again.
  */
 export function cacheMarkers(args: {
   cache: AiCacheSettings | undefined;
@@ -271,7 +276,7 @@ export function cacheMarkers(args: {
 }): CachePlan {
   const { cache, toolNames, hasSystem, messageCount, settledMessages } = args;
   if (!cache) {
-    return { tool: null, system: false, message: null, automatic: false };
+    return { tool: null, system: false, message: null, tail: false };
   }
   const conversation = cache.conversationTtl !== undefined;
   const settled = settledMessages ?? 0;
@@ -282,7 +287,7 @@ export function cacheMarkers(args: {
       conversation && settled > 0 && settled < messageCount
         ? settled - 1
         : null,
-    automatic: conversation,
+    tail: conversation,
   };
 }
 
@@ -330,8 +335,9 @@ interface CacheableCall {
 
 /**
  * Marks a call's tools, system prompt and settled message per the role's
- * cache settings, wraps `prepareStep` so each step's system stays marked, and
- * returns the call-level provider options (automatic caching merged in).
+ * cache settings, and wraps `prepareStep` so each step's system prompt and
+ * last input message carry their markers. The call-level provider options
+ * pass through unchanged: no automatic caching (see {@link cacheMarkers}).
  */
 function applyCachePlan<T extends CacheableCall>(
   role: AiModelRole,
@@ -379,25 +385,65 @@ function applyCachePlan<T extends CacheableCall>(
         : m
     );
   }
-  if (plan.system && typeof call.prepareStep === "function") {
-    const prepare = call.prepareStep as (
-      ...args: unknown[]
-    ) =>
-      | Promise<{ system?: SystemPrompt } | undefined>
-      | { system?: SystemPrompt }
-      | undefined;
-    marked.prepareStep = async (...args: unknown[]) => {
-      const result = await prepare(...args);
-      return result?.system !== undefined
-        ? { ...result, system: markSystem(result.system, cache.prefixTtl) }
-        : result;
-    };
+  if (plan.tail || (plan.system && typeof call.prepareStep === "function")) {
+    marked.prepareStep = markStep(
+      call.prepareStep as PrepareStep | undefined,
+      plan,
+      cache.prefixTtl,
+      conversationTtl
+    );
   }
-  return {
-    call: marked,
-    providerOptions: plan.automatic
-      ? withCacheControl(providerOptions, conversationTtl)
-      : providerOptions,
+  return { call: marked, providerOptions };
+}
+
+type PrepareStepResult = { system?: SystemPrompt; messages?: ModelMessage[] };
+type PrepareStep = (
+  options: { messages: ModelMessage[] } & Record<string, unknown>
+) => PrepareStepResult | undefined | Promise<PrepareStepResult | undefined>;
+
+/**
+ * Wraps a call's `prepareStep` (or stands in for a missing one) so each step
+ * keeps its markers: a system prompt the caller returns gets the prefix
+ * marker, and the step's last input message gets the tail marker.
+ *
+ * A caller that returns `messages` must keep the step's input messages as a
+ * prefix and only append after them. Anything else gets no tail marker (it
+ * fails open: the step just isn't cached past the prefix).
+ */
+function markStep(
+  prepare: PrepareStep | undefined,
+  plan: CachePlan,
+  prefixTtl: CacheTtl,
+  conversationTtl: CacheTtl
+): PrepareStep {
+  return async (options) => {
+    const result = (await prepare?.(options)) ?? undefined;
+    let step: PrepareStepResult = { ...result };
+    if (plan.system && result?.system !== undefined) {
+      step = { ...step, system: markSystem(result.system, prefixTtl) };
+    }
+    if (plan.tail) {
+      const input = options.messages;
+      const messages = result?.messages ?? input;
+      const at = input.length - 1;
+      if (at >= 0 && messages[at] === input[at]) {
+        step = {
+          ...step,
+          messages: messages.map((m, i) =>
+            i === at
+              ? {
+                  ...m,
+                  providerOptions: withCacheControl(
+                    m.providerOptions,
+                    conversationTtl
+                  ),
+                }
+              : m
+          ),
+        };
+      }
+    }
+    return step;
   };
 }
 

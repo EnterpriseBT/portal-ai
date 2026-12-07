@@ -546,7 +546,7 @@ describe("Prompt caching (#1226)", () => {
         tool: null,
         system: false,
         message: null,
-        automatic: false,
+        tail: false,
       });
     });
 
@@ -560,8 +560,8 @@ describe("Prompt caching (#1226)", () => {
       expect(cacheMarkers({ ...base, hasSystem: false }).system).toBe(false);
     });
 
-    it("marks the last settled message and turns on the automatic tail", () => {
-      expect(cacheMarkers(base)).toMatchObject({ message: 2, automatic: true });
+    it("marks the last settled message and each step's tail", () => {
+      expect(cacheMarkers(base)).toMatchObject({ message: 2, tail: true });
     });
 
     it.each([0, undefined, 5, 6])(
@@ -576,11 +576,11 @@ describe("Prompt caching (#1226)", () => {
         tool: "last",
         system: true,
         message: null,
-        automatic: false,
+        tail: false,
       });
     });
 
-    it("never plans more than 3 explicit markers and 4 in all", () => {
+    it("never plans more than 4 markers, the settled one before the tail", () => {
       for (const cache of [undefined, AGENT, { prefixTtl: "5m" } as const]) {
         for (const toolNames of [[], ["a"], ["a", "b", "c"]]) {
           for (const hasSystem of [true, false]) {
@@ -596,11 +596,9 @@ describe("Prompt caching (#1226)", () => {
                 const explicit =
                   Number(plan.tool !== null) +
                   Number(plan.system) +
-                  Number(plan.message !== null);
-                expect(explicit).toBeLessThanOrEqual(3);
-                expect(explicit + Number(plan.automatic)).toBeLessThanOrEqual(
-                  4
-                );
+                  Number(plan.message !== null) +
+                  Number(plan.tail);
+                expect(explicit).toBeLessThanOrEqual(4);
                 if (plan.message !== null) {
                   expect(plan.message).toBeLessThan(messageCount - 1);
                 }
@@ -641,7 +639,7 @@ describe("Prompt caching (#1226)", () => {
   };
 
   describe("stream", () => {
-    it("marks the agent's last tool, system prompt, last settled message and tail: exactly 4", async () => {
+    it("marks the agent's last tool, system prompt, last settled message and last message: exactly 4", async () => {
       const model = mockStreamModel([textStep("ok")]);
       AiService.setModelForTesting("agent", model);
       const { result } = AiService.stream({
@@ -656,7 +654,7 @@ describe("Prompt caching (#1226)", () => {
         { at: "tool:last", ttl: "1h" },
         { at: "system:0", ttl: "1h" },
         { at: "message:2", ttl: "5m" },
-        { at: "request", ttl: "5m" },
+        { at: "message:4", ttl: "5m" },
       ]);
     });
 
@@ -687,7 +685,7 @@ describe("Prompt caching (#1226)", () => {
         { at: "tool:last", ttl: "1h" },
         { at: "system:0", ttl: "1h" },
         { at: "message:2", ttl: "5m" },
-        { at: "request", ttl: "5m" },
+        { at: "message:6", ttl: "5m" },
       ]);
       const systems = step1.prompt.filter((m) => m.role === "system");
       expect(systems.map((m) => m.content)).toEqual([
@@ -710,7 +708,71 @@ describe("Prompt caching (#1226)", () => {
       expect(cacheMarks(model.doStreamCalls[0]).map((m) => m.at)).toEqual([
         "tool:last",
         "system:0",
-        "request",
+        "message:4",
+      ]);
+    });
+
+    // Code review: a per-step reminder must come after every marker, or a
+    // changed reminder breaks the history's cache. A message prepareStep
+    // appends is never marked; the step's last real message is.
+    it("marks the step's last input message, not a message prepareStep appends", async () => {
+      const model = mockStreamModel([
+        toolCallStep("first", {}),
+        textStep("done"),
+      ]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+        stopWhen: stepCountIs(3),
+        prepareStep: ({ messages, stepNumber }) => ({
+          messages: [
+            ...messages,
+            { role: "user" as const, content: `reminder ${stepNumber}` },
+          ],
+        }),
+      });
+      await drain(result);
+      expect(model.doStreamCalls).toHaveLength(2);
+      expect(cacheMarks(model.doStreamCalls[0])).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:4", ttl: "5m" },
+      ]);
+      // Step 1: 5 history + the tool call + its result, then the reminder.
+      expect(cacheMarks(model.doStreamCalls[1])).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:6", ttl: "5m" },
+      ]);
+      const last = model.doStreamCalls[1].prompt.at(-1) as {
+        content: Array<{ text?: string }>;
+      };
+      expect(last.content[0].text).toBe("reminder 1");
+    });
+
+    it("places no tail marker when prepareStep replaces the step's messages", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+        prepareStep: () => ({
+          messages: [{ role: "user" as const, content: "something else" }],
+        }),
+      });
+      await drain(result);
+      expect(cacheMarks(model.doStreamCalls[0]).map((m) => m.at)).toEqual([
+        "tool:last",
+        "system:0",
       ]);
     });
 

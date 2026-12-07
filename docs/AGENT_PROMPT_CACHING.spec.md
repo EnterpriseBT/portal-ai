@@ -26,6 +26,16 @@ This spec pins how the `agent` and `chart_codegen` roles ask the provider to cac
 7. **An install can turn caching off.** `AI_PROMPT_CACHING=off` disables every marker on every role, for a residency or compliance install that doesn't want prompt prefixes kept at the provider. It is unset or `on` by default. Any other value refuses boot, as a bad `AI_MODEL_<ROLE>` does.
 8. **Tier caps don't change.** §7 of `docs/TIER_PRICING_MODEL.md` is re-run from measured `ai.usage`, and changing the caps is its own ticket.
 
+## Amendment (code review, 2026-12-07)
+
+`/code-review` found that the step reminders, as the second system message, sit before every message: Anthropic renders tools → system → messages. A step whose reminder changes (after a table, chart or change card) therefore missed the settled-history and tail caches, and rewrote the history at 1.25× instead of reading it at 0.1×. The smoke walk's chart turn showed it: its second step read only the 37K prefix. This supersedes Key decision 3's automatic marker and the surface below where they differ:
+
+1. **The reminders move after the messages.** `narrationStepPrep()` takes no argument and returns `{ messages: [...messages, stepReminderMessage(reminders)] }`: one user message whose single text part is `<system-reminder>\n…\n</system-reminder>`. It is sent for that step only; the SDK rebuilds the next step from the original and response messages, so it is never stored. The system prompt is the same on every step.
+2. **The tail marker is explicit, and automatic caching is gone.** `CachePlan.automatic` becomes `tail: boolean` (true when `conversationTtl` is set). `AiService` wraps `prepareStep` (or supplies one) so each step marks **its last input message** at `conversationTtl`, never a message `prepareStep` appends. A `prepareStep` that returns `messages` must keep the step's input as a prefix; one that doesn't gets no tail marker (fails open).
+3. **The count is still 4 at most:** the last tool (1h), the first system message (1h), the settled message (5m) and the tail (5m). No top-level `providerOptions.anthropic.cacheControl` is set.
+4. **Tests:** `cacheMarkers` returns `tail`; the stream cases expect `message:<last>` in place of `request`; two new cases cover an appended message (unmarked, the step's last input message marked) and a replaced message list (no tail); the narration unit and contract tests read the reminders from the last message and assert the system prompt is identical on every step.
+5. **Acceptance addition:** in a turn whose second step follows a rendered block, that step reads the history as well as the prefix (its read exceeds the prefix size P).
+
 ## Scope
 
 ### In scope
