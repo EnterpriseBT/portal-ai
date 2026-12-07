@@ -40,7 +40,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 - [ ] Mailpit has one message to `smoke-1184-1@example.com` from `invitations@portalai.local`. Subject: `<your name> invited you to <org> on Portals AI`. The body names the org, you, the role **member**, and an expiry date 7 days out (`d MMMM yyyy`, UTC), with an accept button and the link in plain text.
 - [ ] The email's link matches the one **Copy link instead** copies (same `/invitations/accept?token=…`).
 - [ ] Open the emailed link in a private window and sign in as that address: the invitation is accepted and you land in the org with the Member role. — manual (needs a second identity whose email the invitation names)
-- [ ] Keyboard only: open the dialog, Tab to the checkbox, Space toggles it, Enter submits. Focus returns to **Invite member** after close.
+- [ ] Keyboard only: open the dialog, Tab to the checkbox, Space toggles it; Enter in the **Email** field submits (Enter on the checkbox does nothing, by the dialog rule). Focus returns to **Invite member** after close.
 
 ## §2 — Invite without email
 
@@ -66,10 +66,12 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 ## §5 — Agent invitation
 
 - [ ] In a portal on the Members-enabled station: "Invite smoke-1184-4@example.com as a member". The invitation block shows **Emailed to smoke-1184-4@example.com**; Mailpit has the email.
-- [ ] The assistant's reply says it was emailed and contains no link; it doesn't restate the block.
+- [ ] The block is the whole answer: no reply text after it, and no link anywhere on the page.
 - [ ] The block's **Get invite link** first opens **Resend invitation** ("The current link stops working"), with **Email the new link** ticked. **Cancel** changes nothing (the emailed link still works).
 - [ ] Untick it and **Resend**: a new link shows to copy, Mailpit gets nothing, and the block no longer says "Emailed to". Confirming with the box ticked instead emails the new link (Mailpit gets it) and the block keeps "Emailed to".
-- [ ] With email off (§8 setup), the same prompt gives a block with no "Emailed to", and the reply says the user gets the link from the block and never claims it was sent or emailed.
+- [ ] After the unticked resend, reload the portal: the block still doesn't say "Emailed to" (it follows the current link, not the stored result).
+- [ ] "Invite smoke-1184-19@example.com as a member but don't email them": the block has no "Emailed to" and Mailpit gets nothing.
+- [ ] With email off (§8 setup), the same prompt gives a block with no "Emailed to" and no reply text claiming it was sent or emailed; **Get invite link** opens the link at once.
 
 ## §6 — Operator CLI — backend
 
@@ -79,7 +81,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 - [ ] `--role owner` exits 2; re-inviting `smoke-1184-5` exits 9 (`INVITATION_ALREADY_PENDING`); an unknown org id exits 8. — backend
 - [ ] The newest line in `~/.portalai/audit.log` for `member invite` has `organizationId`, `invitationId`, `role`, `emailed`, and **no** `token=`. — backend
 - [ ] `--env app-dev` without `--yes` exits 5; `--env prod --yes` without `--confirm-prod` exits 5. Neither spawns anything. — backend
-- [ ] `npx portalai org create --name "Smoke 1184" --owner-email <your login email> --env local --yes`: Mailpit gets "Your organization Smoke 1184 is ready on Portals AI" with a sign-in link and no token; `--json` shows `"emailed": true`. With `--no-email`, `"emailed": false` and no email. — backend
+- [ ] `npx portalai org create --name "Smoke 1184" --owner-email <an existing user's email, e.g. e2e-admin@portalsai.io> --env local --yes`: Mailpit gets "Your organization Smoke 1184 is ready on Portals AI" with a sign-in link and no token; `--json` shows `"emailed": true`. With `--no-email`, `"emailed": false` and no email. — backend
 - [ ] On app-dev, after the SSM keys are set (`portalops vars set WEB_APP_URL|EMAIL_FROM|SES_CONFIGURATION_SET …`) and the operator IAM update is applied, `member invite` to a real inbox you own arrives from `invitations@mail.portalsai.io` and passes DKIM/SPF/DMARC (the client's "show original"). — manual
 
 ## §7 — Daily limit
@@ -107,7 +109,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 ## §10 — No token in logs or audit — backend
 
 - [ ] After §1–§7, `grep -c "token=" ` over the API's dev log output is `0` (pino redacts `*.inviteUrl`). — backend
-- [ ] `SELECT metadata FROM audit_events WHERE action LIKE 'invitation.%' ORDER BY created DESC LIMIT 5`: `{ role, emailed }`, no link. — backend
+- [ ] `SELECT action, metadata FROM audit_log WHERE action LIKE 'member.invite%' ORDER BY created DESC LIMIT 5`: `{ role, emailed }`, no link. — backend
 - [ ] `SELECT status, error_code, provider_message_id FROM invitation_emails ORDER BY created DESC LIMIT 5`: §4's failed row has a fixed `error_code` (no provider text, no link). — backend
 - [ ] app-dev: CloudWatch Logs Insights `filter @message like /invitations\/accept\?token/` over the API log group since the deploy returns nothing. — manual
 

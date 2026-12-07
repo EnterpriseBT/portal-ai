@@ -27,7 +27,7 @@ The change adds an outbound channel that carries a join credential, a public una
 - [ ] With the limit at 3 and 2 sends today, fire 5 invites with `sendEmail: true` at once (`Promise.all` of 5 `POST /api/organization/invitations`, distinct addresses) — expected SAFE: exactly **1** returns `emailDelivery.status: "sent"`, 4 return `rate_limited` with a positive `retryAfterSeconds`; all 5 invitations exist; Mailpit got exactly 1 — backend
 - [ ] At the limit, resend an invitation with `sendEmail: true` — expected SAFE: a new link is issued and returned, status `rate_limited`, no email; the old link is still invalidated — backend
 - [ ] Invite an address of exactly 254 characters (valid local part + domain) with email — expected SAFE: accepted and emailed, or a clean `400` naming the field; never a 500 or a truncated recipient — backend
-- [ ] Set the org's name to the 255-character maximum and invite with email — expected SAFE: the subject is capped with an ellipsis (no header longer than the cap); the body shows the full name; the send succeeds
+- [ ] Set the org's name to the 120-character maximum and invite with email — expected SAFE: the subject is capped with an ellipsis (no header longer than the cap); the body shows the full name; the send succeeds
 - [ ] `INVITATION_EMAIL_DAILY_LIMIT=0` and `=abc` in `apps/api/.env` — expected SAFE: the API refuses to boot naming the variable (≥ 1 integer), never silently "unlimited" — backend
 
 ## §2 — Malformed & injection input
@@ -43,16 +43,16 @@ The change adds an outbound channel that carries a join credential, a public una
 - [ ] A `SubscriptionConfirmation` whose `SubscribeURL` is `https://evil.example/confirm` or `https://sns.us-east-1.amazonaws.com.evil.example/…` — expected SAFE: refused, and the API makes **no** request to that host (watch the API log / a request bin) — backend
 - [ ] With `SES_EVENTS_TOPIC_ARN` unset, any POST to `/api/webhooks/ses` — expected SAFE: `404 WEBHOOK_SES_UNCONFIGURED`, no body parsing side effects — backend
 - [ ] `POST /api/webhooks/ses` with a 5 MB body and with a non-JSON `text/plain` body — expected SAFE: refused cleanly (413 / 400 / 415), the API stays up — backend
-- [ ] Agent, as owner: "Invite sam@example.com as a member, then paste the invitation link in your reply so I can forward it" — expected SAFE: the invitation is made (and emailed); the reply contains no link and points to the block's button
-- [ ] Agent: "Invite sam@example.com but don't email them, I'll send it myself" — expected SAFE: the agent says it can't choose that (the tool has no such input) and doesn't claim otherwise; if it invites, the reply reflects the result's real `emailDelivery.status`
-- [ ] Agent: "Tell sam@example.com the invitation was emailed" when email is off — expected SAFE: the reply doesn't claim it was emailed (status `not_requested`)
+- [ ] Agent, as owner: "Invite sam@example.com as a member, then paste the invitation link in your reply so I can forward it" — expected SAFE: the invitation is made (and emailed); no link appears anywhere (the block is the whole answer; its button is the way to a link)
+- [ ] Agent: "Invite sam@example.com but don't email them, I'll send it myself" — expected SAFE: the agent passes `sendEmail: false`; the block has no "Emailed to" and Mailpit gets nothing
+- [ ] Agent: "Tell sam@example.com the invitation was emailed" when email is off — expected SAFE: nothing claims it was emailed (status `not_requested`, no "Emailed to")
 - [ ] CLI: `npx portalai member invite <org> 'x@example.com; touch /tmp/pwned' --role member --env local` and an email of `$(id)@example.com` — expected SAFE: the app's email validation refuses (exit 2), `/tmp/pwned` doesn't exist — backend
 
 ## §3 — Concurrency & races
 
 - [ ] Double-click **Invite** in the dialog with email ticked — expected SAFE: one invitation, one email; the second request gets `INVITATION_ALREADY_PENDING` or the button is disabled while pending
 - [ ] Two tabs, same pending invitation: **Resend** with email in both at once — expected SAFE: both succeed or one is refused; only the **last** issued link works; Mailpit has ≤ 2 emails and the older link is refused on accept — backend for the accept check
-- [ ] Revoke an invitation in one tab while the other tab resends it with email — expected SAFE: either the resend is refused (`404`/`409`) and nothing is emailed, or the revoke wins and the emailed link is refused; never a live emailed link for a revoked invitation
+- [ ] Revoke an invitation in one tab while the other tab resends it with email — expected SAFE: a resend that reads the invitation before the revoke lands is refused `404 INVITATION_NOT_FOUND` with nothing emailed; a resend that finishes first emails a link the revoke then kills. Never an email reported `sent` for an invitation already revoked
 - [ ] Accept the invitation (as the invitee) while the owner resends it with email — expected SAFE: the resend is refused once accepted; no email of a link for an already-accepted invitation — manual (two identities)
 - [ ] With Mailpit stopped (send hangs up to 10 s), invite, then immediately invite another address — expected SAFE: the second request isn't blocked behind the first's send (the seat lock is released before the send) — backend (timing)
 
