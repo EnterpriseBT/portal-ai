@@ -169,7 +169,7 @@ The fixture is defined in the same budgets file.
 - **Calls:** it calls `POST https://api.anthropic.com/v1/messages/count_tokens` with `ANTHROPIC_API_KEY`, `anthropic-version: 2023-06-01` and model `claude-sonnet-4-6`, using `fetch`. It is never imported by the app.
 - **Output:** it prints a table:
   - the whole tool block;
-  - each tool, counted as its own single-tool request minus an empty-tools baseline;
+  - each tool, counted as its own single-tool request minus a request with one minimal tool, so Anthropic's fixed tool-use overhead isn't counted in every tool;
   - the stable part;
   - the variable part;
   - the total.

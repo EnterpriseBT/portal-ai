@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
+import { writeFileSync } from "node:fs";
+
+import { asSchema } from "ai";
+
 import { BUILTIN_TOOLPACKS } from "@portalai/core/registries";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 
@@ -179,6 +183,14 @@ const mockResolveGrantedViewColumns = jest.spyOn(
 const { ResolveIdentityTool } =
   await import("../../tools/resolve-identity.tool.js");
 const callWebhook = ToolService.callWebhook.bind(ToolService);
+const { environment: mockedEnvironment } = await import("../../environment.js");
+const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
+const {
+  ALL_BUILTIN_PACKS,
+  PLAYGROUND_FIXTURE,
+  PROMPT_CHAR_BUDGETS,
+  TOOL_CHAR_BUDGETS,
+} = await import("./agent-prefix.budgets.js");
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -1954,6 +1966,122 @@ describe("built-in tool registry consistency (#115)", () => {
   it("BUILTIN_TOOL_NAMES equals the descriptor tool set plus the system tools", () => {
     const expected = new Set([...descriptorNames, ...SYSTEM_TOOLS]);
     expect(new Set(BUILTIN_TOOL_NAMES)).toEqual(expected);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Agent prompt prefix budget (#1232)
+// ---------------------------------------------------------------------------
+// Every turn sends the tool definitions and the system prompt as a prefix the
+// provider caches. These budgets stop it growing back one tool at a time.
+// Sizes are characters (see agent-prefix.budgets.ts); `npm run
+// measure:agent-prefix` reports the same parts in tokens through the dump.
+
+describe("agent prompt prefix budget (#1232)", () => {
+  /** A tool's size as the provider receives it: description + JSON schema. */
+  const toolChars = (t: { description?: string; inputSchema: unknown }) =>
+    (t.description ?? "").length +
+    JSON.stringify(asSchema(t.inputSchema as never).jsonSchema).length;
+
+  /** The widest built-in surface: every pack, writes allowed, a portal,
+   *  geocoding configured, and resolve_identity (registered only when the
+   *  caller can see an entity group; built directly here). */
+  async function widestBuiltinTools() {
+    setupStationMocks(ALL_BUILTIN_PACKS);
+    mockResolveStationCapabilities.mockResolvedValue([
+      {
+        connectorInstanceId: "ci-1",
+        capabilities: { read: true, write: true },
+      },
+    ]);
+    const env = mockedEnvironment as Record<string, unknown>;
+    const previousKey = env.GEOCODING_API_KEY;
+    env.GEOCODING_API_KEY = "test-geocoding-key";
+    try {
+      const tools = await buildAnalyticsTools(
+        ORG_ID,
+        STATION_ID,
+        "user-001",
+        "portal-001"
+      );
+      tools.resolve_identity ??= new ResolveIdentityTool().build(
+        STATION_ID,
+        ORG_ID,
+        "user-001",
+        PLAYGROUND_FIXTURE.entityGroups
+      );
+      return tools as Record<
+        string,
+        { description?: string; inputSchema: unknown }
+      >;
+    } finally {
+      env.GEOCODING_API_KEY = previousKey;
+    }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("budgets every tool in the widest built-in surface", async () => {
+    const tools = await widestBuiltinTools();
+    const unbudgeted = Object.keys(tools).filter(
+      (name) => TOOL_CHAR_BUDGETS[name] === undefined
+    );
+    expect(unbudgeted).toEqual([]);
+  });
+
+  it("budgets no tool that isn't registered", async () => {
+    const tools = await widestBuiltinTools();
+    const stale = Object.keys(TOOL_CHAR_BUDGETS).filter(
+      (name) => tools[name] === undefined
+    );
+    expect(stale).toEqual([]);
+  });
+
+  it("keeps each tool's definition within its budget", async () => {
+    const tools = await widestBuiltinTools();
+    const over = Object.entries(tools)
+      .map(([name, t]) => ({
+        name,
+        size: toolChars(t),
+        budget: TOOL_CHAR_BUDGETS[name],
+      }))
+      .filter((t) => t.budget !== undefined && t.size > t.budget)
+      .map((t) => `${t.name}: ${t.size} chars, budget ${t.budget}`);
+    expect(over).toEqual([]);
+  });
+
+  it("keeps the system prompt within its budget", () => {
+    // Until the stable/variable split, `stable` budgets the whole prompt.
+    const prompt = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    expect(PROMPT_CHAR_BUDGETS.variable).toBe(0);
+    expect(prompt.length).toBeLessThanOrEqual(PROMPT_CHAR_BUDGETS.stable);
+  });
+
+  it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
+    const tools = await widestBuiltinTools();
+    const dump = process.env.AGENT_PREFIX_DUMP;
+    if (!dump) {
+      // Nothing to assert on disk beyond "no path, no write".
+      expect(dump).toBeUndefined();
+      return;
+    }
+    writeFileSync(
+      dump,
+      JSON.stringify(
+        {
+          tools: Object.entries(tools).map(([name, t]) => ({
+            name,
+            description: t.description ?? "",
+            input_schema: asSchema(t.inputSchema as never).jsonSchema,
+          })),
+          system: { prompt: buildSystemPrompt(PLAYGROUND_FIXTURE) },
+        },
+        null,
+        2
+      )
+    );
   });
 });
 

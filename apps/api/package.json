@@ -18,6 +18,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,json}\"",
     "swagger:generate": "dotenv -e .env -- tsx src/scripts/generate-swagger.ts",
     "webhook:toolpack": "tsx src/scripts/mock-toolpack-server.ts",
+    "measure:agent-prefix": "AGENT_PREFIX_DUMP=$PWD/.agent-prefix.json npm run test:unit -- --testPathPattern 'services/tools.service.test' -t 'agent prompt prefix budget' && dotenv -e .env -- tsx src/scripts/measure-agent-prefix.ts .agent-prefix.json",
     "swagger:watch": "dotenv -e .env -- nodemon --watch src --ext ts --exec 'npm run swagger:generate'",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "NODE_OPTIONS='--experimental-vm-modules' jest",
