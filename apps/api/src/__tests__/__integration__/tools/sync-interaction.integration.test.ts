@@ -261,7 +261,7 @@ describe("Sync-after-mutation interaction", () => {
         items: [
           {
             connectorEntityId: s.connectorEntityId,
-            data: { Name: "Portal User" },
+            data: { name: "Portal User" },
           },
         ],
       },
@@ -287,7 +287,7 @@ describe("Sync-after-mutation interaction", () => {
       .where(eq(entityRecords.id, portalRecordId));
     expect(portalRow).toBeDefined();
     expect(portalRow.origin).toBe("portal");
-    expect(portalRow.data).toEqual({ Name: "Portal User" });
+    expect(portalRow.data).toEqual({ name: "Portal User" });
   });
 
   it("sync restores tool-deleted synced records", async () => {
@@ -363,7 +363,7 @@ describe("Sync-after-mutation interaction", () => {
           {
             connectorEntityId: s.connectorEntityId,
             entityRecordId: syncRec.id,
-            data: { Name: "Modified" },
+            data: { name: "Modified" },
           },
         ],
       },
