@@ -88,12 +88,12 @@ The email capability with nothing calling it.
 - New: `apps/api/src/db/schema/invitation-emails.table.ts`, plus `zod.ts` and `type-checks.ts` entries.
 - New: `apps/api/src/db/repositories/invitation-emails.repository.ts`: `countSince`, `oldestSince`, `latestByInvitationIds`, `markByMessageId`. Registered in `repositories/index.ts` and `DbService`.
 - New: `apps/api/drizzle/<n>_add-invitation-emails.sql` + `meta/_journal.json` + snapshot (`npm run db:generate -- --name add-invitation-emails`), committed together.
-- Edit: `ResetService.resetOrganization`'s child→parent order: `invitation_emails` before `invitations`.
+- Edit: `organization-delete.service.integration.test.ts`'s table guard: `invitation_emails` **retained**, beside `invitations` (org deletion keeps both); the integration teardown clears it before `invitations`.
 - New: `apps/api/src/__tests__/__integration__/db/invitation-emails.repository.integration.test.ts`.
 
 **Steps**
 
-1. **Tests (spec: repository integration 4, plus the reset case from the spec's route integration file).** `countSince` windowing; `latestByInvitationIds` picks the newest per invitation; `markByMessageId` upgrades `sent` → `bounced` only and treats an unknown id as a no-op; org reset removes the rows. Run; they fail.
+1. **Tests (spec: repository integration 4, plus a unique-message-id case and the org-delete table guard).** `countSince` windowing; `latestByInvitationIds` picks the newest per invitation; `markByMessageId` upgrades `sent` → `bounced` only and treats an unknown id as a no-op; a duplicate live message id is refused. Run; they fail.
 2. **Implement** the model, table, migration and repository; `db:migrate` locally. Green.
 3. Lint + type-check; `npm run lint:migrations`.
 

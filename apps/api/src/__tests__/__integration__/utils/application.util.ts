@@ -54,6 +54,7 @@ const {
   toolUsageLedger,
   auditLog,
   invitations,
+  invitationEmails,
   permissionStatements,
   policyAttachments,
   permissionGrants,
@@ -371,6 +372,8 @@ const BEFORE_AUDIT = [
  *  #598/#622: the RBAC rows FK organizations, and user_group → groups → org,
  *  so memberships drain first. */
 const AFTER_AUDIT = [
+  // #1184: a send row FKs its invitation.
+  invitationEmails,
   invitations,
   userGroup,
   groups,

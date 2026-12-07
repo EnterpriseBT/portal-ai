@@ -53,6 +53,7 @@ import type {
   ToolUsageLedgerEntry,
   AuditLogEntry,
   Invitation,
+  InvitationEmail,
 } from "@portalai/core/models";
 import type {
   UserSelect,
@@ -93,6 +94,7 @@ import type {
   ToolUsageLedgerSelect,
   AuditLogSelect,
   InvitationSelect,
+  InvitationEmailSelect,
 } from "./zod.js";
 import type { InferSelectModel } from "drizzle-orm";
 import type { EntityRecordHydrated } from "../repositories/entity-records.repository.js";
@@ -138,6 +140,7 @@ import type { commercialEvents } from "./commercial-events.table.js";
 import type { toolUsageLedger } from "./tool-usage-ledger.table.js";
 import type { auditLog } from "./audit-log.table.js";
 import type { invitations } from "./invitations.table.js";
+import type { invitationEmails } from "./invitation-emails.table.js";
 import type { InterpretationTrace, LayoutPlan } from "@portalai/core/contracts";
 import type {
   ConnectorInstanceLayoutPlanSelect,
@@ -294,6 +297,27 @@ type _InvitationInferredToModel = IsAssignable<
   Invitation
 >;
 const _invitationInferredToModel: _InvitationInferredToModel = true;
+
+// ── InvitationEmail (#1184) ──────────────────────────────────────
+
+type _InvitationEmailDrizzleToModel = IsAssignable<
+  InvitationEmailSelect,
+  InvitationEmail
+>;
+const _invitationEmailDrizzleToModel: _InvitationEmailDrizzleToModel = true;
+
+type _InvitationEmailModelToDrizzle = IsAssignable<
+  InvitationEmail,
+  InvitationEmailSelect
+>;
+const _invitationEmailModelToDrizzle: _InvitationEmailModelToDrizzle = true;
+
+type _InvitationEmailInferredRow = InferSelectModel<typeof invitationEmails>;
+type _InvitationEmailInferredToModel = IsAssignable<
+  _InvitationEmailInferredRow,
+  InvitationEmail
+>;
+const _invitationEmailInferredToModel: _InvitationEmailInferredToModel = true;
 
 // ── OrganizationUser ─────────────────────────────────────────────
 

@@ -183,7 +183,7 @@ Placeholder rows that never resolve (the process dies mid-send) stay `sent`. The
 
 ## Migration
 
-`npm run db:generate -- --name add-invitation-emails`: creates `invitation_emails` and its three indexes. Expand-only, no backfill (existing invitations read `emailStatus: null`). Commit the `.sql`, `meta/_journal.json` and the snapshot together. `ResetService.resetOrganization`'s child→parent order deletes `invitation_emails` before `invitations`.
+`npm run db:generate -- --name add-invitation-emails`: creates `invitation_emails` and its three indexes. Expand-only, no backfill (existing invitations read `emailStatus: null`). Commit the `.sql`, `meta/_journal.json` and the snapshot together. Org deletion retains `invitations` against the tombstoned org, so `invitation_emails` is classified **retained** beside it in `organization-delete.service.integration.test.ts`'s table guard. Neither org reset nor org delete removes either table.
 
 ## Seed
 
@@ -209,7 +209,7 @@ Run from each package: `npm run test:unit -- --testPathPattern <file>` and `npm 
 - `routes/webhook.router.ses.test.ts`: unconfigured 404; bad signature 400; wrong TopicArn 400; SubscriptionConfirmation off-host URL refused; permanent bounce marks the row; transient ignored; complaint marks the row (7).
 
 ### api integration (`apps/api/src/__tests__/__integration__/`)
-- `routes/invitation-email.integration.test.ts`: create with email (fake transport) → row `sent` + list `emailStatus`; list `emailEnabled`; the rate limit holds under 5 concurrent invites at limit−2 (exactly 2 sent); resend under the lock; a bounce via the webhook flips the list status; org reset deletes the rows (6).
+- `routes/invitation-email.integration.test.ts`: create with email (fake transport) → row `sent` + list `emailStatus`; list `emailEnabled`; the rate limit holds under 5 concurrent invites at limit−2 (exactly 2 sent); resend under the lock; a bounce via the webhook flips the list status (5). The org-delete table guard classifies `invitation_emails` as retained.
 - `db/invitation-emails.repository.integration.test.ts`: `countSince`, `latestByInvitationIds`, `markByMessageId` upgrade-only and unknown no-op (4).
 
 ### web (`apps/web/src/__tests__/`)
