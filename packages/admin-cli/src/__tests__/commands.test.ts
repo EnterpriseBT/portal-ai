@@ -672,6 +672,18 @@ describe("member invite (#1184)", () => {
     });
   });
 
+  it("reads the result past the app's JSON log lines (LOG_FORMAT=json)", async () => {
+    const log = (msg: string) =>
+      JSON.stringify({ level: "info", time: 1, service: "portalai-api", msg });
+    spawner.mockImplementationOnce(async () => ({
+      code: 0,
+      stdout: `${log("Connected")}\n${JSON.stringify(OK)}\n${log("Closing database connection pool")}\n`,
+      stderr: "",
+    }));
+    const out = await invite();
+    expect(out).toEqual(OK);
+  });
+
   it("is a mutation: --yes --confirm-prod on prod", async () => {
     await invite(prod as never, {}, { yes: true, confirmProd: true });
     expect(mocks.assertOperationAllowed).toHaveBeenCalledWith(prod, {

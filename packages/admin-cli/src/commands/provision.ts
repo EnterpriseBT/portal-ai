@@ -26,14 +26,34 @@ export {
   type WorkspaceSpawner,
 } from "@portalai/cli-env";
 
-/** The script's JSON result is its last parseable stdout line. */
+function isLogRecord(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    ["number", "string"].includes(
+      typeof (value as { level?: unknown }).level
+    ) &&
+    typeof (value as { msg?: unknown }).msg === "string"
+  );
+}
+
+/** The script's JSON result: its last stdout line that parses as a JSON
+ *  object and isn't one of the app's log records. */
 export function lastJsonLine(stdout: string): Record<string, unknown> {
   const lines = stdout.trim().split("\n").reverse();
   for (const line of lines) {
+    let parsed: unknown;
     try {
-      return JSON.parse(line) as Record<string, unknown>;
+      parsed = JSON.parse(line);
     } catch {
-      /* keep looking */
+      continue;
+    }
+    // With LOG_FORMAT=json the app's own log lines (pino records: a `level`,
+    // a label or a number, and a `msg`) are JSON too, and one ("Closing database connection
+    // pool") follows the result.
+    if (isLogRecord(parsed)) continue;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
     }
   }
   throw new EnvInfraError("Script produced no JSON result");
