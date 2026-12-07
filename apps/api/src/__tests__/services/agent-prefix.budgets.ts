@@ -130,6 +130,7 @@ const column = (
   n: number
 ): StationContext["entities"][number]["columns"][number] => ({
   key,
+  normalizedKey: key,
   label,
   type,
   columnDefinitionId: `cd-${n}`,

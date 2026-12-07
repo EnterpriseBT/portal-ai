@@ -15,7 +15,7 @@ import { JobLockService } from "../services/job-lock.service.js";
 import { assertStationScope } from "../utils/resolve-capabilities.util.js";
 import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
-import { wideTableStatementCache } from "../services/wide-table-statement.cache.js";
+import { NormalizationService } from "../services/normalization.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
@@ -51,11 +51,13 @@ const InputSchema = z.object({
 export interface BulkGeocodeToolDeps {
   /** #802: the entity must exist and be in the station's scope. */
   assertEntityInScope?: (stationId: string, entityId: string) => Promise<void>;
-  /** The entity's columns by field-mapping `normalizedKey`: what the
-   *  processor reads and writes by (#1232). */
+  /** The entity's columns by field-mapping `normalizedKey`, with their
+   *  column definition's `type`: what the processor reads and writes by
+   *  (#1232). Read from the field mappings, not a process-local cache, so a
+   *  mapping added on another API instance counts at once. */
   loadColumns?: (
     entityId: string
-  ) => Promise<ReadonlyArray<{ normalizedKey: string; pgType: string }>>;
+  ) => Promise<ReadonlyArray<{ normalizedKey: string; type: string | null }>>;
   countRecords?: (entityId: string, organizationId: string) => Promise<number>;
   assertUnlocked?: (ids: string[], organizationId: string) => Promise<void>;
   createJob?: (
@@ -81,7 +83,7 @@ export interface BulkGeocodeToolDeps {
  *  cost step, naming the real keys. Otherwise the job only found out after
  *  it was queued (#1232). */
 function assertColumns(
-  columns: ReadonlyArray<{ normalizedKey: string; pgType: string }>,
+  columns: ReadonlyArray<{ normalizedKey: string; type: string | null }>,
   sourceColumnKey: string,
   targetColumnKey: string
 ): void {
@@ -96,7 +98,7 @@ function assertColumns(
     }
   }
   const geometry = columns
-    .filter((c) => c.pgType.startsWith("geometry"))
+    .filter((c) => c.type === "geometry")
     .map((c) => c.normalizedKey);
   if (!geometry.includes(targetColumnKey)) {
     throw new ApiError(
@@ -147,7 +149,10 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
     const loadColumns =
       deps.loadColumns ??
       (async (entityId: string) =>
-        (await wideTableStatementCache.get(entityId)).columns);
+        (await NormalizationService.loadMappings(entityId)).map((m) => ({
+          normalizedKey: m.normalizedKey,
+          type: m.columnDefinition?.type ?? null,
+        })));
     const countRecords =
       deps.countRecords ??
       ((entityId: string, orgId: string) =>

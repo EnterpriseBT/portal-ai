@@ -117,7 +117,8 @@ interface StationContextResponse {
     capabilities?: { read: boolean; write: boolean; push: boolean };
     columns: Array<{
       normalizedKey: string;
-      wideColumnName: string;
+      /** Null while the column isn't in the SQL table yet. */
+      wideColumnName: string | null;
       label: string;
       type: string;
       columnDefinitionId: string;
@@ -201,7 +202,7 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   description =
     "Return the live, authoritative view of the current station: entities (with " +
     "`connectorEntityId`, `[read,write,push]` capabilities, and each column's " +
-    "`wideColumnName` (its SQL name) and `normalizedKey` (its key in record data, view " +
+    "`wideColumnName` (its SQL name; null until it's queryable) and `normalizedKey` (its key in record data, view " +
     "columns and geocode columns), plus `columnDefinitionId`, `fieldMappingId` and " +
     "`sourceField`; use these names exactly, never derive one), " +
     "connector instances, entity groups, the organization's `columnDefinitions` catalog, " +
@@ -362,12 +363,22 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           // expose to the caller isn't listed, so none is listed without a
           // name. (#1232 smoke walk: looking the name up by the column
           // definition's `key` returned null whenever the mapping's normalized
-          // key differed, and the agent built a name of its own.)
+          // key differed, and the agent built a name of its own.) A mapped
+          // column the view shows but the wide table doesn't have yet (its
+          // reconcile hasn't run) is still listed by its `normalizedKey`, with
+          // a null `wideColumnName`: record tools take it, SQL can't yet.
           const entitiesOut = await Promise.all(
             granted.map(async ({ view, columns }) => {
               const viewColumnByFm = new Map(
                 columns.map((c) => [c.fieldMappingId, c])
               );
+              const projection =
+                await DbService.repository.curatedViewFieldMappings.findByCuratedViewId(
+                  view.id
+                );
+              const shown = (fieldMappingId: string) =>
+                projection.length === 0 ||
+                projection.some((p) => p.fieldMappingId === fieldMappingId);
               const e = stationEntitiesById.get(view.connectorEntityId);
 
               return {
@@ -381,15 +392,21 @@ export class StationContextTool extends Tool<typeof InputSchema> {
                   ? { capabilities: caps[view.connectorEntityId] }
                   : {}),
                 columns: (e?.columns ?? [])
-                  .filter((col) => viewColumnByFm.has(col.fieldMappingId))
+                  .filter(
+                    (col) =>
+                      viewColumnByFm.has(col.fieldMappingId) ||
+                      shown(col.fieldMappingId)
+                  )
                   .map((col) => ({
                     // The field mapping's key: what record data, view
                     // projections and geocode columns take. The column
                     // definition's own key names no input, so it isn't given.
-                    normalizedKey: viewColumnByFm.get(col.fieldMappingId)!
-                      .normalizedKey,
-                    wideColumnName: viewColumnByFm.get(col.fieldMappingId)!
-                      .columnName,
+                    normalizedKey:
+                      viewColumnByFm.get(col.fieldMappingId)?.normalizedKey ??
+                      col.normalizedKey,
+                    wideColumnName:
+                      viewColumnByFm.get(col.fieldMappingId)?.columnName ??
+                      null,
                     label: col.label,
                     type: col.type,
                     // #316: geometry columns are SRID-4326 — surface it so the

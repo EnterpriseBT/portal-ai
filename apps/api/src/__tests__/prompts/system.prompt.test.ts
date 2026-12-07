@@ -42,6 +42,7 @@ function makeContext(overrides: Partial<StationContext> = {}): StationContext {
         columns: [
           {
             key: "name",
+            normalizedKey: "name",
             type: "text",
             label: "Name",
             columnDefinitionId: "cd-1",
@@ -50,6 +51,7 @@ function makeContext(overrides: Partial<StationContext> = {}): StationContext {
           },
           {
             key: "email",
+            normalizedKey: "email",
             type: "text",
             label: "Email",
             columnDefinitionId: "cd-2",
@@ -66,6 +68,7 @@ function makeContext(overrides: Partial<StationContext> = {}): StationContext {
         columns: [
           {
             key: "total",
+            normalizedKey: "total",
             type: "number",
             label: "Total",
             columnDefinitionId: "cd-3",

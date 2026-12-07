@@ -103,7 +103,7 @@ As the owner, in new portals on **Smoke 1232 A**, send each prompt and read the 
 
 ## §6 — The pricing model records the change
 
-- [ ] `docs/TIER_PRICING_MODEL.md` §3 has the #1232 tables: the prefix by part before and after (38,035 → 32,626 tokens), and the cold, station-cold and warm turn costs ($0.206, $0.025, $0.011). — manual (doc read)
+- [ ] `docs/TIER_PRICING_MODEL.md` §3 has the #1232 tables: the prefix by part before and after (38,035 → 32,633 tokens), and the cold, station-cold and warm turn costs ($0.206, $0.025, $0.011). — manual (doc read)
 - [ ] §5 has the "#1226 / #1232 re-run" block: `turnCost = f × $0.206 + (1 − f) × $0.03`, the re-run margins (plus 74.2% / 66.0%, pro 74.9% / 67.6%) and ceilings, with #1226's $0.24 figures kept for comparison. — manual (doc read)
 - [ ] If §2's numbers differ much from the model (P far from 31,600, or a station-cold turn well over $0.03 at §1's rates), note them for the pricing doc. — manual
 

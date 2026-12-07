@@ -77,11 +77,30 @@ describe("EntityRecordDeleteTool", () => {
     });
 
     expect(result.success).toBe(true);
+    const stamp = mockSoftDeleteMany.mock.calls[0][3];
+    expect(typeof stamp).toBe("number");
+    // The wide rows take the records' own stamp, as the entity-wide mark does.
     expect(mockMarkWideDeleted.mock.calls).toEqual([
-      ["ce-1", ["rec-1", "rec-3"], expect.any(Number), "mock-tx"],
-      ["ce-2", ["rec-2"], expect.any(Number), "mock-tx"],
+      ["ce-1", ["rec-1", "rec-3"], stamp, "mock-tx"],
+      ["ce-2", ["rec-2"], stamp, "mock-tx"],
     ]);
     expect(mockInvalidateCount.mock.calls).toEqual([["ce-1"], ["ce-2"]]);
+  });
+
+  it("clears the count cache after the transaction commits", async () => {
+    const commit = jest.fn();
+    mockTransaction.mockImplementationOnce(async (fn) => {
+      const out = await fn("mock-tx");
+      commit();
+      return out;
+    });
+    await exec({
+      items: [{ connectorEntityId: "ce-1", entityRecordId: "rec-1" }],
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(mockInvalidateCount.mock.invocationCallOrder[0]).toBeGreaterThan(
+      commit.mock.invocationCallOrder[0]
+    );
   });
 
   it("marks no wide row when the record soft-delete fails", async () => {
@@ -91,6 +110,7 @@ describe("EntityRecordDeleteTool", () => {
     });
     expect(result.success).not.toBe(true);
     expect(mockMarkWideDeleted).not.toHaveBeenCalled();
+    expect(mockInvalidateCount).not.toHaveBeenCalled();
   });
 
   it("single-item regression — soft-deletes the record", async () => {
@@ -104,7 +124,8 @@ describe("EntityRecordDeleteTool", () => {
     expect(mockSoftDeleteMany).toHaveBeenCalledWith(
       ["rec-1"],
       "user-1",
-      "mock-tx"
+      "mock-tx",
+      expect.any(Number)
     );
   });
 
@@ -131,7 +152,8 @@ describe("EntityRecordDeleteTool", () => {
     expect(mockSoftDeleteMany).toHaveBeenCalledWith(
       ["rec-1", "rec-2", "rec-3"],
       "user-1",
-      "mock-tx"
+      "mock-tx",
+      expect.any(Number)
     );
   });
 

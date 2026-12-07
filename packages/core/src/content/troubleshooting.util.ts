@@ -387,6 +387,41 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "suggestion failed",
     ],
   },
+  {
+    symptom: "The assistant says an entity has no column with that name",
+    cause:
+      "The assistant reads and edits records by each column's exact name on the entity, and refuses a name the entity doesn't have rather than guessing. A column can also be missing from what the assistant sees when the station's view of that entity leaves it out.",
+    fix: "Ask the assistant which columns the entity has, or open the entity to see them, and use one of those names. If the data needs a column the entity doesn't have, add a field mapping for it first. Adding one needs permission to edit the entity. If the column exists but the assistant can't see it, add it to the view attached to the station.",
+    related: [
+      { surface: "faq", title: "What are field mappings?" },
+      { surface: "glossary", title: "Field Mapping" },
+    ],
+    aliases: [
+      "no column named",
+      "unknown column",
+      "column doesn't exist",
+      "assistant can't find column",
+      "record field refused",
+      "nothing was written",
+    ],
+  },
+  {
+    symptom: "The assistant won't geocode into a column",
+    cause:
+      "Bulk geocoding writes map points into a geometry column. The assistant refuses a column the entity doesn't have, or one that isn't a geometry column, before anything is charged or started.",
+    fix: "Choose one of the entity's geometry columns as the target. If the entity has none, the assistant can add one when you agree, or you can add a field mapping with a geometry column definition yourself. Adding one needs permission to edit the entity.",
+    related: [
+      { surface: "glossary", title: "Geocoding" },
+      { surface: "glossary", title: "Geometry" },
+    ],
+    aliases: [
+      "geocode refused",
+      "no geometry column",
+      "isn't a geometry column",
+      "can't geocode addresses",
+      "bulk geocode failed",
+    ],
+  },
 ];
 
 /**

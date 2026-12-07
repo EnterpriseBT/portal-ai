@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, it, expect, jest } from "@jest/globals";
 
 import { BulkGeocodeRecordsTool } from "../../tools/bulk-geocode-records.tool.js";
@@ -20,9 +22,9 @@ const baseInput = {
 };
 
 const PARCEL_COLUMNS = [
-  { normalizedKey: "address", pgType: "text" },
-  { normalizedKey: "location", pgType: "geometry(Geometry, 4326)" },
-  { normalizedKey: "owner", pgType: "text" },
+  { normalizedKey: "address", type: "string" },
+  { normalizedKey: "location", type: "geometry" },
+  { normalizedKey: "owner", type: "string" },
 ];
 
 function build(deps: BulkGeocodeToolDeps) {
@@ -78,6 +80,18 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
     expect(target).toMatch(/none, say so and offer to add one/i);
     expect(target).toMatch(/only if the user agrees/i);
     expect(target).toMatch(/never another column/i);
+  });
+
+  // #1232 review: the column check read the process-local wide-table
+  // statement cache, so a geometry mapping added on another API instance was
+  // reported missing ("this entity has none"). It reads the field mappings.
+  it("checks columns against the field mappings, not a process-local cache", () => {
+    const src = readFileSync(
+      new URL("../../tools/bulk-geocode-records.tool.ts", import.meta.url),
+      "utf8"
+    );
+    expect(src).toContain("NormalizationService.loadMappings(");
+    expect(src).not.toContain("wideTableStatementCache");
   });
 
   it("refuses a target that isn't a geometry column, naming the geometry ones", async () => {

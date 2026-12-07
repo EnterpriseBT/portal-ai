@@ -9,6 +9,10 @@ const mockFindOrgById = jest.fn<() => Promise<unknown>>();
 const mockFindColumnDefs = jest.fn<() => Promise<unknown[]>>();
 const mockFindStationToolpacks = jest.fn<() => Promise<unknown[]>>();
 // #1050: the plan's display name, read off the org's tier row.
+// #1232: a view's explicit projection; none (the default) shows every column.
+const mockFindViewProjection = jest
+  .fn<() => Promise<{ fieldMappingId: string }[]>>()
+  .mockResolvedValue([]);
 const mockFindTierBySlug = jest
   .fn<() => Promise<unknown>>()
   .mockResolvedValue({ slug: "standard", displayName: "Standard" });
@@ -21,6 +25,9 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
       columnDefinitions: { findByOrganizationId: mockFindColumnDefs },
       stationToolpacks: { findByStationId: mockFindStationToolpacks },
       tiers: { findBySlug: mockFindTierBySlug },
+      curatedViewFieldMappings: {
+        findByCuratedViewId: mockFindViewProjection,
+      },
     },
   },
 }));
@@ -560,7 +567,101 @@ describe("StationContextTool", () => {
     }
   });
 
-  it("names every listed column's SQL column: none is null", async () => {
+  // #1232 review: an entity with mappings whose wide table hasn't been
+  // reconciled resolves no view columns. Listing nothing left the agent no
+  // key the record tools accept, so a mapped column the view shows is listed
+  // by its normalizedKey with a null wideColumnName; one the view's own
+  // projection leaves out stays unlisted.
+  describe("a mapped column not in the SQL table yet", () => {
+    const entity = {
+      id: "ent-sites",
+      key: "sites",
+      label: "Sites",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "text",
+          normalizedKey: "street_address",
+          label: "Street address",
+          type: "string",
+          columnDefinitionId: "cd-text",
+          fieldMappingId: "fm-address",
+          sourceField: "address",
+        },
+        {
+          key: "geometry",
+          normalizedKey: "location",
+          label: "Location",
+          type: "geometry",
+          columnDefinitionId: "cd-geo",
+          fieldMappingId: "fm-location",
+          sourceField: "location",
+        },
+      ],
+    };
+    const view = {
+      id: "view-sites",
+      key: "sites",
+      label: "Sites",
+      connectorEntityId: entity.id,
+    };
+    type Out = {
+      entities: Array<{
+        columns: Array<{
+          normalizedKey: string;
+          wideColumnName: string | null;
+        }>;
+      }>;
+    };
+
+    beforeEach(() => {
+      mockLoadStation.mockResolvedValue({
+        entities: [entity],
+        entityGroups: [],
+      });
+      mockResolveGrantedViewColumns.mockResolvedValue({
+        set: { canPerformAny: () => true, can: () => true },
+        views: [
+          {
+            view,
+            columns: [
+              {
+                fieldMappingId: "fm-address",
+                columnName: "c_street_address",
+                normalizedKey: "street_address",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it("is listed by its normalizedKey with a null wideColumnName", async () => {
+      const result = (await exec({ include: ["entities"] })) as Out;
+      expect(result.entities[0].columns).toEqual([
+        expect.objectContaining({
+          normalizedKey: "street_address",
+          wideColumnName: "c_street_address",
+        }),
+        expect.objectContaining({
+          normalizedKey: "location",
+          wideColumnName: null,
+        }),
+      ]);
+    });
+
+    it("stays unlisted when the view's projection leaves it out", async () => {
+      mockFindViewProjection.mockResolvedValueOnce([
+        { fieldMappingId: "fm-address" },
+      ]);
+      const result = (await exec({ include: ["entities"] })) as Out;
+      expect(result.entities[0].columns.map((c) => c.normalizedKey)).toEqual([
+        "street_address",
+      ]);
+    });
+  });
+
+  it("names every listed column's SQL column once its table has it", async () => {
     const result = (await exec()) as {
       entities: Array<{ columns: Array<{ wideColumnName: string | null }> }>;
     };

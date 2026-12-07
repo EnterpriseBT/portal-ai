@@ -101,12 +101,12 @@ What the walk shows:
 
 | Part | Before #1232 | After #1232 |
 |---|---|---|
-| Tool block | 29,195 | 25,432 (2,657 of it tool-use overhead no single tool carries) |
+| Tool block | 29,195 | 25,439 (2,657 of it tool-use overhead no single tool carries) |
 | System prompt, stable | 8,840 (one part) | 6,408 |
 | System prompt, variable | — | 786 |
-| **Prefix** | **38,035** | **32,626** |
+| **Prefix** | **38,035** | **32,633** |
 
-The final figures include the column-naming rules that #1232's smoke walk added (each column's `normalizedKey` and `wideColumnName` from `station_context`, never a built name, a geocode target only a geometry column, and `station_context` naming each entity's own key): 224 tokens more than the trimmed 32,402.
+The final figures include the column-naming rules that #1232's smoke walk added (each column's `normalizedKey` and `wideColumnName` from `station_context`, never a built name, a geocode target only a geometry column, and `station_context` naming each entity's own key): 231 tokens more than the trimmed 32,402.
 
 Turn costs at §1's rates, modelled on the cold row above (a 2-step turn: the first step writes, the second reads), until a walk measures them in `ai.usage`:
 
@@ -201,7 +201,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
   - **Annual prices** — **rejected(premature):** one subscriber; checkout/site-config/plan cards assume one price per tier, so annual is real plumbing for zero retention benefit today. Revisit at ≥20 paying orgs.
   - **Top-up credit packs** — **rejected(premature):** hard-deny + the upgrade ladder is sufficient until quota denials actually appear in the ledger. Revisit on first organic `TOOL_USAGE_QUOTA_EXCEEDED` from a paying org.
   - **Per-seat pricing** — out of scope here (#198 RBAC), but noted as the durable fix: LLM cost scales with users, and org-flat pricing cannot track it forever.
-- **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,626 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.206 and a station-cold one ≈ $0.025 (§3).
+- **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,633 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.206 and a station-cold one ≈ $0.025 (§3).
 - **T4 custom-deal floor:** quote ≥ heavy-scenario variable cost at the negotiated allocations **+ $20/mo fixed share**, computed from this model at deal time.
 - **`rbac_management` pack entitlement (2026-09-23, #629):** the new RBAC-admin toolpack is **baseline on every tier** (added to `standard` + `plus`; `pro`/`enterprise` include it via the all-packs spread). Margin-neutral — every tool is `free`-class and touches no vendor cost. It is not gated by tier *availability* because member-role assignment and object sharing (two of its tools) are not custom-RBAC features and must work on every tier, mirroring the app UI; the custom-RBAC-authoring tools (policy/role/group) self-gate on the separate **`customRbac` entitlement** (enterprise-only today) at the service layer, returning a surfaced `TOOL_PERMISSION_DENIED` on tiers without it. So pack availability ≠ operation entitlement here — deliberately.
 

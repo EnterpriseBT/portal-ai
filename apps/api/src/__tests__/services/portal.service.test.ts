@@ -304,6 +304,7 @@ const ENTITIES = [
     columns: [
       {
         key: "id",
+        normalizedKey: "id",
         label: "ID",
         type: "string",
         columnDefinitionId: "cd-1",
@@ -312,6 +313,7 @@ const ENTITIES = [
       },
       {
         key: "revenue",
+        normalizedKey: "revenue",
         label: "Revenue",
         type: "number",
         columnDefinitionId: "cd-2",
@@ -328,6 +330,7 @@ const ENTITIES = [
     columns: [
       {
         key: "customer_id",
+        normalizedKey: "customer_id",
         label: "Customer ID",
         type: "string",
         columnDefinitionId: "cd-3",

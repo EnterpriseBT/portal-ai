@@ -386,10 +386,12 @@ export class Repository<
   async softDeleteMany(
     ids: string[],
     deletedBy: string,
-    client: DbClient = db
+    client: DbClient = db,
+    /** #1232: a caller that marks other rows with the same stamp passes it. */
+    at: number = Date.now()
   ): Promise<number> {
     if (ids.length === 0) return 0;
-    const now = Date.now();
+    const now = at;
     const result = await (client as typeof db)
       .update(this.table)
       .set({ deleted: now, deletedBy } as any)
