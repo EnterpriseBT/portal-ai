@@ -49,8 +49,9 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
-const { __setFilterSqlSuggesterForTesting, FilterSqlSuggestError } =
-  await import("../../../services/curated-view-filter-suggest.haiku.js");
+const { AiService } = await import("../../../services/ai.service.js");
+const { mockModelFromGenerateObject } =
+  await import("../../helpers/ai-mock-model.util.js");
 const { SystemUtilities } = await import("../../../utils/system.util.js");
 const { CuratedViewService } =
   await import("../../../services/curated-view.service.js");
@@ -253,7 +254,7 @@ describe("curated-view.router integration", () => {
   });
 
   afterEach(async () => {
-    __setFilterSqlSuggesterForTesting(null);
+    AiService.clearModelsForTesting();
     try {
       await reconciler.dropTable(entityId, db);
     } catch {
@@ -2281,18 +2282,20 @@ describe("curated-view.router integration", () => {
       .post("/api/curated-views/filter-sql/suggest")
       .send({ connectorEntityId: entityId, ...body });
 
-  /** Stub the model: each call returns the next of `answers`. */
+  /** Stub the model (#1172: the view_filter_suggester role): each call
+   *  answers the next of `answers`. Returns the prompt each call received. */
   function stubSuggester(answers: Array<string | Error>) {
-    const calls: Array<Record<string, unknown>> = [];
-    __setFilterSqlSuggesterForTesting({
-      async suggest(input) {
-        calls.push(input as never);
+    const prompts: string[] = [];
+    AiService.setModelForTesting(
+      "view_filter_suggester",
+      mockModelFromGenerateObject(async ({ prompt }) => {
+        prompts.push(prompt);
         const next = answers.shift();
         if (next instanceof Error) throw next;
-        return { filterSql: next ?? "" };
-      },
-    });
-    return calls;
+        return { object: { filterSql: next ?? "" } };
+      })
+    );
+    return prompts;
   }
 
   it("#644: preview returns the rows a draft filter selects, with no total", async () => {
@@ -2369,17 +2372,11 @@ describe("curated-view.router integration", () => {
     expect(res.status).toBe(200);
     expect(res.body.payload).toEqual({ filterSql: "age > 30", warning: null });
 
-    const columns = calls[0]!.columns as Array<Record<string, unknown>>;
-    expect(columns).toEqual(
-      expect.arrayContaining([
-        { key: "age", type: "number" },
-        { key: "tags", type: "json", jsonKeys: ["color", "size"] },
-      ])
-    );
+    expect(calls[0]).toContain("- age: number");
+    expect(calls[0]).toContain("- tags: json (top-level keys: color, size)");
     // No record value reaches the model.
-    const sent = JSON.stringify(calls[0]);
     for (const value of ["red", "a@b.co", "x@y.co", "42"]) {
-      expect(sent).not.toContain(value);
+      expect(calls[0]).not.toContain(value);
     }
   });
 
@@ -2390,10 +2387,8 @@ describe("curated-view.router integration", () => {
     expect(res.status).toBe(200);
     expect(res.body.payload.filterSql).toBe("age > 30");
     expect(res.body.payload.warning).toMatch(/unknown column: salary/);
-    expect(calls[1]!.previousAttempt).toEqual({
-      filterSql: "salary > 1",
-      error: "unknown column: salary",
-    });
+    expect(calls[1]).toContain("salary > 1");
+    expect(calls[1]).toContain("Reason: unknown column: salary");
   });
 
   it("#644: suggest answers 502 when the revision fails too, or the model does", async () => {
@@ -2403,9 +2398,7 @@ describe("curated-view.router integration", () => {
     expect(twice.status).toBe(502);
     expect(twice.body.code).toBe(ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED);
 
-    stubSuggester([
-      new FilterSqlSuggestError("network-error", "upstream 529 secret-ish"),
-    ]);
+    stubSuggester([new Error("upstream 529 secret-ish")]);
     const down = await suggest({ prompt: "people over thirty" });
     expect(down.status).toBe(502);
     expect(down.body.message).not.toContain("upstream 529");

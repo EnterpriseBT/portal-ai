@@ -29,6 +29,9 @@ export interface JsonataSuggesterInput {
    * model can correct course.
    */
   previousAttempt?: { expression: string; error: string };
+  /** The org the call serves (#1172): rides the AI usage log, and is what
+   *  per-org model selection resolves against. */
+  organizationId?: string;
 }
 
 /** Output of a single suggest call. */

@@ -2,8 +2,9 @@
  * Integration tests for the slice-5 JSONata transform suggest route:
  *   POST /api/connector-instances/suggest-transform
  *
- * Exercises the route's validate-then-retry orchestration with a stub
- * JsonataSuggester swapped in via `__setJsonataSuggesterForTesting`.
+ * Exercises the route's validate-then-retry orchestration with the real
+ * suggester, serving the api_transform_suggester model role from a fake
+ * `generateObject` (#1172: `AiService.setModelForTesting`).
  * Pinning behaviors:
  *   - The route runs `truncateForPrompt` on the sample before invoking
  *     the suggester (the suggester does not re-truncate).
@@ -57,10 +58,23 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
-const { __setJsonataSuggesterForTesting } =
-  await import("../../../adapters/rest-api/jsonata-suggest.haiku.js");
-const { JsonataSuggestError } =
-  await import("../../../adapters/rest-api/jsonata-suggest.types.js");
+const { AI_CALL_ERROR_MESSAGES, AiService } =
+  await import("../../../services/ai.service.js");
+const { mockModelFromGenerateObject } =
+  await import("../../helpers/ai-mock-model.util.js");
+
+/** The model's fake `generateObject`: it sees the prompt the suggester built. */
+type ModelFn = (args: {
+  prompt: string;
+}) => Promise<{ object: { expression: string } }>;
+
+/** Serves the api_transform_suggester role from `spy`. */
+function serve(spy: jest.Mock<ModelFn>): void {
+  AiService.setModelForTesting(
+    "api_transform_suggester",
+    mockModelFromGenerateObject(spy)
+  );
+}
 
 let connection!: ReturnType<typeof postgres>;
 let db!: ReturnType<typeof drizzle>;
@@ -71,11 +85,11 @@ beforeEach(async () => {
   db = drizzle(connection, { schema });
   await teardownOrg(db);
   await seedUserAndOrg(db, AUTH0_ID);
-  __setJsonataSuggesterForTesting(null);
+  AiService.clearModelsForTesting();
 });
 
 afterEach(async () => {
-  __setJsonataSuggesterForTesting(null);
+  AiService.clearModelsForTesting();
   await connection.end();
 });
 
@@ -84,9 +98,9 @@ afterEach(async () => {
 describe("POST /api/connector-instances/suggest-transform — happy paths", () => {
   it("returns the expression with warning: null when the first attempt validates", async () => {
     const suggestSpy = jest
-      .fn<(input: unknown) => Promise<{ expression: string }>>()
-      .mockResolvedValueOnce({ expression: "data.items" });
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+      .fn<ModelFn>()
+      .mockResolvedValueOnce({ object: { expression: "data.items" } });
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -106,10 +120,10 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
 
   it("retries once with previousAttempt populated when the first expression is invalid; succeeds on attempt 2", async () => {
     const suggestSpy = jest
-      .fn<(input: unknown) => Promise<{ expression: string }>>()
-      .mockResolvedValueOnce({ expression: "$count(data.items)" }) // primitive result
-      .mockResolvedValueOnce({ expression: "data.items" });
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+      .fn<ModelFn>()
+      .mockResolvedValueOnce({ object: { expression: "$count(data.items)" } }) // primitive result
+      .mockResolvedValueOnce({ object: { expression: "data.items" } });
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -122,21 +136,17 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
     expect(res.body.payload.warning).toBeNull();
     expect(suggestSpy).toHaveBeenCalledTimes(2);
 
-    const secondCallInput = suggestSpy.mock.calls[1]![0] as {
-      previousAttempt?: { expression: string; error: string };
-    };
-    expect(secondCallInput.previousAttempt?.expression).toBe(
-      "$count(data.items)"
-    );
-    expect(secondCallInput.previousAttempt?.error).toBeDefined();
+    const secondPrompt = suggestSpy.mock.calls[1]![0].prompt;
+    expect(secondPrompt).toContain("## Previous attempt");
+    expect(secondPrompt).toContain("$count(data.items)");
   });
 
   it("returns the second expression with a warning when both attempts fail validation", async () => {
     const suggestSpy = jest
-      .fn<(input: unknown) => Promise<{ expression: string }>>()
-      .mockResolvedValueOnce({ expression: "$count(data.items)" })
-      .mockResolvedValueOnce({ expression: '"a literal string"' });
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+      .fn<ModelFn>()
+      .mockResolvedValueOnce({ object: { expression: "$count(data.items)" } })
+      .mockResolvedValueOnce({ object: { expression: '"a literal string"' } });
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -164,9 +174,9 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
     // and the route would return a warning. The assertion below proves
     // it didn't.
     const suggestSpy = jest
-      .fn<(input: unknown) => Promise<{ expression: string }>>()
-      .mockResolvedValueOnce({ expression: "data.items" });
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+      .fn<ModelFn>()
+      .mockResolvedValueOnce({ object: { expression: "data.items" } });
+    serve(suggestSpy);
 
     const fullSample = {
       data: {
@@ -181,18 +191,17 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
     expect(res.status).toBe(200);
     expect(res.body.payload.warning).toBeNull();
 
-    const callArg = suggestSpy.mock.calls[0]![0] as {
-      sampleResponse: { data: { items: unknown[] } };
+    const truncated = {
+      data: {
+        items: [
+          ...Array.from({ length: 5 }, (_, i) => ({ id: i + 1 })),
+          "__truncated__",
+        ],
+      },
     };
-    expect(callArg.sampleResponse.data.items.length).toBe(6);
-    expect(callArg.sampleResponse.data.items[5]).toBe("__truncated__");
-    expect(callArg.sampleResponse.data.items.slice(0, 5)).toEqual([
-      { id: 1 },
-      { id: 2 },
-      { id: 3 },
-      { id: 4 },
-      { id: 5 },
-    ]);
+    expect(suggestSpy.mock.calls[0]![0].prompt).toContain(
+      JSON.stringify(truncated, null, 2)
+    );
   });
 });
 
@@ -200,8 +209,8 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
 
 describe("POST /api/connector-instances/suggest-transform — errors", () => {
   it("returns 400 REST_API_INVALID_CONFIG when sampleResponse is missing", async () => {
-    const suggestSpy = jest.fn<() => Promise<{ expression: string }>>();
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+    const suggestSpy = jest.fn<ModelFn>();
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -218,9 +227,7 @@ describe("POST /api/connector-instances/suggest-transform — errors", () => {
   });
 
   it("returns 400 when promptHint exceeds the 2000-char cap", async () => {
-    __setJsonataSuggesterForTesting({
-      suggest: jest.fn<() => Promise<{ expression: string }>>(),
-    } as never);
+    serve(jest.fn<ModelFn>());
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -235,11 +242,11 @@ describe("POST /api/connector-instances/suggest-transform — errors", () => {
 
   it("returns 502 REST_API_TRANSFORM_SUGGEST_FAILED on JsonataSuggestError (first attempt)", async () => {
     const suggestSpy = jest
-      .fn<() => Promise<{ expression: string }>>()
+      .fn<ModelFn>()
       .mockRejectedValueOnce(
-        new JsonataSuggestError("timeout", "request aborted")
+        new DOMException("request aborted", "TimeoutError")
       );
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -247,19 +254,18 @@ describe("POST /api/connector-instances/suggest-transform — errors", () => {
 
     expect(res.status).toBe(502);
     expect(res.body.code).toBe("REST_API_TRANSFORM_SUGGEST_FAILED");
+    expect(res.body.message).toBe(AI_CALL_ERROR_MESSAGES.timeout);
     expect(suggestSpy).toHaveBeenCalledTimes(1);
   });
 
   it("returns 502 when the retry attempt throws JsonataSuggestError", async () => {
     const suggestSpy = jest
-      .fn<() => Promise<{ expression: string }>>()
+      .fn<ModelFn>()
       // First attempt returns an invalid expression so the route retries.
-      .mockResolvedValueOnce({ expression: "$count(data)" })
+      .mockResolvedValueOnce({ object: { expression: "$count(data)" } })
       // Retry throws — route maps to 502.
-      .mockRejectedValueOnce(
-        new JsonataSuggestError("network-error", "ECONNRESET")
-      );
-    __setJsonataSuggesterForTesting({ suggest: suggestSpy } as never);
+      .mockRejectedValueOnce(new Error("ECONNRESET"));
+    serve(suggestSpy);
 
     const res = await request(app)
       .post("/api/connector-instances/suggest-transform")
@@ -268,6 +274,23 @@ describe("POST /api/connector-instances/suggest-transform — errors", () => {
     expect(res.status).toBe(502);
     expect(res.body.code).toBe("REST_API_TRANSFORM_SUGGEST_FAILED");
     expect(suggestSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("never puts the provider's error text in the 502 (#1172)", async () => {
+    const suggestSpy = jest
+      .fn<ModelFn>()
+      .mockRejectedValueOnce(
+        new Error("invalid x-api-key sk-ant-api03-SECRET from provider")
+      );
+    serve(suggestSpy);
+
+    const res = await request(app)
+      .post("/api/connector-instances/suggest-transform")
+      .send({ sampleResponse: {} });
+
+    expect(res.status).toBe(502);
+    expect(res.body.message).toBe(AI_CALL_ERROR_MESSAGES.provider_error);
+    expect(JSON.stringify(res.body)).not.toContain("SECRET");
   });
 
   // The 401 path is delegated to `getApplicationMetadata`, which is

@@ -19,7 +19,7 @@ import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js"
 import {
   FilterSqlSuggestError,
   getFilterSqlSuggester,
-} from "./curated-view-filter-suggest.haiku.js";
+} from "./curated-view-filter-suggest.ai.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { resolveColumns } from "../utils/resolve-columns.util.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
@@ -130,6 +130,7 @@ export class CuratedViewFilterSqlService {
       try {
         return (
           await suggester.suggest({
+            organizationId: params.organizationId,
             prompt: params.prompt,
             columns,
             currentSql: params.currentSql,

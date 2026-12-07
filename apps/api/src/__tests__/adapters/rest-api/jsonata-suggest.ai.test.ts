@@ -1,7 +1,28 @@
-import { jest, describe, it, expect } from "@jest/globals";
+import { afterEach, jest, describe, it, expect } from "@jest/globals";
 
-import { createDefaultJsonataSuggester } from "../../../adapters/rest-api/jsonata-suggest.haiku.js";
+import { createDefaultJsonataSuggester } from "../../../adapters/rest-api/jsonata-suggest.ai.js";
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiService,
+} from "../../../services/ai.service.js";
+import { mockModelFromGenerateObject } from "../../helpers/ai-mock-model.util.js";
 import { JsonataSuggestError } from "../../../adapters/rest-api/jsonata-suggest.types.js";
+
+/** Serves the api_transform_suggester role from a fake `generateObject`
+ *  (#1172: the AI service's one test hook) and builds the suggester. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function suggesterWith(gen: jest.Mock<any>) {
+  AiService.setModelForTesting(
+    "api_transform_suggester",
+    mockModelFromGenerateObject(gen as never)
+  );
+  return createDefaultJsonataSuggester();
+}
+
+afterEach(() => {
+  AiService.clearModelsForTesting();
+  jest.restoreAllMocks();
+});
 
 function makeOkResponse(expression: string) {
   return {
@@ -17,9 +38,7 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse("data.items"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     const result = await suggester.suggest({
       sampleResponse: { data: { items: [{ id: 1 }] } },
@@ -33,9 +52,7 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     const gen = jest
       .fn<(args: { prompt: string }) => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse("data.items"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await suggester.suggest({
       sampleResponse: { data: { items: [] } },
@@ -51,9 +68,7 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     const gen = jest
       .fn<(args: { prompt: string }) => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse("data.items.{ id }"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await suggester.suggest({
       sampleResponse: { data: { items: [] } },
@@ -73,9 +88,7 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     const gen = jest
       .fn<(args: { prompt: string }) => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse("data"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     // Pass a 10-element array straight through; the suggester should
     // render it verbatim, not slice it. (The route is responsible for
@@ -88,37 +101,21 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     expect(prompt).not.toContain("__truncated__");
   });
 
-  it("uses the default Haiku model id when no override is supplied", async () => {
-    const modelFn = jest.fn<(id: string) => unknown>().mockReturnValue("MODEL");
-    const gen = jest
-      .fn<(args: { model: unknown }) => Promise<unknown>>()
-      .mockResolvedValueOnce(makeOkResponse("data"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-      // anthropic provider override — bypass the real AiService wiring.
-      anthropic: modelFn as never,
-    });
-
-    await suggester.suggest({ sampleResponse: {} });
-
-    expect(modelFn).toHaveBeenCalledWith("claude-haiku-4-5-20251001");
-    expect(gen.mock.calls[0]![0].model).toBe("MODEL");
-  });
-
-  it("uses the override model id when supplied", async () => {
-    const modelFn = jest.fn<(id: string) => unknown>().mockReturnValue("MODEL");
+  it("runs on the api_transform_suggester role for the caller's org (#1172)", async () => {
+    const spy = jest.spyOn(AiService, "generateObject");
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse("data"));
-    const suggester = createDefaultJsonataSuggester({
-      model: "claude-opus-4-7",
-      generateObject: gen as never,
-      anthropic: modelFn as never,
+    await suggesterWith(gen).suggest({
+      sampleResponse: {},
+      organizationId: "org-3",
     });
-
-    await suggester.suggest({ sampleResponse: {} });
-
-    expect(modelFn).toHaveBeenCalledWith("claude-opus-4-7");
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "api_transform_suggester",
+        organizationId: "org-3",
+      })
+    );
   });
 });
 
@@ -129,9 +126,7 @@ describe("createDefaultJsonataSuggester — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce({ object: { unexpected: "shape" } });
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await expect(
       suggester.suggest({ sampleResponse: {} })
@@ -145,9 +140,7 @@ describe("createDefaultJsonataSuggester — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce({ object: { expression: "" } });
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await expect(
       suggester.suggest({ sampleResponse: {} })
@@ -164,9 +157,7 @@ describe("createDefaultJsonataSuggester — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(abortErr);
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await expect(
       suggester.suggest({ sampleResponse: {} })
@@ -180,9 +171,7 @@ describe("createDefaultJsonataSuggester — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(new Error("ECONNREFUSED"));
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
+    const suggester = suggesterWith(gen);
 
     await expect(
       suggester.suggest({ sampleResponse: {} })
@@ -192,24 +181,25 @@ describe("createDefaultJsonataSuggester — error paths", () => {
     });
   });
 
-  it("preserves the underlying error message via the wrapped message + .cause", async () => {
-    const underlying = new Error("upstream rejected");
+  it("replaces the provider's message with fixed copy, keeping the error as its cause", async () => {
+    const underlying = new Error("upstream rejected sk-ant-api03-SECRET");
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(underlying);
-    const suggester = createDefaultJsonataSuggester({
-      generateObject: gen as never,
-    });
-
-    try {
-      await suggester.suggest({ sampleResponse: {} });
-      throw new Error("expected throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(JsonataSuggestError);
-      expect((err as JsonataSuggestError).message).toContain(
-        "upstream rejected"
-      );
-      expect((err as JsonataSuggestError).cause).toBe(underlying);
+    const err = await suggesterWith(gen)
+      .suggest({ sampleResponse: {} })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(JsonataSuggestError);
+    expect(
+      (err as JsonataSuggestError).message.endsWith(
+        AI_CALL_ERROR_MESSAGES.provider_error
+      )
+    ).toBe(true);
+    expect((err as JsonataSuggestError).message).not.toContain("SECRET");
+    const causes: unknown[] = [];
+    for (let c: unknown = err; c; c = (c as { cause?: unknown }).cause) {
+      causes.push(c);
     }
+    expect(causes).toContain(underlying);
   });
 });
