@@ -1,12 +1,13 @@
 /**
- * Default Haiku-4.5-backed `ColumnDefinitionClassifier` for the REST
- * API connector.
+ * Default AI-backed `ColumnDefinitionClassifier` for the REST API
+ * connector, on the `api_field_classifier` model role (#1172; Haiku 4.5
+ * by default).
  *
  * Mirrors the spreadsheet pipeline's LLM factory
- * (`apps/api/src/services/spreadsheet-parsing-llm.service.ts:101`):
- * `generateObject` + Anthropic client + per-call telemetry. The
- * prompt is column-shaped (`buildApiClassifierPrompt`) and the
- * response schema mirrors `ApiColumnClassification`.
+ * (`apps/api/src/services/spreadsheet-parsing-llm.service.ts`): the AI
+ * service's `generateObject` + per-call telemetry. The prompt is
+ * column-shaped (`buildApiClassifierPrompt`) and the response schema
+ * mirrors `ApiColumnClassification`.
  *
  * Concurrency: `pLimit(8)` per-call so a 50-column endpoint runs as
  * ~7 batches instead of bursting against the model's rate limit.
@@ -17,7 +18,6 @@
  * catches `ClassifierError` regardless of reason and degrades to
  * heuristic-only output — the reason is for telemetry, not branching.
  */
-import { generateObject as defaultGenerateObject } from "ai";
 import { z } from "zod";
 
 import { ColumnDataTypeEnum, type ColumnDataType } from "@portalai/core/models";
@@ -35,36 +35,13 @@ import {
   type ColumnDefinitionClassifier,
 } from "./classifier.types.js";
 
-type GenerateObjectArgs = Parameters<typeof defaultGenerateObject>[0];
-type GenerateObjectResult = {
-  object: unknown;
-  usage?: {
-    inputTokens?: number;
-    outputTokens?: number;
-    totalTokens?: number;
-  };
-};
-type GenerateObjectFn = (
-  args: GenerateObjectArgs
-) => Promise<GenerateObjectResult>;
-
 export interface CreateClassifierOptions {
-  /**
-   * Anthropic model id. Defaults to Haiku 4.5 — the task is a narrow
-   * schema-constrained match that doesn't need Sonnet, and per-call
-   * latency drops ~4× at Haiku. Matches the spreadsheet pipeline's
-   * `DEFAULT_INTERPRET_MODEL`.
-   */
-  model?: string;
-  /** Test seam — lets unit tests inject a mocked `generateObject`. */
-  generateObject?: GenerateObjectFn;
   /** Per-call concurrency cap. Defaults to 8. */
   concurrency?: number;
   /** Scoped pino logger. Defaults to module: "api-classifier". */
   logger?: ReturnType<typeof createLogger>;
 }
 
-const DEFAULT_MODEL = "claude-haiku-4-5-20251001";
 const DEFAULT_CONCURRENCY = 8;
 const BATCH_SIZE = 8;
 
@@ -84,16 +61,14 @@ const ClassificationResponseSchema = z.object({
 export function createDefaultClassifier(
   opts: CreateClassifierOptions = {}
 ): ColumnDefinitionClassifier {
-  const anthropic = AiService.providers.anthropic;
-  const modelId = opts.model ?? DEFAULT_MODEL;
-  const gen: GenerateObjectFn = opts.generateObject ?? defaultGenerateObject;
   const logger = opts.logger ?? createLogger({ module: "api-classifier" });
   const limit = pLimit(opts.concurrency ?? DEFAULT_CONCURRENCY);
 
   return {
     async classify(
       candidates: ApiClassifierCandidate[],
-      catalog: ColumnDefinitionCatalogEntry[]
+      catalog: ColumnDefinitionCatalogEntry[],
+      context?: { organizationId?: string }
     ): Promise<ApiColumnClassification[]> {
       if (candidates.length === 0) return [];
 
@@ -108,7 +83,7 @@ export function createDefaultClassifier(
       const batchResults = await Promise.all(
         batches.map((batch) =>
           limit(() =>
-            runOneBatch(batch, catalog, anthropic, modelId, gen, logger)
+            runOneBatch(batch, catalog, context?.organizationId, logger)
           )
         )
       );
@@ -133,38 +108,45 @@ export function createDefaultClassifier(
 async function runOneBatch(
   batch: ApiClassifierCandidate[],
   catalog: ColumnDefinitionCatalogEntry[],
-  anthropic: ReturnType<
-    typeof AiService.providers.anthropic.toString
-  > extends string
-    ? typeof AiService.providers.anthropic
-    : typeof AiService.providers.anthropic,
-  modelId: string,
-  gen: GenerateObjectFn,
+  organizationId: string | undefined,
   logger: ReturnType<typeof createLogger>
 ): Promise<ApiColumnClassification[]> {
   const prompt = buildApiClassifierPrompt({ candidates: batch, catalog });
   const started = Date.now();
-  let result: GenerateObjectResult;
+  let result: {
+    object: unknown;
+    usage?: { inputTokens?: number; outputTokens?: number };
+  };
+  let modelId: string;
   try {
-    result = await gen({
-      model: anthropic(modelId),
+    const call = await AiService.generateObject({
+      role: "api_field_classifier",
+      organizationId,
       prompt,
       schema: ClassificationResponseSchema,
     });
+    result = call.result;
+    modelId = call.attribution.modelId;
   } catch (err) {
+    // The AI service logged the provider's error; only its fixed copy
+    // travels on from here.
+    const aiErr = AiService.toAiCallError("api_field_classifier", err);
     const reason =
-      (err as Error).name === "AbortError" ? "timeout" : "network-error";
+      aiErr.kind === "timeout"
+        ? "timeout"
+        : aiErr.kind === "invalid_output"
+          ? "malformed-response"
+          : "network-error";
     logger.warn(
       {
         event: "interpret.llm.error",
         stage: "api-classify",
         reason,
-        modelId,
-        cause: (err as Error).message,
+        kind: aiErr.kind,
       },
       "api classifier call failed"
     );
-    throw new ClassifierError(reason, (err as Error).message, { cause: err });
+    throw new ClassifierError(reason, aiErr.message, { cause: err });
   }
 
   const parsed = ClassificationResponseSchema.safeParse(result.object);

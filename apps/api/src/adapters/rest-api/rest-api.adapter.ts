@@ -1531,7 +1531,8 @@ async function runProbePipeline(
       );
       const classifications = await columnClassifier.classify(
         candidates,
-        catalog
+        catalog,
+        { organizationId: ctx.organizationId }
       );
       // #838: a suggested id is pre-filled as the column's mapping, so one
       // the model made up, or one outside the caller's catalog, is dropped

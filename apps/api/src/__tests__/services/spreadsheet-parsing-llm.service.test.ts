@@ -1,4 +1,11 @@
-import { describe, it, expect, jest, beforeEach } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 
 import type {
   ClassifierCandidate,
@@ -6,6 +13,8 @@ import type {
 } from "@portalai/core/contracts";
 
 import { createInterpretDeps } from "../../services/spreadsheet-parsing-llm.service.js";
+import { AiService } from "../../services/ai.service.js";
+import { mockModelFromGenerateObject } from "../helpers/ai-mock-model.util.js";
 
 type GenerateObjectResult = {
   object: unknown;
@@ -13,6 +22,21 @@ type GenerateObjectResult = {
 };
 
 type GenerateObjectFn = (args: unknown) => Promise<GenerateObjectResult>;
+
+/** Serves the spreadsheet_interpret role from a fake `generateObject` (#1172:
+ *  the AI service's one test hook) and builds the deps. */
+function depsWith(
+  generateObject: GenerateObjectFn,
+  opts: Parameters<typeof createInterpretDeps>[0] = {}
+) {
+  AiService.setModelForTesting(
+    "spreadsheet_interpret",
+    mockModelFromGenerateObject(generateObject as never)
+  );
+  return createInterpretDeps(opts);
+}
+
+afterEach(() => AiService.clearModelsForTesting());
 
 interface CapturedLog {
   level: string;
@@ -86,7 +110,7 @@ describe("createInterpretDeps — classifier", () => {
       },
       usage: { inputTokens: 111, outputTokens: 22 },
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     const out = await deps.classifier!(candidates, catalog);
 
     expect(generateObject).toHaveBeenCalledTimes(1);
@@ -122,8 +146,7 @@ describe("createInterpretDeps — classifier", () => {
       usage: { inputTokens: 100, outputTokens: 10 },
     });
     const cap = makeCapturingLogger();
-    const deps = createInterpretDeps({
-      generateObject,
+    const deps = depsWith(generateObject, {
       logger: cap.logger,
     });
     await deps.classifier!(candidates, catalog);
@@ -151,7 +174,7 @@ describe("createInterpretDeps — classifier", () => {
       },
       usage: {},
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     await expect(deps.classifier!(candidates, catalog)).rejects.toMatchObject({
       name: "LlmResponseError",
       stage: "classify",
@@ -176,7 +199,7 @@ describe("createInterpretDeps — classifier", () => {
       },
       usage: {},
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     const out = (await deps.classifier!(candidates, catalog)) as {
       classifications: { confidence: number }[];
     };
@@ -193,7 +216,7 @@ describe("createInterpretDeps — axisNameRecommender", () => {
   });
 
   it("returns null without calling the model when axisLabels is empty", async () => {
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     const out = await deps.axisNameRecommender!([]);
     expect(out).toBeNull();
     expect(generateObject).not.toHaveBeenCalled();
@@ -205,8 +228,7 @@ describe("createInterpretDeps — axisNameRecommender", () => {
       usage: { inputTokens: 50, outputTokens: 5 },
     });
     const cap = makeCapturingLogger();
-    const deps = createInterpretDeps({
-      generateObject,
+    const deps = depsWith(generateObject, {
       logger: cap.logger,
     });
     const out = await deps.axisNameRecommender!(["Jan", "Feb", "Mar"]);
@@ -230,7 +252,7 @@ describe("createInterpretDeps — axisNameRecommender", () => {
       object: { name: "", confidence: 0.5 },
       usage: {},
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     await expect(deps.axisNameRecommender!(["a"])).rejects.toMatchObject({
       name: "LlmResponseError",
       stage: "recommend-axis-name",
@@ -242,7 +264,7 @@ describe("createInterpretDeps — axisNameRecommender", () => {
       object: { name: "Month", confidence: 1.5 },
       usage: {},
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     const out = (await deps.axisNameRecommender!(["Jan"])) as {
       suggestion: { confidence: number };
     };
@@ -256,7 +278,7 @@ describe("createInterpretDeps — configuration", () => {
       object: { classifications: [] },
       usage: {},
     });
-    const deps = createInterpretDeps({ generateObject });
+    const deps = depsWith(generateObject);
     const classifierOut = (await deps.classifier!(candidates, catalog)) as {
       usage?: { modelId?: string };
     };
@@ -271,99 +293,21 @@ describe("createInterpretDeps — configuration", () => {
     expect(axisOut.usage?.modelId).toBe("claude-haiku-4-5-20251001");
   });
 
-  it("opts.classifierModel overrides only the classifier stage", async () => {
+  it("runs both stages on the spreadsheet_interpret role", async () => {
     const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({
       object: { classifications: [] },
       usage: {},
     });
-    const deps = createInterpretDeps({
-      generateObject,
-      classifierModel: "claude-sonnet-4-6",
-    });
-    const classifierOut = (await deps.classifier!(candidates, catalog)) as {
-      usage?: { modelId?: string };
-    };
+    const deps = depsWith(generateObject, { organizationId: "org-1" });
+    await deps.classifier!(candidates, catalog);
     generateObject.mockResolvedValueOnce({
       object: { name: "Month", confidence: 0.8 },
       usage: {},
     });
-    const axisOut = (await deps.axisNameRecommender!(["Jan"])) as {
-      usage?: { modelId?: string };
-    };
-    expect(classifierOut.usage?.modelId).toBe("claude-sonnet-4-6");
-    // Recommender falls back to the shared default.
-    expect(axisOut.usage?.modelId).toBe("claude-haiku-4-5-20251001");
-  });
-
-  it("opts.axisNameRecommenderModel overrides only the recommender stage", async () => {
-    const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({
-      object: { classifications: [] },
-      usage: {},
-    });
-    const deps = createInterpretDeps({
-      generateObject,
-      axisNameRecommenderModel: "claude-sonnet-4-6",
-    });
-    const classifierOut = (await deps.classifier!(candidates, catalog)) as {
-      usage?: { modelId?: string };
-    };
-    generateObject.mockResolvedValueOnce({
-      object: { name: "Month", confidence: 0.8 },
-      usage: {},
-    });
-    const axisOut = (await deps.axisNameRecommender!(["Jan"])) as {
-      usage?: { modelId?: string };
-    };
-    expect(classifierOut.usage?.modelId).toBe("claude-haiku-4-5-20251001");
-    expect(axisOut.usage?.modelId).toBe("claude-sonnet-4-6");
-  });
-
-  it("opts.model is a shortcut that sets both stages when per-stage options are absent", async () => {
-    const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({
-      object: { classifications: [] },
-      usage: {},
-    });
-    const deps = createInterpretDeps({
-      generateObject,
-      model: "claude-opus-4-7",
-    });
-    const classifierOut = (await deps.classifier!(candidates, catalog)) as {
-      usage?: { modelId?: string };
-    };
-    generateObject.mockResolvedValueOnce({
-      object: { name: "Month", confidence: 0.8 },
-      usage: {},
-    });
-    const axisOut = (await deps.axisNameRecommender!(["Jan"])) as {
-      usage?: { modelId?: string };
-    };
-    expect(classifierOut.usage?.modelId).toBe("claude-opus-4-7");
-    expect(axisOut.usage?.modelId).toBe("claude-opus-4-7");
-  });
-
-  it("per-stage options take precedence over the opts.model shortcut", async () => {
-    const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({
-      object: { classifications: [] },
-      usage: {},
-    });
-    const deps = createInterpretDeps({
-      generateObject,
-      model: "claude-opus-4-7",
-      classifierModel: "claude-haiku-4-5-20251001",
-    });
-    const classifierOut = (await deps.classifier!(candidates, catalog)) as {
-      usage?: { modelId?: string };
-    };
-    generateObject.mockResolvedValueOnce({
-      object: { name: "Month", confidence: 0.8 },
-      usage: {},
-    });
-    const axisOut = (await deps.axisNameRecommender!(["Jan"])) as {
-      usage?: { modelId?: string };
-    };
-    expect(classifierOut.usage?.modelId).toBe("claude-haiku-4-5-20251001");
-    // Recommender falls through the shortcut.
-    expect(axisOut.usage?.modelId).toBe("claude-opus-4-7");
+    await deps.axisNameRecommender!(["Jan"]);
+    // Only the spreadsheet_interpret role's model is set, so both calls
+    // reaching it proves both stages name that role.
+    expect(generateObject).toHaveBeenCalledTimes(2);
   });
 
   it("forwards opts.columnDefinitionCatalog to the InterpretDeps it returns", () => {

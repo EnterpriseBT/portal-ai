@@ -189,20 +189,32 @@ jest.unstable_mockModule("../../services/tools.service.js", () => ({
   },
 }));
 
-// AiService
-const mockStreamText = jest.fn<() => unknown>();
-
-jest.unstable_mockModule("ai", () => ({
-  streamText: mockStreamText,
-  stepCountIs: jest.fn(() => ({})),
+// AiService (#1172): the agent loop calls AiService.stream, the boundary
+// PortalService owns. Each case scripts the stream's `fullStream` chunks
+// through `mockStreamText`, which receives the options the loop passed. The
+// wrapper itself (model, timeouts, usage logs, error cleaning) is tested in
+// ai.service.test.ts against the real SDK, and the loop against the real
+// SDK in portal-narration-step / portal-tool-error contract tests.
+const mockStreamText = jest.fn<(opts?: unknown) => unknown>();
+const AGENT_ATTRIBUTION = {
+  role: "agent",
+  modelId: "claude-sonnet-4-6",
+  provider: "anthropic",
+  account: "platform",
+};
+const AI_FIXED_COPY = "The AI service returned an error. Try again.";
+const mockAiStream = jest.fn((opts: Record<string, unknown>) => {
+  const { role: _role, organizationId: _org, ...streamOpts } = opts;
+  return { result: mockStreamText(streamOpts), attribution: AGENT_ATTRIBUTION };
+});
+const mockToAiCallError = jest.fn((_role: string, _err: unknown) => ({
+  message: AI_FIXED_COPY,
 }));
 
 jest.unstable_mockModule("../../services/ai.service.js", () => ({
   AiService: {
-    DEFAULT_MODEL: "claude-sonnet-4-6",
-    providers: {
-      anthropic: jest.fn(() => "mock-model"),
-    },
+    stream: mockAiStream,
+    toAiCallError: mockToAiCallError,
   },
 }));
 
@@ -1627,6 +1639,94 @@ describe("PortalService", () => {
       mockBuildAnalyticsTools.mockResolvedValue({});
       mockFindById_portal.mockResolvedValue(PORTAL);
       mockCreate_message.mockResolvedValue({ id: "msg-assistant" });
+    });
+
+    it("runs the turn on the agent role for the org and logs its attribution (#1172)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      const opts = mockAiStream.mock.calls.at(-1)![0];
+      expect(opts).toMatchObject({ role: "agent", organizationId: ORG_ID });
+      // The AI service owns the model, retries and timeout.
+      expect(opts).not.toHaveProperty("model");
+      expect(opts).not.toHaveProperty("maxRetries");
+      expect(opts).not.toHaveProperty("timeout");
+    });
+
+    it("sends fixed copy, never the provider's text, on an error chunk (#1172)", async () => {
+      const providerError = new Error("overloaded sk-ant-api03-SECRET");
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "error", error: providerError }]),
+      });
+      const sse = { ...makeSse(), sendError: jest.fn() };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      expect(mockToAiCallError).toHaveBeenCalledWith("agent", providerError);
+      expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
+      expect(JSON.stringify(sse.sendError.mock.calls)).not.toContain("SECRET");
+    });
+
+    it("sends fixed copy when the stream throws (#1172)", async () => {
+      const thrown = new Error("socket hang up sk-ant-api03-SECRET");
+      mockStreamText.mockReturnValue({
+        fullStream: {
+          [Symbol.asyncIterator]: () => ({
+            next: async () => {
+              throw thrown;
+            },
+          }),
+        },
+      });
+      const sse = { ...makeSse(), sendError: jest.fn() };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      expect(mockToAiCallError).toHaveBeenCalledWith("agent", thrown);
+      expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
+    });
+
+    it("doesn't blame the AI service when handling a chunk fails (#1172)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "text-delta", text: "Hi" }]),
+      });
+      const sse = {
+        send: jest.fn(() => {
+          throw new Error("write after end");
+        }),
+        end: jest.fn(),
+        sendError: jest.fn(),
+      };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      expect(mockToAiCallError).not.toHaveBeenCalled();
+      expect(sse.sendError).toHaveBeenCalledWith(
+        "Something went wrong while answering. Try again."
+      );
     });
 
     it("streams delta events and sends done on completion", async () => {

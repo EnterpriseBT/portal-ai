@@ -22,21 +22,6 @@ services:
     networks:
       - portal-net
 
-  ollama:
-    image: ollama/ollama
-    restart: unless-stopped
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:11434/ || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-    networks:
-      - portal-net
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -149,7 +134,6 @@ services:
 
 volumes:
   pgdata:
-  ollama_data:
   redis-data:
   s3mock-data:
 

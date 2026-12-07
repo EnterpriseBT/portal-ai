@@ -1,7 +1,8 @@
 /**
- * #644: the Haiku-4.5-backed suggester for advanced (SQL) curated-view row
- * filters. One call in, one call out, like the REST connector's JSONata
- * suggester (`adapters/rest-api/jsonata-suggest.haiku.ts`).
+ * #644: the AI-backed suggester for advanced (SQL) curated-view row
+ * filters, on the `view_filter_suggester` model role (#1172; Haiku 4.5 by
+ * default). One call in, one call out, like the REST connector's JSONata
+ * suggester (`adapters/rest-api/jsonata-suggest.ai.ts`).
  *
  * The suggestion is never trusted: the caller puts it through the same
  * validator and dry-run as a hand-written filter.
@@ -14,7 +15,6 @@
  * `FilterSqlSuggestError` with a `reason` for telemetry; the caller maps any
  * of them to `502 CURATED_VIEW_FILTER_SUGGEST_FAILED`.
  */
-import { generateObject as defaultGenerateObject } from "ai";
 import { z } from "zod";
 
 import { AiService } from "./ai.service.js";
@@ -37,6 +37,9 @@ export interface FilterSqlSuggesterInput {
   currentSql?: string;
   /** A previous suggestion and why it was refused, for one revision. */
   previousAttempt?: { filterSql: string; error: string };
+  /** The org the call serves (#1172): rides the AI usage log, and is what
+   *  per-org model selection resolves against. */
+  organizationId?: string;
 }
 
 export interface FilterSqlSuggester {
@@ -102,27 +105,9 @@ export function buildFilterSqlSuggestPrompt(
   ].join("\n");
 }
 
-type GenerateObjectArgs = Parameters<typeof defaultGenerateObject>[0];
-type GenerateObjectResult = {
-  object: unknown;
-  usage?: { inputTokens?: number; outputTokens?: number };
-};
-type GenerateObjectFn = (
-  args: GenerateObjectArgs
-) => Promise<GenerateObjectResult>;
-type AnthropicProviderFn = (modelId: string) => unknown;
-
 export interface CreateFilterSqlSuggesterOptions {
-  /** Defaults to Haiku 4.5, as the JSONata suggester. */
-  model?: string;
-  /** Test seam. */
-  generateObject?: GenerateObjectFn;
-  /** Test seam. Defaults to `AiService.providers.anthropic`. */
-  anthropic?: AnthropicProviderFn;
   logger?: ReturnType<typeof createLogger>;
 }
-
-const DEFAULT_MODEL = "claude-haiku-4-5-20251001";
 
 const SuggesterResponseSchema = z.object({
   filterSql: z.string().min(1),
@@ -136,49 +121,48 @@ export function getFilterSqlSuggester(): FilterSqlSuggester {
   return _suggester;
 }
 
-/** Test-only: swap the singleton; `null` restores the default. */
-export function __setFilterSqlSuggesterForTesting(
-  impl: FilterSqlSuggester | null
-): void {
-  _suggester = impl;
-}
-
 export function createDefaultFilterSqlSuggester(
   opts: CreateFilterSqlSuggesterOptions = {}
 ): FilterSqlSuggester {
-  const anthropic =
-    opts.anthropic ??
-    (AiService.providers.anthropic as unknown as AnthropicProviderFn);
-  const modelId = opts.model ?? DEFAULT_MODEL;
-  const gen: GenerateObjectFn = opts.generateObject ?? defaultGenerateObject;
   const logger =
     opts.logger ?? createLogger({ module: "curated-view-filter-suggester" });
 
   return {
     async suggest(input) {
       const started = Date.now();
-      let result: GenerateObjectResult;
+      let result: {
+        object: unknown;
+        usage?: { inputTokens?: number; outputTokens?: number };
+      };
+      let modelId: string;
       try {
-        result = await gen({
-          model: anthropic(modelId) as never,
+        const call = await AiService.generateObject({
+          role: "view_filter_suggester",
+          organizationId: input.organizationId,
           prompt: buildFilterSqlSuggestPrompt(input),
           schema: SuggesterResponseSchema,
-        } as GenerateObjectArgs);
+        });
+        result = call.result;
+        modelId = call.attribution.modelId;
       } catch (err) {
+        // The AI service logged the provider's error; only its fixed copy
+        // travels on from here (#1172).
+        const aiErr = AiService.toAiCallError("view_filter_suggester", err);
         const reason =
-          (err as Error).name === "AbortError" ? "timeout" : "network-error";
+          aiErr.kind === "timeout"
+            ? "timeout"
+            : aiErr.kind === "invalid_output"
+              ? "malformed-response"
+              : "network-error";
         logger.warn(
           {
             event: "curated-view.filter-suggest.error",
             reason,
-            modelId,
-            cause: (err as Error).message,
+            kind: aiErr.kind,
           },
           "filter SQL suggester call failed"
         );
-        throw new FilterSqlSuggestError(reason, (err as Error).message, {
-          cause: err,
-        });
+        throw new FilterSqlSuggestError(reason, aiErr.message, { cause: err });
       }
       const parsed = SuggesterResponseSchema.safeParse(result.object);
       if (!parsed.success) {

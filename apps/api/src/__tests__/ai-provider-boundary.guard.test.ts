@@ -1,0 +1,146 @@
+/**
+ * #1172: the AI service is the only place a model is chosen and called.
+ *
+ * Every call site names a model role and goes through `AiService` (its
+ * `stream` / `generateText` / `generateObject` wrappers), which picks the
+ * model, applies the role's timeout and retries, logs usage and cleans
+ * provider errors. A call site that imported a provider package, set
+ * `providerOptions`, or called the SDK's model functions directly would skip
+ * all of that, and the per-org work in #1176-#1181 would miss it.
+ *
+ * Scans the API source (tests excluded). Only the files in ALLOWED may do
+ * those things.
+ */
+import { describe, it, expect } from "@jest/globals";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join, relative } from "node:path";
+
+const apiSrc = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const ALLOWED = new Set([
+  "services/ai.service.ts",
+  "config/ai-models.config.ts",
+]);
+
+/** The SDK functions that make a model call. */
+const MODEL_CALLS = new Set([
+  "streamText",
+  "generateText",
+  "generateObject",
+  "streamObject",
+  "embed",
+  "embedMany",
+  "generateImage",
+  "experimental_generateImage",
+  "generateSpeech",
+  "experimental_generateSpeech",
+  "transcribe",
+  "experimental_transcribe",
+]);
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      return name === "__tests__" ? [] : sourceFiles(path);
+    }
+    return /\.ts$/.test(name) && !/\.d\.ts$/.test(name) ? [path] : [];
+  });
+}
+
+const lineOf = (source: string, index: number) =>
+  source.slice(0, index).split("\n").length;
+
+/** Every boundary breach in one file, as `path:line: what`. */
+export function violations(path: string, source: string): string[] {
+  const found: string[] = [];
+  const at = (index: number, what: string) =>
+    found.push(`${path}:${lineOf(source, index)}: ${what}`);
+
+  for (const m of source.matchAll(/from\s+["'](@ai-sdk\/[^"']+)["']/g)) {
+    at(m.index!, `imports the provider package ${m[1]}`);
+  }
+  for (const m of source.matchAll(/providers\s*\.\s*anthropic/g)) {
+    at(m.index!, "uses AiService.providers.anthropic");
+  }
+  for (const m of source.matchAll(/\bproviderOptions\b/g)) {
+    at(m.index!, "sets providerOptions");
+  }
+  for (const m of source.matchAll(
+    /import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']ai["']/g
+  )) {
+    for (const spec of m[1].split(",")) {
+      const name = spec
+        .trim()
+        .replace(/^type\s+/, "")
+        .split(/\s+as\s+/)[0];
+      if (MODEL_CALLS.has(name)) {
+        at(m.index!, `imports ${name} from "ai"`);
+      }
+    }
+  }
+  for (const m of source.matchAll(
+    /import\s+\*\s+as\s+\w+\s+from\s*["']ai["']/g
+  )) {
+    at(m.index!, 'imports the whole "ai" module');
+  }
+  return found;
+}
+
+describe("AI provider boundary (#1172)", () => {
+  it("keeps provider packages, provider options and model calls inside the AI service", () => {
+    const breaches = sourceFiles(apiSrc).flatMap((file) => {
+      const path = relative(apiSrc, file);
+      return ALLOWED.has(path)
+        ? []
+        : violations(path, readFileSync(file, "utf8"));
+    });
+    expect(breaches).toEqual([]);
+  });
+
+  it("flags a provider package import, with its file and line", () => {
+    expect(
+      violations(
+        "x.ts",
+        'const a = 1;\nimport { createOpenAI } from "@ai-sdk/openai";\n'
+      )
+    ).toEqual(["x.ts:2: imports the provider package @ai-sdk/openai"]);
+  });
+
+  it("flags providers.anthropic and providerOptions", () => {
+    const found = violations(
+      "x.ts",
+      "const m = AiService.providers.anthropic('m');\nf({ providerOptions: {} });\n"
+    );
+    expect(found).toEqual([
+      "x.ts:1: uses AiService.providers.anthropic",
+      "x.ts:2: sets providerOptions",
+    ]);
+  });
+
+  it("flags every SDK model call and a namespace import of ai", () => {
+    const found = violations(
+      "x.ts",
+      'import { streamObject, embed, embedMany } from "ai";\nimport { experimental_generateImage } from "ai";\nimport * as ai from "ai";\n'
+    );
+    expect(found).toEqual([
+      'x.ts:1: imports streamObject from "ai"',
+      'x.ts:1: imports embed from "ai"',
+      'x.ts:1: imports embedMany from "ai"',
+      'x.ts:2: imports experimental_generateImage from "ai"',
+      'x.ts:3: imports the whole "ai" module',
+    ]);
+  });
+
+  it("flags a model call imported from ai, but not the SDK's other helpers", () => {
+    const found = violations(
+      "x.ts",
+      'import {\n  tool,\n  stepCountIs,\n  generateObject as gen,\n  type ModelMessage,\n} from "ai";\n'
+    );
+    expect(found).toEqual(['x.ts:1: imports generateObject from "ai"']);
+    expect(
+      violations("y.ts", 'import { tool, stepCountIs } from "ai";\n')
+    ).toEqual([]);
+  });
+});

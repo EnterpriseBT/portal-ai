@@ -128,7 +128,7 @@ The guard (`npm run lint:ci-cache`) enforces the CI half of this; nothing enforc
   - `e2e:stack:up` can't resolve `postgres-test`, so it falls back to `localhost:5433` / `:6380` / `:9090`. Those reach nothing inside the devcontainer, so the error is `ECONNREFUSED` on localhost, or a service that "did not come up".
 
   To fix it:
-  1. Run **Rebuild Container**. Compose recreates every service onto `portal-net`; the named volumes (`pgdata`, `redis-data`, `ollama_data`) are untouched.
+  1. Run **Rebuild Container**. Compose recreates every service onto `portal-net`; the named volumes (`pgdata`, `redis-data`, `s3mock-data`) are untouched. (A container built before #1172 may still hold an `ollama_data` volume; nothing uses it, and `docker volume rm` it reclaims the space.)
   2. The e2e profile's `s3mock` moves the next time `e2e:stack:up` starts it.
   3. Remove the empty old network. Its prefix is your compose project, named after your checkout folder, so look it up first: `docker network ls --filter name=mcp-net`, then `docker network rm <that name>`. It refuses harmlessly if anything still uses it.
 

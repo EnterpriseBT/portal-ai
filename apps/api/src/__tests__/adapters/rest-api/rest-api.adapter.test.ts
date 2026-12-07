@@ -1837,6 +1837,24 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
     expect(result.columns.map((c) => c.key).sort()).toEqual(["email", "id"]);
   });
 
+  it("tells the classifier which org the probe serves (#1172)", async () => {
+    withEndpoint();
+    fetchMock.mockResolvedValueOnce(okResponse([{ id: "a" }]));
+    const stub = jest.fn(async () => []);
+    configureRestApiAdapterDeps({
+      cache: new ProbeCache(),
+      classifier: { classify: stub as never },
+    });
+
+    await restApiAdapter.discoverColumnsWithSamples(INSTANCE, "users", {
+      permissions: ALL_PERMISSIONS,
+    });
+
+    expect(stub).toHaveBeenCalledWith(expect.any(Array), expect.any(Array), {
+      organizationId: "org-1",
+    });
+  });
+
   it("serves the second call from cache (no second fetch, no second classifier call)", async () => {
     withEndpoint();
     fetchMock.mockResolvedValueOnce(okResponse([{ id: "a" }]));

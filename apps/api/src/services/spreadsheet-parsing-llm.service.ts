@@ -9,8 +9,6 @@
  * changing the logger, or switching model families is a one-file change here.
  */
 
-import { generateObject as defaultGenerateObject } from "ai";
-
 import type {
   AxisNameRecommenderFn,
   ClassifierFn,
@@ -21,44 +19,16 @@ import { LlmBridge } from "@portalai/core/contracts";
 
 type ClassifierResponse = LlmBridge.ClassifierResponse;
 
-import { AiService } from "./ai.service.js";
+import { AiCallError, AiService } from "./ai.service.js";
 import { createLogger } from "../utils/logger.util.js";
-
-type GenerateObjectArgs = Parameters<typeof defaultGenerateObject>[0];
-type GenerateObjectResult = {
-  object: unknown;
-  usage?: {
-    inputTokens?: number;
-    outputTokens?: number;
-    totalTokens?: number;
-  };
-};
-type GenerateObjectFn = (
-  args: GenerateObjectArgs
-) => Promise<GenerateObjectResult>;
 
 export interface CreateInterpretDepsOptions {
   /**
-   * Back-compat shortcut: sets both `classifierModel` and
-   * `axisNameRecommenderModel`. Prefer the per-stage options when the two
-   * stages should run on different models.
+   * The org the run serves. Both stages run on the `spreadsheet_interpret`
+   * model role (#1172); the org id rides the usage log now and is what
+   * per-org model selection (#1179) resolves against.
    */
-  model?: string;
-  /**
-   * Anthropic model id for the header-to-column-definition classifier.
-   * Defaults to Haiku 4.5 — the task is a narrow schema-constrained match
-   * that doesn't need Sonnet, and per-call latency drops ~4× at Haiku.
-   */
-  classifierModel?: string;
-  /**
-   * Anthropic model id for the pivoted-region axis-name recommender.
-   * Defaults to Haiku 4.5 for the same reason.
-   */
-  axisNameRecommenderModel?: string;
-  /**
-   * Test seam — lets tests inject a mocked `generateObject`.
-   */
-  generateObject?: GenerateObjectFn;
+  organizationId?: string;
   /**
    * Scoped pino logger. When omitted, a fresh logger is created with
    * `module: "interpret-llm"`.
@@ -72,8 +42,6 @@ export interface CreateInterpretDepsOptions {
   columnDefinitionCatalog?: InterpretDeps["columnDefinitionCatalog"];
   defaultColumnDefinitionId?: InterpretDeps["defaultColumnDefinitionId"];
 }
-
-const DEFAULT_INTERPRET_MODEL = "claude-haiku-4-5-20251001";
 
 export class LlmResponseError extends Error {
   override readonly name = "LlmResponseError" as const;
@@ -91,7 +59,7 @@ export class LlmResponseError extends Error {
 
 /**
  * Build `InterpretDeps` that route the parser's `ClassifierFn` and
- * `AxisNameRecommenderFn` slots through Anthropic's `generateObject` behind
+ * `AxisNameRecommenderFn` slots through the AI service's `generateObject` behind
  * the prompts + schemas the parser's `LlmBridge` exposes. Pure factory — no
  * side effects at construction time; network calls happen only when the
  * parser invokes the returned functions.
@@ -99,22 +67,43 @@ export class LlmResponseError extends Error {
 export function createInterpretDeps(
   opts: CreateInterpretDepsOptions = {}
 ): InterpretDeps {
-  const anthropic = AiService.providers.anthropic;
-  const classifierModelId =
-    opts.classifierModel ?? opts.model ?? DEFAULT_INTERPRET_MODEL;
-  const axisNameModelId =
-    opts.axisNameRecommenderModel ?? opts.model ?? DEFAULT_INTERPRET_MODEL;
-  const gen: GenerateObjectFn = opts.generateObject ?? defaultGenerateObject;
+  const { organizationId } = opts;
   const logger = opts.logger ?? createLogger({ module: "interpret-llm" });
+
+  /** One structured call on the role. A response the SDK can't fit to the
+   *  schema is this stage's LlmResponseError, as before; any other failure
+   *  propagates as the AiCallError (fixed copy, provider text logged once). */
+  async function call<
+    S extends Parameters<typeof AiService.generateObject>[0]["schema"],
+  >(stage: LlmResponseError["stage"], prompt: string, schema: S) {
+    try {
+      return await AiService.generateObject({
+        role: "spreadsheet_interpret",
+        organizationId,
+        prompt,
+        schema,
+      });
+    } catch (err) {
+      if (err instanceof AiCallError && err.kind === "invalid_output") {
+        logger.warn(
+          { event: "interpret.llm.error", stage, kind: err.kind },
+          "interpret model response failed schema validation"
+        );
+        throw new LlmResponseError(stage, err.message, { cause: err });
+      }
+      throw err;
+    }
+  }
 
   const classifier: ClassifierFn = async (candidates, catalog) => {
     const prompt = LlmBridge.buildClassifierPrompt({ candidates, catalog });
     const started = Date.now();
-    const result = await gen({
-      model: anthropic(classifierModelId),
+    const { result, attribution } = await call(
+      "classify",
       prompt,
-      schema: LlmBridge.ClassifierResponseSchema,
-    });
+      LlmBridge.ClassifierResponseSchema
+    );
+    const classifierModelId = attribution.modelId;
 
     const parsed = LlmBridge.ClassifierResponseSchema.safeParse(result.object);
     if (!parsed.success) {
@@ -167,11 +156,12 @@ export function createInterpretDeps(
 
     const prompt = LlmBridge.buildAxisNameRecommenderPrompt({ axisLabels });
     const started = Date.now();
-    const result = await gen({
-      model: anthropic(axisNameModelId),
+    const { result, attribution } = await call(
+      "recommend-axis-name",
       prompt,
-      schema: LlmBridge.AxisNameRecommenderResponseSchema,
-    });
+      LlmBridge.AxisNameRecommenderResponseSchema
+    );
+    const axisNameModelId = attribution.modelId;
 
     const parsed = LlmBridge.AxisNameRecommenderResponseSchema.safeParse(
       result.object

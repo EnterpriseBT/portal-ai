@@ -53,8 +53,12 @@ const EGRESS: Record<string, SubprocessorId> = {
 
   ANTHROPIC_API_KEY: "anthropic",
   ANTHROPIC_BASE_URL: "anthropic",
-  INTERPRET_AXIS_NAME_MODEL: "anthropic",
-  INTERPRET_CLASSIFIER_MODEL: "anthropic",
+  AI_MODEL_AGENT: "anthropic",
+  AI_MODEL_CHART_CODEGEN: "anthropic",
+  AI_MODEL_SPREADSHEET_INTERPRET: "anthropic",
+  AI_MODEL_API_FIELD_CLASSIFIER: "anthropic",
+  AI_MODEL_API_TRANSFORM_SUGGESTER: "anthropic",
+  AI_MODEL_VIEW_FILTER_SUGGESTER: "anthropic",
 
   TAVILY_API_KEY: "tavily",
   GEOCODING_API_KEY: "mapbox",

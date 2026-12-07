@@ -57,8 +57,9 @@ import {
 } from "../adapters/rest-api/rest-api.adapter.js";
 import jsonata from "jsonata";
 import { truncateForPrompt } from "../adapters/rest-api/jsonata-suggest.prompt.js";
-import { getJsonataSuggester } from "../adapters/rest-api/jsonata-suggest.haiku.js";
+import { getJsonataSuggester } from "../adapters/rest-api/jsonata-suggest.ai.js";
 import { JsonataSuggestError } from "../adapters/rest-api/jsonata-suggest.types.js";
+import { AI_CALL_ERROR_MESSAGES, AiCallError } from "../services/ai.service.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { assertAllowedPort } from "../utils/allowed-port.util.js";
@@ -1296,6 +1297,7 @@ connectorInstanceRouter.post(
       }
       const { promptHint, sampleResponse } = parsed.data;
 
+      const { organizationId } = req.application!.metadata;
       const truncated = truncateForPrompt(sampleResponse);
       const suggester = getJsonataSuggester();
       const started = Date.now();
@@ -1303,6 +1305,7 @@ connectorInstanceRouter.post(
       // Attempt 1
       const first = await suggester.suggest({
         sampleResponse: truncated,
+        organizationId,
         promptHint,
       });
       const v1 = await validateSuggestion(first.expression, sampleResponse);
@@ -1328,6 +1331,7 @@ connectorInstanceRouter.post(
       // Attempt 2 — feed the failure back through the prompt.
       const second = await suggester.suggest({
         sampleResponse: truncated,
+        organizationId,
         promptHint,
         previousAttempt: {
           expression: first.expression,
@@ -1386,11 +1390,18 @@ connectorInstanceRouter.post(
           },
           "jsonata suggester failed"
         );
+        // #1172: the client gets the AI service's fixed copy, never the
+        // provider's text. A response that failed our own schema check is
+        // an unusable answer.
+        const message =
+          error.cause instanceof AiCallError
+            ? error.cause.message
+            : AI_CALL_ERROR_MESSAGES.invalid_output;
         return next(
           new ApiError(
             502,
             ApiCode.REST_API_TRANSFORM_SUGGEST_FAILED,
-            error.message,
+            message,
             { reason: error.reason }
           )
         );

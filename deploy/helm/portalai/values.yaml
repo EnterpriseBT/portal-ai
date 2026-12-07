@@ -106,6 +106,16 @@ oidc:
 # invitations (#889); a missing PUBLIC_API_BASE_URL only stops webhook tools that
 # stream data in, or return results too large to send inline (#891). An empty
 # value counts as unset. The install notes say which is missing.
+#
+# AI model roles (#1172): each AI feature runs on a role with a built-in default
+# model. Override one with AI_MODEL_<ROLE> set to a listed model id; a value
+# that is empty or names an unlisted model refuses boot (AI_MODEL_CONFIG_INVALID).
+#   AI_MODEL_AGENT: claude-sonnet-4-6
+#   AI_MODEL_CHART_CODEGEN: claude-opus-4-8
+#   AI_MODEL_SPREADSHEET_INTERPRET: claude-haiku-4-5-20251001
+#   AI_MODEL_API_FIELD_CLASSIFIER: claude-haiku-4-5-20251001
+#   AI_MODEL_API_TRANSFORM_SUGGESTER: claude-haiku-4-5-20251001
+#   AI_MODEL_VIEW_FILTER_SUGGESTER: claude-haiku-4-5-20251001
 config: {}
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,

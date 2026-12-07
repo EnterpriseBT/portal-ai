@@ -88,9 +88,9 @@ const ALLOWED: Record<string, Allowed[]> = {
   ],
   "visualize-d3.tool.ts": [
     {
-      line: 'err instanceof Error ? err.message : "codegen model error",',
+      line: "? err.message",
       reason:
-        "The codegen model's error, fed back so the chart can be regenerated; it carries no server internals.",
+        "Only an AiCallError reaches this line; its message is the AI service's fixed copy, never the provider's text (#1172).",
     },
   ],
 };

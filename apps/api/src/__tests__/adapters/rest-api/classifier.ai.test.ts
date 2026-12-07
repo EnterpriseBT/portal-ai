@@ -1,10 +1,33 @@
-import { jest, describe, it, expect } from "@jest/globals";
+import { afterEach, jest, describe, it, expect } from "@jest/globals";
 
-import { createDefaultClassifier } from "../../../adapters/rest-api/classifier.haiku.js";
+import { createDefaultClassifier } from "../../../adapters/rest-api/classifier.ai.js";
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiService,
+} from "../../../services/ai.service.js";
+import { mockModelFromGenerateObject } from "../../helpers/ai-mock-model.util.js";
 import {
   ClassifierError,
   type ApiClassifierCandidate,
 } from "../../../adapters/rest-api/classifier.types.js";
+
+/** Serves the api_field_classifier role from a fake `generateObject`
+ *  (#1172: the AI service's one test hook) and builds the classifier. */
+function classifierWith(
+  gen: jest.Mock,
+  opts: Parameters<typeof createDefaultClassifier>[0] = {}
+) {
+  AiService.setModelForTesting(
+    "api_field_classifier",
+    mockModelFromGenerateObject(gen as never)
+  );
+  return createDefaultClassifier(opts);
+}
+
+afterEach(() => {
+  AiService.clearModelsForTesting();
+  jest.restoreAllMocks();
+});
 
 function makeCandidates(n: number): ApiClassifierCandidate[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -41,9 +64,7 @@ describe("createDefaultClassifier — happy path", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse(["field_0", "field_1"]));
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify(makeCandidates(2), []);
 
@@ -77,9 +98,7 @@ describe("createDefaultClassifier — happy path", () => {
         ],
       },
     });
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify(makeCandidates(2), []);
     expect(result[0].confidence).toBe(1);
@@ -109,9 +128,7 @@ describe("createDefaultClassifier — happy path", () => {
         ],
       },
     });
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify(makeCandidates(1), []);
     expect(result).toHaveLength(1);
@@ -120,9 +137,7 @@ describe("createDefaultClassifier — happy path", () => {
 
   it("returns an empty array (without calling the model) for zero candidates", async () => {
     const gen = jest.fn<() => Promise<unknown>>();
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify([], []);
     expect(result).toEqual([]);
@@ -134,9 +149,7 @@ describe("createDefaultClassifier — happy path", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse(["field_0"]));
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify(makeCandidates(2), []);
     expect(result).toHaveLength(1);
@@ -152,9 +165,7 @@ describe("createDefaultClassifier — batching + concurrency", () => {
         makeOkResponse(Array.from({ length: 8 }, (_, i) => `field_${i}`))
       )
       .mockResolvedValueOnce(makeOkResponse(["field_8", "field_9"]));
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     const result = await classifier.classify(makeCandidates(10), []);
     expect(gen).toHaveBeenCalledTimes(2);
@@ -167,9 +178,7 @@ describe("createDefaultClassifier — error paths", () => {
     const gen = jest.fn<() => Promise<unknown>>().mockResolvedValueOnce({
       object: { classifications: [{ totally: "wrong shape" }] },
     });
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     await expect(
       classifier.classify(makeCandidates(1), [])
@@ -186,9 +195,7 @@ describe("createDefaultClassifier — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(abortErr);
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     await expect(
       classifier.classify(makeCandidates(1), [])
@@ -202,9 +209,7 @@ describe("createDefaultClassifier — error paths", () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(new Error("ECONNREFUSED"));
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
     await expect(
       classifier.classify(makeCandidates(1), [])
@@ -214,21 +219,43 @@ describe("createDefaultClassifier — error paths", () => {
     });
   });
 
-  it("rejects with the underlying message preserved via Error.cause", async () => {
-    const underlying = new Error("upstream rejected");
+  it("replaces the provider's message with fixed copy, keeping the error as its cause", async () => {
+    const underlying = new Error("upstream rejected sk-ant-api03-SECRET");
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockRejectedValueOnce(underlying);
-    const classifier = createDefaultClassifier({
-      generateObject: gen as never,
-    });
+    const classifier = classifierWith(gen);
 
-    try {
-      await classifier.classify(makeCandidates(1), []);
-      throw new Error("expected throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(ClassifierError);
-      expect((err as ClassifierError).message).toContain("upstream rejected");
+    const err = await classifier
+      .classify(makeCandidates(1), [])
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ClassifierError);
+    expect(
+      (err as ClassifierError).message.endsWith(
+        AI_CALL_ERROR_MESSAGES.provider_error
+      )
+    ).toBe(true);
+    expect((err as ClassifierError).message).not.toContain("SECRET");
+    const causes: unknown[] = [];
+    for (let c: unknown = err; c; c = (c as { cause?: unknown }).cause) {
+      causes.push(c);
     }
+    expect(causes).toContain(underlying);
+  });
+
+  it("runs on the api_field_classifier role for the caller's org (#1172)", async () => {
+    const spy = jest.spyOn(AiService, "generateObject");
+    const gen = jest
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(makeOkResponse(["field_0"]));
+    await classifierWith(gen).classify(makeCandidates(1), [], {
+      organizationId: "org-7",
+    });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "api_field_classifier",
+        organizationId: "org-7",
+      })
+    );
   });
 });

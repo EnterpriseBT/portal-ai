@@ -16,3 +16,6 @@ export * from "./tool-phase-labels.js";
 // the station diagnostics behind platform_help and station_context) and the
 // web (the station attachment notice).
 export * from "./station-data-packs.js";
+// #1172: the AI model roles (one per AI feature), their user-facing names
+// and the attribution shape every model call returns.
+export * from "./ai-model-roles.js";

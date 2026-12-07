@@ -1,5 +1,7 @@
 import type { Worker } from "bullmq";
 
+import { AI_MODEL_ROLES } from "@portalai/core/registries";
+
 import { app } from "./app.js";
 import { environment } from "./environment.js";
 import { connectDatabase, closeDatabase } from "./db/index.js";
@@ -30,6 +32,7 @@ import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.se
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
+import { assertAiModelConfig, roleModel } from "./config/ai-models.config.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -89,6 +92,26 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.DEPLOY_MODE_CONFIG_INVALID },
       "Deploy-mode config is inconsistent — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // AI model role overrides (#1172): an empty or unknown AI_MODEL_<ROLE>
+  // refuses to boot rather than failing on the first model call.
+  try {
+    assertAiModelConfig();
+    logger.info(
+      {
+        aiModels: Object.fromEntries(
+          AI_MODEL_ROLES.map((role) => [role, roleModel(role).id])
+        ),
+      },
+      "AI model roles resolved"
+    );
+  } catch (err) {
+    logger.fatal(
+      { err, code: ApiCode.AI_MODEL_CONFIG_INVALID },
+      "AI model config is invalid — refusing to start"
     );
     process.exit(1);
   }

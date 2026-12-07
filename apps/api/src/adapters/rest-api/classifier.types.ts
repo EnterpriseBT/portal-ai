@@ -74,7 +74,10 @@ export interface ApiColumnClassification {
 export interface ColumnDefinitionClassifier {
   classify(
     candidates: ApiClassifierCandidate[],
-    catalog: ColumnDefinitionCatalogEntry[]
+    catalog: ColumnDefinitionCatalogEntry[],
+    /** The org the call serves (#1172): rides the AI usage log, and is what
+     *  per-org model selection resolves against. */
+    context?: { organizationId?: string }
   ): Promise<ApiColumnClassification[]>;
 }
 

@@ -3,14 +3,22 @@
  * rules, the column keys and types, JSON key names, a revision's reason) and
  * that nothing but those reaches it, plus the model wiring and failure shape.
  */
-import { describe, it, expect, jest } from "@jest/globals";
+import { afterEach, describe, it, expect, jest } from "@jest/globals";
 
 import {
   buildFilterSqlSuggestPrompt,
   createDefaultFilterSqlSuggester,
   FilterSqlSuggestError,
   type FilterSqlSuggesterInput,
-} from "../../services/curated-view-filter-suggest.haiku.js";
+} from "../../services/curated-view-filter-suggest.ai.js";
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiService,
+} from "../../services/ai.service.js";
+import {
+  mockModelFromGenerateObject,
+  type LegacyObjectResult,
+} from "../helpers/ai-mock-model.util.js";
 
 const input: FilterSqlSuggesterInput = {
   prompt: "active parcels within a mile of the office",
@@ -57,31 +65,47 @@ describe("buildFilterSqlSuggestPrompt (#644)", () => {
 });
 
 describe("createDefaultFilterSqlSuggester (#644)", () => {
+  afterEach(() => {
+    AiService.clearModelsForTesting();
+    jest.restoreAllMocks();
+  });
+
+  /** Serves the view_filter_suggester role from a fake `generateObject`
+   *  (#1172: the AI service's one test hook). */
+  const suggesterWith = (
+    generateObject: (args: { prompt: string }) => Promise<LegacyObjectResult>
+  ) => {
+    AiService.setModelForTesting(
+      "view_filter_suggester",
+      mockModelFromGenerateObject(generateObject)
+    );
+    return createDefaultFilterSqlSuggester({ logger: silentLogger });
+  };
+
   it("calls the configured model and returns the trimmed filter", async () => {
-    const anthropic = jest.fn((id: string) => ({ id }));
-    const generateObject = jest.fn(async (_args: unknown) => ({
+    const spy = jest.spyOn(AiService, "generateObject");
+    const generateObject = jest.fn(async (_args: { prompt: string }) => ({
       object: { filterSql: "  payload->>'status' = 'active'\n" },
     }));
-    const suggester = createDefaultFilterSqlSuggester({
-      anthropic,
-      generateObject: generateObject as never,
-      logger: silentLogger,
-    });
+    const suggester = suggesterWith(generateObject);
 
-    await expect(suggester.suggest(input)).resolves.toEqual({
+    await expect(
+      suggester.suggest({ ...input, organizationId: "org-5" })
+    ).resolves.toEqual({
       filterSql: "payload->>'status' = 'active'",
     });
-    expect(anthropic).toHaveBeenCalledWith("claude-haiku-4-5-20251001");
-    const args = generateObject.mock.calls[0]![0] as { prompt: string };
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "view_filter_suggester",
+        organizationId: "org-5",
+      })
+    );
+    const args = generateObject.mock.calls[0]![0];
     expect(args.prompt).toBe(buildFilterSqlSuggestPrompt(input));
   });
 
   it("refuses a response without a filter", async () => {
-    const suggester = createDefaultFilterSqlSuggester({
-      anthropic: () => ({}),
-      generateObject: (async () => ({ object: { sql: "x" } })) as never,
-      logger: silentLogger,
-    });
+    const suggester = suggesterWith(async () => ({ object: { sql: "x" } }));
     await expect(suggester.suggest(input)).rejects.toMatchObject({
       name: "FilterSqlSuggestError",
       reason: "malformed-response",
@@ -89,15 +113,14 @@ describe("createDefaultFilterSqlSuggester (#644)", () => {
   });
 
   it("wraps a failed model call", async () => {
-    const suggester = createDefaultFilterSqlSuggester({
-      anthropic: () => ({}),
-      generateObject: (async () => {
-        throw new Error("upstream 529");
-      }) as never,
-      logger: silentLogger,
+    const suggester = suggesterWith(async () => {
+      throw new Error("upstream 529 sk-ant-api03-SECRET");
     });
     const err = await suggester.suggest(input).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(FilterSqlSuggestError);
     expect((err as FilterSqlSuggestError).reason).toBe("network-error");
+    expect((err as FilterSqlSuggestError).message).toBe(
+      AI_CALL_ERROR_MESSAGES.provider_error
+    );
   });
 });

@@ -83,15 +83,17 @@ export const environment = {
   // self-hosted gateway seam for off-AWS / residency installs. Unset ("") ⇒
   // the SDK default (https://api.anthropic.com/v1); behavior unchanged.
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL || "",
-  // Per-stage model overrides for `interpret()`. Default to Haiku 4.5 — both
-  // stages are narrow, schema-constrained sub-tasks (header→column-definition
-  // match, axis-label→axis-name propose) that Haiku handles in ~1 s each vs.
-  // ~4 s on Sonnet. Env overrides let us roll back to Sonnet without a deploy
-  // if quality regresses on real traffic. Point to any Anthropic model id.
-  INTERPRET_CLASSIFIER_MODEL:
-    process.env.INTERPRET_CLASSIFIER_MODEL || "claude-haiku-4-5-20251001",
-  INTERPRET_AXIS_NAME_MODEL:
-    process.env.INTERPRET_AXIS_NAME_MODEL || "claude-haiku-4-5-20251001",
+  // AI model role overrides (#1172): one per role, naming an id from
+  // AI_MODELS (config/ai-models.config.ts). Read raw, with no default, so an
+  // empty value reaches the boot guard and refuses to start instead of
+  // quietly falling back. Unset ⇒ the role's default model.
+  AI_MODEL_AGENT: process.env.AI_MODEL_AGENT,
+  AI_MODEL_CHART_CODEGEN: process.env.AI_MODEL_CHART_CODEGEN,
+  AI_MODEL_SPREADSHEET_INTERPRET: process.env.AI_MODEL_SPREADSHEET_INTERPRET,
+  AI_MODEL_API_FIELD_CLASSIFIER: process.env.AI_MODEL_API_FIELD_CLASSIFIER,
+  AI_MODEL_API_TRANSFORM_SUGGESTER:
+    process.env.AI_MODEL_API_TRANSFORM_SUGGESTER,
+  AI_MODEL_VIEW_FILTER_SUGGESTER: process.env.AI_MODEL_VIEW_FILTER_SUGGESTER,
   // Tavily configuration
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,

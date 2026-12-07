@@ -1,0 +1,70 @@
+/**
+ * AI model roles (#1172): one per AI feature, so each feature's model can be
+ * chosen on its own (by the install operator today; per org in #1179).
+ *
+ * The ids, names and descriptions live here because the web renders them
+ * (Settings → AI models and the output labels, #1180). Each role's default
+ * model and call settings are install config and stay in the API
+ * (`apps/api/src/config/ai-models.config.ts`).
+ */
+
+export const AI_MODEL_ROLES = [
+  "agent",
+  "chart_codegen",
+  "spreadsheet_interpret",
+  "api_field_classifier",
+  "api_transform_suggester",
+  "view_filter_suggester",
+] as const;
+
+export type AiModelRole = (typeof AI_MODEL_ROLES)[number];
+
+export interface AiModelRoleInfo {
+  /** Short user-facing name. Names no model or vendor. */
+  name: string;
+  /** One sentence on where the role is used. */
+  description: string;
+}
+
+export const AI_MODEL_ROLE_INFO: Record<AiModelRole, AiModelRoleInfo> = {
+  agent: {
+    name: "Portal agent",
+    description: "Answers questions and runs tools in portal sessions.",
+  },
+  chart_codegen: {
+    name: "Chart builder",
+    description: "Writes the code behind custom charts.",
+  },
+  spreadsheet_interpret: {
+    name: "Spreadsheet reader",
+    description:
+      "Reads an uploaded spreadsheet's layout and matches its columns to your fields.",
+  },
+  api_field_classifier: {
+    name: "API field matcher",
+    description: "Matches an API connector's fields to your columns.",
+  },
+  api_transform_suggester: {
+    name: "API transform suggester",
+    description:
+      "Suggests a transform that shapes an API response into records.",
+  },
+  view_filter_suggester: {
+    name: "View filter suggester",
+    description: "Turns a description of the rows you want into a view filter.",
+  },
+};
+
+/** Providers a model call can run on. Grows with #1176. */
+export type AiProvider = "anthropic";
+
+/** Whose account paid for a call. `org` arrives with #1181. */
+export type AiAccount = "platform";
+
+/** Which model served a call, returned by every AI service wrapper. */
+export interface AiAttribution {
+  role: AiModelRole;
+  modelId: string;
+  provider: AiProvider;
+  account: AiAccount;
+}
