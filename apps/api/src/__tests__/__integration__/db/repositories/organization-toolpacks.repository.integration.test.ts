@@ -166,6 +166,46 @@ describe("OrganizationToolpacksRepository Integration Tests", () => {
     expect(result.map((r) => r.id)).toEqual([ours.id]);
   });
 
+  // #1226: the packs' tools are part of the agent's cached prompt prefix, so
+  // they load in one order whatever order the ids arrive in.
+  it("findManyByIds returns rows ordered by created, then id", async () => {
+    const packs = [
+      { name: "pack_c", created: 3_000 },
+      { name: "pack_a", created: 1_000 },
+      { name: "pack_b1", created: 2_000 },
+      { name: "pack_b2", created: 2_000 },
+    ];
+    const rows = [];
+    for (const p of packs) {
+      rows.push(
+        await repo.create(
+          makeRow({
+            id: generateId(),
+            name: p.name,
+            created: p.created,
+          }) as never,
+          db
+        )
+      );
+    }
+    const expected = [...rows]
+      .sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1))
+      .map((r) => r.id);
+
+    for (const ids of [
+      rows.map((r) => r.id),
+      rows.map((r) => r.id).reverse(),
+      [rows[2].id, rows[0].id, rows[3].id, rows[1].id],
+    ]) {
+      const result = await repo.findManyByIds(
+        ids,
+        { organizationId: orgId },
+        db
+      );
+      expect(result.map((r) => r.id)).toEqual(expected);
+    }
+  });
+
   // #1045: names for packs whose credentials nothing needs.
   it("findNamesByIds returns id and name for the org's live rows only", async () => {
     const ours = await repo.create(makeRow() as never, db);
