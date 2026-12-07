@@ -51,7 +51,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   group_create: 600, // trimmed (slice 6)
   group_delete: 300, // trimmed (slice 6)
   group_list: 300,
-  group_set_members: 650, // trimmed (slice 6)
+  group_set_members: 750, // +: names where the current members come from (code review)
   group_update: 600, // trimmed (slice 6)
   hypothesis_test: 1_950, // trimmed (slice 7)
   invitation_list: 250,

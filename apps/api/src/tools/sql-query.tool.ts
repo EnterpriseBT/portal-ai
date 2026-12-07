@@ -41,7 +41,7 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   description =
     "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context. Aggregates and analysis see every row, but the table lists at most " +
     TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US") +
-    " and says so: never tell the user they can see every row, or state a total as the number listed. Do not place the widget in your reply ('below', 'above'). **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
+    " and says so: never tell the user they can see every row, or state a total as the number listed. **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
 
   get schema() {
     return InputSchema;

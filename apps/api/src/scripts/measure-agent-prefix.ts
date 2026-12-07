@@ -10,7 +10,8 @@
  * built-in tool definition (the widest surface, all 13 packs) and the system
  * prompt for the Playground fixture to `.agent-prefix.json`. This script
  * reads that file and asks Anthropic's free `count_tokens` endpoint how many
- * input tokens each part costs on the agent's default model.
+ * input tokens each part costs on the agent role's model (its default, or
+ * AI_MODEL_AGENT), through ANTHROPIC_BASE_URL when that is set.
  *
  * This is developer tooling. It calls the Anthropic API with the developer's
  * own ANTHROPIC_API_KEY, never runs in CI or in an install, and so needs no
@@ -18,12 +19,16 @@
  * listed. CI's offline guard is the character budgets in
  * `__tests__/services/agent-prefix.budgets.ts`.
  *
- * Exit codes: 0 measured · 1 API or input error · 2 no ANTHROPIC_API_KEY.
+ * The per-tool rows leave out the tool-use overhead every request with tools
+ * pays once; it is reported as its own row, so the rows add up to the block.
+ *
+ * Exit codes: 0 measured · 1 API, input or model error · 2 no ANTHROPIC_API_KEY.
  */
 import { readFileSync } from "node:fs";
 
-const MODEL = "claude-sonnet-4-6";
-const COUNT_TOKENS_URL = "https://api.anthropic.com/v1/messages/count_tokens";
+import { roleModel } from "../config/ai-models.config.js";
+
+const DEFAULT_BASE_URL = "https://api.anthropic.com/v1";
 
 interface DumpedTool {
   name: string;
@@ -46,6 +51,9 @@ const MINIMAL_TOOL: DumpedTool = {
 };
 
 const MESSAGES = [{ role: "user", content: "hi" }];
+
+let MODEL = "";
+let COUNT_TOKENS_URL = "";
 
 async function countTokens(
   apiKey: string,
@@ -82,6 +90,20 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
+  const agentModel = roleModel("agent");
+  if (agentModel.provider !== "anthropic") {
+    console.error(
+      `The agent role's model (${agentModel.id}) is not an Anthropic model; count_tokens can't measure it.`
+    );
+    process.exit(1);
+  }
+  MODEL = agentModel.model;
+  const baseUrl = (process.env.ANTHROPIC_BASE_URL || DEFAULT_BASE_URL).replace(
+    /\/+$/,
+    ""
+  );
+  COUNT_TOKENS_URL = `${baseUrl}/messages/count_tokens`;
+
   const dump = JSON.parse(readFileSync(dumpPath, "utf8")) as Dump;
 
   const baseline = await countTokens(apiKey, {});
@@ -95,6 +117,10 @@ async function main(): Promise<void> {
     perTool.push({ name: t.name, tokens });
   }
   perTool.sort((a, b) => b.tokens - a.tokens);
+  // What the block costs beyond its tools' own tokens: the tool-use preamble
+  // and per-tool framing, which the per-tool rows subtract.
+  const toolOverhead =
+    toolBlock - perTool.reduce((sum, t) => sum + t.tokens, 0);
 
   const system: Record<string, number> = {};
   for (const [part, text] of Object.entries(dump.system)) {
@@ -106,6 +132,7 @@ async function main(): Promise<void> {
     model: MODEL,
     toolCount: dump.tools.length,
     toolBlock,
+    toolOverhead,
     system,
     total: toolBlock + systemTotal,
     perTool,
@@ -120,6 +147,7 @@ async function main(): Promise<void> {
     console.log(`${label.padEnd(34)}${String(n).padStart(8)}`);
   console.log(`Agent prompt prefix on ${MODEL} (input tokens)\n`);
   row(`Tool block (${dump.tools.length} tools)`, toolBlock);
+  row("  of which tool-use overhead", toolOverhead);
   for (const [part, n] of Object.entries(system)) row(`System: ${part}`, n);
   row("Total", result.total);
   console.log("\nPer tool, largest first (tokens over a minimal tool):\n");

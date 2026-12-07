@@ -395,7 +395,7 @@ export const PACK_PROMPT_SECTIONS: Record<
           "chart or a table. Pass the `sql` selecting the rows and a declarative " +
           "`spec`: layers bound to a geometry column or a lat/lng pair, styled " +
           "with literals or MapLibre expressions (`colorBy` also draws a " +
-          "legend). Large results tile automatically — don't add a LIMIT."
+          "legend)."
       );
       lines.push("");
       // #1232: the theme colours, the refused `color` fields, gradients,
@@ -546,16 +546,6 @@ export const PACK_PROMPT_SECTIONS: Record<
           "fields: they will be invisible to `sql_query` and " +
           "`display_entity_records`. If the catalog has no definition that " +
           "fits a column you need, say so rather than writing unmapped data."
-      );
-      lines.push("");
-      // Phase 4 retry-failed-only nudge: the "retry failed only" button on
-      // the bulk-failures-table widget posts this request. #1232: how to
-      // scope it is in transform_entity_records' `sourceFilter` schema.
-      lines.push(
-        "To retry failed records from a bulk transform, call " +
-          "`transform_entity_records` again with the same inputs and a " +
-          "`sourceFilter` scoped to the failed source keys; never re-run the " +
-          "whole job."
       );
       lines.push("");
 

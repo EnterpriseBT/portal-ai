@@ -139,7 +139,7 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
   slug = "group_set_members";
   name = "group_set_members";
   description =
-    "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.";
+    "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first (the current members are the `member_list` entries whose `groupIds` include this group) and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return SetMembersInput;

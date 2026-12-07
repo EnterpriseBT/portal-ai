@@ -2103,9 +2103,20 @@ describe("agent prompt prefix budget (#1232)", () => {
       removed: "Use aggregations (COUNT, AVG, MAX, SUM)",
     },
     {
-      tool: "sql_query",
-      kept: "Do not place the widget",
-      removed: "Never place a widget in your reply",
+      tool: "visualize_map",
+      kept: "do not add a LIMIT",
+      removed: "Large results tile automatically",
+    },
+    {
+      tool: "transform_entity_records",
+      kept: "never re-run the whole job",
+      removed: "To retry failed records from a bulk transform",
+    },
+    {
+      // Code review: the read-first rule needs the set's source.
+      tool: "group_set_members",
+      kept: "whose `groupIds` include this group",
+      removed: "`roleSlugs`/`groupIds` come from `member_list`",
     },
     {
       tool: "member_set_roles",
@@ -2195,6 +2206,16 @@ describe("agent prompt prefix budget (#1232)", () => {
       ];
     });
     expect(misplaced).toEqual([]);
+  });
+
+  // Code review: the block-placement rule holds for every block, so it
+  // lives once, in the prompt's Response Style, and in no tool.
+  it("leaves the block-placement rule to the system prompt", async () => {
+    const tools = await widestBuiltinTools();
+    const restating = Object.entries(tools)
+      .filter(([, t]) => /\('below', 'above'/.test(t.description ?? ""))
+      .map(([name]) => name);
+    expect(restating).toEqual([]);
   });
 
   it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {

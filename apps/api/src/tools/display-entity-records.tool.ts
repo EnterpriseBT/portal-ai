@@ -35,7 +35,7 @@ export class DisplayEntityRecordsTool extends Tool<typeof InputSchema> {
     `Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. ` +
     `The table lists at most ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} rows and says so; analysis still sees every row, so never claim the user can see them all, or state a total as the number listed. ` +
     `Returns \`{queryHandle, rowCount, schema, samplePeek}\`. Acknowledge the count in one sentence ('Found 5,402 parcels.', or 'Found 10,254 asteroids; the table lists the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")}.' over the limit), then stop. ` +
-    `Don't place the widget ('below', 'above'). For filters, joins, aggregations or derived columns, use \`sql_query\`.`;
+    `For filters, joins, aggregations or derived columns, use \`sql_query\`.`;
 
   get schema() {
     return InputSchema;
