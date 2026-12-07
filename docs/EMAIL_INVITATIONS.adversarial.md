@@ -8,7 +8,7 @@ The change adds an outbound channel that carries a join credential, a public una
 
 ### Environment
 
-- [ ] The smoke preflight (`docs/EMAIL_INVITATIONS.smoke.md` → Preflight): migration `0148` applied, Mailpit at :8025, `EMAIL_PROVIDER=smtp` in `apps/api/.env`, `npm run dev`.
+- [ ] The smoke preflight (`docs/EMAIL_INVITATIONS.smoke.md` → Preflight): migration `0149` applied, Mailpit at :8025, `EMAIL_PROVIDER=smtp` in `apps/api/.env`, `npm run dev`.
 - [ ] Playwright MCP available; `e2e:auth:all` fixtures present (owner, admin, member).
 
 ### Fixtures
