@@ -112,7 +112,7 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
 
   const handleGetLink = () => {
     resend.mutate(
-      { id: content.invitationId },
+      { id: content.invitationId, sendEmail: false },
       {
         invalidate: [queryKeys.invitations.root],
         // A refusal (revoked, accepted, no access) shows the server's own

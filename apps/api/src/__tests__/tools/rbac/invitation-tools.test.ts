@@ -101,7 +101,7 @@ describe("member_management invitation tools (#847)", () => {
     });
     expect(invite).toHaveBeenCalledWith(
       ctx,
-      { email: "alice@example.com", role: "member" },
+      { email: "alice@example.com", role: "member", sendEmail: false },
       AGENT_AUDIT
     );
     expect(r).toEqual(BLOCK);

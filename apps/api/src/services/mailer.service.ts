@@ -136,6 +136,11 @@ export class MailerService {
     return MailerService.getTransport() !== null;
   }
 
+  /** The provider sends go through, or null when email is off. */
+  static provider(): "ses" | "smtp" | null {
+    return MailerService.getTransport()?.provider ?? null;
+  }
+
   /** Send one message. Never throws; `failed` carries a fixed code. */
   static async send(msg: OutboundEmail): Promise<SendOutcome> {
     const transport = MailerService.getTransport();

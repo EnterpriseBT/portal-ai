@@ -25,9 +25,14 @@ type InvitableRole = InviteCreateRequest["role"];
 interface InviteFormState {
   email: string;
   role: InvitableRole;
+  sendEmail: boolean;
 }
 
-const INITIAL_FORM: InviteFormState = { email: "", role: "member" };
+const INITIAL_FORM: InviteFormState = {
+  email: "",
+  role: "member",
+  sendEmail: false,
+};
 
 const validateForm = (form: InviteFormState): FormErrors => {
   const result = validateWithSchema(InviteCreateRequestSchema, form);

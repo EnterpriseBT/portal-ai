@@ -143,6 +143,7 @@ describe("MembersTabUI invite + pending (#585)", () => {
             updatedBy: null,
             deleted: null,
             deletedBy: null,
+            emailStatus: null,
           },
         ]}
       />
@@ -185,6 +186,7 @@ describe("MembersTabUI accessibility", () => {
             updatedBy: null,
             deleted: null,
             deletedBy: null,
+            emailStatus: null,
           },
         ]}
       />

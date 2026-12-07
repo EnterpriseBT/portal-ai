@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { InvitationStatusSchema } from "../models/invitation.model.js";
 import { OrgRoleSchema } from "../models/organization-user.model.js";
+import { EmailDeliverySchema } from "./invitation.contract.js";
 import type { InvitationResponse } from "./invitation.contract.js";
 
 /**
@@ -22,13 +23,15 @@ export const InvitationBlockContentSchema = z
     role: OrgRoleSchema,
     status: InvitationStatusSchema,
     expiresAt: z.number(),
+    /** #1184: whether the invitation was emailed when the agent made it. */
+    emailDelivery: EmailDeliverySchema.optional(),
   })
   .strict();
 export type InvitationBlockContent = z.infer<
   typeof InvitationBlockContentSchema
 >;
 
-/** An invitation as block content: its five display fields, never its link. */
+/** An invitation as block content: its display fields and email outcome, never its link. */
 export function toInvitationBlockContent(
   inv: InvitationResponse
 ): InvitationBlockContent {
@@ -39,5 +42,6 @@ export function toInvitationBlockContent(
     role: inv.role,
     status: inv.status,
     expiresAt: inv.expiresAt,
+    ...(inv.emailDelivery ? { emailDelivery: inv.emailDelivery } : {}),
   };
 }

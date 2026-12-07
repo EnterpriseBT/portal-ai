@@ -286,7 +286,7 @@ export const MembersTab: React.FC = () => {
 
   const handleResend = (invitation: InvitationResponse) => {
     invitationResend.mutate(
-      { id: invitation.id },
+      { id: invitation.id, sendEmail: false },
       {
         invalidate: [queryKeys.invitations.root],
         toast: {

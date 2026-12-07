@@ -12,7 +12,9 @@ type MutateOptions = {
   onSuccess?: (r: { inviteUrl?: string; expiresAt: number }) => void;
 };
 const mutate =
-  jest.fn<(vars: { id: string }, options: MutateOptions) => void>();
+  jest.fn<
+    (vars: { id: string; sendEmail: boolean }, options: MutateOptions) => void
+  >();
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: { invitations: { resend: () => ({ mutate, isPending: false }) } },
 }));
@@ -50,7 +52,7 @@ describe("InvitationBlock (container, #847)", () => {
     await user.click(screen.getByRole("button", { name: "Get invite link" }));
 
     expect(mutate).toHaveBeenCalledWith(
-      { id: "inv-1" },
+      { id: "inv-1", sendEmail: false },
       expect.objectContaining({
         invalidate: [queryKeys.invitations.root],
         toast: { error: "Couldn't generate a link" },

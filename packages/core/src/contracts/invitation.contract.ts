@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { InvitationSchema } from "../models/invitation.model.js";
+import { InvitationEmailStatusSchema } from "../models/invitation-email.model.js";
 import { OrganizationSchema } from "../models/organization.model.js";
 import { OrgRoleSchema } from "../models/organization-user.model.js";
 import { RbacKindSchema } from "../models/permission.model.js";
@@ -15,6 +16,8 @@ import { emailField } from "./text-limits.contract.js";
 /**
  * Request body for `POST /api/organization/invitations`. You invite at
  * `member` or `admin` — never `owner` (ownership transfer is out of scope).
+ * `sendEmail` is the caller's explicit choice (#1184): `true` on a server with
+ * email off is refused (`EMAIL_NOT_CONFIGURED`), never silently dropped.
  */
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const InviteCreateRequestSchema = z
@@ -23,9 +26,40 @@ export const InviteCreateRequestSchema = z
     role: OrgRoleSchema.refine((r) => r !== "owner", {
       message: "Cannot invite a user as owner",
     }),
+    sendEmail: z.boolean(),
   })
   .strict();
 export type InviteCreateRequest = z.infer<typeof InviteCreateRequestSchema>;
+
+/**
+ * Request body for `POST /api/organization/invitations/:id/resend` (#1184):
+ * whether to email the new link. The rotation happens either way.
+ */
+export const InviteResendRequestSchema = z
+  .object({
+    sendEmail: z.boolean(),
+  })
+  .strict();
+export type InviteResendRequest = z.infer<typeof InviteResendRequestSchema>;
+
+/**
+ * What happened to the email a create or resend asked for (#1184). `sent`
+ * means the provider accepted it; `rate_limited` means the org reached its
+ * daily invitation-email limit, so nothing was sent, but the invitation and
+ * its link are there; `not_requested` means the caller asked for none.
+ */
+export const EMAIL_DELIVERY_STATUSES = [
+  "sent",
+  "failed",
+  "rate_limited",
+  "not_requested",
+] as const;
+export const EmailDeliverySchema = z.object({
+  status: z.enum(EMAIL_DELIVERY_STATUSES),
+  /** `rate_limited` only: seconds until the org can send again. */
+  retryAfterSeconds: z.number().int().positive().optional(),
+});
+export type EmailDelivery = z.infer<typeof EmailDeliverySchema>;
 
 /**
  * Request body for `POST /api/organization/invitations/accept` — the token
@@ -45,17 +79,24 @@ export type AcceptInvitationRequest = z.infer<
  * An invitation as returned to a caller — the row **without** `tokenHash`
  * (never exposed), plus a transient `inviteUrl` present only on the
  * invite/resend responses (carries the plaintext token once).
+ *
+ * #1184: `emailDelivery` (invite/resend only) reports this call's email;
+ * `emailStatus` is the latest send's status (`null` when never emailed).
  */
 export const InvitationResponseSchema = InvitationSchema.omit({
   tokenHash: true,
 }).extend({
   inviteUrl: z.string().optional(),
+  emailDelivery: EmailDeliverySchema.optional(),
+  emailStatus: InvitationEmailStatusSchema.nullable(),
 });
 export type InvitationResponse = z.infer<typeof InvitationResponseSchema>;
 
 /** Response payload for `GET /api/organization/invitations`. */
 export const InvitationListResponseSchema = z.object({
   invitations: z.array(InvitationResponseSchema),
+  /** Whether this server can email invitations (#1184). */
+  emailEnabled: z.boolean(),
 });
 export type InvitationListResponse = z.infer<
   typeof InvitationListResponseSchema

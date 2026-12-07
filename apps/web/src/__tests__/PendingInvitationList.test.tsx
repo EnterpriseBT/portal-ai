@@ -23,6 +23,7 @@ const invite = (
   updatedBy: null,
   deleted: null,
   deletedBy: null,
+  emailStatus: null,
   ...over,
 });
 

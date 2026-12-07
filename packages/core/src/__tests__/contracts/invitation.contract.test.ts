@@ -4,6 +4,9 @@ import {
   InvitationResponseSchema,
   SeatUsageSchema,
   MemberListResponseSchema,
+  InviteResendRequestSchema,
+  InvitationListResponseSchema,
+  EmailDeliverySchema,
 } from "../../contracts/invitation.contract.js";
 
 describe("InviteCreateRequestSchema", () => {
@@ -12,25 +15,35 @@ describe("InviteCreateRequestSchema", () => {
       InviteCreateRequestSchema.safeParse({
         email: "a@b.com",
         role: "member",
+        sendEmail: true,
       }).success
     ).toBe(true);
     expect(
-      InviteCreateRequestSchema.safeParse({ email: "a@b.com", role: "admin" })
-        .success
+      InviteCreateRequestSchema.safeParse({
+        email: "a@b.com",
+        role: "admin",
+        sendEmail: true,
+      }).success
     ).toBe(true);
   });
 
   it("rejects inviting as owner", () => {
     expect(
-      InviteCreateRequestSchema.safeParse({ email: "a@b.com", role: "owner" })
-        .success
+      InviteCreateRequestSchema.safeParse({
+        email: "a@b.com",
+        role: "owner",
+        sendEmail: true,
+      }).success
     ).toBe(false);
   });
 
   it("rejects a malformed email", () => {
     expect(
-      InviteCreateRequestSchema.safeParse({ email: "nope", role: "member" })
-        .success
+      InviteCreateRequestSchema.safeParse({
+        email: "nope",
+        role: "member",
+        sendEmail: true,
+      }).success
     ).toBe(false);
   });
 
@@ -44,7 +57,11 @@ describe("InviteCreateRequestSchema", () => {
       ".com";
     expect(email).toHaveLength(254);
     expect(
-      InviteCreateRequestSchema.safeParse({ email, role: "member" }).success
+      InviteCreateRequestSchema.safeParse({
+        email,
+        role: "member",
+        sendEmail: true,
+      }).success
     ).toBe(true);
   });
 
@@ -52,6 +69,7 @@ describe("InviteCreateRequestSchema", () => {
     const r = InviteCreateRequestSchema.safeParse({
       email: "a".repeat(288) + "@example.com",
       role: "member",
+      sendEmail: true,
     });
     expect(r.success).toBe(false);
     expect(r.error?.issues[0]).toMatchObject({
@@ -64,6 +82,7 @@ describe("InviteCreateRequestSchema", () => {
     const r = InviteCreateRequestSchema.safeParse({
       email: "  a@b.com ",
       role: "member",
+      sendEmail: true,
     });
     expect(r.success && r.data.email).toBe("a@b.com");
   });
@@ -104,6 +123,7 @@ describe("InvitationResponseSchema", () => {
       acceptedByUserId: null,
       acceptedAt: null,
       inviteUrl: "https://app/accept?token=abc",
+      emailStatus: null,
     };
     expect(InvitationResponseSchema.safeParse(row).success).toBe(true);
   });
@@ -160,5 +180,113 @@ describe("MemberListResponseSchema (#585)", () => {
         seatUsage: { used: 1, max: 3 },
       }).success
     ).toBe(true);
+  });
+});
+
+// #1184: emailing an invitation is the caller's explicit choice.
+describe("invitation email contract (#1184)", () => {
+  const row = {
+    id: "inv-1",
+    organizationId: "org-1",
+    email: "a@b.com",
+    role: "member" as const,
+    status: "pending" as const,
+    expiresAt: 1,
+    invitedByUserId: "u-1",
+    acceptedByUserId: null,
+    acceptedAt: null,
+    created: 1,
+    createdBy: "u-1",
+    updated: null,
+    updatedBy: null,
+    deleted: null,
+    deletedBy: null,
+  };
+
+  it("requires sendEmail on create, as a boolean", () => {
+    expect(
+      InviteCreateRequestSchema.safeParse({ email: "a@b.com", role: "member" })
+        .success
+    ).toBe(false);
+    expect(
+      InviteCreateRequestSchema.safeParse({
+        email: "a@b.com",
+        role: "member",
+        sendEmail: "yes",
+      }).success
+    ).toBe(false);
+    expect(
+      InviteCreateRequestSchema.safeParse({
+        email: "a@b.com",
+        role: "member",
+        sendEmail: false,
+      }).success
+    ).toBe(true);
+  });
+
+  it("requires sendEmail on resend and refuses unknown keys", () => {
+    expect(
+      InviteResendRequestSchema.safeParse({ sendEmail: true }).success
+    ).toBe(true);
+    expect(InviteResendRequestSchema.safeParse({}).success).toBe(false);
+    expect(
+      InviteResendRequestSchema.safeParse({ sendEmail: true, message: "hi" })
+        .success
+    ).toBe(false);
+  });
+
+  it("refuses an unknown key on create, such as a message from the inviter", () => {
+    expect(
+      InviteCreateRequestSchema.safeParse({
+        email: "a@b.com",
+        role: "member",
+        sendEmail: true,
+        message: "Join us!",
+      }).success
+    ).toBe(false);
+  });
+
+  it("accepts each delivery status, and retryAfterSeconds only as a positive integer", () => {
+    for (const status of ["sent", "failed", "rate_limited", "not_requested"]) {
+      expect(EmailDeliverySchema.safeParse({ status }).success).toBe(true);
+    }
+    expect(EmailDeliverySchema.safeParse({ status: "bounced" }).success).toBe(
+      false
+    );
+    expect(
+      EmailDeliverySchema.safeParse({
+        status: "rate_limited",
+        retryAfterSeconds: 3600,
+      }).success
+    ).toBe(true);
+    expect(
+      EmailDeliverySchema.safeParse({
+        status: "rate_limited",
+        retryAfterSeconds: 0,
+      }).success
+    ).toBe(false);
+  });
+
+  it("carries the latest send's status on a response, null when never emailed", () => {
+    expect(
+      InvitationResponseSchema.safeParse({ ...row, emailStatus: null }).success
+    ).toBe(true);
+    expect(
+      InvitationResponseSchema.safeParse({ ...row, emailStatus: "bounced" })
+        .success
+    ).toBe(true);
+    expect(InvitationResponseSchema.safeParse(row).success).toBe(false);
+  });
+
+  it("says on the list whether this server can email", () => {
+    expect(
+      InvitationListResponseSchema.safeParse({
+        invitations: [{ ...row, emailStatus: "sent" }],
+        emailEnabled: true,
+      }).success
+    ).toBe(true);
+    expect(
+      InvitationListResponseSchema.safeParse({ invitations: [] }).success
+    ).toBe(false);
   });
 });

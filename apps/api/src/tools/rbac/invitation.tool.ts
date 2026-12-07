@@ -27,7 +27,9 @@ import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 // The Settings route's own request contract (strict, a valid email), with the
 // role narrowed to what an invite allows, so the model sees admin and member.
-const InviteInput = InviteCreateRequestSchema.extend({
+// #1184: the tool takes no email choice; the server decides from whether it
+// can send.
+const InviteInput = InviteCreateRequestSchema.omit({ sendEmail: true }).extend({
   role: OrgRoleSchema.exclude(["owner"]).describe(
     "The system role they receive on accepting: admin or member"
   ),
@@ -61,7 +63,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
           const { email, role } = this.validate(input);
           const inv = await SeatService.invite(
             ctx,
-            { email, role },
+            { email, role, sendEmail: false },
             AGENT_AUDIT
           );
           return toInvitationBlockContent(inv);

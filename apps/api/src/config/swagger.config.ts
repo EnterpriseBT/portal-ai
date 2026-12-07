@@ -63,6 +63,8 @@ import {
   RbacObjectSearchResponseSchema,
   SearchResponsePayloadSchema,
   InviteCreateRequestSchema,
+  InviteResendRequestSchema,
+  EmailDeliverySchema,
   AcceptInvitationRequestSchema,
   AcceptInvitationResponseSchema,
   InvitationResponseSchema,
@@ -525,6 +527,11 @@ const orgDeleteSchemas: Record<string, unknown> = {
     InviteCreateRequestSchema,
     JSON_SCHEMA_OPTS
   ),
+  InviteResendRequest: z.toJSONSchema(
+    InviteResendRequestSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  EmailDelivery: z.toJSONSchema(EmailDeliverySchema, JSON_SCHEMA_OPTS),
   AcceptInvitationRequest: z.toJSONSchema(
     AcceptInvitationRequestSchema,
     JSON_SCHEMA_OPTS

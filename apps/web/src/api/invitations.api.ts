@@ -2,6 +2,7 @@ import type {
   InvitationListResponse,
   InvitationResponse,
   InviteCreateRequest,
+  InviteResendRequest,
   AcceptInvitationRequest,
   AcceptInvitationResponse,
 } from "@portalai/core/contracts";
@@ -41,13 +42,14 @@ export const invitations = {
       body: () => undefined,
     }),
 
-  /** Rotate the token + extend expiry; returns a fresh `inviteUrl`. */
+  /** Rotate the token + extend expiry; returns a fresh `inviteUrl`, and
+   *  emails it when `sendEmail` is set (#1184). */
   resend: () =>
-    useAuthMutation<InvitationResponse, { id: string }>({
+    useAuthMutation<InvitationResponse, { id: string } & InviteResendRequest>({
       url: (v) =>
         `/api/organization/invitations/${encodeURIComponent(v.id)}/resend`,
       method: "POST",
-      body: () => undefined,
+      body: (v) => ({ sendEmail: v.sendEmail }),
       // #847: the portal's invitation block resends too; a refusal means the
       // invitation (or the caller's access) changed, so refetch the list.
       onPermissionDenied: { invalidate: () => [queryKeys.invitations.root] },

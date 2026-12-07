@@ -60,6 +60,7 @@ describe("InviteMemberDialog", () => {
       expect(onSubmit).toHaveBeenCalledWith({
         email: "new@example.com",
         role: "member",
+        sendEmail: false,
       });
     });
   });
@@ -75,6 +76,7 @@ describe("InviteMemberDialog", () => {
       expect(onSubmit).toHaveBeenCalledWith({
         email: "enter@example.com",
         role: "member",
+        sendEmail: false,
       });
     });
   });
