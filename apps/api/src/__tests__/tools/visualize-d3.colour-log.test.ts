@@ -12,9 +12,13 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
     error: jest.fn(),
     debug: jest.fn(),
   }),
+  sanitizeError: (err: unknown) => ({ type: typeof err }),
 }));
 
 const { VisualizeD3Tool } = await import("../../tools/visualize-d3.tool.js");
+const { AiService } = await import("../../services/ai.service.js");
+const { mockModelFromGenerateText } =
+  await import("../helpers/ai-mock-model.util.js");
 
 const PROGRAM = "api.d3.select(api.container).append('svg');";
 
@@ -26,8 +30,12 @@ describe("visualize_d3 colour rejection log (#1022)", () => {
         `${PROGRAM}\napi.d3.select("svg").attr("fill", "red");`
       )
       .mockResolvedValueOnce(PROGRAM);
+    // #1172: codegen serves the chart_codegen role from the fake.
+    AiService.setModelForTesting(
+      "chart_codegen",
+      mockModelFromGenerateText(generateCode)
+    );
     const built = new VisualizeD3Tool().build("station-1", "org-1", "user-1", {
-      generateCode: generateCode as never,
       resolveSqlDelivery: (async () => ({
         kind: "inline",
         result: { rows: [{ x: 1 }] },
@@ -40,7 +48,12 @@ describe("visualize_d3 colour rejection log (#1022)", () => {
       }
     ).execute({ sql: "s", instruction: "i", summary: "One point." });
 
-    expect(info).toHaveBeenCalledTimes(1);
+    // The AI service's own ai.usage lines go through the same mocked
+    // logger; this test pins only the colour-rejection line.
+    const rejections = info.mock.calls.filter(
+      (c) => c[1] === "visualize_d3 colour literal rejected"
+    );
+    expect(rejections).toHaveLength(1);
     expect(info).toHaveBeenCalledWith(
       { tool: "visualize_d3", attempt: 0, literal: "red" },
       "visualize_d3 colour literal rejected"

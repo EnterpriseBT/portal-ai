@@ -1,7 +1,12 @@
-import { describe, it, expect, jest } from "@jest/globals";
+import { afterEach, describe, it, expect, jest } from "@jest/globals";
 
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiService,
+} from "../../services/ai.service.js";
 import { VisualizeD3Tool } from "../../tools/visualize-d3.tool.js";
 import type { VisualizeD3Deps } from "../../tools/visualize-d3.tool.js";
+import { mockModelFromGenerateText } from "../helpers/ai-mock-model.util.js";
 
 // The tool composes resolveSqlDelivery (#164) + AiService.generateCode (#269).
 // Both are injected via build()'s deps seam so the test drives the branches
@@ -44,9 +49,25 @@ const SUMMARY = "Revenue by month; it peaks in February.";
 
 type CodegenArgs = { system: string; prompt: string };
 
-function buildTool(
-  deps: VisualizeD3Deps
-): (args: ExecArgs) => Promise<Record<string, unknown>> {
+/** The tool's deps plus a fake codegen model: `generateCode` serves the
+ *  chart_codegen role (#1172: the AI service's one test hook) and sees the
+ *  call's system prompt and user prompt. */
+type TestDeps = VisualizeD3Deps & {
+  generateCode?: (a: CodegenArgs) => Promise<string>;
+};
+
+afterEach(() => AiService.clearModelsForTesting());
+
+function buildTool({
+  generateCode,
+  ...deps
+}: TestDeps): (args: ExecArgs) => Promise<Record<string, unknown>> {
+  if (generateCode) {
+    AiService.setModelForTesting(
+      "chart_codegen",
+      mockModelFromGenerateText(generateCode)
+    );
+  }
   const built = new VisualizeD3Tool().build(
     "station-1",
     "org-1",
@@ -182,6 +203,31 @@ describe("VisualizeD3Tool.execute (#269)", () => {
     expect((out.error as { code: string }).code).toBe(
       "VISUALIZE_D3_CODEGEN_FAILED"
     );
+    // #1172: the agent gets fixed copy, never the provider's text.
+    expect((out.error as { message: string }).message).toBe(
+      AI_CALL_ERROR_MESSAGES.provider_error
+    );
+  });
+
+  it("runs codegen on the chart_codegen role, with the codegen system prompt and the org (#1172)", async () => {
+    const spy = jest.spyOn(AiService, "generateText");
+    const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
+      async () => PROGRAM
+    );
+    const exec = buildTool({
+      generateCode,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    await exec({ sql: "s", instruction: "bar chart" });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "chart_codegen",
+        organizationId: "org-1",
+      })
+    );
+    expect(generateCode.mock.calls[0][0].system.length).toBeGreaterThan(0);
+    expect(generateCode.mock.calls[0][0].prompt).toMatch(/bar chart/);
+    spy.mockRestore();
   });
 
   it("empty instruction is rejected by the schema before any SQL/codegen", async () => {

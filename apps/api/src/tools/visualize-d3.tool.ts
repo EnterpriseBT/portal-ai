@@ -9,7 +9,11 @@ import {
 
 import { Tool } from "../types/tools.js";
 import { resolveSqlDelivery as defaultResolveSqlDelivery } from "./result-sink.js";
-import { AiService } from "../services/ai.service.js";
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiCallError,
+  AiService,
+} from "../services/ai.service.js";
 import { validateProgram, stripProgramFence } from "./visualize-d3.validate.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
@@ -51,7 +55,6 @@ const MAX_CODEGEN_RETRIES = 2;
 /** Injectable dependencies (test seam; mirrors the DI style used elsewhere). */
 export interface VisualizeD3Deps {
   resolveSqlDelivery?: typeof defaultResolveSqlDelivery;
-  generateCode?: typeof AiService.generateCode;
 }
 
 interface DerivedShape {
@@ -125,8 +128,17 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
   ) {
     const resolveSqlDelivery =
       deps.resolveSqlDelivery ?? defaultResolveSqlDelivery;
-    const generateCode =
-      deps.generateCode ?? AiService.generateCode.bind(AiService);
+    // Codegen runs on the chart_codegen model role (#1172): Opus 4.8 at
+    // high reasoning effort by default, which VISUALIZE_D3_UNITS_PER_CALL
+    // was sized from.
+    const generateCode = async (args: { system: string; prompt: string }) =>
+      (
+        await AiService.generateText({
+          role: "chart_codegen",
+          organizationId,
+          ...args,
+        })
+      ).result.text;
 
     return tool({
       description: this.description,
@@ -167,12 +179,16 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
             program = stripProgramFence(raw);
           } catch (err) {
             // Provider/infra error — retrying won't help; relay a typed
-            // result the agent surfaces (never throw out of execute).
+            // result the agent surfaces (never throw out of execute). The
+            // message is the AI service's fixed copy, never the provider's
+            // text (#1172).
             return {
               error: {
                 code: "VISUALIZE_D3_CODEGEN_FAILED",
                 message:
-                  err instanceof Error ? err.message : "codegen model error",
+                  err instanceof AiCallError
+                    ? err.message
+                    : AI_CALL_ERROR_MESSAGES.provider_error,
               },
             };
           }

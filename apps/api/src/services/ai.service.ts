@@ -25,8 +25,6 @@ import {
 import { environment } from "../environment.js";
 import { createLogger, sanitizeError } from "../utils/logger.util.js";
 
-const defaultGenerateText = sdkGenerateText;
-const logger = createLogger({ module: "ai-codegen" });
 const aiLogger = createLogger({ module: "ai" });
 
 type AnthropicProvider = ReturnType<typeof createAnthropic>;
@@ -67,38 +65,9 @@ export function getAnthropic(): AnthropicProvider {
 // errors at the provider. Drop-in same-tier replacement.
 const DEFAULT_MODEL = "claude-sonnet-4-6";
 
-// claude-opus-4-8 is the codegen tier for correctness-sensitive synthesis
-// subtasks (e.g. visualize_d3's D3-program generation, #269) — distinct from
-// the conversational DEFAULT_MODEL.
-const CODEGEN_MODEL = "claude-opus-4-8";
-
 export interface AiStreamResult {
   textStream: AsyncIterable<string> & ReadableStream<string>;
 }
-
-/** Reasoning-depth levels this codebase passes to the Anthropic provider.
- *  NOTE: the pinned `@ai-sdk/anthropic` (3.0.58) enum accepts only
- *  low|medium|high|max — `xhigh` exists at the API but not this SDK version,
- *  so it is deferred to a v4 upgrade (see docs/VISUALIZE_D3_TOOL.spec.md). */
-export type CodegenEffort = "low" | "medium" | "high" | "xhigh" | "max";
-
-/** Test seam mirroring spreadsheet-parsing-llm.service — the AI SDK's
- *  `generateText`, narrowed to what `generateCode` needs. */
-type GenerateTextFn = (args: {
-  model: ReturnType<AnthropicProvider>;
-  system: string;
-  prompt: string;
-  providerOptions: { anthropic: Record<string, unknown> };
-}) => Promise<{
-  text: string;
-  /** AI-SDK usage; field names differ across majors, both tolerated below. */
-  usage?: {
-    inputTokens?: number;
-    outputTokens?: number;
-    promptTokens?: number;
-    completionTokens?: number;
-  };
-}>;
 
 // ─── Model roles (#1172) ────────────────────────────────────────────────────
 //
@@ -296,56 +265,10 @@ export class AiService {
     return DEFAULT_MODEL;
   }
 
-  static get CODEGEN_MODEL() {
-    return CODEGEN_MODEL;
-  }
-
   static get providers() {
     return {
       anthropic: getAnthropic(),
     };
-  }
-
-  /**
-   * A focused single-shot text generation at a task-specific model + effort —
-   * distinct from the conversational agent loop (DEFAULT_MODEL). Reusable by
-   * any tool needing "the best model for a codegen/synthesis subtask" (#269).
-   * Returns the model's raw text (e.g. a D3 program body). Not streamed — the
-   * call is internal to one tool `execute`.
-   */
-  static async generateCode(params: {
-    system: string;
-    prompt: string;
-    model?: string;
-    effort?: CodegenEffort;
-    /** Injected for tests; defaults to the AI SDK `generateText`. */
-    generateText?: GenerateTextFn;
-  }): Promise<string> {
-    const gen = params.generateText ?? (defaultGenerateText as GenerateTextFn);
-    const model = params.model ?? CODEGEN_MODEL;
-    const { text, usage } = await gen({
-      model: getAnthropic()(model),
-      system: params.system,
-      prompt: params.prompt,
-      providerOptions: {
-        anthropic: {
-          thinking: { type: "adaptive" },
-          effort: params.effort ?? "high",
-        },
-      },
-    });
-    // #499: one line per codegen call — the measured input to the pricing
-    // model's per-call cost (replaces the modeled estimate at the next
-    // TIER_PRICING_MODEL.md re-run). Tolerant of both AI-SDK usage spellings.
-    logger.info(
-      {
-        model,
-        inputTokens: usage?.inputTokens ?? usage?.promptTokens,
-        outputTokens: usage?.outputTokens ?? usage?.completionTokens,
-      },
-      "codegen usage"
-    );
-    return text;
   }
 
   /** The model and call settings serving a role. Reads install config only. */

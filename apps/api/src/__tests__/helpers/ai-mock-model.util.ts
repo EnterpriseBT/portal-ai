@@ -206,3 +206,24 @@ export function mockModelFromGenerateObject(
     },
   } as never);
 }
+
+/** The system prompt and the user prompt of one call, separately. */
+function splitPrompt(options: CallOptions): { system: string; prompt: string } {
+  const pick = (role: string) =>
+    promptText({ prompt: options.prompt.filter((m) => m.role === role) });
+  return { system: pick("system"), prompt: pick("user") };
+}
+
+/**
+ * Bridges a `jest.fn()` that used to stand in for a text call (e.g. the old
+ * `generateCode` seam) into a mock model. The fn receives `{ system, prompt }`
+ * and resolves to the model's text; a rejection becomes the provider error.
+ */
+export function mockModelFromGenerateText(
+  fn: (args: { system: string; prompt: string }) => Promise<string>
+): MockLanguageModelV3 {
+  return new MockLanguageModelV3({
+    doGenerate: async (options: CallOptions) =>
+      textResult(await fn(splitPrompt(options))),
+  } as never);
+}
