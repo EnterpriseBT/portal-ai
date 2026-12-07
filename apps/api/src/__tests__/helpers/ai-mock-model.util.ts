@@ -227,3 +227,72 @@ export function mockModelFromGenerateText(
       textResult(await fn(splitPrompt(options))),
   } as never);
 }
+
+type CacheOptions = { anthropic?: { cacheControl?: { ttl?: string } } };
+type MarkedItem = { providerOptions?: CacheOptions };
+
+/** One `cacheControl` on a recorded request: where it sits and its TTL. */
+export interface CacheMark {
+  /** `tool:<name>`, `system:<i>`, `message:<i>` (system messages not
+   *  counted) or `request` (top-level automatic caching). */
+  at: string;
+  ttl: string;
+}
+
+const ttlOf = (item: MarkedItem | undefined): string | undefined => {
+  const control = item?.providerOptions?.anthropic?.cacheControl;
+  return control ? (control.ttl ?? "default") : undefined;
+};
+
+/**
+ * Every cache marker on one recorded model call (`doStreamCalls[i]` or
+ * `doGenerateCalls[i]`), in prompt order: tools, system messages, messages
+ * (a mark on the message or on any of its parts), then the request (#1226).
+ */
+export function cacheMarks(call: unknown): CacheMark[] {
+  const c = call as MarkedItem & {
+    prompt: Array<MarkedItem & { role: string; content: unknown }>;
+    tools?: Array<MarkedItem & { name: string }>;
+  };
+  const marks: CacheMark[] = [];
+  for (const t of c.tools ?? []) {
+    const ttl = ttlOf(t);
+    if (ttl) marks.push({ at: `tool:${t.name}`, ttl });
+  }
+  let system = 0;
+  let message = 0;
+  for (const m of c.prompt) {
+    if (m.role === "system") {
+      const ttl = ttlOf(m);
+      if (ttl) marks.push({ at: `system:${system}`, ttl });
+      system++;
+      continue;
+    }
+    const parts = Array.isArray(m.content) ? (m.content as MarkedItem[]) : [];
+    const ttl = ttlOf(m) ?? parts.map(ttlOf).find(Boolean);
+    if (ttl) marks.push({ at: `message:${message}`, ttl });
+    message++;
+  }
+  const request = ttlOf(c);
+  if (request) marks.push({ at: "request", ttl: request });
+  return marks;
+}
+
+/** A finish part's provider metadata carrying Anthropic's cache writes by
+ *  TTL, as `@ai-sdk/anthropic` passes them through. */
+export function cacheWriteMetadata(writes: { m5?: number; h1?: number }) {
+  return {
+    anthropic: {
+      usage: {
+        cache_creation: {
+          ...(writes.m5 !== undefined
+            ? { ephemeral_5m_input_tokens: writes.m5 }
+            : {}),
+          ...(writes.h1 !== undefined
+            ? { ephemeral_1h_input_tokens: writes.h1 }
+            : {}),
+        },
+      },
+    },
+  };
+}

@@ -105,7 +105,7 @@ portalEventsRouter.get(
       // Load portal + message history in one pass. The newest row tells us the
       // turn's state (#504): an `assistant` row means the turn is already
       // answered; a `user` row means a turn is pending.
-      const { portal, messages, coreMessages } =
+      const { portal, messages, coreMessages, settledMessageCount } =
         await PortalService.getPortal(portalId);
       const last = messages[messages.length - 1];
 
@@ -225,6 +225,7 @@ portalEventsRouter.get(
           stationContext,
           organizationId: portal.organizationId,
           userId: turnUserId,
+          settledMessageCount,
           sse,
         });
 

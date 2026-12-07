@@ -152,11 +152,13 @@ const pendingTurn = {
   portal: PORTAL,
   messages: [USER_ROW],
   coreMessages: [{ role: "user", content: "hi" }],
+  settledMessageCount: 0,
 };
 const answeredTurn = {
   portal: PORTAL,
   messages: [USER_ROW, ASSISTANT_ROW],
   coreMessages: [],
+  settledMessageCount: 0,
 };
 
 beforeEach(() => {
@@ -207,6 +209,18 @@ describe("fresh pending turn", () => {
     expect(mockStreamResponse).toHaveBeenCalledTimes(1);
     expect(mockReplayTurn).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  // #1226: the settled history count reaches the agent stream.
+  it("passes the portal's settled message count to the stream", async () => {
+    mockGetPortal.mockResolvedValue({ ...pendingTurn, settledMessageCount: 3 });
+    mockAcquire.mockResolvedValue(true);
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockStreamResponse.mock.calls[0]).toEqual([
+      expect.objectContaining({ settledMessageCount: 3 }),
+    ]);
   });
 
   // #1139: the turn lock now covers the portal, so the send's short claim

@@ -8,7 +8,7 @@
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
  */
 
-import { stepCountIs, type ModelMessage } from "ai";
+import { stepCountIs, type ModelMessage, type UserModelMessage } from "ai";
 
 import type {
   DeltaEvent,
@@ -117,6 +117,9 @@ export interface PortalWithMessages {
   messages: PortalMessageSelect[];
   /** Full Vercel AI SDK ModelMessage[] reconstructed from persisted blocks. */
   coreMessages: ModelMessage[];
+  /** #1226: how many leading `coreMessages` the next turn resends unchanged
+   *  (those built before the full-results window), for the cache marker. */
+  readonly settledMessageCount: number;
   /** Present when `include` contains `"pinnedResults"`. */
   pinnedBlocks?: PinnedBlockEntry[];
 }
@@ -188,12 +191,12 @@ export function endsOnSelfContainedBlocks({
 }
 
 /**
- * The reminder added to the system prompt for the step after a result that
+ * The reminder sent with the step after a result that
  * rendered a block (#1102). Walks saw the agent list the invitations or rows
  * it had just shown; Response Style alone didn't hold, so the rule is
  * repeated at the one step where a recap happens. It names the tools whose
- * results rendered (the system prompt sits before the messages, so "the
- * result above" would point nowhere), keeps the answer to a question the
+ * results rendered (naming them doesn't depend on where the reminder sits),
+ * keeps the answer to a question the
  * block holds ("Q3 revenue was $1.24M."), and, when the step ran other
  * tools, leaves their results to be explained or relayed as usual.
  */
@@ -255,8 +258,8 @@ export function changeCardReminder(
  * preambles between calls ("Let me peek at the data…", "Now charting
  * them:") after scalar results and rendered blocks alike, and in a turn's
  * first step ("Let me look up both the pending invitations…"), with
- * Response Style in the prompt; this repeats the rule at the end of the
- * system prompt on every step. Explanation isn't forbidden, only moved after
+ * Response Style in the prompt; this repeats the rule with every step's
+ * reminders. Explanation isn't forbidden, only moved after
  * the last call, and a step with no tool call (a clarifying question) is
  * untouched by it.
  */
@@ -266,24 +269,86 @@ export const NEXT_TOOL_REMINDER =
   "explanation for your reply after your last tool call.";
 
 /**
+ * The reminder for every step of a turn whose history holds tool results from
+ * earlier turns (#1071, moved by #1226). Replayed results used to carry the
+ * mark themselves (`{ fromEarlierTurn: true, result }`), which made each one
+ * differ from what its live step sent, so the turn after any tool call
+ * rewrote that history at the cache-write price instead of reading it.
+ * History now replays results byte for byte, and the mark is positional:
+ * this reminder, sent after the history, and the system prompt's rule.
+ */
+export const EARLIER_RESULTS_REMINDER =
+  "Tool results before the user's latest message come from earlier turns. " +
+  "They were true when that turn ran, not necessarily now. To list, check " +
+  "or act on something again, call the tool in this turn; never say a call " +
+  "was made this turn unless you made it in this turn.";
+
+/** Whether a step's history holds a tool result from an earlier turn: a tool
+ *  message before the user's latest message. */
+function hasEarlierToolResults(messages: readonly ModelMessage[]): boolean {
+  let latestUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") {
+      latestUser = i;
+      break;
+    }
+  }
+  return messages
+    .slice(0, Math.max(latestUser, 0))
+    .some((m) => m.role === "tool");
+}
+
+/**
+ * One step's reminders as the message sent after the step's history (#1226).
+ * It goes last so the system prompt and every message before it stay
+ * byte-identical from step to step, and keep their cache, while the
+ * reminders change. The tag tells the model the text is the app's, not the
+ * user's. It is sent for that step only and never stored.
+ */
+export function stepReminderMessage(
+  reminders: readonly string[]
+): UserModelMessage {
+  return {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `<system-reminder>\n${reminders.join("\n\n")}\n</system-reminder>`,
+      },
+    ],
+  };
+}
+
+/**
  * The `prepareStep` for a portal turn (#1102): when results of the previous
  * step rendered display blocks (built-in or a custom tool's payload, both
- * via `resolveDisplayBlock`), that step's system prompt gains
- * {@link renderedBlockReminder} naming those tools. The turn carries on, so
- * a table can still be charted. Every step, the first included, gets
- * {@link NEXT_TOOL_REMINDER}.
+ * via `resolveDisplayBlock`), that step gains {@link renderedBlockReminder}
+ * naming those tools. The turn carries on, so a table can still be charted.
+ * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
+ * reminders follow the step's messages ({@link stepReminderMessage}).
  */
-export function narrationStepPrep(system: string) {
+export function narrationStepPrep() {
   return ({
     steps,
+    messages,
   }: {
     steps: ReadonlyArray<{
       toolCalls?: ReadonlyArray<{ toolName: string }>;
       toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
     }>;
-  }): { system?: string } => {
+    messages: ModelMessage[];
+  }): { messages: ModelMessage[] } => {
+    const earlier = hasEarlierToolResults(messages);
+    const withReminders = (reminders: string[]) => ({
+      messages: [
+        ...messages,
+        stepReminderMessage(
+          earlier ? [EARLIER_RESULTS_REMINDER, ...reminders] : reminders
+        ),
+      ],
+    });
     const last = steps[steps.length - 1];
-    if (!last) return { system: `${system}\n\n${NEXT_TOOL_REMINDER}` };
+    if (!last) return withReminders([NEXT_TOOL_REMINDER]);
     // A failed call has no result, so count calls, not results.
     const calls = last.toolCalls?.length ?? last.toolResults.length;
     // Arrays included: resolveDisplayBlock renders a bare row array as a
@@ -317,7 +382,7 @@ export function narrationStepPrep(system: string) {
       reminders.push(changeCardReminder(cards, hadPlainResults));
     }
     reminders.push(NEXT_TOOL_REMINDER);
-    return { system: [system, ...reminders].join("\n\n") };
+    return withReminders(reminders);
   };
 }
 
@@ -883,13 +948,16 @@ export class PortalService {
     );
     // #726 (review): the model messages are built on access only. The UI's
     // GET reads portal + messages and never pays for the projection.
-    let coreMessages: ModelMessage[] | undefined;
+    let replay: ReconstructedMessages | undefined;
 
     const result: PortalWithMessages = {
       portal,
       messages,
       get coreMessages() {
-        return (coreMessages ??= reconstructModelMessages(messages));
+        return (replay ??= reconstructModelMessages(messages)).messages;
+      },
+      get settledMessageCount() {
+        return (replay ??= reconstructModelMessages(messages)).settledCount;
       },
     };
 
@@ -1163,6 +1231,7 @@ export class PortalService {
     stationContext,
     organizationId,
     userId,
+    settledMessageCount = 0,
     sse,
   }: {
     portalId: string;
@@ -1170,6 +1239,9 @@ export class PortalService {
     stationContext: StationContext;
     organizationId: string;
     userId: string;
+    /** #1226: leading `messages` the next turn resends unchanged; 0 places
+     *  no history cache marker. */
+    settledMessageCount?: number;
     sse: SseUtil;
   }): Promise<void> {
     const systemPrompt = buildSystemPrompt(stationContext);
@@ -1192,7 +1264,8 @@ export class PortalService {
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: narrationStepPrep(systemPrompt),
+      prepareStep: narrationStepPrep(),
+      settledMessages: settledMessageCount,
     });
     logger.info({ portalId, ...attribution }, "Agent turn started");
 
@@ -1414,30 +1487,18 @@ function storedSummary(toolName: string, content: unknown): string | null {
     : null;
 }
 
-/** Prefixes a replayed text result (see {@link replayResult}). */
-export const EARLIER_TURN_PREFIX = "[From an earlier turn]";
-
 /**
  * #726: a recent turn's tool result as the model reads it on replay — the same
  * projection the live step sent (`toModelOutput`), so the model's account of
  * a result doesn't change between turns. A row result is its stored summary.
  *
- * #1071 (adversarial walk): every replayed result is from an earlier turn,
- * and it says so. Unmarked, the model took a previous turn's `tag_list` and
- * `tag_target_list` results for this turn's ("Already done this turn"),
- * naming a station deleted since and a pack removed since. A row summary
- * already reads "[Previous … result: …]"; anything else is wrapped as
- * `{ fromEarlierTurn: true, result }`, or prefixed when it's text, and the
- * prompt says what the mark means.
+ * #1226: byte for byte what the live step sent, so the next turn reads that
+ * history from the prompt cache instead of rewriting it. That it is from an
+ * earlier turn (#1071) is said by its position, before the user's latest
+ * message: {@link EARLIER_RESULTS_REMINDER} and the system prompt's rule.
  */
 function replayResult(toolName: string, content: unknown): unknown {
-  const summary = storedSummary(toolName, content);
-  if (summary) return summary;
-  const view = toModelView(content);
-  if (view === undefined) return view;
-  return typeof view === "string"
-    ? `${EARLIER_TURN_PREFIX} ${view}`
-    : { fromEarlierTurn: true, result: view };
+  return storedSummary(toolName, content) ?? toModelView(content);
 }
 
 /**
@@ -1462,9 +1523,16 @@ function summarizeToolResult(toolName: string, content: unknown): string {
  * most recent {@link RECENT_TURNS_FULL_RESULTS} assistant messages are
  * replaced with a short summary string.
  */
+interface ReconstructedMessages {
+  messages: ModelMessage[];
+  /** #1226: model messages built from rows before the full-results cutoff.
+   *  They're already summarized, so the next turn resends them unchanged. */
+  settledCount: number;
+}
+
 function reconstructModelMessages(
   messages: PortalMessageSelect[]
-): ModelMessage[] {
+): ReconstructedMessages {
   // Determine the cutoff: only assistant messages within the last N keep
   // full tool-result payloads.
   const assistantIndices: number[] = [];
@@ -1477,8 +1545,10 @@ function reconstructModelMessages(
       : -1;
 
   const coreMessages: ModelMessage[] = [];
+  let settledCount = 0;
 
   for (let i = 0; i < messages.length; i++) {
+    if (i === cutoff) settledCount = coreMessages.length;
     const msg = messages[i];
     const blocks = (msg.blocks ?? []) as Record<string, unknown>[];
     const truncateResults = i < cutoff;
@@ -1573,10 +1643,12 @@ function reconstructModelMessages(
           ? summarizeToolResult(toolName, block.content)
           : replayResult(toolName, block.content);
 
+        // The SDK's default model output (`defaultModelOutput`), so a replay
+        // matches the live step: text for a string, else JSON, null for none.
         const output =
           typeof raw === "string"
             ? { type: "text" as const, value: raw }
-            : { type: "json" as const, value: raw };
+            : { type: "json" as const, value: raw ?? null };
 
         pendingResults.push({
           type: "tool-result",
@@ -1598,7 +1670,7 @@ function reconstructModelMessages(
     }
   }
 
-  return coreMessages;
+  return { messages: coreMessages, settledCount };
 }
 
 /**

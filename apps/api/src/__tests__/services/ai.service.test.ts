@@ -17,6 +17,8 @@ import {
 import { z } from "zod";
 
 import {
+  cacheMarks,
+  cacheWriteMetadata,
   mockErrorModel,
   mockHangingModel,
   mockObjectModel,
@@ -43,7 +45,9 @@ const {
   AiService,
   getAnthropic,
   buildAnthropicSettings,
+  cacheMarkers,
 } = await import("../../services/ai.service.js");
+const { environment } = await import("../../environment.js");
 
 /** The log payloads written under `event`. */
 const logged = (fn: jest.Mock, event: string) =>
@@ -512,6 +516,395 @@ describe("AiService model roles (#1172)", () => {
       AiService.setModelForTesting("agent", model);
       AiService.clearModelsForTesting();
       expect(AiService.resolveModel({ role: "agent" }).model).not.toBe(model);
+    });
+  });
+});
+
+describe("Prompt caching (#1226)", () => {
+  const savedSwitch = environment.AI_PROMPT_CACHING;
+  beforeEach(() => {
+    logInfo.mockReset();
+    environment.AI_PROMPT_CACHING = undefined;
+  });
+  afterEach(() => {
+    AiService.clearModelsForTesting();
+    environment.AI_PROMPT_CACHING = savedSwitch;
+  });
+
+  describe("cacheMarkers", () => {
+    const AGENT = { prefixTtl: "1h", conversationTtl: "5m" } as const;
+    const base = {
+      cache: AGENT,
+      toolNames: ["first", "last"],
+      hasSystem: true,
+      messageCount: 5,
+      settledMessages: 3,
+    };
+
+    it("plans nothing without a cache setting", () => {
+      expect(cacheMarkers({ ...base, cache: undefined })).toEqual({
+        tool: null,
+        system: false,
+        message: null,
+        tail: false,
+      });
+    });
+
+    it("marks the last tool, or none without tools", () => {
+      expect(cacheMarkers(base).tool).toBe("last");
+      expect(cacheMarkers({ ...base, toolNames: [] }).tool).toBeNull();
+    });
+
+    it("marks the system prompt only when there is one", () => {
+      expect(cacheMarkers(base).system).toBe(true);
+      expect(cacheMarkers({ ...base, hasSystem: false }).system).toBe(false);
+    });
+
+    it("marks the last settled message and each step's tail", () => {
+      expect(cacheMarkers(base)).toMatchObject({ message: 2, tail: true });
+    });
+
+    it.each([0, undefined, 5, 6])(
+      "marks no message for %p settled of 5, so the last message is never marked",
+      (settledMessages) => {
+        expect(cacheMarkers({ ...base, settledMessages }).message).toBeNull();
+      }
+    );
+
+    it("marks no history and no tail without a conversation TTL", () => {
+      expect(cacheMarkers({ ...base, cache: { prefixTtl: "5m" } })).toEqual({
+        tool: "last",
+        system: true,
+        message: null,
+        tail: false,
+      });
+    });
+
+    it("never plans more than 4 markers, the settled one before the tail", () => {
+      for (const cache of [undefined, AGENT, { prefixTtl: "5m" } as const]) {
+        for (const toolNames of [[], ["a"], ["a", "b", "c"]]) {
+          for (const hasSystem of [true, false]) {
+            for (let messageCount = 0; messageCount < 4; messageCount++) {
+              for (const settledMessages of [undefined, 0, 1, 2, 3, 4]) {
+                const plan = cacheMarkers({
+                  cache,
+                  toolNames,
+                  hasSystem,
+                  messageCount,
+                  settledMessages,
+                });
+                const explicit =
+                  Number(plan.tool !== null) +
+                  Number(plan.system) +
+                  Number(plan.message !== null) +
+                  Number(plan.tail);
+                expect(explicit).toBeLessThanOrEqual(4);
+                if (plan.message !== null) {
+                  expect(plan.message).toBeLessThan(messageCount - 1);
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+  });
+
+  const tools = {
+    first: tool({
+      description: "first tool",
+      inputSchema: z.object({}),
+      execute: async () => "one",
+    }),
+    last: tool({
+      description: "last tool",
+      inputSchema: z.object({}),
+      execute: async () => "two",
+    }),
+  };
+  const history = [
+    { role: "user" as const, content: "q1" },
+    { role: "assistant" as const, content: "a1" },
+    { role: "user" as const, content: "q2" },
+    { role: "assistant" as const, content: "a2" },
+    { role: "user" as const, content: "q3" },
+  ];
+
+  const drain = async (result: {
+    fullStream: AsyncIterable<unknown>;
+    text: PromiseLike<string>;
+  }) => {
+    for await (const part of result.fullStream) void part;
+    await result.text;
+  };
+
+  describe("stream", () => {
+    it("marks the agent's last tool, system prompt, last settled message and last message: exactly 4", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+      });
+      await drain(result);
+      expect(cacheMarks(model.doStreamCalls[0])).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:4", ttl: "5m" },
+      ]);
+    });
+
+    it("marks only the base of a later step's split system prompt", async () => {
+      const model = mockStreamModel([
+        toolCallStep("first", {}),
+        textStep("done"),
+      ]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+        stopWhen: stepCountIs(3),
+        prepareStep: ({ stepNumber }) => ({
+          system: [
+            { role: "system" as const, content: "base prompt" },
+            { role: "system" as const, content: `reminder ${stepNumber}` },
+          ],
+        }),
+      });
+      await drain(result);
+      expect(model.doStreamCalls).toHaveLength(2);
+      const step1 = model.doStreamCalls[1];
+      expect(cacheMarks(step1)).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:6", ttl: "5m" },
+      ]);
+      const systems = step1.prompt.filter((m) => m.role === "system");
+      expect(systems.map((m) => m.content)).toEqual([
+        "base prompt",
+        "reminder 1",
+      ]);
+    });
+
+    it("marks 3 when no history is settled yet", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 0,
+      });
+      await drain(result);
+      expect(cacheMarks(model.doStreamCalls[0]).map((m) => m.at)).toEqual([
+        "tool:last",
+        "system:0",
+        "message:4",
+      ]);
+    });
+
+    // Code review: a per-step reminder must come after every marker, or a
+    // changed reminder breaks the history's cache. A message prepareStep
+    // appends is never marked; the step's last real message is.
+    it("marks the step's last input message, not a message prepareStep appends", async () => {
+      const model = mockStreamModel([
+        toolCallStep("first", {}),
+        textStep("done"),
+      ]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+        stopWhen: stepCountIs(3),
+        prepareStep: ({ messages, stepNumber }) => ({
+          messages: [
+            ...messages,
+            { role: "user" as const, content: `reminder ${stepNumber}` },
+          ],
+        }),
+      });
+      await drain(result);
+      expect(model.doStreamCalls).toHaveLength(2);
+      expect(cacheMarks(model.doStreamCalls[0])).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:4", ttl: "5m" },
+      ]);
+      // Step 1: 5 history + the tool call + its result, then the reminder.
+      expect(cacheMarks(model.doStreamCalls[1])).toEqual([
+        { at: "tool:last", ttl: "1h" },
+        { at: "system:0", ttl: "1h" },
+        { at: "message:2", ttl: "5m" },
+        { at: "message:6", ttl: "5m" },
+      ]);
+      const last = model.doStreamCalls[1].prompt.at(-1) as {
+        content: Array<{ text?: string }>;
+      };
+      expect(last.content[0].text).toBe("reminder 1");
+    });
+
+    it("places no tail marker when prepareStep replaces the step's messages", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+        prepareStep: () => ({
+          messages: [{ role: "user" as const, content: "something else" }],
+        }),
+      });
+      await drain(result);
+      expect(cacheMarks(model.doStreamCalls[0]).map((m) => m.at)).toEqual([
+        "tool:last",
+        "system:0",
+      ]);
+    });
+
+    it("marks nothing for a role without a cache setting", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("api_field_classifier", model);
+      const { result } = AiService.stream({
+        role: "api_field_classifier",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+      });
+      await drain(result);
+      expect(cacheMarks(model.doStreamCalls[0])).toEqual([]);
+    });
+
+    it("keeps a tool's and a message's own provider options", async () => {
+      const model = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", model);
+      const keep = { other: { keep: true } };
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history.map((m, i) =>
+          i === 2 ? { ...m, providerOptions: keep } : m
+        ),
+        tools: { ...tools, last: { ...tools.last, providerOptions: keep } },
+        settledMessages: 3,
+      });
+      await drain(result);
+      const call = model.doStreamCalls[0] as unknown as {
+        tools: Array<{ name: string; providerOptions?: unknown }>;
+        prompt: Array<{ role: string; providerOptions?: unknown }>;
+      };
+      const marked = {
+        other: { keep: true },
+        anthropic: {
+          cacheControl: { type: "ephemeral", ttl: expect.any(String) },
+        },
+      };
+      expect(
+        call.tools.find((t) => t.name === "last")?.providerOptions
+      ).toEqual(marked);
+      const messages = call.prompt.filter((m) => m.role !== "system");
+      expect(messages[2].providerOptions).toEqual(marked);
+    });
+
+    it("marks nothing anywhere when AI_PROMPT_CACHING is off", async () => {
+      environment.AI_PROMPT_CACHING = "off";
+      const agent = mockStreamModel([textStep("ok")]);
+      AiService.setModelForTesting("agent", agent);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        settledMessages: 3,
+      });
+      await drain(result);
+      expect(cacheMarks(agent.doStreamCalls[0])).toEqual([]);
+
+      const codegen = mockTextModel("x");
+      AiService.setModelForTesting("chart_codegen", codegen);
+      await AiService.generateText({
+        role: "chart_codegen",
+        system: "sys",
+        prompt: "p",
+      });
+      expect(cacheMarks(codegen.doGenerateCalls[0])).toEqual([]);
+    });
+
+    it("logs uncached tokens and cache writes by TTL, summed over steps", async () => {
+      const first = toolCallStep("first", {}, "call-1", {
+        input: 10,
+        cacheRead: 4,
+      });
+      (first[first.length - 1] as Record<string, unknown>).providerMetadata =
+        cacheWriteMetadata({ h1: 900, m5: 100 });
+      const second = textStep("done", { input: 10, cacheRead: 4 });
+      (second[second.length - 1] as Record<string, unknown>).providerMetadata =
+        cacheWriteMetadata({ m5: 50 });
+      AiService.setModelForTesting("agent", mockStreamModel([first, second]));
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "base prompt",
+        messages: history,
+        tools,
+        stopWhen: stepCountIs(3),
+      });
+      await drain(result);
+      expect(logged(logInfo, "ai.usage")[0]).toMatchObject({
+        inputTokens: 20,
+        uncachedInputTokens: 12,
+        cacheReadTokens: 8,
+        cacheWrite5mTokens: 150,
+        cacheWrite1hTokens: 900,
+      });
+    });
+  });
+
+  describe("generateText and generateObject", () => {
+    it("marks only chart_codegen's system prompt, for 5 minutes, and keeps its reasoning options", async () => {
+      const model = mockTextModel("x");
+      AiService.setModelForTesting("chart_codegen", model);
+      await AiService.generateText({
+        role: "chart_codegen",
+        system: "sys",
+        prompt: "p",
+      });
+      const call = model.doGenerateCalls[0];
+      expect(cacheMarks(call)).toEqual([{ at: "system:0", ttl: "5m" }]);
+      expect(call.providerOptions).toEqual({
+        anthropic: { thinking: { type: "adaptive" }, effort: "high" },
+      });
+    });
+
+    it("logs null cache writes when the provider reports none", async () => {
+      AiService.setModelForTesting(
+        "api_transform_suggester",
+        mockObjectModel({ answer: "a" }, { input: 12, output: 3 })
+      );
+      await AiService.generateObject({
+        role: "api_transform_suggester",
+        schema: z.object({ answer: z.string() }),
+        prompt: "p",
+      });
+      expect(logged(logInfo, "ai.usage")[0]).toMatchObject({
+        uncachedInputTokens: 12,
+        cacheWrite5mTokens: null,
+        cacheWrite1hTokens: null,
+      });
     });
   });
 });

@@ -1151,11 +1151,13 @@ export function buildSystemPrompt(rawContext: StationContext): string {
       "names one and it's still live, or re-run the query.",
     // #1071 (adversarial walk): a replayed result was read as this turn's
     // ("Already done this turn"), so a deleted station and a removed pack
-    // were reported from history. History marks those results; this says
-    // what the mark means.
-    "- **An earlier turn's result is history, not the current state.** A " +
-      "result marked `fromEarlierTurn`, `[From an earlier turn]` or " +
-      '"[Previous … result …]" was true when that turn ran; objects may ' +
+    // were reported from history. #1226: replayed results are no longer
+    // marked one by one (the mark broke the prompt cache); their position
+    // says it, repeated each step by EARLIER_RESULTS_REMINDER.
+    "- **An earlier turn's result is history, not the current state.** " +
+      "Every tool result before the user's latest message, including one " +
+      'that reads "[Previous … result …]", came from an earlier turn and ' +
+      "was true when that turn ran; objects may " +
       "have been created, changed, deleted or unshared since, and a tool may " +
       "no longer be in this session. When the user asks again to list, find, " +
       "check or act on something, call the tool again in this turn. Never " +

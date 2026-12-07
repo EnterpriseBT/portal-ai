@@ -94,6 +94,8 @@ export const environment = {
   AI_MODEL_API_TRANSFORM_SUGGESTER:
     process.env.AI_MODEL_API_TRANSFORM_SUGGESTER,
   AI_MODEL_VIEW_FILTER_SUGGESTER: process.env.AI_MODEL_VIEW_FILTER_SUGGESTER,
+  // #1226: "off" stops every role asking the provider to cache prompts.
+  AI_PROMPT_CACHING: process.env.AI_PROMPT_CACHING,
   // Tavily configuration
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,

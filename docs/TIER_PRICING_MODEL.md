@@ -13,8 +13,10 @@ All rates fetched from the official pricing pages on the as-of date. Anthropic m
 | Sonnet 4.6 input (agent turns) | 1M tokens | $3.00 | platform.claude.com/docs/en/about-claude/pricing | 2026-09-02 |
 | Sonnet 4.6 output | 1M tokens | $15.00 | same | 2026-09-02 |
 | Sonnet 4.6 cache read / write (5m) | 1M tokens | $0.30 / $3.75 | same | 2026-09-02 |
+| Sonnet 4.6 cache write (1h) | 1M tokens | $6.00 (2× input) | same | 2026-12-07 |
 | Opus 4.8 input (`visualize_d3` codegen) | 1M tokens | $5.00 | same | 2026-09-02 |
 | Opus 4.8 output | 1M tokens | $25.00 | same | 2026-09-02 |
+| Opus 4.8 cache read / write (5m) | 1M tokens | $0.50 / $6.25 | same | 2026-12-07 |
 | Tavily basic search (`web_search`) | 1 search = 1 credit | $0.008 | tavily.com/pricing + docs.tavily.com/documentation/api-credits | 2026-09-02 |
 | Tavily advanced search | 1 search = 2 credits | $0.016 | same | 2026-09-02 |
 | Tavily free tier | credits/mo | 1,000 | tavily.com/pricing | 2026-09-02 |
@@ -75,7 +77,25 @@ FROM (SELECT period_id, cost_class, organization_id, SUM(units) AS units
       FROM tool_usage_ledger GROUP BY 1,2,3) t GROUP BY 1,2;
 ```
 
-**Per-turn Sonnet cost** (the unmetered exposure — #495 discovery Decision 1: nothing bounds turns per org; `stopWhen: stepCountIs(10)` bounds steps *per turn* only, `portal.service.ts:697-704`). Derivation, all estimates pending real token telemetry (the `ai.usage` log, role `agent`, now records each turn's total tokens and step count, #1172): a typical turn ≈ 12K cache-read ($0.0036) + 2K fresh input ($0.006) + 3K cache write ($0.0113) + 0.9K output ($0.0135) ≈ **$0.035/turn**; a heavy turn (multi-step tool use, long history) ≈ **$0.08/turn**; light ≈ $0.02.
+**Per-turn Sonnet cost** (the unmetered exposure: `stopWhen: [stepCountIs(10), …]` bounds steps *per turn* only, `portal.service.ts:1212`; the tier's `agentTurnsPerDay` bounds turns, #498).
+
+**Measured 2026-12-07 (#1226 smoke walk, local, Playground station, 13 toolpacks).** The agent caches its tools and system prompt for 1h and its settled history for 5m; codegen caches its system prompt for 5m. Tokens are from `ai.usage`; dollars at §1's rates.
+
+| Call | Steps | Uncached in | Cache read | Write 5m | Write 1h | Out | $ |
+|---|---|---|---|---|---|---|---|
+| Agent, **cold** (first turn on this prefix in an hour) | 2 | 4 | 37,780 | 471 | 37,403 | 62 | **0.239** |
+| Agent, warm follow-up | 1 | 3 | 37,780 | 142 | 0 | 19 | 0.012 |
+| Agent, warm, after a 6-minute gap | 2 | 4 | 75,355 | 643 | 0 | 59 | 0.026 |
+| Agent, warm, chart turn (new portal, same station) | 2 | 4 | 74,806–75,197 | 2,393–2,961 | 0 | 245–295 | 0.035–0.038 |
+| `chart_codegen` (Opus 4.8), cold | — | 257 | 0 | 2,003 | 0 | 1,157 | 0.043 |
+| `chart_codegen`, warm | — | 328–357 | 2,003 | 0 | 0 | 1,000–1,299 | 0.028–0.035 |
+
+What the walk shows:
+
+- **The prefix is ~37K tokens** (13 toolpacks' schemas plus the system prompt), and it is shared by every portal on a station with the same toolpacks: the second portal's first turn read the first portal's prefix.
+- **Before #1226 every turn paid the cold price**: about 78K uncached tokens for a 2-step turn, ≈ **$0.235**. The 2026-09-02 estimate of $0.035 (12K cached + 2K fresh) was never what prod paid.
+- **A warm turn costs $0.012–0.04.** A cold turn costs ≈ $0.24, the same as before the fix: the 1h write at 2× costs what one uncached read of the prefix did.
+- **Turn cost is therefore a mix:** `turnCost = f × $0.24 + (1 − f) × $0.03`, where `f` is the share of turns that start cold (first turn on a station's prefix in an hour). Interactive sessions keep `f` low; one turn a day per station makes it 1. A `visualize_d3` call adds $0.03–0.04 of codegen ($0.06 when it regenerates once), inside the 80-unit basis in §1.
 
 Scenario parameters (2026-09-02 pass — **all estimates**; the ledger is pre-traction, so "expected" is a stated assumption about a plausibly-active org of each tier's kind, not a measurement):
 
@@ -106,6 +126,16 @@ Thresholds (**confirmed by the operator 2026-09-02**, as proposed in the spec):
 ## 5. Per-tier results (2026-09-02 pass)
 
 Computed at the **proposed** prices and allocations in §6 (netRevenue: $29 → $27.86; $99 → $95.83). Three structural findings frame the table:
+
+> **#1226 re-run (2026-12-07), measured turn cost (§3).** `turnCost = f × $0.24 + (1 − f) × $0.03`, so `f = 0.1` gives $0.051 and `f = 0.2` gives $0.072. Expected uses §3's turns and gated-tool costs; the ceiling uses #498's turn caps × 30 days, with every turn cold ($0.24), plus #499's tool ceilings.
+>
+> | Tier | expectedCost (f = 0.1 / 0.2) | Margin @ expected | ceiling (all cold) | T1 (80%) | T2 (≤ 2× price) | T3 |
+> |---|---|---|---|---|---|---|
+> | standard | $5.45 / $7.55 | — | 9×30×0.24 + 4.08 = **$68.9** | — | — | expected **fails** $5; worst far over $25 |
+> | plus ($29) | $7.63 / $10.36 | 72.6% / 62.8% | 13×30×0.24 + 25.50 = **$119.1** | **fail** | **fail** (> $58) | — |
+> | pro ($99) | $25.40 / $33.80 | 73.5% / 64.7% | 26×30×0.24 + 135 = **$322.2** | **fail** | **fail** (> $198) | — |
+>
+> T1 holds only if nearly every turn is warm (`f` ≈ 0.02 for plus: $0.035/turn). These failures are not caused by #1226: before it, every turn cost the cold price, so the 2026-09-02 pass understated turn cost about 7×. Caching cuts a warm turn ~90%; it can't cut the first turn on a prefix. The levers are the prefix's size (~37K tokens of tool schemas and system prompt), the turn caps, and the prices. Each one is a decision for its own ticket (§6).
 
 > **#498 update (2026-09-03):** the loop is no longer unbounded — every self-serve tier now carries an un-charged send ceiling (`agentTurnsPerMin`/`agentTurnsPerDay`: 3/9 standard, 5/13 plus, 10/26 pro; enterprise null). Bounded heavy-LLM terms at $0.08/turn: standard 9×30×0.08 = **$21.60** (+ gated tools ≈ $4.1 ⇒ worst ≈ **$25.7**, a hair over the $25 T3 budget — accepted and stated, one catalog number from strict-under); plus 13×30×0.08 = $31.20 + $25.50 ⇒ **$56.7 ≤ $58 (T2 pass)**; pro 26×30×0.08 = $62.40 + $135 ⇒ **$197.4 ≤ $198 (T2 pass)**. Findings 1–3 below are preserved as the record of the pre-#498 state.
 
@@ -149,6 +179,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
   - **Annual prices** — **rejected(premature):** one subscriber; checkout/site-config/plan cards assume one price per tier, so annual is real plumbing for zero retention benefit today. Revisit at ≥20 paying orgs.
   - **Top-up credit packs** — **rejected(premature):** hard-deny + the upgrade ladder is sufficient until quota denials actually appear in the ledger. Revisit on first organic `TOOL_USAGE_QUOTA_EXCEEDED` from a paying org.
   - **Per-seat pricing** — out of scope here (#198 RBAC), but noted as the durable fix: LLM cost scales with users, and org-flat pricing cannot track it forever.
+- **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps, the prices, and shrinking the ~37K-token prefix (the cold-turn cost) against T1–T3.
 - **T4 custom-deal floor:** quote ≥ heavy-scenario variable cost at the negotiated allocations **+ $20/mo fixed share**, computed from this model at deal time.
 - **`rbac_management` pack entitlement (2026-09-23, #629):** the new RBAC-admin toolpack is **baseline on every tier** (added to `standard` + `plus`; `pro`/`enterprise` include it via the all-packs spread). Margin-neutral — every tool is `free`-class and touches no vendor cost. It is not gated by tier *availability* because member-role assignment and object sharing (two of its tools) are not custom-RBAC features and must work on every tier, mirroring the app UI; the custom-RBAC-authoring tools (policy/role/group) self-gate on the separate **`customRbac` entitlement** (enterprise-only today) at the service layer, returning a surfaced `TOOL_PERMISSION_DENIED` on tiers without it. So pack availability ≠ operation entitlement here — deliberately.
 
