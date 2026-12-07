@@ -5,25 +5,13 @@ import { AnalyticsService } from "../services/analytics.service.js";
 import { Tool } from "../types/tools.js";
 
 const InputSchema = z.object({
-  cost: z
-    .number()
-    .positive()
-    .describe("Initial cost / book value of the asset."),
-  salvage: z
-    .number()
-    .nonnegative()
-    .describe("Estimated salvage value at the end of life."),
-  life: z
-    .number()
-    .int()
-    .positive()
-    .describe("Useful life in periods (typically years)."),
+  cost: z.number().positive().describe("Initial cost of the asset."),
+  salvage: z.number().nonnegative().describe("Salvage value at end of life."),
+  life: z.number().int().positive().describe("Useful life in periods."),
   method: z
     .enum(["straight_line", "declining_balance", "double_declining_balance"])
     .describe(
-      "straight_line: (cost - salvage) / life per period. " +
-        "declining_balance: 1/life rate applied to current book value, never below salvage. " +
-        "double_declining_balance: 2/life rate applied to current book value, never below salvage."
+      "Declining methods apply factor/life to the current book value, never below salvage."
     ),
   period: z
     .number()
@@ -31,15 +19,13 @@ const InputSchema = z.object({
     .positive()
     .optional()
     .describe(
-      "Optional 1-indexed period to return a single row for. When omitted, the full schedule is returned."
+      "A 1-indexed period to return alone. Omit for the full schedule."
     ),
   factor: z
     .number()
     .positive()
     .optional()
-    .describe(
-      "Override factor for declining_balance / double_declining_balance (default 1 and 2 respectively)."
-    ),
+    .describe("Declining-balance factor (default 1, or 2 for double)."),
 });
 
 export class DepreciationTool extends Tool<typeof InputSchema> {

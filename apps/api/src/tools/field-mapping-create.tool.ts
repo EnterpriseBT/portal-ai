@@ -41,13 +41,8 @@ const ItemSchema = z.object({
         "normalizedKey must NOT start with `c_` — the system reserves that prefix for the physical wide-table column name and adds it automatically. Use the base name (e.g. `diameter_avg_km`, not `c_diameter_avg_km`). The resulting wide column will be `c_<normalizedKey>`.",
     })
     .describe(
-      "The base snake_case key for the field (e.g. `diameter_avg_km`). " +
-        "**Do NOT prefix with `c_`** — the system reserves that prefix for " +
-        "the physical wide-table column name (`c_<normalizedKey>`) and " +
-        "adds it automatically. When you see a column rendered as " +
-        "`c_diameter_avg_km` in `station_context.columns[].wideColumnName`, " +
-        "the corresponding `key` is `diameter_avg_km`, not " +
-        "`c_diameter_avg_km`."
+      "Base snake_case key, e.g. `diameter_avg_km`. **No `c_` prefix**: " +
+        "the system adds it for the wide column (`c_<normalizedKey>`)."
     ),
   required: z.boolean().optional().describe("Whether this field is required"),
   defaultValue: z
@@ -89,7 +84,7 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
   slug = "field_mapping_create";
   name = "Field Mapping Create Tool";
   description =
-    "Creates one or more field mappings between source fields and column definitions. Accepts 1–100 items. An existing mapping key is refused; use `field_mapping_update` to change it. Get valid `columnDefinitionId`s from `station_context` (the `columnDefinitions` catalog) — map an entity's columns here before creating records, or those records won't be queryable. Needs write permission on the entity; read alone is refused.";
+    "Creates field mappings from source fields to column definitions (1–100). An existing key is refused; use `field_mapping_update`. Take `columnDefinitionId`s from `station_context`'s `columnDefinitions`, and map an entity's columns before creating records, or they won't be queryable. Needs write permission on the entity; read alone is refused.";
 
   get schema() {
     return InputSchema;

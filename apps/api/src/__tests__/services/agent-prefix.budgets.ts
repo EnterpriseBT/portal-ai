@@ -18,12 +18,12 @@ import type { StationContext } from "../../prompts/system.prompt.js";
 /** Every built-in tool in the widest surface, system tools included. */
 // Measured 2026-12-07, before any trim.
 export const TOOL_CHAR_BUDGETS: Record<string, number> = {
-  amortize: 1300,
-  bond_math: 1550,
+  amortize: 1_000, // trimmed (slice 5)
+  bond_math: 1_300, // trimmed (slice 5)
   bulk_geocode_records: 1450,
-  cluster: 1850,
-  connector_entity_create: 1050,
-  connector_entity_delete: 850,
+  cluster: 1_750, // shared compute input trimmed (slice 5)
+  connector_entity_create: 1_000, // trimmed (slice 5)
+  connector_entity_delete: 800, // trimmed (slice 5)
   connector_entity_update: 750,
   curated_view_attach: 1200,
   curated_view_create: 2450,
@@ -35,15 +35,15 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_share: 1950,
   curated_view_update: 2200,
   current_time: 550,
-  depreciation: 1450,
+  depreciation: 1_150, // trimmed (slice 5)
   display_entity_records: 1900,
-  entity_record_create: 1100,
-  entity_record_delete: 750,
-  entity_record_update: 1100,
-  field_mapping_create: 2300,
-  field_mapping_delete: 800,
-  field_mapping_update: 1800,
-  forecast: 2_400, // trimmed (slice 4)
+  entity_record_create: 1_000, // trimmed (slice 5)
+  entity_record_delete: 700, // trimmed (slice 5)
+  entity_record_update: 1_000, // trimmed (slice 5)
+  field_mapping_create: 1_900, // trimmed (slice 5)
+  field_mapping_delete: 750, // trimmed (slice 5)
+  field_mapping_update: 1_500, // trimmed (slice 5)
+  forecast: 2_300, // shared compute input trimmed (slice 5)
   geocode: 550,
   grant_list: 550,
   grant_revoke: 800,
@@ -58,7 +58,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   invitation_revoke: 450,
   invitation_show: 500,
   irr: 400,
-  logistic_regression: 1700,
+  logistic_regression: 1_550, // shared compute input trimmed (slice 5)
   member_invite: 850,
   member_list: 500,
   member_remove: 500,
@@ -70,8 +70,8 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   policy_delete: 450,
   policy_list: 350,
   policy_update: 1450,
-  portfolio_metrics: 2_300, // trimmed (slice 4)
-  regression: 2100,
+  portfolio_metrics: 2_150, // shared compute input trimmed (slice 5)
+  regression: 2_000, // shared compute input trimmed (slice 5)
   resolve_identity: 850,
   reverse_geocode: 550,
   role_create: 550,
@@ -89,15 +89,15 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   tag_target_list: 1050,
   tag_unassign: 1300,
   tag_update: 700,
-  technical_indicator: 1950,
+  technical_indicator: 1_450, // trimmed (slice 5)
   transform_entity_records: 6_900, // trimmed (slice 4)
-  tvm: 1250,
-  var_cvar: 1500,
+  tvm: 1_000, // trimmed (slice 5)
+  var_cvar: 1_150, // trimmed (slice 5)
   visualize_d3: 1350,
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
-  xirr: 900,
-  xnpv: 850,
+  xirr: 700, // trimmed (slice 5)
+  xnpv: 750, // trimmed (slice 5)
 };
 
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */

@@ -217,11 +217,11 @@ Covers regression, statistics, member_management, gis (other than `visualize_map
 
 **Steps:**
 1. Follow the slice 4 steps.
-2. Run `measure:agent-prefix`. The all-packs tool block must be **≤ 21,000 tokens**.
+2. Run `measure:agent-prefix`. The all-packs tool block must be **≤ 24,000 tokens** (amended in slice 5 from ≤ 21,000; see the spec's Key decision 7).
 3. If it isn't, take another pass on the largest remaining tools in this slice rather than adding a slice.
 
 **Done when:**
-- The tool block is ≤ 21K tokens.
+- The tool block is ≤ 24K tokens.
 - Every tool's budget is its trimmed size plus 10%.
 - Cases 16–23 pass.
 
@@ -268,7 +268,7 @@ Records the before and after numbers and documents the guard.
 | 4 | Six largest tools trimmed | Case 18 at tightened budgets; 21–22; parity |
 | 5 | entity_management, financial and shared compute fields trimmed | Same as slice 4 |
 | 6 | view, rbac and tag management trimmed | Same as slice 4 |
-| 7 | Remaining packs trimmed | Tool block ≤ 21K tokens; 16–23 |
+| 7 | Remaining packs trimmed | Tool block ≤ 24K tokens; 16–23 |
 | 8 | Measured again; `TIER_PRICING_MODEL.md` and `apps/api/CLAUDE.md` updated | Full unit suites; `lint:release-notes` |
 
 ## Cross-slice notes

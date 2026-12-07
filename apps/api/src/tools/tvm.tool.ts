@@ -7,41 +7,27 @@ import { Tool } from "../types/tools.js";
 const InputSchema = z.object({
   op: z
     .enum(["pv", "fv", "pmt", "rate", "nper"])
-    .describe(
-      "Which TVM quantity to solve for. Provide all the other TVM inputs."
-    ),
+    .describe("The quantity to solve for; give the others."),
   rate: z
     .number()
     .optional()
     .describe(
-      "Per-period interest rate as decimal (e.g. 0.005 for 0.5%/period). Required for op = pv | fv | pmt | nper."
+      "Per-period rate as a decimal (0.005 = 0.5%). Not for op = rate."
     ),
-  nper: z
-    .number()
-    .optional()
-    .describe("Number of periods. Required for op = pv | fv | pmt | rate."),
+  nper: z.number().optional().describe("Number of periods. Not for op = nper."),
   pmt: z
     .number()
     .optional()
-    .describe(
-      "Periodic payment (cash outflow is negative by convention). Required for op = pv | fv | nper | rate."
-    ),
-  pv: z
-    .number()
-    .optional()
-    .describe("Present value. Required for op = fv | pmt | nper | rate."),
+    .describe("Periodic payment, negative for an outflow. Not for op = pmt."),
+  pv: z.number().optional().describe("Present value. Not for op = pv."),
   fv: z
     .number()
     .optional()
-    .describe(
-      "Future value (default 0 for op = pv | pmt | nper). Required for op = rate."
-    ),
+    .describe("Future value (default 0). Required for op = rate."),
   guess: z
     .number()
     .optional()
-    .describe(
-      "Initial-guess rate for the iterative solver (default 0.1). Only used for op = rate."
-    ),
+    .describe("Solver starting rate for op = rate (default 0.1)."),
 });
 
 export class TvmTool extends Tool<typeof InputSchema> {
