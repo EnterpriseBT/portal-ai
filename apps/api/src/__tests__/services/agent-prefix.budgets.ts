@@ -25,15 +25,15 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   connector_entity_create: 1_000, // trimmed (slice 5)
   connector_entity_delete: 800, // trimmed (slice 5)
   connector_entity_update: 750,
-  curated_view_attach: 1200,
-  curated_view_create: 2450,
-  curated_view_delete: 550,
-  curated_view_detach: 900,
-  curated_view_entity_list: 900,
-  curated_view_get: 600,
+  curated_view_attach: 900, // trimmed (slice 6)
+  curated_view_create: 2_350, // trimmed (slice 6)
+  curated_view_delete: 500, // trimmed (slice 6)
+  curated_view_detach: 800, // trimmed (slice 6)
+  curated_view_entity_list: 850, // trimmed (slice 6)
+  curated_view_get: 550, // trimmed (slice 6)
   curated_view_list: 850,
-  curated_view_share: 1950,
-  curated_view_update: 2200,
+  curated_view_share: 1_800, // trimmed (slice 6)
+  curated_view_update: 2_150, // trimmed (slice 6)
   current_time: 550,
   depreciation: 1_150, // trimmed (slice 5)
   display_entity_records: 1900,
@@ -46,49 +46,49 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   forecast: 2_300, // shared compute input trimmed (slice 5)
   geocode: 550,
   grant_list: 550,
-  grant_revoke: 800,
-  grant_share: 1650,
-  group_create: 700,
-  group_delete: 400,
+  grant_revoke: 700, // trimmed (slice 6)
+  grant_share: 1_550, // trimmed (slice 6)
+  group_create: 600, // trimmed (slice 6)
+  group_delete: 300, // trimmed (slice 6)
   group_list: 300,
-  group_set_members: 750, // +88: the read-first rule moved in (slice 3)
-  group_update: 650,
+  group_set_members: 650, // trimmed (slice 6)
+  group_update: 600, // trimmed (slice 6)
   hypothesis_test: 2350,
   invitation_list: 250,
-  invitation_revoke: 450,
+  invitation_revoke: 400, // trimmed (slice 6)
   invitation_show: 500,
   irr: 400,
   logistic_regression: 1_550, // shared compute input trimmed (slice 5)
   member_invite: 850,
-  member_list: 500,
-  member_remove: 500,
-  member_set_groups: 750, // +88: the read-first rule moved in (slice 3)
-  member_set_roles: 1_050, // +88: the read-first rule moved in (slice 3)
+  member_list: 350, // trimmed (slice 6)
+  member_remove: 450, // trimmed (slice 6)
+  member_set_groups: 700, // trimmed (slice 6)
+  member_set_roles: 800, // trimmed (slice 6)
   npv: 500,
   platform_help: 1550,
-  policy_create: 1450,
-  policy_delete: 450,
+  policy_create: 1_400, // trimmed (slice 6)
+  policy_delete: 400, // trimmed (slice 6)
   policy_list: 350,
-  policy_update: 1450,
+  policy_update: 1_350, // trimmed (slice 6)
   portfolio_metrics: 2_150, // shared compute input trimmed (slice 5)
   regression: 2_000, // shared compute input trimmed (slice 5)
   resolve_identity: 850,
   reverse_geocode: 550,
-  role_create: 550,
-  role_delete: 450,
+  role_create: 500, // trimmed (slice 6)
+  role_delete: 350, // trimmed (slice 6)
   role_list: 350,
-  role_update: 600,
+  role_update: 550, // trimmed (slice 6)
   seat_usage: 300,
   sql_query: 1_500, // trimmed (slice 4)
   station_context: 1_700, // trimmed (slice 4)
   station_list: 1000,
-  tag_assign: 1300,
-  tag_create: 600,
-  tag_delete: 550,
-  tag_list: 1300,
-  tag_target_list: 1050,
-  tag_unassign: 1300,
-  tag_update: 700,
+  tag_assign: 1_150, // trimmed (slice 6)
+  tag_create: 550, // trimmed (slice 6)
+  tag_delete: 500, // trimmed (slice 6)
+  tag_list: 1_150, // trimmed (slice 6)
+  tag_target_list: 850, // trimmed (slice 6)
+  tag_unassign: 1_150, // trimmed (slice 6)
+  tag_update: 650, // trimmed (slice 6)
   technical_indicator: 1_450, // trimmed (slice 5)
   transform_entity_records: 6_900, // trimmed (slice 4)
   tvm: 1_000, // trimmed (slice 5)

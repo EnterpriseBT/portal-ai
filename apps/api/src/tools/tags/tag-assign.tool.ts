@@ -22,7 +22,7 @@ export class TagAssignTool extends Tool<typeof TagAssignmentInputSchema> {
   slug = "tag_assign";
   name = "tag_assign";
   description =
-    "Adds tags to objects: tagIds (from tag_list) and targets, each { type, id } with type entity, station, pin, connector_instance or curated_view. Objects of different types can go in one call (up to 10 tags and 50 objects). Every object and tag is checked first; if the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned. The chat shows the result as a change card.";
+    "Adds tags (from tag_list) to objects, each { type, id }. Objects of different types can go in one call (up to 10 tags and 50 objects). If the user can't edit any one object, nothing is applied. Each pair reports assigned or already_assigned.";
 
   get schema() {
     return TagAssignmentInputSchema;

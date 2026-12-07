@@ -54,7 +54,7 @@ export class CuratedViewUpdateTool extends Tool<typeof InputSchema> {
   slug = "curated_view_update";
   name = "curated_view_update";
   description =
-    "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows (by column key). The view's key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter. The chat shows the result as a change card.";
+    "Edits a curated view: its label, description, row filter (structured or SQL; setting one clears the other) or the full set of columns it shows. Its key and entity can't change. The user must be allowed to edit the view, and to read its entity to change its columns or filter.";
 
   get schema() {
     return InputSchema;

@@ -15,7 +15,7 @@ const SetRolesInput = z.object({
     .array(z.string().min(1))
     .min(1)
     .describe(
-      "The complete set of role slugs to assign; it replaces the member's current roles, so include the ones they keep (their current roleSlugs are in member_list). System roles are owner, admin and member; custom role slugs come from member_list or role_list. At least one, and at least one system role."
+      "The complete set of role slugs, including the ones they keep (current roleSlugs are in member_list). System roles are owner, admin and member; custom slugs come from role_list. At least one system role."
     ),
 });
 const RemoveInput = z
@@ -40,7 +40,7 @@ export class MemberListTool extends Tool<typeof ListInput> {
   slug = "member_list";
   name = "member_list";
   description =
-    "Lists the organization's members with each member's userId, email, name, system roles, all role slugs, and group ids. Use this to resolve a person (by email/name) to their userId before assigning roles/groups or sharing something with them, and to read a member's current role/group set before replacing it.";
+    "Lists the members with userId, email, name, system roles, role slugs and group ids. Use it to resolve a person to a userId, and to read a member's current roles or groups before replacing them.";
 
   get schema() {
     return ListInput;
@@ -62,7 +62,7 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
   slug = "member_set_roles";
   name = "member_set_roles";
   description =
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). Read the current set first and pass the complete intended set, not just the addition. A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a member's roles by slug, replacing their current roles. Read the current set first and pass the complete intended set, not just the addition. A member keeps at least one system role. Needs member.role.assign.";
 
   get schema() {
     return SetRolesInput;
@@ -106,7 +106,7 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
   slug = "member_set_groups";
   name = "member_set_groups";
   description =
-    "Sets a member's complete group membership (the passed group ids replace their current groups). Read the current set first and pass the complete intended set, not just the addition. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a member's complete group membership (the passed group ids replace their current groups). Read the current set first and pass the complete intended set, not just the addition. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return SetGroupsInput;
@@ -156,7 +156,7 @@ export class MemberRemoveTool extends Tool<typeof RemoveInput> {
   slug = "member_remove";
   name = "member_remove";
   description =
-    "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove. The chat shows the result as a change card.";
+    "Removes a member from the organization, with their roles, groups and grants. The last owner can't be removed. Resolve the person with member_list first. Needs member.remove.";
 
   get schema() {
     return RemoveInput;

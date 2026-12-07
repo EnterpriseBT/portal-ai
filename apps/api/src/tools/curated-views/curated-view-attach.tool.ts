@@ -26,16 +26,12 @@ const InputSchema = z
       .array(z.string().min(1))
       .min(1)
       .max(MAX_ATTACH_BATCH)
-      .describe(
-        "Ids of the views to attach (1-25), from curated_view_list or curated_view_create"
-      ),
+      .describe("Ids of the views to attach (1-25)"),
     stationId: z
       .string()
       .min(1)
       .optional()
-      .describe(
-        "The station to attach to, from station_list. Omit it to attach to this session's station"
-      ),
+      .describe("The station to attach to; omit for this session's"),
   })
   .strict();
 
@@ -64,7 +60,7 @@ export class CuratedViewAttachTool extends Tool<typeof InputSchema> {
   slug = "curated_view_attach";
   name = "curated_view_attach";
   description =
-    "Attaches curated views to a station so portal sessions on it can query them. It attaches to this session's station unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: the view's key is the table and each column's wideColumnName is the column, as the result returns them. All the views must be ones the user can read, and the user must be allowed to edit the station; otherwise nothing is attached. A view already attached is reported, not an error. The chat shows the result as a change card.";
+    "Attaches curated views to a station, this session's unless you name another with stationId (from station_list). Attached here, a view can be queried with sql_query in the same turn: its key is the table and each column's wideColumnName the column. The user must be able to read every view and edit the station; otherwise nothing is attached. A view already attached is reported, not an error.";
 
   get schema() {
     return InputSchema;

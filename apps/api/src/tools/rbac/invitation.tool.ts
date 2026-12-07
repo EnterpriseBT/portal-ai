@@ -126,7 +126,7 @@ export class InvitationRevokeTool extends Tool<typeof InvitationIdInput> {
   slug = "invitation_revoke";
   name = "invitation_revoke";
   description =
-    "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.";
+    "Revokes a pending invitation so its link stops working. Needs member.invite.";
 
   get schema() {
     return InvitationIdInput;

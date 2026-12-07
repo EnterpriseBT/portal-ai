@@ -48,7 +48,7 @@ export class RoleCreateTool extends Tool<typeof CreateInput> {
   slug = "role_create";
   name = "role_create";
   description =
-    "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Creates a custom role bundling a set of existing policies (by id). Members assigned the role inherit its policies. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return CreateInput;
@@ -76,7 +76,7 @@ export class RoleUpdateTool extends Tool<typeof UpdateInput> {
   slug = "role_update";
   name = "role_update";
   description =
-    "Replaces a custom role's name and its attached policy set. System roles are immutable. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Replaces a custom role's name and its attached policy set. System roles are immutable. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return UpdateInput;
@@ -103,7 +103,7 @@ export class RoleDeleteTool extends Tool<typeof DeleteInput> {
   slug = "role_delete";
   name = "role_delete";
   description =
-    "Deletes a custom role. System roles cannot be deleted. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Deletes a custom role. System roles cannot be deleted. Needs custom RBAC on the plan and member.role.assign.";
 
   get schema() {
     return DeleteInput;

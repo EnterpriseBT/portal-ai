@@ -20,13 +20,11 @@ const InputSchema = z
       .min(1)
       .describe("Id of the curated view, from curated_view_list"),
     grantee: ShareGranteeSchema.describe(
-      'Who to share with: { "type": "user", "userId": … } for one member (find the userId with member_list), or { "type": "team" } for the whole organization'
+      '{ "type": "user", "userId" } for one member (from member_list), or { "type": "team" } for the whole organization'
     ),
     access: z
       .enum(["read", "read-write", "none"])
-      .describe(
-        "read, read-write (never conveys delete), or none to stop sharing with the grantee"
-      ),
+      .describe("read, read-write (never delete), or none to stop sharing"),
     expectedAccess: ExpectedAccessSchema.optional().describe(
       "Only when undoing: the access your own earlier share set (read, read-write, or none). The change is refused if the grantee's access has changed since."
     ),
@@ -42,7 +40,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
   slug = "curated_view_share";
   name = "curated_view_share";
   description =
-    "Shares a curated view with one member or the whole team at read or read-write access, replacing any share that grantee already had (the result's `replaced` names that access, or is null; to undo the share, share again at `replaced` rather than stopping sharing, passing `expectedAccess` set to the access your share set, only when undoing), or stops sharing it with access \"none\". A change refused with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have. The chat shows the result as a change card.";
+    "Shares a curated view with one member or the whole team at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.";
 
   get schema() {
     return InputSchema;
