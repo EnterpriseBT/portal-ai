@@ -20,8 +20,8 @@ import type { StationContext } from "../../prompts/system.prompt.js";
 export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   amortize: 1_000, // trimmed (slice 5)
   bond_math: 1_300, // trimmed (slice 5)
-  bulk_geocode_records: 1450,
-  cluster: 1_750, // shared compute input trimmed (slice 5)
+  bulk_geocode_records: 1_300, // trimmed (slice 7)
+  cluster: 1_550, // trimmed (slice 7)
   connector_entity_create: 1_000, // trimmed (slice 5)
   connector_entity_delete: 800, // trimmed (slice 5)
   connector_entity_update: 750,
@@ -34,9 +34,9 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_list: 850,
   curated_view_share: 1_800, // trimmed (slice 6)
   curated_view_update: 2_150, // trimmed (slice 6)
-  current_time: 550,
+  current_time: 450, // trimmed (slice 7)
   depreciation: 1_150, // trimmed (slice 5)
-  display_entity_records: 1900,
+  display_entity_records: 1_300, // trimmed (slice 7)
   entity_record_create: 1_000, // trimmed (slice 5)
   entity_record_delete: 700, // trimmed (slice 5)
   entity_record_update: 1_000, // trimmed (slice 5)
@@ -44,7 +44,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   field_mapping_delete: 750, // trimmed (slice 5)
   field_mapping_update: 1_500, // trimmed (slice 5)
   forecast: 2_300, // shared compute input trimmed (slice 5)
-  geocode: 550,
+  geocode: 500, // trimmed (slice 7)
   grant_list: 550,
   grant_revoke: 700, // trimmed (slice 6)
   grant_share: 1_550, // trimmed (slice 6)
@@ -53,27 +53,27 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   group_list: 300,
   group_set_members: 650, // trimmed (slice 6)
   group_update: 600, // trimmed (slice 6)
-  hypothesis_test: 2350,
+  hypothesis_test: 1_950, // trimmed (slice 7)
   invitation_list: 250,
   invitation_revoke: 400, // trimmed (slice 6)
   invitation_show: 500,
   irr: 400,
-  logistic_regression: 1_550, // shared compute input trimmed (slice 5)
+  logistic_regression: 1_400, // trimmed (slice 7)
   member_invite: 850,
   member_list: 350, // trimmed (slice 6)
   member_remove: 450, // trimmed (slice 6)
   member_set_groups: 700, // trimmed (slice 6)
   member_set_roles: 800, // trimmed (slice 6)
   npv: 500,
-  platform_help: 1550,
+  platform_help: 1_300, // trimmed (slice 7)
   policy_create: 1_400, // trimmed (slice 6)
   policy_delete: 400, // trimmed (slice 6)
   policy_list: 350,
   policy_update: 1_350, // trimmed (slice 6)
   portfolio_metrics: 2_150, // shared compute input trimmed (slice 5)
-  regression: 2_000, // shared compute input trimmed (slice 5)
-  resolve_identity: 850,
-  reverse_geocode: 550,
+  regression: 1_700, // trimmed (slice 7)
+  resolve_identity: 800, // trimmed (slice 7)
+  reverse_geocode: 500, // trimmed (slice 7)
   role_create: 500, // trimmed (slice 6)
   role_delete: 350, // trimmed (slice 6)
   role_list: 350,
@@ -81,7 +81,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   seat_usage: 300,
   sql_query: 1_500, // trimmed (slice 4)
   station_context: 1_700, // trimmed (slice 4)
-  station_list: 1000,
+  station_list: 900, // trimmed (slice 7)
   tag_assign: 1_150, // trimmed (slice 6)
   tag_create: 550, // trimmed (slice 6)
   tag_delete: 500, // trimmed (slice 6)
@@ -93,7 +93,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   transform_entity_records: 6_900, // trimmed (slice 4)
   tvm: 1_000, // trimmed (slice 5)
   var_cvar: 1_150, // trimmed (slice 5)
-  visualize_d3: 1350,
+  visualize_d3: 1_250, // trimmed (slice 7)
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
   xirr: 700, // trimmed (slice 5)

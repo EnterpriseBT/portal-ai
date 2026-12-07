@@ -30,7 +30,7 @@ export class GeocodeTool extends Tool<typeof InputSchema> {
   slug = "geocode";
   name = "Geocode";
   description =
-    "Convert an address or place name into latitude/longitude coordinates (WGS84). Use before visualize_map when the data has addresses but no coordinates. Never invent coordinates — relay a typed failure if the address can't be resolved.";
+    "Convert an address or place into WGS84 latitude/longitude; use it before visualize_map when the data has addresses but no coordinates. Never invent coordinates: relay a typed failure.";
 
   get schema() {
     return InputSchema;

@@ -84,13 +84,10 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
   slug = "bulk_geocode_records";
   name = "Bulk Geocode Records";
   description =
-    "Geocode every address in an entity column into GeoJSON Point geometry, as an asynchronous job. " +
-    "Use for high-cardinality columns (≥100 rows) instead of calling geocode in a loop. The job runs " +
-    "in the background: this tool returns immediately with a jobId and a live progress widget, and the " +
-    "target entity is locked from edits until it completes.\n\n" +
-    "**Cost confirmation gate.** Geocoding is charged per uncached address against the plan's expensive allocation. The first call is rejected " +
-    "with an estimate; surface the cost to the user, and only after they reply retry with " +
-    "`acknowledgeCost: true`. Cached addresses are free. Needs write permission on the entity.";
+    "Geocode every address in an entity column into GeoJSON Points as a background job; use it for 100 or more rows instead of geocode in a loop. " +
+    "It returns a jobId and a progress widget at once, and the entity is locked from edits until the job completes.\n\n" +
+    "**Cost confirmation.** Each uncached address is charged against the plan's expensive allocation; cached ones are free. " +
+    "The first call is rejected with an estimate: tell the user the cost, and retry with `acknowledgeCost: true` only after they reply. Needs write permission on the entity.";
 
   get schema() {
     return InputSchema;

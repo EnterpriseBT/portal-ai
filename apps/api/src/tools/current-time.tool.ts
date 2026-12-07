@@ -19,11 +19,7 @@ export class CurrentTimeTool extends Tool<typeof InputSchema> {
   slug = "current_time";
   name = "Current Time";
   description =
-    "Return the current date and time. Use this before resolving any " +
-    'relative time expression like "today", "this Friday", "next week", ' +
-    'or "end of month". The response includes both UTC (`now`) and the ' +
-    "organization's local time (`localTime`); resolve relative " +
-    "expressions against `localTime`.";
+    'Return the current date and time: UTC (`now`) and the organization\'s `localTime`. Call it before resolving a relative time ("today", "next week", "end of month"), and resolve against `localTime`.';
 
   get schema() {
     return InputSchema;

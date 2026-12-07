@@ -31,7 +31,7 @@ export class ReverseGeocodeTool extends Tool<typeof InputSchema> {
   slug = "reverse_geocode";
   name = "Reverse Geocode";
   description =
-    "Convert latitude/longitude coordinates (WGS84) into a human-readable address. Never invent an address — relay a typed failure if the coordinates can't be resolved.";
+    "Convert WGS84 latitude/longitude into an address. Never invent an address: relay a typed failure.";
 
   get schema() {
     return InputSchema;

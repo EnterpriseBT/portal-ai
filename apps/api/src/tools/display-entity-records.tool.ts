@@ -6,19 +6,12 @@ import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js
 import { Tool } from "../types/tools.js";
 
 const InputSchema = z.object({
-  entityKey: z
-    .string()
-    .describe(
-      "The entity's table key as listed in `_meta_entities` (e.g. 'parcels', 'contacts'). " +
-        "This is the table name to render."
-    ),
+  entityKey: z.string().describe("The entity's table key (e.g. 'parcels')."),
   columns: z
     .array(z.string())
     .optional()
     .describe(
-      "Optional list of wide-column names (`c_<normalized_key>`) to project. " +
-        "Omit to project every column. Use only when the user explicitly asked " +
-        "for fewer columns; for plain 'show me X' requests, omit this."
+      "Wide-column names (`c_<normalized_key>`) to show, only when the user asked for fewer columns. Omit for every column."
     ),
 });
 
@@ -39,19 +32,10 @@ export class DisplayEntityRecordsTool extends Tool<typeof InputSchema> {
   slug = "display_entity_records";
   name = "Display Entity Records";
   description =
-    "Render every record of an entity as a single live table widget for the user. " +
-    "Use this tool whenever the user asks to 'show', 'display', 'list', or 'see' an entity " +
-    "(e.g. 'show me the parcels', 'list all contacts', 'display the orders'), regardless of " +
-    "the entity's row count. The tool internally stages every row through a query-handle and " +
-    "the UI renders a single hydrating table — you do not need to paginate, sample, " +
-    `or optimize. The table LISTS at most ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} rows and says so itself; ` +
-    "every staged row is still available to aggregates and analysis, so never claim the user " +
-    "can see them all, and never state a total as if it were the number listed. " +
-    "Returns `{queryHandle, rowCount, schema, samplePeek}`; acknowledge the row count in one " +
-    `short sentence — e.g. 'Found 5,402 parcels.' when under the limit, or 'Found 10,254 asteroids; the table lists the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")}.' when over it — then stop. ` +
-    "Do not say 'below', 'above' or otherwise place the widget: it is rendered before your " +
-    "sentence, and its position is not yours to assert. " +
-    "For analytical work (filters, joins, aggregations, derived columns) use `sql_query` instead.";
+    `Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. ` +
+    `The table lists at most ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} rows and says so; analysis still sees every row, so never claim the user can see them all, or state a total as the number listed. ` +
+    `Returns \`{queryHandle, rowCount, schema, samplePeek}\`. Acknowledge the count in one sentence ('Found 5,402 parcels.', or 'Found 10,254 asteroids; the table lists the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")}.' over the limit), then stop. ` +
+    `Don't place the widget ('below', 'above'). For filters, joins, aggregations or derived columns, use \`sql_query\`.`;
 
   get schema() {
     return InputSchema;
