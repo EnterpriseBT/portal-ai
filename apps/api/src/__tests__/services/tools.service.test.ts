@@ -2218,6 +2218,31 @@ describe("agent prompt prefix budget (#1232)", () => {
     expect(restating).toEqual([]);
   });
 
+  // #1232 smoke walk: the agent built `c_enum` from a column definition's key
+  // and its query failed. A column's SQL name is only read from a tool's
+  // output (`wideColumnName`, `wide_column_name`), so no tool or prompt text
+  // may show a pattern for building one.
+  it("gives the agent no pattern for building a column name", async () => {
+    const tools = await widestBuiltinTools();
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const texts: [string, string][] = [
+      ...Object.entries(tools).map(
+        ([name, t]) =>
+          [
+            name,
+            (t.description ?? "") +
+              JSON.stringify(asSchema(t.inputSchema as never).jsonSchema),
+          ] as [string, string]
+      ),
+      ["system prompt", `${stable}\n${variable}`],
+    ];
+    const teaching = texts
+      .filter(([, text]) => /c_</.test(text))
+      .map(([name]) => name);
+    expect(teaching).toEqual([]);
+    expect(stable).toContain("Name a column only as a tool gave it to you");
+  });
+
   it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
     const tools = await widestBuiltinTools();
     const dump = process.env.AGENT_PREFIX_DUMP;

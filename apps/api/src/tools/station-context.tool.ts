@@ -13,7 +13,6 @@ import {
 } from "../services/station-diagnostics.service.js";
 import { TierService } from "../services/tier.service.js";
 import { createLogger } from "../utils/logger.util.js";
-import { wideTableStatementCache } from "../services/wide-table-statement.cache.js";
 import { resolveEntityCapabilities } from "../utils/resolve-capabilities.util.js";
 import { isValidIanaTimezone } from "../utils/timezone.util.js";
 import { Tool } from "../types/tools.js";
@@ -114,7 +113,7 @@ interface StationContextResponse {
     capabilities?: { read: boolean; write: boolean; push: boolean };
     columns: Array<{
       key: string;
-      wideColumnName: string | null;
+      wideColumnName: string;
       label: string;
       type: string;
       columnDefinitionId: string;
@@ -193,8 +192,9 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   name = "Station Context";
   description =
     "Return the live, authoritative view of the current station: entities (with " +
-    "`connectorEntityId`, `[read,write,push]` capabilities, and each column's `key`, " +
-    "`wideColumnName`, `columnDefinitionId`, `fieldMappingId` and `sourceField`), " +
+    "`connectorEntityId`, `[read,write,push]` capabilities, and each column's " +
+    "`wideColumnName`, its only SQL name, plus `key` (the column definition's, not a " +
+    "SQL name), `columnDefinitionId`, `fieldMappingId` and `sourceField`), " +
     "connector instances, entity groups, the organization's `columnDefinitions` catalog, " +
     "and `toolPacks`: `effective` and `custom` packs (with their `toolNames`) have tools " +
     "in this session; `unentitled` and `customNotInPlan` ones don't. **Call this before " +
@@ -326,27 +326,20 @@ export class StationContextTool extends Tool<typeof InputSchema> {
               )
             : viewResolution.views;
 
-          // Per-view wide-column lookup. The view key is the queryable name;
-          // columns are the entity's columns filtered to what the caller may
-          // read. Failures don't abort the whole tool — an entity with no live
-          // wide table still shows up with wideColumnName: null per column.
+          // The view key is the queryable name. Each column's SQL name comes
+          // from the granted view's own columns, keyed by field mapping: the
+          // same resolution the SQL session builds the view from, so the name
+          // given is the one a query can use. A column the view doesn't
+          // expose to the caller isn't listed, so none is listed without a
+          // name. (#1232 smoke walk: looking the name up by the column
+          // definition's `key` returned null whenever the mapping's normalized
+          // key differed, and the agent built a name of its own.)
           const entitiesOut = await Promise.all(
             granted.map(async ({ view, columns }) => {
-              const readableFmIds = new Set(
-                columns.map((c) => c.fieldMappingId)
+              const columnNameByFm = new Map(
+                columns.map((c) => [c.fieldMappingId, c.columnName])
               );
               const e = stationEntitiesById.get(view.connectorEntityId);
-              const wideByKey = new Map<string, string>();
-              try {
-                const stmt = await wideTableStatementCache.get(
-                  view.connectorEntityId
-                );
-                for (const c of stmt.columns) {
-                  wideByKey.set(c.normalizedKey, c.columnName);
-                }
-              } catch {
-                // Wide table not yet provisioned — leave wideColumnName null.
-              }
 
               return {
                 id: view.connectorEntityId,
@@ -358,10 +351,10 @@ export class StationContextTool extends Tool<typeof InputSchema> {
                   ? { capabilities: caps[view.connectorEntityId] }
                   : {}),
                 columns: (e?.columns ?? [])
-                  .filter((col) => readableFmIds.has(col.fieldMappingId))
+                  .filter((col) => columnNameByFm.has(col.fieldMappingId))
                   .map((col) => ({
                     key: col.key,
-                    wideColumnName: wideByKey.get(col.key) ?? null,
+                    wideColumnName: columnNameByFm.get(col.fieldMappingId)!,
                     label: col.label,
                     type: col.type,
                     // #316: geometry columns are SRID-4326 — surface it so the

@@ -11,7 +11,7 @@ const InputSchema = z.object({
     .array(z.string())
     .optional()
     .describe(
-      "Wide-column names (`c_<normalized_key>`) to show, only when the user asked for fewer columns. Omit for every column."
+      "Columns to show, by `wideColumnName` from `station_context`, only when the user asked for fewer columns. Omit for every column."
     ),
 });
 

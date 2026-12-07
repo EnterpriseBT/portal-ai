@@ -38,11 +38,11 @@ const ItemSchema = z.object({
     .regex(/^[a-z][a-z0-9_]*$/)
     .refine((s) => !/^c_/.test(s), {
       message:
-        "normalizedKey must NOT start with `c_` — the system reserves that prefix for the physical wide-table column name and adds it automatically. Use the base name (e.g. `diameter_avg_km`, not `c_diameter_avg_km`). The resulting wide column will be `c_<normalizedKey>`.",
+        "normalizedKey must NOT start with `c_` — the system reserves that prefix for the physical wide-table column name and adds it automatically. Use the base name (e.g. `diameter_avg_km`, not `c_diameter_avg_km`).",
     })
     .describe(
       "Base snake_case key, e.g. `diameter_avg_km`. **No `c_` prefix**: " +
-        "the system adds it for the wide column (`c_<normalizedKey>`)."
+        "the system adds one for the SQL column."
     ),
   required: z.boolean().optional().describe("Whether this field is required"),
   defaultValue: z

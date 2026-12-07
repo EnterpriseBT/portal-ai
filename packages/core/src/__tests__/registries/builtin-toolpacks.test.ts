@@ -221,9 +221,20 @@ describe("data_query resolve_identity mirror (#658)", () => {
 
   it("describes per-view matches, the sql_query relation name, and truncation", () => {
     expect(tool).toBeDefined();
-    for (const term of ["viewKey", "sql_query", "truncated", "c_<key>"]) {
+    for (const term of [
+      "viewKey",
+      "sql_query",
+      "truncated",
+      "wideColumnName",
+    ]) {
       expect(tool!.description).toContain(term);
     }
+  });
+
+  // #1232 smoke walk: a `c_<key>` pattern taught the agent to build column
+  // names itself; names come only from `wideColumnName`.
+  it("gives no pattern for building a column name", () => {
+    expect(tool!.description).not.toMatch(/c_</);
   });
 });
 

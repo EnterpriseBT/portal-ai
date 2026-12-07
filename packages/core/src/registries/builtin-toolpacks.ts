@@ -212,7 +212,7 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
             "The entity's table key as listed in `_meta_entities` (e.g. 'parcels', 'contacts')."
           ),
           columns: stringArrayField(
-            "Optional list of wide-column names (`c_<normalized_key>`) to project. Omit to project every column."
+            "Columns to show, by `wideColumnName` from `station_context`. Omit for every column."
           ),
         },
         ["entityKey"]
@@ -221,7 +221,7 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "resolve_identity",
       description:
-        "Find the records across an Entity Group's member entities that share a link value, as the user can see them: one match per curated view (`viewKey`, its `sql_query` name), primary entity first. Records use `sql_query`'s column names (`c_<key>`), capped at 100 per match; `truncated: true` means more exist, so narrow with `sql_query`. Only groups listed in `station_context` resolve.",
+        "Find the records across an Entity Group's member entities that share a link value, as the user can see them: one match per curated view (`viewKey`, its `sql_query` name), primary entity first. Records use `sql_query`'s column names (each column's `wideColumnName`), capped at 100 per match; `truncated: true` means more exist, so narrow with `sql_query`. Only groups listed in `station_context` resolve.",
       parameterSchema: objectSchema(
         {
           entityGroupName: stringField("Name of the Entity Group"),

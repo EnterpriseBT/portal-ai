@@ -61,6 +61,8 @@ jest.unstable_mockModule("../../services/portal.service.js", () => ({
 // #648: scopeEntityGroupsToEntities is imported from its own util (not the
 // mocked portal.service), so the tool test exercises the REAL scoping.
 
+// Mocked so importing the tool loads no real cache; the tool reads column
+// names from the granted views, never from the cache directly.
 const mockWideTableStatementCacheGet = jest.fn<
   () => Promise<{
     columns: { columnName: string; normalizedKey: string }[];
@@ -271,12 +273,6 @@ describe("StationContextTool", () => {
         slug: "rest-api",
       },
     ]);
-    mockWideTableStatementCacheGet.mockResolvedValue({
-      columns: [
-        { columnName: "c_id", normalizedKey: "id" },
-        { columnName: "c_address", normalizedKey: "address" },
-      ],
-    });
     mockResolveEntityCapabilities.mockResolvedValue({
       "ent-parcels": { read: true, write: true, push: false },
     });
@@ -430,7 +426,7 @@ describe("StationContextTool", () => {
     expect(result.connectorInstances).toBeUndefined();
   });
 
-  it("attaches wideColumnName per column from the wide-table cache", async () => {
+  it("attaches wideColumnName per column from the granted view's columns", async () => {
     const result = (await exec()) as {
       entities: Array<{
         key: string;
@@ -464,18 +460,81 @@ describe("StationContextTool", () => {
     expect(address.srid).toBeNull();
   });
 
-  it("falls back to wideColumnName: null when the wide table isn't provisioned", async () => {
-    mockWideTableStatementCacheGet.mockRejectedValueOnce(
-      new Error("table missing")
-    );
-    const result = (await exec({ entityKeys: ["parcels"] })) as {
+  // #1232 smoke walk: a column's `key` is its column definition's key
+  // (`enum`), while its SQL column comes from the field mapping's normalized
+  // key (`c_category`). Looking the name up by `key` returned null whenever the
+  // two differed, and the agent then built `c_enum` itself.
+  it("names the SQL column from the field mapping, not the column definition's key", async () => {
+    const entity = {
+      id: "ent-products",
+      key: "products",
+      label: "Products",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "enum",
+          label: "Enum",
+          type: "enum",
+          columnDefinitionId: "cd-enum",
+          fieldMappingId: "fm-category",
+          sourceField: "category",
+        },
+        {
+          key: "currency",
+          label: "Currency",
+          type: "currency",
+          columnDefinitionId: "cd-currency",
+          fieldMappingId: "fm-price",
+          sourceField: "price",
+        },
+      ],
+    };
+    mockLoadStation.mockResolvedValue({ entities: [entity], entityGroups: [] });
+    mockResolveGrantedViewColumns.mockResolvedValue({
+      set: { canPerformAny: () => true, can: () => true },
+      views: [
+        {
+          view: {
+            id: "view-products",
+            key: "products",
+            label: "Products",
+            connectorEntityId: entity.id,
+          },
+          columns: [
+            {
+              fieldMappingId: "fm-category",
+              columnName: "c_category",
+              normalizedKey: "category",
+            },
+            {
+              fieldMappingId: "fm-price",
+              columnName: "c_price",
+              normalizedKey: "price",
+            },
+          ],
+        },
+      ],
+    });
+    const result = (await exec({ include: ["entities"] })) as {
       entities: Array<{
-        columns: Array<{ wideColumnName: string | null }>;
+        columns: Array<{ key: string; wideColumnName: string | null }>;
       }>;
     };
-    expect(
-      result.entities[0].columns.every((c) => c.wideColumnName === null)
-    ).toBe(true);
+    expect(result.entities[0].columns).toEqual([
+      expect.objectContaining({ key: "enum", wideColumnName: "c_category" }),
+      expect.objectContaining({ key: "currency", wideColumnName: "c_price" }),
+    ]);
+  });
+
+  it("names every listed column's SQL column: none is null", async () => {
+    const result = (await exec()) as {
+      entities: Array<{ columns: Array<{ wideColumnName: string | null }> }>;
+    };
+    const columns = result.entities.flatMap((e) => e.columns);
+    expect(columns.length).toBeGreaterThan(0);
+    expect(columns.every((c) => typeof c.wideColumnName === "string")).toBe(
+      true
+    );
   });
 
   it("narrows the entities array when `entityKeys` is supplied", async () => {

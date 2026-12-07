@@ -521,10 +521,9 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
-        "Each field mapping has a `normalizedKey` — this is the key used by " +
-          "the entity_record_* tools' `data` payload. The matching " +
-          "wide-table column is named `c_<normalizedKey>`; SELECT it directly " +
-          "from the entity table."
+        "Each field mapping has a `normalizedKey`: the key the " +
+          "entity_record_* tools' `data` payload uses. It is not a SQL " +
+          "column name."
       );
       lines.push("");
       lines.push(
@@ -1285,6 +1284,15 @@ export function buildSystemPrompt(
     stable.push(
       "This is PostgreSQL-compatible SQL. Use double-quoted identifiers " +
         '(`"name"`), not brackets.'
+    );
+    stable.push("");
+    // #1232 smoke walk: the agent built `c_enum` from a column definition's
+    // key and the query failed. A column's SQL name is only ever read.
+    stable.push(
+      "**Name a column only as a tool gave it to you:** a column's " +
+        "`wideColumnName` from `station_context`, or `wide_column_name` from " +
+        "`_meta_columns`. Never build a column name from a key, label or " +
+        "source field. A column neither lists isn't queryable here: say so."
     );
     stable.push("");
     stable.push(
