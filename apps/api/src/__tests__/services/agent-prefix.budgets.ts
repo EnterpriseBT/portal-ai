@@ -102,7 +102,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
 
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
 export const PROMPT_CHAR_BUDGETS: { stable: number; variable: number } = {
-  stable: 27_800,
+  stable: 27_550, // 25,021 after slice 3, plus 10%
   variable: 3_350,
 };
 
