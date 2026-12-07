@@ -10,7 +10,7 @@ const mockAssertStationScope = jest
 const mockAssertWriteCapability = jest
   .fn<(...a: unknown[]) => Promise<void>>()
   .mockResolvedValue(undefined);
-const MAPPINGS = [{ normalizedKey: "name" }];
+const MAPPINGS = [{ normalizedKey: "name" }, { normalizedKey: "geom" }];
 const mockLoadMappings = jest
   .fn<(...a: unknown[]) => Promise<unknown[]>>()
   .mockResolvedValue(MAPPINGS);
@@ -119,6 +119,29 @@ const exec = (input: { items: ItemInput[] }, portalId: string | null = null) =>
   });
 
 describe("EntityRecordCreateTool", () => {
+  // #1232 sweep: a key no field mapping has was dropped without a word, so
+  // the agent reported a write that never landed. It is refused per item,
+  // naming the entity's normalizedKeys, before anything is written.
+  it("refuses a data key no field mapping has, naming the real keys", async () => {
+    const result: any = await exec({
+      items: [
+        { connectorEntityId: "ce-1", data: { name: "A" } },
+        { connectorEntityId: "ce-1", data: { c_name: "B", Name: "C" } },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toEqual([
+      {
+        index: 1,
+        error: expect.stringContaining('no column "c_name", "Name"'),
+      },
+    ]);
+    expect(result.failures[0].error).toContain("Its columns are: name, geom");
+    expect(mockCreateMany).not.toHaveBeenCalled();
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
   it("#757: a geometry the wide table refuses fails the call, naming the field", async () => {
     mockStatementGet.mockResolvedValueOnce({
       columns: [{ columnName: "c_geom", normalizedKey: "geom" }],
@@ -211,7 +234,7 @@ describe("EntityRecordCreateTool", () => {
       columns: [{ columnName: "c_geom", normalizedKey: "geom" }],
     });
     const result: any = await exec({
-      items: [{ connectorEntityId: "ce-1", data: { Name: "Jane" } }],
+      items: [{ connectorEntityId: "ce-1", data: { name: "Jane" } }],
     });
     expect(result.success).toBe(true);
     expect(mockWideTableUpsertMany).toHaveBeenCalledTimes(1);
@@ -219,7 +242,7 @@ describe("EntityRecordCreateTool", () => {
 
   it("single-item regression — { items: [single] } produces same result", async () => {
     const result: any = await exec({
-      items: [{ connectorEntityId: "ce-1", data: { Name: "Jane" } }],
+      items: [{ connectorEntityId: "ce-1", data: { name: "Jane" } }],
     });
     expect(result.success).toBe(true);
     expect(result.count).toBe(1);
@@ -228,7 +251,7 @@ describe("EntityRecordCreateTool", () => {
     expect(mockLoadMappings).toHaveBeenCalledWith("ce-1");
     expect(mockNormalize).toHaveBeenCalledWith(
       MAPPINGS,
-      [{ sourceId: expect.any(String), input: { Name: "Jane" } }],
+      [{ sourceId: expect.any(String), input: { name: "Jane" } }],
       expect.objectContaining({ batch: false })
     );
     expect(mockCreateMany).toHaveBeenCalledWith(
@@ -247,7 +270,7 @@ describe("EntityRecordCreateTool", () => {
   // the prompting user still owns the record.
   it("records the portal session as provenance, owned by the caller (#641)", async () => {
     await exec(
-      { items: [{ connectorEntityId: "ce-1", data: { Name: "Jane" } }] },
+      { items: [{ connectorEntityId: "ce-1", data: { name: "Jane" } }] },
       "portal-1"
     );
     expect(mockCreateMany).toHaveBeenCalledWith(
@@ -276,9 +299,9 @@ describe("EntityRecordCreateTool", () => {
 
     const result: any = await exec({
       items: [
-        { connectorEntityId: "ce-1", data: { Name: "A" } },
-        { connectorEntityId: "ce-1", data: { Name: "B" } },
-        { connectorEntityId: "ce-1", data: { Name: "C" } },
+        { connectorEntityId: "ce-1", data: { name: "A" } },
+        { connectorEntityId: "ce-1", data: { name: "B" } },
+        { connectorEntityId: "ce-1", data: { name: "C" } },
       ],
     });
 
@@ -292,7 +315,7 @@ describe("EntityRecordCreateTool", () => {
       (mockNormalize.mock.calls[0][1] as Array<{ input: unknown }>).map(
         (r) => r.input
       )
-    ).toEqual([{ Name: "A" }, { Name: "B" }, { Name: "C" }]);
+    ).toEqual([{ name: "A" }, { name: "B" }, { name: "C" }]);
     expect(mockCreateMany).toHaveBeenCalledTimes(1);
     expect((mockCreateMany.mock.calls[0] as unknown[])[0]).toHaveLength(3);
   });
@@ -333,9 +356,9 @@ describe("EntityRecordCreateTool", () => {
 
     const result: any = await exec({
       items: [
-        { connectorEntityId: "ce-1", data: { Name: "A" } },
-        { connectorEntityId: "ce-1", data: { Name: "B" } },
-        { connectorEntityId: "ce-2", data: { Name: "C" } },
+        { connectorEntityId: "ce-1", data: { name: "A" } },
+        { connectorEntityId: "ce-1", data: { name: "B" } },
+        { connectorEntityId: "ce-2", data: { name: "C" } },
       ],
     });
 
@@ -351,8 +374,8 @@ describe("EntityRecordCreateTool", () => {
 
     const result: any = await exec({
       items: [
-        { connectorEntityId: "ce-1", data: { Name: "A" } },
-        { connectorEntityId: "ce-1", data: { Name: "B" } },
+        { connectorEntityId: "ce-1", data: { name: "A" } },
+        { connectorEntityId: "ce-1", data: { name: "B" } },
       ],
     });
 
@@ -369,7 +392,7 @@ describe("EntityRecordCreateTool", () => {
     );
 
     const result: any = await exec({
-      items: [{ connectorEntityId: "ce-1", data: { Name: "A" } }],
+      items: [{ connectorEntityId: "ce-1", data: { name: "A" } }],
     });
 
     expect(result).toEqual({
@@ -383,7 +406,7 @@ describe("EntityRecordCreateTool", () => {
     mockCountMappings.mockResolvedValueOnce(0);
 
     const result: any = await exec({
-      items: [{ connectorEntityId: "ce-unmapped", data: { Name: "Ghost" } }],
+      items: [{ connectorEntityId: "ce-unmapped", data: { name: "Ghost" } }],
     });
 
     expect(result.success).toBe(false);
@@ -401,8 +424,8 @@ describe("EntityRecordCreateTool", () => {
 
     await exec({
       items: [
-        { connectorEntityId: "ce-1", data: { a: 1 } },
-        { connectorEntityId: "ce-1", data: { b: 2 } },
+        { connectorEntityId: "ce-1", data: { name: "A" } },
+        { connectorEntityId: "ce-1", data: { name: "B" } },
       ],
     });
 

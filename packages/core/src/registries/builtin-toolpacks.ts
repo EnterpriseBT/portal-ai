@@ -372,9 +372,11 @@ const GIS_PACK: BuiltinToolpackSpec = {
           connectorEntityId: stringField(
             "The entity whose address column is geocoded."
           ),
-          sourceColumnKey: stringField("The address column to read."),
+          sourceColumnKey: stringField(
+            "The address column's `normalizedKey`, from `station_context`."
+          ),
           targetColumnKey: stringField(
-            "The geometry-role column to write GeoJSON Points into."
+            "The `normalizedKey` of the geometry column to write GeoJSON Points into, from `station_context`."
           ),
           acknowledgeCost: {
             type: "boolean",
@@ -389,8 +391,8 @@ const GIS_PACK: BuiltinToolpackSpec = {
           title: "Geocode a parcels address column (after cost ack)",
           input: {
             connectorEntityId: "ce_parcels",
-            sourceColumnKey: "c_address",
-            targetColumnKey: "c_geometry",
+            sourceColumnKey: "address",
+            targetColumnKey: "location",
             acknowledgeCost: true,
           },
           output: { jobId: "job_123", blockKind: "bulk-job-progress" },
@@ -940,7 +942,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
                 data: {
                   type: "object",
                   description:
-                    "Record payload keyed by each field mapping's normalizedKey",
+                    "Record data keyed by each column's `normalizedKey` from `station_context`",
                 },
               },
               required: ["connectorEntityId", "data"],
@@ -982,7 +984,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
                 data: {
                   type: "object",
                   description:
-                    "Fields to change, keyed by each field mapping's normalizedKey",
+                    "Updated record data keyed by each column's `normalizedKey` from `station_context`",
                 },
               },
               required: ["connectorEntityId", "entityRecordId", "data"],
@@ -1622,7 +1624,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_entity_list",
       description:
-        "Lists the connector entities the user can read, by label, with id, key, label, connector and columns (key, label, type): the `connectorEntityId` and column keys for curated_view_create, including entities with no view on this station. To query an entity, create a view on it and attach it with curated_view_attach.",
+        "Lists the connector entities the user can read, by label, with id, key, label, connector and columns (key, label, type; a column's `key` is its `normalizedKey`): the `connectorEntityId` and columns for curated_view_create, including entities with no view on this station. To query an entity, create a view on it and attach it with curated_view_attach.",
       parameterSchema: objectSchema({
         search: stringField(
           "Match entities whose key or label contains this text"
@@ -1634,7 +1636,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_create",
       description:
-        "Creates a curated view over one connector entity: a unique key, a label, optionally its columns (by column key) and a row filter (structured or advanced SQL, not both). Attach it with curated_view_attach to query it in this session. The user must be allowed to create views and read the entity.",
+        "Creates a curated view over one connector entity: a unique key, a label, optionally its columns (by `normalizedKey`) and a row filter (structured or advanced SQL, not both). Attach it with curated_view_attach to query it in this session. The user must be allowed to create views and read the entity.",
       parameterSchema: objectSchema(
         {
           connectorEntityId: stringField(
@@ -1646,13 +1648,13 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
           label: stringField("Display name of the view"),
           description: stringField("What the view is for"),
           filter: viewFilterField(
-            "A structured row filter (a FilterGroup over column keys)"
+            "A structured row filter (a FilterGroup over columns by `normalizedKey`)"
           ),
           filterSql: stringField(
-            "An advanced SQL row filter over column keys, instead of `filter`. Needs a plan with advanced view filters"
+            "An advanced SQL row filter over columns by `normalizedKey`, instead of `filter`. Needs a plan with advanced view filters"
           ),
           columns: stringArrayField(
-            "The column keys the view shows, in order; omit for all columns"
+            "The columns the view shows, by `normalizedKey` from `station_context`, in order; omit for all columns"
           ),
         },
         ["connectorEntityId", "key", "label"]
@@ -1674,7 +1676,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
             "An advanced SQL row filter; setting it clears any structured filter, null removes it"
           ),
           columns: stringArrayField(
-            "The full set of column keys the view shows, replacing the current set; [] for all columns"
+            "The full set of columns the view shows, by `normalizedKey` from `station_context`, replacing the current set; [] for all columns"
           ),
         },
         ["curatedViewId"]

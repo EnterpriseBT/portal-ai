@@ -38,7 +38,7 @@ export class CuratedViewEntityListTool extends Tool<typeof InputSchema> {
   slug = "curated_view_entity_list";
   name = "curated_view_entity_list";
   description =
-    "Lists the connector entities the user can read, by label, with id, key, label, connector and columns (key, label, type): the `connectorEntityId` and column keys for curated_view_create, including entities with no view on this station. To query an entity, create a view on it and attach it with curated_view_attach.";
+    "Lists the connector entities the user can read, by label, with id, key, label, connector and columns (key, label, type; a column's `key` is its `normalizedKey`): the `connectorEntityId` and columns for curated_view_create, including entities with no view on this station. To query an entity, create a view on it and attach it with curated_view_attach.";
 
   get schema() {
     return InputSchema;

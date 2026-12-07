@@ -38,7 +38,7 @@ const InputSchema = z
       .array(z.string().min(1))
       .optional()
       .describe(
-        "The full set of column keys the view shows, replacing the current set; [] for all columns"
+        "The full set of columns the view shows, by `normalizedKey` from `station_context`, replacing the current set; [] for all columns"
       ),
   })
   .strict()

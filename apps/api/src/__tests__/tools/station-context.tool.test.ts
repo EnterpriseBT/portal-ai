@@ -430,15 +430,21 @@ describe("StationContextTool", () => {
     const result = (await exec()) as {
       entities: Array<{
         key: string;
-        columns: Array<{ key: string; wideColumnName: string | null }>;
+        columns: Array<{
+          normalizedKey: string;
+          wideColumnName: string | null;
+        }>;
       }>;
     };
     const parcels = result.entities.find((e) => e.key === "parcels")!;
     expect(parcels.columns).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: "id", wideColumnName: "c_id" }),
         expect.objectContaining({
-          key: "address",
+          normalizedKey: "id",
+          wideColumnName: "c_id",
+        }),
+        expect.objectContaining({
+          normalizedKey: "address",
           wideColumnName: "c_address",
         }),
       ])
@@ -449,14 +455,20 @@ describe("StationContextTool", () => {
     const result = (await exec()) as {
       entities: Array<{
         key: string;
-        columns: Array<{ key: string; type: string; srid: number | null }>;
+        columns: Array<{
+          normalizedKey: string;
+          type: string;
+          srid: number | null;
+        }>;
       }>;
     };
     const parcels = result.entities.find((e) => e.key === "parcels")!;
-    const boundary = parcels.columns.find((c) => c.key === "boundary")!;
+    const boundary = parcels.columns.find(
+      (c) => c.normalizedKey === "boundary"
+    )!;
     expect(boundary.type).toBe("geometry");
     expect(boundary.srid).toBe(4326);
-    const address = parcels.columns.find((c) => c.key === "address")!;
+    const address = parcels.columns.find((c) => c.normalizedKey === "address")!;
     expect(address.srid).toBeNull();
   });
 
@@ -521,9 +533,31 @@ describe("StationContextTool", () => {
       }>;
     };
     expect(result.entities[0].columns).toEqual([
-      expect.objectContaining({ key: "enum", wideColumnName: "c_category" }),
-      expect.objectContaining({ key: "currency", wideColumnName: "c_price" }),
+      expect.objectContaining({
+        normalizedKey: "category",
+        wideColumnName: "c_category",
+      }),
+      expect.objectContaining({
+        normalizedKey: "price",
+        wideColumnName: "c_price",
+      }),
     ]);
+  });
+
+  // Sweep after the #1232 smoke walk: the column definition's `key` (`enum`)
+  // is the name of no input. Record data, view projections and geocode
+  // columns all take the field mapping's `normalizedKey`, so that is the key
+  // given, and the definition's is not.
+  it("gives each column the field mapping's normalizedKey and no definition key", async () => {
+    const result = (await exec()) as {
+      entities: Array<{ columns: Array<Record<string, unknown>> }>;
+    };
+    const columns = result.entities.flatMap((e) => e.columns);
+    expect(columns.length).toBeGreaterThan(0);
+    for (const c of columns) {
+      expect(typeof c.normalizedKey).toBe("string");
+      expect(c).not.toHaveProperty("key");
+    }
   });
 
   it("names every listed column's SQL column: none is null", async () => {
@@ -594,20 +628,31 @@ describe("StationContextTool", () => {
             connectorEntityId: "ent-parcels",
           },
           columns: [
-            { fieldMappingId: "fm-id", columnName: "c_id" },
-            { fieldMappingId: "fm-addr", columnName: "c_address" },
+            {
+              fieldMappingId: "fm-id",
+              columnName: "c_id",
+              normalizedKey: "id",
+            },
+            {
+              fieldMappingId: "fm-addr",
+              columnName: "c_address",
+              normalizedKey: "address",
+            },
           ],
         },
       ],
     });
 
     const result = (await exec({ include: ["entities"] })) as {
-      entities: Array<{ key: string; columns: Array<{ key: string }> }>;
+      entities: Array<{
+        key: string;
+        columns: Array<{ normalizedKey: string }>;
+      }>;
     };
 
     expect(result.entities).toHaveLength(1);
     expect(result.entities[0].key).toBe("parcels");
-    expect(result.entities[0].columns.map((c) => c.key)).toEqual([
+    expect(result.entities[0].columns.map((c) => c.normalizedKey)).toEqual([
       "id",
       "address",
     ]);

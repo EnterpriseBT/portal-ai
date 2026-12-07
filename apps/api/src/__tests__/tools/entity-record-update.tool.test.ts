@@ -25,6 +25,12 @@ jest.unstable_mockModule("../../utils/resolve-capabilities.util.js", () => ({
 jest.unstable_mockModule("../../services/record-write.service.js", () => ({
   RecordWriteService: { patchRecord: mockPatchRecord },
 }));
+const mockLoadMappings = jest
+  .fn<any>()
+  .mockResolvedValue([{ normalizedKey: "name" }, { normalizedKey: "geom" }]);
+jest.unstable_mockModule("../../services/normalization.service.js", () => ({
+  NormalizationService: { loadMappings: mockLoadMappings },
+}));
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: { entityRecords: { findById: mockFindRecordById } },
@@ -63,11 +69,46 @@ const geomRefusal = () =>
   );
 
 describe("EntityRecordUpdateTool", () => {
+  // #1232 sweep: an unknown key used to merge into the raw data and reach no
+  // column. It is refused per item, naming the real keys; nothing is written.
+  it("refuses a data key no field mapping has, naming the real keys", async () => {
+    const result: any = await exec({
+      items: [
+        {
+          connectorEntityId: "ce-1",
+          entityRecordId: "rec-1",
+          data: { name: "A" },
+        },
+        {
+          connectorEntityId: "ce-1",
+          entityRecordId: "rec-2",
+          data: { title: "B" },
+        },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.failures).toEqual([
+      { index: 1, error: expect.stringContaining('no column "title"') },
+    ]);
+    expect(result.failures[0].error).toContain("Its columns are: name, geom");
+    expect(mockLoadMappings).toHaveBeenCalledWith("ce-1");
+    expect(mockPatchRecord).not.toHaveBeenCalled();
+  });
+
   it("#760: each item goes through the shared PATCH write, in one transaction", async () => {
     const result: any = await exec({
       items: [
-        { connectorEntityId: "ce-1", entityRecordId: "rec-1", data: { a: 1 } },
-        { connectorEntityId: "ce-1", entityRecordId: "rec-2", data: { b: 2 } },
+        {
+          connectorEntityId: "ce-1",
+          entityRecordId: "rec-1",
+          data: { name: "A" },
+        },
+        {
+          connectorEntityId: "ce-1",
+          entityRecordId: "rec-2",
+          data: { name: "B" },
+        },
       ],
     });
 
@@ -80,7 +121,7 @@ describe("EntityRecordUpdateTool", () => {
         {
           connectorEntityId: "ce-1",
           recordId: "rec-1",
-          patch: { normalizedData: { a: 1 } },
+          patch: { normalizedData: { name: "A" } },
           userId: "user-1",
         },
       ],
@@ -89,7 +130,7 @@ describe("EntityRecordUpdateTool", () => {
         {
           connectorEntityId: "ce-1",
           recordId: "rec-2",
-          patch: { normalizedData: { b: 2 } },
+          patch: { normalizedData: { name: "B" } },
           userId: "user-1",
         },
       ],

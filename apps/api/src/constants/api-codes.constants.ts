@@ -976,6 +976,10 @@ export enum ApiCode {
   /** #846: the AI SDK refused a tool call's input against the tool's schema
    *  before it ran; the message is the schema's reason. */
   TOOL_INPUT_INVALID = "TOOL_INPUT_INVALID",
+  /** A tool named a column its entity doesn't have, or one of the wrong
+   *  kind. The message lists the entity's column keys, so the agent uses a
+   *  real one rather than guessing again (#1232). Typed tool result. */
+  TOOL_COLUMN_INVALID = "TOOL_COLUMN_INVALID",
   /** #846: a tool threw instead of returning a result. The thrown text is
    *  logged, never stored (it can carry DB detail, #687). */
   TOOL_EXECUTION_FAILED = "TOOL_EXECUTION_FAILED",

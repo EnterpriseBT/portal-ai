@@ -20,6 +20,7 @@ import { wideTableStatementCache } from "../services/wide-table-statement.cache.
 import { assertNoRejectedGeometry } from "../utils/wide-table-rejection.util.js";
 import type { WideTableRejection } from "../db/repositories/wide-table.repository.js";
 import { toolFailure } from "./tool-error.util.js";
+import { unknownDataKeysError } from "./record-data-keys.util.js";
 import {
   projectToWideRow,
   buildMappingsForProjection,
@@ -36,7 +37,7 @@ const ItemSchema = z.object({
   data: z
     .record(z.string(), z.unknown())
     .describe(
-      "Record data keyed by `normalizedKey` from the entity's field mappings"
+      "Record data keyed by each column's `normalizedKey` from `station_context`"
     ),
 });
 
@@ -100,6 +101,17 @@ export class EntityRecordCreateTool extends Tool<typeof InputSchema> {
                 await DbService.repository.fieldMappings.countByConnectorEntityIds(
                   [connectorEntityId]
                 );
+              if (mappingCount > 0) {
+                // #1232: a key no mapping has is refused, not dropped.
+                const mappings =
+                  await NormalizationService.loadMappings(connectorEntityId);
+                for (const item of groups.get(connectorEntityId)!) {
+                  const error = unknownDataKeysError(mappings, item.data);
+                  if (error) {
+                    failures.push({ index: items.indexOf(item), error });
+                  }
+                }
+              }
               if (mappingCount === 0) {
                 for (const item of groups.get(connectorEntityId)!) {
                   failures.push({

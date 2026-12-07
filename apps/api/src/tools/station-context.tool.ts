@@ -112,7 +112,7 @@ interface StationContextResponse {
     connectorInstanceName: string | null;
     capabilities?: { read: boolean; write: boolean; push: boolean };
     columns: Array<{
-      key: string;
+      normalizedKey: string;
       wideColumnName: string;
       label: string;
       type: string;
@@ -193,8 +193,9 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   description =
     "Return the live, authoritative view of the current station: entities (with " +
     "`connectorEntityId`, `[read,write,push]` capabilities, and each column's " +
-    "`wideColumnName`, its only SQL name, plus `key` (the column definition's, not a " +
-    "SQL name), `columnDefinitionId`, `fieldMappingId` and `sourceField`), " +
+    "`wideColumnName` (its SQL name) and `normalizedKey` (its key in record data, view " +
+    "columns and geocode columns), plus `columnDefinitionId`, `fieldMappingId` and " +
+    "`sourceField`; use these names exactly, never derive one), " +
     "connector instances, entity groups, the organization's `columnDefinitions` catalog, " +
     "and `toolPacks`: `effective` and `custom` packs (with their `toolNames`) have tools " +
     "in this session; `unentitled` and `customNotInPlan` ones don't. **Call this before " +
@@ -336,8 +337,8 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           // key differed, and the agent built a name of its own.)
           const entitiesOut = await Promise.all(
             granted.map(async ({ view, columns }) => {
-              const columnNameByFm = new Map(
-                columns.map((c) => [c.fieldMappingId, c.columnName])
+              const viewColumnByFm = new Map(
+                columns.map((c) => [c.fieldMappingId, c])
               );
               const e = stationEntitiesById.get(view.connectorEntityId);
 
@@ -351,10 +352,15 @@ export class StationContextTool extends Tool<typeof InputSchema> {
                   ? { capabilities: caps[view.connectorEntityId] }
                   : {}),
                 columns: (e?.columns ?? [])
-                  .filter((col) => columnNameByFm.has(col.fieldMappingId))
+                  .filter((col) => viewColumnByFm.has(col.fieldMappingId))
                   .map((col) => ({
-                    key: col.key,
-                    wideColumnName: columnNameByFm.get(col.fieldMappingId)!,
+                    // The field mapping's key: what record data, view
+                    // projections and geocode columns take. The column
+                    // definition's own key names no input, so it isn't given.
+                    normalizedKey: viewColumnByFm.get(col.fieldMappingId)!
+                      .normalizedKey,
+                    wideColumnName: viewColumnByFm.get(col.fieldMappingId)!
+                      .columnName,
                     label: col.label,
                     type: col.type,
                     // #316: geometry columns are SRID-4326 — surface it so the

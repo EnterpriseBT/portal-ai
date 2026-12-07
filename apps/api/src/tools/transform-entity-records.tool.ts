@@ -49,7 +49,9 @@ const ValueFromSchema = z.discriminatedUnion("kind", [
     kind: z.literal("source_column"),
     column: z
       .string()
-      .describe("Source wide-column, copied to the target as is."),
+      .describe(
+        "Source wide-column (its `wideColumnName`), copied to the target as is."
+      ),
   }),
   z.object({
     kind: z.literal("constant"),

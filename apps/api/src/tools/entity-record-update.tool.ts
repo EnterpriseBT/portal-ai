@@ -11,7 +11,9 @@ import {
 import { Repository } from "../db/repositories/base.repository.js";
 import { ApiError } from "../services/http.service.js";
 import { RecordWriteService } from "../services/record-write.service.js";
+import { NormalizationService } from "../services/normalization.service.js";
 import { toolFailure } from "./tool-error.util.js";
+import { unknownDataKeysError } from "./record-data-keys.util.js";
 
 const ItemSchema = z.object({
   connectorEntityId: z
@@ -21,7 +23,7 @@ const ItemSchema = z.object({
   data: z
     .record(z.string(), z.unknown())
     .describe(
-      "Updated record data keyed by `normalizedKey` from the entity's field mappings"
+      "Updated record data keyed by each column's `normalizedKey` from `station_context`"
     ),
 });
 
@@ -66,6 +68,15 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
             try {
               await assertStationScope(stationId, connectorEntityId);
               await assertWriteCapability(connectorEntityId);
+              // #1232: a key no mapping has is refused, not dropped.
+              const mappings =
+                await NormalizationService.loadMappings(connectorEntityId);
+              for (const item of groups.get(connectorEntityId)!) {
+                const error = unknownDataKeysError(mappings, item.data);
+                if (error) {
+                  failures.push({ index: items.indexOf(item), error });
+                }
+              }
             } catch (err: any) {
               const groupItems = groups.get(connectorEntityId)!;
               for (const item of groupItems) {

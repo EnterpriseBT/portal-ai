@@ -713,10 +713,11 @@ export const PACK_PROMPT_SECTIONS: Record<
         "**Look things up before you act.** Find a view's id with " +
           "`curated_view_list` (or `curated_view_get` for its columns and " +
           "filter). To create a view, find the entity's " +
-          "`connectorEntityId` and column keys with " +
+          "`connectorEntityId` and columns with " +
           "`curated_view_entity_list`; it covers entities this station has " +
           "no view on yet, which the station context doesn't list. Columns " +
-          "are named by their column key exactly as that list shows it. " +
+          "are named by their `key` (the field mapping's `normalizedKey`) " +
+          "exactly as that list shows it. " +
           "Never invent an id or a key."
       );
       lines.push("");
@@ -1255,8 +1256,8 @@ export function buildSystemPrompt(
     }
     variable.push("");
     variable.push(
-      "Call `station_context` for full schemas (column keys, " +
-        "wide-column names, connectorEntityId, columnDefinitionId, " +
+      "Call `station_context` for full schemas (each column's " +
+        "normalizedKey and wideColumnName, connectorEntityId, columnDefinitionId, " +
         "fieldMappingId, capabilities). Pass `entityKeys: ['<key>']` to " +
         "narrow the response when you only need one entity. **Always call " +
         "this before any tool that takes an id** — do not invent names, " +

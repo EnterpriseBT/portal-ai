@@ -2243,6 +2243,63 @@ describe("agent prompt prefix budget (#1232)", () => {
     expect(stable).toContain("Name a column only as a tool gave it to you");
   });
 
+  // #1232 sweep: a field that names an entity's column says which name it
+  // takes, so the agent never has to pick between a column's keys (a column
+  // definition's `key`, a mapping's `normalizedKey`, its SQL
+  // `wideColumnName`) or build one. Tools that address an entity or a view
+  // are checked; the compute and map tools name keys of their own SQL
+  // result rows, and an `…Id` field is an id, not a name.
+  it("says which tool-given name every entity column input takes", async () => {
+    const tools = await widestBuiltinTools();
+    const NAMES = /normalizedKey|wideColumnName|wide_column_name/;
+    const unnamed: string[] = [];
+    const walk = (tool: string, path: string, node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      const n = node as Record<string, unknown>;
+      const props = n.properties as Record<string, unknown> | undefined;
+      for (const [key, child] of Object.entries(props ?? {})) {
+        const c = child as Record<string, unknown>;
+        const isColumnInput =
+          (/column/i.test(key) && !/Id$/.test(key)) ||
+          (key === "data" && tool.startsWith("entity_record_"));
+        if (isColumnInput && !NAMES.test(String(c.description ?? ""))) {
+          unnamed.push(`${tool}: ${path}${key}`);
+        }
+        walk(tool, `${path}${key}.`, child);
+      }
+      for (const k of ["items", "anyOf", "oneOf", "allOf"]) {
+        const v = n[k];
+        if (Array.isArray(v)) v.forEach((x) => walk(tool, path, x));
+        else if (v) walk(tool, path, v);
+      }
+    };
+    const checked: string[] = [];
+    for (const [name, t] of Object.entries(tools)) {
+      const schema = asSchema(t.inputSchema as never).jsonSchema;
+      if (
+        !/"(\w*[cC]onnectorEntityIds?|curatedViewId)"/.test(
+          JSON.stringify(schema)
+        )
+      ) {
+        continue;
+      }
+      checked.push(name);
+      walk(name, "", schema);
+    }
+    expect(unnamed).toEqual([]);
+    // The tools the sweep fixed stay in the check's reach.
+    expect(checked).toEqual(
+      expect.arrayContaining([
+        "bulk_geocode_records",
+        "curated_view_create",
+        "curated_view_update",
+        "entity_record_create",
+        "entity_record_update",
+        "transform_entity_records",
+      ])
+    );
+  });
+
   it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
     const tools = await widestBuiltinTools();
     const dump = process.env.AGENT_PREFIX_DUMP;
