@@ -103,9 +103,10 @@ export interface InvitationBlockProps {
  * dialog. The link lives only in this component's state and is dropped when
  * the dialog closes, so it never reaches the stored conversation.
  *
- * #1184: when the server can send email (the tool's send was attempted), a
- * new link would stop the one already in the invitee's inbox, so the button
- * first asks, as Members' Resend does, whether to email the new link.
+ * #1184: when the server can send email, a new link would stop the one
+ * already in the invitee's inbox, so the button first asks, as Members'
+ * Resend does, whether to email the new link. "Emailed to" follows the
+ * invitations list (the current link's sends), not the stored tool result.
  */
 export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   content,
@@ -113,17 +114,38 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   const { can } = useCapabilities();
   const toast = useToast();
   const resend = sdk.invitations.resend();
+  const canInvite = can("member.invite");
+  // The org's pending invitations, as Settings → Members lists them (one
+  // cached query for every block). The stored block is the tool's result at
+  // the time; the list says whether the *current* link was emailed, so a
+  // block reloaded after its link was replaced doesn't claim an old email.
+  const pending = sdk.invitations.list({ enabled: canInvite });
+  const listed = pending.data?.invitations.find(
+    (inv) => inv.id === content.invitationId
+  );
   const [url, setUrl] = useState<string | null>(null);
   // A resend extends the expiry; show the new one rather than the tool's.
   const [expiresAt, setExpiresAt] = useState(content.expiresAt);
-  // What the latest send did: the tool's, then a resend's.
-  const [emailDelivery, setEmailDelivery] = useState(content.emailDelivery);
+  // What a resend from this block did; it outranks the list until that
+  // refetches.
+  const [resent, setResent] = useState<
+    InvitationBlockContent["emailDelivery"] | null
+  >(null);
   const [confirming, setConfirming] = useState(false);
+  const emailDelivery =
+    resent !== null
+      ? resent
+      : listed
+        ? listed.emailStatus === "sent"
+          ? { status: "sent" as const }
+          : undefined
+        : content.emailDelivery;
   const emailOn =
-    content.emailDelivery !== undefined &&
-    content.emailDelivery.status !== "not_requested";
+    pending.data?.emailEnabled ??
+    (content.emailDelivery !== undefined &&
+      content.emailDelivery.status !== "not_requested");
 
-  const permitted = decideActionGate({ allowed: can("member.invite") });
+  const permitted = decideActionGate({ allowed: canInvite });
   const getLinkGate =
     permitted.kind === "allow"
       ? pendingGate(resend.isPending, "Generating a link…")
@@ -149,7 +171,7 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
         onSuccess: (updated) => {
           setConfirming(false);
           setExpiresAt(updated.expiresAt);
-          setEmailDelivery(updated.emailDelivery);
+          setResent(updated.emailDelivery);
           setUrl(updated.inviteUrl ?? null);
         },
       }

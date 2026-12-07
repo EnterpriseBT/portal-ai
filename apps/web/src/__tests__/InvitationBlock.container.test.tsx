@@ -19,9 +19,19 @@ const mutate =
   jest.fn<
     (vars: { id: string; sendEmail: boolean }, options: MutateOptions) => void
   >();
+// #1184: the org's pending invitations, as Settings → Members lists them.
+type Listed = {
+  data?: {
+    invitations: Array<{ id: string; emailStatus: string | null }>;
+    emailEnabled: boolean;
+  };
+};
+let listed: Listed = {};
+const list = jest.fn((_options?: { enabled?: boolean }) => listed);
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     invitations: {
+      list,
       resend: () => ({
         mutate,
         isPending: false,
@@ -53,7 +63,11 @@ const URL = "https://app.example/invitations/accept?token=fresh";
 describe("InvitationBlock (container, #847)", () => {
   const user = userEvent.setup();
 
-  beforeEach(() => mutate.mockReset());
+  beforeEach(() => {
+    mutate.mockReset();
+    list.mockClear();
+    listed = {};
+  });
 
   it("resends this invitation and opens the fresh link in a dialog", async () => {
     mutate.mockImplementation((_vars, options) =>
@@ -183,6 +197,57 @@ describe("InvitationBlock (container, #847)", () => {
       { id: "inv-1", sendEmail: false },
       expect.anything()
     );
+  });
+
+  // #1184 smoke walk: after a reload, a block whose link had been replaced
+  // without an email still said "Emailed to". The list reports the current
+  // link's sends, so the block reads its delivery from there.
+  it("says it was emailed only when the current link was, per the invitations list", async () => {
+    listed = {
+      data: {
+        invitations: [{ id: "inv-1", emailStatus: null }],
+        emailEnabled: true,
+      },
+    };
+    render(<InvitationBlock content={emailed} />);
+    expect(screen.getByTestId("invitation-block")).not.toHaveTextContent(
+      "Emailed to"
+    );
+    expect(list).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true })
+    );
+  });
+
+  it("shows a later email of the current link the stored result didn't have", async () => {
+    listed = {
+      data: {
+        invitations: [{ id: "inv-1", emailStatus: "sent" }],
+        emailEnabled: true,
+      },
+    };
+    render(
+      <InvitationBlock
+        content={{ ...content, emailDelivery: { status: "not_requested" } }}
+      />
+    );
+    expect(screen.getByTestId("invitation-block")).toHaveTextContent(
+      "Emailed to alice@example.com"
+    );
+  });
+
+  it("asks whether to email the new link when the server can send, whatever the stored result", async () => {
+    listed = {
+      data: {
+        invitations: [{ id: "inv-1", emailStatus: null }],
+        emailEnabled: true,
+      },
+    };
+    render(<InvitationBlock content={content} />);
+    await user.click(screen.getByRole("button", { name: "Get invite link" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Resend invitation" })
+    ).toBeInTheDocument();
+    expect(mutate).not.toHaveBeenCalled();
   });
 
   it("opens no dialog when the resend fails (its toast reports it)", async () => {
