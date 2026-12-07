@@ -20,6 +20,11 @@ const revoke = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/seat.service.js", () => ({
   SeatService: { invite, listInvitations, getPendingInvitation, revoke },
 }));
+// #1184: whether the install can send email decides sendEmail.
+const isEnabled = jest.fn<() => boolean>(() => false);
+jest.unstable_mockModule("../../../services/mailer.service.js", () => ({
+  MailerService: { isEnabled },
+}));
 // #1156: the label lookup the change cards use.
 jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
   ControlPlaneLabels: {
@@ -106,6 +111,59 @@ describe("member_management invitation tools (#847)", () => {
     );
     expect(r).toEqual(BLOCK);
     expect(JSON.stringify(r)).not.toContain("secret");
+  });
+
+  it("member_invite emails when the install can, and the block reports it (#1184)", async () => {
+    isEnabled.mockReturnValueOnce(true);
+    invite.mockResolvedValue({
+      ...INVITATION,
+      inviteUrl: "https://app/invitations/accept?token=secret",
+      emailDelivery: { status: "sent" },
+    });
+    const r = await exec(new MemberInviteTool().build(ctx), {
+      email: "alice@example.com",
+      role: "member",
+    });
+    expect(invite).toHaveBeenCalledWith(
+      ctx,
+      { email: "alice@example.com", role: "member", sendEmail: true },
+      AGENT_AUDIT
+    );
+    expect(r).toEqual({ ...BLOCK, emailDelivery: { status: "sent" } });
+    expect(JSON.stringify(r)).not.toContain("secret");
+  });
+
+  it("member_invite reports a failed send in the block, still without the link (#1184)", async () => {
+    isEnabled.mockReturnValueOnce(true);
+    invite.mockResolvedValue({
+      ...INVITATION,
+      inviteUrl: "https://app/invitations/accept?token=secret",
+      emailDelivery: { status: "failed" },
+    });
+    const r = await exec(new MemberInviteTool().build(ctx), {
+      email: "alice@example.com",
+      role: "member",
+    });
+    expect(r).toEqual({ ...BLOCK, emailDelivery: { status: "failed" } });
+    expect(JSON.stringify(r)).not.toContain("secret");
+  });
+
+  it("member_invite with email off asks for none and reports not_requested (#1184)", async () => {
+    invite.mockResolvedValue({
+      ...INVITATION,
+      inviteUrl: "https://app/invitations/accept?token=secret",
+      emailDelivery: { status: "not_requested" },
+    });
+    const r = await exec(new MemberInviteTool().build(ctx), {
+      email: "alice@example.com",
+      role: "member",
+    });
+    expect(invite).toHaveBeenCalledWith(
+      ctx,
+      expect.objectContaining({ sendEmail: false }),
+      AGENT_AUDIT
+    );
+    expect(r).toEqual({ ...BLOCK, emailDelivery: { status: "not_requested" } });
   });
 
   it("member_invite relays a refusal with its code", async () => {

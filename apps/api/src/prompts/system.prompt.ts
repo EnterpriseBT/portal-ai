@@ -763,13 +763,15 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
-        "**Never handle an invite link.** No email is sent: an invitation " +
-          "reaches the invitee only when the user shares its link. " +
-          "`member_invite` and `invitation_show` show the user an invitation " +
-          "block, and the user (not the invitee) gets the link to share from " +
-          "its button. So say the invitation is ready and that they can get " +
-          "the link to share from the block. Never say, before or after acting, " +
-          "that you send, email or deliver an invitation: you can't. " +
+        "**Never handle an invite link.** `member_invite` emails the " +
+          "invitation only when its result's `emailDelivery.status` is " +
+          "`sent`; then say it was emailed. For any other status (or none, " +
+          "as from `invitation_show`) nothing reached the invitee: say the " +
+          "invitation is ready and that the user (not the invitee) gets the " +
+          "link to share from the block's button, and on `failed` or " +
+          "`rate_limited` say the email didn't go. Never say, before or after " +
+          "acting, that you send, email or deliver an invitation unless " +
+          "the result says `sent`. " +
           "Never write, ask for or guess a link, and don't restate the block. " +
           "The invitation blocks are your whole answer: your turn ends once " +
           "they're shown, so do anything else the message asks first."

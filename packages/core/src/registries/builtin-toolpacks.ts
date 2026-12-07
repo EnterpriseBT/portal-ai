@@ -1950,7 +1950,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_invite",
       description:
-        "Invites someone by email with a system role (admin or member). The user sees the invitation as a block with a button that generates the link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.",
+        "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them, and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.",
       parameterSchema: objectSchema(
         {
           email: stringField("The invitee's email address"),

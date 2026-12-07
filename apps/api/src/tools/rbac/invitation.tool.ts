@@ -9,6 +9,7 @@ import { OrgRoleSchema } from "@portalai/core/models";
 
 import { Tool } from "../../types/tools.js";
 import { SeatService } from "../../services/seat.service.js";
+import { MailerService } from "../../services/mailer.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT, runRbac } from "./rbac-tool.util.js";
 import { ControlPlaneLabels } from "../control-plane-labels.util.js";
@@ -23,6 +24,10 @@ import { ControlPlaneLabels } from "../control-plane-labels.util.js";
  * `member_invite` and `invitation_show` return `invitation` block content
  * (`toInvitationBlockContent` drops `inviteUrl`), and the block's own button
  * asks the resend endpoint for a fresh link in the user's browser.
+ *
+ * #1184: `member_invite` emails the invitee whenever the install can send
+ * email; the block carries `emailDelivery`, so the agent reports what
+ * happened from the result, not from guidance.
  */
 
 // The Settings route's own request contract (strict, a valid email), with the
@@ -48,7 +53,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
   slug = "member_invite";
   name = "member_invite";
   description =
-    "Invites someone by email with a system role (admin or member). The user sees the invitation as a block with a button that generates the link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
+    "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them, and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
 
   get schema() {
     return InviteInput;
@@ -63,7 +68,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
           const { email, role } = this.validate(input);
           const inv = await SeatService.invite(
             ctx,
-            { email, role, sendEmail: false },
+            { email, role, sendEmail: MailerService.isEnabled() },
             AGENT_AUDIT
           );
           return toInvitationBlockContent(inv);
