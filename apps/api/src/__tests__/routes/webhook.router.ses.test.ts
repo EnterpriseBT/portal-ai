@@ -123,6 +123,18 @@ describe("POST /api/webhooks/ses (#1184)", () => {
     expect(fetchSpy).toHaveBeenCalledWith(url);
   });
 
+  it("doesn't report a refused confirmation as confirmed, so SNS retries", async () => {
+    fetchSpy.mockResolvedValueOnce({ ok: false, status: 403 } as never);
+    const res = await post({
+      Type: "SubscriptionConfirmation",
+      TopicArn: TOPIC,
+      SubscribeURL:
+        "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=t",
+    });
+    expect(res.status).toBe(500);
+    expect(res.body.confirmed).toBeUndefined();
+  });
+
   it("marks the send bounced on a permanent bounce", async () => {
     const res = await post(
       notification({

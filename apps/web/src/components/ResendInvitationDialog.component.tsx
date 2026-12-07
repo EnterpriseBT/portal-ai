@@ -10,16 +10,15 @@ import {
   Stack,
   Typography,
 } from "@portalai/core/ui";
-import type { InvitationResponse } from "@portalai/core/contracts";
-
 import { FormAlert } from "./FormAlert.component";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import type { ServerError } from "../utils/api.util";
 
-export interface ResendInvitationDialogProps {
+export interface ResendInvitationDialogUIProps {
   open: boolean;
   onClose: () => void;
-  invitation: InvitationResponse | null;
+  /** The invitee's address; null while no invitation is chosen. */
+  email: string | null;
   /** Resend, emailing the new link when `sendEmail` is set. */
   onConfirm: (sendEmail: boolean) => void;
   isPending: boolean;
@@ -30,16 +29,13 @@ export interface ResendInvitationDialogProps {
  * Confirm a resend on a server that can send email (#1184). A resend makes a
  * new link and the old one stops working, so the choice to email the new one
  * is made here, ticked by default. With email off, Members resends at once,
- * with no dialog. Stays open on error so the server message is readable.
+ * with no dialog. The assistant's invitation block asks here too before its
+ * "Get invite link" replaces a link that may already be in the invitee's
+ * inbox. Stays open on error so the server message is readable.
  */
-export const ResendInvitationDialog: React.FC<ResendInvitationDialogProps> = ({
-  open,
-  onClose,
-  invitation,
-  onConfirm,
-  isPending,
-  serverError,
-}) => {
+export const ResendInvitationDialogUI: React.FC<
+  ResendInvitationDialogUIProps
+> = ({ open, onClose, email, onConfirm, isPending, serverError }) => {
   const [sendEmail, setSendEmail] = useState(true);
   const checkboxRef = useDialogAutoFocus(open);
 
@@ -83,8 +79,8 @@ export const ResendInvitationDialog: React.FC<ResendInvitationDialogProps> = ({
       <Stack spacing={2}>
         <Typography>
           Make a new invite link for{" "}
-          <strong>{invitation?.email ?? "this invitation"}</strong>? The current
-          link stops working.
+          <strong>{email ?? "this invitation"}</strong>? The current link stops
+          working.
         </Typography>
         <FormControlLabel
           control={

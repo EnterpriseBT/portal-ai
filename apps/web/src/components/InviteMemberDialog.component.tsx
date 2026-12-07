@@ -33,14 +33,22 @@ type InvitableRole = InviteCreateRequest["role"];
 interface InviteFormState {
   email: string;
   role: InvitableRole;
+  /** The checkbox: ticked by default, sent only while email is enabled. */
   sendEmail: boolean;
 }
 
-// #1184: emailing is offered, ticked, whenever the server can send.
-const initialForm = (emailEnabled: boolean): InviteFormState => ({
+// #1184: emailing is offered, ticked, whenever the server can send. The form
+// doesn't depend on `emailEnabled`, so the list query settling while the user
+// types never resets it.
+const initialForm = (): InviteFormState => ({
   email: "",
   role: "member",
-  sendEmail: emailEnabled,
+  sendEmail: true,
+});
+
+const toRequest = (form: InviteFormState, emailEnabled: boolean) => ({
+  ...form,
+  sendEmail: emailEnabled && form.sendEmail,
 });
 
 const validateForm = (form: InviteFormState): FormErrors => {
@@ -75,20 +83,18 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
   serverError,
   emailEnabled,
 }) => {
-  const [form, setForm] = useState<InviteFormState>(() =>
-    initialForm(emailEnabled)
-  );
+  const [form, setForm] = useState<InviteFormState>(initialForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const emailRef = useDialogAutoFocus(open);
 
   React.useEffect(() => {
     if (open) {
-      setForm(initialForm(emailEnabled));
+      setForm(initialForm());
       setErrors({});
       setTouched({});
     }
-  }, [open, emailEnabled]);
+  }, [open]);
 
   const handleChange = (field: "email" | "role", value: string) => {
     const next = { ...form, [field]: value } as InviteFormState;
@@ -105,7 +111,10 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
     setTouched({ email: true, role: true });
     // Send the parsed value, so the contract's normalization (a trimmed
     // email) is the only one (#1101).
-    const result = validateWithSchema(InviteCreateRequestSchema, form);
+    const result = validateWithSchema(
+      InviteCreateRequestSchema,
+      toRequest(form, emailEnabled)
+    );
     setErrors(result.success ? {} : result.errors);
     if (!result.success) {
       requestAnimationFrame(() => focusFirstInvalidField());

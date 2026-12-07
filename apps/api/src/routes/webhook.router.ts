@@ -406,7 +406,13 @@ webhookRouter.post(
         if (typeof url !== "string" || !isSnsSubscribeUrl(url, topicArn)) {
           return refuse("SubscribeURL is not this topic's SNS endpoint");
         }
-        await fetch(url);
+        const confirmation = await fetch(url);
+        if (!confirmation.ok) {
+          // Not confirmed: answer an error so SNS retries the confirmation.
+          throw new Error(
+            `SNS subscription confirmation answered ${confirmation.status}`
+          );
+        }
         logger.info("Confirmed the SES events SNS subscription");
         return res.status(200).json({ received: true, confirmed: true });
       }

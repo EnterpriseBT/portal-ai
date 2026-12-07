@@ -17,7 +17,13 @@ import { queryKeys } from "../api/keys";
 import { decideActionGate } from "../utils/action-gate.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useToast } from "../utils/toast.context";
+import { toServerError } from "../utils/api.util";
+import {
+  invitationOutcomeMessage,
+  invitationOutcomeSeverity,
+} from "../utils/invitation-delivery.util";
 import { InviteLinkDialogUI } from "./InviteLinkDialog.component";
+import { ResendInvitationDialogUI } from "./ResendInvitationDialog.component";
 
 const ROLE_LABEL: Record<InvitationBlockContent["role"], string> = {
   owner: "Owner",
@@ -96,6 +102,10 @@ export interface InvitationBlockProps {
  * Members uses, which rotates the token, and opens the fresh link in a
  * dialog. The link lives only in this component's state and is dropped when
  * the dialog closes, so it never reaches the stored conversation.
+ *
+ * #1184: when the server can send email (the tool's send was attempted), a
+ * new link would stop the one already in the invitee's inbox, so the button
+ * first asks, as Members' Resend does, whether to email the new link.
  */
 export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   content,
@@ -106,6 +116,12 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   const [url, setUrl] = useState<string | null>(null);
   // A resend extends the expiry; show the new one rather than the tool's.
   const [expiresAt, setExpiresAt] = useState(content.expiresAt);
+  // What the latest send did: the tool's, then a resend's.
+  const [emailDelivery, setEmailDelivery] = useState(content.emailDelivery);
+  const [confirming, setConfirming] = useState(false);
+  const emailOn =
+    content.emailDelivery !== undefined &&
+    content.emailDelivery.status !== "not_requested";
 
   const permitted = decideActionGate({ allowed: can("member.invite") });
   const getLinkGate =
@@ -113,20 +129,38 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
       ? pendingGate(resend.isPending, "Generating a link…")
       : permitted;
 
-  const handleGetLink = () => {
+  const getLink = (sendEmail: boolean, fromDialog: boolean) => {
     resend.mutate(
-      { id: content.invitationId, sendEmail: false },
+      { id: content.invitationId, sendEmail },
       {
         invalidate: [queryKeys.invitations.root],
-        // A refusal (revoked, accepted, no access) shows the server's own
-        // message; this is only the fallback.
-        toast: { error: "Couldn't generate a link" },
+        toast: {
+          ...(sendEmail
+            ? {
+                success: (updated) => invitationOutcomeMessage(updated, true),
+                successSeverity: invitationOutcomeSeverity,
+              }
+            : {}),
+          // A refusal (revoked, accepted, no access) shows the server's own
+          // message; this is only the fallback. From the dialog, its
+          // FormAlert shows it instead.
+          ...(fromDialog ? {} : { error: "Couldn't generate a link" }),
+        },
         onSuccess: (updated) => {
+          setConfirming(false);
           setExpiresAt(updated.expiresAt);
+          setEmailDelivery(updated.emailDelivery);
           setUrl(updated.inviteUrl ?? null);
         },
       }
     );
+  };
+
+  const handleGetLink = () => {
+    if (emailOn) {
+      resend.reset();
+      setConfirming(true);
+    } else getLink(false, false);
   };
 
   const handleCopy = (link: string) => {
@@ -139,7 +173,7 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   return (
     <>
       <InvitationBlockUI
-        content={content}
+        content={{ ...content, emailDelivery }}
         expiresAt={expiresAt}
         getLinkGate={getLinkGate}
         onGetLink={handleGetLink}
@@ -150,6 +184,17 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
         url={url}
         onCopy={handleCopy}
         onClose={() => setUrl(null)}
+      />
+      <ResendInvitationDialogUI
+        open={confirming}
+        onClose={() => {
+          resend.reset();
+          setConfirming(false);
+        }}
+        email={content.email}
+        onConfirm={(sendEmail) => getLink(sendEmail, true)}
+        isPending={resend.isPending}
+        serverError={toServerError(resend.error)}
       />
     </>
   );

@@ -225,6 +225,53 @@ describe("InviteMemberDialog", () => {
       ).toBeInTheDocument();
     });
 
+    it("keeps what the user typed when email availability arrives late", async () => {
+      // The list query settles after the dialog opens: emailEnabled flips
+      // from false to true mid-typing, and the form must survive it.
+      const onSubmit = jest.fn();
+      const { rerender } = render(
+        <InviteMemberDialog {...defaultProps} onSubmit={onSubmit} />
+      );
+      const field = screen.getByLabelText(/Email/, {
+        selector: "input[type=email]",
+      });
+      fireEvent.change(field, { target: { value: "sam@example.com" } });
+      rerender(
+        <InviteMemberDialog
+          {...defaultProps}
+          emailEnabled
+          onSubmit={onSubmit}
+        />
+      );
+      expect(field).toHaveValue("sam@example.com");
+      expect(
+        screen.getByRole("checkbox", { name: "Email the invitation" })
+      ).toBeChecked();
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith({
+          email: "sam@example.com",
+          role: "member",
+          sendEmail: true,
+        })
+      );
+    });
+
+    it("never asks for email while email is off, whatever the box held", async () => {
+      const onSubmit = jest.fn();
+      render(<InviteMemberDialog {...defaultProps} onSubmit={onSubmit} />);
+      fireEvent.change(
+        screen.getByLabelText(/Email/, { selector: "input[type=email]" }),
+        { target: { value: "sam@example.com" } }
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith(
+          expect.objectContaining({ sendEmail: false })
+        )
+      );
+    });
+
     it("has no axe violations with the checkbox showing", async () => {
       render(<InviteMemberDialog {...defaultProps} emailEnabled />);
       await expectNoAxeViolations(await screen.findByRole("dialog"));

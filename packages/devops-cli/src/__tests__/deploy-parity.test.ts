@@ -2540,7 +2540,8 @@ describe("deploy IAM guard (#1191)", () => {
       return `arn:\${AWS::Partition}:secretsmanager:\${AWS::Region}:\${AWS::AccountId}:secret:portalai/${env}/${r}`;
     return r
       .replace("${UploadBucket.Arn}", bucket)
-      .replace(/\$\{Environment\}/g, env);
+      .replace(/\$\{Environment\}/g, env)
+      .replace("${EmailSendingDomain}", "mail.portalsai.io");
   };
 
   it.each(ENVS)(
@@ -2551,6 +2552,9 @@ describe("deploy IAM guard (#1191)", () => {
       const app = resourcesOf("backend.yml");
       const pairs = ["TaskManagedPolicy", "TaskExecutionManagedPolicy"]
         .flatMap((id) => app[id].Properties.PolicyDocument!.Statement)
+        // #1184: a statement behind a condition (`!If [Cond, stmt, NoValue]`)
+        // is granted when the condition holds, so the boundary covers it too.
+        .flatMap((st) => (Array.isArray(st) ? [st[1] as typeof st] : [st]))
         .flatMap((st) =>
           list(st.Action).flatMap((action) =>
             (Array.isArray(st.Resource) ? st.Resource : [st.Resource])

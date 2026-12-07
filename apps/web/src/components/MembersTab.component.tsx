@@ -32,7 +32,7 @@ import { RemoveMemberDialog } from "./RemoveMemberDialog.component";
 import { InviteMemberDialog } from "./InviteMemberDialog.component";
 import { PendingInvitationListUI } from "./PendingInvitationList.component";
 import { InviteLinkFieldUI } from "./InviteLinkField.component";
-import { ResendInvitationDialog } from "./ResendInvitationDialog.component";
+import { ResendInvitationDialogUI } from "./ResendInvitationDialog.component";
 import {
   invitationOutcomeMessage,
   invitationOutcomeSeverity,
@@ -444,13 +444,13 @@ export const MembersTab: React.FC = () => {
         serverError={toServerError(inviteCreate.error)}
         emailEnabled={emailEnabled}
       />
-      <ResendInvitationDialog
+      <ResendInvitationDialogUI
         open={resendTarget !== null}
         onClose={() => {
           invitationResend.reset();
           setResendTarget(null);
         }}
-        invitation={resendTarget}
+        email={resendTarget?.email ?? null}
         onConfirm={(sendEmail) => {
           if (resendTarget) resend(resendTarget, sendEmail, true);
         }}
