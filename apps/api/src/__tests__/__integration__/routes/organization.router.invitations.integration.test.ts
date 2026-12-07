@@ -57,7 +57,17 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
   },
 }));
 
+// #1184: the SES webhook's SNS signature check; the topic check stays real.
+jest.unstable_mockModule("sns-validator", () => ({
+  default: class {
+    validate(message: unknown, cb: (err: Error | null, m?: unknown) => void) {
+      cb(null, message);
+    }
+  },
+}));
+
 const { app } = await import("../../../app.js");
+const { environment } = await import("../../../environment.js");
 const { MailerService } = await import("../../../services/mailer.service.js");
 
 describe("Organization seats routes (#584)", () => {
@@ -433,6 +443,52 @@ describe("Organization seats routes (#584)", () => {
         created.body.payload.inviteUrl
       );
       expect(transport.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("a permanent bounce through the SES webhook shows in the list", async () => {
+      const topic = "arn:aws:sns:us-east-1:123456789012:portalai-test-ses";
+      const original = environment.SES_EVENTS_TOPIC_ARN;
+      environment.SES_EVENTS_TOPIC_ARN = topic;
+      try {
+        MailerService.setTransportForTests({
+          provider: "ses" as const,
+          send: jest.fn(async () => ({ messageId: "ses-msg-bounce-1" })),
+        });
+        await seed("owner");
+        await auth(
+          request(app)
+            .post("/api/organization/invitations")
+            .send({ email: "gone@x.com", role: "member", sendEmail: true })
+        );
+
+        const hook = await request(app)
+          .post("/api/webhooks/ses")
+          .set("Content-Type", "text/plain")
+          .send(
+            JSON.stringify({
+              Type: "Notification",
+              MessageId: "sns-1",
+              TopicArn: topic,
+              Message: JSON.stringify({
+                eventType: "Bounce",
+                bounce: { bounceType: "Permanent" },
+                mail: { messageId: "ses-msg-bounce-1" },
+              }),
+            })
+          );
+        expect(hook.status).toBe(200);
+        expect(hook.body.updated).toBe(true);
+
+        const listed = await auth(
+          request(app).get("/api/organization/invitations")
+        );
+        expect(listed.body.payload.invitations[0]).toMatchObject({
+          email: "gone@x.com",
+          emailStatus: "bounced",
+        });
+      } finally {
+        environment.SES_EVENTS_TOPIC_ARN = original;
+      }
     });
   });
 });

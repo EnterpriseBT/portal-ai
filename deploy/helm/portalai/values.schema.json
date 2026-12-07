@@ -30,6 +30,36 @@
     "config": { "type": "object" },
     "secrets": { "type": "object" },
     "existingSecret": { "type": "string" },
+    "email": {
+      "type": "object",
+      "description": "#1184: invitation email. Off unless provider is smtp or ses.",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "type": "string", "enum": ["", "off", "smtp", "ses"] },
+        "from": { "type": "string" },
+        "fromName": { "type": "string" },
+        "smtp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "security": { "type": "string", "enum": ["starttls", "tls"] },
+            "user": { "type": "string" },
+            "tlsRejectUnauthorized": { "type": "boolean" }
+          }
+        },
+        "ses": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": { "type": "string" },
+            "configurationSet": { "type": "string" },
+            "eventsTopicArn": { "type": "string" }
+          }
+        }
+      }
+    },
     "api": { "type": "object", "additionalProperties": true },
     "web": {
       "type": "object",

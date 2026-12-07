@@ -152,6 +152,9 @@ export enum ApiCode {
   /** The caller asked for an invitation email on an install with email off
    *  (`EMAIL_PROVIDER` unset), so nothing was written (#1184). 409. */
   EMAIL_NOT_CONFIGURED = "EMAIL_NOT_CONFIGURED",
+  /** `POST /api/webhooks/ses` on an install with no `SES_EVENTS_TOPIC_ARN`,
+   *  so no SES events are expected (#1184). 404. */
+  WEBHOOK_SES_UNCONFIGURED = "WEBHOOK_SES_UNCONFIGURED",
   /** Production has no public `PUBLIC_API_BASE_URL` / `WEB_APP_URL`; logged
    *  once per setting at startup, naming what it breaks (#891). */
   PUBLIC_URL_UNCONFIGURED = "PUBLIC_URL_UNCONFIGURED",

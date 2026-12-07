@@ -13,6 +13,8 @@ import { MarketplaceService } from "../services/marketplace.service.js";
 import MessageValidator from "sns-validator";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { isSaas } from "../config/deploy-mode.js";
+import { environment } from "../environment.js";
+import { SesEventService } from "../services/ses-event.service.js";
 
 import type { Request } from "../types/request.js";
 
@@ -286,6 +288,142 @@ webhookRouter.post(
           500,
           ApiCode.WEBHOOK_SYNC_FAILED,
           "Failed to process AWS Marketplace notification"
+        )
+      );
+    }
+  }
+);
+
+// ── SES delivery events (#1184) ────────────────────────────────────────
+
+/** The region in an SNS topic ARN (`arn:aws:sns:<region>:<account>:<name>`). */
+function topicRegion(topicArn: string): string | null {
+  const parts = topicArn.split(":");
+  return parts.length >= 6 && parts[2] === "sns" ? parts[3] : null;
+}
+
+/** Whether a SubscribeURL points at the topic's own regional SNS endpoint,
+ *  so a forged confirmation can't make the API fetch an arbitrary URL. */
+export function isSnsSubscribeUrl(url: string, topicArn: string): boolean {
+  const region = topicRegion(topicArn);
+  if (!region) return false;
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === "https:" && u.hostname === `sns.${region}.amazonaws.com`
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @openapi
+ * /api/webhooks/ses:
+ *   post:
+ *     tags:
+ *       - Webhooks
+ *     summary: SES bounce and complaint events over SNS
+ *     description: >
+ *       Receives the SES configuration set's bounce and complaint events from
+ *       the install's SNS topic (`SES_EVENTS_TOPIC_ARN`, the only topic
+ *       accepted). Confirms the subscription when its URL is that region's SNS
+ *       endpoint. A permanent bounce or a complaint marks the matching
+ *       invitation email; any other event is acknowledged with no change.
+ *       Authenticated by the SNS X.509 signature.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         text/plain:
+ *           schema:
+ *             type: string
+ *     responses:
+ *       200:
+ *         description: Processed, ignored, or subscription confirmed
+ *       400:
+ *         description: Malformed message, bad signature, or another topic
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: SES events are not configured on this install
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+webhookRouter.post(
+  "/ses",
+  express.text({ type: "*/*" }),
+  async (req: Request, res: Response, next: NextFunction) => {
+    const topicArn = environment.SES_EVENTS_TOPIC_ARN?.trim();
+    if (!topicArn) {
+      return next(
+        new ApiError(
+          404,
+          ApiCode.WEBHOOK_SES_UNCONFIGURED,
+          "SES events are not configured"
+        )
+      );
+    }
+
+    const refuse = (message: string) =>
+      next(new ApiError(400, ApiCode.WEBHOOK_INVALID_SIGNATURE, message));
+
+    let message: Record<string, unknown>;
+    try {
+      message =
+        typeof req.body === "string"
+          ? (JSON.parse(req.body) as Record<string, unknown>)
+          : (req.body as Record<string, unknown>);
+    } catch {
+      return refuse("Malformed SNS message body");
+    }
+    if (!message || typeof message !== "object") {
+      return refuse("Malformed SNS message body");
+    }
+
+    try {
+      await validateSnsSignature(message);
+    } catch (error) {
+      logger.warn({ error }, "SES SNS signature verification failed");
+      return refuse("SNS signature verification failed");
+    }
+
+    // A validly signed message from someone else's topic is still not ours.
+    if (message.TopicArn !== topicArn) {
+      logger.warn(
+        { messageId: message.MessageId },
+        "SES webhook message from an unexpected topic"
+      );
+      return refuse("SNS message is not from the configured topic");
+    }
+
+    try {
+      if (message.Type === "SubscriptionConfirmation") {
+        const url = message.SubscribeURL;
+        if (typeof url !== "string" || !isSnsSubscribeUrl(url, topicArn)) {
+          return refuse("SubscribeURL is not this topic's SNS endpoint");
+        }
+        await fetch(url);
+        logger.info("Confirmed the SES events SNS subscription");
+        return res.status(200).json({ received: true, confirmed: true });
+      }
+
+      if (message.Type === "Notification") {
+        const updated = await SesEventService.apply(message.Message);
+        return res.status(200).json({ received: true, updated });
+      }
+
+      return res.status(200).json({ received: true });
+    } catch (error) {
+      logger.error({ error }, "SES webhook processing failed");
+      return next(
+        new ApiError(
+          500,
+          ApiCode.WEBHOOK_SYNC_FAILED,
+          "Failed to process SES event"
         )
       );
     }

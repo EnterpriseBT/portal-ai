@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Portals AI — mail DNS for portalsai.io (MX, SPF, DMARC, DKIM)
+Description: Portals AI — mail DNS for portalsai.io (MX, SPF, DMARC, DKIM) and the SES sending domain
 
 # ── Two things to know before editing this file (#369) ────────────────
 #
@@ -21,6 +21,16 @@ Description: Portals AI — mail DNS for portalsai.io (MX, SPF, DMARC, DKIM)
 #    and DMARC — enough to receive mail — and a second deploy adds DKIM once
 #    the key exists. Do not "fix" this by hardcoding the key or by splitting
 #    the stack; the ordering is inherent to the provider.
+#
+# 3. THE SES SENDING DOMAIN LIVES HERE TOO (#1184).
+#    Invitation emails go out through Amazon SES from `mail.portalsai.io`, a
+#    subdomain, so Workspace mail on the apex keeps its own SPF, DKIM and
+#    reputation. An SES identity belongs to an account and region, not an
+#    environment, and app-dev and prod share both, so the one identity here
+#    serves every env. Each env's configuration set, bounce topic and send
+#    permission live in its backend stack. Unlike Google's key, SES's Easy
+#    DKIM tokens exist as soon as the identity does, so this deploys in one
+#    pass; SES verifies the domain on its own once the CNAMEs resolve.
 
 Parameters:
   DomainName:
@@ -70,6 +80,13 @@ Parameters:
     Default: admin@portalsai.io
     Description: DMARC aggregate report destination (`rua=`).
 
+  SendingDomain:
+    Type: String
+    Default: mail.portalsai.io
+    Description: >-
+      The subdomain SES sends invitation emails from (#1184). Every backend
+      stack's EMAIL_FROM is an address on it.
+
 Conditions:
   # The DKIM record only exists once the key does. See header note 2.
   HasDkim: !Not [!Equals [!Ref DkimValue, ""]]
@@ -101,9 +118,10 @@ Resources:
   # as separate resources — adding another apex TXT means adding a line here,
   # never a new resource.
   #
-  # SPF uses `~all` (softfail) rather than `-all`: nothing in the product
-  # sends mail today (#369 is receive-only), so a hard fail could only ever
-  # punish a legitimate sender we forgot about. Tighten when a sender exists.
+  # SPF uses `~all` (softfail) rather than `-all`, so a hard fail can't
+  # punish a legitimate sender we forgot about. The product's own mail (SES,
+  # #1184) is sent from SendingDomain with its own MAIL FROM, so it needs no
+  # entry here.
   ApexTxtRecord:
     Type: AWS::Route53::RecordSet
     Properties:
@@ -161,6 +179,87 @@ Resources:
       ResourceRecords:
         - !Ref DkimValue
 
+  # ── SES sending domain (#1184) ─────────────────────────────────────
+  # Easy DKIM (2048-bit): SES publishes three tokens, each a CNAME into
+  # dkim.amazonses.com, and rotates the keys behind them itself.
+  SesEmailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Properties:
+      EmailIdentity: !Ref SendingDomain
+      DkimSigningAttributes:
+        NextSigningKeyLength: RSA_2048_BIT
+      DkimAttributes:
+        SigningEnabled: true
+      # A custom MAIL FROM aligns SPF with the From domain for DMARC. Until
+      # its MX resolves, SES falls back to amazonses.com rather than failing.
+      MailFromAttributes:
+        MailFromDomain: !Sub "bounce.${SendingDomain}"
+        BehaviorOnMxFailure: USE_DEFAULT_VALUE
+
+  SesDkimRecord1:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt SesEmailIdentity.DkimDNSTokenName1
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords:
+        - !GetAtt SesEmailIdentity.DkimDNSTokenValue1
+
+  SesDkimRecord2:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt SesEmailIdentity.DkimDNSTokenName2
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords:
+        - !GetAtt SesEmailIdentity.DkimDNSTokenValue2
+
+  SesDkimRecord3:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !GetAtt SesEmailIdentity.DkimDNSTokenName3
+      Type: CNAME
+      TTL: "1800"
+      ResourceRecords:
+        - !GetAtt SesEmailIdentity.DkimDNSTokenValue3
+
+  # The MAIL FROM domain: bounces return to SES's feedback endpoint for
+  # this region, and its SPF authorises SES alone.
+  SesMailFromMx:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub "bounce.${SendingDomain}."
+      Type: MX
+      TTL: "1800"
+      ResourceRecords:
+        - !Sub "10 feedback-smtp.${AWS::Region}.amazonses.com"
+
+  SesMailFromSpf:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub "bounce.${SendingDomain}."
+      Type: TXT
+      TTL: "1800"
+      ResourceRecords:
+        - '"v=spf1 include:amazonses.com ~all"'
+
+  # The sending subdomain's own DMARC record, same policy and reports as the
+  # apex, so its reports arrive separately from Workspace's.
+  SesDmarcRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Sub "_dmarc.${SendingDomain}."
+      Type: TXT
+      TTL: "3600"
+      ResourceRecords:
+        - !Sub '"v=DMARC1; p=${DmarcPolicy}; rua=mailto:${DmarcReportEmail}; fo=1"'
+
 Outputs:
   MailDomain:
     Description: The domain these mail records serve.
@@ -168,3 +267,6 @@ Outputs:
   DkimConfigured:
     Description: Whether the DKIM record was created (false until verification).
     Value: !If [HasDkim, "true", "false"]
+  SendingDomain:
+    Description: The SES identity invitation emails are sent from (#1184).
+    Value: !Ref SesEmailIdentity
