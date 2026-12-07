@@ -11,7 +11,6 @@ import {
   type LanguageModel,
   type LanguageModelUsage,
 } from "ai";
-import { ReadableStream } from "node:stream/web";
 import type { z } from "zod";
 
 import type { AiAttribution, AiModelRole } from "@portalai/core/registries";
@@ -58,15 +57,6 @@ export function getAnthropic(): AnthropicProvider {
   return (anthropicProvider ??= createAnthropic(
     buildAnthropicSettings(environment)
   ));
-}
-
-// claude-sonnet-4-6 is the current Sonnet. The prior pin,
-// claude-sonnet-4-20250514 (Sonnet 4), retired 2026-06-15 and now
-// errors at the provider. Drop-in same-tier replacement.
-const DEFAULT_MODEL = "claude-sonnet-4-6";
-
-export interface AiStreamResult {
-  textStream: AsyncIterable<string> & ReadableStream<string>;
 }
 
 // ─── Model roles (#1172) ────────────────────────────────────────────────────
@@ -262,16 +252,6 @@ function withTimeout(
 const testModels = new Map<AiModelRole, LanguageModel>();
 
 export class AiService {
-  static get DEFAULT_MODEL() {
-    return DEFAULT_MODEL;
-  }
-
-  static get providers() {
-    return {
-      anthropic: getAnthropic(),
-    };
-  }
-
   /** The model and call settings serving a role. Reads install config only. */
   static resolveModel(ctx: AiCallContext): ResolvedModel {
     const settings = AI_ROLE_SETTINGS[ctx.role];

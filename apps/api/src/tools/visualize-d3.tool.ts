@@ -105,7 +105,7 @@ function deriveShape(
  * which is what makes the tier ceilings meaningful. Registered as a cost
  * resolver at tool build (tools.service.ts). Retries within one call are NOT
  * charged extra (charge is per successful call; total failures charge 0 —
- * bill-on-success); `generateCode` logs actual token usage so the next
+ * bill-on-success); each codegen call logs its token usage as `ai.usage` (#1172), so the next
  * pricing-model re-run can replace this modeled ratio with measurement.
  */
 export const VISUALIZE_D3_UNITS_PER_CALL = 80;

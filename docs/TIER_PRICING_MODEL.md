@@ -6,7 +6,7 @@ Status of this revision (2026-09-02): §1–§3 populated from fetched sources a
 
 ## 1. Vendor rate table
 
-All rates fetched from the official pricing pages on the as-of date. Anthropic model ids must match `AiService.DEFAULT_MODEL` / `CODEGEN_MODEL` (`apps/api/src/services/ai.service.ts`: `claude-sonnet-4-6`, `claude-opus-4-8`) — re-check on every re-run.
+All rates fetched from the official pricing pages on the as-of date. Anthropic model ids must match the `agent` / `chart_codegen` role defaults in `AI_ROLE_SETTINGS` (`apps/api/src/config/ai-models.config.ts`: `claude-sonnet-4-6`, `claude-opus-4-8`) — re-check on every re-run, and re-run whenever prod sets `AI_MODEL_AGENT` or `AI_MODEL_CHART_CODEGEN` (the boot log names each role's resolved model).
 
 | Driver | Unit | USD | Source | As-of |
 |---|---|---|---|---|
@@ -30,7 +30,7 @@ Notes: Anthropic rates are default global routing (`inference_geo: "us"` would a
 | `web_search` | metered | 1/call | $0.008 — the tool passes no `searchDepth`, so the SDK default **basic** (1 credit) applies, with `includeAnswer: true` (`apps/api/src/tools/web-search.tool.ts:30-33`); re-check if depth or answer pricing changes | Tavily |
 | `geocode` / `reverse_geocode` | metered | 1/live call (cache hit = 0) | $0.00075 | Mapbox |
 | `bulk_geocode_records` | expensive | 1/newly-geocoded row | $0.00075 | Mapbox |
-| `visualize_d3` | expensive | **80/call** (#499 — the measured cost ratio; `VISUALIZE_D3_UNITS_PER_CALL`) | ≈ $0.06/call ⇒ ≈ **$0.00075/unit** *(ratio from the ~6K in / 1.5K out Opus 4.8 estimate; `generateCode` now logs actual tokens per call — refine at the next re-run)* | Anthropic Opus |
+| `visualize_d3` | expensive | **80/call** (#499 — the measured cost ratio; `VISUALIZE_D3_UNITS_PER_CALL`) | ≈ $0.06/call ⇒ ≈ **$0.00075/unit** *(ratio from the ~6K in / 1.5K out Opus 4.8 estimate; every model call now logs its role, model and tokens as `ai.usage` (#1172) — refine at the next re-run)* | Anthropic Opus |
 | `transform_entity_records`, `cluster`, `logistic_regression` | expensive | 1/call | ≈ $0 vendor (own-compute) — the LLM cost of the turn that invokes them is counted in the turn model, not per unit | — |
 
 **Worst-rate per class** (used for ceiling exposure): metered = $0.008/unit (`web_search` basic), expensive = ≈**$0.00075/unit** — uniform since #499 re-united `visualize_d3` at 80 units/call (was ≈$0.06/unit, the 80× spread behind §5 finding 2).
@@ -75,7 +75,7 @@ FROM (SELECT period_id, cost_class, organization_id, SUM(units) AS units
       FROM tool_usage_ledger GROUP BY 1,2,3) t GROUP BY 1,2;
 ```
 
-**Per-turn Sonnet cost** (the unmetered exposure — #495 discovery Decision 1: nothing bounds turns per org; `stopWhen: stepCountIs(10)` bounds steps *per turn* only, `portal.service.ts:697-704`). Derivation, all estimates pending real token telemetry: a typical turn ≈ 12K cache-read ($0.0036) + 2K fresh input ($0.006) + 3K cache write ($0.0113) + 0.9K output ($0.0135) ≈ **$0.035/turn**; a heavy turn (multi-step tool use, long history) ≈ **$0.08/turn**; light ≈ $0.02.
+**Per-turn Sonnet cost** (the unmetered exposure — #495 discovery Decision 1: nothing bounds turns per org; `stopWhen: stepCountIs(10)` bounds steps *per turn* only, `portal.service.ts:697-704`). Derivation, all estimates pending real token telemetry (the `ai.usage` log, role `agent`, now records each turn's total tokens and step count, #1172): a typical turn ≈ 12K cache-read ($0.0036) + 2K fresh input ($0.006) + 3K cache write ($0.0113) + 0.9K output ($0.0135) ≈ **$0.035/turn**; a heavy turn (multi-step tool use, long history) ≈ **$0.08/turn**; light ≈ $0.02.
 
 Scenario parameters (2026-09-02 pass — **all estimates**; the ledger is pre-traction, so "expected" is a stated assumption about a plausibly-active org of each tier's kind, not a measurement):
 
@@ -156,7 +156,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
 
 Re-run before any repricing, on a vendor rate change, or quarterly while usage is growing:
 
-1. **Vendor rates (§1):** re-fetch the four pricing pages; re-check `ai.service.ts` model ids — a model bump changes the turn cost silently.
+1. **Vendor rates (§1):** re-fetch the four pricing pages; re-check the role defaults in `AI_ROLE_SETTINGS` (`config/ai-models.config.ts`) and any `AI_MODEL_<ROLE>` prod sets — a model change moves the turn cost silently.
 2. **Fixed costs (§2):** `aws login --remote`, then `aws cloudformation describe-stacks --stack-name portalai-prod-{backend,database,cache}` for live sizes; re-price via the cited AWS sources.
 3. **Usage (§3):** re-run the two ledger queries against prod (`portalops db psql --env prod`, read-only) and re-snapshot; pull actual Anthropic/Tavily/Mapbox spend from their consoles as the ground-truth cross-check of the turn-cost estimate.
 4. **Stripe baseline (§6):** read-only inspection key; current prices + subscription counts per price.
