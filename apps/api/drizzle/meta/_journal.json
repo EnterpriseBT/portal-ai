@@ -1037,6 +1037,13 @@
       "when": 1796417339399,
       "tag": "0147_api-graphql-and-sync-limits",
       "breakpoints": true
+    },
+    {
+      "idx": 148,
+      "version": "7",
+      "when": 1796677892371,
+      "tag": "0148_mark-agent-deleted-wide-rows",
+      "breakpoints": true
     }
   ]
 }

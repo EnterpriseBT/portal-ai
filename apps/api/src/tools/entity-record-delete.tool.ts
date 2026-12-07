@@ -9,6 +9,7 @@ import {
   assertWriteCapability,
 } from "../utils/resolve-capabilities.util.js";
 import { Repository } from "../db/repositories/base.repository.js";
+import { EntityRecordCountCache } from "../services/entity-record-count.cache.js";
 import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
@@ -114,6 +115,19 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
               userId,
               tx
             );
+            // #450, as the REST delete does: mark each entity's wide rows
+            // deleted in the same transaction, or the record stays in every
+            // query, chart and map (#1232 walk).
+            const deletedAt = Date.now();
+            for (const [connectorEntityId, groupItems] of groups) {
+              await DbService.repository.wideTable.markDeletedByEntityRecordIds(
+                connectorEntityId,
+                groupItems.map((item) => item.entityRecordId),
+                deletedAt,
+                tx
+              );
+              await EntityRecordCountCache.invalidate(connectorEntityId);
+            }
           });
 
           return {
