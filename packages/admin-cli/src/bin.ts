@@ -34,7 +34,14 @@ import {
 } from "./commands/org.js";
 import { orgCreate, orgReset, seedOrg } from "./commands/provision.js";
 import { userList, userGet } from "./commands/user.js";
-import { memberAdd, memberRemove, memberSwitch } from "./commands/member.js";
+import {
+  memberAdd,
+  memberInvite,
+  memberRemove,
+  memberSwitch,
+  renderMemberInvite,
+  type MemberInviteResult,
+} from "./commands/member.js";
 import {
   DEMO_DEFAULT_ROWS,
   DEMO_DEFAULT_TIER,
@@ -155,11 +162,16 @@ export function buildProgram(): Command {
         "--owner-email <email>",
         "existing user (users originate in Auth0)"
       )
+      .option("--no-email", "don't email the owner that the org is ready")
   ).action(async (o: GlobalOpts) =>
     execute(o, (def) =>
       orgCreate(
         def,
-        { name: o.name as string, ownerEmail: o.ownerEmail as string },
+        {
+          name: o.name as string,
+          ownerEmail: o.ownerEmail as string,
+          email: o.email as boolean,
+        },
         flags(o)
       )
     )
@@ -268,6 +280,30 @@ export function buildProgram(): Command {
     member.command("remove").argument("<orgId>").argument("<email>")
   ).action(async (orgId: string, email: string, o: GlobalOpts) =>
     execute(o, (def) => memberRemove(def, orgId, email, flags(o)))
+  );
+  common(
+    member
+      .command("invite")
+      .description(
+        "invite someone by email (as Settings → Members does); prints the one-time link, and emails it when the env can"
+      )
+      .argument("<orgId>")
+      .argument("<email>")
+      .requiredOption("--role <role>", "admin or member")
+      .option("--no-email", "don't email the invitation; just print the link")
+  ).action(async (orgId: string, email: string, o: GlobalOpts) =>
+    execute(
+      o,
+      (def) =>
+        memberInvite(
+          def,
+          orgId,
+          email,
+          { role: o.role as string, email: o.email as boolean },
+          flags(o)
+        ),
+      (r: MemberInviteResult) => renderMemberInvite(r)
+    )
   );
   common(
     member

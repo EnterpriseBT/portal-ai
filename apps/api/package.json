@@ -39,6 +39,7 @@
     "scripts:migrate-signing-secrets": "dotenv -e .env -- tsx src/scripts/migrate-signing-secrets.ts",
     "tunnel": "dotenv -e .env -- ngrok http 3001",
     "db:create-org": "dotenv -e .env -- tsx src/db/create-org.ts",
+    "db:invite-member": "dotenv -e .env -- tsx src/db/invite-member.ts",
     "db:seed:org": "dotenv -e .env -- tsx src/db/seed-org.ts",
     "db:demo:create": "dotenv -e .env -- tsx src/db/demo-create.ts",
     "db:demo:delete": "dotenv -e .env -- tsx src/db/demo-delete.ts",

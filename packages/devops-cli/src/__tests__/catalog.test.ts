@@ -38,6 +38,7 @@ describe("CATALOG (pin — mirrors api-cli.sh:77-98 + the #194 CLI client id)", 
       "AUTH0_DOMAIN",
       "CORS_ORIGIN",
       "DEMO_TOOLPACK_URL", // #509 shared demo custom-toolpack base URL
+      "EMAIL_FROM", // #1184 switches CLI-sent invitation email on
       "GOOGLE_CLOUD_PROJECT_NUMBER", // #580 runtime connector-config
       "GOOGLE_OAUTH_CLIENT_ID",
       "GOOGLE_PICKER_API_KEY", // #580 runtime connector-config
@@ -45,9 +46,11 @@ describe("CATALOG (pin — mirrors api-cli.sh:77-98 + the #194 CLI client id)", 
       "MICROSOFT_OAUTH_TENANT",
       "SALES_EMAIL", // #311 public site-config contact
       "SECURITY_EMAIL", // #613 security.txt + /security/ disclosure contact
+      "SES_CONFIGURATION_SET", // #1184 bounce statuses for CLI-sent email
       "SSO_ENTERPRISE_CONNECTIONS", // #916 invite-gated Auth0 connections
       "SUPPORT_EMAIL", // #311 public site-config contact
       "SYSTEM_ID",
+      "WEB_APP_URL", // #1184 invite links from the CLI
     ]);
     // every SSM entry declares a type
     for (const e of CATALOG.filter((e) => e.kind === "ssm")) {

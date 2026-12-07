@@ -102,6 +102,16 @@ export const CATALOG: CatalogEntry[] = [
   // takes effect on the next deploy or task restart.
   ssm("SSO_ENTERPRISE_CONNECTIONS", "sso-enterprise-connections"),
   ssm("CORS_ORIGIN", "cors-origin"),
+  // #1184: what `portalai member invite` / `org create` hand the app script
+  // they run on the operator's machine. WEB_APP_URL is the web origin invite
+  // links are built on (backend.yml's FrontendOrigin), required by both;
+  // EMAIL_FROM switches email on for the CLI (backend.yml's EmailFrom; unset,
+  // the CLI's invites aren't emailed); SES_CONFIGURATION_SET is this env's
+  // configuration set (`portalai-<env>`), for bounce statuses. Not read by
+  // the API task, which takes them from its stack parameters.
+  ssm("WEB_APP_URL", "web-app-url"),
+  ssm("EMAIL_FROM", "email-from"),
+  ssm("SES_CONFIGURATION_SET", "email-configuration-set"),
   ssm("SYSTEM_ID", "system-id"),
   // #509: the shared demo custom-toolpack base URL the seeder registers the
   // demo webhook toolpack from. Config (non-secret); `portalai demo create`
