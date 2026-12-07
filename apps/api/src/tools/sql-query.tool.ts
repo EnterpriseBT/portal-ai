@@ -27,15 +27,11 @@ const InputSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "User-confirmation gate for the async job tier. A long/expensive " +
-        "query (EXPLAIN cost over threshold, or one that hits the 30s " +
-        "synchronous timeout) can't run inline — it must run as a " +
-        "background job. The server enforces the gate: the first call " +
-        "without this flag is rejected with " +
-        "`SQL_QUERY_COST_NOT_ACKNOWLEDGED`. Tell the user it'll run in the " +
-        "background, then retry with `acknowledgeCost: true` AFTER they " +
-        "reply. Setting it on a first attempt, or in the same turn as the " +
-        "rejection, is rejected with `SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID`."
+      "Confirms a background run. A query too slow or expensive to run inline is " +
+        "first rejected with `SQL_QUERY_COST_NOT_ACKNOWLEDGED`: tell the user it'll " +
+        "run in the background and end your turn, then retry with `true` after they " +
+        "reply. Set on a first attempt or in the same turn as the rejection, it is " +
+        "rejected. The result arrives as the same handle envelope."
     ),
 });
 
@@ -43,9 +39,9 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   slug = "sql_query";
   name = "SQL Query Tool";
   description =
-    "Executes a SQL query and returns the results to the user. Result-set size is handled automatically: small results come back inline, larger results return a handle envelope `{queryHandle, rowCount, schema, samplePeek}` and the full rows stream to the UI without entering your context. Every row is staged and available to aggregates and analysis, but the table **lists** at most " +
+    "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context. Aggregates and analysis see every row, but the table lists at most " +
     TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US") +
-    " of them and says so itself — so never tell the user they can see every row, and never state a total as if it were the number listed. Do not place the widget in your reply either ('below', 'above'): it renders before your sentence. **Do not add a LIMIT clause to optimize for inline delivery** — pass the user's query through unbounded. `samplePeek` is a small slice for your own follow-up reasoning, NOT a 'sample for the user'. Use aggregations (COUNT, AVG, GROUP BY) only when the user explicitly asked a summary question.\n\nA genuinely long or expensive query (a multi-minute aggregate scan) is escalated automatically to a background job, gated on user confirmation: the first call is rejected with `SQL_QUERY_COST_NOT_ACKNOWLEDGED`, you tell the user it'll run in the background, and after they reply you retry with `acknowledgeCost: true`. The result comes back as the same handle envelope, just asynchronously.";
+    " and says so: never tell the user they can see every row, or state a total as the number listed. Do not place the widget in your reply ('below', 'above'). **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
 
   get schema() {
     return InputSchema;

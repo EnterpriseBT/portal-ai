@@ -43,7 +43,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   field_mapping_create: 2300,
   field_mapping_delete: 800,
   field_mapping_update: 1800,
-  forecast: 2850,
+  forecast: 2_400, // trimmed (slice 4)
   geocode: 550,
   grant_list: 550,
   grant_revoke: 800,
@@ -70,7 +70,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   policy_delete: 450,
   policy_list: 350,
   policy_update: 1450,
-  portfolio_metrics: 2850,
+  portfolio_metrics: 2_300, // trimmed (slice 4)
   regression: 2100,
   resolve_identity: 850,
   reverse_geocode: 550,
@@ -79,8 +79,8 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   role_list: 350,
   role_update: 600,
   seat_usage: 300,
-  sql_query: 2350,
-  station_context: 2750,
+  sql_query: 1_500, // trimmed (slice 4)
+  station_context: 1_700, // trimmed (slice 4)
   station_list: 1000,
   tag_assign: 1300,
   tag_create: 600,
@@ -90,11 +90,11 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   tag_unassign: 1300,
   tag_update: 700,
   technical_indicator: 1950,
-  transform_entity_records: 12150,
+  transform_entity_records: 6_900, // trimmed (slice 4)
   tvm: 1250,
   var_cvar: 1500,
   visualize_d3: 1350,
-  visualize_map: 5550,
+  visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
   xirr: 900,
   xnpv: 850,

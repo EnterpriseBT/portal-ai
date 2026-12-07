@@ -66,10 +66,7 @@ const InputSchema = z.object({
   entityKeys: z
     .array(z.string())
     .optional()
-    .describe(
-      "Narrow the `entities` array to only those whose `key` matches. " +
-        "Omit to return every entity on the station."
-    ),
+    .describe("Return only these entities, by `key`. Omit for all."),
   include: z
     .array(
       z.enum([
@@ -83,11 +80,8 @@ const InputSchema = z.object({
     )
     .optional()
     .describe(
-      "Which top-level sections to include. Omit to include all. " +
-        "`organization` and `status` are always returned. " +
-        "Pass `['entities']` when you only need entity schema and want a smaller response. " +
-        "Pass `['columnDefinitions']` to get the organization's column-definition catalog " +
-        "(the `columnDefinitionId`s available to `field_mapping_create`)."
+      "Sections to return; omit for all. `organization` and `status` always come back. " +
+        "`['entities']` gives a smaller response."
     ),
 });
 
@@ -198,31 +192,18 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   slug = "station_context";
   name = "Station Context";
   description =
-    "Return the live, authoritative view of everything attached to the " +
-    "current station: entities (with `connectorEntityId`, `[read,write,push]` " +
-    "capabilities, and every column's `key` / `wideColumnName` / " +
-    "`columnDefinitionId` / `fieldMappingId` / `sourceField`), connector " +
-    "instances (with `connectorInstanceId`), entity groups, and the " +
-    "organization's `columnDefinitions` catalog (the `columnDefinitionId`s " +
-    "available to `field_mapping_create`), and `toolPacks` — the station's " +
-    "packs split into `effective` (built-in, their tools exist in this " +
-    "session), `unentitled` (built-in, attached but not included in the " +
-    "organization's plan, so their tools do NOT exist here), `custom` " +
-    "(toolpacks your organization registered itself, with the `toolNames` " +
-    "each provides — these are live, callable tools), and `customNotInPlan` " +
-    "(names of organization-registered toolpacks attached here that the " +
-    "plan excludes, so their tools do NOT exist here either). **Call this " +
-    "before any tool that " +
-    "asks for a `connectorEntityId`, `connectorInstanceId`, " +
-    "`columnDefinitionId`, `fieldMappingId`, or wide-column name** — do not " +
-    "invent values, do not ask the user, and do not rely on the static " +
-    "`## Available Data` block for ids. To map a new column onto an entity, " +
-    "pick a `columnDefinitionId` from `columnDefinitions` and pass it to " +
-    "`field_mapping_create`; if no definition fits, say so rather than " +
-    "guessing. Pass `entityKeys: ['<key>']` when you only need one entity's " +
-    "schema. Always returns `organization` (its name and plan) and `status`: " +
-    "why this station may return thin or empty answers (no packs, views or " +
-    "connectors not attached or not readable by the user, no records yet, " +
+    "Return the live, authoritative view of the current station: entities (with " +
+    "`connectorEntityId`, `[read,write,push]` capabilities, and each column's `key`, " +
+    "`wideColumnName`, `columnDefinitionId`, `fieldMappingId` and `sourceField`), " +
+    "connector instances, entity groups, the organization's `columnDefinitions` catalog, " +
+    "and `toolPacks`: `effective` and `custom` packs (with their `toolNames`) have tools " +
+    "in this session; `unentitled` and `customNotInPlan` ones don't. **Call this before " +
+    "any tool that takes a `connectorEntityId`, `connectorInstanceId`, " +
+    "`columnDefinitionId`, `fieldMappingId` or wide-column name**: never invent ids or " +
+    "ask the user for them. To map a new column, pass a `columnDefinitionId` from " +
+    "`columnDefinitions` to `field_mapping_create`; if none fits, say so. Always returns " +
+    "`organization` (its name and plan) and `status`, which explains thin or empty " +
+    "answers (no packs, views or connectors unattached or unreadable, no records yet, " +
     "packs the plan excludes).";
 
   get schema() {

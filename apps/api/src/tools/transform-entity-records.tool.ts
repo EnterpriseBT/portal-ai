@@ -26,6 +26,8 @@ import { MAX_BULK_RECORDS } from "@portalai/core/constants";
 
 const logger = createLogger({ module: "transform-entity-records-tool" });
 
+// #1232: field text trimmed for the agent's prompt prefix. Every constraint
+// stays; the expensive-tool gate is server-enforced (acknowledgeCost).
 const ValueFromSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("tool_result") }),
   z.object({
@@ -33,38 +35,27 @@ const ValueFromSchema = z.discriminatedUnion("kind", [
     path: z
       .string()
       .describe(
-        "Lodash-style path into the tool's per-record output, e.g. " +
-          "`diameter.km.avg` or `matches[0].score`. Empty string " +
-          "resolves to the whole tool result — useful for primitive " +
-          "outputs (e.g. `z.number()`)."
+        "Lodash path into the tool's per-record output, e.g. " +
+          "`diameter.km.avg`; empty string is the whole result."
       ),
   }),
   z.object({
     kind: z.literal("sql_alias"),
     alias: z
       .string()
-      .describe(
-        "Alias declared in the SQL-kind `expression.value` projection " +
-          "(the name after `AS`). Only valid when `expression.kind === 'sql'`."
-      ),
+      .describe("An alias declared in the SQL `expression.value` (`AS …`)."),
   }),
   z.object({
     kind: z.literal("source_column"),
     column: z
       .string()
-      .describe(
-        "Wide-column name on the SOURCE entity. The per-record value " +
-          "is read from the source row and copied to the target column."
-      ),
+      .describe("Source wide-column, copied to the target as is."),
   }),
   z.object({
     kind: z.literal("constant"),
     value: z
       .unknown()
-      .describe(
-        "Literal value written to every per-record row. Pre-flight " +
-          "validates the value casts to the target column's pgType."
-      ),
+      .describe("Written to every row; must cast to the target column's type."),
   }),
 ]);
 
@@ -72,24 +63,15 @@ const WriteSchema = z.object({
   targetConnectorEntityId: z
     .string()
     .describe(
-      "Connector entity to write into; locked while the job runs. Look " +
-        "up the id via `station_context`. The aggregate set of " +
-        "`targetConnectorEntityId` across all writes is the lock set."
+      "Entity to write into (id from `station_context`); locked while the " +
+        "job runs."
     ),
   column: z
     .string()
     .describe(
-      "Wide-column name on the target entity (e.g. `c_diameter_avg_km`). " +
-        "Look up via `station_context` (`columns[].wideColumnName`). " +
-        "Pre-flight rejects names that aren't wide-columns on the target."
+      "Target wide-column (`columns[].wideColumnName` in `station_context`)."
     ),
-  valueFrom: ValueFromSchema.describe(
-    "How this column's value is sourced for each record. Five kinds: " +
-      "`tool_result` (whole tool output), `tool_path` (sub-value via " +
-      "Lodash path), `sql_alias` (named alias in the SQL projection), " +
-      "`source_column` (passthrough from the source row), `constant` " +
-      "(literal value)."
-  ),
+  valueFrom: ValueFromSchema,
 });
 
 const ExpressionSchema = z.discriminatedUnion("kind", [
@@ -98,24 +80,16 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
     value: z
       .string()
       .describe(
-        "SQL projection expression containing ONLY the derived columns " +
-          "you want to write into the target. Every segment MUST use " +
-          "`<expr> AS <alias>` syntax — bare column references are " +
-          "rejected. Aliases are referenced by `writes[].valueFrom` of " +
-          "kind `sql_alias`. Do NOT include the key field here (it's " +
-          "passed separately via `keyField` and written to the target's " +
-          "`source_id` automatically). " +
-          'Example: `("c_diameter_km_min" + "c_diameter_km_max") / 2.0 ' +
-          "AS diameter_avg_km`."
+        "Projection of ONLY the derived columns, each `<expr> AS <alias>` " +
+          "(bare columns are rejected). Leave out `keyField`: it is written " +
+          "to the target's `source_id` automatically. E.g. " +
+          '`("c_min_km" + "c_max_km") / 2.0 AS avg_km`.'
       ),
     writes: z
       .array(WriteSchema)
       .min(1)
       .describe(
-        "One or more (column, valueFrom) mappings. Each write lands a " +
-          "per-record value into a target wide-column. Multiple writes " +
-          "can target the same entity (multi-column landing) or " +
-          "different entities (cross-entity writes)."
+        "Where each alias lands: one or more columns, on one or more entities."
       ),
   }),
   z.object({
@@ -123,29 +97,22 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
     ref: z
       .string()
       .describe(
-        "Exact tool name from `station_context` (e.g. " +
-          "'nasa_diameter_avg_fast'). Must declare bulkDispatch metadata."
+        "Exact tool name from `station_context`; it must declare " +
+          "bulkDispatch metadata."
       ),
     args: z
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        "Optional tool-wide static arguments passed alongside every " +
-          "per-record call. Use this for invariants like a model name, " +
-          "a unit system, or an API version. The source row's columns " +
-          "arrive at the top level of the tool's input automatically " +
-          "(plus `sourceKey` and `sourceRow`); don't repeat them here. " +
-          "Leave undefined unless you have a real tool-wide setting."
+        "Static arguments for every per-record call (e.g. a unit system). " +
+          "The source row's columns, `sourceKey` and `sourceRow` are passed " +
+          "automatically."
       ),
     writes: z
       .array(WriteSchema)
       .min(1)
       .describe(
-        "One or more (column, valueFrom) mappings. The tool returns one " +
-          "value per record; `writes[]` decides where that value (or " +
-          "sub-values via `tool_path`) lands. Multiple writes from a " +
-          "single tool call land per-record values into N target columns " +
-          "without re-dispatching the tool."
+        "Where the tool's per-record value (or its `tool_path` parts) lands."
       ),
   }),
 ]);
@@ -154,19 +121,15 @@ const InputSchema = z.object({
   sourceConnectorEntityId: z
     .string()
     .describe(
-      "Connector entity to scan; read-only and locked during the job. Get " +
-        "its id from `station_context` (the prompt's `## Available Data` " +
-        "lists keys, not ids), or query `SELECT id FROM _meta_entities WHERE key = '<entity_key>'`. " +
-        "Do NOT ask the user for it."
+      "Entity to scan; read-only and locked during the job. Id from " +
+        "`station_context`; never ask the user."
     ),
   expression: ExpressionSchema,
   keyField: z
     .string()
     .describe(
-      "Wide-column name on the source row used as the upsert key on the " +
-        "target's `source_id` column. The key value is read from the source " +
-        "and written to the target automatically — do NOT also include this " +
-        "column in `expression.value`. Example: `c_id`, `c_parcel_id`."
+      "Source wide-column used as the upsert key on the target's " +
+        "`source_id`, e.g. `c_parcel_id`."
     ),
   batchSize: z
     .number()
@@ -179,33 +142,20 @@ const InputSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "User-confirmation gate for expensive tools. The server enforces " +
-        "the gate: on a first call without this flag against a " +
-        '`costHint: "expensive"` tool, the API rejects with ' +
-        "`BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and records a pending " +
-        "acknowledgement. To retry with `acknowledgeCost: true`, the " +
-        "user must send a new message between the rejection and the " +
-        "retry — that's the objective signal that they consented. " +
-        "Setting this flag on a first attempt or in the same turn as " +
-        "the rejection is rejected with " +
-        "`BULK_DISPATCH_COST_ACKNOWLEDGEMENT_INVALID`."
+      "Set only on the retry after the user confirmed an expensive tool " +
+        "in a new message."
     ),
   sourceFilter: z
     .object({
       whereSqlFragment: z
         .string()
         .describe(
-          "PostgreSQL WHERE fragment injected into the source-side cursor. " +
-            "Used for retry-failed-only flows: pass a fragment like " +
-            "\"c_parcel_id IN ('p-99','p-499','p-999')\" to scope the run " +
-            "to those source keys. Validated via EXPLAIN at pre-flight."
+          "PostgreSQL WHERE fragment on the source rows, validated at " +
+            "pre-flight. For retry-failed-only runs, e.g. " +
+            "`c_parcel_id IN ('p-99','p-499')`."
         ),
     })
-    .optional()
-    .describe(
-      "Optional source-side filter. Use this for retry-failed-only and " +
-        "any other case where only a subset of source rows should run."
-    ),
+    .optional(),
 });
 
 /**
@@ -224,43 +174,15 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
   name = "Transform Entity Records";
   description =
     "Run a per-record transform across a source entity and upsert the results into one or more target entities. " +
-    "Use this for high-cardinality writes (≥100 records) where calling `entity_record_create` " +
-    "in a loop would exhaust the agent's context. The job runs asynchronously: this tool returns " +
-    "immediately with a jobId and an ETA, the user sees a live progress widget, and the chat is " +
-    "locked from new input until the job completes. " +
-    "Express the per-record derivation as a SQL projection in `expression.value` " +
-    "(e.g. `ST_Area(geometry::geography) / 4047 AS acreage`), and land each alias with a " +
-    "`writes[]` entry: the target wide-column in `column`, the alias in " +
-    '`valueFrom: { kind: "sql_alias", alias }`.\n\n' +
-    "**Expensive-tool confirmation gate.** When `expression.kind === 'tool'` and the tool declared " +
-    '`costHint: "expensive"`, the API rejects the first call with ' +
-    "`BULK_DISPATCH_COST_NOT_ACKNOWLEDGED`. You MUST ask the user to confirm and WAIT for their next " +
-    "message before retrying with `acknowledgeCost: true`.\n\n" +
-    'Worked example — user prompts "Run nasa_diameter_avg_expensive against every NEO":\n\n' +
-    "  Good (two turns, user confirms in between):\n" +
-    "    Turn 1 (your turn):\n" +
-    "      [transform_entity_records — NO acknowledgeCost field at all]\n" +
-    "      → API returns BULK_DISPATCH_COST_NOT_ACKNOWLEDGED with the cost estimate\n" +
-    '      You say: "This tool is declared expensive. With 10,299 records at 50ms each over\n' +
-    "       10 concurrent calls, it'll take ~52 seconds. Should I proceed?\"\n" +
-    "      [you stop — no more tool calls this turn]\n\n" +
-    '    Turn 2 (user\'s turn): "yes, proceed"\n\n' +
-    "    Turn 3 (your turn):\n" +
-    "      [transform_entity_records with acknowledgeCost: true]\n\n" +
-    "  Bad (skipping the user's turn):\n" +
-    "    Turn 1:\n" +
-    "      [tool call without acknowledgeCost]\n" +
-    "      → rejection\n" +
-    '      You: "This is expensive but I\'ll proceed."\n' +
-    "      [tool call WITH acknowledgeCost: true] ← WRONG. User never consented.\n\n" +
-    "  Bad (asking but retrying same turn):\n" +
-    "    Turn 1:\n" +
-    "      [...rejection...]\n" +
-    '      You: "Should I proceed?"\n' +
-    "      [tool call with acknowledgeCost: true] ← WRONG. Question wasn't answered yet.\n\n" +
-    "The user MUST respond between the rejection and the retry. The two tool calls live in " +
-    "different turns. If you find yourself about to make the second call in the same turn, stop " +
-    "and end the turn instead. Needs write permission on every target entity and read permission on the source.";
+    "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
+    "It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. " +
+    "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) " +
+    "and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in " +
+    '`valueFrom: { kind: "sql_alias", alias }`. ' +
+    "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +
+    "rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, " +
+    "and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. " +
+    "Needs write permission on every target entity and read permission on the source.";
 
   get schema() {
     return InputSchema;
