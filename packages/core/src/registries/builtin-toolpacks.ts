@@ -1260,7 +1260,7 @@ const MEMBER_LIST_TOOL: ToolpackToolSpec = {
 const MEMBER_SET_ROLES_TOOL: ToolpackToolSpec = {
   name: "member_set_roles",
   description:
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.",
+    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). Read the current set first and pass the complete intended set, not just the addition. A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.",
   parameterSchema: objectSchema(
     {
       userId: stringField("The member's user id"),
@@ -1459,7 +1459,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "group_set_members",
       description:
-        "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first and pass the complete intended set, not just the addition. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           id: stringField("Id of the group whose membership to set"),
@@ -1473,7 +1473,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "member_set_groups",
       description:
-        "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
+        "Sets a member's complete group membership (the passed group ids replace their current groups). Read the current set first and pass the complete intended set, not just the addition. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.",
       parameterSchema: objectSchema(
         {
           userId: stringField("The member's user id"),

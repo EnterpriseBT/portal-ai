@@ -139,7 +139,7 @@ export class GroupSetMembersTool extends Tool<typeof SetMembersInput> {
   slug = "group_set_members";
   name = "group_set_members";
   description =
-    "Sets a group's complete membership (the passed user ids replace the current members). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a group's complete membership (the passed user ids replace the current members). Read the current set first and pass the complete intended set, not just the addition. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetMembersInput;

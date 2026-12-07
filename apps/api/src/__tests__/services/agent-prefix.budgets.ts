@@ -51,7 +51,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   group_create: 700,
   group_delete: 400,
   group_list: 300,
-  group_set_members: 650,
+  group_set_members: 750, // +88: the read-first rule moved in (slice 3)
   group_update: 650,
   hypothesis_test: 2350,
   invitation_list: 250,
@@ -62,8 +62,8 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   member_invite: 850,
   member_list: 500,
   member_remove: 500,
-  member_set_groups: 650,
-  member_set_roles: 950,
+  member_set_groups: 750, // +88: the read-first rule moved in (slice 3)
+  member_set_roles: 1_050, // +88: the read-first rule moved in (slice 3)
   npv: 500,
   platform_help: 1550,
   policy_create: 1450,
@@ -102,7 +102,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
 
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
 export const PROMPT_CHAR_BUDGETS: { stable: number; variable: number } = {
-  stable: 35_100,
+  stable: 27_800,
   variable: 3_350,
 };
 

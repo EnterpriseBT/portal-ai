@@ -62,7 +62,7 @@ export class MemberSetRolesTool extends Tool<typeof SetRolesInput> {
   slug = "member_set_roles";
   name = "member_set_roles";
   description =
-    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a member's complete role assignment by role slug (the passed slugs replace their current roles). Read the current set first and pass the complete intended set, not just the addition. A member must keep at least one system role. Requires the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetRolesInput;
@@ -106,7 +106,7 @@ export class MemberSetGroupsTool extends Tool<typeof SetGroupsInput> {
   slug = "member_set_groups";
   name = "member_set_groups";
   description =
-    "Sets a member's complete group membership (the passed group ids replace their current groups). Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
+    "Sets a member's complete group membership (the passed group ids replace their current groups). Read the current set first and pass the complete intended set, not just the addition. Requires custom-RBAC entitlement and the member.role.assign capability. The chat shows the result as a change card.";
 
   get schema() {
     return SetGroupsInput;

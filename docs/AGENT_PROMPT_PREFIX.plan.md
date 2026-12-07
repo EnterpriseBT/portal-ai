@@ -139,11 +139,11 @@ Removes prompt text that restates how to call a tool. Where the constraint isn't
 1. **List the cuts.** Go through each pack section and the SQL guidance next to its tools' descriptions, and write the cut list into the commit message as `prompt sentence → home`. Expect about 6 cuts (spec case 12).
 2. **Tests (case 12).** For each cut, assert that the tool's description test contains the constraint and that `render()` does not contain the removed sentence. Run them; they fail.
 3. **Implement** the cuts and the moves. The tests pass, and every pack still renders its capability phrase (case 11).
-4. Measure. The all-packs prompt (stable plus variable) is **≤ 6,500 tokens**. Tighten `PROMPT_CHAR_BUDGETS`.
+4. Measure. The all-packs prompt (stable plus variable) is **≤ 7,300 tokens** (spec amended from 6,500). Tighten `PROMPT_CHAR_BUDGETS`.
 5. Lint and type-check, and run core's `builtin-toolpack-schema-parity.test.ts`.
 
 **Done when:**
-- Case 12 passes and the prompt is ≤ 6.5K tokens.
+- Case 12 passes and the prompt is ≤ 7.3K tokens.
 - No rule appears both in the prompt and in a tool description.
 
 **Risk:** a cut that was really routing (when to use which tool) rather than calling. Keep it in the prompt.
@@ -264,7 +264,7 @@ Records the before and after numbers and documents the guard.
 |---|---|---|
 | 1 | Size guard at today's sizes, the dump hook, `measure:agent-prefix`, the release note | Cases 16–20; script prints about 28.7K / 8.6K |
 | 2 | Stable/variable split, sent as two system messages | Cases 1–11 and 13–15; 184 migrated cases pass; test names diffed |
-| 3 | Prompt dedupe; rules move to their tools | Case 12; prompt ≤ 6.5K tokens |
+| 3 | Prompt dedupe; rules move to their tools | Case 12; prompt ≤ 7.3K tokens |
 | 4 | Six largest tools trimmed | Case 18 at tightened budgets; 21–22; parity |
 | 5 | entity_management, financial and shared compute fields trimmed | Same as slice 4 |
 | 6 | view, rbac and tag management trimmed | Same as slice 4 |

@@ -603,40 +603,43 @@ describe("buildSystemPrompt — visualization summaries (#796)", () => {
 });
 
 describe("buildSystemPrompt — chart colours come from the theme (#1022)", () => {
-  it("tells the agent not to choose chart colours and to say how many series", () => {
+  // #1232: the colour rule is visualize_d3's description now (ONE_HOME in
+  // tools.service.test); the prompt keeps the series count.
+  it("asks for how many series; colours are the tool's (#1232)", () => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["data_query", "visualize"] })
     );
     const start = prompt.indexOf("### Charting");
     const next = prompt.indexOf("\n### ", start + 1);
     const text = prompt.slice(start, next === -1 ? undefined : next);
-    expect(text).toMatch(/colou?rs come from the theme/i);
     expect(text).toMatch(/how many series/i);
   });
 });
 
 describe("buildSystemPrompt — map colours come from the theme (#1022)", () => {
-  it("tells the agent map colours come from the theme, eight distinct", () => {
+  // #1232: "colours come from the theme" and "colour features with
+  // `colorBy`" are visualize_map's description now (ONE_HOME).
+  it("tells the agent to colour by a column with at most eight values (#1232)", () => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["data_query", "gis"] })
     );
     const start = prompt.indexOf("### Mapping");
     const next = prompt.indexOf("\n### ", start + 1);
     const text = prompt.slice(start, next === -1 ? undefined : next);
-    expect(text).toMatch(/colou?rs come from the theme/i);
     expect(text).toMatch(/at most eight/i);
-    expect(text).toMatch(/colou?r features with `colorBy`/i);
+    expect(text).toContain("outlineWidth");
   });
 });
 
 describe("buildSystemPrompt — Mapping treatment guidance (#337)", () => {
-  it("teaches the agent that line layers stay raw + how treatment overrides it", () => {
+  // #1232: the per-kind aggregation default and its `treatment` override are
+  // in visualize_map's schema (ONE_HOME); the section no longer repeats them.
+  it("leaves aggregation treatment to the tool's schema (#1232)", () => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["data_query", "gis"] })
     );
     expect(prompt).toContain("### Mapping");
-    expect(prompt).toContain("aggregation.treatment");
-    expect(prompt).toContain("importance-ranked");
+    expect(prompt).not.toContain("aggregation.treatment");
   });
 
   it("teaches colorBy.scale interpolate for a smooth gradient (#336)", () => {
@@ -731,7 +734,6 @@ describe("buildSystemPrompt — entity management notes", () => {
     expect(prompt).toContain(
       "whoever created it, needs write permission on the entity"
     );
-    expect(prompt).toContain("renaming it needs only the entity's");
   });
 
   it("documents normalizedKey concept", () => {
@@ -795,15 +797,16 @@ describe("buildSystemPrompt — curated view notes (#645)", () => {
       "`sql_query` reads only views attached to this station"
     );
     expect(p).toContain("curated_view_attach");
-    expect(p).toContain("can be queried in the same turn");
+    // #1232: same-turn querying is curated_view_attach's description (ONE_HOME).
     expect(p).not.toContain("KEY_CONFLICT");
     expect(p).toContain("curated_view_detach");
   });
 
-  it("finds another station with station_list and checks it can query (#1036)", () => {
+  // #1232: "stationId (from station_list)" is curated_view_attach's
+  // description (ONE_HOME); the section keeps the data_query check.
+  it("checks another station can query the view (#1036, #1232)", () => {
     const p = prompt();
-    expect(p).toContain("find its id with `station_list`");
-    expect(p).toContain("`data_query`");
+    expect(p).toContain("check that station has `data_query`");
   });
 
   // #1036 adversarial walk: with "Smoke Sales" and "Smoke Sales 2" both
@@ -816,11 +819,12 @@ describe("buildSystemPrompt — curated view notes (#645)", () => {
     );
   });
 
+  // #1232: both codes are explained once, in the routing section.
   it("explains both refusal codes and says not to retry", () => {
     const p = prompt();
     expect(p).toContain("TOOL_PERMISSION_DENIED");
     expect(p).toContain("TOOL_TARGET_NOT_FOUND");
-    expect(p).toContain("do not retry");
+    expect(p).toContain("Don't retry either");
   });
 
   // #1161: a share replaces the principal's earlier share, so an undo that
@@ -882,11 +886,11 @@ describe("buildSystemPrompt — response style", () => {
     );
   });
 
-  it("teaches the agent to acknowledge the display cap for large results", () => {
+  // #1232: the display cap (#277) is display_entity_records' and
+  // sql_query's description (ONE_HOME); the prompt doesn't repeat it.
+  it("leaves the display cap to the table tools' descriptions (#1232)", () => {
     const prompt = render(makeContext());
-    expect(prompt).toMatch(/first 5,000|5,000 rows/);
-    // And that the cap is on the listing, not the analysis.
-    expect(prompt).toMatch(/analys/i);
+    expect(prompt).not.toMatch(/first 5,000|5,000 rows/);
   });
 
   it("includes ## Response Style for every toolPack composition", () => {
@@ -1227,11 +1231,12 @@ describe("buildSystemPrompt — response style", () => {
   // neither the statistics nor the web_search pack. Those names are now
   // assembled from the effective packs, so they are asserted against a
   // context that actually provides them.
-  it("#658: explains resolve_identity's per-view matches and viewKey", () => {
+  // #1232: the per-view matches, `viewKey` and `truncated` are
+  // resolve_identity's description (ONE_HOME); the prompt routes to it.
+  it("#658: routes group lookups to resolve_identity (#1232)", () => {
     const prompt = render(makeContext({ effectiveToolPacks: ["data_query"] }));
-    expect(prompt).toContain("`resolve_identity`");
-    expect(prompt).toContain("viewKey");
-    expect(prompt).toContain("truncated");
+    expect(prompt).toContain("**`resolve_identity`**");
+    expect(prompt).not.toContain("viewKey");
   });
 
   it("names interpretive tools for the packs that provide them", () => {
@@ -1292,12 +1297,11 @@ describe("buildSystemPrompt — Phase 3 surface", () => {
     expect(prompt).toContain("## SQL Guidance");
     expect(prompt).toContain("PostgreSQL-compatible SQL");
     expect(prompt).toContain("LIMIT");
-    expect(prompt).toMatch(/COUNT|AVG|MAX|SUM/);
     expect(prompt).toMatch(/project only the columns you need/i);
-    expect(prompt).toContain("queryHandle");
-    expect(prompt).toContain("samplePeek");
+    // #1232: aggregations, `queryHandle` and `samplePeek` are sql_query's
+    // description (ONE_HOME).
     expect(prompt).toContain("display_entity_records");
-    expect(prompt).toMatch(/see, show, display, or list/);
+    expect(prompt).toMatch(/see, show, display or list/);
     expect(prompt).toMatch(/double-quoted identifiers/i);
   });
 
@@ -1385,8 +1389,12 @@ describe("buildSystemPrompt — schema introspection meta views (#87)", () => {
     expect(prompt).toMatch(/can't find a table you just created/i);
   });
 
+  // #1232: the "can't create" rule is said once, in the entity-creation
+  // steps, which need entity_management.
   it("mentions _meta_column_catalog and states the agent can't create column definitions", () => {
-    const prompt = render(makeContext());
+    const prompt = render(
+      makeContext({ effectiveToolPacks: ["data_query", "entity_management"] })
+    );
     expect(prompt).toContain("_meta_column_catalog");
     expect(prompt).toMatch(/You cannot create new column definitions/);
     // Specifically must NOT promise the agent a column_definition_create tool.
@@ -1980,10 +1988,12 @@ describe("buildSystemPrompt — Help (#367, #1050)", () => {
     expect(help).not.toMatch(/relay its `answer`/);
   });
 
-  it("asks for the agent's reading of the question as keywords (#1049)", () => {
+  // #1232: `keywords` is platform_help's description (ONE_HOME); the
+  // section routes product questions to it.
+  it("routes product questions to platform_help (#1049, #1232)", () => {
     const prompt = render(withHelp());
     const help = prompt.slice(prompt.indexOf("## Help"));
-    expect(help).toContain("`keywords`");
+    expect(help).toContain("go to `platform_help`");
   });
 
   it("lists help entries among the rendered blocks when Help is on the station (#1049)", () => {
@@ -2187,10 +2197,11 @@ describe("buildSystemPrompt — Members (#847)", () => {
     expect(members).toContain("`invitation_show`");
   });
 
-  it("shows a pending invitation instead of inviting again, and resolves people first", () => {
+  // #1232: the already-pending case is member_invite's description
+  // (ONE_HOME); the section still resolves people first.
+  it("resolves people first (#1232)", () => {
     const members = section(withMembers());
-    expect(members).toContain("INVITATION_ALREADY_PENDING");
-    expect(members).toMatch(/don't invite again/i);
+    expect(members).not.toContain("INVITATION_ALREADY_PENDING");
     expect(members).toMatch(/`member_list`/);
   });
 
@@ -2201,10 +2212,13 @@ describe("buildSystemPrompt — Members (#847)", () => {
     expect(PACK_ELSEWHERE.rbac_management).toMatch(/member assignments/);
   });
 
-  it("says member_set_roles replaces the whole set, read from member_list (code review)", () => {
+  // #1232: "read the current set first" is member_set_roles' description
+  // (ONE_HOME); the section names the system roles.
+  it("names the system roles (#1232)", () => {
     const members = section(withMembers());
-    expect(members).toMatch(/replaces the\s+member's whole role set/);
-    expect(members).toMatch(/`roleSlugs` from `member_list`/);
+    expect(members).toContain(
+      "System roles are `owner`, `admin` and `member`."
+    );
   });
 });
 
@@ -2669,11 +2683,12 @@ describe("buildSystemPrompt — tag notes (#1071)", () => {
     expect(prompt(["view_management"])).not.toContain("## Tags Notes");
   });
 
+  // #1232: both codes are explained once, in the routing section.
   it("explains both refusal codes and says not to retry", () => {
     const p = prompt(["tag_management"]);
     expect(p).toContain("`TOOL_PERMISSION_DENIED`");
     expect(p).toContain("`TOOL_TARGET_NOT_FOUND`");
-    expect(p).toContain("do not retry");
+    expect(p).toContain("Don't retry either");
   });
 
   it("resolves a tag with tag_list and creates one only on request", () => {
@@ -2686,16 +2701,16 @@ describe("buildSystemPrompt — tag notes (#1071)", () => {
     expect(p).toContain("Create a tag only when the user asks for a new one");
   });
 
-  it("says how to name objects and report each pair's status", () => {
+  it("says how to find objects, and to stop on a refusal (#1232)", () => {
     const p = prompt(["tag_management"]);
     expect(p).toContain("`tag_assign`");
     expect(p).toContain("`tag_unassign`");
-    expect(p).toContain("{ type, id }");
+    // #1232: target shape and per-pair statuses are tag_assign's
+    // description (ONE_HOME).
     expect(p).toContain("Never guess an object id");
     // Smoke walk: the pack finds its own object ids.
     expect(p).toContain("`tag_target_list`");
     expect(p).toContain("If several objects match the name the user gave");
-    expect(p).toContain("`already_assigned`");
     expect(p).toContain("nothing was changed");
   });
 
@@ -2950,6 +2965,25 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
       "`## Available Data` listing in the station context"
     );
     expect(stable).not.toContain("list provided above");
+  });
+
+  it("renders the share-undo rule once, whichever sharing packs are on (D3)", () => {
+    const RULE = "A share **replaces** the principal's earlier share";
+    const count = (packs: StationContext["effectiveToolPacks"]) =>
+      buildSystemPrompt(
+        makeContext({ effectiveToolPacks: packs })
+      ).stable.split(RULE).length - 1;
+    expect(count(["rbac_management", "view_management"])).toBe(1);
+    expect(count(["rbac_management"])).toBe(1);
+    expect(count(["view_management"])).toBe(1);
+    expect(count(["data_query"])).toBe(0);
+  });
+
+  it("says once, in Response Style, never to place a block (D3)", () => {
+    const { stable } = buildSystemPrompt(base());
+    const style = stable.slice(stable.indexOf("## Response Style"));
+    expect(style).toContain("Never say where a block is");
+    expect(stable.split("Never say where a block is").length - 1).toBe(1);
   });
 
   it("GUARD: each pack's markers are in the stable part iff the pack is effective", () => {

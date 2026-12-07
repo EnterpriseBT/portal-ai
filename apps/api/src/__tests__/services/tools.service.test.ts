@@ -2068,6 +2068,135 @@ describe("agent prompt prefix budget (#1232)", () => {
     expect(over).toEqual([]);
   });
 
+  // #1232 (D3): one home per rule. Each rule below used to be said in the
+  // system prompt and in a tool's description; it now lives only in the
+  // tool's description or input schema, which the model reads with the tool.
+  const ONE_HOME: { tool: string; kept: string; removed: string }[] = [
+    {
+      tool: "visualize_d3",
+      kept: "choose colours",
+      removed: "Same result-size handling as `sql_query`",
+    },
+    {
+      tool: "visualize_map",
+      kept: "Colour features with `colorBy`",
+      removed: "Don't ask for map colours either",
+    },
+    {
+      tool: "visualize_map",
+      kept: "per-kind default",
+      removed: "importance-ranked",
+    },
+    {
+      tool: "display_entity_records",
+      kept: "the table lists the first 5,000",
+      removed: "Showing all 10,254 asteroids",
+    },
+    {
+      tool: "resolve_identity",
+      kept: "truncated: true",
+      removed: "`truncated: true` means more records exist",
+    },
+    {
+      tool: "sql_query",
+      kept: "Use aggregations",
+      removed: "Use aggregations (COUNT, AVG, MAX, SUM)",
+    },
+    {
+      tool: "sql_query",
+      kept: "Do not place the widget",
+      removed: "Never place a widget in your reply",
+    },
+    {
+      tool: "member_set_roles",
+      kept: "Read the current set first",
+      removed: "**Setting roles replaces them.**",
+    },
+    {
+      tool: "member_set_groups",
+      kept: "Read the current set first",
+      removed: "Assignments are **set-semantics**",
+    },
+    {
+      tool: "group_set_members",
+      kept: "Read the current set first",
+      removed: "Assignments are **set-semantics**",
+    },
+    {
+      tool: "member_invite",
+      kept: "show it with invitation_show instead",
+      removed: "On `INVITATION_ALREADY_PENDING`",
+    },
+    {
+      tool: "curated_view_attach",
+      kept: "in the same turn",
+      removed: "can be queried in the same turn",
+    },
+    {
+      tool: "curated_view_attach",
+      kept: "from station_list",
+      removed: "find its id with `station_list`",
+    },
+    {
+      tool: "curated_view_delete",
+      kept: "counts what was removed",
+      removed: "Deleting a view detaches it",
+    },
+    {
+      tool: "tag_assign",
+      kept: "Objects of different types can go in one call",
+      removed: "Objects of different types can go in one call",
+    },
+    {
+      tool: "tag_assign",
+      kept: "already_assigned",
+      removed: "Each pair in the result has a status",
+    },
+    {
+      tool: "tag_delete",
+      kept: "removes it from every object",
+      removed: "Deleting a tag removes it",
+    },
+    {
+      tool: "transform_entity_records",
+      kept: "retry-failed-only",
+      removed: "sourceFilter.whereSqlFragment",
+    },
+    {
+      tool: "platform_help",
+      kept: "`keywords`",
+      removed: "your reading of it as `keywords`",
+    },
+    {
+      tool: "connector_entity_update",
+      kept: "Needs write permission on the entity",
+      removed: "renaming it needs only the entity's",
+    },
+    {
+      tool: "entity_record_update",
+      kept: "whoever created the record",
+      removed: "Creating or deleting an entity also needs write permission",
+    },
+  ];
+
+  it("states each moved rule in its tool, and not in the system prompt", async () => {
+    const tools = await widestBuiltinTools();
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const prompt = `${stable}\n${variable}`;
+    const misplaced = ONE_HOME.flatMap(({ tool, kept, removed }) => {
+      const t = tools[tool];
+      const text = t
+        ? (t.description ?? "") +
+          JSON.stringify(asSchema(t.inputSchema as never).jsonSchema)
+        : "";
+      return [
+        ...(text.includes(kept) ? [] : [`${tool} lacks "${kept}"`]),
+        ...(prompt.includes(removed) ? [`prompt still says "${removed}"`] : []),
+      ];
+    });
+    expect(misplaced).toEqual([]);
+  });
+
   it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
     const tools = await widestBuiltinTools();
     const dump = process.env.AGENT_PREFIX_DUMP;
