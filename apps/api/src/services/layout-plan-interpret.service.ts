@@ -14,7 +14,6 @@ import {
   createInterpretDeps,
   type CreateInterpretDepsOptions,
 } from "./spreadsheet-parsing-llm.service.js";
-import { environment } from "../environment.js";
 import { createLogger } from "../utils/logger.util.js";
 
 /**
@@ -61,11 +60,8 @@ export class LayoutPlanInterpretService {
       (c) => c.normalizedKey === "text"
     )?.id;
     const deps = createInterpretDeps({
-      // Env-selected defaults for each stage. Explicit depsOverrides still
-      // win (tests pass a mocked `generateObject` + fixed model ids), so
-      // spreading them last preserves that precedence.
-      classifierModel: environment.INTERPRET_CLASSIFIER_MODEL,
-      axisNameRecommenderModel: environment.INTERPRET_AXIS_NAME_MODEL,
+      // Both stages run on the spreadsheet_interpret model role (#1172).
+      organizationId: orgId,
       ...depsOverrides,
       columnDefinitionCatalog: catalog,
       defaultColumnDefinitionId,

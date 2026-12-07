@@ -83,15 +83,6 @@ export const environment = {
   // self-hosted gateway seam for off-AWS / residency installs. Unset ("") ⇒
   // the SDK default (https://api.anthropic.com/v1); behavior unchanged.
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL || "",
-  // Per-stage model overrides for `interpret()`. Default to Haiku 4.5 — both
-  // stages are narrow, schema-constrained sub-tasks (header→column-definition
-  // match, axis-label→axis-name propose) that Haiku handles in ~1 s each vs.
-  // ~4 s on Sonnet. Env overrides let us roll back to Sonnet without a deploy
-  // if quality regresses on real traffic. Point to any Anthropic model id.
-  INTERPRET_CLASSIFIER_MODEL:
-    process.env.INTERPRET_CLASSIFIER_MODEL || "claude-haiku-4-5-20251001",
-  INTERPRET_AXIS_NAME_MODEL:
-    process.env.INTERPRET_AXIS_NAME_MODEL || "claude-haiku-4-5-20251001",
   // AI model role overrides (#1172): one per role, naming an id from
   // AI_MODELS (config/ai-models.config.ts). Read raw, with no default, so an
   // empty value reaches the boot guard and refuses to start instead of

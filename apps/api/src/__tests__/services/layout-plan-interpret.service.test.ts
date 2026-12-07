@@ -41,9 +41,10 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
 jest.unstable_mockModule("@portalai/spreadsheet-parsing", () => ({
   interpret,
 }));
+const createInterpretDeps = jest.fn((_opts: unknown) => ({}));
 jest.unstable_mockModule(
   "../../services/spreadsheet-parsing-llm.service.js",
-  () => ({ createInterpretDeps: () => ({}) })
+  () => ({ createInterpretDeps })
 );
 
 const { LayoutPlanInterpretService, scopePlanToCatalog } =
@@ -86,6 +87,7 @@ const planWith = (bound: string, pivot: string): LayoutPlan =>
 
 beforeEach(() => {
   interpret.mockReset();
+  createInterpretDeps.mockClear();
 });
 
 describe("LayoutPlanInterpretService (#834)", () => {
@@ -127,6 +129,20 @@ describe("LayoutPlanInterpretService (#834)", () => {
       code: ApiCode.COLUMN_DEFINITION_NOT_FOUND,
     });
     expect(interpret).not.toHaveBeenCalled();
+  });
+
+  it("analyze builds the interpret deps for the caller's org (#1172)", async () => {
+    interpret.mockResolvedValue(planWith("cd-sys", "cd-sys"));
+    await LayoutPlanInterpretService.analyze(
+      { sheets: [] } as never,
+      [],
+      "org-1",
+      "u-1",
+      member
+    );
+    expect(createInterpretDeps).toHaveBeenCalledWith(
+      expect.objectContaining({ organizationId: "org-1" })
+    );
   });
 
   it("analyze replaces an id the classifier returned outside the caller's catalog with the text default", async () => {

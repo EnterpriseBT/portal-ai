@@ -14,7 +14,7 @@ import { ConnectorAdapterRegistry } from "./adapter.registry.js";
 import { googleSheetsAdapter } from "./google-sheets/google-sheets.adapter.js";
 import { microsoftExcelAdapter } from "./microsoft-excel/microsoft-excel.adapter.js";
 import { sandboxAdapter } from "./sandbox/sandbox.adapter.js";
-import { createDefaultClassifier } from "./rest-api/classifier.haiku.js";
+import { createDefaultClassifier } from "./rest-api/classifier.ai.js";
 import { ProbeCache } from "./rest-api/probe-cache.util.js";
 import {
   configureRestApiAdapterDeps,

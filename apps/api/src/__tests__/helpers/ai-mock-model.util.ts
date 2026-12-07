@@ -179,3 +179,30 @@ export function promptsOf(model: MockLanguageModelV3): string[] {
     promptText(c as unknown as CallOptions)
   );
 }
+
+/** The shape the old per-file `generateObject` fakes returned. */
+export interface LegacyObjectResult {
+  object: unknown;
+  usage?: { inputTokens?: number; outputTokens?: number };
+}
+
+/**
+ * Bridges a `jest.fn()` that used to stand in for the SDK's `generateObject`
+ * into a mock model, so a migrated suite keeps its fakes and assertions
+ * (`mockResolvedValue`, `toHaveBeenCalledTimes`, the prompt it received) while
+ * the real SDK and AI service run around it. The fn receives `{ prompt }`, the
+ * call's prompt text; a rejection becomes the provider error.
+ */
+export function mockModelFromGenerateObject(
+  fn: (args: { prompt: string }) => Promise<LegacyObjectResult>
+): MockLanguageModelV3 {
+  return new MockLanguageModelV3({
+    doGenerate: async (options: CallOptions) => {
+      const r = await fn({ prompt: promptText(options) });
+      return textResult(JSON.stringify(r.object), {
+        input: r.usage?.inputTokens,
+        output: r.usage?.outputTokens,
+      });
+    },
+  } as never);
+}
