@@ -65,7 +65,9 @@ const InputSchema = z.object({
   entityKeys: z
     .array(z.string())
     .optional()
-    .describe("Return only these entities, by `key`. Omit for all."),
+    .describe(
+      "Return only these entities, by `key` (the view) or `entityKey`. Omit for all."
+    ),
   include: z
     .array(
       z.enum([
@@ -107,6 +109,8 @@ interface StationContextResponse {
   entities?: Array<{
     id: string;
     key: string;
+    /** The connector entity's own key; a view's `key` can differ. */
+    entityKey: string;
     label: string;
     connectorInstanceId: string;
     connectorInstanceName: string | null;
@@ -121,6 +125,10 @@ interface StationContextResponse {
       sourceField: string;
     }>;
   }>;
+  /** Requested `entityKeys` that matched no view or entity (#1232). */
+  unmatchedEntityKeys?: string[];
+  /** Every view and entity key on the station, given with an unmatched key. */
+  availableEntityKeys?: string[];
   connectorInstances?: Array<{
     id: string;
     name: string;
@@ -321,11 +329,31 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           const stationEntitiesById = new Map(
             stationData.entities.map((e) => [e.id, e])
           );
+          // #1232 re-walk: a view's key can differ from its entity's
+          // (`smoke_1232_sites_view` over `smoke_1232_sites`). Either finds
+          // the entity, and a key that finds nothing is named back with the
+          // keys that exist, so an empty answer is never read as "it has no
+          // such column".
+          const keysOf = (g: (typeof viewResolution.views)[number]) => [
+            g.view.key,
+            stationEntitiesById.get(g.view.connectorEntityId)?.key ??
+              g.view.key,
+          ];
           const granted = entityKeys
             ? viewResolution.views.filter((g) =>
-                entityKeys.includes(g.view.key)
+                keysOf(g).some((k) => entityKeys.includes(k))
               )
             : viewResolution.views;
+          if (entityKeys) {
+            const found = new Set(granted.flatMap(keysOf));
+            const unmatched = entityKeys.filter((k) => !found.has(k));
+            if (unmatched.length > 0) {
+              response.unmatchedEntityKeys = unmatched;
+              response.availableEntityKeys = [
+                ...new Set(viewResolution.views.flatMap(keysOf)),
+              ];
+            }
+          }
 
           // The view key is the queryable name. Each column's SQL name comes
           // from the granted view's own columns, keyed by field mapping: the
@@ -345,6 +373,7 @@ export class StationContextTool extends Tool<typeof InputSchema> {
               return {
                 id: view.connectorEntityId,
                 key: view.key,
+                entityKey: e?.key ?? view.key,
                 label: view.label,
                 connectorInstanceId: e?.connectorInstanceId ?? "",
                 connectorInstanceName: null as string | null,

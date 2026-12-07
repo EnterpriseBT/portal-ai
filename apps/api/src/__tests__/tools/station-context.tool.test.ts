@@ -571,6 +571,93 @@ describe("StationContextTool", () => {
     );
   });
 
+  // #1232 re-walk: a view keyed `smoke_1232_sites_view` over the entity
+  // `smoke_1232_sites`. Asked for the entity's key, station_context returned
+  // no entity and said nothing, and the agent told the user a geometry
+  // mapping the entity has didn't exist. Either key finds the entity, each
+  // entity says both, and a key that finds nothing is named back.
+  describe("entityKeys when the view key differs from the entity's", () => {
+    const sites = {
+      id: "ent-sites",
+      key: "smoke_sites",
+      label: "Sites",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "geometry",
+          label: "Geometry",
+          type: "geometry",
+          columnDefinitionId: "cd-geom",
+          fieldMappingId: "fm-geom",
+          sourceField: "geometry",
+        },
+      ],
+    };
+    beforeEach(() => {
+      mockLoadStation.mockResolvedValue({
+        entities: [sites],
+        entityGroups: [],
+      });
+      mockResolveGrantedViewColumns.mockResolvedValue({
+        set: { canPerformAny: () => true, can: () => true },
+        views: [
+          {
+            view: {
+              id: "view-sites",
+              key: "smoke_sites_view",
+              label: "Sites view",
+              connectorEntityId: sites.id,
+            },
+            columns: [
+              {
+                fieldMappingId: "fm-geom",
+                columnName: "c_geometry",
+                normalizedKey: "geometry",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it.each([["smoke_sites_view"], ["smoke_sites"]])(
+      "finds the entity by %s, naming both keys",
+      async (asked) => {
+        const result = (await exec({
+          entityKeys: [asked],
+          include: ["entities"],
+        })) as {
+          entities: Array<{ key: string; entityKey: string }>;
+          unmatchedEntityKeys?: string[];
+        };
+        expect(result.entities).toEqual([
+          expect.objectContaining({
+            key: "smoke_sites_view",
+            entityKey: "smoke_sites",
+          }),
+        ]);
+        expect(result.unmatchedEntityKeys).toBeUndefined();
+      }
+    );
+
+    it("names a key that matched nothing, with the keys that exist", async () => {
+      const result = (await exec({
+        entityKeys: ["smoke_sites", "nope"],
+        include: ["entities"],
+      })) as {
+        entities: unknown[];
+        unmatchedEntityKeys?: string[];
+        availableEntityKeys?: string[];
+      };
+      expect(result.entities).toHaveLength(1);
+      expect(result.unmatchedEntityKeys).toEqual(["nope"]);
+      expect(result.availableEntityKeys).toEqual([
+        "smoke_sites_view",
+        "smoke_sites",
+      ]);
+    });
+  });
+
   it("narrows the entities array when `entityKeys` is supplied", async () => {
     const result = (await exec({ entityKeys: ["parcels"] })) as {
       entities: Array<{ key: string }>;

@@ -217,7 +217,7 @@ Covers regression, statistics, member_management, gis (other than `visualize_map
 
 **Steps:**
 1. Follow the slice 4 steps.
-2. Run `measure:agent-prefix`. The all-packs tool block must be **≤ 25,300 tokens** (amended in slice 5 from ≤ 21,000 and in slice 7 from ≤ 24,000 to the measured 25,237; see the spec's Key decision 7). The smoke walk's column-naming fix later took it to 25,421, and the spec's target to ≤ 25,450.
+2. Run `measure:agent-prefix`. The all-packs tool block must be **≤ 25,300 tokens** (amended in slice 5 from ≤ 21,000 and in slice 7 from ≤ 24,000 to the measured 25,237; see the spec's Key decision 7). The smoke walk's column-naming fix later took it to 25,432, and the spec's target to ≤ 25,450.
 3. If it isn't, take another pass on the largest remaining tools in this slice rather than adding a slice.
 
 **Done when:**

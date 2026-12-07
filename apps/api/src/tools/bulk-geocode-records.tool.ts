@@ -36,7 +36,7 @@ const InputSchema = z.object({
     .string()
     .min(1)
     .describe(
-      'The `normalizedKey` of a column whose `type` is `"geometry"` in `station_context`, to write GeoJSON Points into; never another column. If the entity has none, tell the user or add one with field_mapping_create first.'
+      'The `normalizedKey` of a column whose `type` is `"geometry"` in `station_context`, to write GeoJSON Points into; never another column. If the entity has none, say so and offer to add one; add it only if the user agrees.'
     ),
   acknowledgeCost: z
     .boolean()

@@ -69,11 +69,14 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
   // #1232 re-walk: with no geometry column on customers, the agent sent
   // `latitude` (a number) as the target. The target's help says it must be a
   // `type: "geometry"` column and what to do when there is none.
-  it("says the target must be a geometry column, and what to do without one", () => {
+  it("says the target must be a geometry column, and to offer one without adding it", () => {
     const target = new BulkGeocodeRecordsTool().schema.shape.targetColumnKey
       .description;
     expect(target).toContain('`type` is `"geometry"`');
-    expect(target).toMatch(/none.*field_mapping_create/i);
+    // The re-walk after that saw the agent add a geometry column unasked:
+    // the help offers one, it doesn't license the schema change.
+    expect(target).toMatch(/none, say so and offer to add one/i);
+    expect(target).toMatch(/only if the user agrees/i);
     expect(target).toMatch(/never another column/i);
   });
 
