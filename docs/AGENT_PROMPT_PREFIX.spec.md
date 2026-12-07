@@ -86,7 +86,10 @@ export function buildSystemPrompt(rawContext: StationContext): SystemPromptParts
 5. "Connector Instances" and "Read-only connectors".
 6. "Organization-Provided Tools".
 7. "Not Included In This Plan".
-8. "Station Scope".
+8. `## Geocoding On This Station`, when the session has gis and geocoding is configured: how to use `bulk_geocode_records` on a station that allows writes, or that a whole column can't be geocoded on a read-only one.
+9. "Station Scope".
+
+**Amendment (slice 2).** The GIS section's geocoding paragraph read `stationWritable`, which is per station: it named `bulk_geocode_records` only where the write gate keeps it. The shareability tests caught it. The stable GIS text now names only `geocode` and points at `## Geocoding On This Station`, which carries the per-station half. #615's rule still holds: the prompt names no tool the session lacks.
 
 Every section keeps its current text, apart from the moves, the role line and the deduplication below.
 

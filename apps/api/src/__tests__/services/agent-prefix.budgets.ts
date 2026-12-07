@@ -100,14 +100,10 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   xnpv: 850,
 };
 
-/**
- * The system prompt on {@link PLAYGROUND_FIXTURE}. Until the prompt splits
- * into a stable and a variable part, `stable` budgets the whole prompt and
- * `variable` is 0.
- */
+/** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
 export const PROMPT_CHAR_BUDGETS: { stable: number; variable: number } = {
-  stable: 38_250,
-  variable: 0,
+  stable: 35_100,
+  variable: 3_350,
 };
 
 /** Every built-in pack, as the e2e Playground station has them. */

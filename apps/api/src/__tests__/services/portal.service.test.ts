@@ -2,6 +2,8 @@
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 import type { ModelMessage } from "ai";
 
+import type { StationContext } from "../../prompts/system.prompt.js";
+
 // ---------------------------------------------------------------------------
 // Mocks — must be registered before any dynamic imports
 // ---------------------------------------------------------------------------
@@ -249,6 +251,7 @@ const {
   EARLIER_RESULTS_REMINDER,
 } = await import("../../services/portal.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
+const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
 const { wrapWithModelOutputCap } =
   await import("../../services/model-output.util.js");
 type ModelOutputTool =
@@ -390,6 +393,13 @@ function makeSse() {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/** The system prompt the model receives, as one string: since #1232 the
+ *  portal sends it as two system messages (stable, then variable). */
+function systemText(system: unknown): string {
+  if (typeof system === "string") return system;
+  return (system as { content: string }[]).map((m) => m.content).join("\n");
+}
 
 describe("PortalService", () => {
   beforeEach(() => {
@@ -2382,7 +2392,7 @@ describe("PortalService", () => {
 
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2418,12 +2428,68 @@ describe("PortalService", () => {
       );
     });
 
+    // #1232: the stable part first, cache-marked by the AI service, then the
+    // station's and caller's context.
+    it("sends the system prompt as two system messages, stable then variable (#1232)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      const { stable, variable } = buildSystemPrompt(stationContext);
+      expect(mockAiStream.mock.calls.at(-1)![0].system).toEqual([
+        { role: "system", content: stable },
+        { role: "system", content: variable },
+      ]);
+    });
+
+    it("sends two users of one station the same first system message (#1232)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      const systemFor = async (caller: StationContext["caller"]) => {
+        await PortalService.streamResponse({
+          portalId: PORTAL_ID,
+          messages: [],
+          stationContext: { ...stationContext, caller },
+          organizationId: ORG_ID,
+          userId: caller!.userId,
+          sse: makeSse() as any,
+        });
+        return mockAiStream.mock.calls.at(-1)![0].system as {
+          content: string;
+        }[];
+      };
+      const ada = await systemFor({
+        userId: "user-001",
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+        roles: ["owner"],
+        roleSlugs: ["owner"],
+      });
+      const bo = await systemFor({
+        userId: "user-002",
+        name: "Bo Diddley",
+        email: "bo@example.com",
+        roles: ["member"],
+        roleSlugs: ["member"],
+      });
+      expect(ada[0]).toEqual(bo[0]);
+      expect(ada[1]).not.toEqual(bo[1]);
+    });
+
     // ── system prompt: with entity groups ────────────────────────────────────
 
     it("system prompt includes Cross-Entity Relationships when entityGroups is non-empty", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2443,7 +2509,7 @@ describe("PortalService", () => {
     it("system prompt Entity Group section names the group count + points at station_context (#97)", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2470,7 +2536,7 @@ describe("PortalService", () => {
     it("system prompt lists entities as a roster + points at station_context (#97)", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 

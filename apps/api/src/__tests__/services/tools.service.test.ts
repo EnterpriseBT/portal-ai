@@ -2052,11 +2052,20 @@ describe("agent prompt prefix budget (#1232)", () => {
     expect(over).toEqual([]);
   });
 
-  it("keeps the system prompt within its budget", () => {
-    // Until the stable/variable split, `stable` budgets the whole prompt.
-    const prompt = buildSystemPrompt(PLAYGROUND_FIXTURE);
-    expect(PROMPT_CHAR_BUDGETS.variable).toBe(0);
-    expect(prompt.length).toBeLessThanOrEqual(PROMPT_CHAR_BUDGETS.stable);
+  it("keeps both system prompt parts within their budgets", () => {
+    const { stable, variable } = buildSystemPrompt(PLAYGROUND_FIXTURE);
+    const over = (
+      [
+        ["stable", stable.length],
+        ["variable", variable.length],
+      ] as const
+    )
+      .filter(([part, size]) => size > PROMPT_CHAR_BUDGETS[part])
+      .map(
+        ([part, size]) =>
+          `${part}: ${size} chars, budget ${PROMPT_CHAR_BUDGETS[part]}`
+      );
+    expect(over).toEqual([]);
   });
 
   it("writes the prefix to AGENT_PREFIX_DUMP only when it is set", async () => {
@@ -2076,7 +2085,7 @@ describe("agent prompt prefix budget (#1232)", () => {
             description: t.description ?? "",
             input_schema: asSchema(t.inputSchema as never).jsonSchema,
           })),
-          system: { prompt: buildSystemPrompt(PLAYGROUND_FIXTURE) },
+          system: buildSystemPrompt(PLAYGROUND_FIXTURE),
         },
         null,
         2
