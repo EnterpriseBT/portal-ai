@@ -165,7 +165,7 @@ How the wrappers behave:
   - With a test model set for the role, it returns that model with the role's real call settings, and the attribution's `modelId` is the configured id.
   - Otherwise it returns `getAnthropic()(roleModel(role).model)`.
   - `organizationId` is accepted and unused.
-- **Timeouts and retries:** every wrapper passes `timeout`, `maxRetries` and `providerOptions` from `callSettings`. A caller can't pass them, because they are omitted from the argument types.
+- **Timeouts and retries:** every wrapper applies `maxRetries` and `providerOptions` from `callSettings`; a caller can't pass them, because they are omitted from the argument types. A **total** timeout is enforced by the wrapper itself, with an abort signal on its own timer: the SDK's `generateObject` ignores `timeout`, and one timer for both single-shot wrappers keeps them identical (found in slice 3). `stream` passes the agent's `{ stepMs, chunkMs }` to the SDK, which supports them for `streamText`.
 - **`generateText` / `generateObject`:**
   - They await the SDK call, then log one `ai.usage` line.
   - On a throw they log one `ai.error` line and rethrow `toAiCallError(role, err)`.
