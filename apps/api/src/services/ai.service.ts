@@ -10,6 +10,10 @@ import {
   TypeValidationError,
   type LanguageModel,
   type LanguageModelUsage,
+  type ModelMessage,
+  type ProviderMetadata,
+  type SystemModelMessage,
+  type ToolSet,
 } from "ai";
 import type { z } from "zod";
 
@@ -17,7 +21,9 @@ import type { AiAttribution, AiModelRole } from "@portalai/core/registries";
 
 import {
   AI_ROLE_SETTINGS,
+  roleCache,
   roleModel,
+  type AiCacheSettings,
   type AiReasoning,
   type AiTimeout,
 } from "../config/ai-models.config.js";
@@ -168,13 +174,50 @@ function reasoningOptions(reasoning: AiReasoning): ProviderOptions {
 /** Absent counts log as null, never 0. */
 const count = (n: number | undefined): number | null => n ?? null;
 
-function usageFields(usage: LanguageModelUsage | undefined) {
+/** What each step reports beyond the SDK's usage totals. */
+type StepMetadata = { providerMetadata?: ProviderMetadata };
+
+type AnthropicCacheCreation = {
+  ephemeral_5m_input_tokens?: number;
+  ephemeral_1h_input_tokens?: number;
+};
+
+/** Cache writes by TTL, summed over steps (#1226). Anthropic reports them in
+ *  the raw usage its provider passes through; null when no step does. */
+function cacheWritesByTtl(steps: ReadonlyArray<StepMetadata>) {
+  let m5: number | null = null;
+  let h1: number | null = null;
+  for (const step of steps) {
+    const usage = step.providerMetadata?.anthropic?.usage as
+      | { cache_creation?: AnthropicCacheCreation }
+      | undefined;
+    const created = usage?.cache_creation;
+    if (typeof created?.ephemeral_5m_input_tokens === "number") {
+      m5 = (m5 ?? 0) + created.ephemeral_5m_input_tokens;
+    }
+    if (typeof created?.ephemeral_1h_input_tokens === "number") {
+      h1 = (h1 ?? 0) + created.ephemeral_1h_input_tokens;
+    }
+  }
+  return { cacheWrite5mTokens: m5, cacheWrite1hTokens: h1 };
+}
+
+/**
+ * `inputTokens` is the total the model read: uncached + cache read + cache
+ * write. `uncachedInputTokens` is the part billed at the full input rate.
+ */
+function usageFields(
+  usage: LanguageModelUsage | undefined,
+  steps: ReadonlyArray<StepMetadata>
+) {
   return {
     inputTokens: count(usage?.inputTokens),
+    uncachedInputTokens: count(usage?.inputTokenDetails?.noCacheTokens),
     outputTokens: count(usage?.outputTokens),
     reasoningTokens: count(usage?.outputTokenDetails?.reasoningTokens),
     cacheReadTokens: count(usage?.inputTokenDetails?.cacheReadTokens),
     cacheWriteTokens: count(usage?.inputTokenDetails?.cacheWriteTokens),
+    ...cacheWritesByTtl(steps),
   };
 }
 
@@ -183,6 +226,7 @@ function logUsage(
   organizationId: string | undefined,
   usage: LanguageModelUsage | undefined,
   started: number,
+  stepResults: ReadonlyArray<StepMetadata>,
   steps?: number
 ): void {
   aiLogger.info(
@@ -190,12 +234,171 @@ function logUsage(
       event: "ai.usage",
       ...attribution,
       organizationId: organizationId ?? null,
-      ...usageFields(usage),
+      ...usageFields(usage, stepResults),
       durationMs: Date.now() - started,
       ...(steps !== undefined ? { steps } : {}),
     },
     "AI model call completed"
   );
+}
+
+/** Where a call's cache markers go (#1226). Provider-neutral: `applyCachePlan`
+ *  turns it into provider options. */
+export interface CachePlan {
+  /** The tool to mark (the last of `tools`), or null. */
+  tool: string | null;
+  /** Mark the first system message. */
+  system: boolean;
+  /** The index into `messages` to mark, or null. */
+  message: number | null;
+  /** Turn on the provider's automatic caching of the growing tail. */
+  automatic: boolean;
+}
+
+/**
+ * The cache markers for one call. At most 3 explicit markers plus the
+ * automatic one: Anthropic allows 4 breakpoints in all, counts the automatic
+ * one, and refuses a request over the limit. The settled-history marker is
+ * never the last message, where its TTL could clash with the automatic one's.
+ */
+export function cacheMarkers(args: {
+  cache: AiCacheSettings | undefined;
+  toolNames: string[];
+  hasSystem: boolean;
+  messageCount: number;
+  /** How many leading messages the next call will resend unchanged. */
+  settledMessages: number | undefined;
+}): CachePlan {
+  const { cache, toolNames, hasSystem, messageCount, settledMessages } = args;
+  if (!cache) {
+    return { tool: null, system: false, message: null, automatic: false };
+  }
+  const conversation = cache.conversationTtl !== undefined;
+  const settled = settledMessages ?? 0;
+  return {
+    tool: toolNames.length > 0 ? toolNames[toolNames.length - 1] : null,
+    system: hasSystem,
+    message:
+      conversation && settled > 0 && settled < messageCount
+        ? settled - 1
+        : null,
+    automatic: conversation,
+  };
+}
+
+type CacheTtl = "5m" | "1h";
+
+/** `providerOptions` with Anthropic's cache marker added, everything else
+ *  kept. */
+function withCacheControl(
+  options: ProviderOptions | undefined,
+  ttl: CacheTtl
+): ProviderOptions {
+  return {
+    ...options,
+    anthropic: {
+      ...options?.anthropic,
+      cacheControl: { type: "ephemeral", ttl },
+    },
+  };
+}
+
+type SystemPrompt = string | SystemModelMessage | SystemModelMessage[];
+
+/** The system prompt as messages, the first marked. */
+function markSystem(system: SystemPrompt, ttl: CacheTtl): SystemModelMessage[] {
+  const messages: SystemModelMessage[] =
+    typeof system === "string"
+      ? [{ role: "system", content: system }]
+      : Array.isArray(system)
+        ? system
+        : [system];
+  return messages.map((m, i) =>
+    i === 0
+      ? { ...m, providerOptions: withCacheControl(m.providerOptions, ttl) }
+      : m
+  );
+}
+
+/** The parts of a call the cache markers touch. */
+interface CacheableCall {
+  system?: SystemPrompt;
+  messages?: ModelMessage[];
+  tools?: ToolSet;
+  prepareStep?: unknown;
+}
+
+/**
+ * Marks a call's tools, system prompt and settled message per the role's
+ * cache settings, wraps `prepareStep` so each step's system stays marked, and
+ * returns the call-level provider options (automatic caching merged in).
+ */
+function applyCachePlan<T extends CacheableCall>(
+  role: AiModelRole,
+  call: T,
+  providerOptions: ProviderOptions | undefined,
+  settledMessages: number | undefined
+): { call: T; providerOptions: ProviderOptions | undefined } {
+  const cache = roleCache(role);
+  if (!cache) return { call, providerOptions };
+  const plan = cacheMarkers({
+    cache,
+    toolNames: Object.keys(call.tools ?? {}),
+    hasSystem: call.system !== undefined,
+    messageCount: call.messages?.length ?? 0,
+    settledMessages,
+  });
+  const conversationTtl = cache.conversationTtl ?? cache.prefixTtl;
+  const marked: T = { ...call };
+  if (plan.system && call.system !== undefined) {
+    marked.system = markSystem(call.system, cache.prefixTtl);
+  }
+  if (plan.tool !== null && call.tools) {
+    const tool = call.tools[plan.tool];
+    marked.tools = {
+      ...call.tools,
+      [plan.tool]: {
+        ...tool,
+        providerOptions: withCacheControl(
+          tool.providerOptions,
+          cache.prefixTtl
+        ),
+      },
+    };
+  }
+  if (plan.message !== null && call.messages) {
+    marked.messages = call.messages.map((m, i) =>
+      i === plan.message
+        ? {
+            ...m,
+            providerOptions: withCacheControl(
+              m.providerOptions,
+              conversationTtl
+            ),
+          }
+        : m
+    );
+  }
+  if (plan.system && typeof call.prepareStep === "function") {
+    const prepare = call.prepareStep as (
+      ...args: unknown[]
+    ) =>
+      | Promise<{ system?: SystemPrompt } | undefined>
+      | { system?: SystemPrompt }
+      | undefined;
+    marked.prepareStep = async (...args: unknown[]) => {
+      const result = await prepare(...args);
+      return result?.system !== undefined
+        ? { ...result, system: markSystem(result.system, cache.prefixTtl) }
+        : result;
+    };
+  }
+  return {
+    call: marked,
+    providerOptions: plan.automatic
+      ? withCacheControl(providerOptions, conversationTtl)
+      : providerOptions,
+  };
 }
 
 function logError(
@@ -301,24 +504,47 @@ export class AiService {
   /** Streams a multi-step call (the agent loop). Returns synchronously, so
    *  attribution is known before the first chunk. */
   static stream(
-    args: AiCallContext & Omit<Parameters<typeof sdkStreamText>[0], Managed>
+    args: AiCallContext &
+      Omit<Parameters<typeof sdkStreamText>[0], Managed> & {
+        /** How many leading `messages` the next turn resends unchanged: the
+         *  history that may carry a cache marker (#1226). */
+        settledMessages?: number;
+      }
   ): { result: ReturnType<typeof sdkStreamText>; attribution: AiAttribution } {
-    const { role, organizationId, onFinish, onError, ...rest } = args;
+    const {
+      role,
+      organizationId,
+      onFinish,
+      onError,
+      settledMessages,
+      ...callArgs
+    } = args;
     const { model, callSettings, attribution } = AiService.resolveModel({
       role,
       organizationId,
     });
+    const cached = applyCachePlan(
+      role,
+      callArgs,
+      callSettings.providerOptions,
+      settledMessages
+    );
+    const rest = cached.call;
     const started = Date.now();
     const result = sdkStreamText({
       ...rest,
       model,
       ...callSettings,
+      ...(cached.providerOptions
+        ? { providerOptions: cached.providerOptions }
+        : {}),
       onFinish: async (event) => {
         logUsage(
           attribution,
           organizationId,
           event.totalUsage,
           started,
+          event.steps,
           event.steps.length
         );
         await onFinish?.(event);
@@ -344,22 +570,32 @@ export class AiService {
     result: Awaited<ReturnType<typeof sdkGenerateText>>;
     attribution: AiAttribution;
   }> {
-    const { role, organizationId, abortSignal, ...rest } = args;
+    const { role, organizationId, abortSignal, ...callArgs } = args;
     const { model, callSettings, attribution } = AiService.resolveModel({
       role,
       organizationId,
     });
-    const { timeout, ...settings } = callSettings;
+    const { timeout, providerOptions, ...settings } = callSettings;
+    const cached = applyCachePlan(role, callArgs, providerOptions, undefined);
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);
     const started = Date.now();
     try {
       const result = await sdkGenerateText({
-        ...rest,
+        ...cached.call,
         model,
         ...settings,
+        ...(cached.providerOptions
+          ? { providerOptions: cached.providerOptions }
+          : {}),
         abortSignal: limit.signal,
       } as Parameters<typeof sdkGenerateText>[0]);
-      logUsage(attribution, organizationId, result.totalUsage, started);
+      logUsage(
+        attribution,
+        organizationId,
+        result.totalUsage,
+        started,
+        result.steps
+      );
       return { result, attribution };
     } catch (err) {
       const error = AiService.failure(role, err, abortSignal);
@@ -401,7 +637,7 @@ export class AiService {
         ...settings,
         abortSignal: limit.signal,
       });
-      logUsage(attribution, organizationId, result.usage, started);
+      logUsage(attribution, organizationId, result.usage, started, [result]);
       return {
         result: { object: result.object as z.infer<S>, usage: result.usage },
         attribution,
