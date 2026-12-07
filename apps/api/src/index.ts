@@ -30,6 +30,9 @@ import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.se
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
+import { assertEmailConfig } from "./config/email.config.js";
+import { classifyEmailError } from "./services/mailer.service.js";
+import { createSmtpTransporter } from "./services/transports/smtp.transport.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -89,6 +92,32 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.DEPLOY_MODE_CONFIG_INVALID },
       "Deploy-mode config is inconsistent — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // Email settings (#1184): a sending provider with a bad config refuses to
+  // boot, and an SMTP relay is connected to (with bounded retries) so wrong
+  // credentials fail here rather than at the first invitation.
+  try {
+    const { config, warnings } = await assertEmailConfig({
+      verifySmtp: async (smtp) => {
+        const transporter = createSmtpTransporter(smtp);
+        try {
+          await transporter.verify();
+        } finally {
+          transporter.close();
+        }
+      },
+      classify: classifyEmailError,
+      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    });
+    for (const warning of warnings) logger.warn(warning);
+    logger.info({ emailProvider: config.provider }, "Email provider resolved");
+  } catch (err) {
+    logger.fatal(
+      { err, code: ApiCode.EMAIL_CONFIG_INVALID },
+      "Email config is invalid — refusing to start"
     );
     process.exit(1);
   }
