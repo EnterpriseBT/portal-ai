@@ -32,7 +32,11 @@ import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.se
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
-import { assertAiModelConfig, roleModel } from "./config/ai-models.config.js";
+import {
+  assertAiModelConfig,
+  parsePromptCaching,
+  roleModel,
+} from "./config/ai-models.config.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -105,6 +109,9 @@ async function start() {
         aiModels: Object.fromEntries(
           AI_MODEL_ROLES.map((role) => [role, roleModel(role).id])
         ),
+        promptCaching: parsePromptCaching(environment.AI_PROMPT_CACHING)
+          ? "on"
+          : "off",
       },
       "AI model roles resolved"
     );

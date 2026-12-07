@@ -12,9 +12,12 @@ import {
   AI_MODELS,
   AI_ROLE_ENV_VARS,
   AI_ROLE_SETTINGS,
+  AI_PROMPT_CACHING_ENV_VAR,
   AiModelConfigError,
   assertAiModelConfig,
+  parsePromptCaching,
   parseRoleOverride,
+  roleCache,
   roleModel,
   type AiModelEnv,
 } from "../../config/ai-models.config.js";
@@ -27,6 +30,7 @@ const UNSET: AiModelEnv = {
   AI_MODEL_API_FIELD_CLASSIFIER: undefined,
   AI_MODEL_API_TRANSFORM_SUGGESTER: undefined,
   AI_MODEL_VIEW_FILTER_SUGGESTER: undefined,
+  AI_PROMPT_CACHING: undefined,
 };
 
 const HAIKU = "claude-haiku-4-5-20251001";
@@ -112,5 +116,62 @@ describe("AI model roles config (#1172)", () => {
   it("keeps model ids unique", () => {
     const ids = AI_MODELS.map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("Prompt caching config (#1226)", () => {
+  it("caches the agent's prefix for an hour and its conversation for 5 minutes", () => {
+    expect(AI_ROLE_SETTINGS.agent.cache).toEqual({
+      prefixTtl: "1h",
+      conversationTtl: "5m",
+    });
+  });
+
+  it("caches chart codegen's system prompt for 5 minutes", () => {
+    expect(AI_ROLE_SETTINGS.chart_codegen.cache).toEqual({ prefixTtl: "5m" });
+  });
+
+  it("caches nothing for the other roles", () => {
+    for (const role of AI_MODEL_ROLES) {
+      if (role === "agent" || role === "chart_codegen") continue;
+      expect(AI_ROLE_SETTINGS[role].cache).toBeUndefined();
+    }
+  });
+
+  it("reads AI_PROMPT_CACHING as on when unset or on, off when off", () => {
+    expect(AI_PROMPT_CACHING_ENV_VAR).toBe("AI_PROMPT_CACHING");
+    expect(parsePromptCaching(undefined)).toBe(true);
+    expect(parsePromptCaching("on")).toBe(true);
+    expect(parsePromptCaching("off")).toBe(false);
+    expect(parsePromptCaching(" off ")).toBe(false);
+  });
+
+  it.each(["", "  ", "OFF", "false", "0", "no"])(
+    "refuses AI_PROMPT_CACHING=%p, naming the variable and its values",
+    (raw) => {
+      expect(() => parsePromptCaching(raw)).toThrow(AiModelConfigError);
+      expect(() => parsePromptCaching(raw)).toThrow(
+        /AI_PROMPT_CACHING.*"on".*"off"/
+      );
+    }
+  );
+
+  it("gives each role its own cache setting, or none when the install turned caching off", () => {
+    for (const role of AI_MODEL_ROLES) {
+      expect(roleCache(role, UNSET)).toEqual(AI_ROLE_SETTINGS[role].cache);
+      expect(
+        roleCache(role, { ...UNSET, AI_PROMPT_CACHING: "off" })
+      ).toBeUndefined();
+    }
+  });
+
+  it("fails the boot guard on a bad AI_PROMPT_CACHING", () => {
+    expect(() =>
+      assertAiModelConfig({ ...UNSET, AI_PROMPT_CACHING: "nope" })
+    ).toThrow(/AI_PROMPT_CACHING/);
+  });
+
+  it("reads AI_PROMPT_CACHING in environment.ts", () => {
+    expect(Object.keys(environment)).toContain(AI_PROMPT_CACHING_ENV_VAR);
   });
 });

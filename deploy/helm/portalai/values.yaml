@@ -116,6 +116,12 @@ oidc:
 #   AI_MODEL_API_FIELD_CLASSIFIER: claude-haiku-4-5-20251001
 #   AI_MODEL_API_TRANSFORM_SUGGESTER: claude-haiku-4-5-20251001
 #   AI_MODEL_VIEW_FILTER_SUGGESTER: claude-haiku-4-5-20251001
+#
+# Prompt caching (#1226): the agent and chart codegen ask the provider to cache
+# their stable prompt prefix (up to 1 hour). Set "off" for an install that
+# must keep no prompt prefix at the provider; turns then cost more. Any value
+# other than "on" / "off" refuses boot (AI_MODEL_CONFIG_INVALID).
+#   AI_PROMPT_CACHING: "off"
 config: {}
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,

@@ -18,8 +18,8 @@ Every network call a deployment makes to a host outside its own boundary, server
 
 | Vector | Control | Data sent | Provider (default) | Decision |
 |---|---|---|---|---|
-| LLM — agent loop (role `agent`) | `ANTHROPIC_API_KEY`; `ANTHROPIC_BASE_URL` (`apps/api/src/services/ai.service.ts`, #567) — empty = Anthropic direct, set = self-hosted/proxied model; `AI_MODEL_AGENT` picks the role's model (`apps/api/src/config/ai-models.config.ts`, #1172) | Everything the agent reads in a portal session: the prompt, station context and tool results, **including record values** (capped per result, #726) | Anthropic | `on / self-host / drop` |
-| LLM — chart code generation (`visualize_d3`, role `chart_codegen`) | same, plus `AI_MODEL_CHART_CODEGEN` | The result's column schema and **up to 10 sample rows** (`apps/api/src/tools/visualize-d3.tool.ts`) | Anthropic | `on / self-host / drop` |
+| LLM — agent loop (role `agent`) | `ANTHROPIC_API_KEY`; `ANTHROPIC_BASE_URL` (`apps/api/src/services/ai.service.ts`, #567) — empty = Anthropic direct, set = self-hosted/proxied model; `AI_MODEL_AGENT` picks the role's model (`apps/api/src/config/ai-models.config.ts`, #1172) | Everything the agent reads in a portal session: the prompt, station context and tool results, **including record values** (capped per result, #726). The tool definitions and system prompt are **cached at Anthropic for up to 1 hour**, and the conversation so far for 5 minutes (#1226), unless `AI_PROMPT_CACHING=off` | Anthropic | `on / self-host / drop` |
+| LLM — chart code generation (`visualize_d3`, role `chart_codegen`) | same, plus `AI_MODEL_CHART_CODEGEN` | The result's column schema and **up to 10 sample rows** (`apps/api/src/tools/visualize-d3.tool.ts`). Only the fixed system prompt is cached, for 5 minutes, unless `AI_PROMPT_CACHING=off` | Anthropic | `on / self-host / drop` |
 | LLM — spreadsheet interpret (file upload, Google Sheets, Excel; role `spreadsheet_interpret`) | same, plus `AI_MODEL_SPREADSHEET_INTERPRET` (`apps/api/src/services/spreadsheet-parsing-llm.service.ts`) | Header labels and **sample cell values** per candidate column (`packages/spreadsheet-parsing/src/interpret/llm/prompt.ts`) | Anthropic | `on / self-host / drop` |
 | LLM — REST column classifier (role `api_field_classifier`) | same, plus `AI_MODEL_API_FIELD_CLASSIFIER` (`apps/api/src/adapters/rest-api/classifier.ai.ts`) | Field names, heuristic types and **truncated sample values** from the endpoint's response (`classifier.prompt.ts`) | Anthropic | `on / self-host / drop` |
 | LLM — REST transform suggester (role `api_transform_suggester`) | same, plus `AI_MODEL_API_TRANSFORM_SUGGESTER` (`apps/api/src/adapters/rest-api/jsonata-suggest.ai.ts`) | **A sample of the endpoint's response body** and the author's description | Anthropic | `on / self-host / drop` |
@@ -50,7 +50,7 @@ Any provider above that is **enabled** processes data on the deployment's behalf
 
 | Subprocessor | Engaged when | Data-handling posture to record |
 |---|---|---|
-| **Anthropic** | Any LLM vector on (always, unless a self-hosted model via `ANTHROPIC_BASE_URL`) — note that four of the six callers send record or sample values | No training on API data, retention per Anthropic's standard commercial API terms (there is **no** zero-data-retention agreement) — attach/cite the current DPA. |
+| **Anthropic** | Any LLM vector on (always, unless a self-hosted model via `ANTHROPIC_BASE_URL`) — note that four of the six callers send record or sample values | No training on API data, retention per Anthropic's standard commercial API terms (there is **no** zero-data-retention agreement) — attach/cite the current DPA. Prompt caching (#1226) keeps the agent's prompt prefix for up to 1 hour and the chart codegen system prompt for 5 minutes, isolated per Anthropic workspace and never shared across organizations; `AI_PROMPT_CACHING=off` disables it. |
 | **Tavily** | `web_search` enabled | Query egress; cite Tavily's DPA/retention terms. |
 | **Mapbox** | geocode tools enabled | Address/coordinate egress; cite Mapbox's DPA. |
 | **Google** | Google Sheets connector enabled | OAuth + the sheets users connect; cite Google's DPA. |
@@ -117,7 +117,7 @@ Our own SaaS deployment run through the same review — the "client" is us. Doub
 
 | Vector | Decision | Basis |
 |---|---|---|
-| LLM (all six callers) | **On — Anthropic direct** (`ANTHROPIC_BASE_URL` unset in prod — `confirm` via `portalops vars get ANTHROPIC_BASE_URL --env prod`) | Agent loop, chart codegen, spreadsheet interpret, REST classifier and transform suggester (these send record or sample values), view-filter suggester (no values) |
+| LLM (all six callers) | **On — Anthropic direct** (`ANTHROPIC_BASE_URL` unset in prod — `confirm` via `portalops vars get ANTHROPIC_BASE_URL --env prod`) | Agent loop, chart codegen, spreadsheet interpret, REST classifier and transform suggester (these send record or sample values), view-filter suggester (no values). Prompt caching **on** (`AI_PROMPT_CACHING` unset) |
 | Web search | **On — Tavily** (`TAVILY_API_KEY` set — `confirm`) | `web_search` toolpack shipped |
 | Geocoding | **On** (`GEOCODING_API_KEY` set — `confirm`) | GIS toolpack shipped |
 | Google / Microsoft connectors | **On** | Shipped connectors; only for sources a customer connects |
