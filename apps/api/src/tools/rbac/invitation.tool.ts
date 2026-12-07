@@ -26,18 +26,24 @@ import { ControlPlaneLabels } from "../control-plane-labels.util.js";
  * asks the resend endpoint for a fresh link in the user's browser.
  *
  * #1184: `member_invite` emails the invitee whenever the install can send
- * email; the block carries `emailDelivery`, so the agent reports what
+ * email, unless the user asked for none (`sendEmail: false`); the block carries `emailDelivery`, so the agent reports what
  * happened from the result, not from guidance.
  */
 
 // The Settings route's own request contract (strict, a valid email), with the
 // role narrowed to what an invite allows, so the model sees admin and member.
-// #1184: the tool takes no email choice; the server decides from whether it
-// can send.
+// #1184: the invitation is emailed whenever the server can send, unless the
+// user asked for no email (sendEmail: false).
 const InviteInput = InviteCreateRequestSchema.omit({ sendEmail: true }).extend({
   role: OrgRoleSchema.exclude(["owner"]).describe(
     "The system role they receive on accepting: admin or member"
   ),
+  sendEmail: z
+    .boolean()
+    .optional()
+    .describe(
+      "false only when the user asks not to email the invitee; omit it otherwise"
+    ),
 });
 const ListInput = z.object({}).strict();
 const InvitationIdInput = z
@@ -53,7 +59,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
   slug = "member_invite";
   name = "member_invite";
   description =
-    "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them, and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
+    "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them unless sendEmail is false (pass that only when the user asks not to email them), and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
 
   get schema() {
     return InviteInput;
@@ -65,10 +71,14 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
       inputSchema: this.schema,
       execute: (input) =>
         runRbac(this.slug, async () => {
-          const { email, role } = this.validate(input);
+          const { email, role, sendEmail } = this.validate(input);
           const inv = await SeatService.invite(
             ctx,
-            { email, role, sendEmail: MailerService.isEnabled() },
+            {
+              email,
+              role,
+              sendEmail: MailerService.isEnabled() && sendEmail !== false,
+            },
             AGENT_AUDIT
           );
           return toInvitationBlockContent(inv);

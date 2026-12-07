@@ -166,6 +166,42 @@ describe("member_management invitation tools (#847)", () => {
     expect(r).toEqual({ ...BLOCK, emailDelivery: { status: "not_requested" } });
   });
 
+  it("member_invite with sendEmail: false doesn't email, even when the install can (#1184)", async () => {
+    isEnabled.mockReturnValueOnce(true);
+    invite.mockResolvedValue({
+      ...INVITATION,
+      inviteUrl: "https://app/invitations/accept?token=secret",
+      emailDelivery: { status: "not_requested" },
+    });
+    await exec(new MemberInviteTool().build(ctx), {
+      email: "alice@example.com",
+      role: "member",
+      sendEmail: false,
+    });
+    expect(invite).toHaveBeenCalledWith(
+      ctx,
+      { email: "alice@example.com", role: "member", sendEmail: false },
+      AGENT_AUDIT
+    );
+  });
+
+  it("member_invite with sendEmail: true on a server with email off asks for none (#1184)", async () => {
+    invite.mockResolvedValue({
+      ...INVITATION,
+      emailDelivery: { status: "not_requested" },
+    });
+    await exec(new MemberInviteTool().build(ctx), {
+      email: "alice@example.com",
+      role: "member",
+      sendEmail: true,
+    });
+    expect(invite).toHaveBeenCalledWith(
+      ctx,
+      expect.objectContaining({ sendEmail: false }),
+      AGENT_AUDIT
+    );
+  });
+
   it("member_invite relays a refusal with its code", async () => {
     invite.mockRejectedValue(
       new ApiError(
