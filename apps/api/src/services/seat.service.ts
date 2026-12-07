@@ -448,17 +448,30 @@ export class SeatService {
       const inv = await SeatService.requirePending(caller, invitationId);
       const token = crypto.randomBytes(32).toString("hex");
       const now = SystemUtilities.utc.now().getTime();
-      const updated = await DbService.repository.invitations.update(inv.id, {
-        tokenHash: SeatService.hashToken(token),
-        expiresAt: now + SeatService.ttlMs(),
-        // The rotation time: sends before it were of a link that no longer works.
-        updated: now,
-        updatedBy: caller.userId,
-      });
+      // Written only while still pending: a revoke or accept can land after
+      // the read above (neither takes this lock), and a link issued then
+      // would be emailed but never work.
+      const updated = await DbService.repository.invitations.rotateIfPending(
+        inv.id,
+        {
+          tokenHash: SeatService.hashToken(token),
+          expiresAt: now + SeatService.ttlMs(),
+          // The rotation time: sends before it were of a link that no longer works.
+          updated: now,
+          updatedBy: caller.userId,
+        }
+      );
+      if (!updated) {
+        throw new ApiError(
+          404,
+          ApiCode.INVITATION_NOT_FOUND,
+          "No pending invitation with that id"
+        );
+      }
       const admission = req.sendEmail
         ? await SeatService.admitEmail(orgId, inv.id, caller.userId, now)
         : null;
-      return { inv: updated ?? inv, token, admission };
+      return { inv: updated, token, admission };
     });
 
     const inviteUrl = buildInviteUrl(linkBase, locked.token);

@@ -309,4 +309,35 @@ describe("SeatService invitation email (#1184)", () => {
     expect(listed).not.toHaveProperty("inviteUrl");
     expect(SeatService.emailEnabled()).toBe(true);
   });
+
+  it("a resend that loses a race to a revoke issues and emails nothing", async () => {
+    const inv = await SeatService.invite(
+      owner,
+      { email: "sam@example.com", role: "member", sendEmail: false },
+      AUDIT
+    );
+    // The revoke lands after the resend has read the invitation as pending.
+    const seat = SeatService as unknown as {
+      requirePending: (...args: unknown[]) => Promise<unknown>;
+    };
+    const original = seat.requirePending.bind(SeatService);
+    const spy = jest
+      .spyOn(seat, "requirePending")
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        const read = await original(...args);
+        await SeatService.revoke(owner, inv.id, AUDIT);
+        return read;
+      });
+
+    try {
+      await expect(
+        SeatService.resend(owner, inv.id, { sendEmail: true }, AUDIT)
+      ).rejects.toMatchObject({ code: ApiCode.INVITATION_NOT_FOUND });
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(transport.sent).toHaveLength(0);
+    expect(await sendRows()).toHaveLength(0);
+  });
 });
