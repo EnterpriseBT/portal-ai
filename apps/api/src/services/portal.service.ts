@@ -8,7 +8,7 @@
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
  */
 
-import { stepCountIs, type ModelMessage } from "ai";
+import { stepCountIs, type ModelMessage, type SystemModelMessage } from "ai";
 
 import type {
   DeltaEvent,
@@ -117,6 +117,9 @@ export interface PortalWithMessages {
   messages: PortalMessageSelect[];
   /** Full Vercel AI SDK ModelMessage[] reconstructed from persisted blocks. */
   coreMessages: ModelMessage[];
+  /** #1226: how many leading `coreMessages` the next turn resends unchanged
+   *  (those built before the full-results window), for the cache marker. */
+  readonly settledMessageCount: number;
   /** Present when `include` contains `"pinnedResults"`. */
   pinnedBlocks?: PinnedBlockEntry[];
 }
@@ -281,9 +284,17 @@ export function narrationStepPrep(system: string) {
       toolCalls?: ReadonlyArray<{ toolName: string }>;
       toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
     }>;
-  }): { system?: string } => {
+  }): { system: SystemModelMessage[] } => {
+    // #1226: the base prompt goes unchanged as its own system message, so its
+    // cache marker holds across steps; the step's reminders follow it.
+    const withReminders = (reminders: string[]) => ({
+      system: [
+        { role: "system" as const, content: system },
+        { role: "system" as const, content: reminders.join("\n\n") },
+      ],
+    });
     const last = steps[steps.length - 1];
-    if (!last) return { system: `${system}\n\n${NEXT_TOOL_REMINDER}` };
+    if (!last) return withReminders([NEXT_TOOL_REMINDER]);
     // A failed call has no result, so count calls, not results.
     const calls = last.toolCalls?.length ?? last.toolResults.length;
     // Arrays included: resolveDisplayBlock renders a bare row array as a
@@ -317,7 +328,7 @@ export function narrationStepPrep(system: string) {
       reminders.push(changeCardReminder(cards, hadPlainResults));
     }
     reminders.push(NEXT_TOOL_REMINDER);
-    return { system: [system, ...reminders].join("\n\n") };
+    return withReminders(reminders);
   };
 }
 
@@ -883,13 +894,16 @@ export class PortalService {
     );
     // #726 (review): the model messages are built on access only. The UI's
     // GET reads portal + messages and never pays for the projection.
-    let coreMessages: ModelMessage[] | undefined;
+    let replay: ReconstructedMessages | undefined;
 
     const result: PortalWithMessages = {
       portal,
       messages,
       get coreMessages() {
-        return (coreMessages ??= reconstructModelMessages(messages));
+        return (replay ??= reconstructModelMessages(messages)).messages;
+      },
+      get settledMessageCount() {
+        return (replay ??= reconstructModelMessages(messages)).settledCount;
       },
     };
 
@@ -1163,6 +1177,7 @@ export class PortalService {
     stationContext,
     organizationId,
     userId,
+    settledMessageCount = 0,
     sse,
   }: {
     portalId: string;
@@ -1170,6 +1185,9 @@ export class PortalService {
     stationContext: StationContext;
     organizationId: string;
     userId: string;
+    /** #1226: leading `messages` the next turn resends unchanged; 0 places
+     *  no history cache marker. */
+    settledMessageCount?: number;
     sse: SseUtil;
   }): Promise<void> {
     const systemPrompt = buildSystemPrompt(stationContext);
@@ -1193,6 +1211,7 @@ export class PortalService {
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
       prepareStep: narrationStepPrep(systemPrompt),
+      settledMessages: settledMessageCount,
     });
     logger.info({ portalId, ...attribution }, "Agent turn started");
 
@@ -1462,9 +1481,16 @@ function summarizeToolResult(toolName: string, content: unknown): string {
  * most recent {@link RECENT_TURNS_FULL_RESULTS} assistant messages are
  * replaced with a short summary string.
  */
+interface ReconstructedMessages {
+  messages: ModelMessage[];
+  /** #1226: model messages built from rows before the full-results cutoff.
+   *  They're already summarized, so the next turn resends them unchanged. */
+  settledCount: number;
+}
+
 function reconstructModelMessages(
   messages: PortalMessageSelect[]
-): ModelMessage[] {
+): ReconstructedMessages {
   // Determine the cutoff: only assistant messages within the last N keep
   // full tool-result payloads.
   const assistantIndices: number[] = [];
@@ -1477,8 +1503,10 @@ function reconstructModelMessages(
       : -1;
 
   const coreMessages: ModelMessage[] = [];
+  let settledCount = 0;
 
   for (let i = 0; i < messages.length; i++) {
+    if (i === cutoff) settledCount = coreMessages.length;
     const msg = messages[i];
     const blocks = (msg.blocks ?? []) as Record<string, unknown>[];
     const truncateResults = i < cutoff;
@@ -1598,7 +1626,7 @@ function reconstructModelMessages(
     }
   }
 
-  return coreMessages;
+  return { messages: coreMessages, settledCount };
 }
 
 /**

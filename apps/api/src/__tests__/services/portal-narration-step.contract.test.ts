@@ -21,18 +21,19 @@ const usage = {
 };
 
 /** Step 1 calls `toolName`; step 2 answers in text. Records each call's system. */
-function scriptedModel(toolName: string, systems: string[]) {
+function scriptedModel(
+  toolName: string,
+  systems: string[],
+  firsts: string[] = []
+) {
   let call = 0;
   return new MockLanguageModelV3({
     doStream: async (options: {
       prompt: Array<{ role: string; content: unknown }>;
     }) => {
-      systems.push(
-        options.prompt
-          .filter((m) => m.role === "system")
-          .map((m) => String(m.content))
-          .join("\n")
-      );
+      const system = options.prompt.filter((m) => m.role === "system");
+      systems.push(system.map((m) => String(m.content)).join("\n"));
+      firsts.push(String(system[0]?.content));
       call++;
       const chunks =
         call === 1
@@ -61,10 +62,14 @@ function scriptedModel(toolName: string, systems: string[]) {
   } as never);
 }
 
-async function systemsFor(toolName: string, output: unknown) {
+async function systemsFor(
+  toolName: string,
+  output: unknown,
+  firsts: string[] = []
+) {
   const systems: string[] = [];
   const result = streamText({
-    model: scriptedModel(toolName, systems),
+    model: scriptedModel(toolName, systems, firsts),
     system: "base prompt",
     prompt: "go",
     tools: {
@@ -97,5 +102,13 @@ describe("narrationStepPrep through streamText (#1102)", () => {
     expect(systems).toHaveLength(2);
     expect(systems[1]).not.toContain("already on screen");
     expect(systems[1]).toContain(NEXT_TOOL_REMINDER);
+  });
+
+  // #1226: the base prompt is the first system message on every step,
+  // byte-identical, so a cache marker on it holds across the turn.
+  it("sends the unchanged base prompt as every step's first system message", async () => {
+    const firsts: string[] = [];
+    await systemsFor("sql_query", { rows: [{ id: 1 }] }, firsts);
+    expect(firsts).toEqual(["base prompt", "base prompt"]);
   });
 });

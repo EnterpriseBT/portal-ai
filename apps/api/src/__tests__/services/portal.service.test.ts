@@ -1257,6 +1257,77 @@ describe("PortalService", () => {
       expect(mockFindByPortal).toHaveBeenCalledWith(PORTAL_ID);
     });
 
+    // #1226: the settled history is what the next turn resends unchanged,
+    // the model messages built before the full-results window.
+    describe("settledMessageCount (#1226)", () => {
+      const user = (id: string, text: string) => ({
+        id,
+        role: "user",
+        blocks: [{ type: "text", content: text }],
+      });
+      const toolTurn = (id: string) => ({
+        id,
+        role: "assistant",
+        blocks: [
+          {
+            type: "tool-call",
+            toolCallId: `tc-${id}`,
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: `tc-${id}`,
+            toolName: "sql_query",
+            content: { columns: ["n"], rowCount: 1 },
+          },
+          { type: "text", content: "Done." },
+        ],
+      });
+      const textTurn = (id: string) => ({
+        id,
+        role: "assistant",
+        blocks: [{ type: "text", content: "ok" }],
+      });
+
+      it("is 0 while every assistant turn is in the full-results window", async () => {
+        mockFindById_portal.mockResolvedValue(PORTAL);
+        mockFindByPortal.mockResolvedValue([
+          user("u1", "Q1"),
+          toolTurn("a1"),
+          user("u2", "Q2"),
+          textTurn("a2"),
+          user("u3", "Q3"),
+        ]);
+        const result = await PortalService.getPortal(PORTAL_ID);
+        expect(result.settledMessageCount).toBe(0);
+      });
+
+      it("counts the model messages built before the window", async () => {
+        mockFindById_portal.mockResolvedValue(PORTAL);
+        mockFindByPortal.mockResolvedValue([
+          user("u1", "Q1"),
+          toolTurn("a1"),
+          user("u2", "Q2"),
+          textTurn("a2"),
+          user("u3", "Q3"),
+          textTurn("a3"),
+          user("u4", "Q4"),
+        ]);
+        const result = await PortalService.getPortal(PORTAL_ID);
+        // u1, then a1 as assistant[call] + tool[result] + assistant[text], u2.
+        expect(result.settledMessageCount).toBe(5);
+        expect(result.coreMessages.slice(0, 5).map((m) => m.role)).toEqual([
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "user",
+        ]);
+        expect(result.coreMessages.length).toBeGreaterThan(5);
+      });
+    });
+
     // #1049 smoke walk: the model sent invalid JSON for a tool's input, the
     // SDK stored it as the raw string, and replaying that string made every
     // later turn fail ("tool_use.input: Input should be an object").
@@ -2345,6 +2416,25 @@ describe("PortalService", () => {
       expect(capturedSystem).not.toContain("Cross-Entity Relationships");
     });
 
+    it("passes the settled history count to the agent stream (#1226)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      const sse = makeSse();
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        settledMessageCount: 4,
+        sse: sse as any,
+      });
+      expect(mockAiStream).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", settledMessages: 4 })
+      );
+    });
+
     // ── system prompt: with entity groups ────────────────────────────────────
 
     it("system prompt includes Cross-Entity Relationships when entityGroups is non-empty", async () => {
@@ -3195,9 +3285,16 @@ describe("narrationStepPrep (#1102)", () => {
         },
       ],
     });
+  // #1226: the base prompt is its own system message, unchanged every step,
+  // so its cache marker holds; the reminders follow in a second message.
   const withReminders = (...parts: string[]) => ({
-    system: [SYSTEM, ...parts].join("\n\n"),
+    system: [
+      { role: "system", content: SYSTEM },
+      { role: "system", content: parts.join("\n\n") },
+    ],
   });
+  const textOf = (r: { system: Array<{ content: string }> }) =>
+    r.system.map((m) => m.content).join("\n\n");
   const TABLE: Result = {
     toolName: "sql_query",
     output: { rows: [{ id: 1 }] },
@@ -3337,7 +3434,7 @@ describe("narrationStepPrep (#1102)", () => {
         NEXT_TOOL_REMINDER
       )
     );
-    expect(r.system).not.toContain("`cluster`");
+    expect(textOf(r)).not.toContain("`cluster`");
   });
 
   it("leaves a failed call in the same step to be relayed", () => {
@@ -3352,7 +3449,7 @@ describe("narrationStepPrep (#1102)", () => {
         NEXT_TOOL_REMINDER
       )
     );
-    expect(r.system).toMatch(/including any that failed/);
+    expect(textOf(r)).toMatch(/including any that failed/);
   });
 
   // The #1102 smoke walk: "Let me peek at the data…" after a scalar result,
