@@ -14,7 +14,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 
 - [ ] `git checkout feat/1184-email-invitations && git pull --ff-only`
 - [ ] `npm install && npm run build --workspace=packages/core` (new contracts and model: `invitation-email.model.ts`, `sendEmail`/`emailDelivery`/`emailStatus`/`emailEnabled`)
-- [ ] `cd apps/api && npm run db:migrate` — migration `0149_add-invitation-emails.sql` creates `invitation_emails` (`npm run dev` seeds but doesn't migrate)
+- [ ] `cd apps/api && npm run db:migrate` — migration `0148_add-invitation-emails.sql` creates `invitation_emails` (`npm run dev` seeds but doesn't migrate)
 - [ ] Mailpit is running: `docker compose up -d mailpit-dev` from the host (an existing `dev` container needs recreating to publish 8025). http://localhost:8025 opens the empty inbox.
 - [ ] `apps/api/.env` carries the email block from `.env.example` (`EMAIL_PROVIDER=smtp`, `EMAIL_FROM=invitations@portalai.local`, `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_TLS_REJECT_UNAUTHORIZED=false`)
 - [ ] `npm run dev` boots cleanly (API :3001, web :3000); the API log has no `EMAIL_CONFIG_INVALID`
