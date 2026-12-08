@@ -51,7 +51,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     id: "aws",
     name: "Amazon Web Services (AWS)",
     purpose:
-      "Cloud hosting and storage, and delivery of invitation emails, in the United States (us-east-1) region where the Service runs.",
+      "Cloud hosting and storage, and delivery of invitation and account emails, in the United States (us-east-1) region where the Service runs.",
     usedWhen: null,
     reachedBy: ["server"],
   },

@@ -47,6 +47,7 @@ describe("CATALOG (pin — mirrors api-cli.sh:77-98 + the #194 CLI client id)", 
       "SALES_EMAIL", // #311 public site-config contact
       "SECURITY_EMAIL", // #613 security.txt + /security/ disclosure contact
       "SES_CONFIGURATION_SET", // #1184 bounce statuses for CLI-sent email
+      "SIGNUP_ALERT_EMAIL", // #1230 sign-up alert recipient (none = off)
       "SSO_ENTERPRISE_CONNECTIONS", // #916 invite-gated Auth0 connections
       "SUPPORT_EMAIL", // #311 public site-config contact
       "SYSTEM_ID",

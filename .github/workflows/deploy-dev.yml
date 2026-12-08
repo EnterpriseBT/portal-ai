@@ -666,6 +666,10 @@ jobs:
           seed /portalai/dev/sales-email qa@portalsai.io
           seed /portalai/dev/admin-email qa@portalsai.io
           seed /portalai/dev/security-email qa@portalsai.io
+          # #1230: the API task won't start without this parameter. `none`
+          # means no sign-up alert; app-dev's real value is set with
+          # `portalops vars set SIGNUP_ALERT_EMAIL`, which this never overwrites.
+          seed /portalai/dev/signup-alert-email none
 
       - name: Update backend stack and deploy
         run: |

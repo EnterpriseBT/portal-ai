@@ -832,6 +832,11 @@ Resources:
             # an empty value and a missing parameter stops the task starting.
             - Name: SSO_ENTERPRISE_CONNECTIONS
               ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/sso-enterprise-connections"
+            # #1230: who hears about each self-serve sign-up that creates an
+            # org. Like SSO_ENTERPRISE_CONNECTIONS, every env stores the key
+            # (`none` = no alert): a missing parameter stops the task starting.
+            - Name: SIGNUP_ALERT_EMAIL
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/signup-alert-email"
             - Name: CORS_ORIGIN
               ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/cors-origin"
             - Name: SYSTEM_ID

@@ -132,6 +132,10 @@ email:
   from: ""
   # The display name on the From line; the API defaults it to "Portals AI".
   fromName: ""
+  # #1230: one address told about each sign-up that creates a new
+  # organization (owner name and email, org, time, tier), so your team can
+  # follow up. Empty sends none; it's ignored while email is off.
+  signupAlertEmail: ""
   smtp:
     host: ""
     port: 587

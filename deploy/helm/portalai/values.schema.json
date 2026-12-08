@@ -38,6 +38,7 @@
         "provider": { "type": "string", "enum": ["", "off", "smtp", "ses"] },
         "from": { "type": "string" },
         "fromName": { "type": "string" },
+        "signupAlertEmail": { "type": "string" },
         "smtp": {
           "type": "object",
           "additionalProperties": false,
