@@ -109,8 +109,11 @@ export interface CreateFilterSqlSuggesterOptions {
   logger?: ReturnType<typeof createLogger>;
 }
 
-const SuggesterResponseSchema = z.object({
-  filterSql: z.string().min(1),
+/** Portable (#1176): non-empty by refine, which JSON schema doesn't carry. */
+export const SuggesterResponseSchema = z.object({
+  filterSql: z
+    .string()
+    .refine((s) => s.length > 0, "Expected a non-empty filter"),
 });
 
 let _suggester: FilterSqlSuggester | null = null;

@@ -105,6 +105,7 @@ describe("createInterpretDeps — classifier", () => {
             sourceHeader: "name",
             columnDefinitionId: null,
             confidence: 0,
+            rationale: null,
           },
         ],
       },
@@ -130,7 +131,6 @@ describe("createInterpretDeps — classifier", () => {
           sourceCol: 2,
           columnDefinitionId: null,
           confidence: 0,
-          rationale: undefined,
         },
       ],
       usage: {
@@ -138,6 +138,10 @@ describe("createInterpretDeps — classifier", () => {
         outputTokens: 22,
       },
     });
+    // #1176: the portable schema sends an absent rationale as null.
+    expect(
+      (out as { classifications: object[] }).classifications[1]
+    ).not.toHaveProperty("rationale");
   });
 
   it("emits a pino.info with event + stage + token counts + modelId + latencyMs", async () => {
@@ -169,6 +173,7 @@ describe("createInterpretDeps — classifier", () => {
             sourceHeader: "email",
             columnDefinitionId: 42, // wrong type
             confidence: 0.9,
+            rationale: null,
           },
         ],
       },
@@ -189,11 +194,13 @@ describe("createInterpretDeps — classifier", () => {
             sourceHeader: "email",
             columnDefinitionId: "col-email",
             confidence: 1.4,
+            rationale: null,
           },
           {
             sourceHeader: "name",
             columnDefinitionId: null,
             confidence: -0.2,
+            rationale: null,
           },
         ],
       },

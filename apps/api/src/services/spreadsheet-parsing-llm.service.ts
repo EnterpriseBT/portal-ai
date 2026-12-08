@@ -232,7 +232,7 @@ function mapClassifierResponse(
       sourceCol: candidate?.sourceCol ?? 0,
       columnDefinitionId: entry.columnDefinitionId,
       confidence: clampConfidence(entry.confidence),
-      rationale: entry.rationale,
+      ...(entry.rationale !== null ? { rationale: entry.rationale } : {}),
     };
   });
 }

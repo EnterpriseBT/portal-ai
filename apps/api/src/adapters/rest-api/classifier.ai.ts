@@ -45,7 +45,7 @@ export interface CreateClassifierOptions {
 const DEFAULT_CONCURRENCY = 8;
 const BATCH_SIZE = 8;
 
-const ClassificationResponseSchema = z.object({
+export const ClassificationResponseSchema = z.object({
   classifications: z.array(
     z.object({
       sourceField: z.string(),
