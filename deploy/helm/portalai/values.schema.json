@@ -61,6 +61,60 @@
         }
       }
     },
+    "ai": {
+      "type": "object",
+      "description": "#1176: AI providers. Empty keeps the API's built-in Anthropic catalog. Typed loosely: the API validates connections and catalog at boot.",
+      "additionalProperties": false,
+      "properties": {
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "type"],
+            "properties": {
+              "id": { "type": "string" },
+              "type": { "type": "string", "enum": ["anthropic", "bedrock", "azure", "vertex", "openai", "openai-compatible"] }
+            }
+          }
+        },
+        "catalog": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "connection", "model"],
+            "properties": {
+              "id": { "type": "string" },
+              "connection": { "type": "string" },
+              "model": { "type": "string" }
+            }
+          }
+        },
+        "roleDefaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agent": { "type": "string", "minLength": 1 },
+            "chart_codegen": { "type": "string", "minLength": 1 },
+            "spreadsheet_interpret": { "type": "string", "minLength": 1 },
+            "api_field_classifier": { "type": "string", "minLength": 1 },
+            "api_transform_suggester": { "type": "string", "minLength": 1 },
+            "view_filter_suggester": { "type": "string", "minLength": 1 }
+          }
+        },
+        "promptCaching": { "type": "string", "enum": ["", "on", "off"] },
+        "byoPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "connectionTypes": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["anthropic", "bedrock", "azure", "vertex", "openai", "openai-compatible"] }
+            }
+          }
+        }
+      }
+    },
     "api": { "type": "object", "additionalProperties": true },
     "web": {
       "type": "object",
