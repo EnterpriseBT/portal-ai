@@ -464,6 +464,7 @@ describe("AiService model roles (#1172)", () => {
       [529, "unavailable"],
       [401, "auth"],
       [403, "auth"],
+      [404, "auth"],
       [400, "provider_error"],
       [500, "provider_error"],
     ])("classifies HTTP %i as %s", (status, expected) => {

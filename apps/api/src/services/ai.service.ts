@@ -97,6 +97,10 @@ function classify(err: unknown): AiCallErrorKind {
     if (status === 429 || status === 503 || status === 529)
       return "unavailable";
     if (status === 401 || status === 403) return "auth";
+    // The model or endpoint isn't there for this connection: a wrong model
+    // id or base URL, or a model the account can't use (Bedrock's
+    // ResourceNotFoundException). Retrying can't fix it; config can (#1176).
+    if (status === 404) return "auth";
     return "provider_error";
   }
   if (

@@ -362,12 +362,13 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "An AI feature says the AI service isn't set up correctly",
     cause:
-      "The AI model provider refused the platform's credentials, so no AI feature can run until they're fixed. It's a configuration problem on the platform's side, not something in your account or data.",
-    fix: "Report it, with the time it happened. On a self-hosted installation, the people who run it should check the AI provider key and address the installation is configured with. Features that don't use AI keep working meanwhile.",
+      "The AI model provider refused the platform's credentials, or doesn't offer it the model it's configured to use, so no AI feature can run until that's fixed. It's a configuration problem on the platform's side, not something in your account or data.",
+    fix: "Report it, with the time it happened. On a self-hosted installation, the people who run it should check the AI provider key, address and model the installation is configured with, and that the provider gives it access to that model. Features that don't use AI keep working meanwhile.",
     aliases: [
       "ai service isn't set up correctly",
       "ai not configured",
       "ai credentials refused",
+      "ai model not available",
       "ai authentication error",
       "contact your administrator ai",
     ],
