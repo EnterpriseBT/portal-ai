@@ -59,7 +59,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   invitation_show: 500,
   irr: 400,
   logistic_regression: 1_400, // trimmed (slice 7)
-  member_invite: 850,
+  member_invite: 1_250, // #1184 email delivery (sendEmail, emailDelivery.status), merged after the trim
   member_list: 350, // trimmed (slice 6)
   member_remove: 450, // trimmed (slice 6)
   member_set_groups: 700, // trimmed (slice 6)

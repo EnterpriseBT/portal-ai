@@ -74,10 +74,21 @@ const requireAws = (def: MockEnvDef) => {
   return def.aws;
 };
 
+/** What `operatorAwsEnv` resolves to by default (#1238). */
+export const OPERATOR_AWS_ENV: Record<string, string> = {
+  AWS_ACCESS_KEY_ID: "AKIA-operator",
+  AWS_SECRET_ACCESS_KEY: "operator-secret",
+  AWS_SESSION_TOKEN: "operator-session",
+  AWS_REGION: "us-east-1",
+};
+
 /** I/O seams — reset these in beforeEach. */
 export const mocks = {
   getSecret: jest.fn<(def: MockEnvDef, name: string) => Promise<string>>(),
   getParam: jest.fn<(def: MockEnvDef, name: string) => Promise<string>>(),
+  // #1238: the operator's AWS credentials, handed to a spawned script.
+  operatorAwsEnv:
+    jest.fn<(def: MockEnvDef) => Promise<Record<string, string>>>(),
   putSecret:
     jest.fn<
       (
@@ -124,6 +135,7 @@ export const mocks = {
 export function resetCliEnvMocks(): void {
   for (const fn of Object.values(mocks)) fn.mockReset();
   mocks.recordAudit.mockResolvedValue(undefined);
+  mocks.operatorAwsEnv.mockResolvedValue(OPERATOR_AWS_ENV);
 }
 
 /** The module factory for jest.unstable_mockModule("@portalai/cli-env", …). */

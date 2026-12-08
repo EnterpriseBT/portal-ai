@@ -17,7 +17,13 @@ import { queryKeys } from "../api/keys";
 import { decideActionGate } from "../utils/action-gate.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useToast } from "../utils/toast.context";
+import { toServerError } from "../utils/api.util";
+import {
+  invitationOutcomeMessage,
+  invitationOutcomeSeverity,
+} from "../utils/invitation-delivery.util";
 import { InviteLinkDialogUI } from "./InviteLinkDialog.component";
+import { ResendInvitationDialogUI } from "./ResendInvitationDialog.component";
 
 const ROLE_LABEL: Record<InvitationBlockContent["role"], string> = {
   owner: "Owner",
@@ -69,6 +75,9 @@ export const InvitationBlockUI: React.FC<InvitationBlockUIProps> = ({
             dateStyle: "medium",
           } as Intl.DateTimeFormatOptions)}
         </Typography>
+        {content.emailDelivery?.status === "sent" && (
+          <Typography variant="body2">Emailed to {content.email}</Typography>
+        )}
         <Stack direction="row">
           <GatedButton
             type="button"
@@ -93,6 +102,11 @@ export interface InvitationBlockProps {
  * Members uses, which rotates the token, and opens the fresh link in a
  * dialog. The link lives only in this component's state and is dropped when
  * the dialog closes, so it never reaches the stored conversation.
+ *
+ * #1184: when the server can send email, a new link would stop the one
+ * already in the invitee's inbox, so the button first asks, as Members'
+ * Resend does, whether to email the new link. "Emailed to" follows the
+ * invitations list (the current link's sends), not the stored tool result.
  */
 export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   content,
@@ -100,30 +114,75 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   const { can } = useCapabilities();
   const toast = useToast();
   const resend = sdk.invitations.resend();
+  const canInvite = can("member.invite");
+  // The org's pending invitations, as Settings → Members lists them (one
+  // cached query for every block). The stored block is the tool's result at
+  // the time; the list says whether the *current* link was emailed, so a
+  // block reloaded after its link was replaced doesn't claim an old email.
+  const pending = sdk.invitations.list({ enabled: canInvite });
+  const listed = pending.data?.invitations.find(
+    (inv) => inv.id === content.invitationId
+  );
   const [url, setUrl] = useState<string | null>(null);
   // A resend extends the expiry; show the new one rather than the tool's.
   const [expiresAt, setExpiresAt] = useState(content.expiresAt);
+  // What a resend from this block did; it outranks the list until that
+  // refetches.
+  const [resent, setResent] = useState<
+    InvitationBlockContent["emailDelivery"] | null
+  >(null);
+  const [confirming, setConfirming] = useState(false);
+  const emailDelivery =
+    resent !== null
+      ? resent
+      : listed
+        ? listed.emailStatus === "sent"
+          ? { status: "sent" as const }
+          : undefined
+        : content.emailDelivery;
+  const emailOn =
+    pending.data?.emailEnabled ??
+    (content.emailDelivery !== undefined &&
+      content.emailDelivery.status !== "not_requested");
 
-  const permitted = decideActionGate({ allowed: can("member.invite") });
+  const permitted = decideActionGate({ allowed: canInvite });
   const getLinkGate =
     permitted.kind === "allow"
       ? pendingGate(resend.isPending, "Generating a link…")
       : permitted;
 
-  const handleGetLink = () => {
+  const getLink = (sendEmail: boolean, fromDialog: boolean) => {
     resend.mutate(
-      { id: content.invitationId },
+      { id: content.invitationId, sendEmail },
       {
         invalidate: [queryKeys.invitations.root],
-        // A refusal (revoked, accepted, no access) shows the server's own
-        // message; this is only the fallback.
-        toast: { error: "Couldn't generate a link" },
+        toast: {
+          ...(sendEmail
+            ? {
+                success: (updated) => invitationOutcomeMessage(updated, true),
+                successSeverity: invitationOutcomeSeverity,
+              }
+            : {}),
+          // A refusal (revoked, accepted, no access) shows the server's own
+          // message; this is only the fallback. From the dialog, its
+          // FormAlert shows it instead.
+          ...(fromDialog ? {} : { error: "Couldn't generate a link" }),
+        },
         onSuccess: (updated) => {
+          setConfirming(false);
           setExpiresAt(updated.expiresAt);
+          setResent(updated.emailDelivery);
           setUrl(updated.inviteUrl ?? null);
         },
       }
     );
+  };
+
+  const handleGetLink = () => {
+    if (emailOn) {
+      resend.reset();
+      setConfirming(true);
+    } else getLink(false, false);
   };
 
   const handleCopy = (link: string) => {
@@ -136,7 +195,7 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   return (
     <>
       <InvitationBlockUI
-        content={content}
+        content={{ ...content, emailDelivery }}
         expiresAt={expiresAt}
         getLinkGate={getLinkGate}
         onGetLink={handleGetLink}
@@ -147,6 +206,17 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
         url={url}
         onCopy={handleCopy}
         onClose={() => setUrl(null)}
+      />
+      <ResendInvitationDialogUI
+        open={confirming}
+        onClose={() => {
+          resend.reset();
+          setConfirming(false);
+        }}
+        email={content.email}
+        onConfirm={(sendEmail) => getLink(sendEmail, true)}
+        isPending={resend.isPending}
+        serverError={toServerError(resend.error)}
       />
     </>
   );

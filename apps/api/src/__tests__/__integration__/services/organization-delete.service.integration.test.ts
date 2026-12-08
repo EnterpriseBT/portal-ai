@@ -218,6 +218,8 @@ describe("OrganizationDeleteService integration tests", () => {
         audit_log: "the audit trail outlives its org (#575)",
         commercial_events: "commercial record of the org's billing history",
         invitations: "references only the org row and users",
+        invitation_emails:
+          "send records of retained invitations; reference only them and the org row (#1184)",
         roles: "role definitions persist against the tombstoned org (#621)",
         groups: "references only the org row",
         user_role: "references only users, roles and the org row",

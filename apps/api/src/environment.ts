@@ -120,6 +120,31 @@ export const environment = {
   WEB_APP_URL: process.env.WEB_APP_URL || "http://localhost:3000",
   // How long an org invitation stays acceptable before it expires (#584).
   INVITATION_TTL_DAYS: parseInt(process.env.INVITATION_TTL_DAYS || "7", 10),
+  // ── Email (#1184). Raw values: `config/email.config.ts` parses and
+  //    validates them, and the boot guard refuses a bad combination.
+  //    Unset EMAIL_PROVIDER means email is off: invitations are shared by
+  //    copying their link, as before.
+  EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+  EMAIL_FROM: process.env.EMAIL_FROM,
+  EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
+  // SES (EMAIL_PROVIDER=ses): credentials come from the SDK's default chain,
+  // never from here. The configuration set routes bounce/complaint events to
+  // SNS, and the topic ARN is the only one the SES webhook accepts.
+  SES_REGION: process.env.SES_REGION,
+  SES_CONFIGURATION_SET: process.env.SES_CONFIGURATION_SET,
+  SES_EVENTS_TOPIC_ARN: process.env.SES_EVENTS_TOPIC_ARN,
+  // SMTP relay (EMAIL_PROVIDER=smtp): the operator's own host.
+  SMTP_HOST: process.env.SMTP_HOST,
+  SMTP_PORT: process.env.SMTP_PORT,
+  SMTP_SECURITY: process.env.SMTP_SECURITY,
+  SMTP_USER: process.env.SMTP_USER,
+  SMTP_PASSWORD: process.env.SMTP_PASSWORD,
+  SMTP_TLS_REJECT_UNAUTHORIZED: process.env.SMTP_TLS_REJECT_UNAUTHORIZED,
+  // Invitation emails one organization may send in a rolling 24 hours.
+  INVITATION_EMAIL_DAILY_LIMIT: process.env.INVITATION_EMAIL_DAILY_LIMIT,
+  // #1230: the one address told about each self-serve sign-up that creates a
+  // new organization. Unset, empty or `none` means no alert.
+  SIGNUP_ALERT_EMAIL: process.env.SIGNUP_ALERT_EMAIL,
   // Emergency rollback flags. Both default false. Flip via env to
   // disable without redeploying: SSRF agent stops resolving+filtering
   // outbound IPs; signing stops appending HMAC headers. The static

@@ -78,7 +78,15 @@ The `portalops` dispatch **never blocks the write**: the value is already commit
 
 `GITHUB_DISPATCH_TOKEN` is a **secret** catalog entry (`github-dispatch-token`): a fine-grained PAT scoped to this repo with Contents: read + repository dispatch. It is the API's identity, deliberately separate from your operator token. Set it with `portalops vars set GITHUB_DISPATCH_TOKEN <pat> --env <env> --yes`; leaving it unset makes the API-side dispatch a no-op and leaves the nightly schedule as the freshness guarantee.
 
+### Operator-CLI invitation config (#1184)
+
+`WEB_APP_URL` (`web-app-url`), `EMAIL_FROM` (`email-from`) and `SES_CONFIGURATION_SET` (`email-configuration-set`) are SSM catalog entries read only by `portalai member invite` and `portalai org create`, which run the app's script on your machine rather than in the API task. `web-app-url` is required there (the invitation link points at it); `email-from` switches sending on (unset → the CLI prints the link and sends nothing); the configuration set routes bounces back to the env's delivery statuses. Set them to the values the env's API task uses (`backend.yml`'s `EmailFrom`, the `portalai-<env>` configuration set), e.g. `portalops vars set EMAIL_FROM invitations@mail.portalsai.io --env app-dev --yes`. The API task itself takes its email settings from the CloudFormation stack, not from these keys.
+
 ---
+
+### Sign-up alert inbox (#1230)
+
+`SIGNUP_ALERT_EMAIL` (`signup-alert-email`) is the one address the API task emails when a self-serve sign-up creates a new organization; `none` turns the alert off. The task reads it from SSM at start, and **ECS won't start a task whose parameter is missing**, so every deployed env stores it (deploy-dev seeds `none` when absent; prod is set by hand). A change takes effect on the next deploy or task restart: `portalops vars set SIGNUP_ALERT_EMAIL admin@portalsai.io --env prod --yes --confirm-prod`.
 
 ## db
 

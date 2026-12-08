@@ -116,6 +116,11 @@ export const BASE_REDACT_PATHS: string[] = [
   // #911: a toolpack registration body carries the builder's signing secret.
   "*.signingSecret",
   "*.authorization",
+  // #1184: an invitation link carries its bearer token; the org-ready
+  // email's sign-in link is redacted alongside it.
+  "inviteUrl",
+  "*.inviteUrl",
+  "*.signInUrl",
   // #540: DB-error value fields — defense-in-depth behind the `err`/`error`
   // serializer above (which already allowlists these away). Scoped to the
   // `err`/`error` paths and their `cause`, not `*.`, so unrelated fields that

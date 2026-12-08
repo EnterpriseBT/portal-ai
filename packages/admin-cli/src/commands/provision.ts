@@ -18,6 +18,7 @@ import {
 import type { EnvironmentDefinition } from "@portalai/cli-env";
 
 import { audit, beginMutation, type MutateFlags } from "./common.js";
+import { appEmailEnv } from "./email-env.js";
 
 export {
   npmSpawner,
@@ -25,38 +26,65 @@ export {
   type WorkspaceSpawner,
 } from "@portalai/cli-env";
 
-/** The script's JSON result is its last parseable stdout line. */
+function isLogRecord(value: unknown): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    ["number", "string"].includes(
+      typeof (value as { level?: unknown }).level
+    ) &&
+    typeof (value as { msg?: unknown }).msg === "string"
+  );
+}
+
+/** The script's JSON result: its last stdout line that parses as a JSON
+ *  object and isn't one of the app's log records. */
 export function lastJsonLine(stdout: string): Record<string, unknown> {
   const lines = stdout.trim().split("\n").reverse();
   for (const line of lines) {
+    let parsed: unknown;
     try {
-      return JSON.parse(line) as Record<string, unknown>;
+      parsed = JSON.parse(line);
     } catch {
-      /* keep looking */
+      continue;
+    }
+    // With LOG_FORMAT=json the app's own log lines (pino records: a `level`,
+    // a label or a number, and a `msg`) are JSON too, and one ("Closing database connection
+    // pool") follows the result.
+    if (isLogRecord(parsed)) continue;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
     }
   }
   throw new EnvInfraError("Script produced no JSON result");
 }
 
 /** Full app provisioning for an EXISTING user — indistinguishable from a
- *  webhook-created org (column defs, sandbox, station, toolpack, …). */
+ *  webhook-created org (column defs, sandbox, station, toolpack, …). Unless
+ *  `email` is false, the owner is emailed that the org is ready, when the env
+ *  can send email (#1184); `emailed` in the result says whether it went. */
 export async function orgCreate(
   def: EnvironmentDefinition,
-  opts: { name: string; ownerEmail: string },
+  opts: { name: string; ownerEmail: string; email?: boolean },
   flags: MutateFlags,
   spawner: WorkspaceSpawner = npmSpawner
 ): Promise<Record<string, unknown>> {
   const operator = await beginMutation(def, flags, false);
+  const sendEmail = opts.email !== false;
+  const args = ["--owner-email", opts.ownerEmail, "--name", opts.name];
+  if (sendEmail) args.push("--send-email");
   const stdout = await runApiScript(
     def,
     "db:create-org",
-    ["--owner-email", opts.ownerEmail, "--name", opts.name],
-    spawner
+    args,
+    spawner,
+    sendEmail ? await appEmailEnv(def, { send: true }) : {}
   );
   const result = lastJsonLine(stdout);
   await audit(def, operator, "org create", {
     name: opts.name,
     organizationId: result.organizationId,
+    emailed: result.emailed === true,
   });
   return result;
 }

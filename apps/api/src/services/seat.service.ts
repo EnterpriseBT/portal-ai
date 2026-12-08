@@ -2,14 +2,18 @@ import crypto from "crypto";
 import { eq, and, isNull, inArray } from "drizzle-orm";
 
 import {
+  InvitationEmailModelFactory,
   InvitationModelFactory,
   OrganizationUserModelFactory,
   UserModelFactory,
   highestRole,
+  type InvitationEmailStatus,
   type OrgRole,
 } from "@portalai/core/models";
 import type {
+  EmailDelivery,
   InviteCreateRequest,
+  InviteResendRequest,
   InvitationResponse,
   AcceptInvitationResponse,
   Member,
@@ -41,8 +45,11 @@ import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { environment } from "../environment.js";
 import { buildInviteUrl, inviteLinkBase } from "../utils/invite-link.util.js";
+import { MailerService } from "./mailer.service.js";
+import { renderInvitationEmail } from "../emails/invitation.email.js";
+import { resolveEmailConfig } from "../config/email.config.js";
 import { SystemUtilities } from "../utils/system.util.js";
-import { createLogger } from "../utils/logger.util.js";
+import { createLogger, errorSummary } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "seat" });
 
@@ -57,6 +64,11 @@ export interface CallerToken {
 }
 
 /** Post-commit audit context supplied by the route (`ip` / `user-agent`). */
+/** An invitation email's admission against the per-org limit (#1184). */
+type EmailAdmission =
+  | { kind: "admitted"; sendId: string }
+  | { kind: "rate_limited"; retryAfterSeconds: number };
+
 export interface SeatAuditContext {
   sourceIp: string | null;
   userAgent: string | null;
@@ -83,6 +95,8 @@ export class SeatService {
     await PermissionService.check(caller, "member.invite");
     // Before anything is written: production refuses a link no one can open (#889).
     const linkBase = inviteLinkBase();
+    // #1184: asking for an email the server can't send is refused, never dropped.
+    SeatService.assertCanEmail(req.sendEmail);
     const orgId = caller.organizationId;
     const email = req.email.trim().toLowerCase();
 
@@ -104,7 +118,7 @@ export class SeatService {
       }
     }
 
-    return SyncLockService.withSeatLock(orgId, async () => {
+    const locked = await SyncLockService.withSeatLock(orgId, async () => {
       const existingPending =
         await DbService.repository.invitations.findPendingByOrgEmail(
           orgId,
@@ -142,19 +156,38 @@ export class SeatService {
       const created = await DbService.repository.invitations.create(
         model.parse()
       );
+      // #1184: the email's admission (the per-org limit) shares the seat
+      // lock, so concurrent invites can't both pass it.
+      const admission = req.sendEmail
+        ? await SeatService.admitEmail(orgId, created.id, caller.userId, now)
+        : null;
+      return { created, token, admission };
+    });
 
-      void AuditService.record({
-        organizationId: orgId,
-        userId: caller.userId,
-        action: "member.invite",
-        targetType: "user",
-        targetId: email,
-        sourceIp: auditCtx.sourceIp,
-        userAgent: auditCtx.userAgent,
-        metadata: { role: req.role },
-      });
+    const inviteUrl = buildInviteUrl(linkBase, locked.token);
+    // The send runs after the lock, so a slow provider never holds it.
+    const delivery = await SeatService.deliver(
+      caller,
+      locked.created,
+      inviteUrl,
+      locked.admission
+    );
 
-      return SeatService.toResponse(created, buildInviteUrl(linkBase, token));
+    void AuditService.record({
+      organizationId: orgId,
+      userId: caller.userId,
+      action: "member.invite",
+      targetType: "user",
+      targetId: email,
+      sourceIp: auditCtx.sourceIp,
+      userAgent: auditCtx.userAgent,
+      metadata: { role: req.role, emailed: delivery.status === "sent" },
+    });
+
+    return SeatService.toResponse(locked.created, {
+      inviteUrl,
+      emailDelivery: delivery,
+      emailStatus: SeatService.statusOf(delivery),
     });
   }
 
@@ -167,7 +200,24 @@ export class SeatService {
       caller.organizationId,
       { status: "pending" }
     );
-    return rows.map((r) => SeatService.toResponse(r));
+    const latest =
+      await DbService.repository.invitationEmails.latestByInvitationIds(
+        rows.map((r) => r.id)
+      );
+    return rows.map((r) => {
+      const send = latest.get(r.id);
+      // #1184: a send of an earlier link (before a resend rotated it) says
+      // nothing about the link that works now.
+      const current = send && send.created >= (r.updated ?? r.created);
+      return SeatService.toResponse(r, {
+        emailStatus: current ? send.status : null,
+      });
+    });
+  }
+
+  /** Whether this server can email invitations (#1184). */
+  static emailEnabled(): boolean {
+    return MailerService.isEnabled();
   }
 
   /** The caller org's members (membership joined to user). Owner + admin only. */
@@ -385,29 +435,68 @@ export class SeatService {
   static async resend(
     caller: PermissionContext,
     invitationId: string,
+    req: InviteResendRequest,
     auditCtx: SeatAuditContext
   ): Promise<InvitationResponse> {
     await PermissionService.check(caller, "member.invite");
     const linkBase = inviteLinkBase();
-    const inv = await SeatService.requirePending(caller, invitationId);
-    const token = crypto.randomBytes(32).toString("hex");
-    const updated = await DbService.repository.invitations.update(inv.id, {
-      tokenHash: SeatService.hashToken(token),
-      expiresAt: SystemUtilities.utc.now().getTime() + SeatService.ttlMs(),
+    SeatService.assertCanEmail(req.sendEmail);
+    const orgId = caller.organizationId;
+    // #1184: rotation and the email's admission share the seat lock, so the
+    // per-org limit holds across concurrent invites and resends.
+    const locked = await SyncLockService.withSeatLock(orgId, async () => {
+      const inv = await SeatService.requirePending(caller, invitationId);
+      const token = crypto.randomBytes(32).toString("hex");
+      const now = SystemUtilities.utc.now().getTime();
+      // Written only while still pending: a revoke or accept can land after
+      // the read above (neither takes this lock), and a link issued then
+      // would be emailed but never work.
+      const updated = await DbService.repository.invitations.rotateIfPending(
+        inv.id,
+        {
+          tokenHash: SeatService.hashToken(token),
+          expiresAt: now + SeatService.ttlMs(),
+          // The rotation time: sends before it were of a link that no longer works.
+          updated: now,
+          updatedBy: caller.userId,
+        }
+      );
+      if (!updated) {
+        throw new ApiError(
+          404,
+          ApiCode.INVITATION_NOT_FOUND,
+          "No pending invitation with that id"
+        );
+      }
+      const admission = req.sendEmail
+        ? await SeatService.admitEmail(orgId, inv.id, caller.userId, now)
+        : null;
+      return { inv: updated, token, admission };
     });
+
+    const inviteUrl = buildInviteUrl(linkBase, locked.token);
+    const delivery = await SeatService.deliver(
+      caller,
+      locked.inv,
+      inviteUrl,
+      locked.admission
+    );
+
     void AuditService.record({
-      organizationId: caller.organizationId,
+      organizationId: orgId,
       userId: caller.userId,
       action: "member.invite.resend",
       targetType: "invitation",
-      targetId: inv.id,
+      targetId: locked.inv.id,
       sourceIp: auditCtx.sourceIp,
       userAgent: auditCtx.userAgent,
+      metadata: { emailed: delivery.status === "sent" },
     });
-    return SeatService.toResponse(
-      updated ?? inv,
-      buildInviteUrl(linkBase, token)
-    );
+    return SeatService.toResponse(locked.inv, {
+      inviteUrl,
+      emailDelivery: delivery,
+      emailStatus: SeatService.statusOf(delivery),
+    });
   }
 
   /**
@@ -1039,12 +1128,157 @@ export class SeatService {
     return environment.INVITATION_TTL_DAYS * 24 * 60 * 60 * 1000;
   }
 
-  /** Strip `tokenHash` (never exposed) and attach a transient `inviteUrl`. */
+  /**
+   * Strip `tokenHash` (never exposed) and attach the transient `inviteUrl`
+   * and `emailDelivery` (invite/resend only) and the latest `emailStatus`.
+   */
   private static toResponse(
     inv: InvitationSelect,
-    inviteUrl?: string
+    extra: {
+      inviteUrl?: string;
+      emailDelivery?: EmailDelivery;
+      emailStatus?: InvitationEmailStatus | null;
+    } = {}
   ): InvitationResponse {
     const { tokenHash: _tokenHash, ...rest } = inv;
-    return inviteUrl ? { ...rest, inviteUrl } : rest;
+    return {
+      ...rest,
+      ...(extra.inviteUrl ? { inviteUrl: extra.inviteUrl } : {}),
+      ...(extra.emailDelivery ? { emailDelivery: extra.emailDelivery } : {}),
+      emailStatus: extra.emailStatus ?? null,
+    };
+  }
+
+  // ── Invitation email (#1184) ──────────────────────────────────────────
+
+  /** `sendEmail: true` on a server with email off: 409 before any write. */
+  private static assertCanEmail(sendEmail: boolean): void {
+    if (sendEmail && !MailerService.isEnabled()) {
+      throw new ApiError(
+        409,
+        ApiCode.EMAIL_NOT_CONFIGURED,
+        "This server doesn't send email. Share the invitation link instead."
+      );
+    }
+  }
+
+  private static readonly EMAIL_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+  /**
+   * Admit one invitation email against the org's rolling 24 h limit. Called
+   * under the seat lock: an admitted send is recorded at once (as `sent`,
+   * settled by `deliver`), so the next caller in the lock counts it. Over the
+   * limit nothing is recorded and the result says when the org can send
+   * again.
+   */
+  private static async admitEmail(
+    orgId: string,
+    invitationId: string,
+    userId: string,
+    now: number
+  ): Promise<EmailAdmission> {
+    const since = now - SeatService.EMAIL_WINDOW_MS;
+    const repo = DbService.repository.invitationEmails;
+    const sent = await repo.countSince(orgId, since);
+    if (sent >= SeatService.emailDailyLimit()) {
+      const oldest = (await repo.oldestSince(orgId, since)) ?? now;
+      const retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((oldest + SeatService.EMAIL_WINDOW_MS - now) / 1000)
+      );
+      return { kind: "rate_limited", retryAfterSeconds };
+    }
+    const model = new InvitationEmailModelFactory().create(userId).update({
+      organizationId: orgId,
+      invitationId,
+      provider: MailerService.provider() ?? "smtp",
+      status: "sent",
+      providerMessageId: null,
+      errorCode: null,
+      statusAt: now,
+    });
+    const row = await repo.create(model.parse());
+    return { kind: "admitted", sendId: row.id };
+  }
+
+  /**
+   * Send an admitted invitation email and settle its record. Never throws:
+   * the invitation exists either way, and the caller still has the link.
+   */
+  private static async deliver(
+    caller: PermissionContext,
+    inv: InvitationSelect,
+    inviteUrl: string,
+    admission: EmailAdmission | null
+  ): Promise<EmailDelivery> {
+    if (!admission) return { status: "not_requested" };
+    if (admission.kind === "rate_limited") {
+      return {
+        status: "rate_limited",
+        retryAfterSeconds: admission.retryAfterSeconds,
+      };
+    }
+
+    const repo = DbService.repository.invitationEmails;
+    let outcome: Awaited<ReturnType<typeof MailerService.send>>;
+    try {
+      const [org, inviter] = await Promise.all([
+        DbService.repository.organizations.findById(inv.organizationId),
+        DbService.repository.users.findById(caller.userId),
+      ]);
+      outcome = await MailerService.send(
+        renderInvitationEmail({
+          to: inv.email,
+          organizationName: org?.name ?? "your team",
+          inviterName: inviter?.name || inviter?.email || "A teammate",
+          role: inv.role,
+          expiresAt: inv.expiresAt,
+          inviteUrl,
+        })
+      );
+    } catch (err) {
+      logger.warn(
+        { invitationId: inv.id, err: errorSummary(err) },
+        "Invitation email could not be prepared"
+      );
+      outcome = {
+        status: "failed",
+        provider: MailerService.provider() ?? "smtp",
+        errorCode: "unknown",
+      };
+    }
+
+    const at = SystemUtilities.utc.now().getTime();
+    try {
+      await repo.update(
+        admission.sendId,
+        outcome.status === "sent"
+          ? { providerMessageId: outcome.messageId, statusAt: at }
+          : { status: "failed", errorCode: outcome.errorCode, statusAt: at }
+      );
+    } catch (err) {
+      // The email went (or didn't) regardless; the record keeps its
+      // optimistic `sent` and still counts toward the limit.
+      logger.warn(
+        { invitationId: inv.id, err: errorSummary(err) },
+        "Invitation email outcome could not be recorded"
+      );
+    }
+    return { status: outcome.status };
+  }
+
+  /** The status a fresh delivery leaves on the invitation's latest send. */
+  private static statusOf(d: EmailDelivery): InvitationEmailStatus | null {
+    return d.status === "sent" || d.status === "failed" ? d.status : null;
+  }
+
+  private static emailDailyLimit(): number {
+    try {
+      return resolveEmailConfig().config.invitationDailyLimit;
+    } catch {
+      // The boot guard refuses an invalid limit; a script that skipped it
+      // gets the default rather than no limit.
+      return 100;
+    }
   }
 }

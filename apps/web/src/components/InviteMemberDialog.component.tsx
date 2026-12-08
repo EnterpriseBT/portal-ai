@@ -2,8 +2,16 @@ import React, { useState } from "react";
 
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
+import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
 
-import { GatedButton, Modal, pendingGate, Stack } from "@portalai/core/ui";
+import {
+  GatedButton,
+  Modal,
+  pendingGate,
+  Stack,
+  Typography,
+} from "@portalai/core/ui";
 import {
   InviteCreateRequestSchema,
   type InviteCreateRequest,
@@ -25,9 +33,23 @@ type InvitableRole = InviteCreateRequest["role"];
 interface InviteFormState {
   email: string;
   role: InvitableRole;
+  /** The checkbox: ticked by default, sent only while email is enabled. */
+  sendEmail: boolean;
 }
 
-const INITIAL_FORM: InviteFormState = { email: "", role: "member" };
+// #1184: emailing is offered, ticked, whenever the server can send. The form
+// doesn't depend on `emailEnabled`, so the list query settling while the user
+// types never resets it.
+const initialForm = (): InviteFormState => ({
+  email: "",
+  role: "member",
+  sendEmail: true,
+});
+
+const toRequest = (form: InviteFormState, emailEnabled: boolean) => ({
+  ...form,
+  sendEmail: emailEnabled && form.sendEmail,
+});
 
 const validateForm = (form: InviteFormState): FormErrors => {
   const result = validateWithSchema(InviteCreateRequestSchema, form);
@@ -40,14 +62,18 @@ export interface InviteMemberDialogProps {
   onSubmit: (req: InviteCreateRequest) => void;
   isPending: boolean;
   serverError: ServerError | null;
+  /** Whether this server can send email (#1184): offers "Email the
+   *  invitation" when it can, and says the link is the only way when not. */
+  emailEnabled: boolean;
 }
 
 /**
  * Invite-a-member dialog (#585) — Form & Dialog pattern, validated against
- * `InviteCreateRequestSchema` (email + role; `owner` is not invitable). On
- * success the parent surfaces the returned invite link to copy (no email is
- * sent). Stays open on a server error so the message (e.g. seat cap, already a
- * member) is readable.
+ * `InviteCreateRequestSchema` (email, role and the email choice; `owner` is
+ * not invitable). When the server can send email, "Email the invitation" is
+ * ticked by default (#1184); either way the parent surfaces the returned
+ * invite link. Stays open on a server error so the message (e.g. seat cap,
+ * already a member) is readable.
  */
 export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
   open,
@@ -55,21 +81,22 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
   onSubmit,
   isPending,
   serverError,
+  emailEnabled,
 }) => {
-  const [form, setForm] = useState<InviteFormState>(INITIAL_FORM);
+  const [form, setForm] = useState<InviteFormState>(initialForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const emailRef = useDialogAutoFocus(open);
 
   React.useEffect(() => {
     if (open) {
-      setForm(INITIAL_FORM);
+      setForm(initialForm());
       setErrors({});
       setTouched({});
     }
   }, [open]);
 
-  const handleChange = (field: keyof InviteFormState, value: string) => {
+  const handleChange = (field: "email" | "role", value: string) => {
     const next = { ...form, [field]: value } as InviteFormState;
     setForm(next);
     if (touched[field]) setErrors(validateForm(next));
@@ -84,7 +111,10 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
     setTouched({ email: true, role: true });
     // Send the parsed value, so the contract's normalization (a trimmed
     // email) is the only one (#1101).
-    const result = validateWithSchema(InviteCreateRequestSchema, form);
+    const result = validateWithSchema(
+      InviteCreateRequestSchema,
+      toRequest(form, emailEnabled)
+    );
     setErrors(result.success ? {} : result.errors);
     if (!result.success) {
       requestAnimationFrame(() => focusFirstInvalidField());
@@ -156,6 +186,24 @@ export const InviteMemberDialog: React.FC<InviteMemberDialogProps> = ({
           <MenuItem value="member">member</MenuItem>
           <MenuItem value="admin">admin</MenuItem>
         </TextField>
+        {emailEnabled ? (
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={form.sendEmail}
+                onChange={(e) =>
+                  setForm({ ...form, sendEmail: e.target.checked })
+                }
+              />
+            }
+            label="Email the invitation"
+          />
+        ) : (
+          <Typography variant="body2" color="text.secondary">
+            Email is off on this server. You&apos;ll get a link to share with
+            them yourself.
+          </Typography>
+        )}
         <FormAlert serverError={serverError} />
       </Stack>
     </Modal>

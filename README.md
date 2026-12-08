@@ -157,7 +157,7 @@ The marketing site deploys separately (`deploy-site-dev.yml`). Production deploy
 | `portalai-dev-backend` | `backend.yml` | ECR, ECS cluster/service, ALB, DNS |
 | `portalai-demo-toolpack` | `demo-toolpack.yml` | The demo org's reference custom toolpack (Lambda) |
 
-`iam.yml` (the `portalai-iam` stack: operator roles, the deploy roles' app policies, the MFA-gated break-glass group, #397) and its companions `iam-deploy-infra.yml` (`portalai-iam-deploy-infra`: the deploy roles' infra policies), `iam-tagging.yml` (`portalai-iam-tagging`) and `iam-deploy-roles.yml` (`github-oidc-deploy-roles`: the deploy roles' trust and guards) are applied by an administrator, not by CI — see [`docs/AWS_CLI_OPS.md`](docs/AWS_CLI_OPS.md).
+`iam.yml` (the `portalai-iam` stack: operator roles, the deploy roles' app policies, the MFA-gated break-glass group, #397) and its companions `iam-deploy-infra.yml` (`portalai-iam-deploy-infra`: the deploy roles' infra policies), `iam-tagging.yml` (`portalai-iam-tagging`), `iam-deploy-roles.yml` (`github-oidc-deploy-roles`: the deploy roles' trust and guards), and `cost.yml` (`portalai-cost`: the account's budget and cost-anomaly alerts, #1160) are applied by an administrator, not by CI — see [`docs/AWS_CLI_OPS.md`](docs/AWS_CLI_OPS.md).
 
 ### GitHub Secrets Required
 
@@ -169,8 +169,6 @@ The marketing site deploys separately (`deploy-site-dev.yml`). Production deploy
 | `DEV_VITE_AUTH0_DOMAIN` / `_CLIENT_ID` / `_AUDIENCE` | Auth0 SPA config baked into the web build |
 | `DEV_VITE_AUTH0_QA_CONNECTION` | The QA sign-in's Auth0 Database connection (#489) |
 | `TURBO_TOKEN`, `TURBO_REMOTE_CACHE_SIGNATURE_KEY` | Turborepo remote cache (with the `TURBO_TEAM` variable, #454) |
-
-The repository may still hold `DEV_VITE_GOOGLE_*` and `PROD_VITE_GOOGLE_*` secrets. Nothing reads them: the Google Picker's config comes from the API at runtime (#580). Delete them, don't rotate them (#915).
 
 ### Verifying a Deploy
 

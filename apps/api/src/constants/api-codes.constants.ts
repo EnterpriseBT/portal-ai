@@ -54,6 +54,9 @@ export enum ApiCode {
    *  empty or names no model in AI_MODELS. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */
   AI_MODEL_CONFIG_INVALID = "AI_MODEL_CONFIG_INVALID",
+  /** Boot refused: the email settings are invalid, or the SMTP relay can't be
+   *  reached or refuses the credentials (#1184). Logged at fatal. */
+  EMAIL_CONFIG_INVALID = "EMAIL_CONFIG_INVALID",
   /** #956: SYSTEM_ID differs from the principal the database recorded. */
   SYSTEM_ID_MISMATCH = "SYSTEM_ID_MISMATCH",
   /** #956: the boot's system-principal check couldn't run (DB error). */
@@ -150,6 +153,12 @@ export enum ApiCode {
    *  (`WEB_APP_URL` unset or loopback), so it refuses rather than hand out a
    *  dead link (#889). 503. */
   INVITATION_LINK_UNCONFIGURED = "INVITATION_LINK_UNCONFIGURED",
+  /** The caller asked for an invitation email on an install with email off
+   *  (`EMAIL_PROVIDER` unset), so nothing was written (#1184). 409. */
+  EMAIL_NOT_CONFIGURED = "EMAIL_NOT_CONFIGURED",
+  /** `POST /api/webhooks/ses` on an install with no `SES_EVENTS_TOPIC_ARN`,
+   *  so no SES events are expected (#1184). 404. */
+  WEBHOOK_SES_UNCONFIGURED = "WEBHOOK_SES_UNCONFIGURED",
   /** Production has no public `PUBLIC_API_BASE_URL` / `WEB_APP_URL`; logged
    *  once per setting at startup, naming what it breaks (#891). */
   PUBLIC_URL_UNCONFIGURED = "PUBLIC_URL_UNCONFIGURED",

@@ -140,6 +140,7 @@ describe("member_management tools — integration (#847)", () => {
       role: "member",
       status: "pending",
       expiresAt: rows[0].expiresAt,
+      emailDelivery: { status: "not_requested" },
     });
     expect(JSON.stringify(result)).not.toMatch(/token|https?:/);
   });
@@ -180,7 +181,7 @@ describe("member_management tools — integration (#847)", () => {
   it("seat_usage reports what Settings → Members reports", async () => {
     await SeatService.invite(
       owner,
-      { email: "carol@example.com", role: "member" },
+      { email: "carol@example.com", role: "member", sendEmail: false },
       { sourceIp: null, userAgent: "test" }
     );
     const tool = await gated(new SeatUsageTool(), member);
@@ -207,7 +208,7 @@ describe("member_management tools — integration (#847)", () => {
       );
     const theirs = await SeatService.invite(
       { userId: o2.id, organizationId: org2.id, roles: ["owner"] },
-      { email: "dave@example.com", role: "member" },
+      { email: "dave@example.com", role: "member", sendEmail: false },
       { sourceIp: null, userAgent: "test" }
     );
 

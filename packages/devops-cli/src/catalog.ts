@@ -101,7 +101,22 @@ export const CATALOG: CatalogEntry[] = [
   // can't hold an empty value). The API reads it at task start, so a `vars set`
   // takes effect on the next deploy or task restart.
   ssm("SSO_ENTERPRISE_CONNECTIONS", "sso-enterprise-connections"),
+  // #1230: the one address told about each self-serve sign-up that creates a
+  // new organization. Every env stores the key, `none` for no alert: the API
+  // task reads it at start and won't start without the parameter. A `vars set`
+  // takes effect on the next deploy or task restart.
+  ssm("SIGNUP_ALERT_EMAIL", "signup-alert-email"),
   ssm("CORS_ORIGIN", "cors-origin"),
+  // #1184: what `portalai member invite` / `org create` hand the app script
+  // they run on the operator's machine. WEB_APP_URL is the web origin invite
+  // links are built on (backend.yml's FrontendOrigin), required by both;
+  // EMAIL_FROM switches email on for the CLI (backend.yml's EmailFrom; unset,
+  // the CLI's invites aren't emailed); SES_CONFIGURATION_SET is this env's
+  // configuration set (`portalai-<env>`), for bounce statuses. Not read by
+  // the API task, which takes them from its stack parameters.
+  ssm("WEB_APP_URL", "web-app-url"),
+  ssm("EMAIL_FROM", "email-from"),
+  ssm("SES_CONFIGURATION_SET", "email-configuration-set"),
   ssm("SYSTEM_ID", "system-id"),
   // #509: the shared demo custom-toolpack base URL the seeder registers the
   // demo webhook toolpack from. Config (non-secret); `portalai demo create`

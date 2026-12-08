@@ -141,6 +141,16 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `config` | `{}` | Non-secret env → ConfigMap. `SYSTEM_ID` is the install's system principal (see *The system principal is write-once* below): set it once at install, a UUID recommended, or leave it out for `SYSTEM`. Others, e.g. `AUTH0_DOMAIN`, `PUBLIC_API_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGIN`. `WEB_APP_URL` (invite links) and `PUBLIC_API_BASE_URL` (where webhook toolpack runtimes call back) default from `ingress.host`. Without the chart's ingress, set them here. A missing `WEB_APP_URL` refuses invitations; a missing `PUBLIC_API_BASE_URL` only stops webhook tools that stream data in, or return results too large to send inline (`WEBHOOK_CALLBACK_UNCONFIGURED`), so an install without custom webhook toolpacks can leave it. The install notes and a startup warning name either one. `AI_MODEL_<ROLE>` (`AI_MODEL_AGENT`, `AI_MODEL_CHART_CODEGEN`, `AI_MODEL_SPREADSHEET_INTERPRET`, `AI_MODEL_API_FIELD_CLASSIFIER`, `AI_MODEL_API_TRANSFORM_SUGGESTER`, `AI_MODEL_VIEW_FILTER_SUGGESTER`) overrides one AI role's default model with another listed model id (`apps/api/src/config/ai-models.config.ts`); an empty or unlisted value refuses boot with `AI_MODEL_CONFIG_INVALID`, and the boot log names the model each role resolved to. `AI_PROMPT_CACHING` (`on` by default, or `off`) controls whether the agent and chart codegen ask the provider to cache their prompt prefix; `off` keeps no prefix at the provider and costs more per turn, and any other value refuses boot. |
 | `secrets` | `{}` | Secret env → Secret (e.g. `ENCRYPTION_KEY`, `ANTHROPIC_API_KEY`, `OAUTH_STATE_SECRET`). Never `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` on a residency install: the API refuses to boot with them. |
 | `existingSecret` | `""` | Use a pre-created Secret instead of rendering one from `secrets`. |
+| `email.provider` | `""` | Invitation email (#1184): `""`/`off` sends none (invitations are shared by copying their link), `smtp` sends through your relay, `ses` through Amazon SES with the pod's AWS credentials. |
+| `email.from` | `""` | The From address, required with a provider. |
+| `email.fromName` | `""` | The display name on the From line; empty means "Portals AI". |
+| `email.signupAlertEmail` | `""` | Sign-up alert (#1230): one address told about each sign-up that creates a new organization (the owner's name and email, the organization, the time and the tier). Empty sends none, and it's ignored while email is off. Anything but one address refuses the API's boot. |
+| `email.smtp.host` / `email.smtp.port` | `""` / `587` | The relay. Put `SMTP_PASSWORD` in `secrets` (or `existingSecret`) when it needs auth. |
+| `email.smtp.security` | `starttls` | `starttls` (587) or `tls` (465). Plaintext isn't offered. |
+| `email.smtp.user` | `""` | The relay's username; set it with `SMTP_PASSWORD`, or neither. |
+| `email.smtp.tlsRejectUnauthorized` | `true` | Leave on. `false` accepts any certificate, for a local test relay only. |
+| `email.ses.region` / `email.ses.configurationSet` | `""` | SES's region (default: the pod's) and the configuration set bounce events are published from. |
+| `email.ses.eventsTopicArn` | `""` | The SNS topic SES publishes bounces and complaints to. Set, the API accepts `POST /api/webhooks/ses` from that topic only; unset, the route 404s. |
 | `api.replicaCount` / `web.replicaCount` | `1` | Replicas. |
 | `web.basemap.mode` | `none` | Map basemap for every map, whatever its own spec names: `none` (data on a plain background, no tile traffic), `custom` (your tile server) or `default` (CARTO + OpenStreetMap, third-party egress). See *Egress*. |
 | `web.basemap.styleUrl` / `.styleUrlDark` | `""` | With `custom`: a MapLibre style JSON URL or a raster XYZ template (`https://…/{z}/{x}/{y}.png`); `styleUrl` is required, `styleUrlDark` optional (used in the dark theme). Must be `http(s)`. A template supports `{z}`, `{x}` and `{y}` only; a Leaflet-style `{s}` subdomain isn't expanded, so name one host. |
@@ -348,6 +358,18 @@ residency operator most often needs to know about:
   an unknown mode, or `custom` without a valid URL, renders no basemap.
 - **Optional tools and connectors.** Web search, geocoding and the Google and
   Microsoft connectors are off unless their keys are set.
+- **Invitation email (#1184).** Off unless `email.provider` is set. With
+  `smtp`, the API connects to your relay (STARTTLS or TLS, never plaintext)
+  and checks it can at boot, failing the start if it can't after three
+  retries. With the egress policy on, a relay on 587 or 465 needs an
+  `extraEgress` rule, e.g.
+  `{to: [{ipBlock: {cidr: 203.0.113.25/32}}], ports: [{protocol: TCP, port: 587}]}`.
+  With `ses`, it calls the SES API over 443. An email carries the invitee's
+  address, the organization's and inviter's names, and the one-time invite
+  link. With `email.signupAlertEmail` set, each sign-up that creates a new
+  organization also sends that address the new owner's name and email, the
+  organization's name and id, the time and the tier, through the same
+  provider.
 - **How the web image serves the app (#1131).** Hashed `assets/` are
   `Cache-Control: public, max-age=31536000, immutable`, and a missing one is a
   404; `index.html` and app routes are `no-cache`; `config.js` is `no-store`.

@@ -35,6 +35,30 @@ describe("InvitationBlockUI (#847)", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("says it was emailed only when the email went (#1184)", () => {
+    const { rerender } = render(
+      <InvitationBlockUI
+        content={{ ...content, emailDelivery: { status: "sent" } }}
+        expiresAt={content.expiresAt}
+        getLinkGate={{ kind: "allow" }}
+        onGetLink={jest.fn()}
+      />
+    );
+    expect(
+      screen.getByText("Emailed to alice@example.com")
+    ).toBeInTheDocument();
+
+    rerender(
+      <InvitationBlockUI
+        content={{ ...content, emailDelivery: { status: "failed" } }}
+        expiresAt={content.expiresAt}
+        getLinkGate={{ kind: "allow" }}
+        onGetLink={jest.fn()}
+      />
+    );
+    expect(screen.queryByText(/Emailed to/)).not.toBeInTheDocument();
+  });
+
   it("Get invite link calls back; a hidden gate shows no button", async () => {
     const onGetLink = jest.fn();
     const { rerender } = render(

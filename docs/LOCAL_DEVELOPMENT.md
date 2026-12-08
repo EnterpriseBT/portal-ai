@@ -38,6 +38,21 @@ The `--profile` must name the `aws login` profile, not this one: the child `aws`
 
 The e2e stack has its own `s3mock` (port 9090, bucket `portalai-uploads-e2e`), which `e2e:stack:up` / `down` start and stop. The two never share a bucket or a port.
 
+## Email (local mail catcher)
+
+Invitation emails go to **`mailpit-dev`**, a mail catcher that starts with the devcontainer (#1184). Nothing is delivered: open **http://localhost:8025** to read what the API sent. Like `s3mock-dev` it shares the `dev` container's network, so the API reaches its SMTP port at `localhost:1025`, and `dev` publishes the inbox on 8025. Messages are kept in memory and cleared when it restarts. `apps/api/.env.example` carries the settings:
+
+```bash
+EMAIL_PROVIDER=smtp
+EMAIL_FROM=invitations@portalai.local
+SMTP_HOST=localhost
+SMTP_PORT=1025
+SMTP_SECURITY=starttls
+SMTP_TLS_REJECT_UNAUTHORIZED=false   # mailpit's certificate is self-signed
+```
+
+Leave `EMAIL_PROVIDER` unset to work with email off, as a residency install without a relay would: the invite dialog then offers no email option and the link is shared by hand. With `EMAIL_PROVIDER=smtp`, the API connects to the relay at boot and refuses to start if it can't (after three retries), so start `mailpit-dev` first.
+
 ## Fresh reset → fully provisioned
 
 After a full local reset (`docker compose down -v` + devcontainer rebuild, or `portalops db reset --env local --yes`), **one command** provisions everything — pending migrations, the system seed (bootstrap `standard` tier + connector definitions), and the tier catalog with env-local Stripe price ids. The last step matters: `db:seed` alone is deliberately bootstrap-only (#218), so without it a freshly reset stack silently shows only the `standard` tier.
@@ -123,6 +138,7 @@ The guard (`npm run lint:ci-cache`) enforces the CI half of this; nothing enforc
 
 - **An upload fails with "S3 PUT failed … HTTP 403".** `apps/api/.env` still points at AWS with static keys, which the MFA requirement denies. Switch it to `s3mock-dev` (see "File uploads" above) and restart the API.
 - **An upload fails with a network error, or `curl localhost:9092` refuses.** `s3mock-dev` isn't running. Start it with `docker compose up -d s3mock-dev` from the host (or Rebuild Container). It shares `dev`'s network, so it must start after `dev`, and a recreated `dev` needs it recreated too.
+- **The API refuses to start with `EMAIL_CONFIG_INVALID` and "the SMTP relay at localhost:1025 could not be reached".** `mailpit-dev` isn't running. Start it with `docker compose up -d mailpit-dev` from the host (or Rebuild Container; an existing `dev` needs recreating to publish 8025). To work without it, unset `EMAIL_PROVIDER` in `apps/api/.env`.
 - **After a pull, services don't resolve by name, or the e2e stack can't reach them.** The compose network was renamed from `mcp-net` to `portal-net` (#882). A container started before the pull stays on the old network, and one recreated since (say by `e2e:stack:up`) is on the new one, so the two can't see each other. It shows up two ways:
   - an app process fails with `getaddrinfo ENOTFOUND postgres` (or `redis`);
   - `e2e:stack:up` can't resolve `postgres-test`, so it falls back to `localhost:5433` / `:6380` / `:9090`. Those reach nothing inside the devcontainer, so the error is `ECONNREFUSED` on localhost, or a service that "did not come up".

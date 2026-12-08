@@ -153,6 +153,7 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => {
   };
   return {
     createLogger: () => ({ ...stub, child: () => stub }),
+    errorSummary: (err: unknown) => String(err),
   };
 });
 

@@ -542,9 +542,9 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Invitation",
     category: GlossaryCategory.Organization,
     definition:
-      "How a new member joins an organization: someone with permission to invite members creates an invitation for an email address and a role, then shares the invitation link with that person, who accepts it by signing in with that email. The link is shown once, and an invitation expires after 7 days if it isn't accepted.",
+      "How a new member joins an organization: someone with permission to invite members creates an invitation for an email address and a role. Portals AI emails the invitation link to that person, or, if you untick the email option or email isn't available, gives you the link to share yourself. They accept it by signing in with that email. The link is shown once, and an invitation expires after 7 days if it isn't accepted. Settings → Members shows whether each invitation's email was delivered.",
     example:
-      "Invite a colleague from Settings → Members, copy the invitation link, and send it to them; they join with the role you chose once they sign in.",
+      "Invite a colleague from Settings → Members with Email the invitation ticked; they get the link by email and join with the role you chose once they sign in.",
     relatedTerms: ["Organization", "Role"],
   },
   {

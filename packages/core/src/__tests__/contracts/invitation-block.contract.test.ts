@@ -55,6 +55,7 @@ describe("InvitationBlockContentSchema (#847)", () => {
       acceptedByUserId: null,
       acceptedAt: null,
       inviteUrl: "https://app/invitations/accept?token=secret",
+      emailStatus: null,
       created: 1,
       createdBy: "u-1",
       updated: null,
@@ -73,5 +74,61 @@ describe("InvitationBlockContentSchema (#847)", () => {
     });
     expect(JSON.stringify(content)).not.toContain("secret");
     expect(InvitationBlockContentSchema.safeParse(content).success).toBe(true);
+  });
+});
+
+describe("InvitationBlockContentSchema emailDelivery (#1184)", () => {
+  const valid = {
+    type: "invitation" as const,
+    invitationId: "inv-1",
+    email: "alice@example.com",
+    role: "member" as const,
+    status: "pending" as const,
+    expiresAt: 1_800_000_000_000,
+  };
+
+  it("accepts the email outcome, and still refuses a link", () => {
+    expect(
+      InvitationBlockContentSchema.safeParse({
+        ...valid,
+        emailDelivery: { status: "sent" },
+      }).success
+    ).toBe(true);
+    expect(
+      InvitationBlockContentSchema.safeParse({
+        ...valid,
+        emailDelivery: { status: "sent" },
+        inviteUrl: "https://app/invitations/accept?token=abc",
+      }).success
+    ).toBe(false);
+  });
+
+  it("toInvitationBlockContent carries emailDelivery when the response has it", () => {
+    const inv: InvitationResponse = {
+      id: "inv-1",
+      organizationId: "org-1",
+      email: "alice@example.com",
+      role: "member",
+      status: "pending",
+      expiresAt: 1_800_000_000_000,
+      invitedByUserId: "u-1",
+      acceptedByUserId: null,
+      acceptedAt: null,
+      inviteUrl: "https://app/invitations/accept?token=secret",
+      emailDelivery: { status: "rate_limited", retryAfterSeconds: 60 },
+      emailStatus: null,
+      created: 1,
+      createdBy: "u-1",
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+    };
+    const block = toInvitationBlockContent(inv);
+    expect(block.emailDelivery).toEqual({
+      status: "rate_limited",
+      retryAfterSeconds: 60,
+    });
+    expect(JSON.stringify(block)).not.toContain("secret");
   });
 });

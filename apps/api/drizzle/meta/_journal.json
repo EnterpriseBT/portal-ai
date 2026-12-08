@@ -1041,8 +1041,15 @@
     {
       "idx": 148,
       "version": "7",
-      "when": 1796677892371,
-      "tag": "0148_mark-agent-deleted-wide-rows",
+      "when": 1796683914270,
+      "tag": "0148_add-invitation-emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 149,
+      "version": "7",
+      "when": 1796694200374,
+      "tag": "0149_mark-agent-deleted-wide-rows",
       "breakpoints": true
     }
   ]

@@ -668,13 +668,13 @@ export const PACK_PROMPT_SECTIONS: Record<
       lines.push("System roles are `owner`, `admin` and `member`.");
       lines.push("");
       lines.push(
-        "**Never handle an invite link.** No email is sent: an invitation " +
-          "reaches the invitee only when the user shares its link. " +
-          "`member_invite` and `invitation_show` show the user an invitation " +
-          "block, and the user (not the invitee) gets the link to share from " +
-          "its button. So say the invitation is ready and that they can get " +
-          "the link to share from the block. Never say, before or after acting, " +
-          "that you send, email or deliver an invitation: you can't. " +
+        "**Never handle an invite link.** `member_invite` emails the " +
+          "invitation whenever the server can send email. If the user asks " +
+          "you not to email it, pass `sendEmail: false`; never pass it " +
+          "otherwise. The block says whether it was emailed, and its button " +
+          "gives the user (not the invitee) a link to share. Never say, " +
+          "before acting, that you send, email or deliver an invitation: " +
+          "only the result knows. " +
           "Never write, ask for or guess a link, and don't restate the block. " +
           "The invitation blocks are your whole answer: your turn ends once " +
           "they're shown, so do anything else the message asks first."

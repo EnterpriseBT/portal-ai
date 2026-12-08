@@ -46,3 +46,4 @@ export * from "./commercial-events.repository.js";
 export * from "./tool-usage-ledger.repository.js";
 export * from "./audit-log.repository.js";
 export * from "./invitations.repository.js";
+export * from "./invitation-emails.repository.js";

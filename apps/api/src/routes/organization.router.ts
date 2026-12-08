@@ -32,6 +32,7 @@ import {
   MemberRolesSetRequestSchema,
   MemberGroupsSetRequestSchema,
   InviteCreateRequestSchema,
+  InviteResendRequestSchema,
   AcceptInvitationRequestSchema,
 } from "@portalai/core/contracts";
 import type { MemberRolesSetResponse } from "@portalai/core/contracts";
@@ -628,7 +629,10 @@ organizationRouter.put(
  *             $ref: '#/components/schemas/InviteCreateRequest'
  *     responses:
  *       200:
- *         description: The created invitation, incl. a one-time inviteUrl
+ *         description: >
+ *           The created invitation, incl. a one-time inviteUrl and, when
+ *           sendEmail was true, emailDelivery (sent, failed or rate_limited).
+ *           The invitation is created whatever the email's outcome.
  *         content:
  *           application/json:
  *             schema:
@@ -636,7 +640,9 @@ organizationRouter.put(
  *       403:
  *         description: The caller lacks permission to invite members (PERMISSION_DENIED)
  *       409:
- *         description: Already a member, already invited, or seat limit reached
+ *         description: >
+ *           Already a member, already invited, or seat limit reached; or
+ *           sendEmail was true on a server with email off (EMAIL_NOT_CONFIGURED)
  *       503:
  *         description: This server has no web origin to build invite links on (INVITATION_LINK_UNCONFIGURED)
  */
@@ -685,7 +691,9 @@ organizationRouter.post(
  *     security: [{ bearerAuth: [] }]
  *     responses:
  *       200:
- *         description: Pending invitations
+ *         description: >
+ *           Pending invitations, each with its latest email status, and
+ *           whether this server can email invitations (emailEnabled)
  *         content:
  *           application/json:
  *             schema:
@@ -699,7 +707,10 @@ organizationRouter.get(
       const invitations = await SeatService.listInvitations(
         req.application!.metadata
       );
-      return HttpService.success<InvitationListResponse>(res, { invitations });
+      return HttpService.success<InvitationListResponse>(res, {
+        invitations,
+        emailEnabled: SeatService.emailEnabled(),
+      });
     } catch (error) {
       return next(
         error instanceof ApiError
@@ -768,7 +779,7 @@ organizationRouter.post(
  * @openapi
  * /api/organization/invitations/{id}/resend:
  *   post:
- *     summary: Rotate the token + extend expiry on a pending invitation (needs member.invite)
+ *     summary: Rotate the token + extend expiry on a pending invitation, and optionally email the new link (needs member.invite)
  *     tags: [Organization]
  *     security: [{ bearerAuth: [] }]
  *     parameters:
@@ -776,15 +787,27 @@ organizationRouter.post(
  *         name: id
  *         required: true
  *         schema: { type: string }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/InviteResendRequest'
  *     responses:
  *       200:
- *         description: The refreshed invitation, incl. a new one-time inviteUrl
+ *         description: >
+ *           The refreshed invitation, incl. a new one-time inviteUrl and, when
+ *           sendEmail was true, emailDelivery. The previous link stops working.
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/InvitationResponse'
+ *       400:
+ *         description: Invalid body (ORGANIZATION_INVALID_PAYLOAD)
  *       404:
  *         description: No pending invitation with that id
+ *       409:
+ *         description: sendEmail was true on a server with email off (EMAIL_NOT_CONFIGURED)
  *       503:
  *         description: This server has no web origin to build invite links on (INVITATION_LINK_UNCONFIGURED)
  */
@@ -793,10 +816,21 @@ organizationRouter.post(
   getApplicationMetadata,
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      const parsed = InviteResendRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.ORGANIZATION_INVALID_PAYLOAD,
+            "Invalid resend payload",
+            parsed.error
+          )
+        );
+      }
       const audit = auditContextFromRequest(req);
       const invitation = await SeatService.resend(
         req.application!.metadata,
         req.params.id,
+        parsed.data,
         { sourceIp: audit.sourceIp, userAgent: audit.userAgent }
       );
       return HttpService.success<InvitationResponse>(res, invitation);

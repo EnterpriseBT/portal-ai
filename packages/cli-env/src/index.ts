@@ -43,6 +43,7 @@ export {
   putSecret,
   putParam,
   isAwsNotFound,
+  operatorAwsEnv,
 } from "./aws.js";
 
 export {

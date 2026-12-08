@@ -422,6 +422,58 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "bulk geocode failed",
     ],
   },
+  {
+    symptom: "An invitation email didn't arrive",
+    cause:
+      "The email may be in the person's spam or junk folder, held by their organization's mail filter, or still on its way. If Settings → Members shows Not delivered, the send failed. If the invitation was made without email, none was sent.",
+    fix: "Ask them to check spam and any quarantine. Then resend the invitation from Settings → Members: you can email a new link, or untick the email option and send them the link yourself. Resending replaces the old link.",
+    related: [
+      {
+        surface: "faq",
+        title: "How do I invite someone to my organization?",
+      },
+      { surface: "glossary", title: "Invitation" },
+    ],
+    aliases: [
+      "invitation email didn't arrive",
+      "invite email not received",
+      "didn't get the invite",
+      "no invitation email",
+      "not delivered",
+    ],
+  },
+  {
+    symptom: "An invitation shows Bounced or Marked as spam",
+    cause:
+      "Bounced means the recipient's mail server refused the address, usually because it's mistyped or the mailbox doesn't exist. Marked as spam means the recipient reported the email. Portals AI won't email that address again.",
+    fix: "Check the address. If it was wrong, revoke the invitation and invite the right address. If it was right, resend without email and send them the link yourself.",
+    related: [{ surface: "glossary", title: "Invitation" }],
+    aliases: [
+      "invitation bounced",
+      "invite email bounced",
+      "bounced",
+      "marked as spam",
+      "email complaint",
+    ],
+  },
+  {
+    symptom: "Invitations aren't being emailed: the daily limit was reached",
+    cause:
+      "Each organization can send a limited number of invitation emails in any 24 hours, to protect everyone's email delivery. Over the limit, the invitation is still created; only the email is skipped.",
+    fix: "Copy the invitation link Settings → Members shows you and send it yourself, or resend with email once the 24 hours have passed.",
+    related: [
+      {
+        surface: "faq",
+        title: "How do I invite someone to my organization?",
+      },
+    ],
+    aliases: [
+      "email limit",
+      "invitation email limit",
+      "too many invitations",
+      "daily invitation limit",
+    ],
+  },
 ];
 
 /**

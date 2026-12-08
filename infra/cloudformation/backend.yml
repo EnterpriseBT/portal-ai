@@ -101,6 +101,27 @@ Parameters:
       empty leaves the container var unset, which makes the dispatch a no-op
       and lets the nightly scheduled rebuild carry the change instead.
 
+  # ── Invitation email (#1184) ────────────────────────────────────────
+  EmailProvider:
+    Type: String
+    Default: ses
+    AllowedValues: [ses, "off"]
+    Description: >-
+      `ses` sends invitation emails through Amazon SES; `off` sends none (the
+      invite link is the only way to share an invitation). `off` also drops
+      this env's configuration set, bounce topic and send permission.
+  EmailSendingDomain:
+    Type: String
+    Default: mail.portalsai.io
+    Description: >-
+      The SES identity (dns-email.yml's SendingDomain) the API sends from.
+  EmailFrom:
+    Type: String
+    Default: invitations@mail.portalsai.io
+    Description: >-
+      The From address; it must be on EmailSendingDomain, and it is the only
+      address the task may send as.
+
 # ── V8 heap ceiling, derived from the task's memory (#424) ──────────────
 #
 # CloudFormation has no arithmetic intrinsic, so the "~85% of Memory" rule
@@ -133,6 +154,8 @@ Conditions:
   # simply absent, `RebuildDispatchService` no-ops, and the nightly scheduled
   # rebuild remains the freshness guarantee.
   HasGithubDispatchToken: !Not [!Equals [!Ref SecretArnGithubDispatchToken, ""]]
+  # #1184: SES invitation email on, with bounce and complaint events.
+  EmailOn: !Equals [!Ref EmailProvider, ses]
 
 Resources:
   # ── ECR Repository ───────────────────────────────────────
@@ -464,6 +487,20 @@ Resources:
               - secretsmanager:GetSecretValue
             Resource:
               - !Sub "arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:rds!*"
+          # #1184: send invitation emails as EmailFrom only, through this
+          # env's configuration set (SESv2 authorises both resources).
+          - !If
+            - EmailOn
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource:
+                - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${EmailSendingDomain}"
+                - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-${Environment}"
+              Condition:
+                StringEquals:
+                  ses:FromAddress: !Ref EmailFrom
+            - !Ref AWS::NoValue
 
   TaskRole:
     Type: AWS::IAM::Role
@@ -724,6 +761,29 @@ Resources:
             - Name: DB_MASTER_SECRET_ARN
               Value: !ImportValue
                 Fn::Sub: "${Environment}-DbMasterSecretArn"
+            # #1184: invitation email through SES, with the task role's
+            # credentials. With EmailProvider=off none of these are set, and
+            # the API runs with email off.
+            - !If
+              - EmailOn
+              - Name: EMAIL_PROVIDER
+                Value: ses
+              - !Ref AWS::NoValue
+            - !If
+              - EmailOn
+              - Name: EMAIL_FROM
+                Value: !Ref EmailFrom
+              - !Ref AWS::NoValue
+            - !If
+              - EmailOn
+              - Name: SES_CONFIGURATION_SET
+                Value: !Ref SesConfigurationSet
+              - !Ref AWS::NoValue
+            - !If
+              - EmailOn
+              - Name: SES_EVENTS_TOPIC_ARN
+                Value: !Ref SesEventsTopic
+              - !Ref AWS::NoValue
           Secrets:
             - Name: DATABASE_URL
               ValueFrom: !Ref SecretArnDatabaseUrl
@@ -772,10 +832,82 @@ Resources:
             # an empty value and a missing parameter stops the task starting.
             - Name: SSO_ENTERPRISE_CONNECTIONS
               ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/sso-enterprise-connections"
+            # #1230: who hears about each self-serve sign-up that creates an
+            # org. Like SSO_ENTERPRISE_CONNECTIONS, every env stores the key
+            # (`none` = no alert): a missing parameter stops the task starting.
+            - Name: SIGNUP_ALERT_EMAIL
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/signup-alert-email"
             - Name: CORS_ORIGIN
               ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/cors-origin"
             - Name: SYSTEM_ID
               ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/portalai/${Environment}/system-id"
+
+  # ── Invitation email: bounces and complaints (#1184) ─────
+  # SES publishes this env's bounce and complaint events to a topic, and the
+  # topic posts them to the API's /api/webhooks/ses, which accepts only this
+  # topic's ARN. SES's account-level suppression list keeps a bounced or
+  # complaining address from being mailed again.
+  SesEventsTopic:
+    Type: AWS::SNS::Topic
+    Condition: EmailOn
+    Properties:
+      TopicName: !Sub "portalai-${Environment}-ses-events"
+
+  SesEventsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Condition: EmailOn
+    Properties:
+      Topics: [!Ref SesEventsTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SesPublishesThisEnvsEvents
+            Effect: Allow
+            Principal:
+              Service: ses.amazonaws.com
+            Action: sns:Publish
+            Resource: !Ref SesEventsTopic
+            Condition:
+              StringEquals:
+                AWS:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                AWS:SourceArn: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-${Environment}"
+
+  SesConfigurationSet:
+    Type: AWS::SES::ConfigurationSet
+    Condition: EmailOn
+    Properties:
+      Name: !Sub "portalai-${Environment}"
+      ReputationOptions:
+        ReputationMetricsEnabled: true
+      SuppressionOptions:
+        SuppressedReasons: [BOUNCE, COMPLAINT]
+
+  SesEventDestination:
+    Type: AWS::SES::ConfigurationSetEventDestination
+    Condition: EmailOn
+    DependsOn: SesEventsTopicPolicy
+    Properties:
+      ConfigurationSetName: !Ref SesConfigurationSet
+      EventDestination:
+        Name: bounces-and-complaints
+        Enabled: true
+        MatchingEventTypes: [bounce, complaint]
+        SnsDestination:
+          TopicARN: !Ref SesEventsTopic
+
+  # SNS asks the endpoint to confirm the subscription as soon as this is
+  # created. The API confirms it only once the code serving the route is
+  # running, so on a first deploy the subscription can stay pending:
+  # `aws sns list-subscriptions-by-topic` shows it, and deleting and
+  # re-creating it (or a request-confirmation) retries.
+  SesEventsSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: EmailOn
+    Properties:
+      TopicArn: !Ref SesEventsTopic
+      Protocol: https
+      Endpoint: !Sub "https://${Subdomain}.${DomainName}/api/webhooks/ses"
 
   # ── ECS Service ──────────────────────────────────────────
   ECSService:

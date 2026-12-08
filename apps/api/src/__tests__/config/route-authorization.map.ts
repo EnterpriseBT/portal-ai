@@ -915,6 +915,12 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
       "public: SNS X.509 signature verified; the grant re-reads the entitlement from AWS",
     locks: { none: "billing webhook; no job reads or writes it" },
   },
+  "POST /api/webhooks/ses": {
+    kind: "exempt",
+    reason:
+      "SNS-signed provider callback: X.509 signature verified and the TopicArn must be the configured one (#1184)",
+    locks: { none: "updates send status only" },
+  },
   "POST /api/webhooks/stripe": {
     kind: "exempt",
     reason:
