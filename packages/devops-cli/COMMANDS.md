@@ -84,6 +84,10 @@ The `portalops` dispatch **never blocks the write**: the value is already commit
 
 ---
 
+### Sign-up alert inbox (#1230)
+
+`SIGNUP_ALERT_EMAIL` (`signup-alert-email`) is the one address the API task emails when a self-serve sign-up creates a new organization; `none` turns the alert off. The task reads it from SSM at start, and **ECS won't start a task whose parameter is missing**, so every deployed env stores it (deploy-dev seeds `none` when absent; prod is set by hand). A change takes effect on the next deploy or task restart: `portalops vars set SIGNUP_ALERT_EMAIL admin@portalsai.io --env prod --yes --confirm-prod`.
+
 ## db
 
 ### `portalops db tunnel --env <env> [--local-port <n>] [--db-name <name>] [--confirm-prod]`

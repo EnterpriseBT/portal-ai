@@ -101,6 +101,11 @@ export const CATALOG: CatalogEntry[] = [
   // can't hold an empty value). The API reads it at task start, so a `vars set`
   // takes effect on the next deploy or task restart.
   ssm("SSO_ENTERPRISE_CONNECTIONS", "sso-enterprise-connections"),
+  // #1230: the one address told about each self-serve sign-up that creates a
+  // new organization. Every env stores the key, `none` for no alert: the API
+  // task reads it at start and won't start without the parameter. A `vars set`
+  // takes effect on the next deploy or task restart.
+  ssm("SIGNUP_ALERT_EMAIL", "signup-alert-email"),
   ssm("CORS_ORIGIN", "cors-origin"),
   // #1184: what `portalai member invite` / `org create` hand the app script
   // they run on the operator's machine. WEB_APP_URL is the web origin invite

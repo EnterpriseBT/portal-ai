@@ -90,7 +90,10 @@ printf '%s' 'your-tenant.us.auth0.com'   | portalops vars set AUTH0_DOMAIN - --e
 printf '%s' 'https://api.portalsai.io'   | portalops vars set AUTH0_AUDIENCE - --env $ENV $GUARD
 printf '%s' '<m2m client id>'            | portalops vars set AUTH0_CLI_CLIENT_ID - --env $ENV $GUARD
 printf '%s' 'none'                       | portalops vars set SSO_ENTERPRISE_CONNECTIONS - --env $ENV $GUARD
+printf '%s' 'admin@portalsai.io'         | portalops vars set SIGNUP_ALERT_EMAIL - --env $ENV $GUARD
 ```
+
+- [ ] ⚠️ **`SIGNUP_ALERT_EMAIL` must exist before the first deploy that reads it (#1230)**, for the same reason. It is the one inbox the API emails when a self-serve sign-up creates a new organization (owner name and email, organization, time, tier); `none` turns the alert off.
 
 - [ ] ⚠️ **`SSO_ENTERPRISE_CONNECTIONS` must exist before the first deploy that reads it (#916).** The API task definition injects it from SSM, and **ECS won't start a task whose parameter is missing**. `none` means no enterprise connection is set up. The value is otherwise a JSON list of connections and their email domains. Invite-gating needs no Auth0 Action: the app reads the connection from the token's `sub`. To gate a customer's connection later, see `docs/ENTERPRISE_SSO.runbook.md` → SaaS enterprise connections.
 

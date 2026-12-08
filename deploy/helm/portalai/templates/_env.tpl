@@ -52,7 +52,7 @@ PUBLIC_API_BASE_URL: {{ $ingressOrigin | quote }}
 {{- end }}
 
 {{- /*
-Invitation email (#1184): `email.*` as the API's env. Only set values render,
+Invitation email (#1184) and the sign-up alert (#1230): `email.*` as the API's env. Only set values render,
 and a key already in `config` keeps that value (it rendered above). With no
 provider, or "off", nothing renders and email is off.
 */ -}}
@@ -62,7 +62,7 @@ provider, or "off", nothing renders and email is off.
 {{- if and $provider (ne $provider "off") }}
 {{- $smtp := $e.smtp | default dict }}
 {{- $ses := $e.ses | default dict }}
-{{- $env := dict "EMAIL_PROVIDER" $provider "EMAIL_FROM" ($e.from | default "") "EMAIL_FROM_NAME" ($e.fromName | default "") }}
+{{- $env := dict "EMAIL_PROVIDER" $provider "EMAIL_FROM" ($e.from | default "") "EMAIL_FROM_NAME" ($e.fromName | default "") "SIGNUP_ALERT_EMAIL" ($e.signupAlertEmail | default "") }}
 {{- if eq $provider "smtp" }}
 {{- $_ := set $env "SMTP_HOST" ($smtp.host | default "") }}
 {{- $_ := set $env "SMTP_PORT" (toString ($smtp.port | default 587)) }}

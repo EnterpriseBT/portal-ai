@@ -9,8 +9,9 @@ export interface EmailLayout {
   heading: string;
   /** Already-escaped paragraphs, rendered in order. */
   paragraphs: string[];
-  /** The call to action: an already-escaped label and a URL. */
-  action: { label: string; url: string };
+  /** The call to action: an already-escaped label and a URL. None for an
+   *  email that asks nothing of its reader (the sign-up alert, #1230). */
+  action?: { label: string; url: string };
   /** Already-escaped small print under the button. */
   footer: string[];
 }
@@ -34,7 +35,16 @@ export function renderEmailLayout(layout: EmailLayout): string {
     .join("");
   // The URL is ours (an origin we configured plus a hex token), but it is
   // still escaped as an attribute value.
-  const href = layout.action.url.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const href = layout.action?.url
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;");
+  const action =
+    layout.action && href
+      ? [
+          `<p style="margin:24px 0;"><a href="${href}" style="display:inline-block;padding:12px 20px;background:${BRAND};color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px;font-weight:bold;">${layout.action.label}</a></p>`,
+          `<p style="margin:0 0 24px;font-size:13px;line-height:20px;color:${MUTED};">If the button doesn't work, copy this link into your browser:<br><a href="${href}" style="color:${BRAND};word-break:break-all;">${href}</a></p>`,
+        ].join("")
+      : "";
 
   return [
     `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">`,
@@ -48,8 +58,7 @@ export function renderEmailLayout(layout: EmailLayout): string {
     `<p style="margin:0 0 24px;font-size:14px;font-weight:bold;color:${BRAND};">Portals AI</p>`,
     `<h1 style="margin:0 0 16px;font-size:22px;line-height:30px;color:${TEXT};">${layout.heading}</h1>`,
     paragraphs,
-    `<p style="margin:24px 0;"><a href="${href}" style="display:inline-block;padding:12px 20px;background:${BRAND};color:#ffffff;text-decoration:none;border-radius:6px;font-size:16px;font-weight:bold;">${layout.action.label}</a></p>`,
-    `<p style="margin:0 0 24px;font-size:13px;line-height:20px;color:${MUTED};">If the button doesn't work, copy this link into your browser:<br><a href="${href}" style="color:${BRAND};word-break:break-all;">${href}</a></p>`,
+    action,
     footer,
     `</td></tr></table></td></tr></table></body></html>`,
   ].join("");
