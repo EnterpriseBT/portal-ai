@@ -22,11 +22,11 @@ import type { AiAttribution, AiModelRole } from "@portalai/core/registries";
 import {
   AI_ROLE_SETTINGS,
   roleCache,
-  roleModel,
   type AiCacheSettings,
   type AiReasoning,
   type AiTimeout,
 } from "../config/ai-models.config.js";
+import { entryConnection, roleEntry } from "../config/ai-catalog.config.js";
 import { environment } from "../environment.js";
 import { createLogger } from "../utils/logger.util.js";
 
@@ -506,7 +506,8 @@ export class AiService {
   /** The model and call settings serving a role. Reads install config only. */
   static resolveModel(ctx: AiCallContext): ResolvedModel {
     const settings = AI_ROLE_SETTINGS[ctx.role];
-    const entry = roleModel(ctx.role);
+    const entry = roleEntry(ctx.role);
+    const connection = entryConnection(entry);
     const model = testModels.get(ctx.role) ?? getAnthropic()(entry.model);
     return {
       model,
@@ -522,7 +523,8 @@ export class AiService {
       attribution: {
         role: ctx.role,
         modelId: entry.id,
-        provider: entry.provider,
+        displayName: entry.displayName,
+        provider: connection.type,
         account: "platform",
       },
     };

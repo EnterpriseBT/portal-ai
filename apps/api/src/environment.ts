@@ -83,8 +83,14 @@ export const environment = {
   // self-hosted gateway seam for off-AWS / residency installs. Unset ("") ⇒
   // the SDK default (https://api.anthropic.com/v1); behavior unchanged.
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL || "",
-  // AI model role overrides (#1172): one per role, naming an id from
-  // AI_MODELS (config/ai-models.config.ts). Read raw, with no default, so an
+  // AI model catalog (#1176, config/ai-catalog.config.ts): JSON arrays /
+  // objects; unset, empty or "none" ⇒ the built-in default. Connection
+  // secrets are read from the env var each connection names, never inlined.
+  AI_CONNECTIONS: process.env.AI_CONNECTIONS,
+  AI_MODEL_CATALOG: process.env.AI_MODEL_CATALOG,
+  AI_BYO_POLICY: process.env.AI_BYO_POLICY,
+  // AI model role overrides (#1172): one per role, naming a catalog id.
+  // Read raw, with no default, so an
   // empty value reaches the boot guard and refuses to start instead of
   // quietly falling back. Unset ⇒ the role's default model.
   AI_MODEL_AGENT: process.env.AI_MODEL_AGENT,

@@ -2,44 +2,19 @@
  * AI model roles: install config (#1172).
  *
  * Every model call names a role (`@portalai/core/registries` → AI_MODEL_ROLES).
- * This module holds what an install decides about each role: its default model,
- * its reasoning setting, its timeout and its retries. An operator overrides a
- * role's model with `AI_MODEL_<ROLE>`. An override must name an entry in
- * `AI_MODELS`; an empty or unlisted value refuses boot (`assertAiModelConfig`,
- * run from `index.ts`) rather than failing on the first model call.
+ * This module holds what an install decides about each role: its default model
+ * (a catalog id), its reasoning setting, its timeout and its retries. An
+ * operator overrides a role's model with `AI_MODEL_<ROLE>`, naming a catalog
+ * entry. The catalog itself, its connections and the boot check over all of
+ * it live in `ai-catalog.config.ts` (#1176).
  *
  * A role's `cache` asks the provider to cache its stable prompt prefix
  * (#1226); `AI_PROMPT_CACHING=off` turns that off for the whole install.
- *
- * `AI_MODELS` is the seed of the model catalog #1176 builds out (display
- * names, roles, capabilities, other providers).
  */
 
-import type { AiModelRole, AiProvider } from "@portalai/core/registries";
+import type { AiModelRole } from "@portalai/core/registries";
 
 import { environment } from "../environment.js";
-
-export interface AiModelEntry {
-  /** What an override names. Equal to `model` for today's entries. */
-  id: string;
-  provider: AiProvider;
-  /** The provider's model string. */
-  model: string;
-}
-
-export const AI_MODELS: readonly AiModelEntry[] = [
-  {
-    id: "claude-sonnet-4-6",
-    provider: "anthropic",
-    model: "claude-sonnet-4-6",
-  },
-  { id: "claude-opus-4-8", provider: "anthropic", model: "claude-opus-4-8" },
-  {
-    id: "claude-haiku-4-5-20251001",
-    provider: "anthropic",
-    model: "claude-haiku-4-5-20251001",
-  },
-];
 
 /** Provider-neutral reasoning depth; the AI service maps it per provider. */
 export type AiReasoning = "low" | "medium" | "high" | "max";
@@ -137,49 +112,12 @@ export type AiModelEnv = Pick<
   (typeof AI_ROLE_ENV_VARS)[AiModelRole] | typeof AI_PROMPT_CACHING_ENV_VAR
 >;
 
-/** Thrown by the boot guard on an empty or unlisted override. */
+/** Thrown by the boot guard (`resolveAiConfig`) on an invalid AI config. */
 export class AiModelConfigError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AiModelConfigError";
   }
-}
-
-const validIds = (): string => AI_MODELS.map((m) => m.id).join(", ");
-
-/**
- * A raw `AI_MODEL_<ROLE>` value → model id. Unset means the role's default;
- * an empty, whitespace-only or unlisted value throws.
- */
-export function parseRoleOverride(
-  role: AiModelRole,
-  raw: string | undefined
-): string {
-  const variable = AI_ROLE_ENV_VARS[role];
-  const fallback = AI_ROLE_SETTINGS[role].defaultModelId;
-  if (raw === undefined) return fallback;
-  const value = raw.trim();
-  if (value === "") {
-    throw new AiModelConfigError(
-      `${variable} is set but empty. Unset it to use the default (${fallback}), or set one of: ${validIds()}.`
-    );
-  }
-  if (!AI_MODELS.some((m) => m.id === value)) {
-    throw new AiModelConfigError(
-      `${variable} is "${raw}", which is not a known model. Expected one of: ${validIds()}.`
-    );
-  }
-  return value;
-}
-
-/** The model entry serving a role under the given env. */
-export function roleModel(
-  role: AiModelRole,
-  env: AiModelEnv = environment
-): AiModelEntry {
-  const id = parseRoleOverride(role, env[AI_ROLE_ENV_VARS[role]]);
-  // parseRoleOverride only returns listed ids.
-  return AI_MODELS.find((m) => m.id === id)!;
 }
 
 /**
@@ -205,13 +143,4 @@ export function roleCache(
   return parsePromptCaching(env[AI_PROMPT_CACHING_ENV_VAR])
     ? AI_ROLE_SETTINGS[role].cache
     : undefined;
-}
-
-/** Boot guard: every role's override and the caching switch parse. Throws
- *  the first error. */
-export function assertAiModelConfig(env: AiModelEnv = environment): void {
-  for (const role of Object.keys(AI_ROLE_ENV_VARS) as AiModelRole[]) {
-    roleModel(role, env);
-  }
-  parsePromptCaching(env[AI_PROMPT_CACHING_ENV_VAR]);
 }

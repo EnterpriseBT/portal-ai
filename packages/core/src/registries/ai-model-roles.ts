@@ -55,8 +55,21 @@ export const AI_MODEL_ROLE_INFO: Record<AiModelRole, AiModelRoleInfo> = {
   },
 };
 
-/** Providers a model call can run on. Grows with #1176. */
-export type AiProvider = "anthropic";
+/**
+ * The kinds of connection an install's model catalog can serve a model
+ * through (#1176). An install declares named connections of these types
+ * (`AI_CONNECTIONS`); each catalog entry names one.
+ */
+export const AI_CONNECTION_TYPES = [
+  "anthropic",
+  "bedrock",
+  "azure",
+  "vertex",
+  "openai",
+  "openai-compatible",
+] as const;
+
+export type AiConnectionType = (typeof AI_CONNECTION_TYPES)[number];
 
 /** Whose account paid for a call. `org` arrives with #1181. */
 export type AiAccount = "platform";
@@ -64,7 +77,11 @@ export type AiAccount = "platform";
 /** Which model served a call, returned by every AI service wrapper. */
 export interface AiAttribution {
   role: AiModelRole;
+  /** The catalog entry's id. */
   modelId: string;
-  provider: AiProvider;
+  /** The catalog entry's name for people, e.g. "Claude Haiku 4.5". */
+  displayName: string;
+  /** The type of the connection that served the call. */
+  provider: AiConnectionType;
   account: AiAccount;
 }

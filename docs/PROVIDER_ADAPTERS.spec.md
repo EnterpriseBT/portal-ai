@@ -135,17 +135,22 @@ Messages read like `"tool calling"`, `"streaming"`, `"a context of at least 65,5
 **Alias patterns** (`aliasProblem`):
 - Any type: a model containing `latest` as a segment (`-latest`, `:latest`, `@latest`, `/latest`).
 - `anthropic`: none beyond that. Undated 4.6+ ids are pinned.
-- `openai` / `azure`: `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `o3`, `o4-mini` with no date suffix. The list lives in the function, one test per pattern.
-- `bedrock`: an `anthropic.` model without a regional profile prefix (`us.`, `eu.`, `apac.`, `global.`), with the hint `"use the inference profile id, e.g. us.anthropic.claude-sonnet-4-6"`, or without a `-v<n>:<n>` version suffix.
-- `vertex`: a Claude model without `@<date>`.
-- `openai-compatible`: none (the operator's responsibility, stated in the README).
+- `openai`: a family name with no date suffix (`gpt-4o`, `gpt-4o-mini`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-4.1-nano`, `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `o1`, `o3`, `o3-mini`, `o4-mini`). The list lives in the function, with one test per pattern.
+- `bedrock`: an `anthropic.` model without a regional profile prefix (`us.`, `eu.`, `apac.`, `global.`), with the hint `"use the inference profile id, e.g. us.anthropic.claude-sonnet-4-6"`.
+- `azure`: none, because the model is the operator's deployment name, which Azure pins to a version.
+- `vertex` and `openai-compatible`: none beyond `latest`. Undated Claude 4.6+ ids are pinned, and in-cluster names are the operator's responsibility (stated in the README).
+
+**Connections and catalog when set:**
+- The implicit `anthropic` connection is always present unless `AI_CONNECTIONS` defines its own `anthropic` id. It is lazy, so an install whose catalog never names it makes no call to Anthropic.
+- Its secret is **not** checked at boot, so an install without `ANTHROPIC_API_KEY` boots as today.
+- A set `AI_MODEL_CATALOG` replaces the default catalog entirely.
 
 **`resolveAiConfig` problems:** each problem is one line, and all of them are reported together.
 
 1. `AI_CONNECTIONS` / `AI_MODEL_CATALOG` / `AI_BYO_POLICY` isn't JSON, or fails its schema. The message names the variable, the first issue's path and its message.
 2. A duplicate connection id, or a duplicate catalog id.
 3. An entry names an unknown connection.
-4. A connection's named secret env var is unset or blank (`apiKeyEnv` for `anthropic`, `azure` and `openai`, and for `openai-compatible` when given), or only one of Bedrock's key-id/secret pair is given.
+4. An explicitly configured connection's named secret env var is unset or blank (`apiKeyEnv` for `anthropic`, `azure` and `openai`, and for `openai-compatible` when given), or only one of Bedrock's key-id/secret pair is given.
 5. An Azure connection with neither `resourceName` nor `baseURL`, or with both.
 6. `structuredOutput: "json"` on a connection whose type isn't `openai-compatible`.
 7. An entry below the floor of a role it lists. The message carries the entry, the role and each unmet requirement.
@@ -163,20 +168,25 @@ Messages read like `"tool calling"`, `"streaming"`, `"a context of at least 65,5
 
 - `AI_MODELS`, `AiModelEntry`, `parseRoleOverride`, `roleModel` and `assertAiModelConfig` are **removed**. Their checks move into `resolveAiConfig`.
 - `AI_ROLE_SETTINGS`, `AI_ROLE_ENV_VARS`, `parsePromptCaching`, `roleCache` and `AiModelConfigError` stay.
-- New, memoized, read once:
+- New in `ai-catalog.config.ts` (beside `resolveAiConfig`, so `ai-models.config.ts` doesn't import it back), memoized, read once:
 
 ```ts
+/** Boot: resolve from the env (throwing on a bad config), keep it, return warnings. */
+export function initAiConfig(env?: AiConfigEnv): { config: AiConfig; warnings: string[] };
 export function getAiConfig(): AiConfig;
 export function setAiConfigForTesting(config: AiConfig | undefined): void;
 
 /** The active entry serving `role` (its default; #1179 adds the org's choice). */
-export function roleEntry(role: AiModelRole, now?: number): AiCatalogEntry;
+export function roleEntry(role: AiModelRole, config?: AiConfig): AiCatalogEntry;
+
+/** The connection serving `entry`. */
+export function entryConnection(entry: AiCatalogEntry, config?: AiConfig): AiConnection;
 
 /** Every non-retired, non-byoOnly entry that lists `role`. For #1177 and #1179. */
-export function entriesForRole(role: AiModelRole, now?: number): AiCatalogEntry[];
+export function entriesForRole(role: AiModelRole, now?: number, config?: AiConfig): AiCatalogEntry[];
 ```
 
-`apps/api/src/index.ts` replaces `assertAiModelConfig()` with `resolveAiConfig(…)` and logs the following. Fatal stays `AI_MODEL_CONFIG_INVALID`, with no new `ApiCode`.
+`apps/api/src/index.ts` replaces `assertAiModelConfig()` with `initAiConfig(process.env)` and logs the following. Fatal stays `AI_MODEL_CONFIG_INVALID`, with no new `ApiCode`.
 
 - Each warning, at `warn`.
 - `"AI model roles resolved"`, carrying `{ aiModels: {role: id}, connections: {id: type}, catalog: n, promptCaching }`.

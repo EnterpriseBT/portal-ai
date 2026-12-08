@@ -50,8 +50,8 @@ export enum ApiCode {
    *  credentials). Logged at fatal; the process exits non-zero. No HTTP
    *  surface — the app refuses to start. */
   DEPLOY_MODE_CONFIG_INVALID = "DEPLOY_MODE_CONFIG_INVALID",
-  /** Boot-time AI model guard (#1172): an `AI_MODEL_<ROLE>` override is
-   *  empty or names no model in AI_MODELS. Logged at fatal; the process
+  /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
+   *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */
   AI_MODEL_CONFIG_INVALID = "AI_MODEL_CONFIG_INVALID",
   /** Boot refused: the email settings are invalid, or the SMTP relay can't be

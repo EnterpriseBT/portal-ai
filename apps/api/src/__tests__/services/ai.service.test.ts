@@ -48,6 +48,8 @@ const {
   cacheMarkers,
 } = await import("../../services/ai.service.js");
 const { environment } = await import("../../environment.js");
+const { resolveAiConfig, setAiConfigForTesting } =
+  await import("../../config/ai-catalog.config.js");
 
 /** The log payloads written under `event`. */
 const logged = (fn: jest.Mock, event: string) =>
@@ -115,12 +117,66 @@ describe("AiService model roles (#1172)", () => {
       expect(AiService.resolveModel({ role: "agent" }).attribution).toEqual({
         role: "agent",
         modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
         provider: "anthropic",
         account: "platform",
       });
       expect(
         AiService.resolveModel({ role: "chart_codegen" }).attribution.modelId
       ).toBe("claude-opus-4-8");
+    });
+
+    it("attributes the catalog id, display name and connection type (#1176)", () => {
+      setAiConfigForTesting(
+        resolveAiConfig({
+          AI_CONNECTIONS: JSON.stringify([
+            {
+              id: "gw",
+              type: "openai-compatible",
+              baseURL: "http://gw.internal/v1",
+            },
+          ]),
+          AI_MODEL_CATALOG: JSON.stringify([
+            {
+              id: "llama",
+              connection: "gw",
+              model: "meta-llama/Llama-3.3-70B-Instruct",
+              displayName: "Llama 3.3 70B",
+              roles: [
+                "agent",
+                "chart_codegen",
+                "spreadsheet_interpret",
+                "api_field_classifier",
+                "api_transform_suggester",
+                "view_filter_suggester",
+              ],
+              capabilities: {
+                tools: true,
+                streaming: true,
+                structuredOutput: "json",
+                contextTokens: 128000,
+              },
+            },
+          ]),
+          AI_MODEL_AGENT: "llama",
+          AI_MODEL_CHART_CODEGEN: "llama",
+          AI_MODEL_SPREADSHEET_INTERPRET: "llama",
+          AI_MODEL_API_FIELD_CLASSIFIER: "llama",
+          AI_MODEL_API_TRANSFORM_SUGGESTER: "llama",
+          AI_MODEL_VIEW_FILTER_SUGGESTER: "llama",
+        }).config
+      );
+      try {
+        expect(AiService.resolveModel({ role: "agent" }).attribution).toEqual({
+          role: "agent",
+          modelId: "llama",
+          displayName: "Llama 3.3 70B",
+          provider: "openai-compatible",
+          account: "platform",
+        });
+      } finally {
+        setAiConfigForTesting(undefined);
+      }
     });
 
     it("maps chart_codegen's reasoning to Anthropic thinking and effort, and no other role's", () => {
@@ -356,6 +412,7 @@ describe("AiService model roles (#1172)", () => {
       expect(attribution).toEqual({
         role: "agent",
         modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
         provider: "anthropic",
         account: "platform",
       });

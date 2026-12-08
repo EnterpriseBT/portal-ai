@@ -35,11 +35,7 @@ import { SsoConfig } from "./config/sso.config.js";
 import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
 import { createSmtpTransporter } from "./services/transports/smtp.transport.js";
-import {
-  assertAiModelConfig,
-  parsePromptCaching,
-  roleModel,
-} from "./config/ai-models.config.js";
+import { initAiConfig, roleEntry } from "./config/ai-catalog.config.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -103,18 +99,22 @@ async function start() {
     process.exit(1);
   }
 
-  // AI model role overrides (#1172): an empty or unknown AI_MODEL_<ROLE>
-  // refuses to boot rather than failing on the first model call.
+  // AI model config (#1172, #1176): connections, catalog, role defaults,
+  // BYO policy and caching are checked together; any problem refuses to boot
+  // rather than failing on the first model call.
   try {
-    assertAiModelConfig();
+    const { config, warnings } = initAiConfig(process.env);
+    for (const warning of warnings) logger.warn(warning);
     logger.info(
       {
         aiModels: Object.fromEntries(
-          AI_MODEL_ROLES.map((role) => [role, roleModel(role).id])
+          AI_MODEL_ROLES.map((role) => [role, roleEntry(role, config).id])
         ),
-        promptCaching: parsePromptCaching(environment.AI_PROMPT_CACHING)
-          ? "on"
-          : "off",
+        connections: Object.fromEntries(
+          [...config.connections.values()].map((c) => [c.id, c.type])
+        ),
+        catalog: config.catalog.length,
+        promptCaching: config.promptCaching ? "on" : "off",
       },
       "AI model roles resolved"
     );

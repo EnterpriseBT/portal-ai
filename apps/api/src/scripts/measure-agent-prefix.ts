@@ -26,7 +26,7 @@
  */
 import { readFileSync } from "node:fs";
 
-import { roleModel } from "../config/ai-models.config.js";
+import { entryConnection, roleEntry } from "../config/ai-catalog.config.js";
 
 const DEFAULT_BASE_URL = "https://api.anthropic.com/v1";
 
@@ -90,8 +90,8 @@ async function main(): Promise<void> {
     process.exit(2);
   }
 
-  const agentModel = roleModel("agent");
-  if (agentModel.provider !== "anthropic") {
+  const agentModel = roleEntry("agent");
+  if (entryConnection(agentModel).type !== "anthropic") {
     console.error(
       `The agent role's model (${agentModel.id}) is not an Anthropic model; count_tokens can't measure it.`
     );
