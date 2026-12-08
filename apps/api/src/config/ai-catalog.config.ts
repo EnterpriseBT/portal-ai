@@ -380,6 +380,20 @@ function secretProblems(c: AiConnection, env: AiConfigEnv): string[] {
       break;
     case "vertex":
       need(c.credentialsJsonEnv);
+      if (c.credentialsJsonEnv && !unset(c.credentialsJsonEnv)) {
+        const raw = env[c.credentialsJsonEnv]!;
+        let type: unknown;
+        try {
+          type = (JSON.parse(raw) as { type?: unknown } | null)?.type;
+        } catch {
+          type = undefined;
+        }
+        if (typeof type !== "string") {
+          problems.push(
+            `Connection "${c.id}" names ${c.credentialsJsonEnv} for its credential, but it isn't a Google credentials JSON (a service-account key or an external-account config, with a "type").`
+          );
+        }
+      }
       break;
   }
   if (

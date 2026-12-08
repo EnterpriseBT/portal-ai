@@ -45,6 +45,8 @@ describe("the AI SDK and the API share one zod (#846)", () => {
     "@ai-sdk/openai",
     "@ai-sdk/azure",
     "@ai-sdk/openai-compatible",
+    "@ai-sdk/amazon-bedrock",
+    "@ai-sdk/google-vertex",
   ])("resolves the same zod module through %s as the API does", (entry) => {
     const fromEntry = createRequire(requireHere.resolve(entry));
     const providerUtils = fromEntry.resolve("@ai-sdk/provider-utils");

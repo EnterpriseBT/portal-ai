@@ -141,21 +141,29 @@ type AnthropicCacheCreation = {
   ephemeral_1h_input_tokens?: number;
 };
 
-/** Cache writes by TTL, summed over steps (#1226). Anthropic reports them in
- *  the raw usage its provider passes through; null when no step does. */
+/** Cache writes by TTL, summed over steps (#1226). Anthropic (direct or on
+ *  Vertex) reports them in the raw usage its provider passes through, and
+ *  Bedrock as `cacheDetails` (#1176); null when no step does. */
 function cacheWritesByTtl(steps: ReadonlyArray<StepMetadata>) {
   let m5: number | null = null;
   let h1: number | null = null;
+  const add = (ttl: string | undefined, tokens: unknown) => {
+    if (typeof tokens !== "number") return;
+    if (ttl === "5m") m5 = (m5 ?? 0) + tokens;
+    if (ttl === "1h") h1 = (h1 ?? 0) + tokens;
+  };
   for (const step of steps) {
     const usage = step.providerMetadata?.anthropic?.usage as
       | { cache_creation?: AnthropicCacheCreation }
       | undefined;
     const created = usage?.cache_creation;
-    if (typeof created?.ephemeral_5m_input_tokens === "number") {
-      m5 = (m5 ?? 0) + created.ephemeral_5m_input_tokens;
-    }
-    if (typeof created?.ephemeral_1h_input_tokens === "number") {
-      h1 = (h1 ?? 0) + created.ephemeral_1h_input_tokens;
+    add("5m", created?.ephemeral_5m_input_tokens);
+    add("1h", created?.ephemeral_1h_input_tokens);
+    const bedrock = step.providerMetadata?.bedrock?.usage as
+      | { cacheDetails?: Array<{ inputTokens?: number; ttl?: string }> }
+      | undefined;
+    for (const detail of bedrock?.cacheDetails ?? []) {
+      add(detail.ttl, detail.inputTokens);
     }
   }
   return { cacheWrite5mTokens: m5, cacheWrite1hTokens: h1 };

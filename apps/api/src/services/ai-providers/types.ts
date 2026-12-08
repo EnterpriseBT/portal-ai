@@ -19,6 +19,11 @@ export type ProviderOptions = NonNullable<
 
 export type CacheTtl = "5m" | "1h";
 
+/** The part of a google-auth-library client Vertex uses. */
+export interface GoogleAuthClient {
+  getAccessToken(): Promise<{ token?: string | null }>;
+}
+
 export interface ProviderOptionsMapper {
   /** Provider options for a role's reasoning on `entry`, or null when the
    *  type drops it. */
@@ -38,6 +43,9 @@ export interface ProviderBuildOptions {
   env: Readonly<Record<string, string | undefined>>;
   /** Set only under test; operator endpoints use the global fetch. */
   fetch?: typeof globalThis.fetch;
+  /** Set only under test: a Google auth client standing in for the key file
+   *  or ADC, so no token request leaves the process. */
+  googleAuthClient?: GoogleAuthClient;
   /** The entry's structured-output mode (openai-compatible builds one
    *  provider per mode). */
   structuredOutput: AiCatalogEntry["capabilities"]["structuredOutput"];

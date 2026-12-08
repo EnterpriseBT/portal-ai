@@ -2,14 +2,14 @@
  * The provider registry (#1176): one SDK provider per connection, built on
  * first use (#579) and memoized; each connection type's options mapper; and
  * the rule that operator endpoints never go through guardedFetch.
- * Spec cases 9–12 (anthropic, openai, azure, openai-compatible).
+ * Spec cases 9–12, every connection type.
  */
 import { describe, it, expect, afterEach } from "@jest/globals";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AI_MODEL_ROLES } from "@portalai/core/registries";
+import { AI_CONNECTION_TYPES } from "@portalai/core/registries";
 
 import {
   resolveAiConfig,
@@ -17,6 +17,11 @@ import {
   type AiCatalogEntry,
 } from "../../../config/ai-catalog.config.js";
 import { buildAnthropicSettings } from "../../../services/ai-providers/anthropic.provider.js";
+import { buildBedrockSettings } from "../../../services/ai-providers/bedrock.provider.js";
+import {
+  GEMINI_THINKING_BUDGET,
+  vertexAuthOptions,
+} from "../../../services/ai-providers/vertex.provider.js";
 import { ProviderRegistry } from "../../../services/ai-providers/provider-registry.js";
 import { anthropicText, stubEndpoint } from "./stub-endpoint.js";
 
@@ -82,32 +87,10 @@ describe("ProviderRegistry (case 9)", () => {
     else process.env.ANTHROPIC_API_KEY = saved;
   });
 
-  it("refuses a connection type with no adapter yet, by name", () => {
-    const bedrock = resolveAiConfig({
-      AI_CONNECTIONS: JSON.stringify([
-        { id: "aws", type: "bedrock", region: "us-east-1" },
-      ]),
-      AI_MODEL_CATALOG: JSON.stringify([
-        ...config.catalog,
-        {
-          id: "b",
-          connection: "aws",
-          model: "us.anthropic.claude-sonnet-4-6",
-          displayName: "B",
-          roles: [...AI_MODEL_ROLES],
-          capabilities: {
-            tools: true,
-            streaming: true,
-            structuredOutput: "native",
-            contextTokens: 200000,
-          },
-        },
-      ]),
-    }).config;
-    const b = bedrock.catalog.find((e) => e.id === "b")!;
-    expect(() => ProviderRegistry.languageModel(b, bedrock)).toThrow(
-      'No provider adapter for connection type "bedrock".'
-    );
+  it("has an adapter for every connection type", () => {
+    for (const type of AI_CONNECTION_TYPES) {
+      expect(() => ProviderRegistry.mapper(type)).not.toThrow();
+    }
   });
 });
 
@@ -277,8 +260,115 @@ describe("options mappers (case 11)", () => {
     ).toEqual([]);
   });
 
+  const on = (model: string, reasoning: boolean) => ({
+    ...base,
+    model,
+    capabilities: { ...base.capabilities, reasoning },
+  });
+
+  it("bedrock: Claude gets adaptive thinking with effort and a default cache point", () => {
+    const m = ProviderRegistry.mapper("bedrock");
+    const claude = on("us.anthropic.claude-sonnet-4-6", false);
+    expect(m.reasoning("max", claude)).toEqual({
+      bedrock: {
+        reasoningConfig: { type: "adaptive", maxReasoningEffort: "max" },
+      },
+    });
+    expect(m.cacheMarker("1h", claude)).toEqual({
+      bedrock: { cachePoint: { type: "default" } },
+    });
+    expect(m.drops(claude)).toEqual([
+      `Model "claude-sonnet-4-6" (bedrock connection "anthropic") drops: agent 1h cache TTL (sent at Bedrock's default).`,
+    ]);
+  });
+
+  it("bedrock: another model gets effort only when it reasons, and no cache point", () => {
+    const m = ProviderRegistry.mapper("bedrock");
+    expect(m.reasoning("low", on("amazon.nova-pro-v1:0", true))).toEqual({
+      bedrock: { reasoningConfig: { maxReasoningEffort: "low" } },
+    });
+    expect(m.reasoning("low", on("amazon.nova-pro-v1:0", false))).toBeNull();
+    expect(m.cacheMarker("5m", on("amazon.nova-pro-v1:0", true))).toBeNull();
+  });
+
+  it("vertex: Claude takes Anthropic's options; Gemini a thinking budget and no marker", () => {
+    const m = ProviderRegistry.mapper("vertex");
+    const claude = on("claude-sonnet-4-6", false);
+    expect(m.reasoning("high", claude)).toEqual(
+      ProviderRegistry.mapper("anthropic").reasoning("high", claude)
+    );
+    expect(m.cacheMarker("1h", claude)).toEqual(
+      ProviderRegistry.mapper("anthropic").cacheMarker("1h", claude)
+    );
+    expect(m.drops(claude)).toEqual([]);
+    const gemini = on("gemini-2.5-pro", true);
+    for (const level of ["low", "medium", "high", "max"] as const) {
+      expect(m.reasoning(level, gemini)).toEqual({
+        google: {
+          thinkingConfig: { thinkingBudget: GEMINI_THINKING_BUDGET[level] },
+        },
+      });
+    }
+    expect(m.reasoning("high", on("gemini-2.5-pro", false))).toBeNull();
+    expect(m.cacheMarker("5m", gemini)).toBeNull();
+  });
+
   it("reports no drop warnings for the default catalog", () => {
     expect(ProviderRegistry.dropWarnings(config)).toEqual([]);
+  });
+});
+
+describe("cloud credentials", () => {
+  const bedrock = {
+    id: "aws",
+    type: "bedrock" as const,
+    region: "eu-west-1",
+  };
+
+  it("bedrock: signs with the named keys when the connection names them", () => {
+    const settings = buildBedrockSettings(
+      {
+        ...bedrock,
+        accessKeyIdEnv: "ID",
+        secretAccessKeyEnv: "SECRET",
+        sessionTokenEnv: "TOKEN",
+      },
+      { env: { ID: "AKID", SECRET: "s", TOKEN: "t" } }
+    );
+    expect(settings).toEqual({
+      region: "eu-west-1",
+      accessKeyId: "AKID",
+      secretAccessKey: "s",
+      sessionToken: "t",
+    });
+  });
+
+  it("bedrock: otherwise uses the default AWS chain, resolved per request (not at build)", () => {
+    const settings = buildBedrockSettings(bedrock, { env: {} });
+    expect(settings.region).toBe("eu-west-1");
+    expect(settings.accessKeyId).toBeUndefined();
+    expect(typeof settings.credentialProvider).toBe("function");
+  });
+
+  const vertex = {
+    id: "gc",
+    type: "vertex" as const,
+    project: "p",
+    location: "us-east5",
+  };
+
+  it("vertex: reads the key file from the variable the connection names", () => {
+    const key = { type: "service_account", client_email: "a@b" };
+    expect(
+      vertexAuthOptions(
+        { ...vertex, credentialsJsonEnv: "KEY" },
+        { env: { KEY: JSON.stringify(key) } }
+      )
+    ).toEqual({ credentials: key });
+  });
+
+  it("vertex: otherwise uses Application Default Credentials", () => {
+    expect(vertexAuthOptions(vertex, { env: {} })).toEqual({});
   });
 });
 

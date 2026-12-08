@@ -676,6 +676,35 @@ describe("named secrets (case 8)", () => {
     }
   );
 
+  it.each([
+    ["a path", "/etc/keys/vertex.json"],
+    [
+      "JSON with no type",
+      '{"private_key":"-----BEGIN PRIVATE KEY-----SECRETKEY"}',
+    ],
+  ])(
+    "refuses a Vertex credential that is %s, without echoing it",
+    (_, value) => {
+      const message = problemsOf({
+        GCP_KEY: value,
+        AI_CONNECTIONS: JSON.stringify([
+          {
+            id: "gc",
+            type: "vertex",
+            project: "p",
+            location: "us-east5",
+            credentialsJsonEnv: "GCP_KEY",
+          },
+        ]),
+      });
+      expect(message).toMatch(
+        /GCP_KEY for its credential, but it isn't a Google credentials JSON/
+      );
+      expect(message).not.toContain("SECRETKEY");
+      expect(message).not.toContain("/etc/keys");
+    }
+  );
+
   it("names the variable, never a value", () => {
     const message = problemsOf({
       AWS_ID: "AKIASECRETVALUE",

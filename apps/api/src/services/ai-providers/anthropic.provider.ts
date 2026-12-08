@@ -29,7 +29,11 @@ export function buildAnthropicSettings(
   };
 }
 
-const mapper: Pick<ProviderOptionsMapper, "reasoning" | "cacheMarker"> = {
+/** Anthropic's options; Vertex's Claude models take them as-is. */
+export const anthropicMapper: Pick<
+  ProviderOptionsMapper,
+  "reasoning" | "cacheMarker"
+> = {
   reasoning: (reasoning) => ({
     anthropic: { thinking: { type: "adaptive" }, effort: reasoning },
   }),
@@ -46,7 +50,7 @@ export const anthropicAdapter: ProviderAdapter<AnthropicConnection> = {
     return (model) => provider(model);
   },
   mapper: {
-    ...mapper,
-    drops: (entry) => droppedSettings("anthropic", mapper, entry),
+    ...anthropicMapper,
+    drops: (entry) => droppedSettings("anthropic", anthropicMapper, entry),
   },
 };

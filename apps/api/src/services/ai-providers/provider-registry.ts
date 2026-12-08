@@ -18,9 +18,12 @@ import {
 } from "../../config/ai-catalog.config.js";
 import { anthropicAdapter } from "./anthropic.provider.js";
 import { azureAdapter } from "./azure.provider.js";
+import { bedrockAdapter } from "./bedrock.provider.js";
 import { openAiCompatibleAdapter } from "./openai-compatible.provider.js";
 import { openAiAdapter } from "./openai.provider.js";
+import { vertexAdapter } from "./vertex.provider.js";
 import type {
+  GoogleAuthClient,
   ModelFactory,
   ProviderAdapter,
   ProviderOptionsMapper,
@@ -31,10 +34,13 @@ const ADAPTERS: Partial<Record<AiConnectionType, ProviderAdapter>> = {
   openai: openAiAdapter as ProviderAdapter,
   azure: azureAdapter as ProviderAdapter,
   "openai-compatible": openAiCompatibleAdapter as ProviderAdapter,
+  bedrock: bedrockAdapter as ProviderAdapter,
+  vertex: vertexAdapter as ProviderAdapter,
 };
 
 const factories = new Map<string, ModelFactory>();
 let testFetch: typeof globalThis.fetch | undefined;
+let testGoogleAuth: GoogleAuthClient | undefined;
 const testMappers = new Map<AiConnectionType, ProviderOptionsMapper>();
 
 function adapter(type: AiConnectionType): ProviderAdapter {
@@ -63,6 +69,7 @@ export class ProviderRegistry {
         env: process.env,
         structuredOutput: mode,
         ...(testFetch ? { fetch: testFetch } : {}),
+        ...(testGoogleAuth ? { googleAuthClient: testGoogleAuth } : {}),
       });
       factories.set(key, factory);
     }
@@ -90,6 +97,13 @@ export class ProviderRegistry {
   /** Tests: every provider built after this uses `fetch`; clears the memo. */
   static setFetchForTesting(fetch: typeof globalThis.fetch | undefined): void {
     testFetch = fetch;
+    factories.clear();
+  }
+
+  /** Tests: Vertex providers built after this authenticate with `client`;
+   *  clears the memo. */
+  static setGoogleAuthForTesting(client: GoogleAuthClient | undefined): void {
+    testGoogleAuth = client;
     factories.clear();
   }
 

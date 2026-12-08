@@ -3,6 +3,8 @@
  * provider's `fetch` (ProviderRegistry.setFetchForTesting), it records every
  * request and answers with a responder in that provider's response shape.
  */
+import { EventStreamCodec } from "@smithy/eventstream-codec";
+import { fromUtf8, toUtf8 } from "@smithy/util-utf8";
 
 export interface RecordedRequest {
   url: string;
@@ -287,3 +289,100 @@ export const chatToolStream = (
     [null, "[DONE]"],
   ]);
 };
+
+// ─── Amazon Bedrock Converse ────────────────────────────────────────────────
+
+const BEDROCK_USAGE = { inputTokens: 10, outputTokens: 2, totalTokens: 12 };
+
+/** A Converse reply: text, or a tool use (the SDK's forced `json` tool for
+ *  structured output on Claude). */
+export const bedrockReply = (
+  content: { text: string } | { tool: string; input: Record<string, unknown> }
+): Response =>
+  json({
+    output: {
+      message: {
+        role: "assistant",
+        content: [
+          "text" in content
+            ? { text: content.text }
+            : {
+                toolUse: {
+                  toolUseId: "tooluse_stub",
+                  name: content.tool,
+                  input: content.input,
+                },
+              },
+        ],
+      },
+    },
+    stopReason: "text" in content ? "end_turn" : "tool_use",
+    usage: BEDROCK_USAGE,
+    metrics: { latencyMs: 1 },
+  });
+
+const codec = new EventStreamCodec(toUtf8, fromUtf8);
+
+/** One AWS event-stream frame carrying `body` as event `type`. */
+const frame = (type: string, body: unknown): Uint8Array =>
+  codec.encode({
+    headers: {
+      ":message-type": { type: "string", value: "event" },
+      ":event-type": { type: "string", value: type },
+      ":content-type": { type: "string", value: "application/json" },
+    },
+    body: fromUtf8(JSON.stringify(body)),
+  });
+
+export const bedrockToolStream = (
+  name: string,
+  input: Record<string, unknown>
+): Response => {
+  const frames = [
+    frame("messageStart", { role: "assistant" }),
+    frame("contentBlockStart", {
+      contentBlockIndex: 0,
+      start: { toolUse: { toolUseId: "tooluse_stub", name } },
+    }),
+    frame("contentBlockDelta", {
+      contentBlockIndex: 0,
+      delta: { toolUse: { input: JSON.stringify(input) } },
+    }),
+    frame("contentBlockStop", { contentBlockIndex: 0 }),
+    frame("messageStop", { stopReason: "tool_use" }),
+    frame("metadata", { usage: BEDROCK_USAGE, metrics: { latencyMs: 1 } }),
+  ];
+  const bytes = new Uint8Array(frames.reduce((n, f) => n + f.length, 0));
+  let at = 0;
+  for (const f of frames) {
+    bytes.set(f, at);
+    at += f.length;
+  }
+  return new Response(bytes, {
+    headers: { "content-type": "application/vnd.amazon.eventstream" },
+  });
+};
+
+// ─── Vertex Gemini generateContent ──────────────────────────────────────────
+
+const GEMINI_USAGE = {
+  promptTokenCount: 10,
+  candidatesTokenCount: 2,
+  totalTokenCount: 12,
+};
+
+const geminiResponse = (parts: unknown[]) => ({
+  candidates: [
+    { content: { role: "model", parts }, finishReason: "STOP", index: 0 },
+  ],
+  usageMetadata: GEMINI_USAGE,
+});
+
+export const geminiText = (text: string): Response =>
+  json(geminiResponse([{ text }]));
+
+export const geminiToolStream = (
+  name: string,
+  input: Record<string, unknown>
+): Response =>
+  sse([[null, geminiResponse([{ functionCall: { name, args: input } }])]]);

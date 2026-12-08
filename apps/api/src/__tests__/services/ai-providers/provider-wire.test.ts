@@ -2,7 +2,7 @@
  * Provider wire tests (#1176): each connection type's requests, as sent, to
  * a stub at the connection's host. Calls go through AiService, so the role's
  * settings, cache plan and the registry are all on the path.
- * Spec cases 13, 14 and 16 (anthropic, openai, azure, openai-compatible).
+ * Spec cases 13–16, every connection type.
  */
 import {
   describe,
@@ -20,18 +20,24 @@ import { AI_MODEL_ROLES } from "@portalai/core/registries";
 import {
   anthropicText,
   anthropicToolStream,
+  bedrockReply,
+  bedrockToolStream,
+  geminiText,
+  geminiToolStream,
   chatText,
   chatToolStream,
   responsesText,
   responsesToolStream,
+  json,
   stubEndpoint,
   type RecordedRequest,
   type StubEndpoint,
 } from "./stub-endpoint.js";
 
+const logInfo = jest.fn();
 jest.unstable_mockModule("../../../utils/logger.util.js", () => ({
   createLogger: () => ({
-    info: jest.fn(),
+    info: logInfo,
     warn: jest.fn(),
     error: jest.fn(),
     debug: jest.fn(),
@@ -50,10 +56,12 @@ const KEY_VAR = "STUB_PROVIDER_KEY";
 function useConnection(
   connection: Record<string, unknown>,
   model: string,
-  capabilities: Record<string, unknown> = {}
+  capabilities: Record<string, unknown> = {},
+  secrets: Record<string, string> = {}
 ) {
   const env: Record<string, string> = {
     [KEY_VAR]: "stub-key",
+    ...secrets,
     AI_CONNECTIONS: JSON.stringify([connection]),
     AI_MODEL_CATALOG: JSON.stringify([
       {
@@ -426,5 +434,312 @@ describe("every role on one in-cluster endpoint (case 16)", () => {
     expect(new Set(stub.requests.map((r) => r.host))).toEqual(
       new Set(["llm.cluster.local:8000"])
     );
+  });
+});
+
+// ─── Bedrock ────────────────────────────────────────────────────────────────
+
+describe("bedrock", () => {
+  // Named static keys: the default AWS credential chain never runs here.
+  const BEDROCK = {
+    id: "aws",
+    type: "bedrock",
+    region: "us-east-1",
+    accessKeyIdEnv: "STUB_AWS_ID",
+    secretAccessKeyEnv: "STUB_AWS_SECRET",
+  };
+  const CLAUDE = "us.anthropic.claude-sonnet-4-6";
+  const HOST = "bedrock-runtime.us-east-1.amazonaws.com";
+
+  beforeEach(() => {
+    process.env.STUB_AWS_ID = "AKIDSTUBEXAMPLE";
+    process.env.STUB_AWS_SECRET = "stub-secret";
+    useConnection(
+      BEDROCK,
+      CLAUDE,
+      {},
+      { STUB_AWS_ID: "AKIDSTUBEXAMPLE", STUB_AWS_SECRET: "stub-secret" }
+    );
+  });
+
+  afterEach(() => {
+    delete process.env.STUB_AWS_ID;
+    delete process.env.STUB_AWS_SECRET;
+  });
+
+  type ConverseBody = {
+    system: Array<Record<string, unknown>>;
+    messages: Array<{ content: Array<Record<string, unknown>> }>;
+    toolConfig?: { tools: Array<Record<string, unknown>> };
+    additionalModelRequestFields?: Record<string, unknown>;
+  };
+
+  it("signs generateText with the named keys, and sends Claude's thinking, effort and cache point (case 15)", async () => {
+    stub = stubEndpoint(() => bedrockReply({ text: "hello" }));
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    const { result } = await AiService.generateText({
+      role: "chart_codegen",
+      system: "sys",
+      prompt: "p",
+    });
+    expect(result.text).toBe("hello");
+    const request = stub.requests[0];
+    expect(request.host).toBe(HOST);
+    expect(new URL(request.url).pathname).toBe(`/model/${CLAUDE}/converse`);
+    expect(request.headers.authorization).toMatch(
+      /^AWS4-HMAC-SHA256 Credential=AKIDSTUBEXAMPLE\//
+    );
+    const body = request.body as ConverseBody;
+    expect(body.additionalModelRequestFields).toEqual({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "high" },
+    });
+    expect(body.system).toEqual([
+      { text: "sys" },
+      { cachePoint: { type: "default" } },
+    ]);
+  });
+
+  it("streams a tool call, with cache points after the system prompt and on the tail, none on a tool", async () => {
+    stub = stubEndpoint(() => bedrockToolStream("lookup", { q: "x" }));
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    const { result } = AiService.stream({
+      role: "agent",
+      system: "sys",
+      messages: [
+        { role: "user", content: "q1" },
+        { role: "assistant", content: "a1" },
+        { role: "user", content: "q2" },
+      ],
+      tools: lookup,
+      settledMessages: 2,
+    });
+    const calls = await result.toolCalls;
+    expect(calls.map((t) => [t.toolName, t.input])).toEqual([
+      ["lookup", { q: "x" }],
+    ]);
+    const request = stub.requests[0];
+    expect(new URL(request.url).pathname).toBe(
+      `/model/${CLAUDE}/converse-stream`
+    );
+    const body = request.body as ConverseBody;
+    expect(body.system.at(-1)).toEqual({ cachePoint: { type: "default" } });
+    expect(body.messages.at(-1)?.content.at(-1)).toEqual({
+      cachePoint: { type: "default" },
+    });
+    expect(JSON.stringify(body.toolConfig)).not.toMatch(/cachePoint/);
+  });
+
+  it("answers generateObject on Claude 4.6 through the SDK's forced json tool (Key decision 6)", async () => {
+    stub = stubEndpoint(() =>
+      bedrockReply({ tool: "json", input: { answer: "a" } })
+    );
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    const { result } = await AiService.generateObject({
+      role: "view_filter_suggester",
+      schema: z.object({ answer: z.string() }),
+      prompt: "p",
+    });
+    expect(result.object).toEqual({ answer: "a" });
+    const body = stub.requests[0].body as ConverseBody & {
+      toolConfig: { toolChoice: unknown };
+    };
+    expect(
+      body.toolConfig.tools.map((t) => (t.toolSpec as { name: string }).name)
+    ).toEqual(["json"]);
+    expect(body.toolConfig.toolChoice).toEqual({ any: {} });
+    expect(body.additionalModelRequestFields?.output_config).toBeUndefined();
+  });
+
+  it("logs Bedrock's cache writes by TTL", async () => {
+    logInfo.mockClear();
+    stub = stubEndpoint(() =>
+      json({
+        output: { message: { role: "assistant", content: [{ text: "x" }] } },
+        stopReason: "end_turn",
+        usage: {
+          inputTokens: 1000,
+          outputTokens: 2,
+          totalTokens: 1002,
+          cacheWriteInputTokens: 900,
+          cacheDetails: [{ inputTokens: 900, ttl: "5m" }],
+        },
+        metrics: { latencyMs: 1 },
+      })
+    );
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    await AiService.generateText({
+      role: "chart_codegen",
+      system: "sys",
+      prompt: "p",
+    });
+    const usage = logInfo.mock.calls
+      .map((c) => c[0] as Record<string, unknown>)
+      .find((p) => p?.event === "ai.usage");
+    expect(usage).toMatchObject({
+      provider: "bedrock",
+      cacheWriteTokens: 900,
+      cacheWrite5mTokens: 900,
+      cacheWrite1hTokens: null,
+    });
+  });
+
+  it("sends a non-Claude model neither thinking nor cache points", async () => {
+    useConnection(
+      BEDROCK,
+      "amazon.nova-pro-v1:0",
+      { reasoning: false },
+      { STUB_AWS_ID: "AKIDSTUBEXAMPLE", STUB_AWS_SECRET: "stub-secret" }
+    );
+    stub = stubEndpoint(() => bedrockReply({ text: "hello" }));
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    await AiService.generateText({
+      role: "chart_codegen",
+      system: "sys",
+      prompt: "p",
+    });
+    const body = stub.requests[0].body as ConverseBody;
+    expect(JSON.stringify(body)).not.toMatch(/cachePoint|thinking|effort/);
+  });
+});
+
+// ─── Vertex ─────────────────────────────────────────────────────────────────
+
+describe("vertex", () => {
+  const VERTEX = {
+    id: "gc",
+    type: "vertex",
+    project: "stub-project",
+    location: "us-east5",
+  };
+  const HOST = "us-east5-aiplatform.googleapis.com";
+
+  beforeEach(() => {
+    ProviderRegistry.setGoogleAuthForTesting({
+      getAccessToken: async () => ({ token: "stub-token" }),
+    });
+  });
+
+  afterEach(() => {
+    ProviderRegistry.setGoogleAuthForTesting(undefined);
+  });
+
+  describe("Claude", () => {
+    const PATH =
+      "/v1/projects/stub-project/locations/us-east5/publishers/anthropic/models/claude-sonnet-4-6";
+
+    beforeEach(() => useConnection(VERTEX, "claude-sonnet-4-6"));
+
+    it("sends generateText with Anthropic's thinking, effort and cache marker (case 15)", async () => {
+      stub = stubEndpoint(() => anthropicText("hello"));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = await AiService.generateText({
+        role: "chart_codegen",
+        system: "sys",
+        prompt: "p",
+      });
+      expect(result.text).toBe("hello");
+      const request = stub.requests[0];
+      expect(request.host).toBe(HOST);
+      expect(new URL(request.url).pathname).toBe(`${PATH}:rawPredict`);
+      expect(request.headers.authorization).toBe("Bearer stub-token");
+      expect(request.body.thinking).toEqual({ type: "adaptive" });
+      expect(request.body.output_config).toEqual({ effort: "high" });
+      expect(
+        (request.body.system as Array<{ cache_control?: unknown }>)[0]
+          .cache_control
+      ).toEqual({ type: "ephemeral", ttl: "5m" });
+    });
+
+    it("streams a tool call with the tool marked for an hour", async () => {
+      stub = stubEndpoint(() => anthropicToolStream("lookup", { q: "x" }));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "sys",
+        messages: [{ role: "user", content: "q" }],
+        tools: lookup,
+      });
+      const calls = await result.toolCalls;
+      expect(calls.map((t) => t.toolName)).toEqual(["lookup"]);
+      expect(new URL(stub.requests[0].url).pathname).toBe(
+        `${PATH}:streamRawPredict`
+      );
+      expect(
+        (stub.requests[0].body.tools as Array<{ cache_control?: unknown }>).at(
+          -1
+        )?.cache_control
+      ).toEqual({ type: "ephemeral", ttl: "1h" });
+    });
+
+    it("parses generateObject", async () => {
+      stub = stubEndpoint(() => anthropicText('{"answer":"a"}'));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = await AiService.generateObject({
+        role: "view_filter_suggester",
+        schema: z.object({ answer: z.string() }),
+        prompt: "p",
+      });
+      expect(result.object).toEqual({ answer: "a" });
+    });
+  });
+
+  describe("Gemini", () => {
+    const PATH =
+      "/v1beta1/projects/stub-project/locations/us-east5/publishers/google/models/gemini-2.5-pro";
+
+    beforeEach(() => useConnection(VERTEX, "gemini-2.5-pro"));
+
+    it("sends generateText with a thinking budget and no cache marker", async () => {
+      stub = stubEndpoint(() => geminiText("hello"));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = await AiService.generateText({
+        role: "chart_codegen",
+        system: "sys",
+        prompt: "p",
+      });
+      expect(result.text).toBe("hello");
+      const request = stub.requests[0];
+      expect(request.host).toBe(HOST);
+      expect(new URL(request.url).pathname).toBe(`${PATH}:generateContent`);
+      expect(request.headers.authorization).toBe("Bearer stub-token");
+      expect(request.body.generationConfig).toMatchObject({
+        thinkingConfig: { thinkingBudget: 16_384 },
+      });
+      expect(JSON.stringify(request.body)).not.toMatch(CACHE_FIELDS);
+    });
+
+    it("streams a tool call", async () => {
+      stub = stubEndpoint(() => geminiToolStream("lookup", { q: "x" }));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = AiService.stream({
+        role: "agent",
+        system: "sys",
+        messages: [{ role: "user", content: "q" }],
+        tools: lookup,
+      });
+      const calls = await result.toolCalls;
+      expect(calls.map((t) => [t.toolName, t.input])).toEqual([
+        ["lookup", { q: "x" }],
+      ]);
+      expect(new URL(stub.requests[0].url).pathname).toBe(
+        `${PATH}:streamGenerateContent`
+      );
+      expect(JSON.stringify(stub.requests[0].body)).not.toMatch(CACHE_FIELDS);
+    });
+
+    it("sends generateObject as a JSON response schema and parses it", async () => {
+      stub = stubEndpoint(() => geminiText('{"answer":"a"}'));
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      const { result } = await AiService.generateObject({
+        role: "view_filter_suggester",
+        schema: z.object({ answer: z.string() }),
+        prompt: "p",
+      });
+      expect(result.object).toEqual({ answer: "a" });
+      expect(stub.requests[0].body.generationConfig).toMatchObject({
+        responseMimeType: "application/json",
+      });
+    });
   });
 });
