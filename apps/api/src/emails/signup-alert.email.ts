@@ -30,9 +30,13 @@ function utc(ms: number): string {
 export function renderSignupAlertEmail(
   input: SignupAlertEmailInput
 ): OutboundEmail {
-  const name = input.ownerName?.trim() ? headerSafe(input.ownerName) : null;
-  const email = input.ownerEmail?.trim() || null;
-  const who = name ?? email ?? "a new owner";
+  // Flatten first, then test: a value of only control characters is empty.
+  const name = headerSafe(input.ownerName ?? "") || null;
+  // The address isn't capped in the body (an address can run to 254).
+  const email = headerSafe(input.ownerEmail ?? "")
+    ? (input.ownerEmail ?? "").trim()
+    : null;
+  const who = name ?? (email && headerSafe(email)) ?? "a new owner";
   const subject = headerSafe(`New sign-up: ${headerName(who)}`);
 
   const rows: [string, string][] = [

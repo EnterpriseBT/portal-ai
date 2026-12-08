@@ -612,6 +612,17 @@ describe("ApplicationService.ensureProvisioned Integration Tests", () => {
       expect(arg.organization.tier).toBe("standard");
     });
 
+    it("an existing user re-provisioned after losing their last org sends none", async () => {
+      const auth0Sub = sub();
+      await DbService.repository.users.create(createUser(auth0Sub) as never);
+      const result = await ApplicationService.ensureProvisioned(
+        auth0Sub,
+        profileResolver()
+      );
+      expect(result.created).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
     it("signing in again sends no second alert", async () => {
       const auth0Sub = sub();
       await ApplicationService.ensureProvisioned(auth0Sub, profileResolver());

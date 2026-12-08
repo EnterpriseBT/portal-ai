@@ -49,6 +49,19 @@ describe("renderSignupAlertEmail", () => {
     expect(email.text).toContain("(no name)");
   });
 
+  it("treats a name or address of only control characters as missing", () => {
+    const email = renderSignupAlertEmail({ ...base, ownerName: "\u0000\r\n" });
+    expect(email.subject).toBe("New sign-up: sam@example.com");
+    expect(email.text).toContain("Owner: (no name)");
+    const none = renderSignupAlertEmail({
+      ...base,
+      ownerName: "\u0007",
+      ownerEmail: "\u0000",
+    });
+    expect(none.subject).toBe("New sign-up: a new owner");
+    expect(none.text).toContain("Email: (no email)");
+  });
+
   it("escapes HTML and flattens the subject", () => {
     const email = renderSignupAlertEmail({
       ...base,

@@ -415,13 +415,17 @@ export class ApplicationService {
       });
 
       // ── Sign-up alert (#1230; post-commit, never awaited) ──────────
-      // Only this branch: a self-serve sign-up that just provisioned a new
-      // org. Invitees, single-org joins and operator-created orgs return
-      // before here. notify never throws; the catch is belt and braces.
-      void SignupAlertService.notify({
-        user,
-        organization: provisioned.organization,
-      }).catch(() => undefined);
+      // Only a sign-up: this call created the user row (`profile` is set
+      // only then; the deny branch above never reaches here). An existing
+      // user re-provisioned after losing their last org is not a new lead.
+      // Invitees, single-org joins and operator-created orgs return before
+      // here. notify never throws; the catch is belt and braces.
+      if (profile) {
+        void SignupAlertService.notify({
+          user,
+          organization: provisioned.organization,
+        }).catch(() => undefined);
+      }
 
       return {
         user,
