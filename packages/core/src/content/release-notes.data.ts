@@ -8,6 +8,15 @@ import type { ReleaseNoteRecord } from "./release-notes.util.js";
 
 export const RELEASE_NOTES: readonly ReleaseNoteRecord[] = [
   {
+    version: "1.6.0",
+    date: "2026-12-08",
+    features: [
+      "Invitations can now be emailed straight to the person you invite, and Members shows whether each invitation email was delivered. You can still copy the link and send it yourself.",
+    ],
+    updates: [],
+    fixes: [],
+  },
+  {
     version: "1.5.0",
     date: "2026-12-05",
     features: [
