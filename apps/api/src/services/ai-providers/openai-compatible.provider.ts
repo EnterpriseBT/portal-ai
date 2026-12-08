@@ -4,7 +4,8 @@
  * gateway). An entry's `structuredOutput` picks the mode: `native` sends a
  * JSON schema, `json` asks for a JSON object and the AI SDK validates it.
  * Reasoning has no common wire form, and the server caches prefixes itself,
- * so both are dropped.
+ * so both are dropped. A stream asks for usage (`stream_options.include_usage`):
+ * without it the server sends none, and `ai.usage` logs no token counts.
  */
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 
@@ -32,6 +33,7 @@ export const openAiCompatibleAdapter: ProviderAdapter<CompatibleConnection> = {
       baseURL: connection.baseURL,
       ...(apiKey ? { apiKey } : {}),
       supportsStructuredOutputs: options.structuredOutput === "native",
+      includeUsage: true,
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
     return (model) => provider(model);

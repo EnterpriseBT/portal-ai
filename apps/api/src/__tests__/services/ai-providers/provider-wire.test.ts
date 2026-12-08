@@ -228,6 +228,8 @@ interface WireCase {
   /** The chart_codegen request's reasoning, as sent. */
   reasoning: (body: Record<string, unknown>) => unknown;
   reasoningExpected: unknown;
+  /** Chat-completions streams carry usage only when asked to. */
+  streamOptions?: unknown;
 }
 
 const OPENAI_FAMILY = {
@@ -289,6 +291,7 @@ const CASES: WireCase[] = [
     structuredExpected: "json_schema",
     reasoning: (b) => b.reasoning_effort ?? b.reasoning ?? null,
     reasoningExpected: null,
+    streamOptions: { include_usage: true },
   },
   {
     type: "openai-compatible (json, no key)",
@@ -308,6 +311,7 @@ const CASES: WireCase[] = [
     structuredExpected: "json_object",
     reasoning: (b) => b.reasoning_effort ?? b.reasoning ?? null,
     reasoningExpected: null,
+    streamOptions: { include_usage: true },
   },
 ];
 
@@ -364,6 +368,9 @@ describe.each(CASES)("$type", (c) => {
     ]);
     expectAt(stub.requests[0]);
     expect(stub.requests[0].body.stream).toBe(true);
+    if (c.streamOptions) {
+      expect(stub.requests[0].body.stream_options).toEqual(c.streamOptions);
+    }
   });
 
   it("sends generateObject in the entry's structured-output mode and parses the object", async () => {

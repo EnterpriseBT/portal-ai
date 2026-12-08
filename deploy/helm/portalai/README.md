@@ -264,6 +264,12 @@ OpenAI-compatible server).
   `structuredOutput` (`native` for a JSON-schema API, `json` for an
   `openai-compatible` server that only does JSON mode). The API can't check
   that a server actually does what you declare, so declare what you've tested.
+- **Start a self-hosted server with the context you declare.** An
+  `openai-compatible` server keeps its own context limit and silently cuts a
+  longer prompt, so a model can answer without ever seeing the question. An
+  agent turn's prompt is over 30,000 tokens before any conversation. Start
+  the server with at least the entry's `contextTokens`: `--max-model-len` on
+  vLLM, `OLLAMA_CONTEXT_LENGTH` on Ollama (whose default is 4,096).
 - **Pinning is yours.** An id names one model for good, since tiers and
   organizations' choices refer to it: a new version is a new entry, and an old
   one retires with `deprecated: { retiresOn: YYYY-MM-DD }`. The API refuses a
