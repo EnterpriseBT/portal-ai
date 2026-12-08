@@ -1,0 +1,98 @@
+/**
+ * One SDK provider per connection (#1176), built on first use and memoized,
+ * so an install that never calls a model creates no vendor client (#579).
+ * Operator endpoints are reached with the global fetch, never guardedFetch:
+ * they are configured by the operator, and an in-cluster endpoint is the
+ * point of a residency install.
+ */
+import type { LanguageModel } from "ai";
+
+import type { AiConnectionType } from "@portalai/core/registries";
+
+import {
+  entryConnection,
+  getAiConfig,
+  type AiCatalogEntry,
+  type AiConfig,
+  type AiConnection,
+} from "../../config/ai-catalog.config.js";
+import { anthropicAdapter } from "./anthropic.provider.js";
+import type {
+  ModelFactory,
+  ProviderAdapter,
+  ProviderOptionsMapper,
+} from "./types.js";
+
+const ADAPTERS: Partial<Record<AiConnectionType, ProviderAdapter>> = {
+  anthropic: anthropicAdapter as ProviderAdapter,
+};
+
+const factories = new Map<string, ModelFactory>();
+let testFetch: typeof globalThis.fetch | undefined;
+const testMappers = new Map<AiConnectionType, ProviderOptionsMapper>();
+
+function adapter(type: AiConnectionType): ProviderAdapter {
+  const found = ADAPTERS[type];
+  if (!found) {
+    throw new Error(`No provider adapter for connection type "${type}".`);
+  }
+  return found;
+}
+
+export class ProviderRegistry {
+  /** The language model serving `entry`, on its connection's provider. */
+  static languageModel(
+    entry: AiCatalogEntry,
+    config: AiConfig = getAiConfig()
+  ): LanguageModel {
+    const connection: AiConnection = entryConnection(entry, config);
+    const mode = entry.capabilities.structuredOutput;
+    const key =
+      connection.type === "openai-compatible"
+        ? `${connection.id}\u0000${mode}`
+        : connection.id;
+    let factory = factories.get(key);
+    if (!factory) {
+      factory = adapter(connection.type).build(connection, {
+        env: process.env,
+        structuredOutput: mode,
+        ...(testFetch ? { fetch: testFetch } : {}),
+      });
+      factories.set(key, factory);
+    }
+    return factory(entry.model);
+  }
+
+  /** How `type` maps reasoning and cache markers. */
+  static mapper(type: AiConnectionType): ProviderOptionsMapper {
+    return testMappers.get(type) ?? adapter(type).mapper;
+  }
+
+  /** Boot warnings: each setting a connection type drops, per entry. */
+  static dropWarnings(config: AiConfig): string[] {
+    return config.catalog.flatMap((entry) => {
+      const type = entryConnection(entry, config).type;
+      return ADAPTERS[type] ? ProviderRegistry.mapper(type).drops(entry) : [];
+    });
+  }
+
+  /** How many providers have been built (tests). */
+  static builtCount(): number {
+    return factories.size;
+  }
+
+  /** Tests: every provider built after this uses `fetch`; clears the memo. */
+  static setFetchForTesting(fetch: typeof globalThis.fetch | undefined): void {
+    testFetch = fetch;
+    factories.clear();
+  }
+
+  /** Tests: serve `type`'s options from `mapper` (undefined restores it). */
+  static setMapperForTesting(
+    type: AiConnectionType,
+    mapper: ProviderOptionsMapper | undefined
+  ): void {
+    if (mapper) testMappers.set(type, mapper);
+    else testMappers.delete(type);
+  }
+}

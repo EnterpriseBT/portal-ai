@@ -1,4 +1,3 @@
-import { createAnthropic } from "@ai-sdk/anthropic";
 import {
   APICallError,
   generateObject as sdkGenerateObject,
@@ -23,47 +22,14 @@ import {
   AI_ROLE_SETTINGS,
   roleCache,
   type AiCacheSettings,
-  type AiReasoning,
   type AiTimeout,
 } from "../config/ai-models.config.js";
 import { entryConnection, roleEntry } from "../config/ai-catalog.config.js";
-import { environment } from "../environment.js";
 import { createLogger } from "../utils/logger.util.js";
+import { ProviderRegistry } from "./ai-providers/provider-registry.js";
+import type { CacheTtl, ProviderOptions } from "./ai-providers/types.js";
 
 const aiLogger = createLogger({ module: "ai" });
-
-type AnthropicProvider = ReturnType<typeof createAnthropic>;
-type AnthropicSettings = NonNullable<Parameters<typeof createAnthropic>[0]>;
-
-/**
- * Build the Anthropic provider settings from environment (#567). When
- * `ANTHROPIC_BASE_URL` is set, the client routes through that prefix (a proxy
- * / self-hosted gateway seam for off-AWS / residency installs); unset leaves
- * the SDK default (https://api.anthropic.com/v1) untouched.
- */
-export function buildAnthropicSettings(
-  env: Pick<typeof environment, "ANTHROPIC_API_KEY" | "ANTHROPIC_BASE_URL">
-): AnthropicSettings {
-  return {
-    apiKey: env.ANTHROPIC_API_KEY,
-    ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}),
-  };
-}
-
-/**
- * The Anthropic provider, constructed lazily and memoized (#579). Building it
- * at module load would instantiate a vendor client on every boot — including
- * an agent-less `residency` install that never calls the model. Deferring
- * construction to first use means a residency deployment that doesn't use the
- * agent creates no outbound vendor client at boot. Behavior when the agent IS
- * used is identical.
- */
-let anthropicProvider: AnthropicProvider | undefined;
-export function getAnthropic(): AnthropicProvider {
-  return (anthropicProvider ??= createAnthropic(
-    buildAnthropicSettings(environment)
-  ));
-}
 
 // ─── Model roles (#1172) ────────────────────────────────────────────────────
 //
@@ -141,10 +107,6 @@ function classify(err: unknown): AiCallErrorKind {
   return "provider_error";
 }
 
-type ProviderOptions = NonNullable<
-  Parameters<typeof sdkGenerateText>[0]["providerOptions"]
->;
-
 export interface ResolvedModel {
   model: LanguageModel;
   callSettings: {
@@ -153,6 +115,9 @@ export interface ResolvedModel {
     providerOptions?: ProviderOptions;
   };
   attribution: AiAttribution;
+  /** The serving connection's cache marker for a TTL; null when it writes
+   *  none (#1176), and then the call gets no cache plan. */
+  cacheMarker: (ttl: CacheTtl) => ProviderOptions | null;
 }
 
 export interface AiCallContext {
@@ -164,12 +129,6 @@ export interface AiCallContext {
 
 /** Settings the AI service owns; a call site can't pass them. */
 type Managed = "model" | "maxRetries" | "timeout" | "providerOptions";
-
-function reasoningOptions(reasoning: AiReasoning): ProviderOptions {
-  return {
-    anthropic: { thinking: { type: "adaptive" }, effort: reasoning },
-  };
-}
 
 /** Absent counts log as null, never 0. */
 const count = (n: number | undefined): number | null => n ?? null;
@@ -291,27 +250,32 @@ export function cacheMarkers(args: {
   };
 }
 
-type CacheTtl = "5m" | "1h";
+/** A connection's cache marker for a TTL (non-null: a null marker means
+ *  the call has no cache plan at all). */
+type Marker = (ttl: CacheTtl) => ProviderOptions;
 
-/** `providerOptions` with Anthropic's cache marker added, everything else
- *  kept. */
+/** `providerOptions` with the marker merged in per provider key, everything
+ *  else kept. */
 function withCacheControl(
   options: ProviderOptions | undefined,
+  marker: Marker,
   ttl: CacheTtl
 ): ProviderOptions {
-  return {
-    ...options,
-    anthropic: {
-      ...options?.anthropic,
-      cacheControl: { type: "ephemeral", ttl },
-    },
-  };
+  const merged: ProviderOptions = { ...options };
+  for (const [provider, value] of Object.entries(marker(ttl))) {
+    merged[provider] = { ...options?.[provider], ...value };
+  }
+  return merged;
 }
 
 type SystemPrompt = string | SystemModelMessage | SystemModelMessage[];
 
 /** The system prompt as messages, the first marked. */
-function markSystem(system: SystemPrompt, ttl: CacheTtl): SystemModelMessage[] {
+function markSystem(
+  system: SystemPrompt,
+  marker: Marker,
+  ttl: CacheTtl
+): SystemModelMessage[] {
   const messages: SystemModelMessage[] =
     typeof system === "string"
       ? [{ role: "system", content: system }]
@@ -320,7 +284,10 @@ function markSystem(system: SystemPrompt, ttl: CacheTtl): SystemModelMessage[] {
         : [system];
   return messages.map((m, i) =>
     i === 0
-      ? { ...m, providerOptions: withCacheControl(m.providerOptions, ttl) }
+      ? {
+          ...m,
+          providerOptions: withCacheControl(m.providerOptions, marker, ttl),
+        }
       : m
   );
 }
@@ -343,10 +310,14 @@ function applyCachePlan<T extends CacheableCall>(
   role: AiModelRole,
   call: T,
   providerOptions: ProviderOptions | undefined,
-  settledMessages: number | undefined
+  settledMessages: number | undefined,
+  cacheMarker: (ttl: CacheTtl) => ProviderOptions | null
 ): { call: T; providerOptions: ProviderOptions | undefined } {
   const cache = roleCache(role);
-  if (!cache) return { call, providerOptions };
+  if (!cache || cacheMarker(cache.prefixTtl) === null) {
+    return { call, providerOptions };
+  }
+  const marker: Marker = (ttl) => cacheMarker(ttl) ?? {};
   const plan = cacheMarkers({
     cache,
     toolNames: Object.keys(call.tools ?? {}),
@@ -357,7 +328,7 @@ function applyCachePlan<T extends CacheableCall>(
   const conversationTtl = cache.conversationTtl ?? cache.prefixTtl;
   const marked: T = { ...call };
   if (plan.system && call.system !== undefined) {
-    marked.system = markSystem(call.system, cache.prefixTtl);
+    marked.system = markSystem(call.system, marker, cache.prefixTtl);
   }
   if (plan.tool !== null && call.tools) {
     const tool = call.tools[plan.tool];
@@ -367,6 +338,7 @@ function applyCachePlan<T extends CacheableCall>(
         ...tool,
         providerOptions: withCacheControl(
           tool.providerOptions,
+          marker,
           cache.prefixTtl
         ),
       },
@@ -379,6 +351,7 @@ function applyCachePlan<T extends CacheableCall>(
             ...m,
             providerOptions: withCacheControl(
               m.providerOptions,
+              marker,
               conversationTtl
             ),
           }
@@ -389,6 +362,7 @@ function applyCachePlan<T extends CacheableCall>(
     marked.prepareStep = markStep(
       call.prepareStep as PrepareStep | undefined,
       plan,
+      marker,
       cache.prefixTtl,
       conversationTtl
     );
@@ -413,6 +387,7 @@ type PrepareStep = (
 function markStep(
   prepare: PrepareStep | undefined,
   plan: CachePlan,
+  marker: Marker,
   prefixTtl: CacheTtl,
   conversationTtl: CacheTtl
 ): PrepareStep {
@@ -420,7 +395,10 @@ function markStep(
     const result = (await prepare?.(options)) ?? undefined;
     let step: PrepareStepResult = { ...result };
     if (plan.system && result?.system !== undefined) {
-      step = { ...step, system: markSystem(result.system, prefixTtl) };
+      step = {
+        ...step,
+        system: markSystem(result.system, marker, prefixTtl),
+      };
     }
     if (plan.tail) {
       const input = options.messages;
@@ -435,6 +413,7 @@ function markStep(
                   ...m,
                   providerOptions: withCacheControl(
                     m.providerOptions,
+                    marker,
                     conversationTtl
                   ),
                 }
@@ -508,7 +487,12 @@ export class AiService {
     const settings = AI_ROLE_SETTINGS[ctx.role];
     const entry = roleEntry(ctx.role);
     const connection = entryConnection(entry);
-    const model = testModels.get(ctx.role) ?? getAnthropic()(entry.model);
+    const mapper = ProviderRegistry.mapper(connection.type);
+    const model =
+      testModels.get(ctx.role) ?? ProviderRegistry.languageModel(entry);
+    const reasoning = settings.reasoning
+      ? mapper.reasoning(settings.reasoning, entry)
+      : null;
     return {
       model,
       callSettings: {
@@ -516,9 +500,7 @@ export class AiService {
           ? { timeout: settings.timeout }
           : {}),
         maxRetries: settings.maxRetries,
-        ...(settings.reasoning
-          ? { providerOptions: reasoningOptions(settings.reasoning) }
-          : {}),
+        ...(reasoning ? { providerOptions: reasoning } : {}),
       },
       attribution: {
         role: ctx.role,
@@ -527,6 +509,7 @@ export class AiService {
         provider: connection.type,
         account: "platform",
       },
+      cacheMarker: (ttl) => mapper.cacheMarker(ttl, entry),
     };
   }
 
@@ -567,15 +550,14 @@ export class AiService {
       settledMessages,
       ...callArgs
     } = args;
-    const { model, callSettings, attribution } = AiService.resolveModel({
-      role,
-      organizationId,
-    });
+    const { model, callSettings, attribution, cacheMarker } =
+      AiService.resolveModel({ role, organizationId });
     const cached = applyCachePlan(
       role,
       callArgs,
       callSettings.providerOptions,
-      settledMessages
+      settledMessages,
+      cacheMarker
     );
     const rest = cached.call;
     const started = Date.now();
@@ -619,12 +601,16 @@ export class AiService {
     attribution: AiAttribution;
   }> {
     const { role, organizationId, abortSignal, ...callArgs } = args;
-    const { model, callSettings, attribution } = AiService.resolveModel({
-      role,
-      organizationId,
-    });
+    const { model, callSettings, attribution, cacheMarker } =
+      AiService.resolveModel({ role, organizationId });
     const { timeout, providerOptions, ...settings } = callSettings;
-    const cached = applyCachePlan(role, callArgs, providerOptions, undefined);
+    const cached = applyCachePlan(
+      role,
+      callArgs,
+      providerOptions,
+      undefined,
+      cacheMarker
+    );
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);
     const started = Date.now();
     try {

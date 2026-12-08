@@ -36,6 +36,7 @@ import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
 import { createSmtpTransporter } from "./services/transports/smtp.transport.js";
 import { initAiConfig, roleEntry } from "./config/ai-catalog.config.js";
+import { ProviderRegistry } from "./services/ai-providers/provider-registry.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -104,7 +105,12 @@ async function start() {
   // rather than failing on the first model call.
   try {
     const { config, warnings } = initAiConfig(process.env);
-    for (const warning of warnings) logger.warn(warning);
+    for (const warning of [
+      ...warnings,
+      ...ProviderRegistry.dropWarnings(config),
+    ]) {
+      logger.warn(warning);
+    }
     logger.info(
       {
         aiModels: Object.fromEntries(
