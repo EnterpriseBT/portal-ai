@@ -224,7 +224,7 @@ ai:
       model: us.anthropic.claude-haiku-4-5-20251001-v1:0
       displayName: Claude Haiku 4.5 (Bedrock)
       roles: [spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
-      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 200000, reasoning: true }
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 200000, reasoning: false }
   roleDefaults:
     agent: gpt-oss-120b
     chart_codegen: gpt-oss-120b

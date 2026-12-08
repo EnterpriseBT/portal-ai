@@ -185,21 +185,27 @@ const CLAUDE_CAPABILITIES: AiCapabilities = {
   reasoning: true,
 };
 
-const claude = (id: string, displayName: string): AiCatalogEntry => ({
+const claude = (
+  id: string,
+  displayName: string,
+  reasoning = true
+): AiCatalogEntry => ({
   id,
   connection: DEFAULT_CONNECTION_ID,
   model: id,
   displayName,
   roles: [...AI_MODEL_ROLES],
-  capabilities: CLAUDE_CAPABILITIES,
+  capabilities: { ...CLAUDE_CAPABILITIES, reasoning },
   byoOnly: false,
 });
 
-/** The catalog when none is configured: #1172's three models, every role. */
+/** The catalog when none is configured: #1172's three models, every role.
+ *  Haiku 4.5 has no adaptive thinking, so a reasoning role on it runs
+ *  without (and boot names the drop) rather than failing each call. */
 export const DEFAULT_CATALOG: readonly AiCatalogEntry[] = [
   claude("claude-sonnet-4-6", "Claude Sonnet 4.6"),
   claude("claude-opus-4-8", "Claude Opus 4.8"),
-  claude("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
+  claude("claude-haiku-4-5-20251001", "Claude Haiku 4.5", false),
 ];
 
 export const DEFAULT_BYO_POLICY: AiByoPolicy = {

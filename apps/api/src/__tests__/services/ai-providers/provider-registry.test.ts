@@ -325,8 +325,10 @@ describe("options mappers (case 11)", () => {
     expect(m.cacheMarker("5m", gemini)).toBeNull();
   });
 
-  it("reports no drop warnings for the default catalog", () => {
-    expect(ProviderRegistry.dropWarnings(config)).toEqual([]);
+  it("default catalog: only Haiku's chart_codegen reasoning is dropped", () => {
+    expect(ProviderRegistry.dropWarnings(config)).toEqual([
+      `Model "claude-haiku-4-5-20251001" (anthropic connection "anthropic") drops: chart_codegen reasoning (high).`,
+    ]);
   });
 });
 
