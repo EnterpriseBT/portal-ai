@@ -29,14 +29,18 @@ export function buildAnthropicSettings(
   };
 }
 
-/** Anthropic's options; Vertex's Claude models take them as-is. */
+/** Anthropic's options; Vertex's Claude models take them as-is. Thinking
+ *  and effort only for an entry the operator declares as reasoning: a Claude
+ *  model without adaptive thinking refuses them, so a role's reasoning on it
+ *  is dropped (and named at boot) rather than failing every call. */
 export const anthropicMapper: Pick<
   ProviderOptionsMapper,
   "reasoning" | "cacheMarker"
 > = {
-  reasoning: (reasoning) => ({
-    anthropic: { thinking: { type: "adaptive" }, effort: reasoning },
-  }),
+  reasoning: (reasoning, entry) =>
+    entry.capabilities.reasoning
+      ? { anthropic: { thinking: { type: "adaptive" }, effort: reasoning } }
+      : null,
   cacheMarker: (ttl) => ({
     anthropic: { cacheControl: { type: "ephemeral", ttl } },
   }),

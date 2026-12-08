@@ -90,6 +90,8 @@ function classify(err: unknown): AiCallErrorKind {
   const inner = RetryError.isInstance(err) ? err.lastError : err;
   const name = (inner as { name?: unknown } | null)?.name;
   if (name === "TimeoutError" || name === "AbortError") return "timeout";
+  // Bedrock's default AWS chain found no usable identity (#1176).
+  if (name === "CredentialsProviderError") return "auth";
   if (APICallError.isInstance(inner)) {
     const status = inner.statusCode;
     if (status === 429 || status === 503 || status === 529)

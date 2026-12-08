@@ -429,6 +429,7 @@ export function resolveAiConfig(
   // Connections: the implicit Anthropic one unless an explicit one takes
   // its id. Its secret isn't checked: an install that never calls a model
   // boots without one, as before #1176.
+  const before = problems.length;
   const explicit =
     parseJsonVar(
       env,
@@ -436,6 +437,9 @@ export function resolveAiConfig(
       z.array(AiConnectionSchema),
       problems
     ) ?? [];
+  // A refused AI_CONNECTIONS is already reported; checking entries against
+  // the empty list it leaves would add a false line per entry.
+  const connectionsRefused = problems.length > before;
   for (const id of duplicates(explicit.map((c) => c.id))) {
     problems.push(
       `${AI_CONNECTIONS_ENV_VAR} lists connection "${id}" more than once.`
@@ -464,6 +468,7 @@ export function resolveAiConfig(
   for (const entry of catalog) {
     const connection = connections.get(entry.connection);
     if (!connection) {
+      if (connectionsRefused) continue;
       problems.push(
         `Model "${entry.id}" names connection "${entry.connection}", which ${AI_CONNECTIONS_ENV_VAR} doesn't define.`
       );

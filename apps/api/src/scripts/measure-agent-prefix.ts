@@ -22,7 +22,7 @@
  * The per-tool rows leave out the tool-use overhead every request with tools
  * pays once; it is reported as its own row, so the rows add up to the block.
  *
- * Exit codes: 0 measured · 1 API, input or model error · 2 no ANTHROPIC_API_KEY.
+ * Exit codes: 0 measured · 1 API, input or model error · 2 the agent connection's key variable (ANTHROPIC_API_KEY by default) unset.
  */
 import { readFileSync } from "node:fs";
 
@@ -84,24 +84,23 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    console.error("ANTHROPIC_API_KEY is not set (apps/api/.env).");
-    process.exit(2);
-  }
-
   const agentModel = roleEntry("agent");
-  if (entryConnection(agentModel).type !== "anthropic") {
+  const connection = entryConnection(agentModel);
+  if (connection.type !== "anthropic") {
     console.error(
       `The agent role's model (${agentModel.id}) is not an Anthropic model; count_tokens can't measure it.`
     );
     process.exit(1);
   }
+  // The agent's own connection: its key variable and base URL (#1176). The
+  // implicit one reads ANTHROPIC_API_KEY and ANTHROPIC_BASE_URL.
+  const apiKey = process.env[connection.apiKeyEnv];
+  if (!apiKey) {
+    console.error(`${connection.apiKeyEnv} is not set (apps/api/.env).`);
+    process.exit(2);
+  }
   MODEL = agentModel.model;
-  const baseUrl = (process.env.ANTHROPIC_BASE_URL || DEFAULT_BASE_URL).replace(
-    /\/+$/,
-    ""
-  );
+  const baseUrl = (connection.baseURL || DEFAULT_BASE_URL).replace(/\/+$/, "");
   COUNT_TOKENS_URL = `${baseUrl}/messages/count_tokens`;
 
   const dump = JSON.parse(readFileSync(dumpPath, "utf8")) as Dump;

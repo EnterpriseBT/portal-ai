@@ -257,6 +257,17 @@ describe("problems (case 3)", () => {
     expect(message).toMatch(/AI_CONNECTIONS is invalid at 0\.baseURL/);
   });
 
+  it("1. a refused AI_CONNECTIONS adds no line per entry naming its connections", () => {
+    const message = problemsOf({
+      ...TWO_CONNECTIONS,
+      AI_CONNECTIONS: JSON.stringify([
+        { id: "vllm", type: "openai-compatible" },
+      ]),
+    });
+    expect(message).toMatch(/AI_CONNECTIONS is invalid at 0\.baseURL/);
+    expect(message).not.toMatch(/doesn't define/);
+  });
+
   it("1. refuses an unknown key (strict)", () => {
     expect(
       problemsOf({

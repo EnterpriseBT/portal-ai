@@ -66,18 +66,18 @@ export function buildBedrockSettings(
 
 const mapper: Pick<ProviderOptionsMapper, "reasoning" | "cacheMarker"> = {
   reasoning: (reasoning, entry) =>
-    isClaude(entry)
-      ? {
-          bedrock: {
-            reasoningConfig: {
-              type: "adaptive",
-              maxReasoningEffort: reasoning,
+    !entry.capabilities.reasoning
+      ? null
+      : isClaude(entry)
+        ? {
+            bedrock: {
+              reasoningConfig: {
+                type: "adaptive",
+                maxReasoningEffort: reasoning,
+              },
             },
-          },
-        }
-      : entry.capabilities.reasoning
-        ? { bedrock: { reasoningConfig: { maxReasoningEffort: reasoning } } }
-        : null,
+          }
+        : { bedrock: { reasoningConfig: { maxReasoningEffort: reasoning } } },
   cacheMarker: (_ttl, entry) =>
     isClaude(entry) ? { bedrock: { cachePoint: { type: "default" } } } : null,
 };

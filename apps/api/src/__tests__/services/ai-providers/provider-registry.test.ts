@@ -210,7 +210,7 @@ describe("options mappers (case 11)", () => {
 
   it("anthropic: thinking and effort, an ephemeral marker per TTL, no drops", () => {
     const m = ProviderRegistry.mapper("anthropic");
-    expect(m.reasoning("high", base)).toEqual({
+    expect(m.reasoning("high", reasons)).toEqual({
       anthropic: { thinking: { type: "adaptive" }, effort: "high" },
     });
     expect(m.cacheMarker("5m", base)).toEqual({
@@ -219,7 +219,15 @@ describe("options mappers (case 11)", () => {
     expect(m.cacheMarker("1h", base)).toEqual({
       anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } },
     });
-    expect(m.drops(base)).toEqual([]);
+    expect(m.drops(reasons)).toEqual([]);
+  });
+
+  it("anthropic: no thinking for an entry declared as not reasoning, named at boot", () => {
+    const m = ProviderRegistry.mapper("anthropic");
+    expect(m.reasoning("high", plain)).toBeNull();
+    expect(m.drops(plain)).toEqual([
+      `Model "claude-sonnet-4-6" (anthropic connection "anthropic") drops: chart_codegen reasoning (high).`,
+    ]);
   });
 
   it.each<["openai" | "azure", "openai" | "azure"]>([
@@ -268,12 +276,15 @@ describe("options mappers (case 11)", () => {
 
   it("bedrock: Claude gets adaptive thinking with effort and a default cache point", () => {
     const m = ProviderRegistry.mapper("bedrock");
-    const claude = on("us.anthropic.claude-sonnet-4-6", false);
+    const claude = on("us.anthropic.claude-sonnet-4-6", true);
     expect(m.reasoning("max", claude)).toEqual({
       bedrock: {
         reasoningConfig: { type: "adaptive", maxReasoningEffort: "max" },
       },
     });
+    expect(
+      m.reasoning("max", on("us.anthropic.claude-sonnet-4-6", false))
+    ).toBeNull();
     expect(m.cacheMarker("1h", claude)).toEqual({
       bedrock: { cachePoint: { type: "default" } },
     });
@@ -293,10 +304,11 @@ describe("options mappers (case 11)", () => {
 
   it("vertex: Claude takes Anthropic's options; Gemini a thinking budget and no marker", () => {
     const m = ProviderRegistry.mapper("vertex");
-    const claude = on("claude-sonnet-4-6", false);
+    const claude = on("claude-sonnet-4-6", true);
     expect(m.reasoning("high", claude)).toEqual(
       ProviderRegistry.mapper("anthropic").reasoning("high", claude)
     );
+    expect(m.reasoning("high", on("claude-sonnet-4-6", false))).toBeNull();
     expect(m.cacheMarker("1h", claude)).toEqual(
       ProviderRegistry.mapper("anthropic").cacheMarker("1h", claude)
     );

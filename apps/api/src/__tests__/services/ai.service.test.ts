@@ -474,6 +474,13 @@ describe("AiService model roles (#1172)", () => {
       );
     });
 
+    it("classifies a missing AWS identity (Bedrock's credential chain) as auth", () => {
+      const err = Object.assign(new Error("Could not load credentials"), {
+        name: "CredentialsProviderError",
+      });
+      expect(kind(err)).toBe("auth");
+    });
+
     it("classifies timeouts and aborts", () => {
       expect(kind(new DOMException("t", "TimeoutError"))).toBe("timeout");
       expect(kind(new DOMException("a", "AbortError"))).toBe("timeout");
