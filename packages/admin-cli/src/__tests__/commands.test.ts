@@ -705,6 +705,13 @@ describe("member invite (#1184)", () => {
     const out = await invite(appDev, { email: false });
     expect(spawnerCalls[0].args).not.toContain("--send-email");
     expect(out.inviteUrl).toBe(LINK);
+    // #1238: nothing is sent, so no credentials are resolved or handed over,
+    // but the link still needs the env's web app URL.
+    expect(mocks.operatorAwsEnv).not.toHaveBeenCalled();
+    expect(spawnerCalls[0].env.AWS_ACCESS_KEY_ID).toBeUndefined();
+    expect(spawnerCalls[0].env.WEB_APP_URL).toBe(
+      "https://app-dev.portalsai.io"
+    );
   });
 
   it("with no email-from on the env, passes email off explicitly and still invites", async () => {

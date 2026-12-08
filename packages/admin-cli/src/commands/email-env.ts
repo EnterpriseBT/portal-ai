@@ -11,8 +11,8 @@
  * - `email-configuration-set` is optional (bounce statuses need it).
  * - `web-app-url` is required: an invitation link built on anything else
  *   can't be opened, so its absence is "not configured" (exit 3).
- * - When email is on, the operator's AWS credentials go over as env vars
- *   (#1238): the script loads apps/api's `.env`, whose placeholder AWS keys
+ * - When email is on and this run sends, the operator's AWS credentials go
+ *   over as env vars (#1238): the script loads apps/api's `.env`, whose placeholder AWS keys
  *   would otherwise shadow an `aws login` / profile / SSO session.
  *
  * Local envs read all of it from apps/api's `.env`.
@@ -40,7 +40,8 @@ async function optionalParam(
 }
 
 export async function appEmailEnv(
-  def: EnvironmentDefinition
+  def: EnvironmentDefinition,
+  opts: { send: boolean }
 ): Promise<Record<string, string>> {
   if (!def.aws) return {};
   const webAppUrl = await optionalParam(def, "web-app-url");
@@ -57,5 +58,6 @@ export async function appEmailEnv(
   env.SES_REGION = def.aws.region;
   const configurationSet = await optionalParam(def, "email-configuration-set");
   if (configurationSet) env.SES_CONFIGURATION_SET = configurationSet;
+  if (!opts.send) return env;
   return { ...env, ...(await operatorAwsEnv(def)) };
 }

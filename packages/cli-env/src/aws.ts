@@ -175,8 +175,8 @@ export async function getParam(
  * so the script acts as the identity the CLI authenticated as.
  *
  * Resolved through the SDK's default chain, as an SSM client resolves it for
- * the CLI's own reads. Any failure to resolve is the operator's credentials,
- * so it is ENV_NOT_AUTHORIZED.
+ * the CLI's own reads. A credential-shaped failure is ENV_NOT_AUTHORIZED,
+ * anything else ENV_INFRA_ERROR, as for every other read in this module.
  */
 export async function operatorAwsEnv(
   def: EnvironmentDefinition
@@ -191,20 +191,25 @@ export async function operatorAwsEnv(
   try {
     credentials = await client.config.credentials();
   } catch (err) {
-    throw new EnvNotAuthorizedError(
-      `No AWS credentials for ${def.name} — sign in (aws login / aws sso login) or set AWS_PROFILE`,
+    if (CREDENTIAL_ERROR_NAMES.has((err as Error)?.name ?? "")) {
+      throw new EnvNotAuthorizedError(
+        `No AWS credentials for ${def.name} — sign in (aws login / aws sso login) or set AWS_PROFILE`,
+        { cause: err }
+      );
+    }
+    throw new EnvInfraError(
+      `Failed to resolve AWS credentials for ${def.name}: ${(err as Error)?.message}`,
       { cause: err }
     );
   }
-  const env: Record<string, string> = {
+  return {
     AWS_ACCESS_KEY_ID: credentials.accessKeyId,
     AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+    // Always present: empty for long-lived keys, so a token left in the shell
+    // or in .env can't pair with them (the SDK reads "" as no token).
+    AWS_SESSION_TOKEN: credentials.sessionToken ?? "",
     AWS_REGION: aws.region,
   };
-  if (credentials.sessionToken) {
-    env.AWS_SESSION_TOKEN = credentials.sessionToken;
-  }
-  return env;
 }
 
 /**

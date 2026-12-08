@@ -118,7 +118,7 @@ export async function memberInvite(
     );
   }
   const operator = await beginMutation(def, flags, false);
-  const extraEnv = await appEmailEnv(def);
+  const extraEnv = await appEmailEnv(def, { send: opts.email !== false });
   const args = ["--org", orgId, "--email", email, "--role", opts.role];
   if (opts.email !== false) args.push("--send-email");
 

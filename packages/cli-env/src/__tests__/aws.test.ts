@@ -319,13 +319,15 @@ describe("operatorAwsEnv (#1238)", () => {
     expect(clientConfigs[0]).toMatchObject({ region: "us-east-1" });
   });
 
-  it("leaves out the session token for long-lived keys", async () => {
+  it("blanks the session token for long-lived keys, so a stale one can't pair with them", async () => {
     ssmCredentials.mockResolvedValue({
       accessKeyId: "AKIA-op",
       secretAccessKey: "secret-op",
     });
     const env = await operatorAwsEnv(appDev);
-    expect(env).not.toHaveProperty("AWS_SESSION_TOKEN");
+    // Present and empty: it overrides a token in the shell, dotenv won't
+    // fill it from .env, and the SDK reads an empty token as none.
+    expect(env.AWS_SESSION_TOKEN).toBe("");
     expect(env.AWS_ACCESS_KEY_ID).toBe("AKIA-op");
   });
 
@@ -338,11 +340,11 @@ describe("operatorAwsEnv (#1238)", () => {
     );
   });
 
-  it("refuses as not authorized whatever the provider throws", async () => {
-    ssmCredentials.mockRejectedValue(new Error("profile not found"));
-    await expect(operatorAwsEnv(appDev)).rejects.toBeInstanceOf(
-      EnvNotAuthorizedError
-    );
+  it("reports any other failure as infrastructure, not credentials", async () => {
+    const err = new Error("connect ETIMEDOUT");
+    err.name = "TimeoutError";
+    ssmCredentials.mockRejectedValue(err);
+    await expect(operatorAwsEnv(appDev)).rejects.toBeInstanceOf(EnvInfraError);
   });
 
   it("throws ENV_NOT_CONFIGURED for an env without AWS config", async () => {

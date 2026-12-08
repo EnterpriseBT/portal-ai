@@ -20,9 +20,9 @@ Options:
 - (c) **Chosen:** resolve the credentials in the CLI and inject them. The CLI already resolves them for its SSM reads, through the SDK's default chain, so the script uses exactly the identity the CLI authenticated as.
 
 Shape:
-- `cli-env` gains `operatorAwsEnv(def)`. It resolves the default chain through an SSM client's own `config.credentials()`, so no new dependency, and returns `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (when the session has one) and `AWS_REGION`.
-- When no credentials resolve, it throws `EnvNotAuthorizedError`, so the CLI exits 4 and names `aws login` / `AWS_PROFILE`.
-- `appEmailEnv` merges them in only when email is on (`email-from` is set). With email off, or with `--no-email`, the script needs no AWS access, so nothing is resolved.
+- `cli-env` gains `operatorAwsEnv(def)`. It resolves the default chain through an SSM client's own `config.credentials()`, so no new dependency, and returns `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` and `AWS_REGION`. The token is empty for long-lived keys, so a stale token in the shell or `.env` can't pair with them.
+- A credential-shaped failure throws `EnvNotAuthorizedError` (exit 4, naming `aws login` / `AWS_PROFILE`); anything else is `EnvInfraError` (exit 7), as for the module's other reads.
+- `appEmailEnv(def, { send })` merges them in only when email is on (`email-from` is set) and this run sends. With email off, or with `--no-email`, the script needs no AWS access, so nothing is resolved; `member invite --no-email` still gets `WEB_APP_URL` for the link.
 - Session credentials are short-lived. The script finishes in seconds, well within them.
 
 ## Plan — 1 slice
@@ -36,8 +36,8 @@ Shape:
 
 **Tests** (`npm run test:unit` in each package)
 - `packages/cli-env/src/__tests__/aws.test.ts`:
-  - maps resolved credentials to the four vars, omitting `AWS_SESSION_TOKEN` when the session has none;
-  - a provider error → `EnvNotAuthorizedError`;
+  - maps resolved credentials to the four vars, with an empty `AWS_SESSION_TOKEN` when the session has none;
+  - a credential-shaped provider error → `EnvNotAuthorizedError`, any other → `EnvInfraError`;
   - a local env → `EnvNotConfiguredError`.
 - `packages/admin-cli/src/__tests__/commands.test.ts`:
   - `member invite` and `org create` with SES on hand the script the operator's `AWS_*` vars;
