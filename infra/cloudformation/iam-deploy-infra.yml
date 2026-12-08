@@ -433,3 +433,128 @@ Resources:
               - "arn:aws:s3:::app.portalsai.io-access-logs"
               - "arn:aws:s3:::www.portalsai.io"
               - "arn:aws:s3:::www.portalsai.io-access-logs"
+
+  # ── dev: invitation email (#1184) ──────────────────────
+  # Its own policy because the infra policy above is at IAM's 6144-character
+  # managed-policy limit.
+  DeployDevEmailPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-dev-email
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # #1184: invitation email. Each env's backend stack owns its SES
+          # configuration set, its bounce-event topic and the topic's HTTPS
+          # subscription to the API.
+          # Dev also deploys portalai-dns-email, which owns the shared SES
+          # sending-domain identity.
+          - Sid: SesInvitationEmail
+            Effect: Allow
+            Action:
+              - ses:CreateConfigurationSet
+              - ses:DeleteConfigurationSet
+              - ses:GetConfigurationSet
+              - ses:PutConfigurationSetReputationOptions
+              - ses:PutConfigurationSetSuppressionOptions
+              - ses:PutConfigurationSetSendingOptions
+              - ses:PutConfigurationSetTrackingOptions
+              - ses:PutConfigurationSetDeliveryOptions
+              - ses:CreateConfigurationSetEventDestination
+              - ses:UpdateConfigurationSetEventDestination
+              - ses:DeleteConfigurationSetEventDestination
+              - ses:GetConfigurationSetEventDestinations
+              - ses:TagResource
+              - ses:UntagResource
+              - ses:ListTagsForResource
+              - ses:CreateEmailIdentity
+              - ses:DeleteEmailIdentity
+              - ses:GetEmailIdentity
+              - ses:PutEmailIdentityDkimAttributes
+              - ses:PutEmailIdentityDkimSigningAttributes
+              - ses:PutEmailIdentityMailFromAttributes
+              - ses:PutEmailIdentityFeedbackAttributes
+              - ses:PutEmailIdentityConfigurationSetAttributes
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-dev"
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/mail.portalsai.io"
+          - Sid: SnsSesEvents
+            Effect: Allow
+            Action:
+              - sns:CreateTopic
+              - sns:DeleteTopic
+              - sns:GetTopicAttributes
+              - sns:SetTopicAttributes
+              - sns:Subscribe
+              - sns:Unsubscribe
+              - sns:GetSubscriptionAttributes
+              - sns:SetSubscriptionAttributes
+              - sns:ListSubscriptionsByTopic
+              - sns:TagResource
+              - sns:UntagResource
+              - sns:ListTagsForResource
+            # Unsubscribe and the subscription reads name the subscription,
+            # whose ARN extends the topic's.
+            Resource:
+              - !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:portalai-dev-ses-events"
+              - !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:portalai-dev-ses-events:*"
+
+  # ── prod: invitation email (#1184) ──────────────────────
+  # Its own policy because the infra policy above is at IAM's 6144-character
+  # managed-policy limit.
+  DeployProdEmailPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-prod-email
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # #1184: invitation email. Each env's backend stack owns its SES
+          # configuration set, its bounce-event topic and the topic's HTTPS
+          # subscription to the API.
+          - Sid: SesInvitationEmail
+            Effect: Allow
+            Action:
+              - ses:CreateConfigurationSet
+              - ses:DeleteConfigurationSet
+              - ses:GetConfigurationSet
+              - ses:PutConfigurationSetReputationOptions
+              - ses:PutConfigurationSetSuppressionOptions
+              - ses:PutConfigurationSetSendingOptions
+              - ses:PutConfigurationSetTrackingOptions
+              - ses:PutConfigurationSetDeliveryOptions
+              - ses:CreateConfigurationSetEventDestination
+              - ses:UpdateConfigurationSetEventDestination
+              - ses:DeleteConfigurationSetEventDestination
+              - ses:GetConfigurationSetEventDestinations
+              - ses:TagResource
+              - ses:UntagResource
+              - ses:ListTagsForResource
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-prod"
+          - Sid: SnsSesEvents
+            Effect: Allow
+            Action:
+              - sns:CreateTopic
+              - sns:DeleteTopic
+              - sns:GetTopicAttributes
+              - sns:SetTopicAttributes
+              - sns:Subscribe
+              - sns:Unsubscribe
+              - sns:GetSubscriptionAttributes
+              - sns:SetSubscriptionAttributes
+              - sns:ListSubscriptionsByTopic
+              - sns:TagResource
+              - sns:UntagResource
+              - sns:ListTagsForResource
+            # Unsubscribe and the subscription reads name the subscription,
+            # whose ARN extends the topic's.
+            Resource:
+              - !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:portalai-prod-ses-events"
+              - !Sub "arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:portalai-prod-ses-events:*"

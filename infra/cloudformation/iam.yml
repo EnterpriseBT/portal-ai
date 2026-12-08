@@ -369,6 +369,20 @@ Resources:
             Condition:
               StringEquals:
                 iam:PassedToService: ecs-tasks.amazonaws.com
+          # #1184: `portalai member invite` and `org create` run the app's
+          # script on the operator's machine, which sends the email through
+          # SES with this session: the shared sending domain, this env's
+          # configuration set, the invitation From address only.
+          - Sid: SesSendInvitationEmail
+            Effect: Allow
+            Action:
+              - ses:SendEmail
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/mail.portalsai.io"
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-dev"
+            Condition:
+              StringEquals:
+                ses:FromAddress: invitations@mail.portalsai.io
 
   ProdOperatorWritePolicy:
     Type: AWS::IAM::ManagedPolicy
@@ -412,6 +426,20 @@ Resources:
             Condition:
               StringEquals:
                 iam:PassedToService: ecs-tasks.amazonaws.com
+          # #1184: `portalai member invite` and `org create` run the app's
+          # script on the operator's machine, which sends the email through
+          # SES with this session: the shared sending domain, this env's
+          # configuration set, the invitation From address only.
+          - Sid: SesSendInvitationEmail
+            Effect: Allow
+            Action:
+              - ses:SendEmail
+            Resource:
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/mail.portalsai.io"
+              - !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/portalai-prod"
+            Condition:
+              StringEquals:
+                ses:FromAddress: invitations@mail.portalsai.io
 
   # ══════════════════════════════════════════════════════════
   #  Operator roles — assumed by portalai-operator

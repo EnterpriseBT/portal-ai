@@ -146,6 +146,35 @@ export class InvitationsRepository extends Repository<
       .returning();
     return row as InvitationSelect | undefined;
   }
+
+  /**
+   * Rotate a pending invitation's link (#1184): the new token hash and
+   * expiry, written only while the row is still pending. A revoke or accept
+   * that lands between the caller's read and this write leaves the row alone
+   * and returns undefined, so a resend never issues, or emails, a link for an
+   * invitation that is no longer pending.
+   */
+  async rotateIfPending(
+    id: string,
+    patch: Pick<
+      InvitationSelect,
+      "tokenHash" | "expiresAt" | "updated" | "updatedBy"
+    >,
+    client: DbClient = db
+  ): Promise<InvitationSelect | undefined> {
+    const [row] = await (client as typeof db)
+      .update(this.table)
+      .set(patch)
+      .where(
+        and(
+          eq(invitations.id, id),
+          eq(invitations.status, "pending"),
+          isNull(invitations.deleted)
+        )
+      )
+      .returning();
+    return row as InvitationSelect | undefined;
+  }
 }
 
 /** Singleton instance — import this in services. */

@@ -48,6 +48,41 @@ PUBLIC_API_BASE_URL: {{ $ingressOrigin | quote }}
 {{ $key }}: {{ $value | quote }}
 {{- end }}
 {{- end }}
+{{- include "portalai.emailConfig" . }}
+{{- end }}
+
+{{- /*
+Invitation email (#1184): `email.*` as the API's env. Only set values render,
+and a key already in `config` keeps that value (it rendered above). With no
+provider, or "off", nothing renders and email is off.
+*/ -}}
+{{- define "portalai.emailConfig" -}}
+{{- $e := .Values.email | default dict }}
+{{- $provider := $e.provider | default "" }}
+{{- if and $provider (ne $provider "off") }}
+{{- $smtp := $e.smtp | default dict }}
+{{- $ses := $e.ses | default dict }}
+{{- $env := dict "EMAIL_PROVIDER" $provider "EMAIL_FROM" ($e.from | default "") "EMAIL_FROM_NAME" ($e.fromName | default "") }}
+{{- if eq $provider "smtp" }}
+{{- $_ := set $env "SMTP_HOST" ($smtp.host | default "") }}
+{{- $_ := set $env "SMTP_PORT" (toString ($smtp.port | default 587)) }}
+{{- $_ := set $env "SMTP_SECURITY" ($smtp.security | default "starttls") }}
+{{- $_ := set $env "SMTP_USER" ($smtp.user | default "") }}
+{{- if eq (toString $smtp.tlsRejectUnauthorized) "false" }}
+{{- $_ := set $env "SMTP_TLS_REJECT_UNAUTHORIZED" "false" }}
+{{- end }}
+{{- else if eq $provider "ses" }}
+{{- $_ := set $env "SES_REGION" ($ses.region | default "") }}
+{{- $_ := set $env "SES_CONFIGURATION_SET" ($ses.configurationSet | default "") }}
+{{- $_ := set $env "SES_EVENTS_TOPIC_ARN" ($ses.eventsTopicArn | default "") }}
+{{- end }}
+{{- range $key := keys $env | sortAlpha }}
+{{- $value := get $env $key }}
+{{- if and $value (not (hasKey $.Values.config $key)) }}
+{{ $key }}: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{- define "portalai.secretData" -}}

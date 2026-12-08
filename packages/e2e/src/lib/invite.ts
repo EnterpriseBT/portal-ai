@@ -24,6 +24,12 @@ export async function createInvitation(
   await dialog.getByLabel("Email").fill(opts.email);
   await dialog.getByLabel("Role").click();
   await page.getByRole("option", { name: opts.role, exact: true }).click();
+  // #1184: where the server can send email, don't: the spec reads the link
+  // from the copy-link panel, and the QA inboxes needn't collect invitations.
+  const emailIt = dialog.getByRole("checkbox", {
+    name: "Email the invitation",
+  });
+  if (await emailIt.count()) await emailIt.uncheck();
   await dialog.getByRole("button", { name: "Invite", exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
   const link = page.getByLabel("Invite link");

@@ -50,6 +50,11 @@ const EGRESS: Record<string, SubprocessorId> = {
   AWS_MARKETPLACE_REGION: "aws",
   // The demo org's custom toolpack: our own Lambda (#510), in our account.
   DEMO_TOOLPACK_URL: "aws",
+  // Email through Amazon SES in our account (#1184): the invitee's address
+  // and the message go to SES; bounce events come back through SNS.
+  SES_REGION: "aws",
+  SES_CONFIGURATION_SET: "aws",
+  SES_EVENTS_TOPIC_ARN: "aws",
 
   ANTHROPIC_API_KEY: "anthropic",
   ANTHROPIC_BASE_URL: "anthropic",
@@ -85,6 +90,10 @@ const RETENTION = "a retention window enforced in our own database";
 const CUSTOMER_IDP =
   "enterprise SSO against the customer's own identity provider, which they operate; not a Portals AI subprocessor";
 const DEV_ONLY = "local development and tests only; unset in deployed envs";
+const EMAIL_CONFIG =
+  "email settings (#1184): the sender and provider choice; what is sent and where is classified by SES_* and SMTP_*";
+const OPERATOR_SMTP =
+  "the operator's own SMTP relay on a residency install (#1184), which they run; not a Portals AI subprocessor";
 
 /** Read, but sends no customer data to a third party. */
 const INTERNAL: Record<string, string> = {
@@ -102,6 +111,17 @@ const INTERNAL: Record<string, string> = {
   SYSTEM_ID: SELF,
   TRUST_PROXY_HOPS: SELF,
   WEB_APP_URL: SELF,
+
+  EMAIL_PROVIDER: EMAIL_CONFIG,
+  EMAIL_FROM: EMAIL_CONFIG,
+  EMAIL_FROM_NAME: EMAIL_CONFIG,
+  INVITATION_EMAIL_DAILY_LIMIT: TUNING,
+  SMTP_HOST: OPERATOR_SMTP,
+  SMTP_PORT: OPERATOR_SMTP,
+  SMTP_SECURITY: OPERATOR_SMTP,
+  SMTP_USER: OPERATOR_SMTP,
+  SMTP_PASSWORD: OPERATOR_SMTP,
+  SMTP_TLS_REJECT_UNAUTHORIZED: OPERATOR_SMTP,
 
   ENCRYPTION_KEY: SECRET,
   OAUTH_STATE_SECRET: SECRET,

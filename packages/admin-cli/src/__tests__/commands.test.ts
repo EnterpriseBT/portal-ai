@@ -457,6 +457,9 @@ describe("spawn-backed provisioning commands", () => {
 
   it("org create spawns the app's db:create-org with DATABASE_URL from the env connection", async () => {
     const { orgCreate } = await import("../commands/provision.js");
+    mocks.getParam.mockImplementation(async (_def, name) =>
+      name === "web-app-url" ? "https://app-dev.portalsai.io" : "x"
+    );
     const out = await orgCreate(
       appDev,
       { name: "Acme", ownerEmail: "ben@portalsai.io" },
@@ -474,6 +477,7 @@ describe("spawn-backed provisioning commands", () => {
       "ben@portalsai.io",
       "--name",
       "Acme",
+      "--send-email",
     ]);
     expect(spawnerCalls[0].env.DATABASE_URL).toBe(
       "postgresql://u:p@localhost:15432/db"
@@ -485,6 +489,59 @@ describe("spawn-backed provisioning commands", () => {
     });
     expect(mocks.recordAudit).toHaveBeenCalledWith(
       expect.objectContaining({ command: "org create", operator: SUB })
+    );
+  });
+
+  it("org create --no-email sends no email flag and reads no email config (#1184)", async () => {
+    const { orgCreate } = await import("../commands/provision.js");
+    await orgCreate(
+      appDev,
+      { name: "Acme", ownerEmail: "ben@portalsai.io", email: false },
+      { yes: true },
+      spawner
+    );
+    expect(spawnerCalls[0].args).not.toContain("--send-email");
+    expect(mocks.getParam).not.toHaveBeenCalled();
+    expect(spawnerCalls[0].env.EMAIL_PROVIDER).toBeUndefined();
+  });
+
+  it("org create hands the env's SES settings to the script and audits whether it emailed (#1184)", async () => {
+    const { orgCreate } = await import("../commands/provision.js");
+    const params: Record<string, string> = {
+      "web-app-url": "https://app-dev.portalsai.io",
+      "email-from": "invitations@mail.portalsai.io",
+      "email-configuration-set": "portalai-dev",
+    };
+    mocks.getParam.mockImplementation(async (_def, name) => params[name]);
+    spawner.mockImplementationOnce(async (args, env) => {
+      spawnerCalls.push({ args, env });
+      return {
+        code: 0,
+        stdout:
+          '{"organizationId":"o-new","stationId":"st-1","emailed":true}\n',
+        stderr: "",
+      };
+    });
+    await orgCreate(
+      appDev,
+      { name: "Acme", ownerEmail: "ben@portalsai.io" },
+      { yes: true },
+      spawner
+    );
+    expect(spawnerCalls[0].env).toEqual(
+      expect.objectContaining({
+        EMAIL_PROVIDER: "ses",
+        EMAIL_FROM: "invitations@mail.portalsai.io",
+        SES_CONFIGURATION_SET: "portalai-dev",
+        SES_REGION: "us-east-1",
+        WEB_APP_URL: "https://app-dev.portalsai.io",
+      })
+    );
+    expect(mocks.recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: "org create",
+        args: expect.objectContaining({ emailed: true }),
+      })
     );
   });
 
@@ -522,6 +579,201 @@ describe("spawn-backed provisioning commands", () => {
     );
     expect(spawner).not.toHaveBeenCalled();
     expect(mocks.resolveEnvConnection).not.toHaveBeenCalled();
+  });
+});
+
+describe("member invite (#1184)", () => {
+  const prod = { ...appDev, name: "prod", kind: "production" as const };
+  const LINK = "https://app-dev.portalsai.io/invitations/accept?token=abc";
+  const OK = {
+    invitationId: "inv-1",
+    organizationId: "o-1",
+    email: "sam@example.com",
+    role: "member",
+    expiresAt: 1_800_000_000_000,
+    inviteUrl: LINK,
+    emailDelivery: { status: "sent" },
+  };
+  let reply: Record<string, unknown> = OK;
+  const spawnerCalls: Array<{ args: string[]; env: Record<string, string> }> =
+    [];
+  const spawner = jest.fn(
+    async (args: string[], env: Record<string, string>) => {
+      spawnerCalls.push({ args, env });
+      return {
+        code: 0,
+        stdout: `noise\n${JSON.stringify(reply)}\n`,
+        stderr: "",
+      };
+    }
+  );
+  const params: Record<string, string> = {
+    "web-app-url": "https://app-dev.portalsai.io",
+    "email-from": "invitations@mail.portalsai.io",
+  };
+  const notFound = () =>
+    Object.assign(new Error("Failed to read"), {
+      cause: Object.assign(new Error("ParameterNotFound"), {
+        name: "ParameterNotFound",
+      }),
+    });
+
+  beforeEach(() => {
+    reply = OK;
+    spawnerCalls.length = 0;
+    spawner.mockClear();
+    mocks.getParam.mockImplementation(async (_def, name) => {
+      if (name in params) return params[name];
+      throw notFound();
+    });
+  });
+
+  const invite = async (
+    def: typeof appDev = appDev,
+    opts: { role?: string; email?: boolean } = {},
+    flags: { yes?: boolean; confirmProd?: boolean } = { yes: true }
+  ) => {
+    const { memberInvite } = await import("../commands/member.js");
+    return memberInvite(
+      def as never,
+      "o-1",
+      "sam@example.com",
+      { role: "member", ...opts },
+      flags,
+      spawner
+    );
+  };
+
+  it("spawns db:invite-member asking to email, and returns the link", async () => {
+    const out = await invite();
+    expect(out.inviteUrl).toBe(LINK);
+    expect(spawnerCalls[0].args.slice(3)).toEqual([
+      "db:invite-member",
+      "--",
+      "--org",
+      "o-1",
+      "--email",
+      "sam@example.com",
+      "--role",
+      "member",
+      "--send-email",
+    ]);
+    expect(spawnerCalls[0].env).toEqual(
+      expect.objectContaining({
+        EMAIL_PROVIDER: "ses",
+        EMAIL_FROM: "invitations@mail.portalsai.io",
+        WEB_APP_URL: "https://app-dev.portalsai.io",
+      })
+    );
+    expect(mocks.assertOperationAllowed).toHaveBeenCalledWith(appDev, {
+      destructive: false,
+      confirmed: true,
+      prodConfirmed: false,
+    });
+  });
+
+  it("reads the result past the app's JSON log lines (LOG_FORMAT=json)", async () => {
+    const log = (msg: string) =>
+      JSON.stringify({ level: "info", time: 1, service: "portalai-api", msg });
+    spawner.mockImplementationOnce(async () => ({
+      code: 0,
+      stdout: `${log("Connected")}\n${JSON.stringify(OK)}\n${log("Closing database connection pool")}\n`,
+      stderr: "",
+    }));
+    const out = await invite();
+    expect(out).toEqual(OK);
+  });
+
+  it("is a mutation: --yes --confirm-prod on prod", async () => {
+    await invite(prod as never, {}, { yes: true, confirmProd: true });
+    expect(mocks.assertOperationAllowed).toHaveBeenCalledWith(prod, {
+      destructive: false,
+      confirmed: true,
+      prodConfirmed: true,
+    });
+  });
+
+  it("--no-email asks for no email and still returns the link", async () => {
+    reply = { ...OK, emailDelivery: { status: "not_requested" } };
+    const out = await invite(appDev, { email: false });
+    expect(spawnerCalls[0].args).not.toContain("--send-email");
+    expect(out.inviteUrl).toBe(LINK);
+  });
+
+  it("with no email-from on the env, passes email off explicitly and still invites", async () => {
+    const saved = params["email-from"];
+    delete params["email-from"];
+    try {
+      reply = { ...OK, emailDelivery: { status: "not_requested" } };
+      const out = await invite();
+      expect(spawnerCalls[0].env.EMAIL_PROVIDER).toBe("off");
+      expect(spawnerCalls[0].env.EMAIL_FROM).toBeUndefined();
+      expect(out.inviteUrl).toBe(LINK);
+    } finally {
+      params["email-from"] = saved;
+    }
+  });
+
+  it("is not configured (exit 3) without web-app-url, and nothing spawns", async () => {
+    const { EnvNotConfiguredError } = await import("@portalai/cli-env");
+    const saved = params["web-app-url"];
+    delete params["web-app-url"];
+    try {
+      await expect(invite()).rejects.toBeInstanceOf(EnvNotConfiguredError);
+      expect(spawner).not.toHaveBeenCalled();
+    } finally {
+      params["web-app-url"] = saved;
+    }
+  });
+
+  it("refuses an owner role (exit 2) before anything runs", async () => {
+    const { AdminInvalidInputError } = await import("../errors.js");
+    await expect(invite(appDev, { role: "owner" })).rejects.toBeInstanceOf(
+      AdminInvalidInputError
+    );
+    expect(mocks.assertOperationAllowed).not.toHaveBeenCalled();
+    expect(spawner).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["ORGANIZATION_NOT_FOUND", "AdminNotFoundError"],
+    ["MEMBER_ALREADY_EXISTS", "AdminConflictError"],
+    ["INVITATION_ALREADY_PENDING", "AdminConflictError"],
+    ["SEAT_LIMIT_EXCEEDED", "AdminConflictError"],
+  ])("maps the app's %s to %s", async (code, cls) => {
+    const errors = (await import("../errors.js")) as unknown as Record<
+      string,
+      new (m: string) => Error
+    >;
+    reply = { error: { code, message: "refused" } };
+    await expect(invite()).rejects.toBeInstanceOf(errors[cls]);
+    expect(mocks.recordAudit).not.toHaveBeenCalled();
+  });
+
+  it("audits the invitation and whether it was emailed, never the link", async () => {
+    await invite();
+    expect(mocks.recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        command: "member invite",
+        args: {
+          organizationId: "o-1",
+          invitationId: "inv-1",
+          role: "member",
+          emailed: true,
+        },
+      })
+    );
+    expect(JSON.stringify(mocks.recordAudit.mock.calls)).not.toContain(
+      "token="
+    );
+  });
+
+  it("prints what happened to the email, then the link on its own line", async () => {
+    const { renderMemberInvite } = await import("../commands/member.js");
+    const text = renderMemberInvite(OK as never);
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("Emailed the invitation to sam@example.com.");
+    expect(lines[lines.length - 1]).toBe(LINK);
   });
 });
 

@@ -271,6 +271,7 @@ jobs:
               SecretArnStripeSecretKey=${{ secrets.DEV_SECRET_ARN_STRIPE_SECRET_KEY }} \
               SecretArnStripeWebhookSecret=${{ secrets.DEV_SECRET_ARN_STRIPE_WEBHOOK_SECRET }} \
               SecretArnGithubDispatchToken=${{ secrets.DEV_SECRET_ARN_GITHUB_DISPATCH_TOKEN }} \
+              EmailProvider=ses \
             --capabilities CAPABILITY_NAMED_IAM \
             --tags Project=portalai Env=dev \
             --no-fail-on-empty-changeset

@@ -51,6 +51,7 @@ import {
   toolUsageLedgerRepo,
   auditLogRepo,
   invitationsRepo,
+  invitationEmailsRepo,
 } from "../db/index.js";
 import {
   Repository,
@@ -146,6 +147,7 @@ export class DbService {
       toolUsageLedger: toolUsageLedgerRepo,
       auditLog: auditLogRepo,
       invitations: invitationsRepo,
+      invitationEmails: invitationEmailsRepo,
     };
   }
 }

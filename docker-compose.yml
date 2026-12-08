@@ -15,6 +15,8 @@ services:
       - "7007:7007"
       # s3mock-dev listens here, on dev's network (#974).
       - "9092:9092"
+      # mailpit-dev's inbox UI, on dev's network (#1184).
+      - "8025:8025"
     depends_on:
       postgres:
         condition: service_healthy
@@ -145,6 +147,20 @@ services:
       COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: portalai-uploads-local
     volumes:
       - s3mock-data:/data
+    restart: unless-stopped
+
+  # #1184: local dev's mail catcher, so invitation emails need no provider.
+  # Like s3mock-dev it shares the dev container's network: the API sends to
+  # SMTP on localhost:1025 (STARTTLS, a self-signed cert it generates at
+  # boot), and `dev` publishes the inbox UI on 8025. Nothing leaves the
+  # machine, and messages live in memory until it restarts.
+  mailpit-dev:
+    image: axllent/mailpit:v1.27
+    network_mode: service:dev
+    environment:
+      MP_SMTP_TLS_CERT: sans:localhost
+      MP_SMTP_TLS_KEY: sans:localhost
+      MP_SMTP_REQUIRE_STARTTLS: "true"
     restart: unless-stopped
 
 volumes:

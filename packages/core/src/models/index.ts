@@ -107,6 +107,8 @@ export * from "./audit-log.model.js";
 
 /** Organization invitation (#584) */
 export * from "./invitation.model.js";
+/** Invitation email sends (#1184) */
+export * from "./invitation-email.model.js";
 
 /** REST API connector config + credentials schemas */
 export * from "./api-connector.model.js";

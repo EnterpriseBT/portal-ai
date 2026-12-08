@@ -204,6 +204,31 @@ describe("useAuthMutation toast and invalidate after unmount (#970)", () => {
     expect(toastApi.success).not.toHaveBeenCalled();
   });
 
+  it("picks the severity from the response when given a function (#1184)", async () => {
+    const { pending } = deferredFetch();
+    const { result } = renderMutation();
+
+    act(() =>
+      result.current.mutate(
+        { id: "s1" },
+        {
+          toast: {
+            success: "Invited, but not emailed",
+            successSeverity: (data) =>
+              (data as { ok: boolean }).ok ? "success" : "warning",
+          },
+        }
+      )
+    );
+    await flush();
+    await act(async () => pending[0].ok({ ok: false }));
+
+    await waitFor(() =>
+      expect(toastApi.warning).toHaveBeenCalledWith("Invited, but not emailed")
+    );
+    expect(toastApi.success).not.toHaveBeenCalled();
+  });
+
   it("still runs onSuccess while mounted, alongside the toast", async () => {
     const { pending } = deferredFetch();
     const { result } = renderMutation();

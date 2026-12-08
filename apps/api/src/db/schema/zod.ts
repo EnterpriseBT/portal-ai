@@ -52,6 +52,7 @@ import { commercialEvents } from "./commercial-events.table.js";
 import { toolUsageLedger } from "./tool-usage-ledger.table.js";
 import { auditLog } from "./audit-log.table.js";
 import { invitations } from "./invitations.table.js";
+import { invitationEmails } from "./invitation-emails.table.js";
 
 // ── Users ─────────────────────────────────────────────────────────────
 
@@ -148,6 +149,18 @@ export const InvitationInsertSchema = createInsertSchema(invitations);
 /** Inferred types */
 export type InvitationSelect = z.infer<typeof InvitationSelectSchema>;
 export type InvitationInsert = z.infer<typeof InvitationInsertSchema>;
+
+// ── Invitation emails (#1184) ─────────────────────────────────────────
+
+/** Zod schema for an `invitation_emails` row returned by SELECT. */
+export const InvitationEmailSelectSchema = createSelectSchema(invitationEmails);
+
+/** Zod schema for inserting into `invitation_emails`. */
+export const InvitationEmailInsertSchema = createInsertSchema(invitationEmails);
+
+/** Inferred types */
+export type InvitationEmailSelect = z.infer<typeof InvitationEmailSelectSchema>;
+export type InvitationEmailInsert = z.infer<typeof InvitationEmailInsertSchema>;
 
 // ── Organization Users ────────────────────────────────────────────────
 

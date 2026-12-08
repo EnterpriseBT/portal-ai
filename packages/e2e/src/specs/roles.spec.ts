@@ -186,7 +186,11 @@ test("owner, admin and member each get their role's split", async ({
             `${api}/api/organization/invitations`,
             {
               headers: { authorization },
-              data: { email: "e2e-probe@example.invalid", role: "member" },
+              data: {
+                email: "e2e-probe@example.invalid",
+                role: "member",
+                sendEmail: false,
+              },
             }
           );
           expect(

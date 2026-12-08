@@ -117,6 +117,40 @@ config: {}
 secrets: {}
 existingSecret: ""
 
+# Invitation email (#1184). Off by default: invitations are shared by copying
+# their link. `smtp` sends through the install's own relay (STARTTLS on 587,
+# or implicit TLS on 465; never plaintext); `ses` sends through Amazon SES
+# with the pod's AWS credentials (IRSA or the default chain). The relay's
+# password is SMTP_PASSWORD in `secrets` (or existingSecret), never here. An
+# SMTP relay on a port other than 443/80 needs an extraEgress rule when the
+# egress NetworkPolicy is on (see networkPolicy below). A key also set in
+# `config` keeps that value.
+email:
+  # "" or "off", "smtp" or "ses".
+  provider: ""
+  # The From address, required with a provider, e.g. invitations@example.com.
+  from: ""
+  # The display name on the From line; the API defaults it to "Portals AI".
+  fromName: ""
+  smtp:
+    host: ""
+    port: 587
+    # starttls (587) or tls (465).
+    security: starttls
+    # Set with SMTP_PASSWORD in secrets, or neither.
+    user: ""
+    # Leave true. false accepts any certificate, which only a local test
+    # relay with a self-signed one should need.
+    tlsRejectUnauthorized: true
+  ses:
+    # Defaults to the pod's AWS region.
+    region: ""
+    # Required for bounce statuses; without it, statuses stop at sent/failed.
+    configurationSet: ""
+    # The SNS topic SES publishes bounces to; set it to accept
+    # POST /api/webhooks/ses from that topic only.
+    eventsTopicArn: ""
+
 # ── Data dependencies ────────────────────────────────────────────────────
 # Each is bundled by default and disable-able to an external managed endpoint.
 # Bundled deps are this chart's own single-replica StatefulSets on maintained
@@ -283,6 +317,10 @@ ingress:
 # policy, so they run under the previous release's (none on a first install):
 # change an external service's port in two upgrades, adding the new port to
 # extraEgress first.
+# An SMTP relay (#1184), e.g. on 587:
+#   extraEgress:
+#     - to: [{ ipBlock: { cidr: 203.0.113.25/32 } }]
+#       ports: [{ protocol: TCP, port: 587 }]
 networkPolicy:
   egress:
     enabled: false

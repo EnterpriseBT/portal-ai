@@ -131,7 +131,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const res = await SeatService.invite(
       owner,
-      { email: "Invitee@Example.com", role: "member" },
+      { email: "Invitee@Example.com", role: "member", sendEmail: false },
       AUDIT
     );
 
@@ -165,12 +165,16 @@ describe("SeatService Integration Tests", () => {
     // One invite reserves the 2nd seat.
     await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     // The next exceeds the cap.
     await expect(
-      SeatService.invite(owner, { email: "b@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        owner,
+        { email: "b@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).rejects.toMatchObject({ code: ApiCode.SEAT_LIMIT_EXCEEDED });
   });
 
@@ -178,7 +182,11 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     for (const email of ["a@x.com", "b@x.com", "c@x.com"]) {
       await expect(
-        SeatService.invite(owner, { email, role: "member" }, AUDIT)
+        SeatService.invite(
+          owner,
+          { email, role: "member", sendEmail: false },
+          AUDIT
+        )
       ).resolves.toBeDefined();
     }
   });
@@ -186,8 +194,16 @@ describe("SeatService Integration Tests", () => {
   it("concurrent invites racing the last seat: exactly one wins", async () => {
     await setSeatCap(2); // owner + 1 free seat
     const results = await Promise.allSettled([
-      SeatService.invite(owner, { email: "r1@x.com", role: "member" }, AUDIT),
-      SeatService.invite(owner, { email: "r2@x.com", role: "member" }, AUDIT),
+      SeatService.invite(
+        owner,
+        { email: "r1@x.com", role: "member", sendEmail: false },
+        AUDIT
+      ),
+      SeatService.invite(
+        owner,
+        { email: "r2@x.com", role: "member", sendEmail: false },
+        AUDIT
+      ),
     ]);
     const fulfilled = results.filter((r) => r.status === "fulfilled");
     const rejected = results.filter((r) => r.status === "rejected");
@@ -202,17 +218,25 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(2);
     const inv = await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     // Cap now reached.
     await expect(
-      SeatService.invite(owner, { email: "b@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        owner,
+        { email: "b@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).rejects.toMatchObject({ code: ApiCode.SEAT_LIMIT_EXCEEDED });
     // Revoke frees the seat.
     await SeatService.revoke(owner, inv.id, AUDIT);
     await expect(
-      SeatService.invite(owner, { email: "b@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        owner,
+        { email: "b@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).resolves.toBeDefined();
     expect(
       await eventually(() => auditRows("member.invite.revoke"), atLeast(1))
@@ -225,7 +249,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const got = await SeatService.getPendingInvitation(owner, inv.id);
@@ -243,7 +267,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     await SeatService.revoke(owner, inv.id, AUDIT);
@@ -253,7 +277,7 @@ describe("SeatService Integration Tests", () => {
 
     const live = await SeatService.invite(
       owner,
-      { email: "b@x.com", role: "member" },
+      { email: "b@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     // An owner of another org, who can invite there, can't read this org's.
@@ -285,7 +309,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const member: PermissionContext = {
@@ -304,11 +328,16 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "a@x.com", role: "member" },
+      { email: "a@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const oldToken = inv.inviteUrl!.split("token=")[1];
-    const resent = await SeatService.resend(owner, inv.id, AUDIT);
+    const resent = await SeatService.resend(
+      owner,
+      inv.id,
+      { sendEmail: false },
+      AUDIT
+    );
     const newToken = resent.inviteUrl!.split("token=")[1];
     expect(newToken).not.toBe(oldToken);
 
@@ -347,7 +376,11 @@ describe("SeatService Integration Tests", () => {
       await setSeatCap(null);
       goProduction();
       await expect(
-        SeatService.invite(owner, { email: "b@x.com", role: "member" }, AUDIT)
+        SeatService.invite(
+          owner,
+          { email: "b@x.com", role: "member", sendEmail: false },
+          AUDIT
+        )
       ).rejects.toMatchObject({
         status: 503,
         code: ApiCode.INVITATION_LINK_UNCONFIGURED,
@@ -363,7 +396,7 @@ describe("SeatService Integration Tests", () => {
       await setSeatCap(null);
       const inv = await SeatService.invite(
         owner,
-        { email: "c@x.com", role: "member" },
+        { email: "c@x.com", role: "member", sendEmail: false },
         AUDIT
       );
       const [before] = await asDrizzle()
@@ -372,7 +405,7 @@ describe("SeatService Integration Tests", () => {
         .where(eq(schema.invitations.id, inv.id));
       goProduction();
       await expect(
-        SeatService.resend(owner, inv.id, AUDIT)
+        SeatService.resend(owner, inv.id, { sendEmail: false }, AUDIT)
       ).rejects.toMatchObject({ code: ApiCode.INVITATION_LINK_UNCONFIGURED });
       const [after] = await asDrizzle()
         .select()
@@ -386,7 +419,7 @@ describe("SeatService Integration Tests", () => {
       await setSeatCap(null);
       const inv = await SeatService.invite(
         owner,
-        { email: "d@x.com", role: "member" },
+        { email: "d@x.com", role: "member", sendEmail: false },
         AUDIT
       );
       goProduction();
@@ -419,7 +452,7 @@ describe("SeatService Integration Tests", () => {
     await expect(
       SeatService.invite(
         owner,
-        { email: "member@x.com", role: "member" },
+        { email: "member@x.com", role: "member", sendEmail: false },
         AUDIT
       )
     ).rejects.toMatchObject({ code: ApiCode.MEMBER_ALREADY_EXISTS });
@@ -429,11 +462,15 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     await SeatService.invite(
       owner,
-      { email: "dup@x.com", role: "member" },
+      { email: "dup@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     await expect(
-      SeatService.invite(owner, { email: "dup@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        owner,
+        { email: "dup@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).rejects.toMatchObject({ code: ApiCode.INVITATION_ALREADY_PENDING });
   });
 
@@ -447,7 +484,11 @@ describe("SeatService Integration Tests", () => {
       roles: ["member"],
     };
     await expect(
-      SeatService.invite(member, { email: "x@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        member,
+        { email: "x@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).rejects.toBeInstanceOf(ApiError);
 
     const admin: PermissionContext = {
@@ -456,7 +497,11 @@ describe("SeatService Integration Tests", () => {
       roles: ["admin"],
     };
     await expect(
-      SeatService.invite(admin, { email: "y@x.com", role: "member" }, AUDIT)
+      SeatService.invite(
+        admin,
+        { email: "y@x.com", role: "member", sendEmail: false },
+        AUDIT
+      )
     ).resolves.toBeDefined();
   });
 
@@ -479,7 +524,11 @@ describe("SeatService Integration Tests", () => {
 
   it("listMembers returns the owner; listInvitations returns pending", async () => {
     await setSeatCap(null);
-    await SeatService.invite(owner, { email: "p@x.com", role: "admin" }, AUDIT);
+    await SeatService.invite(
+      owner,
+      { email: "p@x.com", role: "admin", sendEmail: false },
+      AUDIT
+    );
 
     const members = await SeatService.listMembers(owner);
     expect(members).toHaveLength(1);
@@ -584,7 +633,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(5);
     await SeatService.invite(
       owner,
-      { email: "u@x.com", role: "member" },
+      { email: "u@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const usage = await SeatService.seatUsage(owner);
@@ -605,7 +654,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "joiner@x.com", role: "member" },
+      { email: "joiner@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const token = inv.inviteUrl!.split("token=")[1];
@@ -655,7 +704,7 @@ describe("SeatService Integration Tests", () => {
     await setSeatCap(null);
     const inv = await SeatService.invite(
       owner,
-      { email: "oidc-joiner@x.com", role: "member" },
+      { email: "oidc-joiner@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const token = inv.inviteUrl!.split("token=")[1];
@@ -696,7 +745,7 @@ describe("SeatService Integration Tests", () => {
 
     const inv = await SeatService.invite(
       owner,
-      { email: "e@x.com", role: "member" },
+      { email: "e@x.com", role: "member", sendEmail: false },
       AUDIT
     );
     const token = inv.inviteUrl!.split("token=")[1];

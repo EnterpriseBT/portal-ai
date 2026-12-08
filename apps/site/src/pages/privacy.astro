@@ -12,8 +12,8 @@ import { subprocessorLine } from "../lib/subprocessor-line.js";
 // Data-controller contact is the admin address (#369), not support.
 
 /** Effective/last-updated date, rendered from a single constant (#506). */
-const EFFECTIVE_DATE_ISO = "2026-10-22";
-const EFFECTIVE_DATE_LABEL = "October 22, 2026";
+const EFFECTIVE_DATE_ISO = "2026-12-07";
+const EFFECTIVE_DATE_LABEL = "December 7, 2026";
 
 /**
  * A section body is a sequence of paragraphs (plain strings), bullet lists
@@ -37,6 +37,7 @@ const SECTIONS: Section[] = [
         list: [
           "Account and identity information from our identity provider when you sign in — your name, email address, and the identifier that ties you to your organization.",
           "The data you connect through connectors — the records, files, and spreadsheet content you import or link, and the credentials or authorizations you grant so we can access a source on your behalf.",
+          "The email addresses of people you invite to your organization, and a record of each invitation email we send them: when it was sent and whether it was delivered, bounced, or reported as spam.",
           "Operational telemetry about how the Service runs for you — job activity, tool calls and their metered usage, and standard technical logs (such as timestamps and error diagnostics) used to operate and secure the Service.",
         ],
       },
@@ -46,7 +47,7 @@ const SECTIONS: Section[] = [
   {
     heading: "How we use it",
     blocks: [
-      "We use your information solely to operate the workspace you asked for: to authenticate you, to sync your connected sources, to answer your portal questions through the AI agent, to meter tool usage against your plan, and to keep the Service secure and reliable.",
+      "We use your information solely to operate the workspace you asked for: to authenticate you, to email the invitations you send, to sync your connected sources, to answer your portal questions through the AI agent, to meter tool usage against your plan, and to keep the Service secure and reliable.",
       "We do not sell your data, and we do not use the content you connect to train models. Your Content is processed to provide the Service to you, not for our own unrelated purposes.",
     ],
   },

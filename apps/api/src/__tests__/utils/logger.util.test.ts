@@ -201,6 +201,28 @@ describe("BASE_REDACT_PATHS", () => {
     expect(output).not.toContain(secret);
     expect(output).toContain("[Redacted]");
   });
+
+  // #1184: an invitation's link carries its bearer token.
+  it("redacts an inviteUrl and a signInUrl, top-level and nested", () => {
+    const lines: string[] = [];
+    const stream = new Writable({
+      write(chunk, _enc, cb) {
+        lines.push(chunk.toString());
+        cb();
+      },
+    });
+    const testLogger = pino({ redact: { paths: BASE_REDACT_PATHS } }, stream);
+    const url =
+      "https://app.example/invitations/accept?token=" + "c".repeat(64);
+
+    testLogger.info({ inviteUrl: url }, "top");
+    testLogger.info({ invitation: { inviteUrl: url } }, "nested");
+    testLogger.info({ email: { signInUrl: url } }, "org ready");
+
+    const output = lines.join("");
+    expect(output).not.toContain("c".repeat(64));
+    expect(output.match(/\[Redacted\]/g)).toHaveLength(3);
+  });
 });
 
 // #948: the log message text for an error, under sanitizeError's rules.

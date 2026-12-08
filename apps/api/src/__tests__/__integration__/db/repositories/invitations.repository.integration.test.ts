@@ -173,6 +173,51 @@ describe("InvitationsRepository Integration Tests", () => {
     expect(await repo.consumeByTokenHash("rev", "u", NOW, db)).toBeUndefined();
   });
 
+  // ── conditional rotation (#1184) ────────────────────────────────────
+
+  it("rotateIfPending rotates a pending invitation's token and expiry", async () => {
+    const inv = invRow({ tokenHash: "old" });
+    await repo.create(inv, db);
+
+    const row = await repo.rotateIfPending(
+      inv.id,
+      {
+        tokenHash: "new",
+        expiresAt: NOW + 5,
+        updated: NOW,
+        updatedBy: ownerId,
+      },
+      db
+    );
+
+    expect(row?.tokenHash).toBe("new");
+    expect(row?.expiresAt).toBe(NOW + 5);
+    expect(row?.status).toBe("pending");
+  });
+
+  it("rotateIfPending leaves a revoked or accepted invitation alone", async () => {
+    for (const status of ["revoked", "accepted"] as const) {
+      const inv = invRow({ tokenHash: `kept-${status}`, status });
+      await repo.create(inv, db);
+
+      const row = await repo.rotateIfPending(
+        inv.id,
+        {
+          tokenHash: "new",
+          expiresAt: NOW + 5,
+          updated: NOW,
+          updatedBy: ownerId,
+        },
+        db
+      );
+
+      expect(row).toBeUndefined();
+      expect((await repo.findById(inv.id, db))?.tokenHash).toBe(
+        `kept-${status}`
+      );
+    }
+  });
+
   // ── tiers.max_seats CHECK (#584) ────────────────────────────────────
 
   it("tiers.max_seats CHECK rejects 0 but allows a positive int or NULL", async () => {

@@ -301,7 +301,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "How do I invite someone to my organization?",
     answer:
-      "Open Settings → Members and invite them by email, choosing their role. You'll get an invitation link — copy it and send it to them; it's shown only once and expires after 7 days. They join when they sign in with that email. The Members tab appears for anyone with permission to invite members.",
+      "Open Settings → Members and invite them by email, choosing their role. With Email the invitation ticked, Portals AI emails them the invitation link; you also get the link, shown only once, in case you'd rather send it yourself or the email doesn't arrive. The link expires after 7 days, and they join when they sign in with that email. The Members tab appears for anyone with permission to invite members.",
     category: FAQCategory.Organization,
     relatedGlossaryTerms: ["Invitation", "Role"],
     aliases: [

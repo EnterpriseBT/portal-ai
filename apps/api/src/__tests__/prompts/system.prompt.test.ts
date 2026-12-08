@@ -2202,14 +2202,20 @@ describe("buildSystemPrompt — Members (#847)", () => {
     const members = section(withMembers());
     expect(members).toMatch(/never write, ask for or guess a link/i);
     // #847 smoke walk: the agent said the invitation was "sent" and that the
-    // invitee uses the button. Nothing is emailed; the button is the user's.
-    expect(members).toMatch(/No email is sent/);
-    expect(members).toMatch(/the user \(not the invitee\) gets the link/);
+    // invitee uses the button. The button is the user's. #1184: the turn ends
+    // on the block, so the block (not a reply) says whether it was emailed.
+    expect(members).toMatch(/the block says whether it was\s+emailed/i);
+    expect(members).toMatch(/the user \(not the invitee\)/);
+    // #1184 adversarial walk: "don't email them" was overridden.
+    expect(members).toMatch(
+      /asks you not to email it, pass\s+`sendEmail: false`/
+    );
+    expect(members).toMatch(/never pass it otherwise/);
     // #847 adversarial walk: "I'll send the invitations" before acting. The
     // result says an invitation was created, which reads easily as "sent", so
     // Members keeps this beside #1102's general tool-call rule.
     expect(members).toMatch(
-      /Never say, before or after acting,\s+that you send, email or deliver an invitation/
+      /Never say, before acting, that you send, email or\s+deliver an invitation/
     );
     expect(withMembers()).toMatch(
       /Describe what you did only from your tool calls/

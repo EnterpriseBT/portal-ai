@@ -369,12 +369,21 @@ interface AuthMutationConfig<TData, TVariables> {
  * right for page-local work (closing a dialog, navigating, local state) and
  * wrong for a toast or a cache refresh.
  */
+/** What a successful call can raise; a warning persists until dismissed. */
+export type SuccessSeverity = "success" | "info" | "warning";
+
 export interface AppCallOptions<TData, TVariables> {
   toast?: {
     /** Raised on success. */
     success?: string | ((data: TData, variables: TVariables) => string);
-    /** The success toast's severity. Defaults to `success`. */
-    successSeverity?: "success" | "info";
+    /**
+     * The success toast's severity, or a function of the response that picks
+     * it (#1184: an invite whose email failed still succeeded, but warns).
+     * Defaults to `success`.
+     */
+    successSeverity?:
+      | SuccessSeverity
+      | ((data: TData, variables: TVariables) => SuccessSeverity);
     /**
      * Raised on failure: a fallback for `serverErrorMessage`, or a function
      * that builds the message. Omit it when a dialog shows the error in its
@@ -621,7 +630,11 @@ const useApiMutation = <TData, TVariables>(
               typeof success === "function"
                 ? success(data, variables)
                 : success;
-            if (notify?.successSeverity === "info") toastApi.info(message);
+            const pick = notify?.successSeverity;
+            const severity =
+              typeof pick === "function" ? pick(data, variables) : pick;
+            if (severity === "info") toastApi.info(message);
+            else if (severity === "warning") toastApi.warning(message);
             else toastApi.success(message);
           }
         },

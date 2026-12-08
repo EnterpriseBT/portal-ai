@@ -198,6 +198,19 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     query: "search doesn't find my view",
     expect: "troubleshooting:the-command-palette-doesn-t-find-something",
   },
+  {
+    query: "invitation email didn't arrive",
+    expect: "troubleshooting:an-invitation-email-didn-t-arrive",
+  },
+  {
+    query: "bounced",
+    expect: "troubleshooting:an-invitation-shows-bounced-or-marked-as-spam",
+  },
+  {
+    query: "email limit",
+    expect:
+      "troubleshooting:invitations-aren-t-being-emailed-the-daily-limit-was-reached",
+  },
 ];
 
 /** Queries nothing in the help content covers: each must return no match. */

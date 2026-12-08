@@ -11,6 +11,7 @@ import {
 import type { InvitationResponse } from "@portalai/core/contracts";
 
 import { isPast } from "../utils/relative-time.util";
+import { EMAIL_STATUS_LABEL } from "../utils/invitation-delivery.util";
 
 export interface PendingInvitationListUIProps {
   invitations: InvitationResponse[];
@@ -20,6 +21,8 @@ export interface PendingInvitationListUIProps {
   isPending?: boolean;
   /** Current epoch ms, injected for test determinism; defaults to now. */
   now?: number;
+  /** Show the Delivery column (#1184): on when the server can send email. */
+  showDelivery?: boolean;
   /** A visible heading that names the table (#794); else it's "Pending invitations". */
   "aria-labelledby"?: string;
 }
@@ -39,6 +42,7 @@ export const PendingInvitationListUI: React.FC<
   onRevoke,
   isPending = false,
   now,
+  showDelivery = false,
   "aria-labelledby": labelledBy,
 }) => {
   const columns: DataTableColumn[] = [
@@ -66,6 +70,27 @@ export const PendingInvitationListUI: React.FC<
         );
       },
     },
+    ...(showDelivery
+      ? [
+          {
+            key: "emailStatus",
+            label: "Delivery",
+            // The text carries the status; the colour only repeats it.
+            render: (v: unknown) => {
+              const status = v as InvitationResponse["emailStatus"];
+              if (!status) return "—";
+              return (
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={status === "sent" ? "default" : "warning"}
+                  label={EMAIL_STATUS_LABEL[status]}
+                />
+              );
+            },
+          } satisfies DataTableColumn,
+        ]
+      : []),
     {
       key: "actions",
       label: "",

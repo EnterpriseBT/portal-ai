@@ -57,7 +57,18 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
   },
 }));
 
+// #1184: the SES webhook's SNS signature check; the topic check stays real.
+jest.unstable_mockModule("sns-validator", () => ({
+  default: class {
+    validate(message: unknown, cb: (err: Error | null, m?: unknown) => void) {
+      cb(null, message);
+    }
+  },
+}));
+
 const { app } = await import("../../../app.js");
+const { environment } = await import("../../../environment.js");
+const { MailerService } = await import("../../../services/mailer.service.js");
 
 describe("Organization seats routes (#584)", () => {
   let connection!: ReturnType<typeof postgres>;
@@ -157,7 +168,7 @@ describe("Organization seats routes (#584)", () => {
     const res = await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "new@x.com", role: "member" })
+        .send({ email: "new@x.com", role: "member", sendEmail: false })
     );
     expect(res.status).toBe(200);
     expect(res.body.payload.email).toBe("new@x.com");
@@ -170,7 +181,7 @@ describe("Organization seats routes (#584)", () => {
     await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "p@x.com", role: "member" })
+        .send({ email: "p@x.com", role: "member", sendEmail: false })
     );
 
     const list = await auth(request(app).get("/api/organization/invitations"));
@@ -191,7 +202,7 @@ describe("Organization seats routes (#584)", () => {
     const created = await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "r@x.com", role: "member" })
+        .send({ email: "r@x.com", role: "member", sendEmail: false })
     );
     const id = created.body.payload.id;
     const revoked = await auth(
@@ -206,7 +217,7 @@ describe("Organization seats routes (#584)", () => {
     const res = await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "x@x.com", role: "member" })
+        .send({ email: "x@x.com", role: "member", sendEmail: false })
     );
     expect(res.status).toBe(403);
     expect(res.body.code).toBe(ApiCode.PERMISSION_DENIED);
@@ -217,7 +228,7 @@ describe("Organization seats routes (#584)", () => {
     const res = await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "not-an-email", role: "owner" })
+        .send({ email: "not-an-email", role: "owner", sendEmail: false })
     );
     expect(res.status).toBe(400);
     expect(res.body.code).toBe(ApiCode.ORGANIZATION_INVALID_PAYLOAD);
@@ -233,7 +244,11 @@ describe("Organization seats routes (#584)", () => {
     const res = await auth(
       request(app)
         .post("/api/organization/invitations")
-        .send({ email: "a".repeat(288) + "@example.com", role: "member" })
+        .send({
+          email: "a".repeat(288) + "@example.com",
+          role: "member",
+          sendEmail: false,
+        })
     );
     expect(res.status).toBe(400);
     expect(res.body.code).toBe(ApiCode.ORGANIZATION_INVALID_PAYLOAD);
@@ -340,5 +355,140 @@ describe("Organization seats routes (#584)", () => {
     );
     expect(res.status).toBe(409);
     expect(res.body.code).toBe(ApiCode.LAST_OWNER_REMOVAL);
+  });
+
+  // ── #1184: invitation email ───────────────────────────────────────────
+
+  describe("invitation email (#1184)", () => {
+    const fakeTransport = () => ({
+      provider: "ses" as const,
+      send: jest.fn(async () => ({ messageId: `msg-${generateId()}` })),
+    });
+
+    afterEach(() => MailerService.setTransportForTests(undefined));
+
+    it("emails the invitee when asked, and the list shows the send and that email is on", async () => {
+      const transport = fakeTransport();
+      MailerService.setTransportForTests(transport);
+      await seed("owner");
+
+      const created = await auth(
+        request(app)
+          .post("/api/organization/invitations")
+          .send({ email: "sam@x.com", role: "member", sendEmail: true })
+      );
+      expect(created.status).toBe(200);
+      expect(created.body.payload.emailDelivery).toEqual({ status: "sent" });
+      expect(created.body.payload.inviteUrl).toMatch(/token=/);
+      expect(transport.send).toHaveBeenCalledTimes(1);
+
+      const listed = await auth(
+        request(app).get("/api/organization/invitations")
+      );
+      expect(listed.body.payload.emailEnabled).toBe(true);
+      expect(listed.body.payload.invitations[0]).toMatchObject({
+        email: "sam@x.com",
+        emailStatus: "sent",
+      });
+      expect(listed.body.payload.invitations[0].inviteUrl).toBeUndefined();
+    });
+
+    it("with email off: the list says so, and asking for an email is a 409 that writes nothing", async () => {
+      MailerService.setTransportForTests(null);
+      await seed("owner");
+
+      const listed = await auth(
+        request(app).get("/api/organization/invitations")
+      );
+      expect(listed.body.payload.emailEnabled).toBe(false);
+
+      const res = await auth(
+        request(app)
+          .post("/api/organization/invitations")
+          .send({ email: "sam@x.com", role: "member", sendEmail: true })
+      );
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.EMAIL_NOT_CONFIGURED);
+      const after = await auth(
+        request(app).get("/api/organization/invitations")
+      );
+      expect(after.body.payload.invitations).toHaveLength(0);
+    });
+
+    it("resend requires the email choice, and emails the new link when asked", async () => {
+      const transport = fakeTransport();
+      MailerService.setTransportForTests(transport);
+      await seed("owner");
+      const created = await auth(
+        request(app)
+          .post("/api/organization/invitations")
+          .send({ email: "sam@x.com", role: "member", sendEmail: false })
+      );
+      const id = created.body.payload.id;
+
+      const bad = await auth(
+        request(app).post(`/api/organization/invitations/${id}/resend`).send({})
+      );
+      expect(bad.status).toBe(400);
+      expect(bad.body.code).toBe(ApiCode.ORGANIZATION_INVALID_PAYLOAD);
+
+      const resent = await auth(
+        request(app)
+          .post(`/api/organization/invitations/${id}/resend`)
+          .send({ sendEmail: true })
+      );
+      expect(resent.status).toBe(200);
+      expect(resent.body.payload.emailDelivery).toEqual({ status: "sent" });
+      expect(resent.body.payload.inviteUrl).not.toBe(
+        created.body.payload.inviteUrl
+      );
+      expect(transport.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("a permanent bounce through the SES webhook shows in the list", async () => {
+      const topic = "arn:aws:sns:us-east-1:123456789012:portalai-test-ses";
+      const original = environment.SES_EVENTS_TOPIC_ARN;
+      environment.SES_EVENTS_TOPIC_ARN = topic;
+      try {
+        MailerService.setTransportForTests({
+          provider: "ses" as const,
+          send: jest.fn(async () => ({ messageId: "ses-msg-bounce-1" })),
+        });
+        await seed("owner");
+        await auth(
+          request(app)
+            .post("/api/organization/invitations")
+            .send({ email: "gone@x.com", role: "member", sendEmail: true })
+        );
+
+        const hook = await request(app)
+          .post("/api/webhooks/ses")
+          .set("Content-Type", "text/plain")
+          .send(
+            JSON.stringify({
+              Type: "Notification",
+              MessageId: "sns-1",
+              TopicArn: topic,
+              Message: JSON.stringify({
+                eventType: "Bounce",
+                bounce: { bounceType: "Permanent" },
+                mail: { messageId: "ses-msg-bounce-1" },
+              }),
+            })
+          );
+        expect(hook.status).toBe(200);
+        expect(hook.body.updated).toBe(true);
+
+        const listed = await auth(
+          request(app).get("/api/organization/invitations")
+        );
+        expect(listed.body.payload.invitations[0]).toMatchObject({
+          email: "gone@x.com",
+          emailStatus: "bounced",
+        });
+      } finally {
+        environment.SES_EVENTS_TOPIC_ARN = original;
+      }
+    });
   });
 });
