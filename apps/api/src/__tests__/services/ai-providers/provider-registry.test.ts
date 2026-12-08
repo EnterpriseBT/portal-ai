@@ -2,7 +2,7 @@
  * The provider registry (#1176): one SDK provider per connection, built on
  * first use (#579) and memoized; each connection type's options mapper; and
  * the rule that operator endpoints never go through guardedFetch.
- * Spec cases 9, 11 and 12 (this slice: anthropic).
+ * Spec cases 9–12 (anthropic, openai, azure, openai-compatible).
  */
 import { describe, it, expect, afterEach } from "@jest/globals";
 import { readdirSync, readFileSync } from "node:fs";
@@ -111,6 +111,67 @@ describe("ProviderRegistry (case 9)", () => {
   });
 });
 
+describe("openai-compatible structured-output modes (case 10)", () => {
+  const capabilities = (structuredOutput: string) => ({
+    tools: true,
+    streaming: true,
+    structuredOutput,
+    contextTokens: 128000,
+  });
+  const twoModes = resolveAiConfig({
+    AI_CONNECTIONS: JSON.stringify([
+      { id: "gw", type: "openai-compatible", baseURL: "http://gw.test/v1" },
+    ]),
+    AI_MODEL_CATALOG: JSON.stringify([
+      ...config.catalog,
+      {
+        id: "native-a",
+        connection: "gw",
+        model: "a",
+        displayName: "A",
+        roles: ["view_filter_suggester"],
+        capabilities: capabilities("native"),
+      },
+      {
+        id: "native-b",
+        connection: "gw",
+        model: "b",
+        displayName: "B",
+        roles: ["view_filter_suggester"],
+        capabilities: capabilities("native"),
+      },
+      {
+        id: "json-c",
+        connection: "gw",
+        model: "c",
+        displayName: "C",
+        roles: ["view_filter_suggester"],
+        capabilities: capabilities("json"),
+      },
+    ]),
+  }).config;
+  const of = (id: string) => twoModes.catalog.find((e) => e.id === id)!;
+
+  it("builds one provider per mode on a connection", () => {
+    ProviderRegistry.languageModel(of("native-a"), twoModes);
+    ProviderRegistry.languageModel(of("native-b"), twoModes);
+    expect(ProviderRegistry.builtCount()).toBe(1);
+    ProviderRegistry.languageModel(of("json-c"), twoModes);
+    expect(ProviderRegistry.builtCount()).toBe(2);
+  });
+
+  it("declares structured outputs only for the native mode", () => {
+    const native = ProviderRegistry.languageModel(of("native-a"), twoModes) as {
+      supportsStructuredOutputs?: boolean;
+    };
+    const json = ProviderRegistry.languageModel(of("json-c"), twoModes) as {
+      supportsStructuredOutputs?: boolean;
+    };
+    expect(native.supportsStructuredOutputs).toBe(true);
+    expect(json.supportsStructuredOutputs).toBe(false);
+  });
+});
+
 describe("buildAnthropicSettings (#567 gateway seam)", () => {
   const env = { KEY: "sk-test" };
 
@@ -154,30 +215,66 @@ describe("buildAnthropicSettings (#567 gateway seam)", () => {
 });
 
 describe("options mappers (case 11)", () => {
-  const sonnet = entry("claude-sonnet-4-6");
+  const base = entry("claude-sonnet-4-6");
+  const reasons = {
+    ...base,
+    capabilities: { ...base.capabilities, reasoning: true },
+  };
+  const plain = {
+    ...base,
+    capabilities: { ...base.capabilities, reasoning: false },
+  };
 
-  it.each([
-    [
-      "anthropic",
-      {
-        reasoning: {
-          anthropic: { thinking: { type: "adaptive" }, effort: "high" },
-        },
-        cache5m: {
-          anthropic: { cacheControl: { type: "ephemeral", ttl: "5m" } },
-        },
-        cache1h: {
-          anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } },
-        },
-        drops: [],
-      },
-    ],
-  ] as const)("%s", (type, expected) => {
-    const mapper = ProviderRegistry.mapper(type);
-    expect(mapper.reasoning("high", sonnet)).toEqual(expected.reasoning);
-    expect(mapper.cacheMarker("5m", sonnet)).toEqual(expected.cache5m);
-    expect(mapper.cacheMarker("1h", sonnet)).toEqual(expected.cache1h);
-    expect(mapper.drops(sonnet)).toEqual(expected.drops);
+  it("anthropic: thinking and effort, an ephemeral marker per TTL, no drops", () => {
+    const m = ProviderRegistry.mapper("anthropic");
+    expect(m.reasoning("high", base)).toEqual({
+      anthropic: { thinking: { type: "adaptive" }, effort: "high" },
+    });
+    expect(m.cacheMarker("5m", base)).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral", ttl: "5m" } },
+    });
+    expect(m.cacheMarker("1h", base)).toEqual({
+      anthropic: { cacheControl: { type: "ephemeral", ttl: "1h" } },
+    });
+    expect(m.drops(base)).toEqual([]);
+  });
+
+  it.each<["openai" | "azure", "openai" | "azure"]>([
+    ["openai", "openai"],
+    ["azure", "azure"],
+  ])(
+    "%s: reasoningEffort only when the entry reasons, max as high, no cache marker",
+    (type, key) => {
+      const m = ProviderRegistry.mapper(type);
+      expect(m.reasoning("medium", reasons)).toEqual({
+        [key]: { reasoningEffort: "medium", forceReasoning: true },
+      });
+      expect(m.reasoning("max", reasons)).toEqual({
+        [key]: { reasoningEffort: "high", forceReasoning: true },
+      });
+      expect(m.reasoning("high", plain)).toBeNull();
+      expect(m.cacheMarker("5m", reasons)).toBeNull();
+      expect(m.cacheMarker("1h", reasons)).toBeNull();
+    }
+  );
+
+  it("openai-compatible: no reasoning, no cache marker", () => {
+    const m = ProviderRegistry.mapper("openai-compatible");
+    expect(m.reasoning("high", reasons)).toBeNull();
+    expect(m.cacheMarker("1h", reasons)).toBeNull();
+  });
+
+  it("drops: one line per entry naming each setting the type can't send", () => {
+    expect(ProviderRegistry.mapper("openai").drops(plain)).toEqual([
+      `Model "claude-sonnet-4-6" (openai connection "anthropic") drops: agent prompt-cache markers, chart_codegen reasoning (high), chart_codegen prompt-cache markers.`,
+    ]);
+    expect(ProviderRegistry.mapper("openai").drops(reasons)).toEqual([
+      `Model "claude-sonnet-4-6" (openai connection "anthropic") drops: agent prompt-cache markers, chart_codegen prompt-cache markers.`,
+    ]);
+    const extractOnly = { ...plain, roles: ["view_filter_suggester" as const] };
+    expect(
+      ProviderRegistry.mapper("openai-compatible").drops(extractOnly)
+    ).toEqual([]);
   });
 
   it("reports no drop warnings for the default catalog", () => {

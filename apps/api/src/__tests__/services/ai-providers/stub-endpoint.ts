@@ -131,3 +131,159 @@ export const anthropicToolStream = (
     ],
     ["message_stop", { type: "message_stop" }],
   ]);
+
+// ─── OpenAI Responses API (openai, azure) ───────────────────────────────────
+
+const RESPONSES_USAGE = {
+  input_tokens: 10,
+  input_tokens_details: { cached_tokens: 0 },
+  output_tokens: 2,
+  output_tokens_details: { reasoning_tokens: 0 },
+  total_tokens: 12,
+};
+
+const response = (output: unknown[]) => ({
+  id: "resp_stub",
+  object: "response",
+  created_at: 1_700_000_000,
+  status: "completed",
+  model: "stub",
+  output,
+  usage: RESPONSES_USAGE,
+  incomplete_details: null,
+});
+
+const outputMessage = (text: string) => ({
+  type: "message",
+  id: "msg_stub",
+  status: "completed",
+  role: "assistant",
+  content: [{ type: "output_text", text, annotations: [] }],
+});
+
+export const responsesText = (text: string): Response =>
+  json(response([outputMessage(text)]));
+
+export const responsesToolStream = (
+  name: string,
+  input: Record<string, unknown>
+): Response => {
+  const args = JSON.stringify(input);
+  const item = {
+    type: "function_call",
+    id: "fc_stub",
+    call_id: "call_stub",
+    name,
+    arguments: args,
+    status: "completed",
+  };
+  return sse([
+    [
+      "response.created",
+      {
+        type: "response.created",
+        sequence_number: 0,
+        response: { ...response([]), status: "in_progress", usage: null },
+      },
+    ],
+    [
+      "response.output_item.added",
+      {
+        type: "response.output_item.added",
+        sequence_number: 1,
+        output_index: 0,
+        item: { ...item, arguments: "", status: "in_progress" },
+      },
+    ],
+    [
+      "response.function_call_arguments.delta",
+      {
+        type: "response.function_call_arguments.delta",
+        sequence_number: 2,
+        item_id: "fc_stub",
+        output_index: 0,
+        delta: args,
+      },
+    ],
+    [
+      "response.output_item.done",
+      {
+        type: "response.output_item.done",
+        sequence_number: 3,
+        output_index: 0,
+        item,
+      },
+    ],
+    [
+      "response.completed",
+      {
+        type: "response.completed",
+        sequence_number: 4,
+        response: response([item]),
+      },
+    ],
+  ]);
+};
+
+// ─── OpenAI chat completions (openai-compatible) ────────────────────────────
+
+const CHAT_USAGE = {
+  prompt_tokens: 10,
+  completion_tokens: 2,
+  total_tokens: 12,
+};
+
+export const chatText = (text: string): Response =>
+  json({
+    id: "chatcmpl_stub",
+    object: "chat.completion",
+    created: 1_700_000_000,
+    model: "stub",
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: text },
+        finish_reason: "stop",
+      },
+    ],
+    usage: CHAT_USAGE,
+  });
+
+export const chatToolStream = (
+  name: string,
+  input: Record<string, unknown>
+): Response => {
+  const chunk = (choice: Record<string, unknown>, extra = {}) => ({
+    id: "chatcmpl_stub",
+    object: "chat.completion.chunk",
+    created: 1_700_000_000,
+    model: "stub",
+    choices: [{ index: 0, ...choice }],
+    ...extra,
+  });
+  return sse([
+    [
+      null,
+      chunk({
+        delta: {
+          role: "assistant",
+          content: null,
+          tool_calls: [
+            {
+              index: 0,
+              id: "call_stub",
+              type: "function",
+              function: { name, arguments: JSON.stringify(input) },
+            },
+          ],
+        },
+        finish_reason: null,
+      }),
+    ],
+    [
+      null,
+      chunk({ delta: {}, finish_reason: "tool_calls" }, { usage: CHAT_USAGE }),
+    ],
+    [null, "[DONE]"],
+  ]);
+};

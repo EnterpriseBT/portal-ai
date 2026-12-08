@@ -38,15 +38,19 @@ describe("the AI SDK and the API share one zod (#846)", () => {
   // provider-utils is checked as each SDK entry point loads it, not only the
   // hoisted copy: a version skew could nest a second provider-utils (with its
   // own zod) under `ai` or the Anthropic provider.
-  it.each(["ai", "@ai-sdk/anthropic"])(
-    "resolves the same zod module through %s as the API does",
-    (entry) => {
-      const fromEntry = createRequire(requireHere.resolve(entry));
-      const providerUtils = fromEntry.resolve("@ai-sdk/provider-utils");
-      const zodFromSdk = createRequire(providerUtils).resolve("zod");
-      expect(zodFromSdk).toBe(requireHere.resolve("zod"));
-    }
-  );
+  it.each([
+    "ai",
+    "@ai-sdk/anthropic",
+    // #1176's provider packages.
+    "@ai-sdk/openai",
+    "@ai-sdk/azure",
+    "@ai-sdk/openai-compatible",
+  ])("resolves the same zod module through %s as the API does", (entry) => {
+    const fromEntry = createRequire(requireHere.resolve(entry));
+    const providerUtils = fromEntry.resolve("@ai-sdk/provider-utils");
+    const zodFromSdk = createRequire(providerUtils).resolve("zod");
+    expect(zodFromSdk).toBe(requireHere.resolve("zod"));
+  });
 
   it("reports a refine refusal as { code, path, message }, with no schema on it", async () => {
     const schema = z

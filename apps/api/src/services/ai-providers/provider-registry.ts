@@ -17,6 +17,9 @@ import {
   type AiConnection,
 } from "../../config/ai-catalog.config.js";
 import { anthropicAdapter } from "./anthropic.provider.js";
+import { azureAdapter } from "./azure.provider.js";
+import { openAiCompatibleAdapter } from "./openai-compatible.provider.js";
+import { openAiAdapter } from "./openai.provider.js";
 import type {
   ModelFactory,
   ProviderAdapter,
@@ -25,6 +28,9 @@ import type {
 
 const ADAPTERS: Partial<Record<AiConnectionType, ProviderAdapter>> = {
   anthropic: anthropicAdapter as ProviderAdapter,
+  openai: openAiAdapter as ProviderAdapter,
+  azure: azureAdapter as ProviderAdapter,
+  "openai-compatible": openAiCompatibleAdapter as ProviderAdapter,
 };
 
 const factories = new Map<string, ModelFactory>();

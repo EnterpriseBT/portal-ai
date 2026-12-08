@@ -49,6 +49,9 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.58",
+    "@ai-sdk/azure": "^3.0.158",
+    "@ai-sdk/openai": "^3.0.147",
+    "@ai-sdk/openai-compatible": "^2.0.96",
     "@aws-sdk/client-marketplace-entitlement-service": "^3.1135.0",
     "@aws-sdk/client-s3": "^3.1033.0",
     "@aws-sdk/client-secrets-manager": "^3.1125.0",

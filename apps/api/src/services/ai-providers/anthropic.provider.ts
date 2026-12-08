@@ -6,7 +6,12 @@
 import { createAnthropic } from "@ai-sdk/anthropic";
 
 import type { AiConnection } from "../../config/ai-catalog.config.js";
-import type { ProviderAdapter, ProviderBuildOptions } from "./types.js";
+import { droppedSettings } from "./drops.js";
+import type {
+  ProviderAdapter,
+  ProviderBuildOptions,
+  ProviderOptionsMapper,
+} from "./types.js";
 
 type AnthropicConnection = Extract<AiConnection, { type: "anthropic" }>;
 type AnthropicSettings = NonNullable<Parameters<typeof createAnthropic>[0]>;
@@ -24,6 +29,15 @@ export function buildAnthropicSettings(
   };
 }
 
+const mapper: Pick<ProviderOptionsMapper, "reasoning" | "cacheMarker"> = {
+  reasoning: (reasoning) => ({
+    anthropic: { thinking: { type: "adaptive" }, effort: reasoning },
+  }),
+  cacheMarker: (ttl) => ({
+    anthropic: { cacheControl: { type: "ephemeral", ttl } },
+  }),
+};
+
 export const anthropicAdapter: ProviderAdapter<AnthropicConnection> = {
   build(connection, options) {
     const provider = createAnthropic(
@@ -32,12 +46,7 @@ export const anthropicAdapter: ProviderAdapter<AnthropicConnection> = {
     return (model) => provider(model);
   },
   mapper: {
-    reasoning: (reasoning) => ({
-      anthropic: { thinking: { type: "adaptive" }, effort: reasoning },
-    }),
-    cacheMarker: (ttl) => ({
-      anthropic: { cacheControl: { type: "ephemeral", ttl } },
-    }),
-    drops: () => [],
+    ...mapper,
+    drops: (entry) => droppedSettings("anthropic", mapper, entry),
   },
 };

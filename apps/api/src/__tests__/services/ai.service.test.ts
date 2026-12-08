@@ -128,14 +128,6 @@ describe("AiService model roles (#1172)", () => {
           AI_MODEL_VIEW_FILTER_SUGGESTER: "llama",
         }).config
       );
-      // Slice 4 adds the openai-compatible adapter; until then the call is
-      // served by a test model and a stand-in mapper.
-      ProviderRegistry.setMapperForTesting("openai-compatible", {
-        reasoning: () => null,
-        cacheMarker: () => null,
-        drops: () => [],
-      });
-      AiService.setModelForTesting("agent", mockTextModel("x"));
       try {
         expect(AiService.resolveModel({ role: "agent" }).attribution).toEqual({
           role: "agent",
@@ -146,7 +138,6 @@ describe("AiService model roles (#1172)", () => {
         });
       } finally {
         setAiConfigForTesting(undefined);
-        ProviderRegistry.setMapperForTesting("openai-compatible", undefined);
       }
     });
 
