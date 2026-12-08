@@ -4,6 +4,8 @@ import { jest } from "@jest/globals";
 
 const secretsSend = jest.fn<(cmd: unknown) => Promise<unknown>>();
 const ssmSend = jest.fn<(cmd: unknown) => Promise<unknown>>();
+// #1238: the SDK default chain, as an SSM client resolves it.
+const ssmCredentials = jest.fn<() => Promise<unknown>>();
 const clientConfigs: unknown[] = [];
 
 jest.unstable_mockModule("@aws-sdk/client-secrets-manager", () => ({
@@ -30,6 +32,7 @@ jest.unstable_mockModule("@aws-sdk/client-ssm", () => ({
       clientConfigs.push(cfg);
     }
     send = ssmSend;
+    config = { credentials: ssmCredentials };
   },
   GetParameterCommand: class {
     constructor(public readonly input: unknown) {}
@@ -47,6 +50,7 @@ const {
   putParam,
   isAwsNotFound,
   costEnvTag,
+  operatorAwsEnv,
 } = await import("../aws.js");
 const { BUILTIN_ENVIRONMENTS } = await import("../registry.js");
 const { EnvNotAuthorizedError, EnvInfraError, EnvNotConfiguredError } =
@@ -59,6 +63,7 @@ const prod = BUILTIN_ENVIRONMENTS["prod"];
 beforeEach(() => {
   secretsSend.mockReset();
   ssmSend.mockReset();
+  ssmCredentials.mockReset();
   clientConfigs.length = 0;
 });
 
@@ -295,5 +300,57 @@ describe("costEnvTag (#1160)", () => {
       aws: { region: "us-east-1", envName: "prod" },
     };
     expect(costEnvTag(override)).toBe("prod");
+  });
+});
+
+describe("operatorAwsEnv (#1238)", () => {
+  it("hands over the operator's resolved credentials and the env's region", async () => {
+    ssmCredentials.mockResolvedValue({
+      accessKeyId: "AKIA-op",
+      secretAccessKey: "secret-op",
+      sessionToken: "session-op",
+    });
+    await expect(operatorAwsEnv(appDev)).resolves.toEqual({
+      AWS_ACCESS_KEY_ID: "AKIA-op",
+      AWS_SECRET_ACCESS_KEY: "secret-op",
+      AWS_SESSION_TOKEN: "session-op",
+      AWS_REGION: "us-east-1",
+    });
+    expect(clientConfigs[0]).toMatchObject({ region: "us-east-1" });
+  });
+
+  it("blanks the session token for long-lived keys, so a stale one can't pair with them", async () => {
+    ssmCredentials.mockResolvedValue({
+      accessKeyId: "AKIA-op",
+      secretAccessKey: "secret-op",
+    });
+    const env = await operatorAwsEnv(appDev);
+    // Present and empty: it overrides a token in the shell, dotenv won't
+    // fill it from .env, and the SDK reads an empty token as none.
+    expect(env.AWS_SESSION_TOKEN).toBe("");
+    expect(env.AWS_ACCESS_KEY_ID).toBe("AKIA-op");
+  });
+
+  it("refuses as not authorized when no credentials resolve", async () => {
+    const err = new Error("Could not load credentials from any providers");
+    err.name = "CredentialsProviderError";
+    ssmCredentials.mockRejectedValue(err);
+    await expect(operatorAwsEnv(appDev)).rejects.toBeInstanceOf(
+      EnvNotAuthorizedError
+    );
+  });
+
+  it("reports any other failure as infrastructure, not credentials", async () => {
+    const err = new Error("connect ETIMEDOUT");
+    err.name = "TimeoutError";
+    ssmCredentials.mockRejectedValue(err);
+    await expect(operatorAwsEnv(appDev)).rejects.toBeInstanceOf(EnvInfraError);
+  });
+
+  it("throws ENV_NOT_CONFIGURED for an env without AWS config", async () => {
+    await expect(operatorAwsEnv(local)).rejects.toBeInstanceOf(
+      EnvNotConfiguredError
+    );
+    expect(ssmCredentials).not.toHaveBeenCalled();
   });
 });

@@ -78,7 +78,7 @@ export async function orgCreate(
     "db:create-org",
     args,
     spawner,
-    sendEmail ? await appEmailEnv(def) : {}
+    sendEmail ? await appEmailEnv(def, { send: true }) : {}
   );
   const result = lastJsonLine(stdout);
   await audit(def, operator, "org create", {

@@ -167,6 +167,52 @@ export async function getParam(
 }
 
 /**
+ * The operator's AWS credentials, as env vars for a script the CLI spawns
+ * (#1238). The script (`runApiScript`) loads apps/api's `.env`, whose
+ * placeholder `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (`.env.example`)
+ * the SDK would read before an `aws login` / `AWS_PROFILE` / SSO session.
+ * Handed over explicitly, these win over `.env` the way `DATABASE_URL` does,
+ * so the script acts as the identity the CLI authenticated as.
+ *
+ * Resolved through the SDK's default chain, as an SSM client resolves it for
+ * the CLI's own reads. A credential-shaped failure is ENV_NOT_AUTHORIZED,
+ * anything else ENV_INFRA_ERROR, as for every other read in this module.
+ */
+export async function operatorAwsEnv(
+  def: EnvironmentDefinition
+): Promise<Record<string, string>> {
+  const aws = requireAws(def);
+  const client = new SSMClient({ region: aws.region });
+  let credentials: {
+    accessKeyId: string;
+    secretAccessKey: string;
+    sessionToken?: string;
+  };
+  try {
+    credentials = await client.config.credentials();
+  } catch (err) {
+    if (CREDENTIAL_ERROR_NAMES.has((err as Error)?.name ?? "")) {
+      throw new EnvNotAuthorizedError(
+        `No AWS credentials for ${def.name} — sign in (aws login / aws sso login) or set AWS_PROFILE`,
+        { cause: err }
+      );
+    }
+    throw new EnvInfraError(
+      `Failed to resolve AWS credentials for ${def.name}: ${(err as Error)?.message}`,
+      { cause: err }
+    );
+  }
+  return {
+    AWS_ACCESS_KEY_ID: credentials.accessKeyId,
+    AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+    // Always present: empty for long-lived keys, so a token left in the shell
+    // or in .env can't pair with them (the SDK reads "" as no token).
+    AWS_SESSION_TOKEN: credentials.sessionToken ?? "",
+    AWS_REGION: aws.region,
+  };
+}
+
+/**
  * The `Env` cost-allocation tag for an environment's AWS resources (#1160):
  * the same `dev` / `prod` values the CloudFormation stacks carry, so Cost
  * Explorer groups a secret with the rest of its env. It follows the env's
