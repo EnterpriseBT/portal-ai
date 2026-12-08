@@ -167,6 +167,47 @@ export async function getParam(
 }
 
 /**
+ * The operator's AWS credentials, as env vars for a script the CLI spawns
+ * (#1238). The script (`runApiScript`) loads apps/api's `.env`, whose
+ * placeholder `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (`.env.example`)
+ * the SDK would read before an `aws login` / `AWS_PROFILE` / SSO session.
+ * Handed over explicitly, these win over `.env` the way `DATABASE_URL` does,
+ * so the script acts as the identity the CLI authenticated as.
+ *
+ * Resolved through the SDK's default chain, as an SSM client resolves it for
+ * the CLI's own reads. Any failure to resolve is the operator's credentials,
+ * so it is ENV_NOT_AUTHORIZED.
+ */
+export async function operatorAwsEnv(
+  def: EnvironmentDefinition
+): Promise<Record<string, string>> {
+  const aws = requireAws(def);
+  const client = new SSMClient({ region: aws.region });
+  let credentials: {
+    accessKeyId: string;
+    secretAccessKey: string;
+    sessionToken?: string;
+  };
+  try {
+    credentials = await client.config.credentials();
+  } catch (err) {
+    throw new EnvNotAuthorizedError(
+      `No AWS credentials for ${def.name} — sign in (aws login / aws sso login) or set AWS_PROFILE`,
+      { cause: err }
+    );
+  }
+  const env: Record<string, string> = {
+    AWS_ACCESS_KEY_ID: credentials.accessKeyId,
+    AWS_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+    AWS_REGION: aws.region,
+  };
+  if (credentials.sessionToken) {
+    env.AWS_SESSION_TOKEN = credentials.sessionToken;
+  }
+  return env;
+}
+
+/**
  * The `Env` cost-allocation tag for an environment's AWS resources (#1160):
  * the same `dev` / `prod` values the CloudFormation stacks carry, so Cost
  * Explorer groups a secret with the rest of its env. It follows the env's

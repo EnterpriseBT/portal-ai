@@ -11,6 +11,9 @@
  * - `email-configuration-set` is optional (bounce statuses need it).
  * - `web-app-url` is required: an invitation link built on anything else
  *   can't be opened, so its absence is "not configured" (exit 3).
+ * - When email is on, the operator's AWS credentials go over as env vars
+ *   (#1238): the script loads apps/api's `.env`, whose placeholder AWS keys
+ *   would otherwise shadow an `aws login` / profile / SSO session.
  *
  * Local envs read all of it from apps/api's `.env`.
  */
@@ -19,6 +22,7 @@ import {
   EnvNotConfiguredError,
   getParam,
   isAwsNotFound,
+  operatorAwsEnv,
 } from "@portalai/cli-env";
 import type { EnvironmentDefinition } from "@portalai/cli-env";
 
@@ -53,5 +57,5 @@ export async function appEmailEnv(
   env.SES_REGION = def.aws.region;
   const configurationSet = await optionalParam(def, "email-configuration-set");
   if (configurationSet) env.SES_CONFIGURATION_SET = configurationSet;
-  return env;
+  return { ...env, ...(await operatorAwsEnv(def)) };
 }

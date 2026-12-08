@@ -8,6 +8,7 @@ import {
   BUILTIN_ENVIRONMENTS,
   EnvInfraError,
   EnvNotAuthorizedError,
+  OPERATOR_AWS_ENV,
 } from "./helpers/cli-env-mock.js";
 
 jest.unstable_mockModule("@portalai/cli-env", () => cliEnvMockModule());
@@ -503,6 +504,8 @@ describe("spawn-backed provisioning commands", () => {
     expect(spawnerCalls[0].args).not.toContain("--send-email");
     expect(mocks.getParam).not.toHaveBeenCalled();
     expect(spawnerCalls[0].env.EMAIL_PROVIDER).toBeUndefined();
+    expect(mocks.operatorAwsEnv).not.toHaveBeenCalled();
+    expect(spawnerCalls[0].env.AWS_ACCESS_KEY_ID).toBeUndefined();
   });
 
   it("org create hands the env's SES settings to the script and audits whether it emailed (#1184)", async () => {
@@ -535,8 +538,11 @@ describe("spawn-backed provisioning commands", () => {
         SES_CONFIGURATION_SET: "portalai-dev",
         SES_REGION: "us-east-1",
         WEB_APP_URL: "https://app-dev.portalsai.io",
+        // #1238: the operator's session, over apps/api/.env's placeholders.
+        ...OPERATOR_AWS_ENV,
       })
     );
+    expect(mocks.operatorAwsEnv).toHaveBeenCalledWith(appDev);
     expect(mocks.recordAudit).toHaveBeenCalledWith(
       expect.objectContaining({
         command: "org create",
@@ -663,6 +669,7 @@ describe("member invite (#1184)", () => {
         EMAIL_PROVIDER: "ses",
         EMAIL_FROM: "invitations@mail.portalsai.io",
         WEB_APP_URL: "https://app-dev.portalsai.io",
+        ...OPERATOR_AWS_ENV,
       })
     );
     expect(mocks.assertOperationAllowed).toHaveBeenCalledWith(appDev, {
@@ -708,10 +715,22 @@ describe("member invite (#1184)", () => {
       const out = await invite();
       expect(spawnerCalls[0].env.EMAIL_PROVIDER).toBe("off");
       expect(spawnerCalls[0].env.EMAIL_FROM).toBeUndefined();
+      // #1238: no send, so no credentials resolved or handed over.
+      expect(mocks.operatorAwsEnv).not.toHaveBeenCalled();
+      expect(spawnerCalls[0].env.AWS_ACCESS_KEY_ID).toBeUndefined();
       expect(out.inviteUrl).toBe(LINK);
     } finally {
       params["email-from"] = saved;
     }
+  });
+
+  it("is not authorized (exit 4) when the operator's AWS credentials don't resolve, and nothing spawns (#1238)", async () => {
+    mocks.operatorAwsEnv.mockRejectedValue(
+      new EnvNotAuthorizedError("No AWS credentials")
+    );
+    await expect(invite()).rejects.toBeInstanceOf(EnvNotAuthorizedError);
+    expect(spawner).not.toHaveBeenCalled();
+    expect(mocks.recordAudit).not.toHaveBeenCalled();
   });
 
   it("is not configured (exit 3) without web-app-url, and nothing spawns", async () => {
