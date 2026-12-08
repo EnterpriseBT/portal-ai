@@ -5,7 +5,7 @@
  * log line.
  */
 
-export type EmailKind = "invitation" | "organization_ready";
+export type EmailKind = "invitation" | "organization_ready" | "signup_alert";
 
 export interface OutboundEmail {
   kind: EmailKind;

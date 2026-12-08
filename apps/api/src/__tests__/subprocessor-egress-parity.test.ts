@@ -91,7 +91,7 @@ const CUSTOMER_IDP =
   "enterprise SSO against the customer's own identity provider, which they operate; not a Portals AI subprocessor";
 const DEV_ONLY = "local development and tests only; unset in deployed envs";
 const EMAIL_CONFIG =
-  "email settings (#1184): the sender and provider choice; what is sent and where is classified by SES_* and SMTP_*";
+  "email settings (#1184): the sender, the provider choice and the sign-up alert's recipient (#1230); what is sent and where is classified by SES_* and SMTP_*";
 const OPERATOR_SMTP =
   "the operator's own SMTP relay on a residency install (#1184), which they run; not a Portals AI subprocessor";
 
@@ -116,6 +116,7 @@ const INTERNAL: Record<string, string> = {
   EMAIL_FROM: EMAIL_CONFIG,
   EMAIL_FROM_NAME: EMAIL_CONFIG,
   INVITATION_EMAIL_DAILY_LIMIT: TUNING,
+  SIGNUP_ALERT_EMAIL: EMAIL_CONFIG,
   SMTP_HOST: OPERATOR_SMTP,
   SMTP_PORT: OPERATOR_SMTP,
   SMTP_SECURITY: OPERATOR_SMTP,

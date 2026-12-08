@@ -25,6 +25,7 @@ import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { ApplicationService } from "../../../services/application.service.js";
 import { DbService } from "../../../services/db.service.js";
 import { SeedService } from "../../../services/seed.service.js";
+import { SignupAlertService } from "../../../services/signup-alert.service.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import {
   generateId,
@@ -584,6 +585,89 @@ describe("ApplicationService.ensureProvisioned Integration Tests", () => {
   });
 
   // ── re-homed per-login audit/profile (#577, slice 6) ─────────────────
+
+  // ── sign-up alert (#1230) ───────────────────────────────────────────
+
+  describe("sign-up alert (#1230)", () => {
+    let notify: ReturnType<typeof jest.spyOn>;
+    beforeEach(() => {
+      notify = jest
+        .spyOn(SignupAlertService, "notify")
+        .mockResolvedValue(undefined);
+    });
+    afterEach(() => notify.mockRestore());
+
+    it("a self-serve sign-up that provisions a new org alerts once, with the owner and the stored org", async () => {
+      const result = await ApplicationService.ensureProvisioned(
+        sub(),
+        profileResolver()
+      );
+      expect(notify).toHaveBeenCalledTimes(1);
+      const arg = notify.mock.calls[0][0] as {
+        user: { id: string };
+        organization: { id: string; tier: string };
+      };
+      expect(arg.user.id).toBe(result.user.id);
+      expect(arg.organization.id).toBe(result.organization.id);
+      expect(arg.organization.tier).toBe("standard");
+    });
+
+    it("signing in again sends no second alert", async () => {
+      const auth0Sub = sub();
+      await ApplicationService.ensureProvisioned(auth0Sub, profileResolver());
+      await ApplicationService.ensureProvisioned(auth0Sub, profileResolver());
+      expect(notify).toHaveBeenCalledTimes(1);
+    });
+
+    it("an invitee joining an existing org sends none", async () => {
+      const email = `invitee-${generateId()}@example.com`;
+      await seedPendingInvite(email, "member");
+      await ApplicationService.ensureProvisioned(
+        sub(),
+        profileResolver({ email, emailVerified: true })
+      );
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("a member joining a self-hosted install's org sends none", async () => {
+      await ApplicationService.ensureProvisioned(
+        sub(),
+        profileResolver(),
+        undefined,
+        "join_single_org"
+      );
+      notify.mockClear();
+      await ApplicationService.ensureProvisioned(
+        sub(),
+        profileResolver(),
+        undefined,
+        "join_single_org"
+      );
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("an operator-created org (org create / seed org) sends none", async () => {
+      const client = db as ReturnType<typeof drizzle>;
+      const owner = createUser(`auth0|${generateId()}`);
+      await client.insert(users).values(owner as never);
+      await ApplicationService.provisionOrganizationFor(owner.id, {
+        name: "Operator Org",
+      });
+      await ApplicationService.seedOrganization({
+        name: `Seeded ${generateId()}`,
+      });
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("a failing alert doesn't fail the sign-up", async () => {
+      notify.mockRejectedValue(new Error("boom"));
+      const result = await ApplicationService.ensureProvisioned(
+        sub(),
+        profileResolver()
+      );
+      expect(result.created).toBe(true);
+    });
+  });
 
   it("recordLoginIfNewSession: new marker → auth.login + persists marker; repeat → no-op", async () => {
     const auth0Sub = sub();

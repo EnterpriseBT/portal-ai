@@ -32,7 +32,11 @@ const okDeps = (): EmailBootDeps => ({
 describe("resolveEmailConfig", () => {
   it("is off when EMAIL_PROVIDER is unset, with the default daily limit", () => {
     const { config, warnings } = resolveEmailConfig({});
-    expect(config).toEqual({ provider: "off", invitationDailyLimit: 100 });
+    expect(config).toEqual({
+      provider: "off",
+      invitationDailyLimit: 100,
+      signupAlertTo: null,
+    });
     expect(warnings).toEqual([]);
   });
 
@@ -101,6 +105,61 @@ describe("resolveEmailConfig", () => {
     expect(() =>
       resolveEmailConfig({ ...smtpEnv, EMAIL_FROM: '"Portals" <a@b.co>' })
     ).toThrow(/EMAIL_FROM must be a single email address/);
+  });
+
+  describe("SIGNUP_ALERT_EMAIL (#1230)", () => {
+    const ses: EmailEnv = {
+      EMAIL_PROVIDER: "ses",
+      EMAIL_FROM: "invitations@mail.example.com",
+    };
+
+    it("is off when unset, empty or none", () => {
+      for (const v of [undefined, "", "  ", "none", "NONE"]) {
+        const { config, warnings } = resolveEmailConfig({
+          ...ses,
+          SIGNUP_ALERT_EMAIL: v,
+        });
+        expect(config.signupAlertTo).toBeNull();
+        expect(warnings).toEqual([]);
+      }
+    });
+
+    it("takes one address when email can send", () => {
+      for (const env of [ses, smtpEnv]) {
+        const { config } = resolveEmailConfig({
+          ...env,
+          SIGNUP_ALERT_EMAIL: " admin@portalsai.io ",
+        });
+        expect(config.signupAlertTo).toBe("admin@portalsai.io");
+      }
+    });
+
+    it("refuses anything but one address, naming the variable", () => {
+      for (const v of [
+        "bad@",
+        "a@b.co,c@d.co",
+        "Sales <sales@example.com>",
+        "a@b.co\r\nBcc: x@y.co",
+        `${"a".repeat(250)}@b.co`,
+      ]) {
+        expect(() =>
+          resolveEmailConfig({ ...ses, SIGNUP_ALERT_EMAIL: v })
+        ).toThrow(/SIGNUP_ALERT_EMAIL must be a single email address/);
+      }
+    });
+
+    it("is ignored, with a warning, while email is off", () => {
+      const { config, warnings } = resolveEmailConfig({
+        SIGNUP_ALERT_EMAIL: "admin@portalsai.io",
+      });
+      expect(config.signupAlertTo).toBeNull();
+      expect(warnings.join(" ")).toMatch(/SIGNUP_ALERT_EMAIL/);
+    });
+
+    it("doesn't warn for none while email is off", () => {
+      const { warnings } = resolveEmailConfig({ SIGNUP_ALERT_EMAIL: "none" });
+      expect(warnings).toEqual([]);
+    });
   });
 
   it("refuses a daily limit below 1", () => {

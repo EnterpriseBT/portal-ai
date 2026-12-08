@@ -138,6 +138,9 @@ export const environment = {
   SMTP_TLS_REJECT_UNAUTHORIZED: process.env.SMTP_TLS_REJECT_UNAUTHORIZED,
   // Invitation emails one organization may send in a rolling 24 hours.
   INVITATION_EMAIL_DAILY_LIMIT: process.env.INVITATION_EMAIL_DAILY_LIMIT,
+  // #1230: the one address told about each self-serve sign-up that creates a
+  // new organization. Unset, empty or `none` means no alert.
+  SIGNUP_ALERT_EMAIL: process.env.SIGNUP_ALERT_EMAIL,
   // Emergency rollback flags. Both default false. Flip via env to
   // disable without redeploying: SSRF agent stops resolving+filtering
   // outbound IPs; signing stops appending HMAC headers. The static

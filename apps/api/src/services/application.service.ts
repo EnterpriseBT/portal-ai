@@ -34,6 +34,7 @@ import { OrganizationDeleteService } from "./organization-delete.service.js";
 import { SeedService } from "./seed.service.js";
 import { AuditService } from "./audit.service.js";
 import { SeatService, type SeatAuditContext } from "./seat.service.js";
+import { SignupAlertService } from "./signup-alert.service.js";
 import { SyncLockService } from "./sync-lock.service.js";
 import type { ProvisioningFallback } from "../config/sso.config.js";
 import { SystemUtilities } from "../utils/system.util.js";
@@ -412,6 +413,15 @@ export class ApplicationService {
         userAgent: auditCtx?.userAgent ?? null,
         metadata: { firstLogin: true },
       });
+
+      // ── Sign-up alert (#1230; post-commit, never awaited) ──────────
+      // Only this branch: a self-serve sign-up that just provisioned a new
+      // org. Invitees, single-org joins and operator-created orgs return
+      // before here. notify never throws; the catch is belt and braces.
+      void SignupAlertService.notify({
+        user,
+        organization: provisioned.organization,
+      }).catch(() => undefined);
 
       return {
         user,

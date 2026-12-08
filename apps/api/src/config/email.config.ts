@@ -47,6 +47,7 @@ export interface EmailEnv {
   SMTP_PASSWORD?: string;
   SMTP_TLS_REJECT_UNAUTHORIZED?: string;
   INVITATION_EMAIL_DAILY_LIMIT?: string;
+  SIGNUP_ALERT_EMAIL?: string;
 }
 
 export interface EmailSender {
@@ -69,19 +70,26 @@ export interface SmtpSettings {
   tlsRejectUnauthorized: boolean;
 }
 
+/**
+ * `signupAlertTo` (#1230): the one address told about each self-serve sign-up
+ * that provisions a new organization, or null for no alert. Always null while
+ * email is off.
+ */
 export type EmailConfig =
-  | { provider: "off"; invitationDailyLimit: number }
+  | { provider: "off"; invitationDailyLimit: number; signupAlertTo: null }
   | {
       provider: "ses";
       from: EmailSender;
       ses: SesSettings;
       invitationDailyLimit: number;
+      signupAlertTo: string | null;
     }
   | {
       provider: "smtp";
       from: EmailSender;
       smtp: SmtpSettings;
       invitationDailyLimit: number;
+      signupAlertTo: string | null;
     };
 
 export interface ResolvedEmailConfig {
@@ -98,6 +106,19 @@ const ADDRESS = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
 // A display name goes in a header: printable ASCII without quote or backslash,
 // so it never needs encoding or escaping and can't break the header.
 const DISPLAY_NAME = /^[\x20-\x21\x23-\x5b\x5d-\x7e]+$/;
+
+/** The longest address SMTP allows (RFC 5321). */
+const MAX_ADDRESS_LENGTH = 254;
+
+/**
+ * `SIGNUP_ALERT_EMAIL` (#1230): unset, empty or `none` is off. `none` exists
+ * because the SaaS task reads it from SSM, which can't hold an empty value
+ * and won't start the task without the parameter.
+ */
+function signupAlertSetting(env: EmailEnv): string | null {
+  const raw = (env.SIGNUP_ALERT_EMAIL ?? "").trim();
+  return raw === "" || raw.toLowerCase() === "none" ? null : raw;
+}
 
 const STRAY_KEYS: (keyof EmailEnv)[] = [
   "EMAIL_FROM",
@@ -144,9 +165,12 @@ export function resolveEmailConfig(
     }
   }
 
+  const signupAlert = signupAlertSetting(env);
+
   if (provider === "off" || provider === null) {
     if (provider === "off") {
       const stray = STRAY_KEYS.filter((k) => present(env[k]));
+      if (signupAlert !== null) stray.push("SIGNUP_ALERT_EMAIL");
       if (stray.length > 0) {
         warnings.push(
           `Email is off (EMAIL_PROVIDER unset or "off"), so these settings do nothing: ${stray.join(", ")}`
@@ -158,7 +182,19 @@ export function resolveEmailConfig(
         `Email config is invalid:\n- ${problems.join("\n- ")}`
       );
     }
-    return { config: { provider: "off", invitationDailyLimit }, warnings };
+    return {
+      config: { provider: "off", invitationDailyLimit, signupAlertTo: null },
+      warnings,
+    };
+  }
+
+  if (
+    signupAlert !== null &&
+    (!ADDRESS.test(signupAlert) || signupAlert.length > MAX_ADDRESS_LENGTH)
+  ) {
+    problems.push(
+      "SIGNUP_ALERT_EMAIL must be a single email address, without a display name (or none)"
+    );
   }
 
   // A sending provider: the From address is required.
@@ -205,6 +241,7 @@ export function resolveEmailConfig(
             : undefined,
         },
         invitationDailyLimit,
+        signupAlertTo: signupAlert,
       },
       warnings,
     };
@@ -264,6 +301,7 @@ export function resolveEmailConfig(
         tlsRejectUnauthorized: rawReject !== "false",
       },
       invitationDailyLimit,
+      signupAlertTo: signupAlert,
     },
     warnings,
   };
