@@ -448,6 +448,8 @@ function logError(
       event: "ai.error",
       role: attribution.role,
       modelId: attribution.modelId,
+      // The connection type, like ai.usage (#1176).
+      provider: attribution.provider,
       organizationId: organizationId ?? null,
       kind,
       durationMs: Date.now() - started,

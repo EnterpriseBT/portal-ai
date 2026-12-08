@@ -270,6 +270,8 @@ describe("AiService model roles (#1172)", () => {
       expect((err as Error).message).toBe(AI_CALL_ERROR_MESSAGES.cancelled);
       expect(logged(logWarn, "ai.error")[0]).toMatchObject({
         kind: "cancelled",
+        modelId: expect.any(String),
+        provider: "anthropic",
       });
     });
 
