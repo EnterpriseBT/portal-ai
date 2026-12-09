@@ -12,6 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { InvalidArgumentError } from "commander";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -22,7 +23,9 @@ import {
   resolveEnvConnection,
   type EnvironmentDefinition,
 } from "@portalai/cli-env";
+import { AllowedModelsSchema, type AllowedModels } from "@portalai/core/models";
 import {
+  AI_MODEL_ROLES,
   TIER_CATALOG,
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
@@ -82,6 +85,9 @@ export const CONVERGED_POLICY_FIELDS = [
   "customRbac",
   // #644: advanced (SQL) curated-view filters entitlement.
   "advancedViewFilters",
+  // #1177: AI model entitlements, catalog-owned like the pack list.
+  "allowedModels",
+  "byoModelCredentials",
   "maxSeats",
   // #241: the card CTA is catalog-owned policy. `description` and
   // `visibleToOrganizationId` are NOT here — they are operator/per-client
@@ -133,9 +139,25 @@ export interface TierStore {
   close(): Promise<void>;
 }
 
-/** jsonb-safe comparison (arrays/objects compared structurally). */
+/** `value` with every object's keys sorted, recursively. Array order is kept:
+ *  it's part of the value. */
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonical((value as Record<string, unknown>)[k])])
+    );
+  }
+  return value;
+};
+
+/** jsonb-safe comparison (arrays/objects compared structurally). Object key
+ *  order is ignored, since Postgres jsonb returns keys in its own order
+ *  (#1177); array order is not. */
 const eqJson = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 
 /** Pure diff: catalog + live rows + resolved prices → changes. */
 export function computeTierChanges(
@@ -389,6 +411,48 @@ export interface TierWriteInput {
   stripePriceId?: string | null;
   visibleToOrganizationId?: string | null;
   description?: string | null;
+  /** #1177: the deal's models per role (a residency install's own ids). */
+  allowedModels?: AllowedModels;
+  /** #1177: own provider accounts entitlement. */
+  byoModelCredentials?: boolean;
+}
+
+/** `--allowed-models <json>` (#1177): a per-role map of catalog ids.
+ *  Throws commander's InvalidArgumentError, so a bad value is exit 2. */
+export function parseAllowedModelsFlag(value: string): AllowedModels {
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+  } catch {
+    throw new InvalidArgumentError('must be JSON, e.g. {"agent":["model-id"]}');
+  }
+  // The schema silently drops a "__proto__" key (an own key after
+  // JSON.parse), which turned a typo into a wiped map: check keys first.
+  if (json !== null && typeof json === "object" && !Array.isArray(json)) {
+    const roles: readonly string[] = AI_MODEL_ROLES;
+    const unknown = Object.keys(json).find((key) => !roles.includes(key));
+    if (unknown !== undefined) {
+      throw new InvalidArgumentError(
+        `must map model roles to lists of model ids: "${unknown}" isn't a model role (${AI_MODEL_ROLES.join(", ")})`
+      );
+    }
+  }
+  const parsed = AllowedModelsSchema.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue.path.length ? ` at ${issue.path.join(".")}` : "";
+    throw new InvalidArgumentError(
+      `must map model roles to lists of model ids${where}: ${issue.message}`
+    );
+  }
+  return parsed.data;
+}
+
+/** A `true|false` flag value (#1177). */
+export function parseBooleanFlag(value: string): boolean {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new InvalidArgumentError("must be true or false");
 }
 
 export interface TierWriteDeps {
@@ -421,6 +485,9 @@ export function buildTierCreateValues(
     selectable: true,
     builtinToolpacks: [...BuiltinToolpackSlugSchema.options],
     customToolpacks: true,
+    // #1177: each role's default only, unless the deal lists its models.
+    allowedModels: input.allowedModels ?? {},
+    byoModelCredentials: input.byoModelCredentials ?? false,
     cta: input.cta ?? "contact",
     // #311: custom (per-client) tiers are never public — the DB CHECK
     // forbids public + org-scoped.
@@ -446,6 +513,8 @@ export function buildTierUpdateSets(
     "stripePriceId",
     "visibleToOrganizationId",
     "description",
+    "allowedModels",
+    "byoModelCredentials",
   ];
   for (const f of fields) if (input[f] !== undefined) sets[f] = input[f];
   return sets;

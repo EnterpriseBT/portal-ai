@@ -174,6 +174,121 @@ describe("AiService model roles (#1172)", () => {
       ).toMatchObject({ timeout: 30_000, maxRetries: 2 });
     });
 
+    describe("a platform-account selection (#1177)", () => {
+      const OPUS = "claude-opus-4-8";
+      afterEach(() => setAiConfigForTesting(undefined));
+
+      it("serves the role default when there is no selection", () => {
+        expect(
+          AiService.resolveModel({ role: "agent", organizationId: "org-1" })
+            .attribution.modelId
+        ).toBe("claude-sonnet-4-6");
+      });
+
+      it("serves a selection the tier allows, and attributes it", () => {
+        const resolved = AiService.resolveModel({
+          role: "agent",
+          organizationId: "org-1",
+          selection: { modelId: OPUS, allowedModels: { agent: [OPUS] } },
+        });
+        expect(resolved.attribution).toEqual({
+          role: "agent",
+          modelId: OPUS,
+          displayName: "Claude Opus 4.8",
+          provider: "anthropic",
+          account: "platform",
+        });
+        expect(logWarn).not.toHaveBeenCalled();
+      });
+
+      it("serves the default when the tier doesn't allow the selection, whatever was sent", () => {
+        const resolved = AiService.resolveModel({
+          role: "agent",
+          organizationId: "org-1",
+          selection: { modelId: OPUS, allowedModels: {} },
+        });
+        expect(resolved.attribution.modelId).toBe("claude-sonnet-4-6");
+        expect(logged(logWarn, "ai.selection_not_entitled")).toEqual([
+          expect.objectContaining({
+            role: "agent",
+            organizationId: "org-1",
+            modelId: OPUS,
+          }),
+        ]);
+      });
+
+      it("warns once per org, role and model, not on every call", () => {
+        const ctx = {
+          role: "agent" as const,
+          organizationId: "org-repeat",
+          selection: { modelId: OPUS, allowedModels: {} },
+        };
+        AiService.resolveModel(ctx);
+        AiService.resolveModel(ctx);
+        expect(logged(logWarn, "ai.selection_not_entitled")).toHaveLength(1);
+      });
+
+      it("serves the default for a selection whose model has retired", () => {
+        setAiConfigForTesting(
+          resolveAiConfig({
+            AI_MODEL_CATALOG: JSON.stringify([
+              {
+                id: "claude-sonnet-4-6",
+                connection: "anthropic",
+                model: "claude-sonnet-4-6",
+                displayName: "Claude Sonnet 4.6",
+                roles: [
+                  "agent",
+                  "chart_codegen",
+                  "spreadsheet_interpret",
+                  "api_field_classifier",
+                  "api_transform_suggester",
+                  "view_filter_suggester",
+                ],
+                capabilities: {
+                  tools: true,
+                  streaming: true,
+                  structuredOutput: "native",
+                  contextTokens: 200000,
+                  reasoning: true,
+                },
+                byoOnly: false,
+              },
+              {
+                id: "old-model",
+                connection: "anthropic",
+                model: "claude-old",
+                displayName: "Old",
+                roles: ["agent"],
+                capabilities: {
+                  tools: true,
+                  streaming: true,
+                  structuredOutput: "native",
+                  contextTokens: 200000,
+                  reasoning: false,
+                },
+                byoOnly: false,
+                deprecated: { retiresOn: "2026-01-01" },
+              },
+            ]),
+            AI_MODEL_CHART_CODEGEN: "claude-sonnet-4-6",
+            AI_MODEL_SPREADSHEET_INTERPRET: "claude-sonnet-4-6",
+            AI_MODEL_API_FIELD_CLASSIFIER: "claude-sonnet-4-6",
+            AI_MODEL_API_TRANSFORM_SUGGESTER: "claude-sonnet-4-6",
+            AI_MODEL_VIEW_FILTER_SUGGESTER: "claude-sonnet-4-6",
+          }).config
+        );
+        const resolved = AiService.resolveModel({
+          role: "agent",
+          selection: {
+            modelId: "old-model",
+            allowedModels: { agent: ["old-model"] },
+          },
+        });
+        expect(resolved.attribution.modelId).toBe("claude-sonnet-4-6");
+      });
+    });
+
     it("serves a test model with the role's real settings and attribution", () => {
       const model = mockTextModel("x");
       AiService.setModelForTesting("api_field_classifier", model);

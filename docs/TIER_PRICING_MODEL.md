@@ -6,7 +6,7 @@ Status of this revision (2026-09-02): §1–§3 populated from fetched sources a
 
 ## 1. Vendor rate table
 
-All rates fetched from the official pricing pages on the as-of date. Anthropic model ids must match the `agent` / `chart_codegen` role defaults in `AI_ROLE_SETTINGS` (`apps/api/src/config/ai-models.config.ts`: `claude-sonnet-4-6`, `claude-opus-4-8`) — re-check on every re-run, and re-run whenever prod sets `AI_MODEL_AGENT` or `AI_MODEL_CHART_CODEGEN` (the boot log names each role's resolved model).
+All rates fetched from the official pricing pages on the as-of date. Anthropic model ids must cover the role defaults in `AI_ROLE_SETTINGS` (`apps/api/src/config/ai-models.config.ts`: `claude-sonnet-4-6` for the agent, `claude-opus-4-8` for chart codegen, `claude-haiku-4-5-20251001` for the setup roles) **and every model a tier allows** (`allowedModels` in `packages/core/src/registries/tier-catalog.ts`, #1177) — re-check on every re-run, and re-run whenever prod sets an `AI_MODEL_<ROLE>` (the boot log names each role's resolved model) or a tier's list changes.
 
 | Driver | Unit | USD | Source | As-of |
 |---|---|---|---|---|
@@ -17,13 +17,17 @@ All rates fetched from the official pricing pages on the as-of date. Anthropic m
 | Opus 4.8 input (`visualize_d3` codegen) | 1M tokens | $5.00 | same | 2026-09-02 |
 | Opus 4.8 output | 1M tokens | $25.00 | same | 2026-09-02 |
 | Opus 4.8 cache read / write (5m) | 1M tokens | $0.50 / $6.25 | same | 2026-12-07 |
+| Opus 4.8 cache write (1h) | 1M tokens | $10.00 (2× input) | same | 2026-12-09 |
+| Haiku 4.5 input (setup roles; a Plus/Pro agent choice, #1177) | 1M tokens | $1.00 | same | 2026-12-09 |
+| Haiku 4.5 output | 1M tokens | $5.00 | same | 2026-12-09 |
+| Haiku 4.5 cache read / write (5m) / write (1h) | 1M tokens | $0.10 / $1.25 / $2.00 | same | 2026-12-09 |
 | Tavily basic search (`web_search`) | 1 search = 1 credit | $0.008 | tavily.com/pricing + docs.tavily.com/documentation/api-credits | 2026-09-02 |
 | Tavily advanced search | 1 search = 2 credits | $0.016 | same | 2026-09-02 |
 | Tavily free tier | credits/mo | 1,000 | tavily.com/pricing | 2026-09-02 |
 | Mapbox temporary geocoding (`geocode`/`reverse_geocode`/`bulk_geocode_records`) | 1K requests | $0.75 (first 100K/mo free; $0.60 >500K; $0.45 >1M) | mapbox.com/pricing | 2026-09-02 |
 | Stripe US domestic card fee | per successful charge | 2.9% + $0.30 | stripe.com/pricing | 2026-09-02 |
 
-Notes: Anthropic rates are default global routing (`inference_geo: "us"` would add 1.1×; not set — `apps/api/src/services/ai.service.ts`). Margin math uses the **marginal** Mapbox rate ($0.75/1K) even inside the free 100K — the free tier is shared across all tenants and offers no per-org guarantee.
+Notes: **Opus 4.8 uses Anthropic's newer tokenizer** (Claude 4.7 and later), which produces about 30% more tokens for the same text than Sonnet 4.6 and Haiku 4.5 (same pricing page, 2026-12-09). The same prompt therefore costs Opus about 5/3 × 1.3 ≈ **2.17×** what it costs Sonnet, not 5/3. Anthropic rates are default global routing (`inference_geo: "us"` would add 1.1×; not set — `apps/api/src/services/ai.service.ts`). Margin math uses the **marginal** Mapbox rate ($0.75/1K) even inside the free 100K — the free tier is shared across all tenants and offers no per-org guarantee.
 
 ### Per-unit vendor cost by charged tool (the cost gate's unit → dollars)
 
@@ -119,6 +123,14 @@ Turn costs at §1's rates, modelled on the cold row above (a 2-step turn: the fi
 - **Cold** is now the first turn on a toolpack set in the deployment in an hour, not the first on a station: one org's turn warms the prefix for every station on the same set, its own and other orgs'. The stable part carries no tenant data (#1232's guard).
 - A station-cold turn costs about what a warm turn does, so the share of cold turns `f` now counts toolpack sets going cold, not stations.
 
+**Per-model turn cost (#1177, 2026-12-09).** A tier's agent turn cap is sized at the costliest agent model it allows. Until a walk logs Opus and Haiku agent turns in `ai.usage`, their turn costs scale the Sonnet rows above by rate and tokenizer:
+
+| Agent model | Scale vs Sonnet | Cold turn | Warm basis |
+|---|---|---|---|
+| Sonnet 4.6 (default) | 1 | $0.206 | $0.03 |
+| Haiku 4.5 (Plus, Pro) | 1/3 (rates; same tokenizer) | $0.069 | $0.010 |
+| Opus 4.8 (Pro) | 5/3 × 1.3 ≈ 2.17 (rates × tokenizer) | **$0.446** | $0.065 |
+
 Scenario parameters (2026-09-02 pass — **all estimates**; the ledger is pre-traction, so "expected" is a stated assumption about a plausibly-active org of each tier's kind, not a measurement):
 
 | Parameter (per org / mo) | standard | plus | pro | heavy multiplier |
@@ -158,6 +170,16 @@ Computed at the **proposed** prices and allocations in §6 (netRevenue: $29 → 
 > | pro ($99) | $24.04 / $31.08 | 74.9% / 67.6% | 26×30×0.206 + 135 = **$295.7** | **fail** | **fail** (> $198) | — |
 >
 > At #1226's $0.24 the same rows were $5.45 / $7.55, $7.63 / $10.36 (72.6% / 62.8%) and $25.40 / $33.80 (73.5% / 64.7%), with ceilings $68.9, $119.1 and $322.2. T1 holds for plus once `f` ≤ 0.03 (it needed 0.02). These failures are not caused by #1226: before it, every turn cost the cold price, so the 2026-09-02 pass understated turn cost about 7×. Since #1232 `f` counts toolpack sets going cold rather than stations (§3), so an active deployment keeps it low, but the all-cold ceiling stays the bound for a deployment with little traffic. The remaining levers are the turn caps and the prices, each a decision for its own ticket (§6).
+
+> **#1177 re-run (2026-12-09), each tier at its costliest allowed agent model.** Allowed agent models: `standard` Sonnet (the default only); `plus` Sonnet + Haiku; `pro` Sonnet + Haiku + Opus; `enterprise` all three (unlimited caps, per deal). Caps unchanged (9 / 13 / 26 / unlimited); turn cost from §3's per-model table, expected at §3's turns, `f` = 0.1 / 0.2, ceiling all cold. Haiku is cheaper than the default, so it moves no tier's numbers.
+>
+> | Tier | Costliest agent model | expectedCost (f = 0.1 / 0.2) | Margin @ expected | ceiling (all cold) | T1 (80%) | T2 (≤ 2× price) | T3 |
+> |---|---|---|---|---|---|---|---|
+> | standard | Sonnet | $5.11 / $6.87 | — | $59.7 | — | — | unchanged: expected **fails** $5 by $0.11; worst over $25 |
+> | plus ($29) | Sonnet | $7.19 / $9.48 | 74.2% / 66.0% | $105.8 | **fail** | **fail** (> $58) | — |
+> | pro ($99) | **Opus** | $46.25 / $61.51 | 51.7% / 35.8% | 26×30×0.446 + 135 = **$483.1** | **fail** | **fail** (> $198) | — |
+>
+> Standard and plus are #1226/#1232's rows: their costliest agent model is still the Sonnet default. Opus on Pro roughly doubles its expected cost and lifts its ceiling from $295.7 to $483.1. At a 26/day cap, Pro needs about **$242/mo** to pass T2 (and about $239 for T1 at f = 0.1). The levers are the ones the issue names: Pro's price (**#1227**, in Stripe) or dropping Opus from Pro's `agent` list (a catalog edit + `tier apply`), never a lower cap. The epic's prod release takes one of them first.
 
 > **#498 update (2026-09-03):** the loop is no longer unbounded — every self-serve tier now carries an un-charged send ceiling (`agentTurnsPerMin`/`agentTurnsPerDay`: 3/9 standard, 5/13 plus, 10/26 pro; enterprise null). Bounded heavy-LLM terms at $0.08/turn: standard 9×30×0.08 = **$21.60** (+ gated tools ≈ $4.1 ⇒ worst ≈ **$25.7**, a hair over the $25 T3 budget — accepted and stated, one catalog number from strict-under); plus 13×30×0.08 = $31.20 + $25.50 ⇒ **$56.7 ≤ $58 (T2 pass)**; pro 26×30×0.08 = $62.40 + $135 ⇒ **$197.4 ≤ $198 (T2 pass)**. Findings 1–3 below are preserved as the record of the pre-#498 state.
 
@@ -202,6 +224,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
   - **Top-up credit packs** — **rejected(premature):** hard-deny + the upgrade ladder is sufficient until quota denials actually appear in the ledger. Revisit on first organic `TOOL_USAGE_QUOTA_EXCEEDED` from a paying org.
   - **Per-seat pricing** — out of scope here (#198 RBAC), but noted as the durable fix: LLM cost scales with users, and org-flat pricing cannot track it forever.
 - **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,633 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.206 and a station-cold one ≈ $0.025 (§3).
+- **Tier AI models (#1177, 2026-12-09):** model choice is a tier entitlement (`allowedModels`). Each role's default is on every tier; `plus` adds Haiku for the agent, `pro` adds Haiku and Opus, `enterprise` lists every SaaS model on every role. Caps **unchanged**: a turn is a turn whichever model answers, and caps stay generous. Pro at Opus fails T1/T2 at $99 (§5's #1177 re-run); #1227 prices it, or the release trims Pro's list.
 - **T4 custom-deal floor:** quote ≥ heavy-scenario variable cost at the negotiated allocations **+ $20/mo fixed share**, computed from this model at deal time.
 - **`rbac_management` pack entitlement (2026-09-23, #629):** the new RBAC-admin toolpack is **baseline on every tier** (added to `standard` + `plus`; `pro`/`enterprise` include it via the all-packs spread). Margin-neutral — every tool is `free`-class and touches no vendor cost. It is not gated by tier *availability* because member-role assignment and object sharing (two of its tools) are not custom-RBAC features and must work on every tier, mirroring the app UI; the custom-RBAC-authoring tools (policy/role/group) self-gate on the separate **`customRbac` entitlement** (enterprise-only today) at the service layer, returning a surfaced `TOOL_PERMISSION_DENIED` on tiers without it. So pack availability ≠ operation entitlement here — deliberately.
 
@@ -210,6 +233,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
 Re-run before any repricing, on a vendor rate change, or quarterly while usage is growing:
 
 1. **Vendor rates (§1):** re-fetch the four pricing pages; re-check the role defaults in `AI_ROLE_SETTINGS` (`config/ai-models.config.ts`) and any `AI_MODEL_<ROLE>` prod sets — a model change moves the turn cost silently.
+   **Tier models (#1177):** list each tier's `allowedModels` (`tier-catalog.ts`) and price the costliest `agent` model per tier (§3's per-model table; re-check each model's tokenizer). A model joins a tier's list only after it's priced here: a new catalog model reaches no tier until a catalog PR lists it and `tier apply` runs. Where `ai.usage` holds agent turns on a non-default model (role `agent`, its `modelId`), replace the scaled estimate with the measured cost.
 2. **Fixed costs (§2):** `aws login --remote`, then `aws cloudformation describe-stacks --stack-name portalai-prod-{backend,database,cache}` for live sizes; re-price via the cited AWS sources.
 3. **Usage (§3):** re-run the two ledger queries against prod (`portalops db psql --env prod`, read-only) and re-snapshot; pull actual Anthropic/Tavily/Mapbox spend from their consoles as the ground-truth cross-check of the turn-cost estimate. Re-measure the agent's prefix with `npm run measure:agent-prefix` (`apps/api`) and re-model §3's #1232 turn costs from it.
 4. **Stripe baseline (§6):** read-only inspection key; current prices + subscription counts per price.

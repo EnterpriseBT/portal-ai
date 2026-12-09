@@ -8,6 +8,15 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1177: which AI models a plan includes.
+  {
+    query: "what ai models are on the pro plan",
+    expect: "faq:which-ai-models-does-my-plan-include",
+  },
+  {
+    query: "can i use opus",
+    expect: "faq:which-ai-models-does-my-plan-include",
+  },
   // #1244: a cancelled answer.
   {
     query: "cancelled answer",

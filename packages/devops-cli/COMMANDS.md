@@ -189,10 +189,10 @@ DATABASE_URL=postgresql://… STRIPE_SECRET_KEY=rk_test_… portalops tier apply
 - **Price change:** Stripe prices are immutable — create the NEW price carrying the lookup key with `-d "transfer_lookup_key=true"`, then `tier apply` to re-point the row. Existing subscriptions stay on the old price (Stripe semantics); new checkouts get the new one. Post-rotation, check in-flight subscriptions on the old price (`stripe subscriptions list --price <old-price-id>`) — the webhook warn-and-keeps orgs whose subscription price is no longer mapped (never a downgrade), so migrate or let them renew per your pricing policy.
 - **Retire a tier from sale:** set `selectable: false` in the catalog + apply. Apply never deletes rows; removing an entry entirely just orphans the row as `unmanaged`.
 
-### `portalops tier create --env <env> --slug <slug> --display-name <name> [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
-Mutation. Creates a **per-client custom tier** row directly (outside the catalog — `tier apply` never touches it, #241). Defaults are the enterprise posture: `--cta contact`, unlimited allocations (all `null`), all built-in toolpacks + custom toolpacks allowed, monthly period, `overage hard-deny`, listed (`selectable`). `--visible-to-org <orgId>` scopes the tier so it appears **only** in that org's Settings → Subscription & Billing (omit = public to all orgs). Conflict (**exit 9**) if the slug already exists. Audited.
+### `portalops tier create --env <env> --slug <slug> --display-name <name> [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] [--allowed-models <json>] [--byo-model-credentials <true|false>] --yes [--confirm-prod] [--json]`
+Mutation. Creates a **per-client custom tier** row directly (outside the catalog — `tier apply` never touches it, #241). Defaults are the enterprise posture: `--cta contact`, unlimited allocations (all `null`), all built-in toolpacks + custom toolpacks allowed, monthly period, `overage hard-deny`, listed (`selectable`). AI models are the exception (#1177): a custom tier starts with **each role's default model only** and no own provider accounts, so a deal lists its models explicitly. `--allowed-models` takes a JSON map of model role → catalog ids beyond the default (`{"agent":["model-id"]}`; roles in `packages/core/src/registries/ai-model-roles.ts`); `--byo-model-credentials true` lets the org run models on its own provider accounts. A bad value for either is a usage error (**exit 2**). `--visible-to-org <orgId>` scopes the tier so it appears **only** in that org's Settings → Subscription & Billing (omit = public to all orgs). Conflict (**exit 9**) if the slug already exists. Audited.
 
-### `portalops tier update --env <env> --slug <slug> [--display-name <name>] [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
+### `portalops tier update --env <env> --slug <slug> [--display-name <name>] [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] [--allowed-models <json>] [--byo-model-credentials <true|false>] --yes [--confirm-prod] [--json]`
 Mutation. Updates **only the fields provided** on an existing tier. Not-found (**exit 8**) if the slug is absent. Audited.
 
 ### `portalops tier description --env <env> --slug <slug> (--set <text> | --clear) --yes [--confirm-prod] [--json]`
@@ -215,6 +215,16 @@ portalops tier description --env app-dev --slug acme_enterprise \
 # 3. Switch the client's org onto the tier (customer app data — portalai).
 portalai org set-tier <orgId> acme_enterprise --env app-dev --yes
 ```
+
+**A custom tier's AI models (#1177).** A custom tier starts with each role's default model only. To give a deal more choices, list catalog ids per role at create time, or later with `tier update`; `--allowed-models` replaces the whole map:
+
+```
+portalops tier update --env <env> --slug acme_enterprise \
+  --allowed-models '{"agent":["claude-haiku-4-5-20251001","claude-opus-4-8"]}' \
+  --byo-model-credentials true --yes
+```
+
+An id the env's AI catalog doesn't hold is ignored (with a warning in the API log), and each role's default is always allowed. A residency (Helm) install doesn't use `portalops`: its organizations get each role's default, which its operator sets with `AI_MODEL_<ROLE>` (see `deploy/helm/portalai/README.md`).
 
 The card renders a **"Contact support"** CTA while the org is only *viewing* the tier as an upgrade, and its full policy once the org is *on* it (#241). Switching an org's tier is `portalai org set-tier` — not a portalops command (see `packages/admin-cli/COMMANDS.md`).
 

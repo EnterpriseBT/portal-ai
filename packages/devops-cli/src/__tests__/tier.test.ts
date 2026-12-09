@@ -54,6 +54,8 @@ const {
   CONVERGED_POLICY_FIELDS,
   TierAlreadyExistsError,
   TierNotFoundError,
+  parseAllowedModelsFlag,
+  parseBooleanFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
   await import("@portalai/core/registries");
@@ -89,6 +91,9 @@ const standardRow = (over: Record<string, unknown> = {}) => ({
   // #701: the seat cap and custom-RBAC entitlement are catalog-owned too.
   customRbac: CATALOG_STANDARD.customRbac,
   advancedViewFilters: CATALOG_STANDARD.advancedViewFilters,
+  // #1177: AI model entitlements (catalog-owned).
+  allowedModels: CATALOG_STANDARD.allowedModels,
+  byoModelCredentials: CATALOG_STANDARD.byoModelCredentials,
   maxSeats: CATALOG_STANDARD.maxSeats,
   cta: CATALOG_STANDARD.cta,
   // #311: marketing-site fields (catalog-owned).
@@ -423,6 +428,107 @@ describe("tierApply converges advanced view filters (#644)", () => {
   });
 });
 
+describe("tierApply converges AI model entitlements (#1177)", () => {
+  it("an insert carries the catalog's allowedModels and byoModelCredentials", () => {
+    const pro = TIER_CATALOG_BY_SLUG.get("pro")!;
+    const { changes } = computeTierChanges([pro] as never, [], new Map());
+    expect(changes[0].fields.allowedModels.to).toEqual(pro.allowedModels);
+    expect(changes[0].fields.byoModelCredentials.to).toBe(true);
+  });
+
+  it("a drifted allowedModels is updated back to the catalog", () => {
+    const { changes } = computeTierChanges(
+      [CATALOG_STANDARD] as never,
+      [
+        standardRow({
+          allowedModels: { agent: ["claude-opus-4-8"] },
+          byoModelCredentials: true,
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("update");
+    expect(changes[0].fields.allowedModels).toEqual({
+      from: { agent: ["claude-opus-4-8"] },
+      to: {},
+    });
+    expect(changes[0].fields.byoModelCredentials).toEqual({
+      from: true,
+      to: false,
+    });
+  });
+
+  it("a custom tier is created with each role's default only", () => {
+    const values = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+    });
+    expect(values.allowedModels).toEqual({});
+    expect(values.byoModelCredentials).toBe(false);
+  });
+});
+
+describe("custom-tier AI model flags (#1177)", () => {
+  it("--allowed-models parses a per-role map", () => {
+    expect(
+      parseAllowedModelsFlag('{"agent":["gpt-oss-120b","qwen3-27b"]}')
+    ).toEqual({ agent: ["gpt-oss-120b", "qwen3-27b"] });
+  });
+
+  it("--allowed-models refuses invalid JSON, naming the problem", () => {
+    expect(() => parseAllowedModelsFlag("{agent:")).toThrow(/JSON/);
+  });
+
+  it("--allowed-models refuses a key that isn't a model role", () => {
+    expect(() =>
+      parseAllowedModelsFlag('{"assistant":["gpt-oss-120b"]}')
+    ).toThrow(/assistant|role/);
+  });
+
+  it("--allowed-models refuses __proto__ and constructor keys (#1177 adversarial)", () => {
+    // JSON.parse makes "__proto__" an own key, and the schema silently drops
+    // it, so `tier update` used to exit 0 and wipe the tier's lists.
+    expect(() =>
+      parseAllowedModelsFlag('{"__proto__":{"agent":["claude-opus-4-8"]}}')
+    ).toThrow(/__proto__/);
+    expect(() =>
+      parseAllowedModelsFlag('{"constructor":["claude-opus-4-8"]}')
+    ).toThrow(/constructor/);
+    expect(({} as Record<string, unknown>).agent).toBeUndefined();
+  });
+
+  it("--allowed-models refuses a value that isn't an object", () => {
+    expect(() => parseAllowedModelsFlag('["claude-opus-4-8"]')).toThrow(/role/);
+    expect(() => parseAllowedModelsFlag("null")).toThrow(/role/);
+  });
+
+  it("--byo-model-credentials takes true or false only", () => {
+    expect(parseBooleanFlag("true")).toBe(true);
+    expect(parseBooleanFlag("false")).toBe(false);
+    expect(() => parseBooleanFlag("maybe")).toThrow(/true or false/);
+  });
+
+  it("create carries both fields; update writes only the ones given", () => {
+    const allowedModels = { agent: ["gpt-oss-120b"] };
+    const values = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+      allowedModels,
+      byoModelCredentials: true,
+    });
+    expect(values.allowedModels).toEqual(allowedModels);
+    expect(values.byoModelCredentials).toBe(true);
+
+    const sets = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      allowedModels,
+    });
+    expect(sets.allowedModels).toEqual(allowedModels);
+    expect(sets).not.toHaveProperty("byoModelCredentials");
+    expect(sets).not.toHaveProperty("displayName");
+  });
+});
+
 describe("every catalog field is converged or deliberately excluded (#701)", () => {
   // A new TierCatalogEntry field must either join CONVERGED_POLICY_FIELDS or
   // be named here with why; #584 (maxSeats) and #622 (customRbac) were added
@@ -556,6 +662,43 @@ describe("insertValuesFor / updateSetsFor (#218)", () => {
     expect(typeof sets.updated).toBe("number");
     expect(sets).not.toHaveProperty("displayName"); // unchanged
     expect(sets).not.toHaveProperty("createdBy");
+  });
+});
+
+describe("jsonb comparison ignores object key order (#1177)", () => {
+  it("a map read back with its keys reordered is no change", () => {
+    const caps = {
+      web_search: { unitsPerPeriod: 10 },
+      geocode: { unitsPerPeriod: 5 },
+    };
+    const { changes } = computeTierChanges(
+      [{ ...CATALOG_STANDARD, perToolCaps: caps }] as never,
+      [
+        standardRow({
+          // Postgres jsonb returns keys in its own order.
+          perToolCaps: {
+            geocode: { unitsPerPeriod: 5 },
+            web_search: { unitsPerPeriod: 10 },
+          },
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("noop");
+  });
+
+  it("a reordered array is still a change", () => {
+    const { changes } = computeTierChanges(
+      [CATALOG_STANDARD] as never,
+      [
+        standardRow({
+          builtinToolpacks: [...CATALOG_STANDARD.builtinToolpacks].reverse(),
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("update");
+    expect(Object.keys(changes[0].fields)).toEqual(["builtinToolpacks"]);
   });
 });
 

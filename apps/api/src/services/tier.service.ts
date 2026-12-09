@@ -8,8 +8,12 @@
  * tier and never throws — it runs inside the gate prelude on the hot path.
  */
 
-import type { TierPolicy } from "@portalai/core/models";
-import { ALWAYS_ENTITLED_PACKS } from "@portalai/core/registries";
+import { AllowedModelsSchema } from "@portalai/core/models";
+import type { AllowedModels, TierPolicy } from "@portalai/core/models";
+import {
+  AI_MODEL_ROLES,
+  ALWAYS_ENTITLED_PACKS,
+} from "@portalai/core/registries";
 
 import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
@@ -68,9 +72,48 @@ export class TierService {
         customToolpacks: row.customToolpacks,
         customRbac: row.customRbac,
         advancedViewFilters: row.advancedViewFilters,
+        // #1177: a malformed stored map fails closed to defaults only.
+        allowedModels: TierService.allowedModelsFromRow(row),
+        byoModelCredentials: row.byoModelCredentials,
       },
       maxSeats: row.maxSeats,
     };
+  }
+
+  /** The row's `allowedModels`, kept per role: a role key this release
+   *  doesn't know, or a malformed list, is dropped with a warn while the
+   *  other roles keep their models. A value that isn't an object maps to
+   *  `{}` (each role's default only). Rows are data: a bad value must not
+   *  cost the org its tier, nor grant it anything. */
+  private static allowedModelsFromRow(row: TierSelect): AllowedModels {
+    const raw: unknown = row.allowedModels;
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      logger.warn(
+        { slug: row.slug },
+        "Tier allowedModels is malformed; allowing each role's default only"
+      );
+      return {};
+    }
+    const result: AllowedModels = {};
+    const dropped: string[] = [];
+    const roles: readonly string[] = AI_MODEL_ROLES;
+    for (const [key, value] of Object.entries(raw)) {
+      // Checked by name: the schema accepts a "__proto__" key as `{}`.
+      if (!roles.includes(key)) {
+        dropped.push(key);
+        continue;
+      }
+      const parsed = AllowedModelsSchema.safeParse({ [key]: value });
+      if (parsed.success) Object.assign(result, parsed.data);
+      else dropped.push(key);
+    }
+    if (dropped.length > 0) {
+      logger.warn(
+        { slug: row.slug, roles: dropped },
+        "Tier allowedModels has entries this release can't read; ignoring them"
+      );
+    }
+    return result;
   }
 
   /**

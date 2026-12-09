@@ -29,6 +29,8 @@ const policy = (tier: string): BillingTier["policy"] => ({
     customToolpacks: true,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   maxSeats: 5,
 });

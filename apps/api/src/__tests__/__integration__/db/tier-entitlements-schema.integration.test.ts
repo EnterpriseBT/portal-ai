@@ -97,6 +97,27 @@ describe("Tier entitlements schema integration (#214 slice 1)", () => {
 
     expect(row.builtinToolpacks).toEqual([]);
     expect(row.customToolpacks).toBe(false);
+    // #1177: defaults only, and no own provider accounts.
+    expect(row.allowedModels).toEqual({});
+    expect(row.byoModelCredentials).toBe(false);
+  });
+
+  it("allowedModels round-trips as a per-role map (#1177)", async () => {
+    const slug = `test-models-${generateId().slice(0, 8)}`;
+    const allowedModels = {
+      agent: ["claude-haiku-4-5-20251001", "claude-opus-4-8"],
+      chart_codegen: ["claude-sonnet-4-6"],
+    };
+    await db
+      .insert(schema.tiers)
+      .values({ ...minimalTierRow(slug), allowedModels } as never);
+
+    const [row] = await db
+      .select()
+      .from(schema.tiers)
+      .where(eq(schema.tiers.slug, slug));
+
+    expect(row.allowedModels).toEqual(allowedModels);
   });
 
   // ── case 17: migration/backfill probe ───────────────────────────────

@@ -846,6 +846,8 @@ describe("BillingService.listBillingTiers (#241)", () => {
               "tag_management",
             ],
             customToolpacks: true,
+            // #1177: a row without the column gets defaults only.
+            allowedModels: {},
           },
           overage: "hard-deny",
           period: { kind: "monthly", anchorDay: 1 },

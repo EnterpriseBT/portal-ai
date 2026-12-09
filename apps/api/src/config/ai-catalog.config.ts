@@ -21,12 +21,15 @@
 
 import { z } from "zod";
 
+import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_CONNECTION_TYPES,
   AI_MODEL_ROLES,
   type AiConnectionType,
   type AiModelRole,
 } from "@portalai/core/registries";
+
+import { createLogger } from "../utils/logger.util.js";
 
 import {
   AI_PROMPT_CACHING_ENV_VAR,
@@ -662,4 +665,62 @@ export function entriesForRole(
   return config.catalog.filter(
     (e) => e.roles.includes(role) && !e.byoOnly && !isRetired(e, now)
   );
+}
+
+const logger = createLogger({ module: "ai-catalog" });
+
+type TierModelWarner = (id: string, role: AiModelRole) => void;
+
+const defaultTierModelWarner: TierModelWarner = (id, role) =>
+  logger.warn(
+    { modelId: id, role },
+    "A tier lists a model this install's catalog doesn't hold; ignoring it"
+  );
+
+let warnTierModel: TierModelWarner = defaultTierModelWarner;
+const warnedTierModels = new Set<string>();
+
+/** Tests: route the unknown-id warning to `warner` and forget which ids have
+ *  warned (undefined: the logger again). */
+export function setTierModelWarnerForTesting(
+  warner: TierModelWarner | undefined
+): void {
+  warnTierModel = warner ?? defaultTierModelWarner;
+  warnedTierModels.clear();
+}
+
+/**
+ * The entries a tier lets `role` use on the platform's account at `now`
+ * (#1177): the role's default, then each entry the tier lists for the role
+ * that {@link entriesForRole} offers, in catalog order. The default is
+ * always allowed, so no tier can leave a role without a model.
+ *
+ * Tier lists are data shared by installs with different catalogs: an id this
+ * catalog doesn't hold is skipped with a warning (once per role and id per
+ * process),
+ * never an error. Retired and byoOnly entries drop out silently, as does an
+ * entry listed under a role it doesn't serve.
+ */
+export function tierEntriesForRole(
+  role: AiModelRole,
+  allowed: AllowedModels,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): AiCatalogEntry[] {
+  const listed = new Set(allowed[role] ?? []);
+  for (const id of listed) {
+    const key = `${role}:${id}`;
+    if (warnedTierModels.has(key)) continue;
+    if (!config.catalog.some((e) => e.id === id)) {
+      warnedTierModels.add(key);
+      warnTierModel(id, role);
+    }
+  }
+  const roleDefault = roleEntry(role, config);
+  return [
+    roleDefault,
+    ...entriesForRole(role, now, config).filter(
+      (e) => e.id !== roleDefault.id && listed.has(e.id)
+    ),
+  ];
 }
