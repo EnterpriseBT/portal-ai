@@ -455,9 +455,14 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
     [queryClient]
   );
 
-  // #1244: Cancel asks the server to stop the turn, wherever it runs.
+  // #1244: Cancel asks the server to stop the turn, wherever it runs. The
+  // portal refreshes on success even after this page is gone (#970), since
+  // the turn saves its cancelled answer.
   const { mutateAsync: cancelTurn } = sdk.portals.cancelTurn(portalId);
-  const requestCancel = useCallback(() => cancelTurn(), [cancelTurn]);
+  const requestCancel = useCallback(
+    () => cancelTurn(undefined, { invalidate: [queryKeys.portals.root] }),
+    [cancelTurn]
+  );
   const [streamState, streamActions] = usePortalStream(
     handleStreamDone,
     handleTurnEnd,
@@ -603,7 +608,7 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
     try {
       await clearPortalConversation({
         clear: () => resetMessages.mutateAsync(),
-        cancel: () => cancelTurn(),
+        cancel: () => requestCancel(),
       });
     } catch (err) {
       toast.error(serverErrorMessage(err, "Couldn't reset the conversation."));

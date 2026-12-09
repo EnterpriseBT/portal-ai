@@ -1109,6 +1109,32 @@ describe("Portal Router", () => {
       }
     });
 
+    // #1244 code review: a message just posted, whose stream hasn't taken
+    // the turn yet, holds only the send claim.
+    it("answers 409 PORTAL_TURN_IN_PROGRESS while a send holds the portal", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+      const claimKey = PortalTurnGuardService.sendClaimKey(portal.id);
+      await getRedisClient().set(claimKey, "1", "PX", 60_000);
+
+      try {
+        const refused = await request(app)
+          .delete(`/api/portals/${portal.id}/messages`)
+          .expect(409);
+        expect(refused.body.code).toBe(ApiCode.PORTAL_TURN_IN_PROGRESS);
+      } finally {
+        await getRedisClient().del(claimKey);
+      }
+    });
+
     it("deletes all messages and returns count", async () => {
       const { organizationId } = await seedUserAndOrg(
         db as ReturnType<typeof drizzle>,
@@ -1206,7 +1232,12 @@ describe("Portal Router", () => {
 
   // #1244: cancelling the running turn signals whichever instance runs it.
   describe("POST /api/portals/:id/turn/cancel (#1244)", () => {
-    const seedPortal = async (newestRole: "user" | "assistant" | null) => {
+    // An unanswered newest row is held by its turn lock unless `hold` says
+    // otherwise: a cancel only lands on a turn something holds.
+    const seedPortal = async (
+      newestRole: "user" | "assistant" | null,
+      hold: "lock" | "claim" | "none" = "lock"
+    ) => {
       const { organizationId } = await seedUserAndOrg(
         db as ReturnType<typeof drizzle>,
         AUTH0_ID
@@ -1232,6 +1263,14 @@ describe("Portal Router", () => {
           deleted: null,
           deletedBy: null,
         } as never);
+      }
+      if (newestRole === "user" && hold !== "none") {
+        const key =
+          hold === "lock"
+            ? PortalTurnGuardService.turnLockKey(portal.id, newestId)
+            : PortalTurnGuardService.sendClaimKey(portal.id);
+        await getRedisClient().set(key, "tok", "PX", 60_000);
+        flagKeys.push(key);
       }
       return { portal, newestId };
     };
@@ -1323,6 +1362,36 @@ describe("Portal Router", () => {
       expect(res.body.message).toBe(
         "There's no answer being generated to cancel."
       );
+    });
+
+    // #1244 code review: a flag recorded with nothing running cancelled the
+    // row's next run on sight.
+    it("answers 409 PORTAL_TURN_NOT_RUNNING when nothing holds the unanswered row's turn", async () => {
+      const { portal, newestId } = await seedPortal("user", "none");
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({})
+        .expect(409);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_TURN_NOT_RUNNING);
+      expect(
+        await getRedisClient().exists(
+          PortalTurnGuardService.turnCancelKey(portal.id, newestId)
+        )
+      ).toBe(0);
+    });
+
+    it("answers 202 for a message whose stream hasn't taken the turn yet (its send claim)", async () => {
+      const { portal, newestId } = await seedPortal("user", "claim");
+      flagKeys.push(PortalTurnGuardService.turnCancelKey(portal.id, newestId));
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({})
+        .expect(202);
+
+      expect(res.body.payload).toEqual({ messageId: newestId });
     });
 
     it("answers 409 PORTAL_TURN_NOT_RUNNING for an empty conversation", async () => {

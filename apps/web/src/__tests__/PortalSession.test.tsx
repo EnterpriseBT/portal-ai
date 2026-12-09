@@ -20,7 +20,7 @@ const mockUsageData = jest.fn<() => unknown>(() => undefined);
 const mockSendMessage = jest.fn<() => Promise<unknown>>();
 const mockResetMessages = jest.fn<() => Promise<unknown>>();
 // #1244: Cancel asks the server to stop the turn.
-const mockCancelTurn = jest.fn<() => Promise<unknown>>();
+const mockCancelTurn = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockPinPortalResult = jest.fn();
 // #699: the container reads the portal's station to lock the composer when
 // it's gone for the caller; null = the station loads fine.
@@ -116,6 +116,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   },
   queryKeys: {
     portals: {
+      root: ["portals"],
       get: (id: string) => ["portals", "get", id],
     },
     // #1036: handleStreamDone refreshes usage, and stations after a turn
@@ -899,6 +900,10 @@ describe("PortalSession (container) via PortalSessionUI", () => {
       });
       expect(button).toHaveAttribute("aria-disabled", "true");
       expect(mockCancelTurn).toHaveBeenCalledTimes(1);
+      // The portal refreshes even if this page is gone by then (#970).
+      expect(mockCancelTurn).toHaveBeenCalledWith(undefined, {
+        invalidate: [["portals"]],
+      });
       expect(stream.close).not.toHaveBeenCalled();
 
       await cancelled(stream);

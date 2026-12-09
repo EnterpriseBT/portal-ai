@@ -536,7 +536,7 @@ portalRouter.get(
  *                     deletedMessages:
  *                       type: number
  *       409:
- *         description: A turn is still running (PORTAL_TURN_IN_PROGRESS, #1244); cancel it and wait for it to settle first. Nothing is deleted.
+ *         description: A turn is running or about to start, or its state could not be read (PORTAL_TURN_IN_PROGRESS, #1244); cancel it and wait for it to settle first. Nothing is deleted.
  *         content:
  *           application/json:
  *             schema:
@@ -574,8 +574,10 @@ portalRouter.delete(
 
       // #1244: a running turn saves its answer when it ends, even when
       // cancelled, so clearing now would leave that answer behind in the
-      // cleared conversation. The web cancels and waits first.
-      if (await PortalTurnGuardService.isTurnInProgress(id)) {
+      // cleared conversation. That includes a message just posted whose
+      // stream hasn't taken the turn yet (its send claim). The web cancels
+      // and waits first.
+      if (await PortalTurnGuardService.isTurnClaimed(id)) {
         return next(
           new ApiError(
             409,
@@ -663,7 +665,7 @@ portalRouter.delete(
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       409:
- *         description: The newest message is already answered (PORTAL_TURN_NOT_RUNNING)
+ *         description: The newest message is already answered, or nothing is answering it (PORTAL_TURN_NOT_RUNNING)
  *         content:
  *           application/json:
  *             schema:
@@ -698,8 +700,14 @@ portalRouter.post(
       // permission running a turn needs.
       await PortalAccessService.load(caller, id, "write");
 
+      // Nothing to cancel unless the newest row is unanswered and something
+      // holds its turn (#1244 code review: a flag recorded for a row with
+      // nothing running cancelled its next run on sight).
       const newest = await DbService.repository.portalMessages.findNewest(id);
-      if (newest?.role !== "user") {
+      if (
+        newest?.role !== "user" ||
+        !(await PortalTurnGuardService.isTurnClaimed(id))
+      ) {
         return next(
           new ApiError(
             409,

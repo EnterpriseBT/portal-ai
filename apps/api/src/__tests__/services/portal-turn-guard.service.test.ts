@@ -124,10 +124,12 @@ describe("acquireTurnLock", () => {
 // ── renewTurnLock (#1244) ────────────────────────────────────────────
 
 describe("renewTurnLock", () => {
-  it("extends the lock only while it is still this token's (compare-and-PEXPIRE)", async () => {
+  it("extends the lock while it is still this token's (compare-and-PEXPIRE)", async () => {
     mockEval.mockResolvedValue(1);
 
-    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(true);
+    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(
+      "renewed"
+    );
     const [script, numKeys, key, token, ttl] = mockEval.mock.calls[0];
     expect(script).toMatch(/pexpire/i);
     expect([numKeys, key, token, Number(ttl)]).toEqual([
@@ -138,19 +140,92 @@ describe("renewTurnLock", () => {
     ]);
   });
 
-  it("reports false when another token holds the lock, or it's gone", async () => {
-    mockEval.mockResolvedValue(0);
+  it("takes the lock back when its key is gone (a Redis restart dropped it)", async () => {
+    mockEval.mockResolvedValue(2);
 
-    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(false);
+    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(
+      "renewed"
+    );
+    const [script] = mockEval.mock.calls[0];
+    expect(script).toMatch(/"set", KEYS\[1\], ARGV\[1\], "PX"/);
   });
 
-  it("never throws on a Redis error, and skips Redis for the fail-open token", async () => {
+  it("reports lost when another connection holds the lock", async () => {
+    mockEval.mockResolvedValue(0);
+
+    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe("lost");
+  });
+
+  it("reports unknown, never throwing, on a Redis error, and skips Redis for the fail-open token", async () => {
     mockEval.mockRejectedValue(new Error("redis down"));
-    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(false);
+    expect(await PortalTurnGuardService.renewTurnLock("k", "tok")).toBe(
+      "unknown"
+    );
 
     mockEval.mockReset();
-    await PortalTurnGuardService.renewTurnLock("k", FAIL_OPEN_TOKEN);
+    expect(
+      await PortalTurnGuardService.renewTurnLock("k", FAIL_OPEN_TOKEN)
+    ).toBe("unknown");
     expect(mockEval).not.toHaveBeenCalled();
+  });
+});
+
+// ── isTurnClaimed (#1244 code review) ────────────────────────────────
+
+describe("isTurnClaimed", () => {
+  it("checks the send claim and the newest user row's turn lock", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockResolvedValue(1);
+
+    expect(await PortalTurnGuardService.isTurnClaimed("portal-1")).toBe(true);
+    expect(mockExists).toHaveBeenCalledWith(
+      "portal-send:portal-1",
+      "portal-turn:portal-1:msg-user-1"
+    );
+  });
+
+  it("counts a send claim alone: a message posted whose stream hasn't taken the turn", async () => {
+    mockFindNewest.mockResolvedValue(assistantRow);
+    mockExists.mockResolvedValue(1);
+
+    expect(await PortalTurnGuardService.isTurnClaimed("portal-1")).toBe(true);
+    expect(mockExists).toHaveBeenCalledWith("portal-send:portal-1");
+  });
+
+  it("is false when nothing holds the turn", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockResolvedValue(0);
+
+    expect(await PortalTurnGuardService.isTurnClaimed("portal-1")).toBe(false);
+  });
+
+  it("fails closed (true) when Redis errors", async () => {
+    mockFindNewest.mockResolvedValue(userRow);
+    mockExists.mockRejectedValue(new Error("ECONNREFUSED"));
+
+    expect(await PortalTurnGuardService.isTurnClaimed("portal-1")).toBe(true);
+  });
+});
+
+// ── clearCancel (#1244 code review) ──────────────────────────────────
+
+describe("clearCancel", () => {
+  it("deletes the turn's cancel flag", async () => {
+    mockDel.mockResolvedValue(1);
+
+    await PortalTurnGuardService.clearCancel("portal-1", "msg-user-1");
+
+    expect(mockDel).toHaveBeenCalledWith(
+      "portal-turn-cancel:portal-1:msg-user-1"
+    );
+  });
+
+  it("never throws on a Redis error (the TTL reaps it)", async () => {
+    mockDel.mockRejectedValue(new Error("redis down"));
+
+    await expect(
+      PortalTurnGuardService.clearCancel("portal-1", "msg-user-1")
+    ).resolves.toBeUndefined();
   });
 });
 
@@ -328,6 +403,20 @@ describe("waitForAnswer while the turn's lock is held (#1244)", () => {
 
     expect(answer).toBeNull();
     expect(mockFindByPortal).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns the answer saved between its read and the lock check", async () => {
+    // The turn saved and released after this poll read the user row.
+    mockExists.mockResolvedValue(0);
+    mockFindByPortal.mockResolvedValue([userRow]);
+    mockFindNewest.mockResolvedValue(assistantRow);
+
+    const answer = await PortalTurnGuardService.waitForAnswer("portal-1", {
+      intervalMs: 1,
+      maxAttempts: 10,
+    });
+
+    expect(answer).toEqual(assistantRow);
   });
 });
 

@@ -510,6 +510,31 @@ describe("AiService model roles (#1172)", () => {
       });
     });
 
+    it("logs no aborted usage for a call that already failed when the abort lands (#1244)", async () => {
+      const controller = new AbortController();
+      AiService.setModelForTesting(
+        "agent",
+        new MockLanguageModelV3({
+          doStream: async () => {
+            throw new Error("provider exploded");
+          },
+        } as never)
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        organizationId: "org-9",
+        prompt: "hello",
+        abortSignal: controller.signal,
+      });
+      for await (const part of result.fullStream) void part;
+      expect(logged(logWarn, "ai.error")).toHaveLength(1);
+
+      // A cancel racing the failure reaches the signal afterwards.
+      controller.abort("cancelled");
+
+      expect(logged(logInfo, "ai.usage")).toHaveLength(0);
+    });
+
     it("logs one ai.usage line with no counts when aborted before any step finished (#1244)", async () => {
       const controller = new AbortController();
       AiService.setModelForTesting("agent", mockHangingModel());

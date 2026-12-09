@@ -30,6 +30,13 @@ export const TURN_LOCK_HEARTBEAT_MS = 60_000;
 /** #1244: a turn aborts itself past this, which also bounds its heartbeat. */
 export const TURN_MAX_DURATION_MS = 15 * 60_000;
 
+/**
+ * #1244: the abort reason of a turn whose lock another connection took (its
+ * renewal found it held by someone else). That connection answers the turn,
+ * so this one stops and saves nothing.
+ */
+export const TURN_SUPERSEDED_REASON = "superseded";
+
 /** #1244: the per-portal pub/sub channel a cancel is announced on. */
 export const TURN_CANCEL_CHANNEL_PREFIX = "portal-turn-cancel:";
 
@@ -39,9 +46,25 @@ export const TURN_CANCEL_CHANNEL_PREFIX = "portal-turn-cancel:";
  */
 export const FAIL_OPEN_TOKEN = "fail-open";
 
-/** Extend the lock only if it is still this token's. */
-const RENEW_SCRIPT =
-  'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end';
+/**
+ * Extend the lock while it is still this token's (1), take it back when the
+ * key is gone (2: a Redis restart or failover dropped it), and leave it when
+ * another connection now holds it (0).
+ */
+const RENEW_SCRIPT = `
+local held = redis.call("get", KEYS[1])
+if held == ARGV[1] then
+  redis.call("pexpire", KEYS[1], ARGV[2])
+  return 1
+end
+if not held then
+  redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+  return 2
+end
+return 0`;
+
+/** #1244: what a lock renewal found. */
+export type TurnLockRenewal = "renewed" | "lost" | "unknown";
 
 /** Delete the lock only if it is still this token's. */
 const RELEASE_SCRIPT =
@@ -128,20 +151,28 @@ export class PortalTurnGuardService {
   }
 
   /**
-   * #1244: extend a running turn's lock by another TTL, only while it is
-   * still `token`'s. Returns whether it was. Never throws.
+   * #1244: extend a running turn's lock by another TTL. `renewed` when it is
+   * still `token`'s, or its key was gone and is now `token`'s again; `lost`
+   * when another connection holds it, so this turn must stop; `unknown` when
+   * Redis couldn't say (or the turn failed open), so it runs on. Never throws.
    */
-  static async renewTurnLock(key: string, token: string): Promise<boolean> {
-    if (token === FAIL_OPEN_TOKEN) return false;
+  static async renewTurnLock(
+    key: string,
+    token: string
+  ): Promise<TurnLockRenewal> {
+    if (token === FAIL_OPEN_TOKEN) return "unknown";
     try {
       const res = await withRedisTimeout(
         getRedisClient().eval(RENEW_SCRIPT, 1, key, token, TURN_LOCK_TTL_MS),
         "EVAL portal-turn renew"
       );
-      return res === 1;
+      if (res === 2) {
+        logger.warn({ key }, "portal-turn lock was gone; taken back");
+      }
+      return res === 0 ? "lost" : "renewed";
     } catch (err) {
       logger.warn({ err, key }, "portal-turn lock renewal failed");
-      return false;
+      return "unknown";
     }
   }
 
@@ -171,6 +202,36 @@ export class PortalTurnGuardService {
         "portal-turn lock unreadable; failing open (accepting the send)"
       );
       return false;
+    }
+  }
+
+  /**
+   * #1244: whether anything holds the portal's next turn: a send's claim
+   * (the gap between POST /messages and the stream taking the turn) or the
+   * turn lock of the newest user row. Reset and Cancel ask this. **Fails
+   * closed** (true) on Redis trouble: a reset that clears while a turn may be
+   * about to run leaves its answer in the cleared conversation, and a cancel
+   * then reports its own Redis failure.
+   */
+  static async isTurnClaimed(portalId: string): Promise<boolean> {
+    const newest =
+      await DbService.repository.portalMessages.findNewest(portalId);
+    const keys = [PortalTurnGuardService.sendClaimKey(portalId)];
+    if (newest?.role === "user") {
+      keys.push(PortalTurnGuardService.turnLockKey(portalId, newest.id));
+    }
+    try {
+      const held = await withRedisTimeout(
+        getRedisClient().exists(...keys),
+        "EXISTS portal-turn claim"
+      );
+      return Number(held) > 0;
+    } catch (err) {
+      logger.warn(
+        { err, portalId },
+        "portal-turn claim unreadable; failing closed (treating as running)"
+      );
+      return true;
     }
   }
 
@@ -274,6 +335,29 @@ export class PortalTurnGuardService {
   }
 
   /**
+   * #1244: drop a turn's cancel flag once the turn has ended, so a later run
+   * of the same pending row (one that ended without saving an answer) isn't
+   * cancelled by it. Best-effort: the TTL reaps it. Never throws.
+   */
+  static async clearCancel(
+    portalId: string,
+    pendingUserMessageId: string
+  ): Promise<void> {
+    const key = PortalTurnGuardService.turnCancelKey(
+      portalId,
+      pendingUserMessageId
+    );
+    try {
+      await withRedisTimeout(
+        getRedisClient().del(key),
+        "DEL portal-turn-cancel"
+      );
+    } catch (err) {
+      logger.warn({ err, key }, "portal-turn cancel flag not cleared");
+    }
+  }
+
+  /**
    * #1244: who cancelled the turn answering `pendingUserMessageId`, or null.
    * Fails open (null): a turn is never stopped on a Redis error.
    */
@@ -348,7 +432,11 @@ export class PortalTurnGuardService {
         last &&
         !(await PortalTurnGuardService.pendingTurnHeld(portalId, last.id))
       ) {
-        return null;
+        // The turn may have saved its answer and released between the read
+        // above and this check: read once more before giving up.
+        const newest =
+          await DbService.repository.portalMessages.findNewest(portalId);
+        return newest?.role === "assistant" ? newest : null;
       }
       await sleep(intervalMs);
     }

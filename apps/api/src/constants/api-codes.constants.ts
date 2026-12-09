@@ -996,6 +996,10 @@ export enum ApiCode {
   /** #846: a tool threw instead of returning a result. The thrown text is
    *  logged, never stored (it can carry DB detail, #687). */
   TOOL_EXECUTION_FAILED = "TOOL_EXECUTION_FAILED",
+  /** #1244: the turn stopped (cancelled or out of time) while this tool was
+   *  still running, and it didn't finish in time to be saved. Stored in
+   *  place of its result, so history keeps the call. */
+  TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN",
 
   // Tool usage ledger (#179)
   /** Malformed itemized-usage query (unknown sortBy / bad pagination). 400. */

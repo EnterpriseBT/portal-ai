@@ -169,7 +169,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "My message wasn't sent: the portal is still answering",
     cause:
       "A portal answers one question at a time. While the assistant is still replying to the portal's last question (in another tab, for instance), a new message to that portal is refused so the two answers don't get mixed up.",
-    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If you don't need the reply, press Cancel in the portal: the answer stops and you can send again. Clearing the conversation also waits for the answer to stop.",
+    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If you don't need the reply, press Cancel in the portal: the answer stops and you can send again. Clearing the conversation stops the answer first, even one started in another tab.",
     related: [{ surface: "glossary", title: "Portal" }],
     aliases: [
       "still answering",
@@ -190,6 +190,19 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "portal cancel didn't undo",
       "stopped answer",
       "cancel didn't undo changes",
+    ],
+  },
+  {
+    symptom: "A portal answer says it ran past its 15-minute time limit",
+    cause:
+      "An answer can run for up to 15 minutes. One that takes longer stops on its own and keeps what it had already done.",
+    fix: "Anything shown above the notice ran before it stopped and stays, including records it changed. Ask for what's left as a narrower question, or split a large request into smaller ones.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "answer stopped",
+      "answer timed out",
+      "portal answer time limit",
+      "15-minute limit",
     ],
   },
   {

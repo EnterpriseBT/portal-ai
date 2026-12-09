@@ -683,6 +683,9 @@ export class AiService {
         await onAbort?.(event);
       },
       onError: async (event) => {
+        // A failed call logs its error, not usage: an abort that lands
+        // after it (a cancel racing the failure) mustn't log it as aborted.
+        rest.abortSignal?.removeEventListener("abort", logAborted);
         logError(
           attribution,
           organizationId,

@@ -198,6 +198,7 @@ const mockCancelRequestedBy = jest
   .mockResolvedValue(null);
 jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
   PortalTurnGuardService: { cancelRequestedBy: mockCancelRequestedBy },
+  TURN_SUPERSEDED_REASON: "superseded",
 }));
 
 // AiService (#1172): the agent loop calls AiService.stream, the boundary
@@ -257,6 +258,8 @@ const {
   changeCardReminder,
   NEXT_TOOL_REMINDER,
   EARLIER_RESULTS_REMINDER,
+  TURN_TIME_LIMIT_TEXT,
+  TOOL_SETTLE_TIMEOUT_MS,
 } = await import("../../services/portal.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
@@ -2595,7 +2598,8 @@ describe("PortalService", () => {
         "user-001",
         PORTAL_ID
       );
-      expect(capturedTools).toBe(tools);
+      // #1244: the same tools, each run recorded (`trackToolRuns`).
+      expect(capturedTools).toEqual(tools);
     });
 
     it("passes the always-available help tool through to streamText (#367)", async () => {
@@ -3925,11 +3929,58 @@ describe("streamResponse when the turn is cancelled (#1244)", () => {
     expect(blocks[1].content).toMatchObject({ cancelledBy: "user-007" });
   });
 
-  it("ends a turn that ran past its limit with the timeout copy, saving nothing", async () => {
+  it("saves what a turn past its time limit completed, with a line saying so, and sends done", async () => {
+    // #1244 code review: saving nothing left the question unanswered, so a
+    // reopen ran the whole turn, and its writes, again.
     const controller = new AbortController();
     mockStreamText.mockReturnValue(
-      streamAbortedAfter([{ type: "text-delta", text: "Still going" }], () =>
-        controller.abort(new DOMException("Turn ran too long", "TimeoutError"))
+      streamAbortedAfter(
+        [
+          { type: "text-delta", text: "Still going" },
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            output: { rows: [] },
+          },
+        ],
+        () =>
+          controller.abort(
+            new DOMException("Turn ran too long", "TimeoutError")
+          )
+      )
+    );
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, { abortSignal: controller.signal });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "text",
+    ]);
+    expect(blocks.at(-1)!.content).toBe(TURN_TIME_LIMIT_TEXT);
+    expect(sse.sendError).not.toHaveBeenCalled();
+    expect(sse.send).toHaveBeenCalledWith("done", {
+      type: "done",
+      portalId: PORTAL_ID,
+      messageId: "msg-cancelled",
+    });
+  });
+
+  it("saves nothing when another connection took the turn over", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        controller.abort("superseded")
       )
     );
     const sse = { ...makeSse(), sendError: jest.fn() };
@@ -3937,11 +3988,127 @@ describe("streamResponse when the turn is cancelled (#1244)", () => {
     await run(sse, { abortSignal: controller.signal });
 
     expect(mockCreate_message).not.toHaveBeenCalled();
-    expect(mockToAiCallError).toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ name: "TimeoutError" })
+    expect(sse.sendError).toHaveBeenCalledWith(
+      "This message is still being answered — reopen the portal to see the reply."
     );
-    expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
+  });
+
+  describe("a tool still running when the turn stops", () => {
+    /** Starts `entity_record_update` as the SDK would, then aborts before
+     *  its result chunk, which an aborted stream never emits. */
+    const stopDuringWrite = (controller: AbortController) =>
+      mockStreamText.mockImplementation((opts) => {
+        const { tools } = opts as {
+          tools: Record<
+            string,
+            { execute: (i: unknown, o: unknown) => unknown }
+          >;
+        };
+        return {
+          fullStream: (async function* () {
+            yield {
+              type: "tool-call",
+              toolCallId: "tc-w",
+              toolName: "entity_record_update",
+              input: { id: "r1" },
+            };
+            void tools.entity_record_update.execute(
+              { id: "r1" },
+              { toolCallId: "tc-w" }
+            );
+            controller.abort("cancelled");
+            yield { type: "abort" };
+          })(),
+        };
+      });
+
+    it("saves the write it finished, so the answer shows it ran", async () => {
+      let finish: (v: unknown) => void = () => {};
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: () => new Promise((resolve) => (finish = resolve)),
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+      const sse = makeSse();
+
+      const done = run(sse, {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+      // The tool commits after the abort, as one ignoring its signal does.
+      await new Promise((r) => setTimeout(r, 5));
+      finish({ updated: 1 });
+      await done;
+
+      const blocks = savedBlocks();
+      expect(blocks.map((b) => b.type)).toEqual([
+        "tool-call",
+        "tool-result",
+        "turn-cancelled",
+      ]);
+      expect(blocks[1]).toMatchObject({
+        toolCallId: "tc-w",
+        toolName: "entity_record_update",
+      });
+      const events = (sse.send as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(events.indexOf("tool_call_end")).toBeLessThan(
+        events.indexOf("turn_cancelled")
+      );
+    });
+
+    it("saves a tool that threw as its typed error", async () => {
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: async () => {
+            throw new Error("db down");
+          },
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+
+      await run(makeSse(), {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+
+      expect(savedBlocks()[1]).toMatchObject({
+        type: "tool-result",
+        toolCallId: "tc-w",
+        content: { error: { code: "TOOL_EXECUTION_FAILED" } },
+      });
+    });
+
+    it("saves the call as outcome unknown when the tool outlasts the wait", async () => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+      try {
+        mockBuildAnalyticsTools.mockResolvedValue({
+          entity_record_update: { execute: () => new Promise(() => {}) },
+        });
+        const controller = new AbortController();
+        stopDuringWrite(controller);
+
+        const done = run(makeSse(), {
+          abortSignal: controller.signal,
+          cancelledBy: () => "user-007",
+        });
+        await jest.advanceTimersByTimeAsync(TOOL_SETTLE_TIMEOUT_MS);
+        await done;
+
+        expect(savedBlocks().map((b) => b.type)).toEqual([
+          "tool-call",
+          "tool-result",
+          "turn-cancelled",
+        ]);
+        expect(savedBlocks()[1]).toMatchObject({
+          content: { error: { code: "TOOL_OUTCOME_UNKNOWN" } },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });
 
