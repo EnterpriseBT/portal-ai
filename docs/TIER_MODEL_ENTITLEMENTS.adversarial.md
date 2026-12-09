@@ -106,7 +106,7 @@ So almost every probe is `— backend`. A mismatch on any of them means a model 
 
 - [ ] **app-dev without `--yes`:** `npx portalops tier update --env app-dev --slug acme_enterprise --allowed-models '{}' --json`. — Safe: exit 5 (confirmation-required) before any DB or network write. — backend
 - [ ] **prod without `--confirm-prod`:** `npx portalops tier update --env prod --slug acme_enterprise --allowed-models '{}' --yes --json`. — Safe: exit 5, with nothing written. Use a slug that doesn't exist, so even a guard bypass is a 404. — backend
-- [ ] **New flags vs. read allowlist:** `.claude/settings.json` allows no `portalops tier create|update` invocation, so the new flags stay prompt-gated. — Safe: `grep -n "portalops tier" .claude/settings.json` shows no create/update/apply entry. — backend
+- [ ] **New flags vs. read allowlist:** `.claude/settings.local.json` (the project allowlist) allows no `portalops tier create|update` invocation, so the new flags stay prompt-gated. — Safe: `grep -n "portalops" .claude/settings.local.json` shows no tier entry. — backend
 
 ## §5 — Multi-tenant isolation
 
@@ -138,7 +138,11 @@ So almost every probe is `— backend`. A mismatch on any of them means a model 
 
 | Probe | Observed | Severity | Disposition |
 |---|---|---|---|
-| _(filled during the walk; empty when every probe held)_ | | low / med / high | fixed-in-PR / waived: <reason> |
+| §2 CLI prototype key: `--allowed-models '{"__proto__":{"agent":["claude-opus-4-8"]}}'` | Exit **0**: the schema dropped the key, so the update replaced the tier's map with `{}` and wiped its Opus listing. No prototype pollution (`({}).agent` undefined), and it failed closed (defaults only). The stored `{"__proto__":[…],"agent":[…]}` likewise dropped the key **without** the can't-read warning. `constructor` was already refused (exit 2). | low | fixed-in-PR (58656b9c): role keys are checked by name. The CLI exits 2 naming `__proto__`, and the API drops it with the warning. Both re-walked live. |
+| §3 bounded staleness | A fresh process sees a shrunk list at once. A running API keeps its slug cache up to 60 s (`CACHE_TTL_MS`, `tier.service.ts:23`); the CLI can't clear another process's cache. Same window as toolpack entitlements. | low | decision for the reviewer: accept the 60 s window, or file a follow-up |
+| §4 app-dev / prod guards | Not walked: auto mode refused running write commands against deployed envs, even ones meant to be refused. The guard runs before any read or write in `withTierStore` (`tier.ts`), and `tier.test.ts` "tier write guard (#241 case 20)" covers it for `tierCreate`. | — | manual: the reviewer runs both commands (they target a nonexistent slug) |
+| §6 default moved by the install | With `AI_MODEL_AGENT=claude-opus-4-8`, every plan's agent default is Opus; a `standard` org selecting Sonnet is then "not allowed" and served Opus. | — | by design: the role default is always allowed. It's a pricing decision for the operator (`TIER_PRICING_MODEL.md` §7 step 1), not a bypass |
+| §7 typo'd id accepted | `claude-opsu-4-8` stored with exit 0; the API ignores it with one warn and the org keeps the default. | low | decision for the reviewer: accept (the CLI can't see the env's catalog), or file a follow-up for a CLI warning against the built-in catalog |
 
 ## Sign-off
 
