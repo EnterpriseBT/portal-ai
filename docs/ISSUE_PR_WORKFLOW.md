@@ -10,7 +10,7 @@ The detail behind the root `CLAUDE.md` → "Issue → PR Workflow". The root kee
 - **Doc artifacts live in `docs/`** with the existing suffix convention (`.discovery.md`, `.spec.md`, `.plan.md`, `.smoke.md`, `.adversarial.md`, `.condensed.md`). For multi-PR features, the plan doc names the slices and the slice mapping appears in each PR's body.
 - **Phase docs are ephemeral, and the suffix is what says so (#419).** Those six suffixes mark a per-ticket working artifact, and every one is swept; a doc with **no** suffix is a durable reference (the CLI operations charter, the custom-toolpack contract, `LOCAL_DEVELOPMENT.md`, the runbooks) and is maintained indefinitely. **Starting a feature ticket sweeps `docs/` of leftover phase docs** — `/discovery` does it as its first action when the Issue Type is `Feature`, so the tree never accumulates. Bugfixes don't sweep; their write-ups live until the next feature. Nothing is lost: `git log --diff-filter=D -- docs/` finds a deleted doc and `git show <sha>:<path>` reads it, with the ticket, branch and PR carrying the context. This is why **a stale `docs/` citation in a source comment is acceptable** and `lint:doc-pointers` exempts ephemeral suffixes — it gates the durable set only.
 - **The issue body holds the index.** As each doc commits, edit the issue to append the link. The issue is the canonical entry point for anyone catching up on the work.
-- **Project-board card movement.** `Todo` → `In Progress` when the first commit lands on the branch (whichever phase it is). `Done` is set automatically when the PR with `Closes #N` merges.
+- **Project-board card movement.** `Todo` → `In Progress` when the first commit lands on the branch (whichever phase it is). `Done` is set automatically when the PR with `Closes #N` merges into `main`. An epic child goes `In Progress` → `In Epic` when its PR merges into the epic branch, and to `Done` at close-out (see "Epic branches").
 
 ## Ticket kinds & body templates
 
@@ -54,7 +54,7 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
 - Project board: the **Portal AI** Projects v2 board (project #1) auto-adds new issues to `Todo` and auto-moves them to `Done` when the linked PR merges. Move the card to `In Progress` manually when work starts on it — the snippet below sets that. The token needs `project` scope (`gh auth refresh -s read:project,project`). IDs:
   - Project id: `PVT_kwDODs25Bc4BUMsm`
   - Status field id: `PVTSSF_lADODs25Bc4BUMsmzhBWfpk`
-  - Status options: `Backlog` = `931720e6`, `Todo` = `f75ad846`, `In Progress` = `47fc9ee4`, `Done` = `98236657`. `Backlog` holds work that's kept but not planned; nothing moves items into it automatically
+  - Status options: `Backlog` = `931720e6`, `Todo` = `f75ad846`, `In Progress` = `47fc9ee4`, `In Epic` = `41ef2491`, `Done` = `98236657`. `Backlog` holds work that's kept but not planned; nothing moves items into it automatically. `In Epic` means merged into its epic branch, not on `main` yet, issue still open (#1246). **Never set an epic child to `Done` by hand:** the board's built-in workflow closes the issue when its card reaches `Done`, which closed four #1175 children early
   - One-liner to move issue `<N>` to In Progress:
     ```bash
     ITEM_ID=$(gh project item-list 1 --owner EnterpriseBT --format json --limit 100 \
@@ -64,6 +64,7 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
       --field-id PVTSSF_lADODs25Bc4BUMsmzhBWfpk \
       --single-select-option-id 47fc9ee4
     ```
+  - The same with `--single-select-option-id 41ef2491` sets `In Epic`.
 - Closing: `gh issue close <N> --reason completed` / `--reason "not planned"` (the reason value contains a space). PRs containing `Closes #N` in the body auto-close the issue with `reason: completed` on merge — no manual close needed. Auto-close only fires on merges to the **default branch** — child PRs merging into an epic branch close nothing (see "Epic branches").
 
 ## Epic branches
@@ -73,8 +74,8 @@ Portals AI is an enterprise, multi-tenant, billing-facing product — a discover
 - The parent issue (Issue Type `Epic`) carries the overview, a `## Status` table (`Todo` → `In progress` → `Merged into epic` → `Closed`), and the dependency map; children are native GitHub sub-issues. The Status table is the record of truth — update it with every child state change.
 - `epic/<slug>` is created from `main` and pushed at epic creation. Children branch from it and PR back into it (base: `epic/<slug>`, squash, review + CI per child — workflows run on all non-`main` pushes).
 - **Keep-pace rule:** before each child PR merges, merge `main` into the epic branch (`git checkout epic/<slug> && git merge main && git push`) so the final integration is never a big bang. Merge commits on the epic branch are fine — they vanish at the final merge.
-- **Child issues stay open at child-merge** (auto-close doesn't fire off-default-branch); their Status row flips to `Merged into epic`.
-- **Close-out:** all children merged + epic CI green + user-confirmed epic smoke → one final PR `epic/<slug>` → `main` whose body carries `Closes #<parent>` and `Closes #<child>` for every child (the single closing event). Merge it **rebase-preferred** (keeps one commit per child on `main`; linear history) with squash as the conflict fallback, and pass `--delete-branch`.
+- **Child issues stay open at child-merge** (auto-close doesn't fire off-default-branch); their Status row flips to `Merged into epic` and, in the same action, their board card moves to `In Epic` (`41ef2491`). Never to `Done`, which closes the issue.
+- **Close-out:** all children merged + epic CI green + user-confirmed epic smoke → one final PR `epic/<slug>` → `main` whose body carries `Closes #<parent>` and `Closes #<child>` for every child (the single closing event; closing the children moves their cards from `In Epic` to `Done`). Merge it **rebase-preferred** (keeps one commit per child on `main`; linear history) with squash as the conflict fallback, and pass `--delete-branch`.
 - Branch protection for `epic/**` (require PRs + checks) is an optional manual settings step, not automated.
 
 ## Agent-guided browser sessions
