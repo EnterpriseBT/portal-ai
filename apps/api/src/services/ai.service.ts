@@ -16,6 +16,7 @@ import {
 } from "ai";
 import type { z } from "zod";
 
+import type { AllowedModels } from "@portalai/core/models";
 import type { AiAttribution, AiModelRole } from "@portalai/core/registries";
 
 import {
@@ -24,7 +25,12 @@ import {
   type AiCacheSettings,
   type AiTimeout,
 } from "../config/ai-models.config.js";
-import { entryConnection, roleEntry } from "../config/ai-catalog.config.js";
+import {
+  entryConnection,
+  roleEntry,
+  tierEntriesForRole,
+  type AiCatalogEntry,
+} from "../config/ai-catalog.config.js";
 import { createLogger } from "../utils/logger.util.js";
 import { ProviderRegistry } from "./ai-providers/provider-registry.js";
 import type { CacheTtl, ProviderOptions } from "./ai-providers/types.js";
@@ -126,11 +132,21 @@ export interface ResolvedModel {
   cacheMarker: (ttl: CacheTtl) => ProviderOptions | null;
 }
 
+/** A model chosen for a role on the platform's account, with the tier list
+ *  that must admit it (#1177). #1179 loads both and passes them in, so
+ *  resolution stays synchronous. */
+export interface AiPlatformSelection {
+  modelId: string;
+  allowedModels: AllowedModels;
+}
+
 export interface AiCallContext {
   role: AiModelRole;
-  /** The org the call serves. Unused for resolution until #1179/#1181;
-   *  logged with usage now. */
+  /** The org the call serves; logged with usage. */
   organizationId?: string;
+  /** #1177: served only when the tier admits it (`tierEntriesForRole`);
+   *  otherwise, and when absent, the role's default serves. */
+  selection?: AiPlatformSelection;
 }
 
 /** Settings the AI service owns; a call site can't pass them. */
@@ -550,10 +566,12 @@ function withTimeout(
 const testModels = new Map<AiModelRole, LanguageModel>();
 
 export class AiService {
-  /** The model and call settings serving a role. Reads install config only. */
+  /** The model and call settings serving a role: the selection when the
+   *  tier admits it, else the role's default (#1177). Never refuses: a
+   *  selection the tier doesn't allow falls back, whatever the caller sent. */
   static resolveModel(ctx: AiCallContext): ResolvedModel {
     const settings = AI_ROLE_SETTINGS[ctx.role];
-    const entry = roleEntry(ctx.role);
+    const entry = AiService.servingEntry(ctx);
     const connection = entryConnection(entry);
     const mapper = ProviderRegistry.mapper(connection.type);
     const model =
@@ -579,6 +597,26 @@ export class AiService {
       },
       cacheMarker: (ttl) => mapper.cacheMarker(ttl, entry),
     };
+  }
+
+  /** The catalog entry serving `ctx`. */
+  private static servingEntry(ctx: AiCallContext): AiCatalogEntry {
+    const { selection } = ctx;
+    if (!selection) return roleEntry(ctx.role);
+    const allowed = tierEntriesForRole(ctx.role, selection.allowedModels);
+    const chosen = allowed.find((e) => e.id === selection.modelId);
+    if (chosen) return chosen;
+    aiLogger.warn(
+      {
+        event: "ai.selection_not_entitled",
+        role: ctx.role,
+        organizationId: ctx.organizationId ?? null,
+        modelId: selection.modelId,
+      },
+      "Selected model isn't allowed on the org's plan; serving the default"
+    );
+    // tierEntriesForRole always starts with the role default.
+    return allowed[0];
   }
 
   /** Classify any caught model error. Idempotent on an AiCallError. */

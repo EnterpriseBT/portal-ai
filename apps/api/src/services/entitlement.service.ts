@@ -1,9 +1,16 @@
 import type { TierPolicy } from "@portalai/core/models";
-import { isBuiltinToolpackSlug } from "@portalai/core/registries";
+import {
+  isBuiltinToolpackSlug,
+  type AiModelRole,
+} from "@portalai/core/registries";
 
 import { DbService } from "./db.service.js";
 import { TierService } from "./tier.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import {
+  tierEntriesForRole,
+  type AiCatalogEntry,
+} from "../config/ai-catalog.config.js";
 
 const logger = createLogger({ module: "entitlement-service" });
 
@@ -288,6 +295,31 @@ export class EntitlementService {
   ): Promise<boolean> {
     const policy = await EntitlementService.resolvePolicy(organizationId);
     return policy.entitlements.advancedViewFilters;
+  }
+
+  /**
+   * The models the org's tier lets `role` use on the platform's account
+   * (#1177): the role's default first, then those the tier lists that this
+   * install's catalog offers. Fail-closed like the pack checks: an
+   * unresolvable policy throws.
+   */
+  static async modelChoices(
+    organizationId: string,
+    role: AiModelRole
+  ): Promise<AiCatalogEntry[]> {
+    const policy = await EntitlementService.resolvePolicy(organizationId);
+    return tierEntriesForRole(role, policy.entitlements.allowedModels);
+  }
+
+  /** Whether the org's tier lets `role` use `modelId` on the platform's
+   *  account (#1177). #1179's save route refuses a selection on false. */
+  static async modelEntitled(
+    organizationId: string,
+    role: AiModelRole,
+    modelId: string
+  ): Promise<boolean> {
+    const choices = await EntitlementService.modelChoices(organizationId, role);
+    return choices.some((e) => e.id === modelId);
   }
 
   /**

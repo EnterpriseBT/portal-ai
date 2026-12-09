@@ -698,3 +698,60 @@ describe("EntitlementService — excludedCustomPacks (#1045)", () => {
     expect(mockFindNamesByIds_customPacks).not.toHaveBeenCalled();
   });
 });
+
+// ── #1177: AI model entitlements ──────────────────────────────────────
+
+describe("EntitlementService model entitlements (#1177)", () => {
+  const OPUS = "claude-opus-4-8";
+  const SONNET = "claude-sonnet-4-6";
+  const withModels = (allowedModels: object, tier: string) =>
+    makePolicy(
+      {
+        builtinToolpacks: [],
+        customToolpacks: false,
+        customRbac: false,
+        advancedViewFilters: false,
+        allowedModels,
+        byoModelCredentials: false,
+      } as never,
+      tier
+    );
+
+  it("modelChoices follows the org's tier: the default plus what it lists", async () => {
+    mockResolveTier.mockResolvedValue(withModels({ agent: [OPUS] }, "pro"));
+    const choices = await EntitlementService.modelChoices(ORG_ID, "agent");
+    expect(choices.map((e) => e.id)).toEqual([SONNET, OPUS]);
+  });
+
+  it("the role default is entitled on a tier that lists nothing", async () => {
+    mockResolveTier.mockResolvedValue(withModels({}, "standard"));
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", SONNET)
+    ).resolves.toBe(true);
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(false);
+  });
+
+  it("Opus for the agent is entitled on pro's list and not on plus's", async () => {
+    mockResolveTier.mockResolvedValueOnce(
+      withModels({ agent: ["claude-haiku-4-5-20251001", OPUS] }, "pro")
+    );
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(true);
+    mockResolveTier.mockResolvedValueOnce(
+      withModels({ agent: ["claude-haiku-4-5-20251001"] }, "plus")
+    );
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(false);
+  });
+
+  it("fails closed: an unresolvable policy throws", async () => {
+    mockResolveTier.mockRejectedValue(new Error("tier table unreachable"));
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", SONNET)
+    ).rejects.toThrow("tier table unreachable");
+  });
+});
