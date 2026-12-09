@@ -194,13 +194,64 @@ function usageFields(
   };
 }
 
+/** Adds two counts, keeping "not reported" when neither side reported one. */
+const plus = (a: number | undefined, b: number | undefined) =>
+  a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0);
+
+/**
+ * The usage of the steps that finished, summed. A stream that ends without its
+ * closing `finish` part (an abort: a cancelled turn, #1244, or a timeout)
+ * reports a null `totalUsage`, though each finished step was billed; the step
+ * in flight when it stopped reported nothing and can't be counted.
+ */
+export function sumStepUsage(
+  steps: ReadonlyArray<{ usage?: LanguageModelUsage }>
+): LanguageModelUsage {
+  let total: Record<string, unknown> = {};
+  for (const { usage } of steps) {
+    if (!usage) continue;
+    const t = total as Partial<LanguageModelUsage>;
+    total = {
+      inputTokens: plus(t.inputTokens, usage.inputTokens),
+      outputTokens: plus(t.outputTokens, usage.outputTokens),
+      totalTokens: plus(t.totalTokens, usage.totalTokens),
+      inputTokenDetails: {
+        noCacheTokens: plus(
+          t.inputTokenDetails?.noCacheTokens,
+          usage.inputTokenDetails?.noCacheTokens
+        ),
+        cacheReadTokens: plus(
+          t.inputTokenDetails?.cacheReadTokens,
+          usage.inputTokenDetails?.cacheReadTokens
+        ),
+        cacheWriteTokens: plus(
+          t.inputTokenDetails?.cacheWriteTokens,
+          usage.inputTokenDetails?.cacheWriteTokens
+        ),
+      },
+      outputTokenDetails: {
+        textTokens: plus(
+          t.outputTokenDetails?.textTokens,
+          usage.outputTokenDetails?.textTokens
+        ),
+        reasoningTokens: plus(
+          t.outputTokenDetails?.reasoningTokens,
+          usage.outputTokenDetails?.reasoningTokens
+        ),
+      },
+    };
+  }
+  return total as unknown as LanguageModelUsage;
+}
+
 function logUsage(
   attribution: AiAttribution,
   organizationId: string | undefined,
   usage: LanguageModelUsage | undefined,
   started: number,
   stepResults: ReadonlyArray<StepMetadata>,
-  steps?: number
+  steps?: number,
+  aborted = false
 ): void {
   aiLogger.info(
     {
@@ -210,8 +261,9 @@ function logUsage(
       ...usageFields(usage, stepResults),
       durationMs: Date.now() - started,
       ...(steps !== undefined ? { steps } : {}),
+      aborted,
     },
-    "AI model call completed"
+    aborted ? "AI model call aborted" : "AI model call completed"
   );
 }
 
@@ -563,6 +615,7 @@ export class AiService {
       organizationId,
       onFinish,
       onError,
+      onAbort,
       settledMessages,
       ...callArgs
     } = args;
@@ -577,6 +630,24 @@ export class AiService {
     );
     const rest = cached.call;
     const started = Date.now();
+    let usageLogged = false;
+    const logOnce = (
+      usage: LanguageModelUsage,
+      steps: ReadonlyArray<StepMetadata>,
+      aborted: boolean
+    ) => {
+      if (usageLogged) return;
+      usageLogged = true;
+      logUsage(
+        attribution,
+        organizationId,
+        usage,
+        started,
+        steps,
+        steps.length,
+        aborted
+      );
+    };
     const result = sdkStreamText({
       ...rest,
       model,
@@ -584,16 +655,21 @@ export class AiService {
       ...(cached.providerOptions
         ? { providerOptions: cached.providerOptions }
         : {}),
+      // One ai.usage line per call. An abort after a finished step fires both
+      // callbacks (onFinish with a null totalUsage); one before any fires only
+      // onAbort. Either way the finished steps' usage is logged (#1244).
       onFinish: async (event) => {
-        logUsage(
-          attribution,
-          organizationId,
-          event.totalUsage,
-          started,
+        const aborted = rest.abortSignal?.aborted === true;
+        logOnce(
+          aborted ? sumStepUsage(event.steps) : event.totalUsage,
           event.steps,
-          event.steps.length
+          aborted
         );
         await onFinish?.(event);
+      },
+      onAbort: async (event) => {
+        logOnce(sumStepUsage(event.steps), event.steps, true);
+        await onAbort?.(event);
       },
       onError: async (event) => {
         logError(

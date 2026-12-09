@@ -14,6 +14,7 @@ import {
   stepCountIs,
   tool,
 } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { z } from "zod";
 
 import {
@@ -402,6 +403,72 @@ describe("AiService model roles (#1172)", () => {
         inputTokens: 7,
         outputTokens: 2,
         steps: 1,
+      });
+    });
+
+    it("logs the completed steps' usage when the stream is aborted mid-step (#1244)", async () => {
+      const controller = new AbortController();
+      const first = mockStreamModel([
+        toolCallStep("lookup", {}, "call-lookup", { input: 7, output: 2 }),
+      ]);
+      const hanging = mockHangingModel();
+      let call = 0;
+      AiService.setModelForTesting(
+        "agent",
+        new MockLanguageModelV3({
+          doStream: (options: never) =>
+            call++ === 0 ? first.doStream(options) : hanging.doStream(options),
+        } as never)
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        organizationId: "org-9",
+        prompt: "hello",
+        abortSignal: controller.signal,
+        stopWhen: stepCountIs(3),
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async () => "ok",
+          }),
+        },
+      });
+      for await (const part of result.fullStream) {
+        if (part.type === "finish-step") controller.abort();
+      }
+      const lines = logged(logInfo, "ai.usage");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        role: "agent",
+        organizationId: "org-9",
+        inputTokens: 7,
+        outputTokens: 2,
+        steps: 1,
+        aborted: true,
+      });
+      expect(logged(logWarn, "ai.error")).toHaveLength(0);
+    });
+
+    it("logs one ai.usage line with no counts when aborted before any step finished (#1244)", async () => {
+      const controller = new AbortController();
+      AiService.setModelForTesting("agent", mockHangingModel());
+      const { result } = AiService.stream({
+        role: "agent",
+        prompt: "hello",
+        abortSignal: controller.signal,
+      });
+      const drained = (async () => {
+        for await (const part of result.fullStream) void part;
+      })();
+      controller.abort();
+      await drained;
+      const lines = logged(logInfo, "ai.usage");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        steps: 0,
+        inputTokens: null,
+        outputTokens: null,
+        aborted: true,
       });
     });
 
