@@ -216,16 +216,15 @@ portalops tier description --env app-dev --slug acme_enterprise \
 portalai org set-tier <orgId> acme_enterprise --env app-dev --yes
 ```
 
-**A residency install's own models (#1177).** The shared catalog tiers list SaaS model ids, so an install whose AI catalog holds its own models (an in-cluster `gpt-oss-120b`, say) offers them through the deal's custom tier. List them per role at create time, or later with `tier update`; `--allowed-models` replaces the whole map:
+**A custom tier's AI models (#1177).** A custom tier starts with each role's default model only. To give a deal more choices, list catalog ids per role at create time, or later with `tier update`; `--allowed-models` replaces the whole map:
 
 ```
-portalops tier create --env <env> --slug acme_enterprise \
-  --display-name "Acme Enterprise" --visible-to-org <orgId> \
-  --allowed-models '{"agent":["gpt-oss-120b","qwen3-27b"],"chart_codegen":["gpt-oss-120b"]}' \
-  --byo-model-credentials false --yes
+portalops tier update --env <env> --slug acme_enterprise \
+  --allowed-models '{"agent":["claude-haiku-4-5-20251001","claude-opus-4-8"]}' \
+  --byo-model-credentials true --yes
 ```
 
-An id the install's catalog doesn't hold is ignored (with a warning in the API log), and each role's default is always allowed.
+An id the env's AI catalog doesn't hold is ignored (with a warning in the API log), and each role's default is always allowed. A residency (Helm) install doesn't use `portalops`: its organizations get each role's default, which its operator sets with `AI_MODEL_<ROLE>` (see `deploy/helm/portalai/README.md`).
 
 The card renders a **"Contact support"** CTA while the org is only *viewing* the tier as an upgrade, and its full policy once the org is *on* it (#241). Switching an org's tier is `portalai org set-tier` — not a portalops command (see `packages/admin-cli/COMMANDS.md`).
 

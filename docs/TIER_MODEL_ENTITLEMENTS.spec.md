@@ -7,7 +7,7 @@ This spec makes the models an org may use on the platform's account a tier entit
 ## Key decisions (flag for review)
 
 1. **Explicit per-role lists, no wildcard** (discovery D1, confirmed). A role a tier doesn't list gets its default only. The default is always allowed. An id the install lacks is ignored with a warn.
-2. **Residency installs get their models through a custom tier** (D6, confirmed). `tier create` / `tier update` gain `--allowed-models` and `--byo-model-credentials`.
+2. **Custom tiers name their models** (D6). `tier create` / `tier update` gain `--allowed-models` and `--byo-model-credentials`. *Corrected during implementation:* a residency install can't run `portalops`, so its organizations use each role's default (`AI_MODEL_<ROLE>`); choice there is #1249.
 3. **The resolver stays synchronous.** The tier's list arrives with the selection, so `resolveModel` checks it purely. #1179 loads the selection and the policy asynchronously, as it must anyway to read the selection, and passes both in. This replaces discovery's "resolver gains an async lookup": the `streamText` wrapper returns synchronously (`ai.service.ts:612`), so an async resolver would ripple into every portal caller.
 4. **`AI_MODEL_NOT_ENTITLED` moves to #1179**, the ticket that throws it. Discovery put it here. An error code with no thrower is dead surface, and this ticket ships `EntitlementService.modelEntitled` for #1179's route to call.
 5. **Catalog values:**
@@ -254,7 +254,7 @@ Run per package with `npm run test:unit` (and `npm run test:integration` in `app
 
 ## Risks & rollback
 
-- **Pro's margin at Opus.** Pro's all-cold ceiling reaches ≈ $403 against T2's $198. This is detected by the §5 re-run itself. Mitigation: #1227's price, or trimming Pro's `agent` list in a catalog PR plus `tier apply`. No code rollback is needed.
+- **Pro's margin at Opus.** Pro's all-cold ceiling reaches $483.1 against T2's $198 (Opus's newer tokenizer makes a turn ≈ 2.17× Sonnet's, not discovery's 1.67×, so not discovery's $403). This is detected by the §5 re-run itself. Mitigation: #1227's price, or trimming Pro's `agent` list in a catalog PR plus `tier apply`. No code rollback is needed.
 - **A typo'd id silently degrades a tier.** The SaaS id test catches it in CI. A residency custom tier warns once at resolve.
 - **Fail modes.**
   - Platform selections fail closed to the default, never to a refusal of AI.

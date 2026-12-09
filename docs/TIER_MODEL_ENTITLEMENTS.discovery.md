@@ -126,6 +126,8 @@ The shared tiers name SaaS ids, so on an install whose catalog holds `gpt-oss-12
 
 **Decided: A** (confirmed by the user). The shared catalog stays SaaS-only. A residency deal's tier lists its install's models explicitly, like the rest of its negotiated terms.
 
+> **Correction (2026-12-09, during implementation).** A residency (Helm) install never runs `portalops`: its database gets only the bootstrapped `standard` tier, and no supported tool manages its tiers. So A can't reach a residency install. **Decided instead** (confirmed by the user): on a residency install every organization uses each role's default, which the operator sets with `AI_MODEL_<ROLE>`. Model choice there waits for residency tier management, #1249. The `--allowed-models` / `--byo-model-credentials` flags still ship, for custom tiers on our own environments.
+
 ## Tradeoff comparison
 
 | | D1 explicit role map | D2 one predicate, resolver seam | D3 Opus on Pro | D4 canonical `eqJson` | D5 SaaS id test | D6 custom tier for residency |

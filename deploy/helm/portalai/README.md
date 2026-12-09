@@ -287,6 +287,11 @@ OpenAI-compatible server).
   and ports other than 80 and 443. A connection's `baseURL` is yours, not an
   organization's, so the API calls it directly, in-cluster address and port
   included. Only an operator can set one.
+- **Organizations use each role's default.** On the hosted service, a plan
+  can let an organization choose other catalog models for a role. Plans on
+  an install are managed by our operator tooling, which an install doesn't
+  run, so every organization on an install uses each role's default model.
+  Choose those defaults with `AI_MODEL_<ROLE>`.
 
 ## Notes & caveats
 

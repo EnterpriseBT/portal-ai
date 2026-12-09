@@ -119,6 +119,23 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     relatedGlossaryTerms: ["Subscription Plan"],
   },
   {
+    question: "Which AI models does my plan include?",
+    answer:
+      "Every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans add choices for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro adds Claude Opus 4.8, the most capable. Enterprise plans can choose any model we offer, for every feature. From Plus up, your organization can also run models on its own AI provider account instead of ours. You choose which model each feature uses in Settings → Organization → AI models.",
+    category: FAQCategory.GettingStarted,
+    relatedGlossaryTerms: ["Plan Entitlement", "Subscription Plan", "Portal"],
+    aliases: [
+      "ai models",
+      "which model",
+      "opus",
+      "sonnet",
+      "haiku",
+      "claude",
+      "model choice",
+      "llm",
+    ],
+  },
+  {
     question: "Why is a toolpack marked “Inactive on your plan”?",
     answer:
       "Your organization's plan determines which toolpacks are available. Custom toolpacks registered while they were included stay saved when a plan stops including them — nothing is deleted — but their tools aren't offered in portal sessions, and new registrations and adding them to a station are blocked until you're on a plan that includes them again. Built-in toolpacks can also vary by plan. Everything reactivates automatically on upgrade; station setups are preserved exactly as you left them.",
