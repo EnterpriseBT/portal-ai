@@ -24,7 +24,7 @@ Run **§Preflight** once. After it, each section stands alone. Steps tagged `—
 
 ### Reset between runs
 
-- [ ] Clear the portal's conversation between sections (the "Reset" control), or open a fresh portal. Leftover keys: `redis-cli -u $REDIS_URL --scan --pattern 'portal-turn*'` should be empty when no turn runs — backend
+- [ ] Clear the portal's conversation between sections (the "Reset" control), or open a fresh portal. Leftover locks: `redis-cli -u $REDIS_URL --scan --pattern 'portal-turn:*'` should be empty when no turn runs. Cancel flags (`portal-turn-cancel:*`) are not leftovers: each stays up to 3 minutes after its cancel and expires on its own (`pttl` ≤ 180000) — backend
 
 ---
 
