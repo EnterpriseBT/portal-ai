@@ -144,7 +144,7 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
   },
   "DELETE /api/portals/{id}/messages": {
     kind: "authorized",
-    by: "PortalAccessService.load write (#685)",
+    by: "PortalAccessService.load write (#685); refuses while a turn runs (#1244)",
     locks: { none: "portal messages; no scoped job writes them" },
   },
   "DELETE /api/roles/{id}": {
@@ -872,6 +872,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "station readable by the caller + owned create resource.write portal (#685)",
     locks: { none: "portals; no scoped job writes them" },
+  },
+  "POST /api/portals/{id}/turn/cancel": {
+    kind: "authorized",
+    by: "PortalAccessService.load write (#685, #1244)",
+    locks: { none: "signals the running turn; writes no entity data" },
   },
   "POST /api/portals/{id}/messages": {
     kind: "authorized",

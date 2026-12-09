@@ -1061,6 +1061,54 @@ describe("Portal Router", () => {
   // ── DELETE /api/portals/:id/messages ──────────────────────────────
 
   describe("DELETE /api/portals/:id/messages", () => {
+    // #1244: a turn's answer can't land in a conversation just cleared.
+    it("answers 409 PORTAL_TURN_IN_PROGRESS while a turn runs, and clears once it ends", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+      const pendingId = generateId();
+      await (db as ReturnType<typeof drizzle>).insert(portalMessages).values({
+        id: pendingId,
+        portalId: portal.id,
+        organizationId,
+        role: "user",
+        blocks: [{ type: "text", content: "Hello" }],
+        created: Date.now(),
+        createdBy: "SYSTEM_TEST",
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+      const lockKey = PortalTurnGuardService.turnLockKey(portal.id, pendingId);
+      await getRedisClient().set(lockKey, "tok", "PX", 60_000);
+
+      try {
+        const refused = await request(app)
+          .delete(`/api/portals/${portal.id}/messages`)
+          .expect(409);
+        expect(refused.body.code).toBe(ApiCode.PORTAL_TURN_IN_PROGRESS);
+        expect(refused.body.message).toBe(
+          "This portal is still answering. Cancel the answer, then clear the conversation."
+        );
+
+        await getRedisClient().del(lockKey);
+        const cleared = await request(app)
+          .delete(`/api/portals/${portal.id}/messages`)
+          .expect(200);
+        expect(cleared.body.payload.deletedMessages).toBe(1);
+      } finally {
+        await getRedisClient().del(lockKey);
+      }
+    });
+
     it("deletes all messages and returns count", async () => {
       const { organizationId } = await seedUserAndOrg(
         db as ReturnType<typeof drizzle>,
@@ -1155,6 +1203,151 @@ describe("Portal Router", () => {
   });
 
   // ── POST /api/portals/:id/messages ────────────────────────────────
+
+  // #1244: cancelling the running turn signals whichever instance runs it.
+  describe("POST /api/portals/:id/turn/cancel (#1244)", () => {
+    const seedPortal = async (newestRole: "user" | "assistant" | null) => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+      const newestId = generateId();
+      if (newestRole) {
+        await (db as ReturnType<typeof drizzle>).insert(portalMessages).values({
+          id: newestId,
+          portalId: portal.id,
+          organizationId,
+          role: newestRole,
+          blocks: [{ type: "text", content: "Chart the carriers" }],
+          created: Date.now(),
+          createdBy: "SYSTEM_TEST",
+          updated: null,
+          updatedBy: null,
+          deleted: null,
+          deletedBy: null,
+        } as never);
+      }
+      return { portal, newestId };
+    };
+    const flagKeys: string[] = [];
+    afterEach(async () => {
+      if (flagKeys.length) await getRedisClient().del(...flagKeys);
+      flagKeys.length = 0;
+      jest.restoreAllMocks();
+    });
+
+    it("answers 202 with the pending message, records the flag and publishes the cancel", async () => {
+      const { portal, newestId } = await seedPortal("user");
+      const flagKey = PortalTurnGuardService.turnCancelKey(portal.id, newestId);
+      flagKeys.push(flagKey);
+      const subscriber = getRedisClient().duplicate();
+      const received = new Promise<string>((resolve) =>
+        subscriber.on("message", (_channel, message) => resolve(message))
+      );
+      await subscriber.subscribe(`portal-turn-cancel:${portal.id}`);
+
+      try {
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/turn/cancel`)
+          .send({})
+          .expect(202);
+
+        expect(res.body.payload).toEqual({ messageId: newestId });
+        const published = JSON.parse(await received);
+        expect(published).toEqual({
+          messageId: newestId,
+          cancelledBy: expect.any(String),
+        });
+        expect(await getRedisClient().get(flagKey)).toBe(published.cancelledBy);
+        expect(await getRedisClient().pttl(flagKey)).toBeGreaterThan(0);
+      } finally {
+        await subscriber.quit();
+      }
+    });
+
+    it("answers 202 again on a repeat cancel", async () => {
+      const { portal, newestId } = await seedPortal("user");
+      flagKeys.push(PortalTurnGuardService.turnCancelKey(portal.id, newestId));
+
+      for (let i = 0; i < 2; i++) {
+        const res = await request(app)
+          .post(`/api/portals/${portal.id}/turn/cancel`)
+          .send({})
+          .expect(202);
+        expect(res.body.payload).toEqual({ messageId: newestId });
+      }
+    });
+
+    it("answers 409 PORTAL_TURN_NOT_RUNNING when the newest message is answered", async () => {
+      const { portal } = await seedPortal("assistant");
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({})
+        .expect(409);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_TURN_NOT_RUNNING);
+      expect(res.body.message).toBe(
+        "There's no answer being generated to cancel."
+      );
+    });
+
+    it("answers 409 PORTAL_TURN_NOT_RUNNING for an empty conversation", async () => {
+      const { portal } = await seedPortal(null);
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({})
+        .expect(409);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_TURN_NOT_RUNNING);
+    });
+
+    it("answers 400 PORTAL_INVALID_PAYLOAD on an unknown key", async () => {
+      const { portal } = await seedPortal("user");
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({ messageId: "someone-elses" })
+        .expect(400);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_INVALID_PAYLOAD);
+    });
+
+    it("answers 503 PORTAL_TURN_CANCEL_UNAVAILABLE when the cancel can't be recorded", async () => {
+      const { portal } = await seedPortal("user");
+      jest
+        .spyOn(PortalTurnGuardService, "requestCancel")
+        .mockRejectedValue(new Error("Redis timed out"));
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/turn/cancel`)
+        .send({})
+        .expect(503);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_TURN_CANCEL_UNAVAILABLE);
+      expect(res.body.message).toBe(
+        "The answer couldn't be cancelled right now. Try again in a moment."
+      );
+    });
+
+    it("answers 404 for a portal that doesn't exist", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+
+      const res = await request(app)
+        .post(`/api/portals/${generateId()}/turn/cancel`)
+        .send({})
+        .expect(404);
+
+      expect(res.body.code).toBe(ApiCode.PORTAL_NOT_FOUND);
+    });
+  });
 
   describe("POST /api/portals/:id/messages", () => {
     // #745: an unknown key is a 400 naming it, not silently dropped.

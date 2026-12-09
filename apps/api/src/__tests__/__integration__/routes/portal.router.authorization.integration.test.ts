@@ -189,6 +189,10 @@ describe("Portal authorization (#685)", () => {
         "DELETE /:id/messages",
         () => request(app).delete(`/api/portals/${id}/messages`),
       ],
+      [
+        "POST /:id/turn/cancel",
+        () => request(app).post(`/api/portals/${id}/turn/cancel`).send({}),
+      ],
       ["DELETE /:id", () => request(app).delete(`/api/portals/${id}`)],
     ] as const;
 
@@ -278,6 +282,35 @@ describe("Portal authorization (#685)", () => {
       .send({ message: "hi" });
     expect(post.status).toBe(403);
     expect(await messageCount(memberPortal)).toBe(1);
+  });
+
+  // #1244: cancelling a turn needs what running one does, write.
+  it("#1244: a read grant can't cancel another's turn (403); its author can (202)", async () => {
+    const { getRedisClient } = await import("../../../utils/redis.util.js");
+    const memberPortal = await portal(fx.orgId, fx.memberId, "Member's");
+    await grantPortal(db, fx.orgId, fx.ownerId, ["read"]);
+    const flags = async () =>
+      getRedisClient().keys(`portal-turn-cancel:${memberPortal}:*`);
+
+    try {
+      currentSub = OWNER_SUB;
+      const refused = await request(app)
+        .post(`/api/portals/${memberPortal}/turn/cancel`)
+        .send({});
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe(ApiCode.PERMISSION_DENIED);
+      expect(await flags()).toEqual([]);
+
+      currentSub = MEMBER_SUB;
+      const accepted = await request(app)
+        .post(`/api/portals/${memberPortal}/turn/cancel`)
+        .send({});
+      expect(accepted.status).toBe(202);
+      expect(await flags()).toHaveLength(1);
+    } finally {
+      const keys = await flags();
+      if (keys.length) await getRedisClient().del(...keys);
+    }
   });
 
   it("#1127: an instance grant reaches that one portal only", async () => {

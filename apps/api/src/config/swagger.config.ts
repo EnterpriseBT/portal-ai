@@ -11,6 +11,7 @@ import {
   CreatePortalBodySchema,
   InitialMessageOutcomeSchema,
   SendMessageBodySchema,
+  PortalTurnCancelResponsePayloadSchema,
   FieldMappingUpdateRequestBodySchema,
   CreateApiEndpointRequestBodySchema,
   DeleteApiEndpointResponsePayloadSchema,
@@ -445,6 +446,11 @@ const orgSwitcherSchemas: Record<string, unknown> = {
 const portalMessageSchemas: Record<string, unknown> = {
   CreatePortalBody: z.toJSONSchema(CreatePortalBodySchema, JSON_SCHEMA_OPTS),
   SendMessageBody: z.toJSONSchema(SendMessageBodySchema, JSON_SCHEMA_OPTS),
+  // #1244: POST /api/portals/:id/turn/cancel's 202 payload.
+  PortalTurnCancelResponsePayload: z.toJSONSchema(
+    PortalTurnCancelResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
   InitialMessageOutcome: z.toJSONSchema(
     InitialMessageOutcomeSchema,
     JSON_SCHEMA_OPTS
