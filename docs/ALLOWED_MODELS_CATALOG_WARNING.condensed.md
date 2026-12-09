@@ -17,19 +17,18 @@
 
 ## Decision — where the CLI gets the built-in ids
 
-- **A. Move the ids into core.** Export `BUILTIN_AI_MODELS` (`{ id, displayName, reasoning }[]`) from `ai-model-roles.ts`. `DEFAULT_CATALOG` maps it through `claude(...)`, `tier-catalog.ts` uses its ids, and the CLI imports it. One source.
+- **A. Move the ids into core.** Export `BUILTIN_AI_MODELS` (`{ id, displayName, reasoning }[]`) from `ai-model-roles.ts`. `DEFAULT_CATALOG` maps it through `claude(...)`, and the CLI imports it. `tier-catalog.ts` keeps its ids written out (code review): a plan's grant should change only by an edit there, never because the core list was reordered or extended. The API's `tier-catalog-models` test already holds each one to the catalog.
 - **B. A copy in the CLI plus a parity test** against `DEFAULT_CATALOG`. But the CLI's tests can't import `apps/api` either, so the parity test would have to live in the API. That's two lists and a test to tie them.
 - **C. Derive from `TIER_CATALOG`'s `enterprise` lists.** That couples the warning to one tier's contents.
 
 **Decision: A.** Model ids are shared AI-model vocabulary, which is what `ai-model-roles.ts` holds. Connections, capabilities and role defaults stay in the API as install config: core gets only `id`, `displayName` and `reasoning`, the values `DEFAULT_CATALOG` already passes to `claude()`.
 
-**The warning:** `tierCreate` / `tierUpdate` compute `unknownModelWarnings(input.allowedModels)`. That's one string per id not in `BUILTIN_AI_MODELS`, naming the role and saying the env's own catalog may still hold it. Each is written to stderr as `warning: …`, and the result gains `warnings: string[]` when any exist. The exit stays 0 and the id is stored. No warning is printed for built-in ids or when `--allowed-models` isn't given.
+**The warning:** `tierCreate` / `tierUpdate` compute `unknownModelWarnings(input.allowedModels)`. That's one string per id not in `BUILTIN_AI_MODELS`, naming every role it was given for and saying it checked only the built-in list (an env's `AI_MODEL_CATALOG` replaces that list, so the check can over- or under-warn there). Each is written to stderr as `warning: …` before the env guard or any write, and the result gains `warnings: string[]` when any exist. The exit stays 0 and the id is stored. No warning is printed for built-in ids or when `--allowed-models` isn't given.
 
 ## Plan — one slice
 
 **Files**
 - Edit: `packages/core/src/registries/ai-model-roles.ts`. Add `BUILTIN_AI_MODELS` and `BUILTIN_AI_MODEL_IDS`.
-- Edit: `packages/core/src/registries/tier-catalog.ts`. Replace the private constants with the core export (same ids).
 - Edit: `apps/api/src/config/ai-catalog.config.ts`. `DEFAULT_CATALOG = BUILTIN_AI_MODELS.map(m => claude(m.id, m.displayName, m.reasoning))`.
 - Edit: `packages/devops-cli/src/commands/tier.ts`. Add `unknownModelWarnings` and wire it into create/update (stderr plus `warnings`; the writer is injectable for tests).
 - Edit: `packages/devops-cli/COMMANDS.md`. The custom-tier paragraph says the warning replaces "ignored by the API" as the operator's only signal.
