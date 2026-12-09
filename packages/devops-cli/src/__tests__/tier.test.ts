@@ -55,6 +55,8 @@ const {
   TierAlreadyExistsError,
   TierNotFoundError,
   TierSubscribeNeedsPriceError,
+  TierPriceInUseError,
+  TierPublicNotScopableError,
   parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
@@ -1024,5 +1026,80 @@ describe("a subscribe card needs a price before any write (#1251)", () => {
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
     expect(store.updateTier).not.toHaveBeenCalled();
+  });
+});
+
+describe("tier rules checked before the write (#1255)", () => {
+  const custom = (over: Record<string, unknown> = {}) =>
+    standardRow({ slug: "acme", public: false, stripePriceId: null, ...over });
+
+  it("update to a price another live tier holds → TIER_PRICE_IN_USE (9), nothing written", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "plus", stripePriceId: "price_plus" }),
+      custom(),
+    ]);
+    const err = await tierUpdate(
+      local as never,
+      { slug: "acme", stripePriceId: "price_plus" },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierPriceInUseError);
+    expect((err as Error).message).toMatch(/plus/);
+    expect(exitCodeFor(err)).toBe(9);
+    expect(store.updateTier).not.toHaveBeenCalled();
+  });
+
+  it("create with a price another tier holds is refused too", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "plus", stripePriceId: "price_plus" }),
+    ]);
+    const err = await tierCreate(
+      local as never,
+      { slug: "acme", displayName: "Acme", stripePriceId: "price_plus" },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierPriceInUseError);
+    expect(store.createTier).not.toHaveBeenCalled();
+  });
+
+  it("re-sending the tier's own price is fine", async () => {
+    const { store, factory } = fakeWriteStore([
+      custom({ stripePriceId: "price_acme" }),
+    ]);
+    await tierUpdate(
+      local as never,
+      { slug: "acme", stripePriceId: "price_acme" },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
+  });
+
+  it("--visible-to-org on a public tier → TIER_PUBLIC_NOT_SCOPABLE (2), nothing written", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "standard", public: true }),
+    ]);
+    const err = await tierUpdate(
+      local as never,
+      { slug: "standard", visibleToOrganizationId: "org_1" },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierPublicNotScopableError);
+    expect(exitCodeFor(err)).toBe(2);
+    expect(store.updateTier).not.toHaveBeenCalled();
+  });
+
+  it("--visible-to-org on a non-public tier goes through", async () => {
+    const { store, factory } = fakeWriteStore([custom()]);
+    await tierUpdate(
+      local as never,
+      { slug: "acme", visibleToOrganizationId: "org_1" },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
   });
 });

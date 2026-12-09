@@ -70,7 +70,7 @@ import {
 import { jobsRedispatch, jobsStatus } from "./commands/jobs.js";
 import { cacheStatus } from "./commands/cache.js";
 import { serviceScale } from "./commands/service.js";
-import { exitCodeFor, jsonError, printBanner } from "./output.js";
+import { exitCodeFor, fromDbError, jsonError, printBanner } from "./output.js";
 
 interface GlobalOpts {
   env: string;
@@ -111,7 +111,9 @@ async function execute(
         (opts.json ? JSON.stringify(payload) : render(payload as never)) + "\n"
       );
     }
-  } catch (err) {
+  } catch (caught) {
+    // #1255: a database rule violation gets a typed code, without the SQL.
+    const err = fromDbError(caught);
     if (opts.json) process.stdout.write(jsonError(err) + "\n");
     else process.stderr.write(`error: ${(err as Error)?.message}\n`);
     process.exitCode = exitCodeFor(err);
