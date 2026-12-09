@@ -350,6 +350,20 @@ describe("ChatWindowUI", () => {
       expect(screen.getByRole("button", { name: /cancel/i })).toBeEnabled();
     });
 
+    // #1244: a cancel waits for the server to stop the turn.
+    it("reads Cancelling… and does nothing more while a cancel is in flight", () => {
+      const props = createProps({
+        disabled: true,
+        isStreaming: true,
+        isCancelling: true,
+      });
+      render(<ChatWindowUI {...props} />);
+      const cancel = screen.getByRole("button", { name: "Cancelling…" });
+      expect(cancel).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(cancel);
+      expect(props.onCancel).not.toHaveBeenCalled();
+    });
+
     it("shows no lock note without a reason", () => {
       render(<ChatWindowUI {...createProps({ disabled: true })} />);
       expect(screen.queryByText(/bulk operation/)).toBeNull();
@@ -385,6 +399,20 @@ describe("ChatWindowUI", () => {
       render(<ChatWindowUI {...createProps()} />);
       expect(screen.queryByText("Submit")).not.toBeInTheDocument();
       expect(screen.queryByText("Cancel")).not.toBeInTheDocument();
+    });
+
+    it("marks the Cancel icon unavailable while a cancel is in flight (#1244)", () => {
+      const props = createProps({
+        disabled: true,
+        isStreaming: true,
+        isCancelling: true,
+      });
+      render(<ChatWindowUI {...props} />);
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      expect(cancel).toHaveAttribute("aria-disabled", "true");
+      expect(cancel).toHaveAccessibleDescription("Cancelling…");
+      fireEvent.click(cancel);
+      expect(props.onCancel).not.toHaveBeenCalled();
     });
 
     it("calls onSubmit on mobile submit icon click", () => {

@@ -285,6 +285,8 @@ export interface PortalSessionUIProps {
   onCancel: () => void;
   onExit: () => void;
   isStreaming: boolean;
+  /** #1244: a requested cancel is waiting for the turn to stop. */
+  isCancelling?: boolean;
   /** Send time of the in-flight turn (epoch ms), or null when idle (#180). */
   streamStartedAt?: number | null;
   /** Locked when a non-terminal bulk job is bound to this portal (#85). */
@@ -317,6 +319,7 @@ export const PortalSessionUI: React.FC<PortalSessionUIProps> = ({
   onCancel,
   onExit,
   isStreaming,
+  isCancelling = false,
   streamStartedAt,
   chatLocked,
   chatLockReason = null,
@@ -334,6 +337,7 @@ export const PortalSessionUI: React.FC<PortalSessionUIProps> = ({
       onExit={onExit}
       disabled={isStreaming || chatLocked}
       isStreaming={isStreaming}
+      isCancelling={isCancelling}
       lockedReason={chatLocked ? chatLockReason : null}
       canReset={canWrite}
       statusStrip={
@@ -450,9 +454,13 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
     [queryClient]
   );
 
+  // #1244: Cancel asks the server to stop the turn, wherever it runs.
+  const { mutateAsync: cancelTurn } = sdk.portals.cancelTurn(portalId);
+  const requestCancel = useCallback(() => cancelTurn(), [cancelTurn]);
   const [streamState, streamActions] = usePortalStream(
     handleStreamDone,
-    handleTurnEnd
+    handleTurnEnd,
+    requestCancel
   );
 
   const chatRef = useRef<ChatWindowHandle>(null);
@@ -567,11 +575,13 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
   }, [messageCount, streamingBlockCount]);
 
   const handleCancel = () => {
-    streamActions.cancel();
+    void streamActions.cancel();
   };
 
   const handleReset = async () => {
-    streamActions.cancel();
+    // #1244: a running turn saves its answer when it ends, and the server
+    // refuses to clear while it runs, so cancel it and wait for it first.
+    if (streamState.isStreaming) await streamActions.cancel();
     streamActions.clearLocalMessages();
     chatRef.current?.clear();
     try {
@@ -708,6 +718,7 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
       onCancel={handleCancel}
       onExit={() => router.history.back()}
       isStreaming={streamState.isStreaming}
+      isCancelling={streamState.isCancelling}
       streamStartedAt={streamStartedAt}
       chatLocked={chatLock.locked}
       chatLockReason={chatLock.reason}

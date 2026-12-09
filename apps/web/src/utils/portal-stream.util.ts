@@ -9,11 +9,20 @@ import type {
   ToolResultEvent,
   DoneEvent,
   StreamErrorEvent,
+  TurnCancelledEvent,
+  TurnCancelledBlockContent,
 } from "@portalai/core/contracts";
+import { TURN_CANCELLED_BLOCK_TYPE } from "@portalai/core/contracts";
 
 import { sse } from "../api/sse.api";
 
 // --- Types ---
+
+/**
+ * #1244: how long a requested cancel may take to end the stream before the
+ * client stops waiting, closes it and refetches the portal.
+ */
+export const CANCEL_SETTLE_TIMEOUT_MS = 15_000;
 
 /**
  * A tool call currently in flight (#279). Opened by a `tool_call` event and
@@ -38,6 +47,8 @@ export interface PortalStreamState {
    * indicator going blank.
    */
   toolSteps: ToolStep[];
+  /** #1244: a cancel was requested and the turn hasn't ended yet. */
+  isCancelling: boolean;
 }
 
 /** #1036: what a finished turn did, passed to `onTurnEnd`. */
@@ -48,7 +59,12 @@ export interface PortalStreamTurn {
 
 export interface PortalStreamActions {
   send: (portalId: string) => Promise<void>;
-  cancel: () => void;
+  /**
+   * #1244: ask the server to stop the turn, keeping the stream open so the
+   * partial answer it saves arrives in order. Resolves once the turn has
+   * ended, however it ended. Without a `requestCancel`, closes locally.
+   */
+  cancel: () => Promise<void>;
   addLocalMessage: (msg: PortalMessageResponse) => void;
   removeLocalMessage: (id: string) => void;
   clearLocalMessages: () => void;
@@ -97,10 +113,13 @@ export function streamingBlockFor(
  *   stream error, a lost connection or a cancel — with the tools whose results
  *   arrived. A tool's write commits when its result does, so a turn that
  *   failed later still changed what it changed; the caller refreshes that.
+ * @param requestCancel - #1244: asks the server to cancel the portal's
+ *   running turn. Rejects when it couldn't (nothing running, or an error).
  */
 export const usePortalStream = (
   onDone?: (clearLocalMessages: () => void) => void,
-  onTurnEnd?: (turn: PortalStreamTurn) => void
+  onTurnEnd?: (turn: PortalStreamTurn) => void,
+  requestCancel?: (portalId: string) => Promise<unknown>
 ): [PortalStreamState, PortalStreamActions] => {
   const createSSEConnection = sse.create();
 
@@ -113,6 +132,7 @@ export const usePortalStream = (
   const [isStreaming, setIsStreaming] = useState(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [toolSteps, setToolSteps] = useState<ToolStep[]>([]);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Keep a ref to the latest streaming blocks so the done handler can
   // read the current value without stale closure issues.
@@ -126,6 +146,16 @@ export const usePortalStream = (
   const esRef = useRef<EventSource | null>(null);
   const onDoneRef = useRef(onDone);
   const onTurnEndRef = useRef(onTurnEnd);
+  const requestCancelRef = useRef(requestCancel);
+  // #1244: the running turn's portal, and a pending cancel's settle state.
+  const portalIdRef = useRef<string | null>(null);
+  const cancellingRef = useRef<Promise<void> | null>(null);
+  const settleRef = useRef<(() => void) | null>(null);
+  const cancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    requestCancelRef.current = requestCancel;
+  }, [requestCancel]);
 
   useEffect(() => {
     onDoneRef.current = onDone;
@@ -142,7 +172,19 @@ export const usePortalStream = (
     onTurnEndRef.current?.({ toolNames: turnToolNamesRef.current });
   }, []);
 
-  const cancel = useCallback(() => {
+  /** #1244: the turn has ended; release anyone waiting on a cancel. */
+  const settle = useCallback(() => {
+    if (cancelTimerRef.current) {
+      clearTimeout(cancelTimerRef.current);
+      cancelTimerRef.current = null;
+    }
+    setIsCancelling(false);
+    const resolve = settleRef.current;
+    settleRef.current = null;
+    resolve?.();
+  }, []);
+
+  const closeLocally = useCallback(() => {
     endTurn();
     esRef.current?.close();
     esRef.current = null;
@@ -150,7 +192,8 @@ export const usePortalStream = (
     setStreamingBlocks(null);
     streamingBlocksRef.current = [];
     setToolSteps([]);
-  }, [endTurn]);
+    settle();
+  }, [endTurn, settle]);
 
   const addLocalMessage = useCallback((msg: PortalMessageResponse) => {
     setLocalMessages((prev) => [...prev, msg]);
@@ -163,6 +206,46 @@ export const usePortalStream = (
   const clearLocalMessages = useCallback(() => {
     setLocalMessages([]);
   }, []);
+
+  /** #1244: stop waiting on the server: close, and let the portal refetch. */
+  const giveUpOnCancel = useCallback(() => {
+    if (!esRef.current) return settle();
+    closeLocally();
+    onDoneRef.current?.(clearLocalMessages);
+  }, [closeLocally, settle, clearLocalMessages]);
+
+  const cancel = useCallback((): Promise<void> => {
+    const portalId = portalIdRef.current;
+    const request = requestCancelRef.current;
+    if (!esRef.current || !portalId || !request) {
+      closeLocally();
+      return Promise.resolve();
+    }
+    if (cancellingRef.current) return cancellingRef.current;
+
+    setIsCancelling(true);
+    const settled = new Promise<void>((resolve) => {
+      settleRef.current = resolve;
+    }).then(() => {
+      cancellingRef.current = null;
+    });
+    cancellingRef.current = settled;
+
+    request(portalId).then(
+      () => {
+        // The turn may already have ended while the request was in flight.
+        if (!settleRef.current) return;
+        cancelTimerRef.current = setTimeout(
+          giveUpOnCancel,
+          CANCEL_SETTLE_TIMEOUT_MS
+        );
+      },
+      // Nothing running (it just finished), or the cancel failed: stop
+      // waiting, and show what the server has.
+      () => giveUpOnCancel()
+    );
+    return settled;
+  }, [closeLocally, giveUpOnCancel]);
 
   const send = useCallback(
     async (portalId: string) => {
@@ -178,6 +261,7 @@ export const usePortalStream = (
       }
 
       streamingBlocksRef.current = [];
+      portalIdRef.current = portalId;
       turnToolNamesRef.current = new Set();
       turnEndedRef.current = false;
       setStreamingBlocks([]);
@@ -269,6 +353,41 @@ export const usePortalStream = (
         setToolSteps([]);
 
         endTurn();
+        settle();
+        onDoneRef.current?.(clearLocalMessages);
+      });
+
+      // #1244: the server stopped the turn and saved what completed. Show
+      // it with the notice, as the stored row will read after the refetch.
+      es.addEventListener("turn_cancelled", (e: MessageEvent) => {
+        const data = JSON.parse(e.data) as TurnCancelledEvent;
+        es.close();
+        esRef.current = null;
+
+        const notice: TurnCancelledBlockContent = {
+          cancelledAt: Date.now(),
+          cancelledBy: "",
+        };
+        const assistantMsg: PortalMessageResponse = {
+          id: data.messageId,
+          portalId,
+          organizationId: "",
+          role: "assistant",
+          blocks: [
+            ...streamingBlocksRef.current,
+            { type: TURN_CANCELLED_BLOCK_TYPE, content: notice },
+          ],
+          created: Date.now(),
+        };
+        setLocalMessages((prev) => [...prev, assistantMsg]);
+
+        streamingBlocksRef.current = [];
+        setStreamingBlocks(null);
+        setIsStreaming(false);
+        setToolSteps([]);
+
+        endTurn();
+        settle();
         onDoneRef.current?.(clearLocalMessages);
       });
 
@@ -281,6 +400,7 @@ export const usePortalStream = (
         setStreamingBlocks(null);
         streamingBlocksRef.current = [];
         setToolSteps([]);
+        settle();
         setStreamError(data.message);
       });
 
@@ -292,21 +412,30 @@ export const usePortalStream = (
         setStreamingBlocks(null);
         streamingBlocksRef.current = [];
         setToolSteps([]);
+        settle();
         setStreamError("Connection to the server was lost. Please try again.");
       };
     },
-    [createSSEConnection, clearLocalMessages, endTurn]
+    [createSSEConnection, clearLocalMessages, endTurn, settle]
   );
 
   // Cleanup EventSource on unmount.
   useEffect(() => {
     return () => {
       esRef.current?.close();
+      if (cancelTimerRef.current) clearTimeout(cancelTimerRef.current);
     };
   }, []);
 
   return [
-    { streamingBlocks, isStreaming, streamError, localMessages, toolSteps },
+    {
+      streamingBlocks,
+      isStreaming,
+      streamError,
+      localMessages,
+      toolSteps,
+      isCancelling,
+    },
     { send, cancel, addLocalMessage, removeLocalMessage, clearLocalMessages },
   ];
 };

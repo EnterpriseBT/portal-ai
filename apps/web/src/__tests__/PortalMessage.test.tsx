@@ -522,6 +522,36 @@ describe("PortalMessageUI", () => {
       ).not.toBeInTheDocument();
     });
 
+    // #1244: a cancelled answer ends in its notice, which is never a result.
+    it("renders a cancelled answer's notice after what ran, with no pin", () => {
+      const message = makeMessage({
+        role: "assistant",
+        blocks: [
+          { type: "text", content: "Checking the carriers" },
+          {
+            type: "turn-cancelled",
+            content: { cancelledAt: 1742860800000, cancelledBy: "user-1" },
+          },
+        ],
+      });
+      render(
+        <PortalMessageUI
+          canPin
+          message={message}
+          pinnedBlocks={new Map()}
+          onPin={jest.fn(async () => {})}
+          onUnpin={jest.fn()}
+        />
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "You cancelled this answer."
+      );
+      // Only the text block offers a pin.
+      expect(
+        screen.getAllByRole("button", { name: /pin result/i })
+      ).toHaveLength(1);
+    });
+
     // #270/#312: a persisted d3 block is rendered with its discriminated
     // blockRef so the widget can refresh itself through the message addresser.
     it("threads blockRef { messageId, blockIndex } to a persisted d3 block", () => {

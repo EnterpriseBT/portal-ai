@@ -7,6 +7,7 @@ import type {
   CreatePortalBody,
   SendMessageBody,
   UpdatePortalBody,
+  PortalTurnCancelResponsePayload,
 } from "@portalai/core/contracts";
 
 import { useAuthQuery, useAuthMutation } from "../utils/api.util";
@@ -99,6 +100,15 @@ export const portals = {
     useAuthMutation<void, void>({
       url: `/api/portals/${encodeURIComponent(portalId)}/messages`,
       method: "DELETE",
+      onPermissionDenied: { invalidate: () => [queryKeys.portals.root] },
+    }),
+
+  /** #1244: stop the running answer, on whichever server runs it. */
+  cancelTurn: (portalId: string) =>
+    useAuthMutation<PortalTurnCancelResponsePayload, void>({
+      url: `/api/portals/${encodeURIComponent(portalId)}/turn/cancel`,
+      method: "POST",
+      body: () => ({}),
       onPermissionDenied: { invalidate: () => [queryKeys.portals.root] },
     }),
 

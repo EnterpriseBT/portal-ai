@@ -19,6 +19,8 @@ const mockGetPortal = jest.fn<() => unknown>();
 const mockUsageData = jest.fn<() => unknown>(() => undefined);
 const mockSendMessage = jest.fn<() => Promise<unknown>>();
 const mockResetMessages = jest.fn<() => Promise<unknown>>();
+// #1244: Cancel asks the server to stop the turn.
+const mockCancelTurn = jest.fn<() => Promise<unknown>>();
 const mockPinPortalResult = jest.fn();
 // #699: the container reads the portal's station to lock the composer when
 // it's gone for the caller; null = the station loads fine.
@@ -57,6 +59,10 @@ jest.unstable_mockModule("../api/sdk", () => ({
       }),
       resetMessages: () => ({
         mutateAsync: mockResetMessages,
+        isPending: false,
+      }),
+      cancelTurn: () => ({
+        mutateAsync: mockCancelTurn,
         isPending: false,
       }),
       // Added when `usePortalChatLock` started reading running-job state.
@@ -845,6 +851,75 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     expect(
       screen.queryByTestId("portal-session-empty-help")
     ).not.toBeInTheDocument();
+  });
+
+  // #1244: Cancel stops the turn on the server and waits for it to end.
+  describe("cancelling a turn (#1244)", () => {
+    const startTurn = async () => {
+      // `turn_cancelled` refetches the portal, like `done`.
+      mockGetPortal.mockReturnValue({
+        ...makeQueryResult([]),
+        refetch: jest.fn(async () => ({})),
+      });
+      mockSendMessage.mockResolvedValue(undefined);
+      mockCancelTurn.mockReset();
+      mockCancelTurn.mockResolvedValue({ messageId: "u1" });
+      mockResetMessages.mockReset();
+      mockResetMessages.mockResolvedValue(undefined);
+
+      const { PortalSession } =
+        await import("../components/PortalSession.component");
+      render(<PortalSession portalId="portal-1" />);
+      fireEvent.change(screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER), {
+        target: { value: "Chart my revenue" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+      return waitFor(() => {
+        const es = MockEventSource.findByUrl("/stream");
+        expect(es).toBeDefined();
+        return es!;
+      });
+    };
+    const cancelled = (stream: MockEventSource) =>
+      act(async () => {
+        stream.__emit("turn_cancelled", {
+          type: "turn_cancelled",
+          portalId: "portal-1",
+          messageId: "msg-c",
+        });
+      });
+
+    it("shows Cancelling… until the server ends the turn", async () => {
+      const stream = await startTurn();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      const button = await screen.findByRole("button", {
+        name: "Cancelling…",
+      });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(mockCancelTurn).toHaveBeenCalledTimes(1);
+      expect(stream.close).not.toHaveBeenCalled();
+
+      await cancelled(stream);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      });
+    });
+
+    it("Reset cancels the running turn and clears only once it has ended", async () => {
+      const stream = await startTurn();
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      await waitFor(() => expect(mockCancelTurn).toHaveBeenCalledTimes(1));
+      expect(mockResetMessages).not.toHaveBeenCalled();
+
+      await cancelled(stream);
+
+      await waitFor(() => expect(mockResetMessages).toHaveBeenCalledTimes(1));
+    });
   });
 
   it("submit triggers sendMessage", async () => {
