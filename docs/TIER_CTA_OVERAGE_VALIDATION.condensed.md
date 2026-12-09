@@ -24,6 +24,12 @@
 
 **Decision: A.** The flag is the usage boundary, and every other parse failure in this CLI already happens there. A single helper `parseEnumFlag(schema)` in `src/commands/tier.ts` returns the parser, and its `InvalidArgumentError` lists the allowed values (`must be one of: subscribe, contact, none`). `TierWriteInput.cta` / `.overage` narrow to `TierCta` / `Overage`, so a later caller can't skip it. The helper goes at the end of `tier.ts`, because the epic branch adds parsers near `buildTierCreateValues` and keeping them apart avoids a merge conflict.
 
+## Decision — subscribe with no price (added during smoke)
+
+Smoke found the same failure one level up. `--cta subscribe` is a valid value, but without a price it breaks `tiers_cta_price_check` (`apps/api/src/db/schema/tiers.table.ts:116–121`) and exits 1 with the raw SQL. Commander can't see this rule, because it spans two flags and, on update, the stored row.
+
+**Decision:** `tierCreate` / `tierUpdate` check the row as it would be after the write. Update takes the given fields over the stored ones, so a price already on the row counts and clearing it is refused. If the result is `subscribe` with no price, they throw `TierSubscribeNeedsPriceError` (`TIER_SUBSCRIBE_NEEDS_PRICE`), mapped to exit **2** in `src/output.ts` and listed in `COMMANDS.md`'s exit table, before any write. It runs after the env guard, since it needs the stored row.
+
 ## Plan — one slice
 
 **Files**
@@ -34,6 +40,7 @@
 
 **Tests** (`cd packages/devops-cli && npm run test:unit`)
 - `src/__tests__/tier.test.ts`: `parseEnumFlag` accepts each allowed value of both schemas and refuses `bogus`, `""` and `Contact` (case), with a message listing the values.
+- `src/__tests__/tier.test.ts`: a subscribe card needs a price. Create and update with none are refused and nothing is written; a price on the row or in the flags goes through; clearing the price on a subscribe row is refused; `exitCodeFor` → 2.
 - `src/__tests__/bin.test.ts`: `tier create` / `tier update` with `--cta bogus`, and each with `--overage bogus`, → exit **2** on `--env local`, before any store opens (the existing harness has no DB).
 - Then `npm run lint`, `npm run type-check`, `npm run format:check` in `packages/devops-cli`.
 
@@ -45,7 +52,9 @@
 4. Same with `--overage bogus` → **2**, naming `hard-deny, soft-alert`.
 5. `tier create --slug smoke_1251b … --cta bogus` → **2**, and `select count(*) from tiers where slug='smoke_1251b'` is 0.
 6. `tier update --slug smoke_1251 --cta none --overage soft-alert --yes --json` → exit 0, and the row shows `none` / `soft-alert`. (`subscribe` also needs a `--stripe-price-id`; without one, `tiers_cta_price_check` refuses it.)
-7. Reset: `delete from tiers where slug like 'smoke_1251%'`.
+7. `tier create --slug smoke_1251c --display-name S --cta subscribe --yes --json` → exit **2**, `{"error":{"code":"TIER_SUBSCRIBE_NEEDS_PRICE",…}}`, and no `smoke_1251c` row.
+8. `tier update --slug smoke_1251 --cta subscribe --yes --json` → exit **2**, same code. Then the same command with `--stripe-price-id price_smoke` → exit 0, and the row shows `subscribe` / `price_smoke`.
+9. Reset: `delete from tiers where slug like 'smoke_1251%'`.
 
 ## Out of scope
 

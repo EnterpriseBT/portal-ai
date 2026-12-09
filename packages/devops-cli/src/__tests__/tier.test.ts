@@ -54,6 +54,7 @@ const {
   CONVERGED_POLICY_FIELDS,
   TierAlreadyExistsError,
   TierNotFoundError,
+  TierSubscribeNeedsPriceError,
   parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
@@ -931,5 +932,80 @@ describe("--cta / --overage values (#1251)", () => {
     expect(() => parseEnumFlag(OverageSchema)("soft")).toThrow(
       "must be one of: hard-deny, soft-alert"
     );
+  });
+});
+
+describe("a subscribe card needs a price before any write (#1251)", () => {
+  // tiers_cta_price_check enforced this at the DB, so the CLI exited 1
+  // (UNKNOWN) with the generated SQL. It's a usage error: exit 2, no write.
+  it("create --cta subscribe with no price is refused, nothing written", async () => {
+    const { store, factory } = fakeWriteStore([]);
+    const err = await tierCreate(
+      local as never,
+      { slug: "acme", displayName: "Acme", cta: "subscribe" },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
+    expect((err as Error).message).toMatch(/--stripe-price-id/);
+    expect(exitCodeFor(err)).toBe(2);
+    expect(store.createTier).not.toHaveBeenCalled();
+  });
+
+  it("create --cta subscribe with a price goes through", async () => {
+    const { store, factory } = fakeWriteStore([]);
+    await tierCreate(
+      local as never,
+      {
+        slug: "acme",
+        displayName: "Acme",
+        cta: "subscribe",
+        stripePriceId: "price_123",
+      },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.createTier).toHaveBeenCalledTimes(1);
+  });
+
+  it("update to subscribe on a row with no price is refused", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "acme", cta: "contact", stripePriceId: null }),
+    ]);
+    const err = await tierUpdate(
+      local as never,
+      { slug: "acme", cta: "subscribe" },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
+    expect(store.updateTier).not.toHaveBeenCalled();
+  });
+
+  it("update to subscribe keeps a price already on the row", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "acme", cta: "contact", stripePriceId: "price_1" }),
+    ]);
+    await tierUpdate(
+      local as never,
+      { slug: "acme", cta: "subscribe" },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
+  });
+
+  it("clearing the price on a subscribe row is refused", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "acme", cta: "subscribe", stripePriceId: "price_1" }),
+    ]);
+    const err = await tierUpdate(
+      local as never,
+      { slug: "acme", stripePriceId: null },
+      { yes: true },
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
+    expect(store.updateTier).not.toHaveBeenCalled();
   });
 });

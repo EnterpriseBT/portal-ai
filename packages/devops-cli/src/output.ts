@@ -8,6 +8,9 @@ import { envBanner, type EnvironmentDefinition } from "@portalai/cli-env";
 
 /** The published exit-code contract (see COMMANDS.md). */
 export const EXIT_CODES: Record<string, number> = {
+  // Usage family (commander's own parse errors exit 2 too): a tier write
+  // that would leave a subscribe card with no price (#1251).
+  TIER_SUBSCRIBE_NEEDS_PRICE: 2,
   ENV_NOT_CONFIGURED: 3,
   ENV_NOT_AUTHORIZED: 4,
   ENV_CONFIRMATION_REQUIRED: 5,

@@ -50,6 +50,18 @@ export class TierAlreadyExistsError extends Error {
   }
 }
 
+/** A `subscribe` card with no Stripe price (#1251): the DB's
+ *  `tiers_cta_price_check` would refuse it, so refuse it first. Exit 2. */
+export class TierSubscribeNeedsPriceError extends Error {
+  readonly code = "TIER_SUBSCRIBE_NEEDS_PRICE";
+  constructor(readonly slug: string) {
+    super(
+      `Tier "${slug}" would be a subscribe card with no price: pass --stripe-price-id, or use --cta contact or none`
+    );
+    this.name = "TierSubscribeNeedsPriceError";
+  }
+}
+
 /** `tier update`/`tier description` targeted a missing slug (#241). Exit 8. */
 export class TierNotFoundError extends Error {
   readonly code = "TIER_NOT_FOUND";
@@ -482,6 +494,9 @@ export async function tierCreate(
       throw new TierAlreadyExistsError(input.slug);
     }
     const values = buildTierCreateValues(input);
+    if (values.cta === "subscribe" && !values.stripePriceId) {
+      throw new TierSubscribeNeedsPriceError(input.slug);
+    }
     await store.createTier(values);
     await recordAudit({
       env: def.name,
@@ -505,8 +520,19 @@ export async function tierUpdate(
   deps: TierWriteDeps = {}
 ): Promise<{ slug: string; action: "update"; fields: string[] }> {
   return withTierStore(def, opts, deps, async (store, rows) => {
-    if (!rows.some((r) => r.slug === input.slug)) {
+    const row = rows.find((r) => r.slug === input.slug);
+    if (!row) {
       throw new TierNotFoundError(input.slug);
+    }
+    // The row as it would be after this update: the given fields over the
+    // stored ones.
+    const cta = input.cta ?? row.cta;
+    const price =
+      input.stripePriceId !== undefined
+        ? input.stripePriceId
+        : row.stripePriceId;
+    if (cta === "subscribe" && !price) {
+      throw new TierSubscribeNeedsPriceError(input.slug);
     }
     const sets = buildTierUpdateSets(input);
     await store.updateTier(input.slug, sets);

@@ -8,7 +8,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 |---|---|
 | 0 | success |
 | 1 | unclassified error |
-| 2 | usage error (missing/unknown flags or arguments) |
+| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
 | 3 | `ENV_NOT_CONFIGURED` — unknown env, unknown catalog key, or missing local config |
 | 4 | `ENV_NOT_AUTHORIZED` — AWS credentials absent/expired or IAM-denied |
 | 5 | `ENV_CONFIRMATION_REQUIRED` — missing `--yes` and/or `--confirm-prod` |
