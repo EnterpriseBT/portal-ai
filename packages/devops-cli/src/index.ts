@@ -37,4 +37,11 @@ export {
   type ProvisionStepName,
 } from "./commands/local.js";
 
-export { EXIT_CODES, exitCodeFor, printBanner, jsonError } from "./output.js";
+export {
+  DbError,
+  EXIT_CODES,
+  exitCodeFor,
+  fromDbError,
+  jsonError,
+  printBanner,
+} from "./output.js";

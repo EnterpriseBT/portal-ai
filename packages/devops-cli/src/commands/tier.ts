@@ -53,6 +53,33 @@ export class TierAlreadyExistsError extends Error {
   }
 }
 
+/** The Stripe price is already another live tier's (#1255);
+ *  `tiers_stripe_price_id_unique` would refuse it. Exit 9 (conflict). */
+export class TierPriceInUseError extends Error {
+  readonly code = "TIER_PRICE_IN_USE";
+  constructor(
+    readonly slug: string,
+    readonly holder: string
+  ) {
+    super(
+      `Stripe price is already tier "${holder}"'s; a price can back only one tier`
+    );
+    this.name = "TierPriceInUseError";
+  }
+}
+
+/** `--visible-to-org` on a public (marketing-site) tier (#1255);
+ *  `tiers_public_org_check` would refuse it. Exit 2. */
+export class TierPublicNotScopableError extends Error {
+  readonly code = "TIER_PUBLIC_NOT_SCOPABLE";
+  constructor(readonly slug: string) {
+    super(
+      `Tier "${slug}" is public (on the marketing site), so it can't be scoped to one org; make a custom tier with tier create --visible-to-org instead`
+    );
+    this.name = "TierPublicNotScopableError";
+  }
+}
+
 /** A `subscribe` card with no Stripe price (#1251): the DB's
  *  `tiers_cta_price_check` would refuse it, so refuse it first. Exit 2. */
 export class TierSubscribeNeedsPriceError extends Error {
@@ -606,6 +633,8 @@ export async function tierCreate(
     if (rows.some((r) => r.slug === input.slug)) {
       throw new TierAlreadyExistsError(input.slug);
     }
+    const holder = priceHolder(rows, input.slug, input.stripePriceId);
+    if (holder) throw new TierPriceInUseError(input.slug, holder);
     const values = buildTierCreateValues(input);
     await store.createTier(values);
     await recordAudit({
@@ -649,6 +678,14 @@ export async function tierUpdate(
         : row.stripePriceId;
     if (cta === "subscribe" && !price) {
       throw new TierSubscribeNeedsPriceError(input.slug);
+    }
+    const holder = priceHolder(rows, input.slug, price);
+    if (holder) throw new TierPriceInUseError(input.slug, holder);
+    if (
+      (row as { public?: unknown }).public === true &&
+      input.visibleToOrganizationId
+    ) {
+      throw new TierPublicNotScopableError(input.slug);
     }
     const sets = buildTierUpdateSets(input);
     await store.updateTier(input.slug, sets);
@@ -726,4 +763,14 @@ export function parseNonBlankFlag(value: string): string {
     throw new InvalidArgumentError("must not be blank");
   }
   return value;
+}
+
+/** Another live tier holding `price` (#1255), or undefined. */
+function priceHolder(
+  rows: TierRow[],
+  slug: string,
+  price: string | null | undefined
+): string | undefined {
+  if (!price) return undefined;
+  return rows.find((r) => r.slug !== slug && r.stripePriceId === price)?.slug;
 }
