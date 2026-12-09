@@ -920,6 +920,52 @@ describe("PortalSession (container) via PortalSessionUI", () => {
 
       await waitFor(() => expect(mockResetMessages).toHaveBeenCalledTimes(1));
     });
+
+    const unavailable = () =>
+      Object.assign(
+        new Error(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        ),
+        { code: "PORTAL_TURN_CANCEL_UNAVAILABLE", status: 503 }
+      );
+
+    it("keeps the answer streaming and says so when the cancel can't be recorded", async () => {
+      const stream = await startTurn();
+      mockCancelTurn.mockRejectedValue(unavailable());
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(
+        await screen.findByText(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        )
+      ).toBeInTheDocument();
+      expect(stream.close).not.toHaveBeenCalled();
+      // Cancel is offered again, and the composer stays locked on the turn.
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Cancel" })
+        ).not.toBeDisabled();
+      });
+      expect(
+        screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER)
+      ).toBeDisabled();
+    });
+
+    it("Reset clears nothing when the cancel can't be recorded", async () => {
+      const stream = await startTurn();
+      mockCancelTurn.mockRejectedValue(unavailable());
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      expect(
+        await screen.findByText(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        )
+      ).toBeInTheDocument();
+      expect(mockResetMessages).not.toHaveBeenCalled();
+      expect(stream.close).not.toHaveBeenCalled();
+    });
   });
 
   it("submit triggers sendMessage", async () => {

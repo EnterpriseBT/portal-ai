@@ -24,6 +24,9 @@ import { sse } from "../api/sse.api";
  */
 export const CANCEL_SETTLE_TIMEOUT_MS = 15_000;
 
+/** #1244: the cancel's refusal when the turn had already ended. */
+const TURN_NOT_RUNNING_CODE = "PORTAL_TURN_NOT_RUNNING";
+
 /**
  * A tool call currently in flight (#279). Opened by a `tool_call` event and
  * closed by the matching `tool_call_end`.
@@ -62,7 +65,9 @@ export interface PortalStreamActions {
   /**
    * #1244: ask the server to stop the turn, keeping the stream open so the
    * partial answer it saves arrives in order. Resolves once the turn has
-   * ended, however it ended. Without a `requestCancel`, closes locally.
+   * ended, however it ended. Rejects with the server's error when the cancel
+   * couldn't be recorded: the turn runs on, the stream stays open and the
+   * caller says so. Without a `requestCancel`, closes locally.
    */
   cancel: () => Promise<void>;
   addLocalMessage: (msg: PortalMessageResponse) => void;
@@ -114,7 +119,9 @@ export function streamingBlockFor(
  *   arrived. A tool's write commits when its result does, so a turn that
  *   failed later still changed what it changed; the caller refreshes that.
  * @param requestCancel - #1244: asks the server to cancel the portal's
- *   running turn. Rejects when it couldn't (nothing running, or an error).
+ *   running turn. Rejects when it couldn't: with `PORTAL_TURN_NOT_RUNNING`
+ *   when the turn already ended, otherwise because the cancel wasn't
+ *   recorded.
  */
 export const usePortalStream = (
   onDone?: (clearLocalMessages: () => void) => void,
@@ -151,6 +158,7 @@ export const usePortalStream = (
   const portalIdRef = useRef<string | null>(null);
   const cancellingRef = useRef<Promise<void> | null>(null);
   const settleRef = useRef<(() => void) | null>(null);
+  const rejectCancelRef = useRef<((err: unknown) => void) | null>(null);
   const cancelTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -181,6 +189,7 @@ export const usePortalStream = (
     setIsCancelling(false);
     const resolve = settleRef.current;
     settleRef.current = null;
+    rejectCancelRef.current = null;
     resolve?.();
   }, []);
 
@@ -214,6 +223,15 @@ export const usePortalStream = (
     onDoneRef.current?.(clearLocalMessages);
   }, [closeLocally, settle, clearLocalMessages]);
 
+  /** #1244: the cancel wasn't recorded; the turn and its stream go on. */
+  const failCancel = useCallback((err: unknown) => {
+    const reject = rejectCancelRef.current;
+    settleRef.current = null;
+    rejectCancelRef.current = null;
+    setIsCancelling(false);
+    reject?.(err);
+  }, []);
+
   const cancel = useCallback((): Promise<void> => {
     const portalId = portalIdRef.current;
     const request = requestCancelRef.current;
@@ -224,9 +242,10 @@ export const usePortalStream = (
     if (cancellingRef.current) return cancellingRef.current;
 
     setIsCancelling(true);
-    const settled = new Promise<void>((resolve) => {
+    const settled = new Promise<void>((resolve, reject) => {
       settleRef.current = resolve;
-    }).then(() => {
+      rejectCancelRef.current = reject;
+    }).finally(() => {
       cancellingRef.current = null;
     });
     cancellingRef.current = settled;
@@ -240,12 +259,26 @@ export const usePortalStream = (
           CANCEL_SETTLE_TIMEOUT_MS
         );
       },
-      // Nothing running (it just finished), or the cancel failed: stop
-      // waiting, and show what the server has.
-      () => giveUpOnCancel()
+      (err: unknown) => {
+        // The turn ended on its own while the request was in flight.
+        if (!settleRef.current) return;
+        // Nothing running (it just finished): stop waiting, and show what
+        // the server has.
+        if (
+          (err as { code?: unknown } | null)?.code === TURN_NOT_RUNNING_CODE
+        ) {
+          giveUpOnCancel();
+          return;
+        }
+        // The cancel wasn't recorded, so the turn runs on: keep showing it
+        // and let the caller report the failure. Closing here blanked the
+        // answer, and with Redis down no refetch ever brought it back
+        // (#1244 smoke walk).
+        failCancel(err);
+      }
     );
     return settled;
-  }, [closeLocally, giveUpOnCancel]);
+  }, [closeLocally, giveUpOnCancel, failCancel]);
 
   const send = useCallback(
     async (portalId: string) => {

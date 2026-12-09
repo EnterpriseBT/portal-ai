@@ -574,14 +574,27 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
     }
   }, [messageCount, streamingBlockCount]);
 
+  // #1244: a cancel the server couldn't record leaves the turn running and
+  // on screen; say so, so the user can try again.
+  const reportCancelFailure = (err: unknown) =>
+    toast.error(serverErrorMessage(err, "Couldn't cancel the answer."));
+
   const handleCancel = () => {
-    void streamActions.cancel();
+    streamActions.cancel().catch(reportCancelFailure);
   };
 
   const handleReset = async () => {
     // #1244: a running turn saves its answer when it ends, and the server
     // refuses to clear while it runs, so cancel it and wait for it first.
-    if (streamState.isStreaming) await streamActions.cancel();
+    // If the cancel fails, the turn runs on and nothing is cleared.
+    if (streamState.isStreaming) {
+      try {
+        await streamActions.cancel();
+      } catch (err) {
+        reportCancelFailure(err);
+        return;
+      }
+    }
     streamActions.clearLocalMessages();
     chatRef.current?.clear();
     try {
