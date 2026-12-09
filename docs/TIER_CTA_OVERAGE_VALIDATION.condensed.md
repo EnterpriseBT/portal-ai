@@ -44,7 +44,7 @@
 3. `npx portalops tier update --env local --slug smoke_1251 --cta bogus --yes --json; echo $?` → **2**. Stderr reads `error: option '--cta <kind>' argument 'bogus' is invalid. must be one of: subscribe, contact, none`, and no SQL appears anywhere.
 4. Same with `--overage bogus` → **2**, naming `hard-deny, soft-alert`.
 5. `tier create --slug smoke_1251b … --cta bogus` → **2**, and `select count(*) from tiers where slug='smoke_1251b'` is 0.
-6. `tier update --slug smoke_1251 --cta subscribe --overage soft-alert --yes --json` → exit 0, and the row shows `subscribe` / `soft-alert`.
+6. `tier update --slug smoke_1251 --cta none --overage soft-alert --yes --json` → exit 0, and the row shows `none` / `soft-alert`. (`subscribe` also needs a `--stripe-price-id`; without one, `tiers_cta_price_check` refuses it.)
 7. Reset: `delete from tiers where slug like 'smoke_1251%'`.
 
 ## Out of scope
