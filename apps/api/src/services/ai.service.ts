@@ -616,6 +616,7 @@ export class AiService {
       onFinish,
       onError,
       onAbort,
+      onStepFinish,
       settledMessages,
       ...callArgs
     } = args;
@@ -630,7 +631,14 @@ export class AiService {
     );
     const rest = cached.call;
     const started = Date.now();
+    // One ai.usage line per call. A call that ends normally logs from
+    // onFinish. An aborted one (a cancelled turn, #1244) logs the steps that
+    // had finished, from the abort itself: the portal aborts with a plain
+    // string reason, which the SDK doesn't recognise as an abort, so the
+    // stream just throws and neither onFinish nor onAbort runs. The step in
+    // flight reported no usage and can't be counted.
     let usageLogged = false;
+    const finished: Array<{ usage?: LanguageModelUsage } & StepMetadata> = [];
     const logOnce = (
       usage: LanguageModelUsage,
       steps: ReadonlyArray<StepMetadata>,
@@ -638,6 +646,7 @@ export class AiService {
     ) => {
       if (usageLogged) return;
       usageLogged = true;
+      rest.abortSignal?.removeEventListener("abort", logAborted);
       logUsage(
         attribution,
         organizationId,
@@ -648,6 +657,10 @@ export class AiService {
         aborted
       );
     };
+    const logAborted = () => logOnce(sumStepUsage(finished), finished, true);
+    if (rest.abortSignal?.aborted) logAborted();
+    else
+      rest.abortSignal?.addEventListener("abort", logAborted, { once: true });
     const result = sdkStreamText({
       ...rest,
       model,
@@ -655,16 +668,14 @@ export class AiService {
       ...(cached.providerOptions
         ? { providerOptions: cached.providerOptions }
         : {}),
-      // One ai.usage line per call. An abort after a finished step fires both
-      // callbacks (onFinish with a null totalUsage); one before any fires only
-      // onAbort. Either way the finished steps' usage is logged (#1244).
+      onStepFinish: async (step) => {
+        finished.push(step);
+        await onStepFinish?.(step);
+      },
       onFinish: async (event) => {
-        const aborted = rest.abortSignal?.aborted === true;
-        logOnce(
-          aborted ? sumStepUsage(event.steps) : event.totalUsage,
-          event.steps,
-          aborted
-        );
+        // An abort after a finished step can still reach here, with a null
+        // totalUsage; the abort listener has logged it by then.
+        logOnce(event.totalUsage, event.steps, false);
         await onFinish?.(event);
       },
       onAbort: async (event) => {
