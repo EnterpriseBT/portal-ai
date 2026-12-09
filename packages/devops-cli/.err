@@ -1,2 +1,0 @@
-[env: local (development)]
-warning: "claude-opsu-4-8" (agent) isn't in the built-in model catalog (claude-sonnet-4-6, claude-opus-4-8, claude-haiku-4-5-20251001); the API ignores it unless this env's own catalog lists it
