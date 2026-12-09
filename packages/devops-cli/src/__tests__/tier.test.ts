@@ -559,6 +559,43 @@ describe("insertValuesFor / updateSetsFor (#218)", () => {
   });
 });
 
+describe("jsonb comparison ignores object key order (#1177)", () => {
+  it("a map read back with its keys reordered is no change", () => {
+    const caps = {
+      web_search: { unitsPerPeriod: 10 },
+      geocode: { unitsPerPeriod: 5 },
+    };
+    const { changes } = computeTierChanges(
+      [{ ...CATALOG_STANDARD, perToolCaps: caps }] as never,
+      [
+        standardRow({
+          // Postgres jsonb returns keys in its own order.
+          perToolCaps: {
+            geocode: { unitsPerPeriod: 5 },
+            web_search: { unitsPerPeriod: 10 },
+          },
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("noop");
+  });
+
+  it("a reordered array is still a change", () => {
+    const { changes } = computeTierChanges(
+      [CATALOG_STANDARD] as never,
+      [
+        standardRow({
+          builtinToolpacks: [...CATALOG_STANDARD.builtinToolpacks].reverse(),
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("update");
+    expect(Object.keys(changes[0].fields)).toEqual(["builtinToolpacks"]);
+  });
+});
+
 // ── #242 — the default store disposes the tunnel on close ─────────────
 
 describe("openEnvTierStore teardown (#242)", () => {

@@ -133,9 +133,25 @@ export interface TierStore {
   close(): Promise<void>;
 }
 
-/** jsonb-safe comparison (arrays/objects compared structurally). */
+/** `value` with every object's keys sorted, recursively. Array order is kept:
+ *  it's part of the value. */
+const canonical = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, canonical((value as Record<string, unknown>)[k])])
+    );
+  }
+  return value;
+};
+
+/** jsonb-safe comparison (arrays/objects compared structurally). Object key
+ *  order is ignored, since Postgres jsonb returns keys in its own order
+ *  (#1177); array order is not. */
 const eqJson = (a: unknown, b: unknown): boolean =>
-  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
 
 /** Pure diff: catalog + live rows + resolved prices → changes. */
 export function computeTierChanges(
