@@ -14,6 +14,7 @@ import {
   type BulkFailuresTableBlockContent,
 } from "./BulkFailuresTableBlock.component";
 import { MessageTimestamp } from "./MessageTimestamp.component";
+import { TurnCancelledBlockUI } from "./TurnCancelledBlock.component";
 import { PinResultDialog } from "./PinResultDialog.component";
 
 /**
@@ -34,6 +35,14 @@ export function renderWebBlock(
       <BulkJobProgressBlock content={block.content as BulkJobProgressContent} />
     );
   }
+  // #1244: the notice that ends a cancelled answer.
+  if (block.type === TURN_CANCELLED_BLOCK_TYPE) {
+    return (
+      <TurnCancelledBlockUI
+        content={block.content as TurnCancelledBlockContent}
+      />
+    );
+  }
   if (block.type === "bulk-failures-table") {
     return (
       <BulkFailuresTableBlock
@@ -46,8 +55,12 @@ export function renderWebBlock(
 import type {
   PortalMessageResponse,
   PortalMessageBlock,
+  TurnCancelledBlockContent,
 } from "@portalai/core/contracts";
-import { PINNABLE_BLOCK_TYPES } from "@portalai/core/contracts";
+import {
+  PINNABLE_BLOCK_TYPES,
+  TURN_CANCELLED_BLOCK_TYPE,
+} from "@portalai/core/contracts";
 import type { PortalResultType } from "@portalai/core/models";
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -105,6 +118,7 @@ function isDisplayableBlock(block: PortalMessageBlock): boolean {
 const WEB_BLOCK_TYPES = new Set<string>([
   "bulk-job-progress",
   "bulk-failures-table",
+  TURN_CANCELLED_BLOCK_TYPE,
 ]);
 
 /**

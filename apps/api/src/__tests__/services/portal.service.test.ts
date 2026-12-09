@@ -192,6 +192,15 @@ jest.unstable_mockModule("../../services/tools.service.js", () => ({
   },
 }));
 
+// #1244: the cancel flag the turn reads before each step.
+const mockCancelRequestedBy = jest
+  .fn<(portalId: string, messageId: string) => Promise<string | null>>()
+  .mockResolvedValue(null);
+jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
+  PortalTurnGuardService: { cancelRequestedBy: mockCancelRequestedBy },
+  TURN_SUPERSEDED_REASON: "superseded",
+}));
+
 // AiService (#1172): the agent loop calls AiService.stream, the boundary
 // PortalService owns. Each case scripts the stream's `fullStream` chunks
 // through `mockStreamText`, which receives the options the loop passed. The
@@ -249,6 +258,8 @@ const {
   changeCardReminder,
   NEXT_TOOL_REMINDER,
   EARLIER_RESULTS_REMINDER,
+  TURN_TIME_LIMIT_TEXT,
+  TOOL_SETTLE_TIMEOUT_MS,
 } = await import("../../services/portal.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
@@ -2587,7 +2598,8 @@ describe("PortalService", () => {
         "user-001",
         PORTAL_ID
       );
-      expect(capturedTools).toBe(tools);
+      // #1244: the same tools, each run recorded (`trackToolRuns`).
+      expect(capturedTools).toEqual(tools);
     });
 
     it("passes the always-available help tool through to streamText (#367)", async () => {
@@ -3705,5 +3717,458 @@ describe("NEXT_TOOL_REMINDER (#1102)", () => {
     expect(NEXT_TOOL_REMINDER).toMatch(
       /Keep any explanation for your reply after your last tool call/
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1244: a cancelled turn
+// ---------------------------------------------------------------------------
+
+describe("streamResponse when the turn is cancelled (#1244)", () => {
+  const stationContext = {
+    stationId: STATION_ID,
+    stationName: "Sales Station",
+    organizationTimezone: "UTC",
+    entities: ENTITIES,
+    entityGroups: [],
+    effectiveToolPacks: ["data_query"],
+    unentitledToolPacks: [],
+    attachments: {
+      views: { attached: 1, readable: 1 },
+      connectors: { attached: 1, readable: 1 },
+    },
+  };
+
+  beforeEach(() => {
+    mockBuildAnalyticsTools.mockResolvedValue({});
+    mockFindById_portal.mockResolvedValue(PORTAL);
+    mockCreate_message.mockReset();
+    mockCreate_message.mockResolvedValue({ id: "msg-cancelled" });
+    mockCancelRequestedBy.mockReset();
+    mockCancelRequestedBy.mockResolvedValue(null);
+    mockAiStream.mockClear();
+    mockStreamText.mockReset();
+  });
+
+  const run = (
+    sse: ReturnType<typeof makeSse> & { sendError?: unknown },
+    extra: Record<string, unknown> = {}
+  ) =>
+    PortalService.streamResponse({
+      portalId: PORTAL_ID,
+      messages: [{ role: "user", content: "chart it" }],
+      stationContext,
+      organizationId: ORG_ID,
+      userId: "user-001",
+      pendingUserMessageId: "msg-user-1",
+      sse: sse as any,
+      ...extra,
+    });
+
+  /** A stream that yields `before`, then waits for `controller.abort()`
+   *  (fired by `onReach`) and ends with the SDK's abort part. */
+  function streamAbortedAfter(
+    before: Record<string, unknown>[],
+    abort: () => void
+  ) {
+    return {
+      fullStream: (async function* () {
+        for (const chunk of before) yield chunk;
+        abort();
+        yield { type: "abort" };
+      })(),
+    };
+  }
+
+  const savedBlocks = () =>
+    (
+      (mockCreate_message.mock.calls as unknown[][]).at(-1)![0] as {
+        blocks: Record<string, unknown>[];
+      }
+    ).blocks;
+
+  it("passes an abort signal to the AI service", async () => {
+    mockStreamText.mockReturnValue({
+      fullStream: makeStream([{ type: "finish" }]),
+    });
+    await run(makeSse(), { abortSignal: new AbortController().signal });
+    const opts = mockAiStream.mock.calls.at(-1)![0] as {
+      abortSignal?: AbortSignal;
+    };
+    expect(opts.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("saves what completed plus a turn-cancelled block, sends turn_cancelled and no done", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter(
+        [
+          { type: "text-delta", text: "Checking the carriers" },
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            output: { rows: [] },
+          },
+          // Requested, never run: stripped like on a finished turn.
+          {
+            type: "tool-call",
+            toolCallId: "tc2",
+            toolName: "entity_record_delete",
+            input: {},
+          },
+        ],
+        () => controller.abort("cancelled")
+      )
+    );
+    const sse = makeSse();
+
+    await run(sse, {
+      abortSignal: controller.signal,
+      cancelledBy: () => "user-007",
+    });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "turn-cancelled",
+    ]);
+    expect(blocks[0].content).toBe("Checking the carriers");
+    expect(blocks.at(-1)!.content).toEqual({
+      cancelledAt: 1742860800000,
+      cancelledBy: "user-007",
+    });
+    const events = (sse.send as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(events).toContain("turn_cancelled");
+    expect(events).not.toContain("done");
+    expect(sse.send).toHaveBeenCalledWith("turn_cancelled", {
+      type: "turn_cancelled",
+      portalId: PORTAL_ID,
+      messageId: "msg-cancelled",
+    });
+  });
+
+  it("treats an error raised after the abort as the cancel, not a failure", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue({
+      fullStream: (async function* () {
+        yield { type: "text-delta", text: "Partial" };
+        controller.abort("cancelled");
+        throw new DOMException("This operation was aborted", "AbortError");
+      })(),
+    });
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, {
+      abortSignal: controller.signal,
+      cancelledBy: () => "user-007",
+    });
+
+    expect(sse.sendError).not.toHaveBeenCalled();
+    expect(savedBlocks().map((b) => b.type)).toEqual([
+      "text",
+      "turn-cancelled",
+    ]);
+  });
+
+  it("settles a cancel sent before the turn started without calling the model", async () => {
+    mockCancelRequestedBy.mockResolvedValue("user-007");
+    const sse = makeSse();
+
+    await run(sse, { abortSignal: new AbortController().signal });
+
+    expect(mockCancelRequestedBy).toHaveBeenCalledWith(PORTAL_ID, "msg-user-1");
+    expect(mockAiStream).not.toHaveBeenCalled();
+    expect(savedBlocks()).toEqual([
+      {
+        type: "turn-cancelled",
+        content: { cancelledAt: 1742860800000, cancelledBy: "user-007" },
+      },
+    ]);
+    expect(sse.send).toHaveBeenCalledWith(
+      "turn_cancelled",
+      expect.objectContaining({ type: "turn_cancelled" })
+    );
+  });
+
+  it("stops between steps when the cancel flag appears", async () => {
+    mockStreamText.mockImplementation((opts) => {
+      const { prepareStep, abortSignal } = opts as {
+        prepareStep: (o: unknown) => Promise<unknown>;
+        abortSignal: AbortSignal;
+      };
+      return {
+        fullStream: (async function* () {
+          yield { type: "text-delta", text: "Step one" };
+          // The SDK runs prepareStep before the next model call.
+          mockCancelRequestedBy.mockResolvedValue("user-007");
+          await prepareStep({ steps: [], messages: [] });
+          if (abortSignal.aborted) {
+            yield { type: "abort" };
+            return;
+          }
+          yield { type: "text-delta", text: "Step two" };
+        })(),
+      };
+    });
+    const sse = makeSse();
+
+    await run(sse, { abortSignal: new AbortController().signal });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual(["text", "turn-cancelled"]);
+    expect(blocks[0].content).toBe("Step one");
+    expect(blocks[1].content).toMatchObject({ cancelledBy: "user-007" });
+  });
+
+  it("saves what a turn past its time limit completed, with a line saying so, and sends done", async () => {
+    // #1244 code review: saving nothing left the question unanswered, so a
+    // reopen ran the whole turn, and its writes, again.
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter(
+        [
+          { type: "text-delta", text: "Still going" },
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            output: { rows: [] },
+          },
+        ],
+        () =>
+          controller.abort(
+            new DOMException("Turn ran too long", "TimeoutError")
+          )
+      )
+    );
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, { abortSignal: controller.signal });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "text",
+    ]);
+    expect(blocks.at(-1)!.content).toBe(TURN_TIME_LIMIT_TEXT);
+    expect(sse.sendError).not.toHaveBeenCalled();
+    expect(sse.send).toHaveBeenCalledWith("done", {
+      type: "done",
+      portalId: PORTAL_ID,
+      messageId: "msg-cancelled",
+    });
+  });
+
+  it("saves nothing when another connection took the turn over", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        controller.abort("superseded")
+      )
+    );
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, { abortSignal: controller.signal });
+
+    expect(mockCreate_message).not.toHaveBeenCalled();
+    expect(sse.sendError).toHaveBeenCalledWith(
+      "This message is still being answered — reopen the portal to see the reply."
+    );
+  });
+
+  describe("a tool still running when the turn stops", () => {
+    /** Starts `entity_record_update` as the SDK would, then aborts before
+     *  its result chunk, which an aborted stream never emits. */
+    const stopDuringWrite = (controller: AbortController) =>
+      mockStreamText.mockImplementation((opts) => {
+        const { tools } = opts as {
+          tools: Record<
+            string,
+            { execute: (i: unknown, o: unknown) => unknown }
+          >;
+        };
+        return {
+          fullStream: (async function* () {
+            yield {
+              type: "tool-call",
+              toolCallId: "tc-w",
+              toolName: "entity_record_update",
+              input: { id: "r1" },
+            };
+            void tools.entity_record_update.execute(
+              { id: "r1" },
+              { toolCallId: "tc-w" }
+            );
+            controller.abort("cancelled");
+            yield { type: "abort" };
+          })(),
+        };
+      });
+
+    it("saves the write it finished, so the answer shows it ran", async () => {
+      let finish: (v: unknown) => void = () => {};
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: () => new Promise((resolve) => (finish = resolve)),
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+      const sse = makeSse();
+
+      const done = run(sse, {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+      // The tool commits after the abort, as one ignoring its signal does.
+      await new Promise((r) => setTimeout(r, 5));
+      finish({ updated: 1 });
+      await done;
+
+      const blocks = savedBlocks();
+      expect(blocks.map((b) => b.type)).toEqual([
+        "tool-call",
+        "tool-result",
+        "turn-cancelled",
+      ]);
+      expect(blocks[1]).toMatchObject({
+        toolCallId: "tc-w",
+        toolName: "entity_record_update",
+      });
+      const events = (sse.send as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(events.indexOf("tool_call_end")).toBeLessThan(
+        events.indexOf("turn_cancelled")
+      );
+    });
+
+    it("saves a tool that threw as its typed error", async () => {
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: async () => {
+            throw new Error("db down");
+          },
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+
+      await run(makeSse(), {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+
+      expect(savedBlocks()[1]).toMatchObject({
+        type: "tool-result",
+        toolCallId: "tc-w",
+        content: { error: { code: "TOOL_EXECUTION_FAILED" } },
+      });
+    });
+
+    it("saves the call as outcome unknown when the tool outlasts the wait", async () => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+      try {
+        mockBuildAnalyticsTools.mockResolvedValue({
+          entity_record_update: { execute: () => new Promise(() => {}) },
+        });
+        const controller = new AbortController();
+        stopDuringWrite(controller);
+
+        const done = run(makeSse(), {
+          abortSignal: controller.signal,
+          cancelledBy: () => "user-007",
+        });
+        await jest.advanceTimersByTimeAsync(TOOL_SETTLE_TIMEOUT_MS);
+        await done;
+
+        expect(savedBlocks().map((b) => b.type)).toEqual([
+          "tool-call",
+          "tool-result",
+          "turn-cancelled",
+        ]);
+        expect(savedBlocks()[1]).toMatchObject({
+          content: { error: { code: "TOOL_OUTCOME_UNKNOWN" } },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+});
+
+describe("a cancelled answer in history and replay (#1244)", () => {
+  const cancelledRow = {
+    id: "msg-asst-c",
+    role: "assistant",
+    blocks: [
+      { type: "text", content: "Checking the carriers" },
+      {
+        type: "turn-cancelled",
+        content: { cancelledAt: 1, cancelledBy: "user-007" },
+      },
+    ],
+  };
+
+  it("tells the model the answer was cancelled before it finished", async () => {
+    mockFindById_portal.mockResolvedValue(PORTAL);
+    mockFindByPortal.mockResolvedValue([
+      {
+        id: "msg-u-1",
+        role: "user",
+        blocks: [{ type: "text", content: "Chart it" }],
+      },
+      { ...cancelledRow, blocks: [cancelledRow.blocks[1]] },
+      {
+        id: "msg-u-2",
+        role: "user",
+        blocks: [{ type: "text", content: "Hello" }],
+      },
+    ]);
+
+    const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
+
+    // Roles alternate: the cancelled answer still answers its question.
+    expect(coreMessages.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(JSON.stringify(coreMessages[1].content)).toContain(
+      "The user cancelled this answer before it finished."
+    );
+  });
+
+  it("replays a cancelled answer ending in turn_cancelled, not done", () => {
+    const sse = makeSse();
+
+    PortalService.replayTurn(sse as any, cancelledRow as any, PORTAL_ID);
+
+    expect((sse.send as jest.Mock).mock.calls).toEqual([
+      ["delta", { type: "delta", content: "Checking the carriers" }],
+      [
+        "turn_cancelled",
+        {
+          type: "turn_cancelled",
+          portalId: PORTAL_ID,
+          messageId: "msg-asst-c",
+        },
+      ],
+    ]);
   });
 });

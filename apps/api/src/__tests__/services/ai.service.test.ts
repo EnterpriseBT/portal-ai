@@ -14,6 +14,7 @@ import {
   stepCountIs,
   tool,
 } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 import { z } from "zod";
 
 import {
@@ -402,6 +403,158 @@ describe("AiService model roles (#1172)", () => {
         inputTokens: 7,
         outputTokens: 2,
         steps: 1,
+      });
+    });
+
+    it("logs the completed steps' usage when the stream is aborted mid-step (#1244)", async () => {
+      const controller = new AbortController();
+      const first = mockStreamModel([
+        toolCallStep("lookup", {}, "call-lookup", { input: 7, output: 2 }),
+      ]);
+      const hanging = mockHangingModel();
+      let call = 0;
+      AiService.setModelForTesting(
+        "agent",
+        new MockLanguageModelV3({
+          doStream: (options: never) =>
+            call++ === 0 ? first.doStream(options) : hanging.doStream(options),
+        } as never)
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        organizationId: "org-9",
+        prompt: "hello",
+        abortSignal: controller.signal,
+        stopWhen: stepCountIs(3),
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async () => "ok",
+          }),
+        },
+      });
+      for await (const part of result.fullStream) {
+        if (part.type === "finish-step") controller.abort();
+      }
+      const lines = logged(logInfo, "ai.usage");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        role: "agent",
+        organizationId: "org-9",
+        inputTokens: 7,
+        outputTokens: 2,
+        steps: 1,
+        aborted: true,
+      });
+      expect(logged(logWarn, "ai.error")).toHaveLength(0);
+    });
+
+    it("logs the finished steps' usage when the abort reason is a plain string, as the portal's is (#1244)", async () => {
+      const controller = new AbortController();
+      const first = mockStreamModel([
+        toolCallStep("lookup", {}, "call-lookup", { input: 7, output: 2 }),
+      ]);
+      // The second step streams some text, then its provider stream fails
+      // with the abort's reason, as a real fetch does.
+      const midStep = (options: { abortSignal?: AbortSignal }) => ({
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "stream-start", warnings: [] });
+            c.enqueue({ type: "text-start", id: "t" });
+            c.enqueue({ type: "text-delta", id: "t", delta: "partial" });
+            options.abortSignal?.addEventListener("abort", () =>
+              c.error(options.abortSignal?.reason)
+            );
+          },
+        }),
+      });
+      let call = 0;
+      AiService.setModelForTesting(
+        "agent",
+        new MockLanguageModelV3({
+          doStream: async (options: never) =>
+            call++ === 0 ? first.doStream(options) : midStep(options),
+        } as never)
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        organizationId: "org-9",
+        prompt: "hello",
+        abortSignal: controller.signal,
+        stopWhen: stepCountIs(3),
+        tools: {
+          lookup: tool({
+            inputSchema: z.object({}),
+            execute: async () => "ok",
+          }),
+        },
+      });
+      // The portal aborts with a plain string reason, which the SDK doesn't
+      // take for an abort: the stream throws, and neither onFinish nor
+      // onAbort runs.
+      await expect(
+        (async () => {
+          for await (const part of result.fullStream) {
+            if (part.type === "text-delta") controller.abort("cancelled");
+          }
+        })()
+      ).rejects.toBe("cancelled");
+      const lines = logged(logInfo, "ai.usage");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        organizationId: "org-9",
+        inputTokens: 7,
+        outputTokens: 2,
+        steps: 1,
+        aborted: true,
+      });
+    });
+
+    it("logs no aborted usage for a call that already failed when the abort lands (#1244)", async () => {
+      const controller = new AbortController();
+      AiService.setModelForTesting(
+        "agent",
+        new MockLanguageModelV3({
+          doStream: async () => {
+            throw new Error("provider exploded");
+          },
+        } as never)
+      );
+      const { result } = AiService.stream({
+        role: "agent",
+        organizationId: "org-9",
+        prompt: "hello",
+        abortSignal: controller.signal,
+      });
+      for await (const part of result.fullStream) void part;
+      expect(logged(logWarn, "ai.error")).toHaveLength(1);
+
+      // A cancel racing the failure reaches the signal afterwards.
+      controller.abort("cancelled");
+
+      expect(logged(logInfo, "ai.usage")).toHaveLength(0);
+    });
+
+    it("logs one ai.usage line with no counts when aborted before any step finished (#1244)", async () => {
+      const controller = new AbortController();
+      AiService.setModelForTesting("agent", mockHangingModel());
+      const { result } = AiService.stream({
+        role: "agent",
+        prompt: "hello",
+        abortSignal: controller.signal,
+      });
+      const drained = (async () => {
+        for await (const part of result.fullStream) void part;
+      })();
+      controller.abort();
+      await drained;
+      const lines = logged(logInfo, "ai.usage");
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        steps: 0,
+        inputTokens: null,
+        outputTokens: null,
+        aborted: true,
       });
     });
 

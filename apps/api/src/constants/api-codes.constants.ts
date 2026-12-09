@@ -440,6 +440,10 @@ export enum ApiCode {
   PORTAL_STREAM_FAILED = "PORTAL_STREAM_FAILED",
   /** #1139: a message sent while the portal's newest turn is still generating. */
   PORTAL_TURN_IN_PROGRESS = "PORTAL_TURN_IN_PROGRESS",
+  /** #1244: a cancel sent when the portal has no answer being generated. */
+  PORTAL_TURN_NOT_RUNNING = "PORTAL_TURN_NOT_RUNNING",
+  /** #1244: the cancel couldn't be recorded (Redis unavailable). */
+  PORTAL_TURN_CANCEL_UNAVAILABLE = "PORTAL_TURN_CANCEL_UNAVAILABLE",
 
   // Toolpacks
   TOOLPACK_NOT_FOUND = "TOOLPACK_NOT_FOUND",
@@ -992,6 +996,10 @@ export enum ApiCode {
   /** #846: a tool threw instead of returning a result. The thrown text is
    *  logged, never stored (it can carry DB detail, #687). */
   TOOL_EXECUTION_FAILED = "TOOL_EXECUTION_FAILED",
+  /** #1244: the turn stopped (cancelled or out of time) while this tool was
+   *  still running, and it didn't finish in time to be saved. Stored in
+   *  place of its result, so history keeps the call. */
+  TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN",
 
   // Tool usage ledger (#179)
   /** Malformed itemized-usage query (unknown sortBy / bad pagination). 400. */
@@ -1061,6 +1069,9 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "That visualization widget wasn't found, or isn't available to your organization.",
   [ApiCode.PORTAL_TURN_IN_PROGRESS]:
     "Wait for the current reply to finish, then send again.",
+  [ApiCode.PORTAL_TURN_NOT_RUNNING]:
+    "The answer has already finished; reload the portal to see it.",
+  [ApiCode.PORTAL_TURN_CANCEL_UNAVAILABLE]: "Try cancelling again in a moment.",
   [ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE]:
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:

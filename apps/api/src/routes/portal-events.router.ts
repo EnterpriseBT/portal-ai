@@ -7,7 +7,15 @@ import {
   PortalService,
   buildStationContext,
 } from "../services/portal.service.js";
-import { PortalTurnGuardService } from "../services/portal-turn-guard.service.js";
+import {
+  PortalTurnGuardService,
+  TURN_CANCEL_CHANNEL_PREFIX,
+  TURN_LOCK_HEARTBEAT_MS,
+  TURN_MAX_DURATION_MS,
+  TURN_SUPERSEDED_REASON,
+} from "../services/portal-turn-guard.service.js";
+import { getRedisClient } from "../utils/redis.util.js";
+import { withRedisTimeout } from "../utils/redis-timeout.util.js";
 import { SseUtil } from "../utils/sse.util.js";
 import { sseAuth } from "../middleware/sse-auth.middleware.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
@@ -19,6 +27,112 @@ import type { OrgRole } from "@portalai/core/models";
 import type { Request } from "../types/request.js";
 
 const logger = createLogger({ module: "portal-events" });
+
+/** #1244: a running turn's stop signal, and what feeds it. */
+interface TurnControls {
+  signal: AbortSignal;
+  /** Who cancelled, once a cancel for this turn arrived. */
+  cancelledBy: () => string | undefined;
+  /** Clear the timers and drop the subscription. Never throws. */
+  stop: () => Promise<void>;
+}
+
+/**
+ * #1244: wire the turn answering `pendingUserMessageId` to its stop sources:
+ * a cancel published on the portal's channel by whichever instance took the
+ * request, the turn's time limit, and the lock's heartbeat. The client
+ * disconnecting is deliberately not one: a closed tab doesn't cancel.
+ * A subscription that fails is logged and skipped; the turn still checks
+ * the cancel flag before each step. Every subscriber command is bounded
+ * (`withRedisTimeout`): the client queues commands while Redis is down, so
+ * an unbounded subscribe never returned and the turn never started.
+ */
+async function startTurnControls({
+  portalId,
+  pendingUserMessageId,
+  lockKey,
+  lockToken,
+}: {
+  portalId: string;
+  pendingUserMessageId: string;
+  lockKey: string;
+  lockToken: string;
+}): Promise<TurnControls> {
+  const turn = new AbortController();
+  let cancelledBy: string | undefined;
+
+  const limit = setTimeout(() => {
+    turn.abort(
+      new DOMException("The turn ran past its time limit.", "TimeoutError")
+    );
+  }, TURN_MAX_DURATION_MS);
+  const heartbeat = setInterval(() => {
+    void PortalTurnGuardService.renewTurnLock(lockKey, lockToken).then(
+      (renewal) => {
+        // Another connection holds the lock and answers the turn: stop
+        // this one rather than run (and save) it twice.
+        if (renewal === "lost" && !turn.signal.aborted) {
+          logger.warn(
+            { portalId, pendingUserMessageId },
+            "Turn lock taken by another connection; stopping this turn"
+          );
+          turn.abort(TURN_SUPERSEDED_REASON);
+        }
+      }
+    );
+  }, TURN_LOCK_HEARTBEAT_MS);
+
+  const channel = `${TURN_CANCEL_CHANNEL_PREFIX}${portalId}`;
+  const subscriber = getRedisClient().duplicate();
+  // #391: an unhandled ioredis `error` event crashes the process.
+  subscriber.on("error", (err: unknown) => {
+    logger.warn({ err, portalId }, "Turn cancel subscriber error");
+  });
+  subscriber.on("message", (_chan: string, message: string) => {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(message);
+    } catch {
+      return;
+    }
+    const { messageId, cancelledBy: by } = (parsed ?? {}) as Record<
+      string,
+      unknown
+    >;
+    if (messageId !== pendingUserMessageId || turn.signal.aborted) return;
+    cancelledBy = typeof by === "string" ? by : undefined;
+    turn.abort("cancelled");
+  });
+  try {
+    await withRedisTimeout(
+      subscriber.subscribe(channel),
+      "SUBSCRIBE portal-turn-cancel"
+    );
+  } catch (err) {
+    logger.warn(
+      { err, portalId },
+      "Turn cancel subscription failed; the turn checks the flag instead"
+    );
+  }
+
+  return {
+    signal: turn.signal,
+    cancelledBy: () => cancelledBy,
+    stop: async () => {
+      clearTimeout(limit);
+      clearInterval(heartbeat);
+      try {
+        await withRedisTimeout(
+          subscriber.unsubscribe(channel),
+          "UNSUBSCRIBE portal-turn-cancel"
+        );
+        await withRedisTimeout(subscriber.quit(), "QUIT portal-turn-cancel");
+      } catch {
+        subscriber.disconnect?.();
+      }
+    },
+  };
+}
 
 /**
  * SSE router for portal streaming — uses query-param auth instead of the
@@ -119,6 +233,17 @@ portalEventsRouter.get(
         return;
       }
 
+      // #1244: nothing to answer (the conversation was cleared after the
+      // message was posted). Running a turn on no messages only fails at the
+      // model; end the stream instead.
+      if (!last) {
+        sse = new SseUtil(res);
+        sse.sendError(
+          "There's no message to answer. Send your question again."
+        );
+        return;
+      }
+
       // Pending user turn. Claim it so a concurrent reconnect can't fire a
       // second Anthropic call for the same turn (cross-instance via Redis).
       // #1127: only a caller who may write the portal claims it. One with
@@ -129,13 +254,16 @@ portalEventsRouter.get(
         "resource.write",
         PortalAccessService.object(accessible)
       );
-      const pendingUserMessageId = last?.id ?? "unknown";
+      const pendingUserMessageId = last.id;
       const lockKey = PortalTurnGuardService.turnLockKey(
         portalId,
         pendingUserMessageId
       );
-      const acquired =
-        canRunTurn && (await PortalTurnGuardService.acquireTurnLock(lockKey));
+      // #1244: the owner token; only it may renew or release the lock.
+      const lockToken = canRunTurn
+        ? await PortalTurnGuardService.acquireTurnLock(lockKey)
+        : null;
+      const acquired = lockToken !== null;
       // #1139: the turn lock now covers the portal, so the claim its message
       // was posted under (POST /:id/messages) is handed over.
       if (acquired) await PortalTurnGuardService.releaseSendClaim(portalId);
@@ -157,6 +285,7 @@ portalEventsRouter.get(
         return;
       }
 
+      let controls: TurnControls | undefined;
       try {
         // Fresh turn — this connection owns it. Running a turn writes to
         // the portal, so it needs write as well as read (403 otherwise).
@@ -170,7 +299,7 @@ portalEventsRouter.get(
         // others' portals (#1127: an explicit grant; owners/admins no longer
         // reach them by default) must not answer a member's question with rows
         // the member can't see, saved into the member's portal.
-        const turnUserId = last?.createdBy ?? caller.userId;
+        const turnUserId = last.createdBy ?? caller.userId;
 
         // Load station data (re-populates in-memory AlaSQL tables)
         const station = await DbService.repository.stations.findById(
@@ -219,6 +348,14 @@ portalEventsRouter.get(
 
         sse = new SseUtil(res);
 
+        // #1244: a cancel, wherever it was sent, stops this turn.
+        controls = await startTurnControls({
+          portalId,
+          pendingUserMessageId,
+          lockKey,
+          lockToken: lockToken!,
+        });
+
         await PortalService.streamResponse({
           portalId,
           messages: coreMessages,
@@ -227,6 +364,10 @@ portalEventsRouter.get(
           userId: turnUserId,
           settledMessageCount,
           sse,
+          // #1244: the turn checks this row's cancel flag before each step.
+          pendingUserMessageId,
+          abortSignal: controls.signal,
+          cancelledBy: controls.cancelledBy,
         });
 
         // Close the SSE connection after the stream completes so the
@@ -234,9 +375,18 @@ portalEventsRouter.get(
         // duplicate Anthropic API calls.
         sse.end();
       } finally {
+        await controls?.stop();
         // Release the turn the moment it ends (success or error); the TTL is
         // only a backstop for a holder that dies mid-turn.
-        await PortalTurnGuardService.releaseTurnLock(lockKey);
+        await PortalTurnGuardService.releaseTurnLock(lockKey, lockToken!);
+        // #1244: a cancel of this turn is spent once it ends. Left behind,
+        // it cancelled the next run of an unanswered row on sight. Cleared
+        // after the release: until then a cancel is still accepted (the
+        // lock reads as held), and one landing in between would outlive it.
+        await PortalTurnGuardService.clearCancel(
+          portalId,
+          pendingUserMessageId
+        );
       }
     } catch (error) {
       // #687: a 500's message is the caught error's text (possibly SQL), so

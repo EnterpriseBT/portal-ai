@@ -8,6 +8,15 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1244: a cancelled answer.
+  {
+    query: "cancelled answer",
+    expect: "troubleshooting:an-answer-in-a-portal-says-it-was-cancelled",
+  },
+  {
+    query: "i cancelled but the records still changed",
+    expect: "troubleshooting:an-answer-in-a-portal-says-it-was-cancelled",
+  },
   // #1172: the AI service's fixed error messages.
   {
     query: "the ai took too long to respond",

@@ -19,6 +19,8 @@ const mockGetPortal = jest.fn<() => unknown>();
 const mockUsageData = jest.fn<() => unknown>(() => undefined);
 const mockSendMessage = jest.fn<() => Promise<unknown>>();
 const mockResetMessages = jest.fn<() => Promise<unknown>>();
+// #1244: Cancel asks the server to stop the turn.
+const mockCancelTurn = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockPinPortalResult = jest.fn();
 // #699: the container reads the portal's station to lock the composer when
 // it's gone for the caller; null = the station loads fine.
@@ -57,6 +59,10 @@ jest.unstable_mockModule("../api/sdk", () => ({
       }),
       resetMessages: () => ({
         mutateAsync: mockResetMessages,
+        isPending: false,
+      }),
+      cancelTurn: () => ({
+        mutateAsync: mockCancelTurn,
         isPending: false,
       }),
       // Added when `usePortalChatLock` started reading running-job state.
@@ -110,6 +116,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   },
   queryKeys: {
     portals: {
+      root: ["portals"],
       get: (id: string) => ["portals", "get", id],
     },
     // #1036: handleStreamDone refreshes usage, and stations after a turn
@@ -845,6 +852,193 @@ describe("PortalSession (container) via PortalSessionUI", () => {
     expect(
       screen.queryByTestId("portal-session-empty-help")
     ).not.toBeInTheDocument();
+  });
+
+  // #1244: Cancel stops the turn on the server and waits for it to end.
+  describe("cancelling a turn (#1244)", () => {
+    const startTurn = async () => {
+      // `turn_cancelled` refetches the portal, like `done`.
+      mockGetPortal.mockReturnValue({
+        ...makeQueryResult([]),
+        refetch: jest.fn(async () => ({})),
+      });
+      mockSendMessage.mockResolvedValue(undefined);
+      mockCancelTurn.mockReset();
+      mockCancelTurn.mockResolvedValue({ messageId: "u1" });
+      mockResetMessages.mockReset();
+      mockResetMessages.mockResolvedValue(undefined);
+
+      const { PortalSession } =
+        await import("../components/PortalSession.component");
+      render(<PortalSession portalId="portal-1" />);
+      fireEvent.change(screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER), {
+        target: { value: "Chart my revenue" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /submit/i }));
+      return waitFor(() => {
+        const es = MockEventSource.findByUrl("/stream");
+        expect(es).toBeDefined();
+        return es!;
+      });
+    };
+    const cancelled = (stream: MockEventSource) =>
+      act(async () => {
+        stream.__emit("turn_cancelled", {
+          type: "turn_cancelled",
+          portalId: "portal-1",
+          messageId: "msg-c",
+        });
+      });
+
+    it("shows Cancelling… until the server ends the turn", async () => {
+      const stream = await startTurn();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      const button = await screen.findByRole("button", {
+        name: "Cancelling…",
+      });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(mockCancelTurn).toHaveBeenCalledTimes(1);
+      // The portal refreshes even if this page is gone by then (#970).
+      expect(mockCancelTurn).toHaveBeenCalledWith(undefined, {
+        invalidate: [["portals"]],
+      });
+      expect(stream.close).not.toHaveBeenCalled();
+
+      await cancelled(stream);
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+      });
+    });
+
+    it("Reset cancels the running turn and clears only once it has ended", async () => {
+      const stream = await startTurn();
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      await waitFor(() => expect(mockCancelTurn).toHaveBeenCalledTimes(1));
+      expect(mockResetMessages).not.toHaveBeenCalled();
+
+      await cancelled(stream);
+
+      await waitFor(() => expect(mockResetMessages).toHaveBeenCalledTimes(1));
+    });
+
+    const unavailable = () =>
+      Object.assign(
+        new Error(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        ),
+        { code: "PORTAL_TURN_CANCEL_UNAVAILABLE", status: 503 }
+      );
+
+    it("keeps the answer streaming and says so when the cancel can't be recorded", async () => {
+      const stream = await startTurn();
+      mockCancelTurn.mockRejectedValue(unavailable());
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+      expect(
+        await screen.findByText(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        )
+      ).toBeInTheDocument();
+      expect(stream.close).not.toHaveBeenCalled();
+      // Cancel is offered again, and the composer stays locked on the turn.
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Cancel" })
+        ).not.toBeDisabled();
+      });
+      expect(
+        screen.getByPlaceholderText(CHAT_INPUT_PLACEHOLDER)
+      ).toBeDisabled();
+    });
+
+    it("Reset clears nothing when the cancel can't be recorded", async () => {
+      const stream = await startTurn();
+      mockCancelTurn.mockRejectedValue(unavailable());
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      expect(
+        await screen.findByText(
+          "The answer couldn't be cancelled right now. Try again in a moment."
+        )
+      ).toBeInTheDocument();
+      expect(mockResetMessages).not.toHaveBeenCalled();
+      expect(stream.close).not.toHaveBeenCalled();
+    });
+
+    // A turn another tab started: this page isn't streaming, so the clear
+    // is what finds it (#1244 adversarial walk: the 409 was swallowed).
+    const openWithHistory = async () => {
+      const refetch = jest.fn(async () => ({}));
+      mockGetPortal.mockReturnValue({
+        ...makeQueryResult([
+          makeMessage({
+            id: "u1",
+            role: "user",
+            blocks: [{ type: "text", content: "Chart my revenue" }],
+          }),
+        ]),
+        refetch,
+      });
+      mockCancelTurn.mockReset();
+      mockCancelTurn.mockResolvedValue({ messageId: "u2" });
+      mockResetMessages.mockReset();
+      const { PortalSession } =
+        await import("../components/PortalSession.component");
+      render(<PortalSession portalId="portal-1" />);
+      return refetch;
+    };
+    const refusal = (code: string, status: number, message: string) =>
+      Object.assign(new Error(message), { code, status });
+
+    it("Reset stops a turn another tab started, then clears", async () => {
+      const refetch = await openWithHistory();
+      mockResetMessages
+        .mockRejectedValueOnce(
+          refusal(
+            "PORTAL_TURN_IN_PROGRESS",
+            409,
+            "Wait for the answer to finish before clearing."
+          )
+        )
+        .mockResolvedValueOnce(undefined);
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      await waitFor(() => expect(mockResetMessages).toHaveBeenCalledTimes(2));
+      expect(mockCancelTurn).toHaveBeenCalledTimes(1);
+      // The cleared conversation is read back from the server.
+      await waitFor(() => expect(refetch).toHaveBeenCalled());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("Reset that the server refuses says so and keeps the conversation", async () => {
+      const refetch = await openWithHistory();
+      mockResetMessages.mockRejectedValue(
+        refusal(
+          "PERMISSION_DENIED",
+          403,
+          "You don't have permission to edit this portal."
+        )
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      expect(
+        await screen.findByText(
+          "You don't have permission to edit this portal."
+        )
+      ).toBeInTheDocument();
+      expect(mockCancelTurn).not.toHaveBeenCalled();
+      expect(refetch).not.toHaveBeenCalled();
+      expect(screen.getByText("Chart my revenue")).toBeInTheDocument();
+    });
   });
 
   it("submit triggers sendMessage", async () => {

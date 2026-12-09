@@ -169,13 +169,40 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "My message wasn't sent: the portal is still answering",
     cause:
       "A portal answers one question at a time. While the assistant is still replying to the portal's last question (in another tab, for instance), a new message to that portal is refused so the two answers don't get mixed up.",
-    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If a reply seems stuck, open the portal: it shows the reply or says it's still being answered, and after a few minutes you can send again either way.",
+    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If you don't need the reply, press Cancel in the portal: the answer stops and you can send again. Clearing the conversation stops the answer first, even one started in another tab.",
     related: [{ surface: "glossary", title: "Portal" }],
     aliases: [
       "still answering",
       "portal is busy",
       "can't send a message",
       "message refused",
+      "can't clear the conversation",
+    ],
+  },
+  {
+    symptom: "An answer in a portal says it was cancelled",
+    cause:
+      "Someone with permission to edit the portal pressed Cancel while the assistant was answering. The assistant stops at once and keeps what it had already done.",
+    fix: "Anything shown above the notice ran before the cancel and stays, including records it changed. Jobs it started keep running: cancel one from its progress card. To get a full answer, ask the question again.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "cancelled answer",
+      "portal cancel didn't undo",
+      "stopped answer",
+      "cancel didn't undo changes",
+    ],
+  },
+  {
+    symptom: "A portal answer says it ran past its 15-minute time limit",
+    cause:
+      "An answer can run for up to 15 minutes. One that takes longer stops on its own and keeps what it had already done.",
+    fix: "Anything shown above the notice ran before it stopped and stays, including records it changed. Ask for what's left as a narrower question, or split a large request into smaller ones.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "answer stopped",
+      "answer timed out",
+      "portal answer time limit",
+      "15-minute limit",
     ],
   },
   {

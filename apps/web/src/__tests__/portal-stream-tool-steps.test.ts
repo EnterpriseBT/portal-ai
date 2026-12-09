@@ -25,7 +25,8 @@ jest.unstable_mockModule("../api/sse.api", () => ({
 }));
 
 const { renderHook, act, waitFor } = await import("./test-utils");
-const { usePortalStream } = await import("../utils/portal-stream.util");
+const { usePortalStream, CANCEL_SETTLE_TIMEOUT_MS } =
+  await import("../utils/portal-stream.util");
 
 const PORTAL_ID = "portal-1";
 
@@ -177,7 +178,9 @@ describe("usePortalStream — tool step tracking (#279)", () => {
     const { harness, es } = await startStream();
 
     act(() => es.__emit("tool_call", call("tc-1", "visualize_d3")));
-    act(() => harness.result.current[1].cancel());
+    act(() => {
+      void harness.result.current[1].cancel();
+    });
 
     expect(harness.result.current[0].toolSteps).toEqual([]);
   });
@@ -186,7 +189,9 @@ describe("usePortalStream — tool step tracking (#279)", () => {
     const { harness, es } = await startStream();
 
     act(() => es.__emit("tool_call", call("tc-1", "sql_query")));
-    act(() => harness.result.current[1].cancel());
+    act(() => {
+      void harness.result.current[1].cancel();
+    });
 
     await act(async () => {
       await harness.result.current[1].send(PORTAL_ID);
@@ -243,8 +248,12 @@ describe("usePortalStream — tool step tracking (#279)", () => {
 
     it("reports the turn's tools after a cancel, once", async () => {
       const { harness, onTurnEnd } = await startTurn();
-      act(() => harness.result.current[1].cancel());
-      act(() => harness.result.current[1].cancel());
+      act(() => {
+        void harness.result.current[1].cancel();
+      });
+      act(() => {
+        void harness.result.current[1].cancel();
+      });
       expect(onTurnEnd).toHaveBeenCalledTimes(1);
       expect(reported(onTurnEnd)).toEqual(["curated_view_attach"]);
     });
@@ -298,5 +307,186 @@ describe("usePortalStream — tool step tracking (#279)", () => {
       act(() => es.__emit("done", { type: "done", messageId: "m-1" }));
       expect(reported(onTurnEnd)).toEqual(["transform_entity_records"]);
     });
+  });
+});
+
+// #1244: Cancel asks the server to stop the turn and keeps listening, so the
+// partial answer it saved arrives in order; it falls back to closing locally.
+describe("usePortalStream — cancelling a turn (#1244)", () => {
+  type RequestCancel = (portalId: string) => Promise<unknown>;
+
+  beforeEach(() => {
+    MockEventSource.reset();
+    mockConnect.mockImplementation(
+      async (path: string) => new MockEventSource(`https://api.test.com${path}`)
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const start = async (requestCancel: jest.Mock<RequestCancel>) => {
+    const onDone = jest.fn<(clear: () => void) => void>();
+    const harness = renderHook(() =>
+      usePortalStream(onDone, undefined, requestCancel)
+    );
+    await act(async () => {
+      await harness.result.current[1].send(PORTAL_ID);
+    });
+    const es = MockEventSource.lastInstance!;
+    act(() => es.__emit("delta", { type: "delta", content: "Checking" }));
+    return { harness, es, onDone };
+  };
+
+  it("requests the cancel and keeps the stream open, marked cancelling", async () => {
+    const requestCancel = jest
+      .fn<RequestCancel>()
+      .mockResolvedValue({ messageId: "u1" });
+    const { harness, es } = await start(requestCancel);
+
+    await act(async () => {
+      void harness.result.current[1].cancel();
+    });
+
+    expect(requestCancel).toHaveBeenCalledWith(PORTAL_ID);
+    expect(es.close).not.toHaveBeenCalled();
+    expect(harness.result.current[0].isStreaming).toBe(true);
+    expect(harness.result.current[0].isCancelling).toBe(true);
+  });
+
+  it("finalises the turn on turn_cancelled, with the partial answer and the notice", async () => {
+    const requestCancel = jest.fn<RequestCancel>().mockResolvedValue({});
+    const { harness, es, onDone } = await start(requestCancel);
+    let settled = false;
+
+    await act(async () => {
+      void harness.result.current[1].cancel().then(() => {
+        settled = true;
+      });
+    });
+    await act(async () => {
+      es.__emit("turn_cancelled", {
+        type: "turn_cancelled",
+        portalId: PORTAL_ID,
+        messageId: "msg-c",
+      });
+    });
+
+    const state = harness.result.current[0];
+    expect(state.isStreaming).toBe(false);
+    expect(state.isCancelling).toBe(false);
+    expect(es.close).toHaveBeenCalled();
+    expect(state.localMessages).toHaveLength(1);
+    expect(state.localMessages[0]!.id).toBe("msg-c");
+    expect(state.localMessages[0]!.blocks.map((b) => b.type)).toEqual([
+      "text",
+      "turn-cancelled",
+    ]);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(true);
+  });
+
+  it("closes locally and refetches when the server has nothing to cancel", async () => {
+    const requestCancel = jest
+      .fn<RequestCancel>()
+      .mockRejectedValue(
+        Object.assign(new Error("gone"), { code: "PORTAL_TURN_NOT_RUNNING" })
+      );
+    const { harness, es, onDone } = await start(requestCancel);
+
+    await act(async () => {
+      await harness.result.current[1].cancel();
+    });
+
+    expect(es.close).toHaveBeenCalled();
+    expect(harness.result.current[0].isStreaming).toBe(false);
+    expect(harness.result.current[0].isCancelling).toBe(false);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the stream when the cancel couldn't be recorded, and rejects with the error", async () => {
+    // #1244 smoke walk: with Redis down the cancel answers 503 and the turn
+    // runs on. Closing blanked the answer and no refetch ever came.
+    const failure = Object.assign(
+      new Error("The answer couldn't be cancelled right now."),
+      { code: "PORTAL_TURN_CANCEL_UNAVAILABLE" }
+    );
+    const requestCancel = jest.fn<RequestCancel>().mockRejectedValue(failure);
+    const { harness, es, onDone } = await start(requestCancel);
+    let rejected: unknown;
+
+    await act(async () => {
+      await harness.result.current[1].cancel().catch((err) => {
+        rejected = err;
+      });
+    });
+
+    expect(rejected).toBe(failure);
+    expect(es.close).not.toHaveBeenCalled();
+    expect(harness.result.current[0].isStreaming).toBe(true);
+    expect(harness.result.current[0].isCancelling).toBe(false);
+    expect(onDone).not.toHaveBeenCalled();
+
+    // The turn goes on streaming and ends as it would have.
+    act(() => es.__emit("delta", { type: "delta", content: " more" }));
+    await act(async () => {
+      es.__emit("done", { type: "done", messageId: "m-1" });
+    });
+    expect(harness.result.current[0].isStreaming).toBe(false);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the user cancel again after a cancel that failed", async () => {
+    const requestCancel = jest
+      .fn<RequestCancel>()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("down"), {
+          code: "PORTAL_TURN_CANCEL_UNAVAILABLE",
+        })
+      )
+      .mockResolvedValueOnce({});
+    const { harness } = await start(requestCancel);
+
+    await act(async () => {
+      await harness.result.current[1].cancel().catch(() => {});
+    });
+    await act(async () => {
+      void harness.result.current[1].cancel();
+    });
+
+    expect(requestCancel).toHaveBeenCalledTimes(2);
+    expect(harness.result.current[0].isCancelling).toBe(true);
+  });
+
+  it("closes locally and refetches when no end arrives in time", async () => {
+    const requestCancel = jest.fn<RequestCancel>().mockResolvedValue({});
+    const { harness, es, onDone } = await start(requestCancel);
+    jest.useFakeTimers();
+
+    await act(async () => {
+      void harness.result.current[1].cancel();
+    });
+    expect(es.close).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(CANCEL_SETTLE_TIMEOUT_MS);
+    });
+
+    expect(es.close).toHaveBeenCalled();
+    expect(harness.result.current[0].isStreaming).toBe(false);
+    expect(harness.result.current[0].isCancelling).toBe(false);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the server once when cancel is pressed twice", async () => {
+    const requestCancel = jest.fn<RequestCancel>().mockResolvedValue({});
+    const { harness } = await start(requestCancel);
+
+    await act(async () => {
+      void harness.result.current[1].cancel();
+      void harness.result.current[1].cancel();
+    });
+
+    expect(requestCancel).toHaveBeenCalledTimes(1);
   });
 });
