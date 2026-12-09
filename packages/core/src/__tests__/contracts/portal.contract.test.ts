@@ -17,6 +17,11 @@ import {
   DoneEventSchema,
   StreamErrorEventSchema,
   PortalSSEEventSchema,
+  TurnCancelledEventSchema,
+  TurnCancelledBlockContentSchema,
+  TURN_CANCELLED_BLOCK_TYPE,
+  PortalTurnCancelBodySchema,
+  PortalTurnCancelResponsePayloadSchema,
   PortalListResponsePayloadSchema,
   MutationResultContentBlockSchema,
   SingleMutationResultContentBlockSchema,
@@ -987,5 +992,51 @@ describe("capMutationResultContent (#1156)", () => {
     expect(capMutationResultContent(small)).toBe(small);
     expect(capMutationResultContent(null)).toBeNull();
     expect(capMutationResultContent("x")).toBe("x");
+  });
+});
+
+// ── Turn cancel (#1244) ─────────────────────────────────────────────
+
+describe("turn cancel contracts (#1244)", () => {
+  it("parses a cancelled-turn block's content, and refuses one without who and when", () => {
+    expect(TURN_CANCELLED_BLOCK_TYPE).toBe("turn-cancelled");
+    expect(
+      TurnCancelledBlockContentSchema.safeParse({
+        cancelledAt: 1_796_775_475_648,
+        cancelledBy: "user-1",
+      }).success
+    ).toBe(true);
+    expect(
+      TurnCancelledBlockContentSchema.safeParse({ cancelledAt: 1 }).success
+    ).toBe(false);
+  });
+
+  it("parses the turn_cancelled event and refuses another type", () => {
+    const event = { type: "turn_cancelled", portalId: "p-1", messageId: "m-1" };
+    expect(TurnCancelledEventSchema.safeParse(event).success).toBe(true);
+    expect(
+      TurnCancelledEventSchema.safeParse({ ...event, type: "done" }).success
+    ).toBe(false);
+  });
+
+  it("admits turn_cancelled to the portal SSE event union", () => {
+    expect(
+      PortalSSEEventSchema.safeParse({
+        type: "turn_cancelled",
+        portalId: "p-1",
+        messageId: "m-1",
+      }).success
+    ).toBe(true);
+  });
+
+  it("takes an empty cancel body, refuses an unknown key, and returns the pending message id", () => {
+    expect(PortalTurnCancelBodySchema.safeParse({}).success).toBe(true);
+    expect(
+      PortalTurnCancelBodySchema.safeParse({ messageId: "m-1" }).success
+    ).toBe(false);
+    expect(
+      PortalTurnCancelResponsePayloadSchema.safeParse({ messageId: "m-1" })
+        .success
+    ).toBe(true);
   });
 });
