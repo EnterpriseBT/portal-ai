@@ -25,6 +25,7 @@ import {
 } from "@portalai/cli-env";
 import { AllowedModelsSchema, type AllowedModels } from "@portalai/core/models";
 import {
+  AI_MODEL_ROLES,
   TIER_CATALOG,
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
@@ -424,6 +425,17 @@ export function parseAllowedModelsFlag(value: string): AllowedModels {
     json = JSON.parse(value);
   } catch {
     throw new InvalidArgumentError('must be JSON, e.g. {"agent":["model-id"]}');
+  }
+  // The schema silently drops a "__proto__" key (an own key after
+  // JSON.parse), which turned a typo into a wiped map: check keys first.
+  if (json !== null && typeof json === "object" && !Array.isArray(json)) {
+    const roles: readonly string[] = AI_MODEL_ROLES;
+    const unknown = Object.keys(json).find((key) => !roles.includes(key));
+    if (unknown !== undefined) {
+      throw new InvalidArgumentError(
+        `must map model roles to lists of model ids: "${unknown}" isn't a model role (${AI_MODEL_ROLES.join(", ")})`
+      );
+    }
   }
   const parsed = AllowedModelsSchema.safeParse(json);
   if (!parsed.success) {

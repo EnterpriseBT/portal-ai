@@ -169,6 +169,30 @@ describe("tierPolicyFromRow keeps the roles it can read (#1177 review)", () => {
     );
   });
 
+  it("drops a __proto__ key with the warning, keeping the other roles (#1177 adversarial)", () => {
+    // The pg driver's JSON.parse makes "__proto__" an own key; the schema
+    // used to accept it silently as an empty map.
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: JSON.parse(
+        '{"__proto__":["claude-opus-4-8"],"agent":["claude-haiku-4-5-20251001"]}'
+      ),
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-haiku-4-5-20251001"],
+    });
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        p.entitlements.allowedModels,
+        "__proto__"
+      )
+    ).toBe(false);
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard", roles: ["__proto__"] }),
+      expect.any(String)
+    );
+  });
+
   it("a non-object value maps to defaults only", () => {
     const p = TierService.tierPolicyFromRow({
       ...standardRow,

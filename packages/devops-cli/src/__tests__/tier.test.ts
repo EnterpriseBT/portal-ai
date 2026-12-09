@@ -485,6 +485,23 @@ describe("custom-tier AI model flags (#1177)", () => {
     ).toThrow(/assistant|role/);
   });
 
+  it("--allowed-models refuses __proto__ and constructor keys (#1177 adversarial)", () => {
+    // JSON.parse makes "__proto__" an own key, and the schema silently drops
+    // it, so `tier update` used to exit 0 and wipe the tier's lists.
+    expect(() =>
+      parseAllowedModelsFlag('{"__proto__":{"agent":["claude-opus-4-8"]}}')
+    ).toThrow(/__proto__/);
+    expect(() =>
+      parseAllowedModelsFlag('{"constructor":["claude-opus-4-8"]}')
+    ).toThrow(/constructor/);
+    expect(({} as Record<string, unknown>).agent).toBeUndefined();
+  });
+
+  it("--allowed-models refuses a value that isn't an object", () => {
+    expect(() => parseAllowedModelsFlag('["claude-opus-4-8"]')).toThrow(/role/);
+    expect(() => parseAllowedModelsFlag("null")).toThrow(/role/);
+  });
+
   it("--byo-model-credentials takes true or false only", () => {
     expect(parseBooleanFlag("true")).toBe(true);
     expect(parseBooleanFlag("false")).toBe(false);

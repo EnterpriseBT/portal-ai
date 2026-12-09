@@ -10,7 +10,10 @@
 
 import { AllowedModelsSchema } from "@portalai/core/models";
 import type { AllowedModels, TierPolicy } from "@portalai/core/models";
-import { ALWAYS_ENTITLED_PACKS } from "@portalai/core/registries";
+import {
+  AI_MODEL_ROLES,
+  ALWAYS_ENTITLED_PACKS,
+} from "@portalai/core/registries";
 
 import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
@@ -93,7 +96,13 @@ export class TierService {
     }
     const result: AllowedModels = {};
     const dropped: string[] = [];
+    const roles: readonly string[] = AI_MODEL_ROLES;
     for (const [key, value] of Object.entries(raw)) {
+      // Checked by name: the schema accepts a "__proto__" key as `{}`.
+      if (!roles.includes(key)) {
+        dropped.push(key);
+        continue;
+      }
       const parsed = AllowedModelsSchema.safeParse({ [key]: value });
       if (parsed.success) Object.assign(result, parsed.data);
       else dropped.push(key);
