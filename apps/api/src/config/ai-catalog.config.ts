@@ -25,6 +25,7 @@ import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_CONNECTION_TYPES,
   AI_MODEL_ROLES,
+  BUILTIN_AI_MODELS,
   type AiConnectionType,
   type AiModelRole,
 } from "@portalai/core/registries";
@@ -202,14 +203,12 @@ const claude = (
   byoOnly: false,
 });
 
-/** The catalog when none is configured: #1172's three models, every role.
- *  Haiku 4.5 has no adaptive thinking, so a reasoning role on it runs
- *  without (and boot names the drop) rather than failing each call. */
-export const DEFAULT_CATALOG: readonly AiCatalogEntry[] = [
-  claude("claude-sonnet-4-6", "Claude Sonnet 4.6"),
-  claude("claude-opus-4-8", "Claude Opus 4.8"),
-  claude("claude-haiku-4-5-20251001", "Claude Haiku 4.5", false),
-];
+/** The catalog when none is configured: core's BUILTIN_AI_MODELS (#1253),
+ *  every role. Haiku 4.5 has no adaptive thinking, so a reasoning role on it
+ *  runs without (and boot names the drop) rather than failing each call. */
+export const DEFAULT_CATALOG: readonly AiCatalogEntry[] = BUILTIN_AI_MODELS.map(
+  (m) => claude(m.id, m.displayName, m.reasoning)
+);
 
 export const DEFAULT_BYO_POLICY: AiByoPolicy = {
   enabled: false,

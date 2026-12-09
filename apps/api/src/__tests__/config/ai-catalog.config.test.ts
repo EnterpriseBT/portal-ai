@@ -9,6 +9,7 @@ import { describe, it, expect, afterEach, beforeEach } from "@jest/globals";
 
 import {
   AI_MODEL_ROLES,
+  BUILTIN_AI_MODELS,
   type AiConnectionType,
 } from "@portalai/core/registries";
 
@@ -951,5 +952,24 @@ describe("tierEntriesForRole (#1177)", () => {
     expect(
       ids("api_field_classifier", { api_field_classifier: ["setup-only"] })
     ).toEqual([HAIKU, "setup-only"]);
+  });
+});
+
+describe("DEFAULT_CATALOG comes from core's BUILTIN_AI_MODELS (#1253)", () => {
+  it("same ids, names and order; every role; not BYO-only", () => {
+    expect(DEFAULT_CATALOG.map((e) => [e.id, e.displayName])).toEqual(
+      BUILTIN_AI_MODELS.map((m) => [m.id, m.displayName])
+    );
+    for (const e of DEFAULT_CATALOG) {
+      expect(e.model).toBe(e.id);
+      expect(e.roles).toEqual([...AI_MODEL_ROLES]);
+      expect(e.byoOnly).toBe(false);
+    }
+  });
+
+  it("reasoning follows the core entry", () => {
+    expect(DEFAULT_CATALOG.map((e) => e.capabilities.reasoning)).toEqual(
+      BUILTIN_AI_MODELS.map((m) => m.reasoning)
+    );
   });
 });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { AI_MODEL_ROLES } from "./ai-model-roles.js";
+import { AI_MODEL_ROLES, BUILTIN_AI_MODEL_IDS } from "./ai-model-roles.js";
 import { BuiltinToolpackSlugSchema } from "./builtin-toolpacks.js";
 import {
   AllowedModelsSchema,
@@ -81,11 +81,13 @@ export const TierCatalogEntrySchema = z.object({
 });
 export type TierCatalogEntry = z.infer<typeof TierCatalogEntrySchema>;
 
-// #1177: SaaS catalog ids (DEFAULT_CATALOG in the API's ai-catalog config).
-const CLAUDE_SONNET = "claude-sonnet-4-6";
-const CLAUDE_OPUS = "claude-opus-4-8";
-const CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
-const ALL_SAAS_MODELS = [CLAUDE_SONNET, CLAUDE_OPUS, CLAUDE_HAIKU] as const;
+// #1177: SaaS catalog ids, from core's BUILTIN_AI_MODELS (#1253).
+const [, CLAUDE_OPUS, CLAUDE_HAIKU] = BUILTIN_AI_MODEL_IDS as [
+  string,
+  string,
+  string,
+];
+const ALL_SAAS_MODELS = BUILTIN_AI_MODEL_IDS;
 
 /**
  * The catalog — four self-serve tiers, ascending (#263): `standard` (free

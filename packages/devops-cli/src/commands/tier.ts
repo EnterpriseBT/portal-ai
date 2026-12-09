@@ -26,6 +26,7 @@ import {
 import { AllowedModelsSchema, type AllowedModels } from "@portalai/core/models";
 import {
   AI_MODEL_ROLES,
+  BUILTIN_AI_MODEL_IDS,
   TIER_CATALOG,
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
@@ -470,6 +471,38 @@ export function parseBooleanFlag(value: string): boolean {
 
 export interface TierWriteDeps {
   store?: () => Promise<TierStore>;
+  /** Where warnings go (#1253); stderr by default. */
+  warn?: (line: string) => void;
+}
+
+/**
+ * One line per `--allowed-models` id outside the built-in catalog (#1253).
+ * The API ignores an id its catalog lacks, so a typo would silently serve
+ * the default; an install's own catalog may hold more, so this warns and the
+ * id is still stored.
+ */
+export function unknownModelWarnings(
+  allowedModels: AllowedModels | undefined
+): string[] {
+  if (!allowedModels) return [];
+  return Object.entries(allowedModels).flatMap(([role, ids]) =>
+    (ids ?? [])
+      .filter((id) => !BUILTIN_AI_MODEL_IDS.includes(id))
+      .map(
+        (id) =>
+          `"${id}" (${role}) isn't in the built-in model catalog (${BUILTIN_AI_MODEL_IDS.join(", ")}); the API ignores it unless this env's own catalog lists it`
+      )
+  );
+}
+
+function emitWarnings(
+  input: TierWriteInput,
+  deps: TierWriteDeps
+): { warnings?: string[] } {
+  const warnings = unknownModelWarnings(input.allowedModels);
+  const warn = deps.warn ?? ((line) => process.stderr.write(`${line}\n`));
+  for (const w of warnings) warn(`warning: ${w}`);
+  return warnings.length > 0 ? { warnings } : {};
 }
 
 /** Full row values for `tier create`. Enterprise defaults: unlimited
@@ -556,7 +589,7 @@ export async function tierCreate(
   input: TierWriteInput,
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
-): Promise<{ slug: string; action: "insert" }> {
+): Promise<{ slug: string; action: "insert"; warnings?: string[] }> {
   // Flags alone decide this for a new row, so refuse before the env guard
   // or any connection (an update needs the stored row; see tierUpdate).
   if (input.cta === "subscribe" && !input.stripePriceId) {
@@ -578,7 +611,7 @@ export async function tierCreate(
         visibleToOrganizationId: values.visibleToOrganizationId,
       },
     });
-    return { slug: input.slug, action: "insert" };
+    return { slug: input.slug, action: "insert", ...emitWarnings(input, deps) };
   });
 }
 
@@ -588,7 +621,12 @@ export async function tierUpdate(
   input: TierWriteInput,
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
-): Promise<{ slug: string; action: "update"; fields: string[] }> {
+): Promise<{
+  slug: string;
+  action: "update";
+  fields: string[];
+  warnings?: string[];
+}> {
   return withTierStore(def, opts, deps, async (store, rows) => {
     const row = rows.find((r) => r.slug === input.slug);
     if (!row) {
@@ -615,7 +653,12 @@ export async function tierUpdate(
       command: "tier update",
       args: { slug: input.slug, fields },
     });
-    return { slug: input.slug, action: "update", fields };
+    return {
+      slug: input.slug,
+      action: "update",
+      fields,
+      ...emitWarnings(input, deps),
+    };
   });
 }
 

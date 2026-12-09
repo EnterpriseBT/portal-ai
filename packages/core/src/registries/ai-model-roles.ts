@@ -8,6 +8,38 @@
  * (`apps/api/src/config/ai-models.config.ts`).
  */
 
+/**
+ * The models the platform ships (#1253): the API's default catalog
+ * (`DEFAULT_CATALOG`) is built from these, the tier catalog lists them, and
+ * `portalops` warns on an `--allowed-models` id outside them. Connections,
+ * capabilities and role defaults stay API install config; an install's own
+ * catalog (`AI_MODEL_CATALOG`) may add more ids.
+ */
+export interface BuiltinAiModel {
+  id: string;
+  displayName: string;
+  /** Supports adaptive thinking; a reasoning role on it runs without. */
+  reasoning: boolean;
+}
+
+export const BUILTIN_AI_MODELS: readonly BuiltinAiModel[] = [
+  {
+    id: "claude-sonnet-4-6",
+    displayName: "Claude Sonnet 4.6",
+    reasoning: true,
+  },
+  { id: "claude-opus-4-8", displayName: "Claude Opus 4.8", reasoning: true },
+  {
+    id: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    reasoning: false,
+  },
+];
+
+export const BUILTIN_AI_MODEL_IDS: readonly string[] = BUILTIN_AI_MODELS.map(
+  (m) => m.id
+);
+
 export const AI_MODEL_ROLES = [
   "agent",
   "chart_codegen",
