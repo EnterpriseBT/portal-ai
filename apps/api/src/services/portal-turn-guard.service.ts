@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import { DbService } from "./db.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
-import { withRedisTimeout } from "../utils/redis-timeout.util.js";
+import {
+  REDIS_OP_TIMEOUT_MS,
+  withRedisTimeout,
+} from "../utils/redis-timeout.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import type { PortalMessageSelect } from "../db/schema/zod.js";
 
@@ -43,6 +46,19 @@ const RENEW_SCRIPT =
 /** Delete the lock only if it is still this token's. */
 const RELEASE_SCRIPT =
   'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end';
+
+/**
+ * #1244: record and announce a cancel, unless Redis runs it after its
+ * deadline (ARGV[3], epoch ms). KEYS[1] = flag key; ARGV = userId, TTL ms,
+ * deadline ms, channel, message. Returns 1 when applied, 0 when late.
+ */
+const REQUEST_CANCEL_SCRIPT = `
+local now = redis.call("time")
+local nowMs = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
+if nowMs > tonumber(ARGV[3]) then return 0 end
+redis.call("set", KEYS[1], ARGV[1], "PX", ARGV[2])
+redis.call("publish", ARGV[4], ARGV[5])
+return 1`;
 
 /**
  * #1139: how long a send holds its portal before the reply's turn lock
@@ -224,29 +240,37 @@ export class PortalTurnGuardService {
    * see a cancel it missed (it checks before each step); it lives as long as
    * a turn lock. **Fail-closed**: throws on Redis trouble, so an unrecorded
    * cancel is never reported as done.
+   *
+   * The flag and the announcement are one script with a deadline: the moment
+   * this call gives up. The shared client queues commands while Redis is
+   * down, so a cancel that already answered 503 used to be replayed on
+   * reconnect and could stop the turn after the user was told it couldn't.
+   * Run past its deadline, the script does nothing, and an answer of 0 is the
+   * same refusal as a timeout. The deadline is compared with Redis's clock,
+   * so skew between the two only widens or narrows that window.
    */
   static async requestCancel(
     portalId: string,
     pendingUserMessageId: string,
     userId: string
   ): Promise<void> {
-    const redis = getRedisClient();
-    await withRedisTimeout(
-      redis.set(
+    const deadlineMs = Date.now() + REDIS_OP_TIMEOUT_MS;
+    const applied = await withRedisTimeout(
+      getRedisClient().eval(
+        REQUEST_CANCEL_SCRIPT,
+        1,
         PortalTurnGuardService.turnCancelKey(portalId, pendingUserMessageId),
         userId,
-        "PX",
-        TURN_LOCK_TTL_MS
-      ),
-      "SET portal-turn-cancel"
-    );
-    await withRedisTimeout(
-      redis.publish(
+        TURN_LOCK_TTL_MS,
+        deadlineMs,
         `${TURN_CANCEL_CHANNEL_PREFIX}${portalId}`,
         JSON.stringify({ messageId: pendingUserMessageId, cancelledBy: userId })
       ),
-      "PUBLISH portal-turn-cancel"
+      "EVAL portal-turn-cancel"
     );
+    if (applied !== 1) {
+      throw new Error("portal-turn cancel reached Redis after its deadline");
+    }
   }
 
   /**

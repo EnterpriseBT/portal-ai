@@ -1271,6 +1271,33 @@ describe("Portal Router", () => {
       }
     });
 
+    it("a cancel Redis runs after its deadline writes and announces nothing", async () => {
+      // The shared client replays a command queued while Redis was down once
+      // it reconnects; by then the caller has answered 503, so the late
+      // script must be a no-op (#1244 smoke walk).
+      const { portal, newestId } = await seedPortal("user");
+      const flagKey = PortalTurnGuardService.turnCancelKey(portal.id, newestId);
+      flagKeys.push(flagKey);
+      const subscriber = getRedisClient().duplicate();
+      const messages: string[] = [];
+      subscriber.on("message", (_channel, message) => messages.push(message));
+      await subscriber.subscribe(`portal-turn-cancel:${portal.id}`);
+
+      try {
+        // The deadline is read from Date.now() once, as the call starts.
+        jest.spyOn(Date, "now").mockReturnValueOnce(Date.now() - 60_000);
+        await expect(
+          PortalTurnGuardService.requestCancel(portal.id, newestId, "u-late")
+        ).rejects.toThrow(/deadline/);
+
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        expect(await getRedisClient().exists(flagKey)).toBe(0);
+        expect(messages).toEqual([]);
+      } finally {
+        await subscriber.quit();
+      }
+    });
+
     it("answers 202 again on a repeat cancel", async () => {
       const { portal, newestId } = await seedPortal("user");
       flagKeys.push(PortalTurnGuardService.turnCancelKey(portal.id, newestId));

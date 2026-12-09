@@ -56,6 +56,8 @@ const {
   FAIL_OPEN_TOKEN,
   TURN_CANCEL_CHANNEL_PREFIX,
 } = await import("../../services/portal-turn-guard.service.js");
+const { REDIS_OP_TIMEOUT_MS } =
+  await import("../../utils/redis-timeout.util.js");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 
@@ -182,30 +184,45 @@ describe("releaseTurnLock", () => {
 // ── requestCancel / cancelRequestedBy (#1244) ────────────────────────
 
 describe("requestCancel", () => {
-  it("sets the cancel flag for the pending turn and publishes on the portal's channel", async () => {
-    mockSet.mockResolvedValue("OK");
-    mockPublish.mockResolvedValue(1);
+  it("sets the cancel flag and publishes on the portal's channel in one script, with a deadline", async () => {
+    mockEval.mockResolvedValue(1);
+    const before = Date.now();
 
     await PortalTurnGuardService.requestCancel("portal-1", "msg-user-1", "u-9");
 
-    expect(mockSet).toHaveBeenCalledWith(
-      "portal-turn-cancel:portal-1:msg-user-1",
-      "u-9",
-      "PX",
-      TURN_LOCK_TTL_MS
-    );
-    expect(mockPublish).toHaveBeenCalledWith(
-      `${TURN_CANCEL_CHANNEL_PREFIX}portal-1`,
+    expect(mockEval).toHaveBeenCalledTimes(1);
+    const [script, numKeys, key, userId, ttl, deadline, channel, message] =
+      mockEval.mock.calls[0];
+    expect(script).toEqual(expect.stringContaining('redis.call("time")'));
+    expect(numKeys).toBe(1);
+    expect(key).toBe("portal-turn-cancel:portal-1:msg-user-1");
+    expect(userId).toBe("u-9");
+    expect(ttl).toBe(TURN_LOCK_TTL_MS);
+    // The deadline is the moment the call gives up.
+    expect(deadline).toBeGreaterThanOrEqual(before + REDIS_OP_TIMEOUT_MS);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + REDIS_OP_TIMEOUT_MS);
+    expect(channel).toBe(`${TURN_CANCEL_CHANNEL_PREFIX}portal-1`);
+    expect(message).toBe(
       JSON.stringify({ messageId: "msg-user-1", cancelledBy: "u-9" })
     );
+    expect(mockSet).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it("throws when Redis fails, so an unrecorded cancel never looks done", async () => {
-    mockSet.mockRejectedValue(new Error("redis down"));
+    mockEval.mockRejectedValue(new Error("redis down"));
 
     await expect(
       PortalTurnGuardService.requestCancel("portal-1", "msg-user-1", "u-9")
     ).rejects.toThrow();
+  });
+
+  it("throws when the script ran past its deadline and wrote nothing", async () => {
+    mockEval.mockResolvedValue(0);
+
+    await expect(
+      PortalTurnGuardService.requestCancel("portal-1", "msg-user-1", "u-9")
+    ).rejects.toThrow(/deadline/);
   });
 });
 
