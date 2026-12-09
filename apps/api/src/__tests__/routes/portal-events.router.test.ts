@@ -13,14 +13,22 @@
  * its unit test.
  */
 
-import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+} from "@jest/globals";
 import request from "supertest";
 import express, { Request, Response, NextFunction } from "express";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
 const mockGetPortal = jest.fn<() => Promise<unknown>>();
-const mockStreamResponse = jest.fn<() => Promise<void>>();
+const mockStreamResponse =
+  jest.fn<(opts: Record<string, unknown>) => Promise<void>>();
 const mockReplayTurn =
   jest.fn<(sse: unknown, msg: unknown, portalId: string) => void>();
 const mockBuildStationContext = jest.fn<() => Promise<unknown>>();
@@ -41,6 +49,9 @@ const mockAcquire = jest.fn<() => Promise<string | null>>();
 const mockRelease = jest.fn<(key: string, token: string) => Promise<void>>();
 const mockWaitForAnswer = jest.fn<() => Promise<unknown>>();
 const mockReleaseSend = jest.fn<(portalId: string) => Promise<void>>();
+const mockRenew = jest.fn<(key: string, token: string) => Promise<boolean>>();
+const HEARTBEAT_MS = 60_000;
+const MAX_DURATION_MS = 15 * 60_000;
 
 jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
   PortalTurnGuardService: {
@@ -49,7 +60,27 @@ jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
     releaseTurnLock: mockRelease,
     waitForAnswer: mockWaitForAnswer,
     releaseSendClaim: mockReleaseSend,
+    renewTurnLock: mockRenew,
   },
+  TURN_LOCK_HEARTBEAT_MS: HEARTBEAT_MS,
+  TURN_MAX_DURATION_MS: MAX_DURATION_MS,
+  TURN_CANCEL_CHANNEL_PREFIX: "portal-turn-cancel:",
+}));
+
+// #1244: the turn's cancel subscriber, a duplicate of the shared client.
+type MessageHandler = (channel: string, message: string) => void;
+let onCancelMessage: MessageHandler | undefined;
+const mockSubscriber = {
+  on: jest.fn((event: string, fn: MessageHandler) => {
+    if (event === "message") onCancelMessage = fn;
+    return mockSubscriber;
+  }),
+  subscribe: jest.fn<(channel: string) => Promise<unknown>>(),
+  unsubscribe: jest.fn<(channel: string) => Promise<unknown>>(),
+  quit: jest.fn<() => Promise<unknown>>(),
+};
+jest.unstable_mockModule("../../utils/redis.util.js", () => ({
+  getRedisClient: () => ({ duplicate: () => mockSubscriber }),
 }));
 
 const mockStationFindById = jest.fn<() => Promise<unknown>>();
@@ -173,6 +204,11 @@ beforeEach(() => {
   mockBuildStationContext.mockResolvedValue({ stationId: "station-1" });
   mockStreamResponse.mockResolvedValue();
   mockRelease.mockResolvedValue();
+  mockRenew.mockResolvedValue(true);
+  onCancelMessage = undefined;
+  mockSubscriber.subscribe.mockResolvedValue(1);
+  mockSubscriber.unsubscribe.mockResolvedValue(1);
+  mockSubscriber.quit.mockResolvedValue("OK");
   mockAccessLoad.mockResolvedValue({
     portal: PORTAL,
     set: { check: mockWriteCheck, can: () => true },
@@ -399,5 +435,147 @@ describe("concurrent reconnect for the same in-flight turn", () => {
     // sendError writes a stream_error event over the SSE body.
     expect(res.text).toContain("stream_error");
     expect(res.text).toContain("still being answered");
+  });
+});
+
+// ── #1244: cancelling the running turn ───────────────────────────────
+
+describe("a running turn's cancel controls (#1244)", () => {
+  type TurnOpts = {
+    abortSignal: AbortSignal;
+    cancelledBy: () => string | undefined;
+  };
+  const turnOpts = () => mockStreamResponse.mock.calls[0][0] as TurnOpts;
+
+  beforeEach(() => {
+    mockGetPortal.mockResolvedValue(pendingTurn);
+    mockAcquire.mockResolvedValue("tok");
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("subscribes to the portal's cancel channel before the turn runs", async () => {
+    await request(app).get(STREAM_URL);
+
+    expect(mockSubscriber.subscribe).toHaveBeenCalledWith(
+      "portal-turn-cancel:portal-1"
+    );
+    expect(mockSubscriber.subscribe.mock.invocationCallOrder[0]).toBeLessThan(
+      mockStreamResponse.mock.invocationCallOrder[0]
+    );
+  });
+
+  it("aborts the turn on a cancel for its message, recording who cancelled", async () => {
+    let seen: { aborted: boolean; reason: unknown; by: unknown } | undefined;
+    mockStreamResponse.mockImplementation(async (opts) => {
+      const { abortSignal, cancelledBy } = opts as unknown as TurnOpts;
+      onCancelMessage!(
+        "portal-turn-cancel:portal-1",
+        JSON.stringify({ messageId: "u1", cancelledBy: "u-9" })
+      );
+      seen = {
+        aborted: abortSignal.aborted,
+        reason: abortSignal.reason,
+        by: cancelledBy(),
+      };
+    });
+
+    await request(app).get(STREAM_URL);
+
+    expect(seen).toEqual({ aborted: true, reason: "cancelled", by: "u-9" });
+  });
+
+  it("ignores a cancel for another message, and a malformed one", async () => {
+    let aborted: boolean | undefined;
+    mockStreamResponse.mockImplementation(async (opts) => {
+      const { abortSignal } = opts as unknown as TurnOpts;
+      onCancelMessage!(
+        "portal-turn-cancel:portal-1",
+        JSON.stringify({ messageId: "u-other", cancelledBy: "u-9" })
+      );
+      onCancelMessage!("portal-turn-cancel:portal-1", "not json");
+      aborted = abortSignal.aborted;
+    });
+
+    await request(app).get(STREAM_URL);
+
+    expect(aborted).toBe(false);
+  });
+
+  it("doesn't abort when the client disconnects", async () => {
+    let release: () => void = () => {};
+    const ended = new Promise<void>((r) => (release = r));
+    mockStreamResponse.mockImplementation(async () => {
+      await ended;
+    });
+
+    const req = request(app).get(STREAM_URL);
+    const pending = req.then(
+      () => undefined,
+      () => undefined
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    req.abort();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(turnOpts().abortSignal.aborted).toBe(false);
+    release();
+    await pending;
+  });
+
+  it("renews the lock with its token on every heartbeat", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    mockStreamResponse.mockImplementation(async () => {
+      jest.advanceTimersByTime(HEARTBEAT_MS * 2);
+    });
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockRenew).toHaveBeenCalledTimes(2);
+    expect(mockRenew).toHaveBeenCalledWith("portal-turn:portal-1:u1", "tok");
+  });
+
+  it("aborts a turn that runs past its time limit as a timeout", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    let reason: unknown;
+    mockStreamResponse.mockImplementation(async (opts) => {
+      jest.advanceTimersByTime(MAX_DURATION_MS);
+      reason = (opts as unknown as TurnOpts).abortSignal.reason;
+    });
+
+    await request(app).get(STREAM_URL);
+
+    expect(reason).toMatchObject({ name: "TimeoutError" });
+  });
+
+  it("cleans up when the turn ends, then releases with its token", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    mockStreamResponse.mockRejectedValue(new Error("boom"));
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockSubscriber.unsubscribe).toHaveBeenCalledWith(
+      "portal-turn-cancel:portal-1"
+    );
+    expect(mockSubscriber.quit).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith("portal-turn:portal-1:u1", "tok");
+    expect(mockSubscriber.quit.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRelease.mock.invocationCallOrder[0]
+    );
+    // Both timers are gone: nothing renews or aborts afterwards.
+    jest.advanceTimersByTime(MAX_DURATION_MS * 2);
+    expect(mockRenew).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it("still runs the turn when the cancel subscription fails", async () => {
+    mockSubscriber.subscribe.mockRejectedValue(new Error("redis down"));
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockStreamResponse).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith("portal-turn:portal-1:u1", "tok");
   });
 });
