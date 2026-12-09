@@ -9,7 +9,8 @@
  * all of that, and the per-org work in #1176-#1181 would miss it.
  *
  * Scans the API source (tests excluded). Only the files in ALLOWED may do
- * those things.
+ * those things, and only `services/ai-providers/` (#1176) may import a
+ * provider package: the AI service reaches providers through its registry.
  */
 import { describe, it, expect } from "@jest/globals";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -22,6 +23,18 @@ const ALLOWED = new Set([
   "services/ai.service.ts",
   "config/ai-models.config.ts",
 ]);
+
+/** Owns every provider package import (#1176). */
+const PROVIDERS_DIR = "services/ai-providers/";
+
+/** The breaches a file may commit, by where it lives. */
+function breachesFor(path: string, source: string): string[] {
+  if (path.startsWith(PROVIDERS_DIR)) return [];
+  const found = violations(path, source);
+  return ALLOWED.has(path)
+    ? found.filter((v) => v.includes("imports the provider package"))
+    : found;
+}
 
 /** The SDK functions that make a model call. */
 const MODEL_CALLS = new Set([
@@ -88,15 +101,26 @@ export function violations(path: string, source: string): string[] {
   return found;
 }
 
-describe("AI provider boundary (#1172)", () => {
+describe("AI provider boundary (#1172, #1176)", () => {
   it("keeps provider packages, provider options and model calls inside the AI service", () => {
     const breaches = sourceFiles(apiSrc).flatMap((file) => {
       const path = relative(apiSrc, file);
-      return ALLOWED.has(path)
-        ? []
-        : violations(path, readFileSync(file, "utf8"));
+      return breachesFor(path, readFileSync(file, "utf8"));
     });
     expect(breaches).toEqual([]);
+  });
+
+  it("lets only ai-providers import a provider package, even in the AI service", () => {
+    const source = 'import { createAnthropic } from "@ai-sdk/anthropic";\n';
+    expect(breachesFor("services/ai.service.ts", source)).toEqual([
+      "services/ai.service.ts:1: imports the provider package @ai-sdk/anthropic",
+    ]);
+    expect(
+      breachesFor("services/ai-providers/anthropic.provider.ts", source)
+    ).toEqual([]);
+    expect(
+      breachesFor("services/ai.service.ts", "f({ providerOptions: {} });\n")
+    ).toEqual([]);
   });
 
   it("flags a provider package import, with its file and line", () => {

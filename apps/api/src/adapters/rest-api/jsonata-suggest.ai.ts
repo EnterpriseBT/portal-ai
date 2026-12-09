@@ -34,8 +34,11 @@ export interface CreateJsonataSuggesterOptions {
   logger?: ReturnType<typeof createLogger>;
 }
 
-const SuggesterResponseSchema = z.object({
-  expression: z.string().min(1),
+/** Portable (#1176): non-empty by refine, which JSON schema doesn't carry. */
+export const SuggesterResponseSchema = z.object({
+  expression: z
+    .string()
+    .refine((s) => s.length > 0, "Expected a non-empty expression"),
 });
 
 /**

@@ -39,15 +39,13 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
-const {
-  AI_CALL_ERROR_MESSAGES,
-  AiCallError,
-  AiService,
-  getAnthropic,
-  buildAnthropicSettings,
-  cacheMarkers,
-} = await import("../../services/ai.service.js");
+const { AI_CALL_ERROR_MESSAGES, AiCallError, AiService, cacheMarkers } =
+  await import("../../services/ai.service.js");
+const { ProviderRegistry } =
+  await import("../../services/ai-providers/provider-registry.js");
 const { environment } = await import("../../environment.js");
+const { resolveAiConfig, setAiConfigForTesting } =
+  await import("../../config/ai-catalog.config.js");
 
 /** The log payloads written under `event`. */
 const logged = (fn: jest.Mock, event: string) =>
@@ -66,40 +64,6 @@ const apiError = (statusCode: number, message = "provider said no") =>
     isRetryable: false,
   });
 
-describe("getAnthropic (#579 lazy client)", () => {
-  it("imports without throwing when ANTHROPIC_API_KEY is absent (lazy)", () => {
-    // The module loaded at the top of this file without constructing a client;
-    // getAnthropic constructs on demand and must not throw with no key.
-    expect(() => getAnthropic()).not.toThrow();
-  });
-
-  it("memoizes the provider (same instance on repeated calls)", () => {
-    expect(getAnthropic()).toBe(getAnthropic());
-  });
-});
-
-describe("buildAnthropicSettings (#567 portability seam)", () => {
-  it("omits baseURL when unset (SDK default unchanged)", () => {
-    const settings = buildAnthropicSettings({
-      ANTHROPIC_API_KEY: "sk-test",
-      ANTHROPIC_BASE_URL: "",
-    });
-
-    expect(settings.apiKey).toBe("sk-test");
-    expect("baseURL" in settings).toBe(false);
-  });
-
-  it("passes baseURL through when set (proxy / gateway seam)", () => {
-    const settings = buildAnthropicSettings({
-      ANTHROPIC_API_KEY: "sk-test",
-      ANTHROPIC_BASE_URL: "https://gateway.example.internal/v1",
-    });
-
-    expect(settings.apiKey).toBe("sk-test");
-    expect(settings.baseURL).toBe("https://gateway.example.internal/v1");
-  });
-});
-
 describe("AiService model roles (#1172)", () => {
   beforeEach(() => {
     logInfo.mockReset();
@@ -115,12 +79,66 @@ describe("AiService model roles (#1172)", () => {
       expect(AiService.resolveModel({ role: "agent" }).attribution).toEqual({
         role: "agent",
         modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
         provider: "anthropic",
         account: "platform",
       });
       expect(
         AiService.resolveModel({ role: "chart_codegen" }).attribution.modelId
       ).toBe("claude-opus-4-8");
+    });
+
+    it("attributes the catalog id, display name and connection type (#1176)", () => {
+      setAiConfigForTesting(
+        resolveAiConfig({
+          AI_CONNECTIONS: JSON.stringify([
+            {
+              id: "gw",
+              type: "openai-compatible",
+              baseURL: "http://gw.internal/v1",
+            },
+          ]),
+          AI_MODEL_CATALOG: JSON.stringify([
+            {
+              id: "llama",
+              connection: "gw",
+              model: "meta-llama/Llama-3.3-70B-Instruct",
+              displayName: "Llama 3.3 70B",
+              roles: [
+                "agent",
+                "chart_codegen",
+                "spreadsheet_interpret",
+                "api_field_classifier",
+                "api_transform_suggester",
+                "view_filter_suggester",
+              ],
+              capabilities: {
+                tools: true,
+                streaming: true,
+                structuredOutput: "json",
+                contextTokens: 128000,
+              },
+            },
+          ]),
+          AI_MODEL_AGENT: "llama",
+          AI_MODEL_CHART_CODEGEN: "llama",
+          AI_MODEL_SPREADSHEET_INTERPRET: "llama",
+          AI_MODEL_API_FIELD_CLASSIFIER: "llama",
+          AI_MODEL_API_TRANSFORM_SUGGESTER: "llama",
+          AI_MODEL_VIEW_FILTER_SUGGESTER: "llama",
+        }).config
+      );
+      try {
+        expect(AiService.resolveModel({ role: "agent" }).attribution).toEqual({
+          role: "agent",
+          modelId: "llama",
+          displayName: "Llama 3.3 70B",
+          provider: "openai-compatible",
+          account: "platform",
+        });
+      } finally {
+        setAiConfigForTesting(undefined);
+      }
     });
 
     it("maps chart_codegen's reasoning to Anthropic thinking and effort, and no other role's", () => {
@@ -252,6 +270,8 @@ describe("AiService model roles (#1172)", () => {
       expect((err as Error).message).toBe(AI_CALL_ERROR_MESSAGES.cancelled);
       expect(logged(logWarn, "ai.error")[0]).toMatchObject({
         kind: "cancelled",
+        modelId: expect.any(String),
+        provider: "anthropic",
       });
     });
 
@@ -356,6 +376,7 @@ describe("AiService model roles (#1172)", () => {
       expect(attribution).toEqual({
         role: "agent",
         modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
         provider: "anthropic",
         account: "platform",
       });
@@ -443,6 +464,7 @@ describe("AiService model roles (#1172)", () => {
       [529, "unavailable"],
       [401, "auth"],
       [403, "auth"],
+      [404, "auth"],
       [400, "provider_error"],
       [500, "provider_error"],
     ])("classifies HTTP %i as %s", (status, expected) => {
@@ -453,6 +475,13 @@ describe("AiService model roles (#1172)", () => {
       expect(AI_CALL_ERROR_MESSAGES.cancelled).toBe(
         "The request was cancelled."
       );
+    });
+
+    it("classifies a missing AWS identity (Bedrock's credential chain) as auth", () => {
+      const err = Object.assign(new Error("Could not load credentials"), {
+        name: "CredentialsProviderError",
+      });
+      expect(kind(err)).toBe("auth");
     });
 
     it("classifies timeouts and aborts", () => {
@@ -918,6 +947,64 @@ describe("Prompt caching (#1226)", () => {
       expect(call.providerOptions).toEqual({
         anthropic: { thinking: { type: "adaptive" }, effort: "high" },
       });
+    });
+
+    // #1176: the connection type's mapper decides both.
+    it("sends no cache markers when the connection's marker is null", async () => {
+      const anthropic = ProviderRegistry.mapper("anthropic");
+      ProviderRegistry.setMapperForTesting("anthropic", {
+        ...anthropic,
+        cacheMarker: () => null,
+      });
+      try {
+        const agent = mockStreamModel([textStep("ok")]);
+        AiService.setModelForTesting("agent", agent);
+        const { result } = AiService.stream({
+          role: "agent",
+          system: "base prompt",
+          messages: history,
+          tools,
+          settledMessages: 3,
+        });
+        await drain(result);
+        expect(cacheMarks(agent.doStreamCalls[0])).toEqual([]);
+        const call = agent.doStreamCalls[0] as unknown as {
+          tools: Array<{ providerOptions?: unknown }>;
+          prompt: Array<{ providerOptions?: unknown }>;
+        };
+        for (const part of [...call.tools, ...call.prompt]) {
+          expect(part.providerOptions).toBeUndefined();
+        }
+      } finally {
+        ProviderRegistry.setMapperForTesting("anthropic", undefined);
+      }
+    });
+
+    it("sends no providerOptions when the connection drops the role's reasoning", async () => {
+      const anthropic = ProviderRegistry.mapper("anthropic");
+      ProviderRegistry.setMapperForTesting("anthropic", {
+        ...anthropic,
+        reasoning: () => null,
+      });
+      try {
+        expect(
+          AiService.resolveModel({ role: "chart_codegen" }).callSettings
+        ).not.toHaveProperty("providerOptions");
+        const model = mockTextModel("x");
+        AiService.setModelForTesting("chart_codegen", model);
+        await AiService.generateText({
+          role: "chart_codegen",
+          system: "sys",
+          prompt: "p",
+        });
+        expect(model.doGenerateCalls[0].providerOptions).toBeUndefined();
+        // The cache marker still goes on: reasoning and caching are separate.
+        expect(cacheMarks(model.doGenerateCalls[0])).toEqual([
+          { at: "system:0", ttl: "5m" },
+        ]);
+      } finally {
+        ProviderRegistry.setMapperForTesting("anthropic", undefined);
+      }
     });
 
     it("logs null cache writes when the provider reports none", async () => {

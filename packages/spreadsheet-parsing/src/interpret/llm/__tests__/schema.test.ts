@@ -1,4 +1,5 @@
 import { describe, it, expect } from "@jest/globals";
+import { z } from "zod";
 
 import {
   AxisNameRecommenderResponseSchema,
@@ -19,16 +20,72 @@ describe("ClassifierResponseSchema", () => {
           sourceHeader: "misc",
           columnDefinitionId: null,
           confidence: 0,
+          rationale: null,
         },
       ],
     });
     expect(out.success).toBe(true);
   });
 
+  // #1176: every property is required (portable across providers), so a
+  // missing rationale is sent as null rather than omitted.
+  it("requires rationale, accepting null", () => {
+    const entry = {
+      sourceHeader: "a",
+      columnDefinitionId: null,
+      confidence: 0,
+    };
+    expect(
+      ClassifierResponseSchema.safeParse({ classifications: [entry] }).success
+    ).toBe(false);
+    expect(
+      ClassifierResponseSchema.safeParse({
+        classifications: [{ ...entry, rationale: null }],
+      }).success
+    ).toBe(true);
+  });
+
+  it("still rejects an empty sourceHeader or columnDefinitionId", () => {
+    const ok = {
+      sourceHeader: "a",
+      columnDefinitionId: "col-a",
+      confidence: 1,
+      rationale: null,
+    };
+    for (const bad of [
+      { ...ok, sourceHeader: "" },
+      { ...ok, columnDefinitionId: "" },
+    ]) {
+      expect(
+        ClassifierResponseSchema.safeParse({ classifications: [bad] }).success
+      ).toBe(false);
+    }
+  });
+
+  it("emits a portable JSON schema: nullable fields, no minLength, all required", () => {
+    const item = (
+      z.toJSONSchema(ClassifierResponseSchema) as unknown as {
+        properties: { classifications: { items: Record<string, unknown> } };
+      }
+    ).properties.classifications.items;
+    expect(item.required).toEqual([
+      "sourceHeader",
+      "columnDefinitionId",
+      "confidence",
+      "rationale",
+    ]);
+    expect(JSON.stringify(item)).not.toMatch(/minLength|oneOf|allOf/);
+  });
+
   it("accepts confidence outside [0, 1] (clamping happens on receipt)", () => {
     const out = ClassifierResponseSchema.safeParse({
       classifications: [
-        { sourceHeader: "x", columnDefinitionId: "id", confidence: 1.1 },
+        {
+          sourceHeader: "x",
+          columnDefinitionId: "id",
+          confidence: 1.1,
+          rationale: null,
+        },
       ],
     });
     expect(out.success).toBe(true);

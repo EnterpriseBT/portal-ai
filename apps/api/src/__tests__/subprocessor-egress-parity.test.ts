@@ -65,6 +65,11 @@ const EGRESS: Record<string, SubprocessorId> = {
   AI_MODEL_API_TRANSFORM_SUGGESTER: "anthropic",
   AI_MODEL_VIEW_FILTER_SUGGESTER: "anthropic",
   AI_PROMPT_CACHING: "anthropic",
+  // #1176: the catalog's connections; the SaaS sets none, so every call
+  // stays on the implicit Anthropic connection.
+  AI_CONNECTIONS: "anthropic",
+  AI_MODEL_CATALOG: "anthropic",
+  AI_BYO_POLICY: "anthropic",
 
   TAVILY_API_KEY: "tavily",
   GEOCODING_API_KEY: "mapbox",

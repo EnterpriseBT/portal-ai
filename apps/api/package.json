@@ -48,11 +48,17 @@
     "fixtures:demo": "tsx src/scripts/generate-demo-fixtures.ts"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.58",
+    "@ai-sdk/amazon-bedrock": "^4.0.222",
+    "@ai-sdk/anthropic": "^3.0.146",
+    "@ai-sdk/azure": "^3.0.158",
+    "@ai-sdk/google-vertex": "^4.0.241",
+    "@ai-sdk/openai": "^3.0.147",
+    "@ai-sdk/openai-compatible": "^2.0.96",
     "@aws-sdk/client-marketplace-entitlement-service": "^3.1135.0",
     "@aws-sdk/client-s3": "^3.1033.0",
     "@aws-sdk/client-secrets-manager": "^3.1125.0",
     "@aws-sdk/client-sesv2": "^3.1185.0",
+    "@aws-sdk/credential-provider-node": "3.972.83",
     "@aws-sdk/s3-request-presigner": "^3.1033.0",
     "@portalai/core": "*",
     "@tavily/core": "^0.4.0",
@@ -94,6 +100,8 @@
   "devDependencies": {
     "@jest/test-sequencer": "^29.7.0",
     "@readme/openapi-parser": "^7.0.1",
+    "@smithy/eventstream-codec": "4.2.14",
+    "@smithy/util-utf8": "4.5.2",
     "@types/chardet": "^0.8.3",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",

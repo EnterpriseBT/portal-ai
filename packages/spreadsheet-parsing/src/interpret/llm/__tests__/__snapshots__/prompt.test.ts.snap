@@ -32,5 +32,5 @@ Emit confidence in [0, 1] and a short rationale.
   label: "First Name"
   normalizedKey: "first_name"
 
-Return JSON that validates \`ClassifierResponseSchema\`: { classifications: [{ sourceHeader, columnDefinitionId, confidence, rationale? }] }."
+Return JSON that validates \`ClassifierResponseSchema\`: { classifications: [{ sourceHeader, columnDefinitionId, confidence, rationale }] } (rationale may be null)."
 `;

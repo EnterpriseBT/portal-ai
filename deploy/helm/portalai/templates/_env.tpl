@@ -49,6 +49,7 @@ PUBLIC_API_BASE_URL: {{ $ingressOrigin | quote }}
 {{- end }}
 {{- end }}
 {{- include "portalai.emailConfig" . }}
+{{- include "portalai.aiConfig" . }}
 {{- end }}
 
 {{- /*
@@ -81,6 +82,40 @@ provider, or "off", nothing renders and email is off.
 {{- if and $value (not (hasKey $.Values.config $key)) }}
 {{ $key }}: {{ $value | quote }}
 {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /*
+AI providers (#1176): `ai.*` as the API's env. The lists render as JSON only
+when non-empty, the BYO policy only when enabled, each roleDefaults key as its
+AI_MODEL_<ROLE>. Nothing set renders nothing, and the API keeps its built-in
+Anthropic catalog. A key already in `config` keeps that value. Connections name
+the env var holding a secret (in `secrets`), never the secret itself.
+*/ -}}
+{{- define "portalai.aiConfig" -}}
+{{- $a := .Values.ai | default dict }}
+{{- $env := dict }}
+{{- with $a.connections }}
+{{- $_ := set $env "AI_CONNECTIONS" (toJson .) }}
+{{- end }}
+{{- with $a.catalog }}
+{{- $_ := set $env "AI_MODEL_CATALOG" (toJson .) }}
+{{- end }}
+{{- $byo := $a.byoPolicy | default dict }}
+{{- if $byo.enabled }}
+{{- $_ := set $env "AI_BYO_POLICY" (toJson (dict "enabled" true "connectionTypes" ($byo.connectionTypes | default list))) }}
+{{- end }}
+{{- range $role, $id := ($a.roleDefaults | default dict) }}
+{{- $_ := set $env (printf "AI_MODEL_%s" (upper $role)) $id }}
+{{- end }}
+{{- with $a.promptCaching }}
+{{- $_ := set $env "AI_PROMPT_CACHING" . }}
+{{- end }}
+{{- range $key := keys $env | sortAlpha }}
+{{- $value := get $env $key }}
+{{- if and $value (not (hasKey $.Values.config $key)) }}
+{{ $key }}: {{ $value | quote }}
 {{- end }}
 {{- end }}
 {{- end }}

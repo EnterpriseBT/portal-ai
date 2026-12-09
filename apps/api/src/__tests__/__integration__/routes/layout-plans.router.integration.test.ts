@@ -116,6 +116,8 @@ jest.unstable_mockModule("../../../services/s3.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { AiCallError, AI_CALL_ERROR_MESSAGES } =
+  await import("../../../services/ai.service.js");
 // Dynamic import so this lands AFTER `jest.unstable_mockModule` has
 // registered the redis / S3 / auth0 / interpret mocks above. A static
 // import would resolve before any mocks register, which leaves the
@@ -552,6 +554,32 @@ describe("Layout Plans Draft Router", () => {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INTERPRET_FAILED);
       expect(res.body.message).toMatch(/^UNKNOWN_SHEET: .*"Nope"/);
+    });
+
+    // #1176 (adversarial F2): a failed model call keeps its fixed copy, so
+    // the user learns whether to retry or contact an administrator.
+    it("answers a failed model call with 502 and the AI service's fixed copy", async () => {
+      mockAnalyze.mockRejectedValue(
+        new AiCallError("spreadsheet_interpret", "auth", {
+          cause: new Error("Incorrect API key provided: sk-SECRET"),
+        })
+      );
+      const uploadSessionId = await seedUploadSession(
+        db as Db,
+        organizationId,
+        makeWorkbook(),
+        userId
+      );
+
+      const res = await request(app)
+        .post("/api/layout-plans/interpret")
+        .set("Authorization", "Bearer test-token")
+        .send({ uploadSessionId, regionHints: [] });
+
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INTERPRET_FAILED);
+      expect(res.body.message).toBe(AI_CALL_ERROR_MESSAGES.auth);
+      expect(JSON.stringify(res.body)).not.toContain("sk-SECRET");
     });
 
     it("answers any other interpret failure with a generic 500", async () => {
