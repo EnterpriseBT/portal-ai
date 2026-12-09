@@ -1172,17 +1172,16 @@ describe("a subscribe card needs a price before any write (#1251)", () => {
 });
 
 describe("--allowed-models ids outside the built-in catalog warn (#1253)", () => {
-  it("unknownModelWarnings names each unknown id with its role", () => {
+  it("unknownModelWarnings: one line per unknown id, naming its roles", () => {
     const w = unknownModelWarnings({
-      agent: ["claude-opsu-4-8", "claude-opus-4-8"],
-      chart_codegen: ["my-custom-model"],
+      agent: ["claude-opsu-4-8", "claude-opus-4-8", "claude-opsu-4-8"],
+      chart_codegen: ["claude-opsu-4-8", "my-custom-model"],
     });
     expect(w).toHaveLength(2);
-    expect(w[0]).toMatch(/claude-opsu-4-8/);
-    expect(w[0]).toMatch(/agent/);
-    expect(w[1]).toMatch(/my-custom-model/);
-    expect(w[1]).toMatch(/chart_codegen/);
-    expect(w[0]).toMatch(/catalog/);
+    expect(w[0]).toMatch(/"claude-opsu-4-8" \(agent, chart_codegen\)/);
+    expect(w[1]).toMatch(/"my-custom-model" \(chart_codegen\)/);
+    // Says it can't see the env's own catalog.
+    expect(w[0]).toMatch(/built-in list only/);
   });
 
   it("built-in ids, {} and no flag → none", () => {
@@ -1235,6 +1234,44 @@ describe("--allowed-models ids outside the built-in catalog warn (#1253)", () =>
       { store: factory as never, warn }
     );
     expect(good).not.toHaveProperty("warnings");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("#1253 review: warnings come before the guard and the write", () => {
+  it("create: the warning prints even when the store never opens", async () => {
+    const factory = jest.fn(async () => {
+      throw new Error("store down");
+    });
+    const warn = jest.fn<(line: string) => void>();
+    await tierCreate(
+      local as never,
+      {
+        slug: "acme",
+        displayName: "Acme",
+        allowedModels: { agent: ["claude-opsu-4-8"] },
+      },
+      { yes: true },
+      { store: factory as never, warn }
+    ).catch(() => undefined);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("update: the warning prints before a guard refusal", async () => {
+    mocks.assertOperationAllowed.mockImplementationOnce(() => {
+      throw Object.assign(new Error("needs --yes"), {
+        code: "ENV_CONFIRMATION_REQUIRED",
+      });
+    });
+    const { factory } = fakeWriteStore([standardRow({ slug: "acme" })]);
+    const warn = jest.fn<(line: string) => void>();
+    const err = await tierUpdate(
+      appDev as never,
+      { slug: "acme", allowedModels: { agent: ["claude-opsu-4-8"] } },
+      {},
+      { store: factory as never, warn }
+    ).catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe("ENV_CONFIRMATION_REQUIRED");
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

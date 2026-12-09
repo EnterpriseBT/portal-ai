@@ -476,25 +476,31 @@ export interface TierWriteDeps {
 }
 
 /**
- * One line per `--allowed-models` id outside the built-in catalog (#1253).
- * The API ignores an id its catalog lacks, so a typo would silently serve
- * the default; an install's own catalog may hold more, so this warns and the
- * id is still stored.
+ * One line per `--allowed-models` id outside the built-in catalog (#1253),
+ * naming every role it was given for. The API ignores an id its catalog
+ * lacks, so a typo would silently serve the default. The CLI can't see an
+ * env's own catalog (`AI_MODEL_CATALOG`, which replaces the built-in one),
+ * so this only checks the built-in list, says so, and never blocks.
  */
 export function unknownModelWarnings(
   allowedModels: AllowedModels | undefined
 ): string[] {
   if (!allowedModels) return [];
-  return Object.entries(allowedModels).flatMap(([role, ids]) =>
-    (ids ?? [])
-      .filter((id) => !BUILTIN_AI_MODEL_IDS.includes(id))
-      .map(
-        (id) =>
-          `"${id}" (${role}) isn't in the built-in model catalog (${BUILTIN_AI_MODEL_IDS.join(", ")}); the API ignores it unless this env's own catalog lists it`
-      )
+  const rolesById = new Map<string, string[]>();
+  for (const [role, ids] of Object.entries(allowedModels)) {
+    for (const id of new Set(ids ?? [])) {
+      if (BUILTIN_AI_MODEL_IDS.includes(id)) continue;
+      rolesById.set(id, [...(rolesById.get(id) ?? []), role]);
+    }
+  }
+  return [...rolesById].map(
+    ([id, roles]) =>
+      `"${id}" (${roles.join(", ")}) isn't a built-in model id; the API ignores it unless the env's catalog lists it (checked against the built-in list only: ${BUILTIN_AI_MODEL_IDS.join(", ")})`
   );
 }
 
+/** Print the warnings now, before the env guard or any write, and return
+ *  what the result carries. */
 function emitWarnings(
   input: TierWriteInput,
   deps: TierWriteDeps
@@ -595,6 +601,7 @@ export async function tierCreate(
   if (input.cta === "subscribe" && !input.stripePriceId) {
     throw new TierSubscribeNeedsPriceError(input.slug);
   }
+  const warned = emitWarnings(input, deps);
   return withTierStore(def, opts, deps, async (store, rows) => {
     if (rows.some((r) => r.slug === input.slug)) {
       throw new TierAlreadyExistsError(input.slug);
@@ -611,7 +618,7 @@ export async function tierCreate(
         visibleToOrganizationId: values.visibleToOrganizationId,
       },
     });
-    return { slug: input.slug, action: "insert", ...emitWarnings(input, deps) };
+    return { slug: input.slug, action: "insert", ...warned };
   });
 }
 
@@ -627,6 +634,7 @@ export async function tierUpdate(
   fields: string[];
   warnings?: string[];
 }> {
+  const warned = emitWarnings(input, deps);
   return withTierStore(def, opts, deps, async (store, rows) => {
     const row = rows.find((r) => r.slug === input.slug);
     if (!row) {
@@ -657,7 +665,7 @@ export async function tierUpdate(
       slug: input.slug,
       action: "update",
       fields,
-      ...emitWarnings(input, deps),
+      ...warned,
     };
   });
 }
