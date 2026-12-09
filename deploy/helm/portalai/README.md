@@ -252,7 +252,12 @@ OpenAI-compatible server).
   identity on GKE). `openai`: `apiKeyEnv`, optional `baseURL` and
   `organization`. `openai-compatible`: `baseURL`, optional `apiKeyEnv`. Put
   each named key in `secrets` (or `existingSecret`); a named variable that's
-  unset refuses boot.
+  unset refuses boot, and so does one holding the platform's own secrets
+  (`DATABASE_URL`, `REDIS_URL`, `ENCRYPTION_KEY`, `AUTH0_*`, `STRIPE_*`…),
+  which would otherwise go to the provider as its key. An `anthropic` or
+  `openai` connection without `baseURL` goes to that vendor's API:
+  `ANTHROPIC_BASE_URL` applies only to the built-in connection, and
+  `OPENAI_BASE_URL` to none.
 - **Bedrock identity.** On EKS, give the API's service account an IAM role
   (IRSA) allowed `bedrock:InvokeModel` and
   `bedrock:InvokeModelWithResponseStream` on the inference profiles you list.

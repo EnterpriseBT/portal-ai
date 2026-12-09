@@ -387,6 +387,41 @@ describe.each(CASES)("$type", (c) => {
   });
 });
 
+describe("a stray SDK base-URL variable (adversarial F3)", () => {
+  // The SDKs read these when no baseURL is passed; a connection that sets
+  // none must still go to its vendor, and its key with it.
+  beforeEach(() => {
+    process.env.ANTHROPIC_BASE_URL = "https://stray.test/v1";
+    process.env.OPENAI_BASE_URL = "https://stray.test/v1";
+  });
+  afterEach(() => {
+    delete process.env.ANTHROPIC_BASE_URL;
+    delete process.env.OPENAI_BASE_URL;
+  });
+
+  it("sends an explicit anthropic connection to Anthropic's API", async () => {
+    useConnection(
+      { id: "anthropic", type: "anthropic", apiKeyEnv: KEY_VAR },
+      "claude-sonnet-4-6"
+    );
+    stub = stubEndpoint(() => anthropicText("hello"));
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    await AiService.generateText({ role: "chart_codegen", prompt: "p" });
+    expect(stub.requests[0].url).toBe("https://api.anthropic.com/v1/messages");
+  });
+
+  it("sends an openai connection to OpenAI's API", async () => {
+    useConnection(
+      { id: "oa", type: "openai", apiKeyEnv: KEY_VAR },
+      "gpt-5-2025-08-07"
+    );
+    stub = stubEndpoint(() => responsesText("hello"));
+    ProviderRegistry.setFetchForTesting(stub.fetch);
+    await AiService.generateText({ role: "chart_codegen", prompt: "p" });
+    expect(stub.requests[0].url).toBe("https://api.openai.com/v1/responses");
+  });
+});
+
 describe("every role on one in-cluster endpoint (case 16)", () => {
   const realFetch = globalThis.fetch;
 

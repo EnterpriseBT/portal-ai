@@ -645,6 +645,37 @@ describe("byoOnly (case 7)", () => {
   });
 });
 
+describe("a refused catalog (adversarial F4)", () => {
+  it("reports the catalog alone, not the role defaults against the built-in ids", () => {
+    const message = problemsOf({
+      AI_MODEL_CATALOG: JSON.stringify([
+        {
+          id: "Claude-x",
+          connection: "anthropic",
+          model: "claude-sonnet-4-6",
+          displayName: "X",
+          roles: ["agent"],
+          capabilities: {
+            tools: true,
+            streaming: true,
+            structuredOutput: "native",
+            contextTokens: 200000,
+          },
+        },
+      ]),
+      AI_MODEL_AGENT: "Claude-x",
+    });
+    expect(message).toContain("AI_MODEL_CATALOG is invalid at 0.id");
+    expect(message).not.toContain("not a known model");
+  });
+
+  it("still reports an empty role variable", () => {
+    expect(
+      problemsOf({ AI_MODEL_CATALOG: "not json", AI_MODEL_AGENT: " " })
+    ).toContain("AI_MODEL_AGENT is set but empty.");
+  });
+});
+
 describe("named secrets (case 8)", () => {
   it.each([
     [{ id: "oa", type: "openai", apiKeyEnv: "OA_KEY" }, "OA_KEY"],
@@ -715,6 +746,97 @@ describe("named secrets (case 8)", () => {
       expect(message).not.toContain("/etc/keys");
     }
   );
+
+  it.each([
+    [
+      "openai-compatible",
+      {
+        id: "gw",
+        type: "openai-compatible",
+        baseURL: "http://gw",
+        apiKeyEnv: "DATABASE_URL",
+      },
+      "DATABASE_URL",
+    ],
+    [
+      "openai",
+      { id: "oa", type: "openai", apiKeyEnv: "STRIPE_SECRET_KEY" },
+      "STRIPE_SECRET_KEY",
+    ],
+    [
+      "anthropic",
+      { id: "an", type: "anthropic", apiKeyEnv: "AUTH0_CLIENT_SECRET" },
+      "AUTH0_CLIENT_SECRET",
+    ],
+    [
+      "azure",
+      {
+        id: "az",
+        type: "azure",
+        resourceName: "r",
+        apiKeyEnv: "ENCRYPTION_KEY",
+      },
+      "ENCRYPTION_KEY",
+    ],
+    [
+      "bedrock",
+      {
+        id: "aws",
+        type: "bedrock",
+        region: "us-east-1",
+        accessKeyIdEnv: "AWS_ID",
+        secretAccessKeyEnv: "REDIS_URL",
+      },
+      "REDIS_URL",
+    ],
+    [
+      "vertex",
+      {
+        id: "gc",
+        type: "vertex",
+        project: "p",
+        location: "us-east5",
+        credentialsJsonEnv: "TAVILY_API_KEY",
+      },
+      "TAVILY_API_KEY",
+    ],
+  ])(
+    "refuses a %s connection that names a platform secret, set or not (adversarial F1)",
+    (_, c, variable) => {
+      const message = problemsOf({
+        [variable]: "postgres://user:SECRETVALUE@db/app",
+        AWS_ID: "AKIA",
+        AI_CONNECTIONS: JSON.stringify([c]),
+      });
+      expect(message).toContain(
+        `names ${variable} for its credential, which holds one of the platform's own secrets.`
+      );
+      expect(message).not.toContain("SECRETVALUE");
+    }
+  );
+
+  it("still accepts ANTHROPIC_API_KEY and the AWS variables as provider credentials", () => {
+    expect(() =>
+      resolveAiConfig(
+        {
+          ANTHROPIC_API_KEY: "sk-ant",
+          AWS_ACCESS_KEY_ID: "AKIA",
+          AWS_SECRET_ACCESS_KEY: "s",
+          AI_CONNECTIONS: JSON.stringify([
+            { id: "anthropic", type: "anthropic" },
+            {
+              id: "aws",
+              type: "bedrock",
+              region: "us-east-1",
+              accessKeyIdEnv: "AWS_ACCESS_KEY_ID",
+              secretAccessKeyEnv: "AWS_SECRET_ACCESS_KEY",
+            },
+          ]),
+        },
+        NOW
+      )
+    ).not.toThrow();
+  });
 
   it("names the variable, never a value", () => {
     const message = problemsOf({

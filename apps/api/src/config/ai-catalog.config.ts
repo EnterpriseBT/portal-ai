@@ -352,12 +352,49 @@ function parseJsonVar<S extends z.ZodType>(
   return parsed.data;
 }
 
+/** Variables holding the platform's own secrets, or another vendor's key.
+ *  A connection naming one would send it to the AI provider's host as its
+ *  credential (#1176, adversarial F1), so boot refuses it. */
+export const PLATFORM_SECRET_VARIABLES: ReadonlySet<string> = new Set([
+  "DATABASE_URL",
+  "MIGRATE_DATABASE_URL",
+  "MIGRATE_DATABASE_PASSWORD",
+  "REDIS_URL",
+  "ENCRYPTION_KEY",
+  "OAUTH_STATE_SECRET",
+  "SYSTEM_ID",
+  "STRIPE_SECRET_KEY",
+  "STRIPE_WEBHOOK_SECRET",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+  "MICROSOFT_OAUTH_CLIENT_SECRET",
+  "SMTP_PASSWORD",
+  "GITHUB_DISPATCH_TOKEN",
+  "TAVILY_API_KEY",
+  "GEOCODING_API_KEY",
+  "GOOGLE_PICKER_API_KEY",
+]);
+const PLATFORM_SECRET_PREFIXES = ["AUTH0_", "STRIPE_", "SMTP_", "DATABASE_"];
+
+/** Whether `name` holds one of the platform's own secrets. */
+export function isPlatformSecretVariable(name: string): boolean {
+  return (
+    PLATFORM_SECRET_VARIABLES.has(name) ||
+    PLATFORM_SECRET_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
 /** The secret variables an explicit connection names, required ones first. */
 function secretProblems(c: AiConnection, env: AiConfigEnv): string[] {
   const unset = (name: string | undefined): boolean =>
     name !== undefined && !env[name]?.trim();
   const problems: string[] = [];
   const need = (name: string | undefined) => {
+    if (name !== undefined && isPlatformSecretVariable(name)) {
+      problems.push(
+        `Connection "${c.id}" names ${name} for its credential, which holds one of the platform's own secrets. Give the provider's credential its own variable.`
+      );
+      return;
+    }
     if (unset(name)) {
       problems.push(
         `Connection "${c.id}" names ${name} for its credential, but ${name} is not set.`
@@ -459,12 +496,17 @@ export function resolveAiConfig(
   for (const c of explicit) connections.set(c.id, c);
 
   // Catalog: a configured one replaces the default entirely.
+  const beforeCatalog = problems.length;
   const configured = parseJsonVar(
     env,
     AI_MODEL_CATALOG_ENV_VAR,
     z.array(AiCatalogEntrySchema).min(1),
     problems
   );
+  // A refused AI_MODEL_CATALOG is already reported; checking role defaults
+  // against the built-in catalog it falls back to would add a false
+  // "not a known model" line naming the built-in ids (adversarial F4).
+  const catalogRefused = problems.length > beforeCatalog;
   const catalog: readonly AiCatalogEntry[] = configured ?? DEFAULT_CATALOG;
   for (const id of duplicates(catalog.map((e) => e.id))) {
     problems.push(
@@ -523,6 +565,7 @@ export function resolveAiConfig(
       }
     }
     roleDefaults[role] = id;
+    if (catalogRefused) continue;
     const source =
       raw !== undefined
         ? `${variable} is "${raw}", which`

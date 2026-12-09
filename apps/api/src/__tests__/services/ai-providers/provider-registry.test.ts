@@ -164,7 +164,7 @@ describe("buildAnthropicSettings (#567 gateway seam)", () => {
       { env }
     );
     expect(settings.apiKey).toBe("sk-test");
-    expect("baseURL" in settings).toBe(false);
+    expect(settings.baseURL).toBe("https://api.anthropic.com/v1");
     expect("fetch" in settings).toBe(false);
   });
 

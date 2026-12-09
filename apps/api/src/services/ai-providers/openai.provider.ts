@@ -47,11 +47,15 @@ export function openAiFamilyMapper(
   return { ...mapper, drops: (entry) => droppedSettings(type, mapper, entry) };
 }
 
+/** OpenAI's API, sent explicitly: left unset, the SDK would read
+ *  `OPENAI_BASE_URL` from the process and send the key there (#1176). */
+export const OPENAI_API_BASE_URL = "https://api.openai.com/v1";
+
 export const openAiAdapter: ProviderAdapter<OpenAiConnection> = {
   build(connection, options) {
     const provider = createOpenAI({
       apiKey: options.env[connection.apiKeyEnv],
-      ...(connection.baseURL ? { baseURL: connection.baseURL } : {}),
+      baseURL: connection.baseURL ?? OPENAI_API_BASE_URL,
       ...(connection.organization
         ? { organization: connection.organization }
         : {}),
