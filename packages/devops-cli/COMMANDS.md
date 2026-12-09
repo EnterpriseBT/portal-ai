@@ -8,7 +8,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 |---|---|
 | 0 | success |
 | 1 | unclassified error |
-| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
+| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; a blank `--stripe-price-id`; `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
 | 3 | `ENV_NOT_CONFIGURED` — unknown env, unknown catalog key, or missing local config |
 | 4 | `ENV_NOT_AUTHORIZED` — AWS credentials absent/expired or IAM-denied |
 | 5 | `ENV_CONFIRMATION_REQUIRED` — missing `--yes` and/or `--confirm-prod` |
@@ -17,7 +17,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 | 8 | not-found family — `TIER_APPLY_MISSING_PRICES` (a declared tier's Stripe lookup key resolves to no price; `tier apply` fails closed before any DB write) or `TIER_NOT_FOUND` (`tier update`/`tier description` target a slug that doesn't exist). Mirrors admin-cli's 8. |
 | 9 | conflict family — `TIER_ALREADY_EXISTS` (`tier create` targets a slug that already exists). Mirrors admin-cli's 9. |
 
-`--json` errors: `{"error":{"code":"<CODE>","message":"<human text>"}}` on stdout, exit code as above.
+`--json` errors: `{"error":{"code":"<CODE>","message":"<human text>"}}` on stdout, exit code as above. A usage error (exit 2) from flag parsing carries `"code":"USAGE"` (#1251); without `--json`, its message goes to stderr only.
 
 ## Guard classes
 

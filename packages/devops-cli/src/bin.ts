@@ -59,6 +59,7 @@ import {
   tierUpdate,
   tierDescription,
   parseEnumFlag,
+  parseNonBlankFlag,
   type TierApplyResult,
 } from "./commands/tier.js";
 import {
@@ -452,7 +453,11 @@ export function buildProgram(): Command {
         "hard-deny | soft-alert (default: hard-deny)",
         parseEnumFlag(OverageSchema)
       )
-      .option("--stripe-price-id <id>", "for a subscribe custom tier")
+      .option(
+        "--stripe-price-id <id>",
+        "for a subscribe custom tier",
+        parseNonBlankFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierCreate(def, writeInput(o), flags(o)))
   );
@@ -475,7 +480,7 @@ export function buildProgram(): Command {
         "hard-deny | soft-alert",
         parseEnumFlag(OverageSchema)
       )
-      .option("--stripe-price-id <id>", "Stripe price id")
+      .option("--stripe-price-id <id>", "Stripe price id", parseNonBlankFlag)
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierUpdate(def, writeInput(o), flags(o)))
   );
@@ -650,6 +655,16 @@ export async function runCli(argv: string[]): Promise<number> {
         err.code === "commander.version"
       )
         return 0;
+      // The contract puts the --json error envelope on stdout; commander
+      // has already written its message to stderr.
+      if (argv.includes("--json")) {
+        process.stdout.write(
+          `${jsonError({
+            code: "USAGE",
+            message: err.message.replace(/^error: /, ""),
+          })}\n`
+        );
+      }
       return 2; // usage errors
     }
     process.stderr.write(`error: ${(err as Error)?.message}\n`);

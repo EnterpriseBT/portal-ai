@@ -489,14 +489,16 @@ export async function tierCreate(
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
 ): Promise<{ slug: string; action: "insert" }> {
+  // Flags alone decide this for a new row, so refuse before the env guard
+  // or any connection (an update needs the stored row; see tierUpdate).
+  if (input.cta === "subscribe" && !input.stripePriceId) {
+    throw new TierSubscribeNeedsPriceError(input.slug);
+  }
   return withTierStore(def, opts, deps, async (store, rows) => {
     if (rows.some((r) => r.slug === input.slug)) {
       throw new TierAlreadyExistsError(input.slug);
     }
     const values = buildTierCreateValues(input);
-    if (values.cta === "subscribe" && !values.stripePriceId) {
-      throw new TierSubscribeNeedsPriceError(input.slug);
-    }
     await store.createTier(values);
     await recordAudit({
       env: def.name,
@@ -592,4 +594,17 @@ export function parseEnumFlag<V extends string>(schema: {
     }
     return match;
   };
+}
+
+/**
+ * A commander argParser that refuses a blank value (#1251 review):
+ * `--stripe-price-id ""` would store an empty string, which the CLI treats
+ * as "no price" but the database counts as one (and as a duplicate across
+ * tiers). Exit 2 instead.
+ */
+export function parseNonBlankFlag(value: string): string {
+  if (value.trim() === "") {
+    throw new InvalidArgumentError("must not be blank");
+  }
+  return value;
 }

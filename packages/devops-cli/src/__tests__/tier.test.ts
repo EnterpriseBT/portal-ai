@@ -995,6 +995,23 @@ describe("a subscribe card needs a price before any write (#1251)", () => {
     expect(store.updateTier).toHaveBeenCalledTimes(1);
   });
 
+  it("create refuses before the env guard or any store opens (#1251 review)", async () => {
+    const factory = jest.fn(async () => {
+      throw new Error("store must not open");
+    });
+    const err = await tierCreate(
+      appDev as never,
+      { slug: "acme", displayName: "Acme", cta: "subscribe" },
+      {},
+      { store: factory as never }
+    ).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
+    expect(factory).not.toHaveBeenCalled();
+    expect(mocks.assertOperationAllowed).not.toHaveBeenCalled();
+  });
+
+  // Not reachable from the CLI today (--stripe-price-id refuses a blank
+  // value and has no clear form); pins the rule for any other caller.
   it("clearing the price on a subscribe row is refused", async () => {
     const { store, factory } = fakeWriteStore([
       standardRow({ slug: "acme", cta: "subscribe", stripePriceId: "price_1" }),

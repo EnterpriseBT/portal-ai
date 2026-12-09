@@ -303,3 +303,61 @@ describe("tier --cta / --overage are usage errors when unlisted (#1251)", () => 
     expect(out).not.toMatch(/Failed query/);
   });
 });
+
+describe("usage errors carry the --json envelope on stdout (#1251 review)", () => {
+  it("--json → exit 2 + {error:{code:USAGE}} on stdout, message names the flag", async () => {
+    const code = await runCli([
+      "tier",
+      "update",
+      "--env",
+      "local",
+      "--slug",
+      "x",
+      "--cta",
+      "bogus",
+      "--yes",
+      "--json",
+    ]);
+    expect(code).toBe(2);
+    const env = JSON.parse(out.trim()) as {
+      error: { code: string; message: string };
+    };
+    expect(env.error.code).toBe("USAGE");
+    expect(env.error.message).toMatch(/--cta/);
+    expect(env.error.message).toMatch(/must be one of/);
+  });
+
+  it("without --json, stdout stays empty", async () => {
+    const code = await runCli([
+      "tier",
+      "update",
+      "--env",
+      "local",
+      "--slug",
+      "x",
+      "--cta",
+      "bogus",
+      "--yes",
+    ]);
+    expect(code).toBe(2);
+    expect(out).toBe("");
+  });
+
+  it("--stripe-price-id refuses a blank value (exit 2)", async () => {
+    for (const blank of ["", "  "]) {
+      expect(
+        await runCli([
+          "tier",
+          "update",
+          "--env",
+          "local",
+          "--slug",
+          "x",
+          "--stripe-price-id",
+          blank,
+          "--yes",
+        ])
+      ).toBe(2);
+    }
+  });
+});
