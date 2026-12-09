@@ -32,10 +32,11 @@
    |---|---|---|
    | 23505 unique | `DB_UNIQUE_VIOLATION` | 9 |
    | 23503 foreign key | `DB_FOREIGN_KEY_VIOLATION` | 8 |
+   | 23503 with `is still referenced` (code review) | `DB_REFERENCED_ROW` | 9 |
    | 23514 check, 23502 not-null | `DB_CHECK_VIOLATION` | 2 |
    | any other | `DB_ERROR` | 1 |
 
-   It's in `execute`, so every `portalops` command gets it, not just `tier`.
+   It's in `execute`, so every `portalops` command gets it, not just `tier`; root `CLAUDE.md`'s exit-code line says so. Code review added three things. Postgres's `detail` is kept only for unique and foreign-key violations, which name the key; a check or not-null violation's detail is `Failing row contains (…every column…)`, so it's dropped. A raw postgres.js error (one drizzle didn't wrap) is mapped the same way. And `fromDbError` / `DbError` are exported from the package entry.
 
 ## Plan — one slice
 

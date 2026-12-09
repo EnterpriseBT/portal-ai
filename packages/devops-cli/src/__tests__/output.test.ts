@@ -55,3 +55,52 @@ describe("fromDbError (#1255)", () => {
     expect(fromDbError("str")).toBe("str");
   });
 });
+
+describe("fromDbError review fixes (#1255)", () => {
+  it("a check / not-null violation drops Postgres's 'Failing row' detail", () => {
+    for (const sqlstate of ["23514", "23502"]) {
+      const out = jsonError(
+        fromDbError(
+          dbError(sqlstate, {
+            detail:
+              "Failing row contains (uuid-1, acme, price_x, org_9, blurb).",
+          })
+        )
+      );
+      expect(out).not.toMatch(/Failing row/);
+      expect(out).not.toMatch(/org_9/);
+      expect(out).toMatch(/tiers_some_rule/);
+    }
+  });
+
+  it("a row still referenced elsewhere is a conflict (exit 9), not not-found", () => {
+    const mapped = fromDbError(
+      dbError("23503", {
+        detail:
+          'Key (slug)=(acme) is still referenced from table "organizations".',
+      })
+    );
+    expect((mapped as { code: string }).code).toBe("DB_REFERENCED_ROW");
+    expect(exitCodeFor(mapped)).toBe(9);
+  });
+
+  it("maps a raw postgres.js error too", () => {
+    const raw = Object.assign(
+      new Error('duplicate key value violates unique constraint "x"'),
+      {
+        name: "PostgresError",
+        code: "23505",
+        constraint_name: "x",
+      }
+    );
+    const mapped = fromDbError(raw);
+    expect((mapped as { code: string }).code).toBe("DB_UNIQUE_VIOLATION");
+    expect(exitCodeFor(mapped)).toBe(9);
+  });
+
+  it("the package entry exports the helpers", async () => {
+    const entry = await import("../index.js");
+    expect(entry.fromDbError).toBe(fromDbError);
+    expect(typeof entry.DbError).toBe("function");
+  });
+});

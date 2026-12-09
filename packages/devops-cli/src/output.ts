@@ -19,6 +19,7 @@ export const EXIT_CODES: Record<string, number> = {
   // #1255: a database rule the CLI didn't check first (fromDbError).
   DB_CHECK_VIOLATION: 2,
   DB_FOREIGN_KEY_VIOLATION: 8,
+  DB_REFERENCED_ROW: 9,
   DB_UNIQUE_VIOLATION: 9,
   ENV_NOT_CONFIGURED: 3,
   ENV_NOT_AUTHORIZED: 4,
@@ -69,8 +70,16 @@ export class DbError extends Error {
  * passes through unchanged.
  */
 export function fromDbError(err: unknown): unknown {
-  if (!(err instanceof DrizzleQueryError)) return err;
-  const cause = err.cause as
+  // Drizzle wraps the driver's error; a path drizzle doesn't wrap (a
+  // transaction commit, the raw client) throws postgres.js's own.
+  const source: unknown =
+    err instanceof DrizzleQueryError
+      ? err.cause
+      : (err as { name?: unknown })?.name === "PostgresError"
+        ? err
+        : undefined;
+  if (source === undefined && !(err instanceof DrizzleQueryError)) return err;
+  const cause = source as
     | {
         code?: unknown;
         constraint_name?: unknown;
@@ -79,7 +88,11 @@ export function fromDbError(err: unknown): unknown {
       }
     | undefined;
   const sqlstate = typeof cause?.code === "string" ? cause.code : undefined;
-  const code = (sqlstate && SQLSTATE_CODES[sqlstate]) || "DB_ERROR";
+  const detail = typeof cause?.detail === "string" ? cause.detail : "";
+  const code =
+    sqlstate === "23503" && detail.includes("is still referenced")
+      ? "DB_REFERENCED_ROW"
+      : (sqlstate && SQLSTATE_CODES[sqlstate]) || "DB_ERROR";
   const message =
     typeof cause?.message === "string" ? cause.message : "database error";
   const rule =
@@ -88,8 +101,10 @@ export function fromDbError(err: unknown): unknown {
     // Postgres's own message usually names the rule already.
     rule && !message.includes(rule) ? `${rule}:` : "",
     message,
-    typeof cause?.detail === "string" ? `(${cause.detail})` : "",
-  ].filter(Boolean);
+    // A key violation's detail names the key; a check or not-null one is
+    // "Failing row contains (<every column>)", so it's left out.
+    sqlstate === "23505" || sqlstate === "23503" ? `(${detail})` : "",
+  ].filter((p) => p && p !== "()");
   return new DbError(code, parts.join(" "));
 }
 
