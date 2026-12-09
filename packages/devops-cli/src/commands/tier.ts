@@ -12,6 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { InvalidArgumentError } from "commander";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -27,6 +28,7 @@ import {
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
 } from "@portalai/core/registries";
+import type { Overage, TierCta } from "@portalai/core/models";
 
 import {
   resolveStripeKey,
@@ -384,8 +386,8 @@ export async function tierApply(
 export interface TierWriteInput {
   slug: string;
   displayName?: string;
-  cta?: string;
-  overage?: string;
+  cta?: TierCta;
+  overage?: Overage;
   stripePriceId?: string | null;
   visibleToOrganizationId?: string | null;
   description?: string | null;
@@ -542,4 +544,26 @@ export async function tierDescription(
     });
     return { slug, description: value };
   });
+}
+
+/**
+ * A commander argParser for a flag whose value is one of an enum's options
+ * (#1251): `--cta` from `TierCtaSchema`, `--overage` from `OverageSchema`.
+ * An unlisted value throws `InvalidArgumentError`, so commander exits 2
+ * before the env guard or any store opens. Before this, the value reached
+ * the database's CHECK constraint and exited 1 with the generated SQL.
+ * Matching is exact: no trimming or case-folding.
+ */
+export function parseEnumFlag<V extends string>(schema: {
+  readonly options: readonly V[];
+}): (value: string) => V {
+  return (value) => {
+    const match = schema.options.find((option) => option === value);
+    if (match === undefined) {
+      throw new InvalidArgumentError(
+        `must be one of: ${schema.options.join(", ")}`
+      );
+    }
+    return match;
+  };
 }

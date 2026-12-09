@@ -286,3 +286,20 @@ describe("cache and service commands are wired (#852, #872)", () => {
     }
   });
 });
+
+describe("tier --cta / --overage are usage errors when unlisted (#1251)", () => {
+  // Exit 2 from commander's argParser, before the env guard or any store:
+  // this harness has no database, so reaching one would fail differently.
+  it.each([
+    ["create", "--cta"],
+    ["create", "--overage"],
+    ["update", "--cta"],
+    ["update", "--overage"],
+  ])("tier %s %s bogus → exit 2", async (cmd, flag) => {
+    const args = ["tier", cmd, "--env", "local", "--slug", "smoke_1251"];
+    if (cmd === "create") args.push("--display-name", "Smoke 1251");
+    expect(await runCli([...args, flag, "bogus", "--yes", "--json"])).toBe(2);
+    expect(err).toMatch(/must be one of/);
+    expect(out).not.toMatch(/Failed query/);
+  });
+});

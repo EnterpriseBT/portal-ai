@@ -21,6 +21,12 @@ import {
   loadLocalEnv,
   type EnvironmentDefinition,
 } from "@portalai/cli-env";
+import {
+  OverageSchema,
+  TierCtaSchema,
+  type Overage,
+  type TierCta,
+} from "@portalai/core/models";
 
 /** This package's root (holds the local `.env`), resolved from the running
  *  module — `dist/bin.js` and `src/bin.ts` both sit one dir under the root. */
@@ -52,6 +58,7 @@ import {
   tierCreate,
   tierUpdate,
   tierDescription,
+  parseEnumFlag,
   type TierApplyResult,
 } from "./commands/tier.js";
 import {
@@ -406,8 +413,8 @@ export function buildProgram(): Command {
   type TierWriteFlags = GlobalOpts & {
     slug?: string;
     displayName?: string;
-    cta?: string;
-    overage?: string;
+    cta?: TierCta;
+    overage?: Overage;
     stripePriceId?: string;
     visibleToOrg?: string;
     description?: string;
@@ -433,10 +440,18 @@ export function buildProgram(): Command {
         "unique tier slug (e.g. acme_enterprise)"
       )
       .requiredOption("--display-name <name>", "human display name")
-      .option("--cta <kind>", "subscribe | contact | none (default: contact)")
+      .option(
+        "--cta <kind>",
+        "subscribe | contact | none (default: contact)",
+        parseEnumFlag(TierCtaSchema)
+      )
       .option("--visible-to-org <orgId>", "scope to one org (omit = public)")
       .option("--description <text>", "operator blurb")
-      .option("--overage <mode>", "hard-deny | soft-alert (default: hard-deny)")
+      .option(
+        "--overage <mode>",
+        "hard-deny | soft-alert (default: hard-deny)",
+        parseEnumFlag(OverageSchema)
+      )
       .option("--stripe-price-id <id>", "for a subscribe custom tier")
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierCreate(def, writeInput(o), flags(o)))
@@ -448,10 +463,18 @@ export function buildProgram(): Command {
       .description("update a custom tier's fields (only those provided)")
       .requiredOption("--slug <slug>", "the tier to update")
       .option("--display-name <name>", "human display name")
-      .option("--cta <kind>", "subscribe | contact | none")
+      .option(
+        "--cta <kind>",
+        "subscribe | contact | none",
+        parseEnumFlag(TierCtaSchema)
+      )
       .option("--visible-to-org <orgId>", "scope to one org")
       .option("--description <text>", "operator blurb")
-      .option("--overage <mode>", "hard-deny | soft-alert")
+      .option(
+        "--overage <mode>",
+        "hard-deny | soft-alert",
+        parseEnumFlag(OverageSchema)
+      )
       .option("--stripe-price-id <id>", "Stripe price id")
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierUpdate(def, writeInput(o), flags(o)))

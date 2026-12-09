@@ -54,9 +54,11 @@ const {
   CONVERGED_POLICY_FIELDS,
   TierAlreadyExistsError,
   TierNotFoundError,
+  parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
   await import("@portalai/core/registries");
+const { TierCtaSchema, OverageSchema } = await import("@portalai/core/models");
 
 const local = BUILTIN_ENVIRONMENTS["local"];
 const appDev = BUILTIN_ENVIRONMENTS["app-dev"];
@@ -907,5 +909,27 @@ describe("tierApply site-rebuild dispatch (#311)", () => {
 
     expect(result.changes.every((c) => c.action === "noop")).toBe(true);
     expect(mockFireSiteRebuild).not.toHaveBeenCalled();
+  });
+});
+
+describe("--cta / --overage values (#1251)", () => {
+  it("accepts every allowed value of both enums", () => {
+    for (const v of TierCtaSchema.options) {
+      expect(parseEnumFlag(TierCtaSchema)(v)).toBe(v);
+    }
+    for (const v of OverageSchema.options) {
+      expect(parseEnumFlag(OverageSchema)(v)).toBe(v);
+    }
+  });
+
+  it("refuses anything else, listing the allowed values", () => {
+    for (const bad of ["bogus", "", "Contact", " contact"]) {
+      expect(() => parseEnumFlag(TierCtaSchema)(bad)).toThrow(
+        "must be one of: subscribe, contact, none"
+      );
+    }
+    expect(() => parseEnumFlag(OverageSchema)("soft")).toThrow(
+      "must be one of: hard-deny, soft-alert"
+    );
   });
 });
