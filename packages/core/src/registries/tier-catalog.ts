@@ -81,7 +81,10 @@ export const TierCatalogEntrySchema = z.object({
 });
 export type TierCatalogEntry = z.infer<typeof TierCatalogEntrySchema>;
 
-// #1177: SaaS catalog ids (DEFAULT_CATALOG in the API's ai-catalog config).
+// #1177: SaaS catalog ids, written out so a plan's grant changes only by an
+// edit here (#1253 review), never by reordering or extending core's
+// BUILTIN_AI_MODELS. apps/api's tier-catalog-models test holds each id to
+// the default catalog.
 const CLAUDE_SONNET = "claude-sonnet-4-6";
 const CLAUDE_OPUS = "claude-opus-4-8";
 const CLAUDE_HAIKU = "claude-haiku-4-5-20251001";

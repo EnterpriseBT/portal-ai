@@ -26,6 +26,7 @@ import {
 import { AllowedModelsSchema, type AllowedModels } from "@portalai/core/models";
 import {
   AI_MODEL_ROLES,
+  BUILTIN_AI_MODEL_IDS,
   TIER_CATALOG,
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
@@ -470,6 +471,44 @@ export function parseBooleanFlag(value: string): boolean {
 
 export interface TierWriteDeps {
   store?: () => Promise<TierStore>;
+  /** Where warnings go (#1253); stderr by default. */
+  warn?: (line: string) => void;
+}
+
+/**
+ * One line per `--allowed-models` id outside the built-in catalog (#1253),
+ * naming every role it was given for. The API ignores an id its catalog
+ * lacks, so a typo would silently serve the default. The CLI can't see an
+ * env's own catalog (`AI_MODEL_CATALOG`, which replaces the built-in one),
+ * so this only checks the built-in list, says so, and never blocks.
+ */
+export function unknownModelWarnings(
+  allowedModels: AllowedModels | undefined
+): string[] {
+  if (!allowedModels) return [];
+  const rolesById = new Map<string, string[]>();
+  for (const [role, ids] of Object.entries(allowedModels)) {
+    for (const id of new Set(ids ?? [])) {
+      if (BUILTIN_AI_MODEL_IDS.includes(id)) continue;
+      rolesById.set(id, [...(rolesById.get(id) ?? []), role]);
+    }
+  }
+  return [...rolesById].map(
+    ([id, roles]) =>
+      `"${id}" (${roles.join(", ")}) isn't a built-in model id; the API ignores it unless the env's catalog lists it (checked against the built-in list only: ${BUILTIN_AI_MODEL_IDS.join(", ")})`
+  );
+}
+
+/** Print the warnings now, before the env guard or any write, and return
+ *  what the result carries. */
+function emitWarnings(
+  input: TierWriteInput,
+  deps: TierWriteDeps
+): { warnings?: string[] } {
+  const warnings = unknownModelWarnings(input.allowedModels);
+  const warn = deps.warn ?? ((line) => process.stderr.write(`${line}\n`));
+  for (const w of warnings) warn(`warning: ${w}`);
+  return warnings.length > 0 ? { warnings } : {};
 }
 
 /** Full row values for `tier create`. Enterprise defaults: unlimited
@@ -556,12 +595,13 @@ export async function tierCreate(
   input: TierWriteInput,
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
-): Promise<{ slug: string; action: "insert" }> {
+): Promise<{ slug: string; action: "insert"; warnings?: string[] }> {
   // Flags alone decide this for a new row, so refuse before the env guard
   // or any connection (an update needs the stored row; see tierUpdate).
   if (input.cta === "subscribe" && !input.stripePriceId) {
     throw new TierSubscribeNeedsPriceError(input.slug);
   }
+  const warned = emitWarnings(input, deps);
   return withTierStore(def, opts, deps, async (store, rows) => {
     if (rows.some((r) => r.slug === input.slug)) {
       throw new TierAlreadyExistsError(input.slug);
@@ -578,7 +618,7 @@ export async function tierCreate(
         visibleToOrganizationId: values.visibleToOrganizationId,
       },
     });
-    return { slug: input.slug, action: "insert" };
+    return { slug: input.slug, action: "insert", ...warned };
   });
 }
 
@@ -588,7 +628,13 @@ export async function tierUpdate(
   input: TierWriteInput,
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
-): Promise<{ slug: string; action: "update"; fields: string[] }> {
+): Promise<{
+  slug: string;
+  action: "update";
+  fields: string[];
+  warnings?: string[];
+}> {
+  const warned = emitWarnings(input, deps);
   return withTierStore(def, opts, deps, async (store, rows) => {
     const row = rows.find((r) => r.slug === input.slug);
     if (!row) {
@@ -615,7 +661,12 @@ export async function tierUpdate(
       command: "tier update",
       args: { slug: input.slug, fields },
     });
-    return { slug: input.slug, action: "update", fields };
+    return {
+      slug: input.slug,
+      action: "update",
+      fields,
+      ...warned,
+    };
   });
 }
 

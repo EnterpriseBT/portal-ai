@@ -57,6 +57,7 @@ const {
   parseAllowedModelsFlag,
   parseBooleanFlag,
   TierSubscribeNeedsPriceError,
+  unknownModelWarnings,
   parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
@@ -1167,5 +1168,110 @@ describe("a subscribe card needs a price before any write (#1251)", () => {
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(TierSubscribeNeedsPriceError);
     expect(store.updateTier).not.toHaveBeenCalled();
+  });
+});
+
+describe("--allowed-models ids outside the built-in catalog warn (#1253)", () => {
+  it("unknownModelWarnings: one line per unknown id, naming its roles", () => {
+    const w = unknownModelWarnings({
+      agent: ["claude-opsu-4-8", "claude-opus-4-8", "claude-opsu-4-8"],
+      chart_codegen: ["claude-opsu-4-8", "my-custom-model"],
+    });
+    expect(w).toHaveLength(2);
+    expect(w[0]).toMatch(/"claude-opsu-4-8" \(agent, chart_codegen\)/);
+    expect(w[1]).toMatch(/"my-custom-model" \(chart_codegen\)/);
+    // Says it can't see the env's own catalog.
+    expect(w[0]).toMatch(/built-in list only/);
+  });
+
+  it("built-in ids, {} and no flag → none", () => {
+    expect(
+      unknownModelWarnings({
+        agent: ["claude-opus-4-8"],
+        chart_codegen: ["claude-haiku-4-5-20251001"],
+      })
+    ).toEqual([]);
+    expect(unknownModelWarnings({})).toEqual([]);
+    expect(unknownModelWarnings(undefined)).toEqual([]);
+  });
+
+  it("create: warns on stderr, adds warnings, still writes", async () => {
+    const { store, factory } = fakeWriteStore([]);
+    const warn = jest.fn<(line: string) => void>();
+    const res = await tierCreate(
+      local as never,
+      {
+        slug: "acme",
+        displayName: "Acme",
+        allowedModels: { agent: ["claude-opsu-4-8"] },
+      },
+      { yes: true },
+      { store: factory as never, warn }
+    );
+    expect(store.createTier).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toMatch(/^warning: .*claude-opsu-4-8/);
+    expect(res).toMatchObject({
+      warnings: [expect.stringMatching(/claude-opsu-4-8/)],
+    });
+  });
+
+  it("update: warns and writes; built-in ids add no warnings key", async () => {
+    const { store, factory } = fakeWriteStore([standardRow({ slug: "acme" })]);
+    const warn = jest.fn<(line: string) => void>();
+    const bad = await tierUpdate(
+      local as never,
+      { slug: "acme", allowedModels: { agent: ["claude-opsu-4-8"] } },
+      { yes: true },
+      { store: factory as never, warn }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
+    expect(bad).toHaveProperty("warnings");
+    const good = await tierUpdate(
+      local as never,
+      { slug: "acme", allowedModels: { agent: ["claude-opus-4-8"] } },
+      { yes: true },
+      { store: factory as never, warn }
+    );
+    expect(good).not.toHaveProperty("warnings");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("#1253 review: warnings come before the guard and the write", () => {
+  it("create: the warning prints even when the store never opens", async () => {
+    const factory = jest.fn(async () => {
+      throw new Error("store down");
+    });
+    const warn = jest.fn<(line: string) => void>();
+    await tierCreate(
+      local as never,
+      {
+        slug: "acme",
+        displayName: "Acme",
+        allowedModels: { agent: ["claude-opsu-4-8"] },
+      },
+      { yes: true },
+      { store: factory as never, warn }
+    ).catch(() => undefined);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("update: the warning prints before a guard refusal", async () => {
+    mocks.assertOperationAllowed.mockImplementationOnce(() => {
+      throw Object.assign(new Error("needs --yes"), {
+        code: "ENV_CONFIRMATION_REQUIRED",
+      });
+    });
+    const { factory } = fakeWriteStore([standardRow({ slug: "acme" })]);
+    const warn = jest.fn<(line: string) => void>();
+    const err = await tierUpdate(
+      appDev as never,
+      { slug: "acme", allowedModels: { agent: ["claude-opsu-4-8"] } },
+      {},
+      { store: factory as never, warn }
+    ).catch((e: unknown) => e);
+    expect((err as { code?: string }).code).toBe("ENV_CONFIRMATION_REQUIRED");
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });
