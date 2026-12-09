@@ -5,7 +5,7 @@
  * clock explicitly, so no case needs a module reload.
  */
 
-import { describe, it, expect, afterEach } from "@jest/globals";
+import { describe, it, expect, afterEach, beforeEach } from "@jest/globals";
 
 import {
   AI_MODEL_ROLES,
@@ -25,6 +25,8 @@ import {
   resolveAiConfig,
   roleEntry,
   setAiConfigForTesting,
+  setTierModelWarnerForTesting,
+  tierEntriesForRole,
   type AiCapabilities,
   type AiCatalogEntry,
   type AiConfigEnv,
@@ -867,5 +869,77 @@ describe("named secrets (case 8)", () => {
         NOW
       )
     ).not.toThrow();
+  });
+});
+
+describe("tierEntriesForRole (#1177)", () => {
+  const SONNET = "claude-sonnet-4-6";
+  const OPUS = "claude-opus-4-8";
+  const deprecated = { deprecated: { retiresOn: "2026-12-08" } };
+  const config = resolveAiConfig(
+    withCatalog([
+      ...DEFAULT_CATALOG,
+      entry({ id: "gone", connection: "anthropic", ...deprecated }),
+      entry({ id: "theirs", connection: "anthropic", byoOnly: true }),
+      entry({
+        id: "setup-only",
+        connection: "anthropic",
+        roles: ["api_field_classifier"],
+      }),
+    ]),
+    NOW
+  ).config;
+  const ids = (
+    role: Parameters<typeof tierEntriesForRole>[0],
+    allowed: object
+  ) => tierEntriesForRole(role, allowed, NOW, config).map((e) => e.id);
+  let warned: Array<{ id: string; role: string }>;
+
+  beforeEach(() => {
+    warned = [];
+    setTierModelWarnerForTesting((id, role) => warned.push({ id, role }));
+  });
+  afterEach(() => setTierModelWarnerForTesting(undefined));
+
+  it("{} allows each role's default only", () => {
+    expect(ids("agent", {})).toEqual([SONNET]);
+    expect(ids("chart_codegen", {})).toEqual([OPUS]);
+    expect(ids("spreadsheet_interpret", {})).toEqual([HAIKU]);
+  });
+
+  it("a listed id adds its entry after the default", () => {
+    expect(ids("agent", { agent: [OPUS] })).toEqual([SONNET, OPUS]);
+    // Another role's list doesn't leak.
+    expect(ids("chart_codegen", { agent: [SONNET] })).toEqual([OPUS]);
+  });
+
+  it("doesn't duplicate the default when the tier lists it", () => {
+    expect(ids("agent", { agent: [SONNET, HAIKU] })).toEqual([SONNET, HAIKU]);
+  });
+
+  it("orders listed entries by the catalog, not the tier's list", () => {
+    expect(ids("agent", { agent: [HAIKU, OPUS] })).toEqual([
+      SONNET,
+      OPUS,
+      HAIKU,
+    ]);
+  });
+
+  it("skips an id the install doesn't hold, warning once per id", () => {
+    expect(ids("agent", { agent: ["gpt-oss-120b"] })).toEqual([SONNET]);
+    expect(ids("agent", { agent: ["gpt-oss-120b"] })).toEqual([SONNET]);
+    expect(warned).toEqual([{ id: "gpt-oss-120b", role: "agent" }]);
+  });
+
+  it("drops retired and byoOnly ids without a warning", () => {
+    expect(ids("agent", { agent: ["gone", "theirs"] })).toEqual([SONNET]);
+    expect(warned).toEqual([]);
+  });
+
+  it("drops an id listed under a role its entry doesn't serve", () => {
+    expect(ids("agent", { agent: ["setup-only"] })).toEqual([SONNET]);
+    expect(
+      ids("api_field_classifier", { api_field_classifier: ["setup-only"] })
+    ).toEqual([HAIKU, "setup-only"]);
   });
 });
