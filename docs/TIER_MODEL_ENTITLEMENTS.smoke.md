@@ -67,7 +67,7 @@ No route or screen passes a model selection yet; #1179 adds that. §3 therefore 
 - [ ] `npx portalops tier create --env local --slug smoke_1177 --display-name "Smoke 1177" --yes --json` exits 0. — backend
 - [ ] `psql "$DATABASE_URL" -c "select allowed_models, byo_model_credentials from tiers where slug = 'smoke_1177'"` shows `{}` and `f`. A custom tier starts with each role's default only. — backend
 - [ ] `npx portalops tier update --env local --slug smoke_1177 --allowed-models '{"agent":["claude-opus-4-8"]}' --byo-model-credentials true --yes --json` exits 0, and the same `psql` read shows `{"agent": ["claude-opus-4-8"]}` and `t`. — backend
-- [ ] Each bad input below exits **2**, prints an `{"error":…}` envelope on stdout and leaves the row unchanged. — backend
+- [ ] Each bad input below exits **2** with commander's usage message on stderr (like every flag-parse error in this CLI; stdout stays empty), and leaves the row unchanged. — backend
   - `--allowed-models '{"bogus_role":["x"]}'` (unknown role)
   - `--allowed-models '{"agent":"claude-opus-4-8"}'` (not a list)
   - `--allowed-models 'not json'`
