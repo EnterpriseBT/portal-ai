@@ -77,16 +77,16 @@ Move the parent's board card to `In Progress` (the one-liner in `docs/ISSUE_PR_W
 
 - **Children branch from the epic branch**, not `main`: `git checkout epic/<slug> && git checkout -b feat/<child-number>-<child-slug>` (the child branch carries its own ticket number, per CLAUDE.md branch naming; the epic branch stays theme-named). Child PRs set **base: `epic/<slug>`** and squash-merge into it after review + CI (workflows run on all non-`main` pushes).
 - **Keep-pace rule:** before each child PR merges, update the epic branch from main — `git checkout epic/<slug> && git merge main && git push`. Merge commits on the epic branch are fine (they vanish at final rebase/squash); the final integration must never be a big bang.
-- **Child issues stay open at child-merge.** GitHub auto-close only fires on default-branch merges. Update the parent's Status row to `Merged into epic` instead — the batch close happens at close-out.
+- **Child issues stay open at child-merge.** GitHub auto-close only fires on default-branch merges. Update the parent's Status row to `Merged into epic` instead, and in the same action move the child's board card to `In Epic` (option `41ef2491`; the one-liner in `docs/ISSUE_PR_WORKFLOW.md` → "Filing an issue", with that option id). **Never move it to `Done`:** the board closes an issue whose card reaches `Done`, so the child would close before it ships (#1246). The batch close happens at close-out.
 - **The Status table is the record of truth.** Every child state change (branch opened, PR opened, merged into epic) updates the parent body **in the same action** — a stale table is a bug.
 
 ## Steps — close-out (`/epic <N>` when all children are merged)
 
-1. Verify every child's Status row is `Merged into epic` and epic CI is green.
+1. Verify every child's Status row is `Merged into epic`, every child's issue is open with its board card `In Epic`, and epic CI is green. Fix any card that isn't before the final PR (and reopen a child closed early).
 2. Run `/smoke` for the epic if integration-level smoke is warranted (children already smoked individually; the epic smoke covers cross-child interactions). The user confirms it — same human gate as any PR.
 3. Final PR: `epic/<slug>` → `main`. Body carries `Closes #<parent>` **and** `Closes #<child>` for **every** child — this is the single closing event for the whole epic.
 4. Merge: **rebase-merge preferred** (preserves one-commit-per-child on `main`; satisfies linear history), **squash fallback** if rebase conflicts. Pass `--delete-branch`.
-5. Confirm: parent + children closed as completed, board cards `Done`, epic branch gone, `git remote prune origin` locally.
+5. Confirm: parent + children closed as completed, every child's card moved from `In Epic` to `Done` (closing the issues does it), epic branch gone, `git remote prune origin` locally.
 
 **Hard rules:**
 
