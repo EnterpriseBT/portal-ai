@@ -217,6 +217,17 @@ describe("AiService model roles (#1172)", () => {
         ]);
       });
 
+      it("warns once per org, role and model, not on every call", () => {
+        const ctx = {
+          role: "agent" as const,
+          organizationId: "org-repeat",
+          selection: { modelId: OPUS, allowedModels: {} },
+        };
+        AiService.resolveModel(ctx);
+        AiService.resolveModel(ctx);
+        expect(logged(logWarn, "ai.selection_not_entitled")).toHaveLength(1);
+      });
+
       it("serves the default for a selection whose model has retired", () => {
         setAiConfigForTesting(
           resolveAiConfig({

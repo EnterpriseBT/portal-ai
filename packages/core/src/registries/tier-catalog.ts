@@ -81,6 +81,12 @@ export const TierCatalogEntrySchema = z.object({
 });
 export type TierCatalogEntry = z.infer<typeof TierCatalogEntrySchema>;
 
+// #1177: SaaS catalog ids (DEFAULT_CATALOG in the API's ai-catalog config).
+const CLAUDE_SONNET = "claude-sonnet-4-6";
+const CLAUDE_OPUS = "claude-opus-4-8";
+const CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
+const ALL_SAAS_MODELS = [CLAUDE_SONNET, CLAUDE_OPUS, CLAUDE_HAIKU] as const;
+
 /**
  * The catalog — four self-serve tiers, ascending (#263): `standard` (free
  * default) < `plus` (paid) < `pro` (paid; everything allowed + generous) <
@@ -118,12 +124,6 @@ export type TierCatalogEntry = z.infer<typeof TierCatalogEntrySchema>;
  * `portalops tier apply --env <e>` (paid tiers need their Stripe price created
  * first — apply fails closed on a missing lookup key).
  */
-// #1177: SaaS catalog ids (DEFAULT_CATALOG in the API's ai-catalog config).
-const CLAUDE_SONNET = "claude-sonnet-4-6";
-const CLAUDE_OPUS = "claude-opus-4-8";
-const CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
-const ALL_SAAS_MODELS = [CLAUDE_SONNET, CLAUDE_OPUS, CLAUDE_HAIKU] as const;
-
 export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
   z.array(TierCatalogEntrySchema).parse([
     {

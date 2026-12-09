@@ -1,4 +1,4 @@
 ---
-kind: feature
+kind: none
 ---
-Each plan now includes a set of AI models. Every plan keeps each feature's standard model, and Plus and Pro add more choices for the assistant.
+Plans now carry which AI models they include; nothing changes for users until they can choose a model, which that feature's note announces.

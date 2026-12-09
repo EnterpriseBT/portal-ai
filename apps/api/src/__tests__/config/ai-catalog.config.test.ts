@@ -931,6 +931,16 @@ describe("tierEntriesForRole (#1177)", () => {
     expect(warned).toEqual([{ id: "gpt-oss-120b", role: "agent" }]);
   });
 
+  it("warns once per role, so every role listing a missing id is named", () => {
+    ids("agent", { agent: ["gpt-oss-120b"] });
+    ids("chart_codegen", { chart_codegen: ["gpt-oss-120b"] });
+    ids("chart_codegen", { chart_codegen: ["gpt-oss-120b"] });
+    expect(warned).toEqual([
+      { id: "gpt-oss-120b", role: "agent" },
+      { id: "gpt-oss-120b", role: "chart_codegen" },
+    ]);
+  });
+
   it("drops retired and byoOnly ids without a warning", () => {
     expect(ids("agent", { agent: ["gone", "theirs"] })).toEqual([SONNET]);
     expect(warned).toEqual([]);

@@ -77,17 +77,34 @@ export class TierService {
     };
   }
 
-  /** The row's `allowedModels`, or `{}` (each role's default only) when the
-   *  stored value isn't a valid map. Rows are data: a bad value must not cost
-   *  the org its tier, nor grant it anything. */
+  /** The row's `allowedModels`, kept per role: a role key this release
+   *  doesn't know, or a malformed list, is dropped with a warn while the
+   *  other roles keep their models. A value that isn't an object maps to
+   *  `{}` (each role's default only). Rows are data: a bad value must not
+   *  cost the org its tier, nor grant it anything. */
   private static allowedModelsFromRow(row: TierSelect): AllowedModels {
-    const parsed = AllowedModelsSchema.safeParse(row.allowedModels);
-    if (parsed.success) return parsed.data;
-    logger.warn(
-      { slug: row.slug },
-      "Tier allowedModels is malformed; allowing each role's default only"
-    );
-    return {};
+    const raw: unknown = row.allowedModels;
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      logger.warn(
+        { slug: row.slug },
+        "Tier allowedModels is malformed; allowing each role's default only"
+      );
+      return {};
+    }
+    const result: AllowedModels = {};
+    const dropped: string[] = [];
+    for (const [key, value] of Object.entries(raw)) {
+      const parsed = AllowedModelsSchema.safeParse({ [key]: value });
+      if (parsed.success) Object.assign(result, parsed.data);
+      else dropped.push(key);
+    }
+    if (dropped.length > 0) {
+      logger.warn(
+        { slug: row.slug, roles: dropped },
+        "Tier allowedModels has entries this release can't read; ignoring them"
+      );
+    }
+    return result;
   }
 
   /**

@@ -151,6 +151,34 @@ describe("tierPolicyFromRow model entitlements (#1177)", () => {
   });
 });
 
+describe("tierPolicyFromRow keeps the roles it can read (#1177 review)", () => {
+  it("drops an unknown role key and keeps the known roles' models", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: {
+        agent: ["claude-opus-4-8"],
+        retired_role: ["claude-opus-4-8"],
+      },
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-opus-4-8"],
+    });
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard", roles: ["retired_role"] }),
+      expect.any(String)
+    );
+  });
+
+  it("a non-object value maps to defaults only", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: ["claude-opus-4-8"],
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({});
+    expect(mockWarn).toHaveBeenCalled();
+  });
+});
+
 describe("TierService.resolveTier", () => {
   it("returns the policy for a known slug", async () => {
     mockFindBySlug.mockResolvedValue(standardRow);

@@ -696,7 +696,8 @@ export function setTierModelWarnerForTesting(
  * always allowed, so no tier can leave a role without a model.
  *
  * Tier lists are data shared by installs with different catalogs: an id this
- * catalog doesn't hold is skipped with a warning (once per id per process),
+ * catalog doesn't hold is skipped with a warning (once per role and id per
+ * process),
  * never an error. Retired and byoOnly entries drop out silently, as does an
  * entry listed under a role it doesn't serve.
  */
@@ -708,9 +709,10 @@ export function tierEntriesForRole(
 ): AiCatalogEntry[] {
   const listed = new Set(allowed[role] ?? []);
   for (const id of listed) {
-    if (warnedTierModels.has(id)) continue;
+    const key = `${role}:${id}`;
+    if (warnedTierModels.has(key)) continue;
     if (!config.catalog.some((e) => e.id === id)) {
-      warnedTierModels.add(id);
+      warnedTierModels.add(key);
       warnTierModel(id, role);
     }
   }

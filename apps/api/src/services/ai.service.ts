@@ -564,6 +564,9 @@ function withTimeout(
 }
 
 const testModels = new Map<AiModelRole, LanguageModel>();
+/** Selections already warned as not entitled (#1177), bounded. */
+const WARNED_SELECTIONS_MAX = 1_000;
+const warnedSelections = new Set<string>();
 
 export class AiService {
   /** The model and call settings serving a role: the selection when the
@@ -606,7 +609,17 @@ export class AiService {
     const allowed = tierEntriesForRole(ctx.role, selection.allowedModels);
     const chosen = allowed.find((e) => e.id === selection.modelId);
     if (chosen) return chosen;
-    aiLogger.warn(
+    // An org keeps its saved choice after a downgrade, so this repeats on
+    // every call until it changes the choice: warn once per org, role and
+    // model per process (bounded), debug after that.
+    const key = `${ctx.organizationId ?? ""}:${ctx.role}:${selection.modelId}`;
+    const level = warnedSelections.has(key) ? "debug" : "warn";
+    if (level === "warn") {
+      if (warnedSelections.size >= WARNED_SELECTIONS_MAX)
+        warnedSelections.clear();
+      warnedSelections.add(key);
+    }
+    aiLogger[level](
       {
         event: "ai.selection_not_entitled",
         role: ctx.role,
