@@ -134,8 +134,11 @@ portalEventsRouter.get(
         portalId,
         pendingUserMessageId
       );
-      const acquired =
-        canRunTurn && (await PortalTurnGuardService.acquireTurnLock(lockKey));
+      // #1244: the owner token; only it may renew or release the lock.
+      const lockToken = canRunTurn
+        ? await PortalTurnGuardService.acquireTurnLock(lockKey)
+        : null;
+      const acquired = lockToken !== null;
       // #1139: the turn lock now covers the portal, so the claim its message
       // was posted under (POST /:id/messages) is handed over.
       if (acquired) await PortalTurnGuardService.releaseSendClaim(portalId);
@@ -236,7 +239,7 @@ portalEventsRouter.get(
       } finally {
         // Release the turn the moment it ends (success or error); the TTL is
         // only a backstop for a holder that dies mid-turn.
-        await PortalTurnGuardService.releaseTurnLock(lockKey);
+        await PortalTurnGuardService.releaseTurnLock(lockKey, lockToken);
       }
     } catch (error) {
       // #687: a 500's message is the caught error's text (possibly SQL), so

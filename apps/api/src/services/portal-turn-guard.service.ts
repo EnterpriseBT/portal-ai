@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { DbService } from "./db.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { withRedisTimeout } from "../utils/redis-timeout.util.js";
@@ -16,6 +18,33 @@ const logger = createLogger({ module: "portal-turn-guard" });
 export const TURN_LOCK_TTL_MS = 180_000;
 
 /**
+ * #1244: how often a running turn renews its lock. Well inside the TTL, so a
+ * live turn never loses its lock mid-turn (a long turn used to, and the next
+ * send then started a second turn alongside it).
+ */
+export const TURN_LOCK_HEARTBEAT_MS = 60_000;
+
+/** #1244: a turn aborts itself past this, which also bounds its heartbeat. */
+export const TURN_MAX_DURATION_MS = 15 * 60_000;
+
+/** #1244: the per-portal pub/sub channel a cancel is announced on. */
+export const TURN_CANCEL_CHANNEL_PREFIX = "portal-turn-cancel:";
+
+/**
+ * #1244: the token a turn holds when Redis was unavailable at claim time
+ * (fail-open). Renewing or releasing it touches nothing.
+ */
+export const FAIL_OPEN_TOKEN = "fail-open";
+
+/** Extend the lock only if it is still this token's. */
+const RENEW_SCRIPT =
+  'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("pexpire", KEYS[1], ARGV[2]) else return 0 end';
+
+/** Delete the lock only if it is still this token's. */
+const RELEASE_SCRIPT =
+  'if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) else return 0 end';
+
+/**
  * #1139: how long a send holds its portal before the reply's turn lock
  * takes over. The stream route releases it as soon as it claims the turn;
  * the TTL only matters when no stream ever opens (the tab closed right
@@ -25,7 +54,7 @@ export const SEND_CLAIM_TTL_MS = 30_000;
 
 /** Poll cadence + ceiling for {@link PortalTurnGuardService.waitForAnswer}. */
 const POLL_INTERVAL_MS = 1_000;
-const MAX_POLL_ATTEMPTS = Math.ceil(TURN_LOCK_TTL_MS / POLL_INTERVAL_MS);
+const MAX_POLL_ATTEMPTS = Math.ceil(TURN_MAX_DURATION_MS / POLL_INTERVAL_MS);
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -53,25 +82,50 @@ export class PortalTurnGuardService {
     return `portal-turn:${portalId}:${pendingUserMessageId}`;
   }
 
+  /** #1244: the Redis key a cancel of this turn is recorded under. */
+  static turnCancelKey(portalId: string, pendingUserMessageId: string): string {
+    return `portal-turn-cancel:${portalId}:${pendingUserMessageId}`;
+  }
+
   /**
-   * Try to claim the turn. Returns `true` if this caller now owns it (proceed
-   * to generate), `false` if another connection already holds it (the caller
-   * should wait + replay instead). Fails **open** (`true`) on any Redis
-   * trouble — the guard degrades to the pre-#504 behavior, never blocks.
+   * Try to claim the turn. Returns this caller's owner token (proceed to
+   * generate), or `null` if another connection already holds it (the caller
+   * should wait + replay instead). Fails **open** on any Redis trouble,
+   * returning {@link FAIL_OPEN_TOKEN}: the guard degrades to the pre-#504
+   * behavior, never blocks.
    */
-  static async acquireTurnLock(key: string): Promise<boolean> {
+  static async acquireTurnLock(key: string): Promise<string | null> {
+    const token = randomUUID();
     try {
       const res = await withRedisTimeout(
-        getRedisClient().set(key, "1", "PX", TURN_LOCK_TTL_MS, "NX"),
+        getRedisClient().set(key, token, "PX", TURN_LOCK_TTL_MS, "NX"),
         "SET portal-turn NX"
       );
-      return res === "OK";
+      return res === "OK" ? token : null;
     } catch (err) {
       logger.warn(
         { err, key },
         "portal-turn lock unavailable; failing open (proceeding to generate)"
       );
-      return true;
+      return FAIL_OPEN_TOKEN;
+    }
+  }
+
+  /**
+   * #1244: extend a running turn's lock by another TTL, only while it is
+   * still `token`'s. Returns whether it was. Never throws.
+   */
+  static async renewTurnLock(key: string, token: string): Promise<boolean> {
+    if (token === FAIL_OPEN_TOKEN) return false;
+    try {
+      const res = await withRedisTimeout(
+        getRedisClient().eval(RENEW_SCRIPT, 1, key, token, TURN_LOCK_TTL_MS),
+        "EVAL portal-turn renew"
+      );
+      return res === 1;
+    } catch (err) {
+      logger.warn({ err, key }, "portal-turn lock renewal failed");
+      return false;
     }
   }
 
@@ -145,12 +199,17 @@ export class PortalTurnGuardService {
   }
 
   /**
-   * Release a turn lock held by this caller. Best-effort: a failure is fine —
-   * the TTL reaps the key. Never throws.
+   * Release a turn lock, only if it is still `token`'s (#1244), so a late
+   * release can't free a lock someone else now holds. Best-effort: a failure
+   * is fine — the TTL reaps the key. Never throws.
    */
-  static async releaseTurnLock(key: string): Promise<void> {
+  static async releaseTurnLock(key: string, token: string): Promise<void> {
+    if (token === FAIL_OPEN_TOKEN) return;
     try {
-      await withRedisTimeout(getRedisClient().del(key), "DEL portal-turn");
+      await withRedisTimeout(
+        getRedisClient().eval(RELEASE_SCRIPT, 1, key, token),
+        "EVAL portal-turn release"
+      );
     } catch (err) {
       logger.warn(
         { err, key },
@@ -160,12 +219,91 @@ export class PortalTurnGuardService {
   }
 
   /**
-   * Wait, bounded, for the in-flight turn to persist its assistant answer, and
-   * return it. Polls the portal's messages until the newest row is an
-   * `assistant` message (the only row that can appear on a pending turn — a
-   * new user row can't, the POST is gated and the input is locked while
-   * streaming). Returns `null` if no answer lands within the poll ceiling
-   * (≈ the lock TTL), which the caller surfaces as a "still answering" notice.
+   * #1244: record a cancel of the turn answering `pendingUserMessageId`, and
+   * announce it to whichever instance runs that turn. The flag lets the turn
+   * see a cancel it missed (it checks before each step); it lives as long as
+   * a turn lock. **Fail-closed**: throws on Redis trouble, so an unrecorded
+   * cancel is never reported as done.
+   */
+  static async requestCancel(
+    portalId: string,
+    pendingUserMessageId: string,
+    userId: string
+  ): Promise<void> {
+    const redis = getRedisClient();
+    await withRedisTimeout(
+      redis.set(
+        PortalTurnGuardService.turnCancelKey(portalId, pendingUserMessageId),
+        userId,
+        "PX",
+        TURN_LOCK_TTL_MS
+      ),
+      "SET portal-turn-cancel"
+    );
+    await withRedisTimeout(
+      redis.publish(
+        `${TURN_CANCEL_CHANNEL_PREFIX}${portalId}`,
+        JSON.stringify({ messageId: pendingUserMessageId, cancelledBy: userId })
+      ),
+      "PUBLISH portal-turn-cancel"
+    );
+  }
+
+  /**
+   * #1244: who cancelled the turn answering `pendingUserMessageId`, or null.
+   * Fails open (null): a turn is never stopped on a Redis error.
+   */
+  static async cancelRequestedBy(
+    portalId: string,
+    pendingUserMessageId: string
+  ): Promise<string | null> {
+    const key = PortalTurnGuardService.turnCancelKey(
+      portalId,
+      pendingUserMessageId
+    );
+    try {
+      const value = await withRedisTimeout(
+        getRedisClient().get(key),
+        "GET portal-turn-cancel"
+      );
+      return typeof value === "string" ? value : null;
+    } catch (err) {
+      logger.warn({ err, key }, "portal-turn cancel flag unreadable");
+      return null;
+    }
+  }
+
+  /**
+   * Whether the pending turn is still claimed: its turn lock, or the send
+   * claim that precedes it (a reader can arrive before the author's stream
+   * has claimed the turn). Reads as held on Redis trouble, so a waiter keeps
+   * to its ceiling as before.
+   */
+  private static async pendingTurnHeld(
+    portalId: string,
+    pendingUserMessageId: string
+  ): Promise<boolean> {
+    try {
+      const held = await withRedisTimeout(
+        getRedisClient().exists(
+          PortalTurnGuardService.turnLockKey(portalId, pendingUserMessageId),
+          PortalTurnGuardService.sendClaimKey(portalId)
+        ),
+        "EXISTS portal-turn"
+      );
+      return Number(held) > 0;
+    } catch {
+      return true;
+    }
+  }
+
+  /**
+   * Wait for the in-flight turn to persist its assistant answer, and return
+   * it. Polls the portal's messages until the newest row is an `assistant`
+   * message. Since #1244 a running turn renews its lock, so this waits as
+   * long as the turn is claimed (up to {@link TURN_MAX_DURATION_MS}) and
+   * returns `null` early when the claim is gone with no answer (the holder
+   * died), which the caller surfaces as a "still answering" notice.
    *
    * `opts` is injectable so tests drive it deterministically without real
    * timers.
@@ -182,6 +320,12 @@ export class PortalTurnGuardService {
         await DbService.repository.portalMessages.findByPortal(portalId);
       const last = messages[messages.length - 1];
       if (last?.role === "assistant") return last;
+      if (
+        last &&
+        !(await PortalTurnGuardService.pendingTurnHeld(portalId, last.id))
+      ) {
+        return null;
+      }
       await sleep(intervalMs);
     }
     return null;

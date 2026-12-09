@@ -37,8 +37,8 @@ jest.unstable_mockModule("../../services/portal.service.js", () => ({
 const mockTurnLockKey = jest.fn<(p: string, m: string) => string>(
   (p, m) => `portal-turn:${p}:${m}`
 );
-const mockAcquire = jest.fn<() => Promise<boolean>>();
-const mockRelease = jest.fn<() => Promise<void>>();
+const mockAcquire = jest.fn<() => Promise<string | null>>();
+const mockRelease = jest.fn<(key: string, token: string) => Promise<void>>();
 const mockWaitForAnswer = jest.fn<() => Promise<unknown>>();
 const mockReleaseSend = jest.fn<(portalId: string) => Promise<void>>();
 
@@ -201,7 +201,7 @@ describe("reconnect after the turn is answered", () => {
 describe("fresh pending turn", () => {
   it("acquires the lock, streams the response, and releases the lock", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
 
     await request(app).get(STREAM_URL);
 
@@ -209,12 +209,14 @@ describe("fresh pending turn", () => {
     expect(mockStreamResponse).toHaveBeenCalledTimes(1);
     expect(mockReplayTurn).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalledTimes(1);
+    // #1244: released with the owner token it was acquired with.
+    expect(mockRelease).toHaveBeenCalledWith(expect.any(String), "tok");
   });
 
   // #1226: the settled history count reaches the agent stream.
   it("passes the portal's settled message count to the stream", async () => {
     mockGetPortal.mockResolvedValue({ ...pendingTurn, settledMessageCount: 3 });
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
 
     await request(app).get(STREAM_URL);
 
@@ -227,7 +229,7 @@ describe("fresh pending turn", () => {
   // (taken when the message was posted) is handed over.
   it("releases the send's claim once it holds the turn", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
 
     await request(app).get(STREAM_URL);
 
@@ -242,7 +244,7 @@ describe("fresh pending turn", () => {
   // log; an ApiError with any other status carries copy for the user.
   it("sends a generic stream_error for a 500, never its message", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
     mockStreamResponse.mockRejectedValue(
       new ApiError(
         500,
@@ -260,7 +262,7 @@ describe("fresh pending turn", () => {
 
   it("sends a non-500 ApiError's own message as the stream_error", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
     mockStreamResponse.mockRejectedValue(
       new ApiError(429, "TOOL_USAGE_RATE_LIMITED" as never, "Slow down a bit")
     );
@@ -279,7 +281,7 @@ describe("authorization (#685)", () => {
   // the station when the stream runs it, else it re-ran on every GET.
   it("refuses a pending turn whose author can no longer read the station (404), without calling the model", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
     mockAuthorCan.mockReturnValue(false);
 
     const res = await request(app).get(STREAM_URL);
@@ -297,7 +299,7 @@ describe("authorization (#685)", () => {
 
   it("a fresh turn runs as the pending message's author, not the stream caller or the portal's creator", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
 
     await request(app).get(STREAM_URL);
 
@@ -332,7 +334,7 @@ describe("authorization (#685)", () => {
 
   it("a caller who can read but not write the portal can't run a turn (403)", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(true);
+    mockAcquire.mockResolvedValue("tok");
     mockWriteCheck.mockImplementationOnce(() => {
       throw new ApiError(403, "PERMISSION_DENIED" as never, "Forbidden");
     });
@@ -371,7 +373,7 @@ describe("concurrent reconnect for the same in-flight turn", () => {
   it("fires exactly one model call across two GETs — the second replays", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
     // First GET wins the lock; the reconnect finds it held.
-    mockAcquire.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mockAcquire.mockResolvedValueOnce("tok").mockResolvedValueOnce(null);
     mockWaitForAnswer.mockResolvedValue(ASSISTANT_ROW);
 
     await request(app).get(STREAM_URL);
@@ -387,7 +389,7 @@ describe("concurrent reconnect for the same in-flight turn", () => {
 
   it("surfaces a 'still answering' notice when the in-flight turn does not land in time", async () => {
     mockGetPortal.mockResolvedValue(pendingTurn);
-    mockAcquire.mockResolvedValue(false);
+    mockAcquire.mockResolvedValue(null);
     mockWaitForAnswer.mockResolvedValue(null); // timed out waiting
 
     const res = await request(app).get(STREAM_URL);
