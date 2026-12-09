@@ -230,6 +230,8 @@ portalEventsRouter.get(
           userId: turnUserId,
           settledMessageCount,
           sse,
+          // #1244: the turn checks this row's cancel flag before each step.
+          pendingUserMessageId,
         });
 
         // Close the SSE connection after the stream completes so the

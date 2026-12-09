@@ -16,6 +16,8 @@ import type {
   ToolCallEndEvent,
   ToolResultEvent,
   DoneEvent,
+  TurnCancelledEvent,
+  TurnCancelledBlockContent,
   PinnedBlockEntry,
   InitialMessageOutcome,
 } from "@portalai/core/contracts";
@@ -24,11 +26,13 @@ import {
   InvitationBlockContentSchema,
   MUTATION_ITEM_CAP,
   MutationToolResultSchema,
+  TURN_CANCELLED_BLOCK_TYPE,
 } from "@portalai/core/contracts";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
+import { PortalTurnGuardService } from "./portal-turn-guard.service.js";
 import { geocodingTools } from "../utils/geocoding-tools.util.js";
 import { AnalyticsService } from "./analytics.service.js";
 import type { EntitySchema } from "./analytics.service.js";
@@ -98,6 +102,17 @@ function storableBlocks<T>(blocks: T[], portalId: string): T[] {
 
 /** Redis Pub/Sub channel prefix for portal-level events (#85 Phase 2). */
 export const PORTAL_EVENTS_CHANNEL_PREFIX = "portal:events:";
+
+/**
+ * #1244: the abort reason a cancelled turn's signal carries. Any other
+ * reason (the turn's time limit, a `TimeoutError`) ends the turn as a
+ * failure, not a cancel.
+ */
+export const TURN_CANCELLED_REASON = "cancelled";
+
+/** #1244: what the model reads in place of a cancelled answer's notice. */
+export const TURN_CANCELLED_HISTORY_TEXT =
+  "(The user cancelled this answer before it finished.)";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -327,6 +342,20 @@ export function stepReminderMessage(
  * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
  * reminders follow the step's messages ({@link stepReminderMessage}).
  */
+/**
+ * #1244: run `beforeStep` ahead of each step's own preparation, so a cancel
+ * flag set while a step ran stops the turn before its next model call.
+ */
+export function cancellableStepPrep<A, R>(
+  prep: (args: A) => R,
+  beforeStep: () => Promise<void>
+): (args: A) => Promise<R> {
+  return async (args: A) => {
+    await beforeStep();
+    return prep(args);
+  };
+}
+
 export function narrationStepPrep() {
   return ({
     steps,
@@ -1233,6 +1262,9 @@ export class PortalService {
     userId,
     settledMessageCount = 0,
     sse,
+    abortSignal,
+    cancelledBy,
+    pendingUserMessageId,
   }: {
     portalId: string;
     messages: ModelMessage[];
@@ -1243,11 +1275,55 @@ export class PortalService {
      *  no history cache marker. */
     settledMessageCount?: number;
     sse: SseUtil;
+    /** #1244: aborts the turn. Reason {@link TURN_CANCELLED_REASON} saves it
+     *  as cancelled; any other reason ends it as a failure. */
+    abortSignal?: AbortSignal;
+    /** #1244: who cancelled, read when the turn is cancelled. */
+    cancelledBy?: () => string | undefined;
+    /** #1244: the user row this turn answers, whose cancel flag it checks
+     *  before it starts and before each step. */
+    pendingUserMessageId?: string;
   }): Promise<void> {
     // #1232: two system messages. The AI service cache-marks the first,
     // which holds no station or user data, so every user of every station
     // with these packs shares its cache entry.
     const { stable, variable } = buildSystemPrompt(stationContext);
+
+    // #1244: the turn's own controller, so a cancel seen at a step boundary
+    // can stop it too. It follows the caller's signal, reason included.
+    const turn = new AbortController();
+    if (abortSignal) {
+      if (abortSignal.aborted) turn.abort(abortSignal.reason);
+      else
+        abortSignal.addEventListener(
+          "abort",
+          () => turn.abort(abortSignal.reason),
+          { once: true }
+        );
+    }
+    let flaggedBy: string | undefined;
+    const cancelFlag = async (): Promise<string | null> =>
+      pendingUserMessageId
+        ? PortalTurnGuardService.cancelRequestedBy(
+            portalId,
+            pendingUserMessageId
+          )
+        : null;
+    const whoCancelled = (): string => flaggedBy ?? cancelledBy?.() ?? userId;
+
+    // A cancel that arrived before the turn started: settle it unanswered.
+    const early = await cancelFlag();
+    if (early) {
+      flaggedBy = early;
+      await PortalService.saveCancelledTurn({
+        portalId,
+        userId,
+        sse,
+        blocks: [],
+        cancelledBy: whoCancelled(),
+      });
+      return;
+    }
 
     const analyticsTools = await ToolService.buildAnalyticsTools(
       organizationId,
@@ -1270,8 +1346,17 @@ export class PortalService {
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: narrationStepPrep(),
+      prepareStep: cancellableStepPrep(narrationStepPrep(), async () => {
+        // #1244: a cancel this instance missed on the channel stops the
+        // turn before its next model call.
+        const by = await cancelFlag();
+        if (by && !turn.signal.aborted) {
+          flaggedBy = by;
+          turn.abort(TURN_CANCELLED_REASON);
+        }
+      }),
       settledMessages: settledMessageCount,
+      abortSignal: turn.signal,
     });
     logger.info({ portalId, ...attribution }, "Agent turn started");
 
@@ -1297,7 +1382,11 @@ export class PortalService {
           handleToolResult(ctx, chunk);
         } else if (chunk.type === "tool-error") {
           handleToolError(ctx, chunk);
+        } else if (chunk.type === "abort") {
+          // #1244: the SDK's end-of-stream for an aborted turn.
+          break;
         } else if (chunk.type === "error") {
+          if (turn.signal.aborted) break;
           // AI SDK v6 emits error chunks instead of always throwing.
           // Surface the error to the client and abort the stream. The
           // client gets the AI service's fixed copy, never the provider's
@@ -1324,33 +1413,86 @@ export class PortalService {
         sse.sendError(PORTAL_TURN_FAILED_MESSAGE);
         return;
       }
-      // The stream itself threw (a network failure, a provider error).
-      logger.error({ portalId, error }, "AI stream error");
-      sse.sendError(AiService.toAiCallError("agent", error).message);
-      return;
+      // #1244: an abort can surface as a throw; it's settled below.
+      if (!turn.signal.aborted) {
+        // The stream itself threw (a network failure, a provider error).
+        logger.error({ portalId, error }, "AI stream error");
+        sse.sendError(AiService.toAiCallError("agent", error).message);
+        return;
+      }
     }
 
     // Final flush in case stream ended without a finish event
     if (ctx.currentText) {
       ctx.assistantBlocks.push({ type: "text", content: ctx.currentText });
+      ctx.currentText = "";
     }
 
+    // #1244: an aborted turn. A cancel keeps what completed; any other
+    // reason (the turn's time limit) is a failure and saves nothing.
+    if (turn.signal.aborted) {
+      const reason: unknown = turn.signal.reason;
+      if (reason !== TURN_CANCELLED_REASON) {
+        logger.warn({ portalId, reason }, "Agent turn aborted");
+        sse.sendError(AiService.toAiCallError("agent", reason).message);
+        return;
+      }
+      await PortalService.saveCancelledTurn({
+        portalId,
+        userId,
+        sse,
+        blocks: ctx.assistantBlocks,
+        cancelledBy: whoCancelled(),
+      });
+      return;
+    }
+
+    const savedMessage = await PortalService.persistAssistantTurn({
+      portalId,
+      userId,
+      blocks: ctx.assistantBlocks,
+    });
+
+    const doneEvent: DoneEvent = {
+      type: "done",
+      portalId,
+      messageId: savedMessage.id,
+    };
+    sse.send("done", doneEvent);
+
+    logger.info(
+      { portalId, messageId: savedMessage.id },
+      "Portal stream complete"
+    );
+  }
+
+  /**
+   * Save an assistant turn's blocks: orphaned tool-calls dropped, NULs
+   * stripped, and dissolve coverage precomputed for its map blocks (#542).
+   */
+  private static async persistAssistantTurn({
+    portalId,
+    userId,
+    blocks,
+  }: {
+    portalId: string;
+    userId: string;
+    blocks: StreamContext["assistantBlocks"];
+  }): Promise<PortalMessageSelect> {
     // Strip orphaned tool-call blocks that have no matching tool-result.
-    // This can happen when the step limit (stopWhen) is reached after the
-    // model emits tool-call chunks but before the SDK executes those tools.
+    // This can happen when the step limit (stopWhen) is reached, or the turn
+    // is cancelled (#1244), after the model emits tool-call chunks but before
+    // the SDK executes those tools.
     const resultIds = new Set(
-      ctx.assistantBlocks
-        .filter((b) => b.type === "tool-result")
-        .map((b) => b.toolCallId)
+      blocks.filter((b) => b.type === "tool-result").map((b) => b.toolCallId)
     );
     const assistantBlocks = storableBlocks(
-      ctx.assistantBlocks.filter(
+      blocks.filter(
         (b) => b.type !== "tool-call" || resultIds.has(b.toolCallId)
       ),
       portalId
     );
 
-    // Persist the assistant message
     const repo = DbService.repository;
     const portal = await repo.portals.findById(portalId);
     if (!portal) {
@@ -1385,17 +1527,47 @@ export class PortalService {
         })
       )
     );
+    return savedMessage;
+  }
 
-    const doneEvent: DoneEvent = {
-      type: "done",
+  /**
+   * #1244: settle a cancelled turn. Saves what completed (text so far, the
+   * tool calls that ran and their results, so writes that landed stay
+   * visible) followed by a `turn-cancelled` block, then sends
+   * `turn_cancelled` in place of `done`. The saved row answers the user's
+   * question, so a reconnect replays it rather than re-running the turn.
+   */
+  private static async saveCancelledTurn({
+    portalId,
+    userId,
+    sse,
+    blocks,
+    cancelledBy,
+  }: {
+    portalId: string;
+    userId: string;
+    sse: SseUtil;
+    blocks: StreamContext["assistantBlocks"];
+    cancelledBy: string;
+  }): Promise<void> {
+    const content: TurnCancelledBlockContent = {
+      cancelledAt: SystemUtilities.utc.now().getTime(),
+      cancelledBy,
+    };
+    const savedMessage = await PortalService.persistAssistantTurn({
+      portalId,
+      userId,
+      blocks: [...blocks, { type: TURN_CANCELLED_BLOCK_TYPE, content }],
+    });
+    const event: TurnCancelledEvent = {
+      type: "turn_cancelled",
       portalId,
       messageId: savedMessage.id,
     };
-    sse.send("done", doneEvent);
-
+    sse.send("turn_cancelled", event);
     logger.info(
-      { portalId, messageId: savedMessage.id },
-      "Portal stream complete"
+      { portalId, messageId: savedMessage.id, cancelledBy },
+      "Agent turn cancelled"
     );
   }
 
@@ -1431,8 +1603,15 @@ export class PortalService {
     // carries no data; the client refetches the portal on `done` and its
     // persisted widgets read live.
     const assistantMessage = stripStoredMessage(storedMessage);
+    let cancelled = false;
     for (const block of assistantMessage.blocks) {
       const type = block.type as string | undefined;
+
+      // #1244: a cancelled answer ends as it did live, in turn_cancelled.
+      if (type === TURN_CANCELLED_BLOCK_TYPE) {
+        cancelled = true;
+        continue;
+      }
 
       if (type === "text" && typeof block.content === "string") {
         const event: DeltaEvent = { type: "delta", content: block.content };
@@ -1457,12 +1636,21 @@ export class PortalService {
       }
     }
 
-    const doneEvent: DoneEvent = {
-      type: "done",
-      portalId,
-      messageId: assistantMessage.id,
-    };
-    sse.send("done", doneEvent);
+    if (cancelled) {
+      const event: TurnCancelledEvent = {
+        type: "turn_cancelled",
+        portalId,
+        messageId: assistantMessage.id,
+      };
+      sse.send("turn_cancelled", event);
+    } else {
+      const doneEvent: DoneEvent = {
+        type: "done",
+        portalId,
+        messageId: assistantMessage.id,
+      };
+      sse.send("done", doneEvent);
+    }
 
     logger.info(
       { portalId, messageId: assistantMessage.id },
@@ -1613,7 +1801,12 @@ function reconstructModelMessages(
     };
 
     for (const block of blocks) {
-      if (block.type === "text") {
+      if (block.type === TURN_CANCELLED_BLOCK_TYPE) {
+        // #1244: the model reads a cancelled answer as incomplete, and the
+        // history keeps alternating even when nothing completed.
+        if (pendingResults.length > 0) flushStep();
+        currentParts.push({ type: "text", text: TURN_CANCELLED_HISTORY_TEXT });
+      } else if (block.type === "text") {
         const text = String(block.content ?? "");
         if (!text) continue;
 
