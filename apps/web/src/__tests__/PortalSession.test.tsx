@@ -966,6 +966,74 @@ describe("PortalSession (container) via PortalSessionUI", () => {
       expect(mockResetMessages).not.toHaveBeenCalled();
       expect(stream.close).not.toHaveBeenCalled();
     });
+
+    // A turn another tab started: this page isn't streaming, so the clear
+    // is what finds it (#1244 adversarial walk: the 409 was swallowed).
+    const openWithHistory = async () => {
+      const refetch = jest.fn(async () => ({}));
+      mockGetPortal.mockReturnValue({
+        ...makeQueryResult([
+          makeMessage({
+            id: "u1",
+            role: "user",
+            blocks: [{ type: "text", content: "Chart my revenue" }],
+          }),
+        ]),
+        refetch,
+      });
+      mockCancelTurn.mockReset();
+      mockCancelTurn.mockResolvedValue({ messageId: "u2" });
+      mockResetMessages.mockReset();
+      const { PortalSession } =
+        await import("../components/PortalSession.component");
+      render(<PortalSession portalId="portal-1" />);
+      return refetch;
+    };
+    const refusal = (code: string, status: number, message: string) =>
+      Object.assign(new Error(message), { code, status });
+
+    it("Reset stops a turn another tab started, then clears", async () => {
+      const refetch = await openWithHistory();
+      mockResetMessages
+        .mockRejectedValueOnce(
+          refusal(
+            "PORTAL_TURN_IN_PROGRESS",
+            409,
+            "Wait for the answer to finish before clearing."
+          )
+        )
+        .mockResolvedValueOnce(undefined);
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      await waitFor(() => expect(mockResetMessages).toHaveBeenCalledTimes(2));
+      expect(mockCancelTurn).toHaveBeenCalledTimes(1);
+      // The cleared conversation is read back from the server.
+      await waitFor(() => expect(refetch).toHaveBeenCalled());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("Reset that the server refuses says so and keeps the conversation", async () => {
+      const refetch = await openWithHistory();
+      mockResetMessages.mockRejectedValue(
+        refusal(
+          "PERMISSION_DENIED",
+          403,
+          "You don't have permission to edit this portal."
+        )
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /reset/i }));
+
+      expect(
+        await screen.findByText(
+          "You don't have permission to edit this portal."
+        )
+      ).toBeInTheDocument();
+      expect(mockCancelTurn).not.toHaveBeenCalled();
+      expect(refetch).not.toHaveBeenCalled();
+      expect(screen.getByText("Chart my revenue")).toBeInTheDocument();
+    });
   });
 
   it("submit triggers sendMessage", async () => {

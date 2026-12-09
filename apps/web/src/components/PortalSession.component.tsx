@@ -44,6 +44,7 @@ import {
   usePortalStation,
 } from "../utils/portal-station.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
+import { clearPortalConversation } from "../utils/portal-reset.util";
 import { useToast } from "../utils/toast.context";
 import { useElapsed } from "../utils/use-elapsed.util";
 import {
@@ -595,13 +596,25 @@ export const PortalSession: React.FC<PortalSessionProps> = ({ portalId }) => {
         return;
       }
     }
+    // A turn another tab started still refuses the clear, so it is
+    // cancelled and the clear retried once it ends. Clear the page only
+    // once the server has: a refused reset that blanked it read as done,
+    // and the old messages came back on reload (#1244 adversarial walk).
+    try {
+      await clearPortalConversation({
+        clear: () => resetMessages.mutateAsync(),
+        cancel: () => cancelTurn(),
+      });
+    } catch (err) {
+      toast.error(serverErrorMessage(err, "Couldn't reset the conversation."));
+      return;
+    }
     streamActions.clearLocalMessages();
     chatRef.current?.clear();
     try {
-      await resetMessages.mutateAsync();
       await portalQuery.refetch();
     } catch {
-      // Best-effort — local state is already cleared
+      // Best-effort: the server is cleared and the page already shows it.
     }
   };
 
