@@ -56,6 +56,11 @@ export const tiers = pgTable("tiers", {
   customRbac: boolean("custom_rbac").notNull(),
   // #644: advanced (SQL) curated-view filters, catalog-owned like customRbac.
   advancedViewFilters: boolean("advanced_view_filters").notNull(),
+  // #1177: AI model entitlements, catalog-owned and converged.
+  allowedModels: jsonb("allowed_models")
+    .$type<Record<string, string[]>>()
+    .notNull(),
+  byoModelCredentials: boolean("byo_model_credentials").notNull(),
   maxSeats: integer("max_seats"),
   // #241: cta is converged from the catalog; description + visibility are
   // operator/per-client state the tier create/update commands write directly.

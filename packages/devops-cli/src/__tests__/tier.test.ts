@@ -89,6 +89,9 @@ const standardRow = (over: Record<string, unknown> = {}) => ({
   // #701: the seat cap and custom-RBAC entitlement are catalog-owned too.
   customRbac: CATALOG_STANDARD.customRbac,
   advancedViewFilters: CATALOG_STANDARD.advancedViewFilters,
+  // #1177: AI model entitlements (catalog-owned).
+  allowedModels: CATALOG_STANDARD.allowedModels,
+  byoModelCredentials: CATALOG_STANDARD.byoModelCredentials,
   maxSeats: CATALOG_STANDARD.maxSeats,
   cta: CATALOG_STANDARD.cta,
   // #311: marketing-site fields (catalog-owned).
@@ -420,6 +423,46 @@ describe("tierApply converges advanced view filters (#644)", () => {
       from: !CATALOG_STANDARD.advancedViewFilters,
       to: CATALOG_STANDARD.advancedViewFilters,
     });
+  });
+});
+
+describe("tierApply converges AI model entitlements (#1177)", () => {
+  it("an insert carries the catalog's allowedModels and byoModelCredentials", () => {
+    const pro = TIER_CATALOG_BY_SLUG.get("pro")!;
+    const { changes } = computeTierChanges([pro] as never, [], new Map());
+    expect(changes[0].fields.allowedModels.to).toEqual(pro.allowedModels);
+    expect(changes[0].fields.byoModelCredentials.to).toBe(true);
+  });
+
+  it("a drifted allowedModels is updated back to the catalog", () => {
+    const { changes } = computeTierChanges(
+      [CATALOG_STANDARD] as never,
+      [
+        standardRow({
+          allowedModels: { agent: ["claude-opus-4-8"] },
+          byoModelCredentials: true,
+        }) as never,
+      ],
+      new Map()
+    );
+    expect(changes[0].action).toBe("update");
+    expect(changes[0].fields.allowedModels).toEqual({
+      from: { agent: ["claude-opus-4-8"] },
+      to: {},
+    });
+    expect(changes[0].fields.byoModelCredentials).toEqual({
+      from: true,
+      to: false,
+    });
+  });
+
+  it("a custom tier is created with each role's default only", () => {
+    const values = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+    });
+    expect(values.allowedModels).toEqual({});
+    expect(values.byoModelCredentials).toBe(false);
   });
 });
 

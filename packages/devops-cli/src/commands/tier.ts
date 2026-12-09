@@ -82,6 +82,9 @@ export const CONVERGED_POLICY_FIELDS = [
   "customRbac",
   // #644: advanced (SQL) curated-view filters entitlement.
   "advancedViewFilters",
+  // #1177: AI model entitlements, catalog-owned like the pack list.
+  "allowedModels",
+  "byoModelCredentials",
   "maxSeats",
   // #241: the card CTA is catalog-owned policy. `description` and
   // `visibleToOrganizationId` are NOT here — they are operator/per-client
@@ -437,6 +440,9 @@ export function buildTierCreateValues(
     selectable: true,
     builtinToolpacks: [...BuiltinToolpackSlugSchema.options],
     customToolpacks: true,
+    // #1177: each role's default only, until the deal lists its models.
+    allowedModels: {},
+    byoModelCredentials: false,
     cta: input.cta ?? "contact",
     // #311: custom (per-client) tiers are never public — the DB CHECK
     // forbids public + org-scoped.

@@ -1,7 +1,12 @@
 import { z } from "zod";
 
+import { AI_MODEL_ROLES } from "./ai-model-roles.js";
 import { BuiltinToolpackSlugSchema } from "./builtin-toolpacks.js";
-import { PerToolCapsSchema, TierCtaSchema } from "../models/tier.model.js";
+import {
+  AllowedModelsSchema,
+  PerToolCapsSchema,
+  TierCtaSchema,
+} from "../models/tier.model.js";
 
 /**
  * The declarative tier catalog (#218) — the versioned, env-agnostic record
@@ -52,6 +57,14 @@ export const TierCatalogEntrySchema = z.object({
   /** Whether orgs on this tier may author advanced (SQL) curated-view row
    *  filters (#644). */
   advancedViewFilters: z.boolean(),
+  /** #1177: extra models per role on the platform's account, beyond each
+   *  role's default (always allowed). Plain ids: the model catalog is install
+   *  config, so the API's tier-catalog-models test holds these against the
+   *  SaaS catalog. Each tier's costliest `agent` model sizes its turn caps
+   *  (docs/TIER_PRICING_MODEL.md). */
+  allowedModels: AllowedModelsSchema,
+  /** #1177: whether orgs may run models on their own provider accounts. */
+  byoModelCredentials: z.boolean(),
   /** Card call-to-action (#241) — converged from the catalog. `subscribe`
    *  requires a resolvable `stripeLookupKey`; `none` is the free default. */
   cta: TierCtaSchema,
@@ -105,6 +118,12 @@ export type TierCatalogEntry = z.infer<typeof TierCatalogEntrySchema>;
  * `portalops tier apply --env <e>` (paid tiers need their Stripe price created
  * first — apply fails closed on a missing lookup key).
  */
+// #1177: SaaS catalog ids (DEFAULT_CATALOG in the API's ai-catalog config).
+const CLAUDE_SONNET = "claude-sonnet-4-6";
+const CLAUDE_OPUS = "claude-opus-4-8";
+const CLAUDE_HAIKU = "claude-haiku-4-5-20251001";
+const ALL_SAAS_MODELS = [CLAUDE_SONNET, CLAUDE_OPUS, CLAUDE_HAIKU] as const;
+
 export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
   z.array(TierCatalogEntrySchema).parse([
     {
@@ -144,6 +163,9 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       customToolpacks: false,
       customRbac: false,
       advancedViewFilters: false,
+      // #1177: each role's default only.
+      allowedModels: {},
+      byoModelCredentials: false,
       cta: "none",
       public: true,
       displayOrder: 1,
@@ -189,6 +211,9 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       customToolpacks: false,
       customRbac: false,
       advancedViewFilters: false,
+      // #1177: a cheaper agent model; caps stay sized at the Sonnet default.
+      allowedModels: { agent: [CLAUDE_HAIKU] },
+      byoModelCredentials: true,
       cta: "subscribe",
       public: true,
       displayOrder: 2,
@@ -220,6 +245,9 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       customToolpacks: true,
       customRbac: false,
       advancedViewFilters: true,
+      // #1177: adds Opus for the agent, so Pro's caps are priced at Opus.
+      allowedModels: { agent: [CLAUDE_HAIKU, CLAUDE_OPUS] },
+      byoModelCredentials: true,
       cta: "subscribe",
       public: true,
       displayOrder: 3,
@@ -249,6 +277,11 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       customToolpacks: true,
       customRbac: true,
       advancedViewFilters: true,
+      // #1177: every SaaS model on every role.
+      allowedModels: Object.fromEntries(
+        AI_MODEL_ROLES.map((role) => [role, [...ALL_SAAS_MODELS]])
+      ),
+      byoModelCredentials: true,
       cta: "contact",
       public: true,
       displayOrder: 4,

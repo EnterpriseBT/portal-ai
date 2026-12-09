@@ -58,6 +58,8 @@ function makePolicy(
     customToolpacks: false,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   tier = "standard"
 ) {
@@ -108,6 +110,8 @@ describe("EntitlementService.splitBuiltinPacks (#284)", () => {
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
 
@@ -158,6 +162,8 @@ describe("EntitlementService.customRbacEntitled (#622)", () => {
           customToolpacks: false,
           customRbac: true,
           advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "enterprise"
       )
@@ -184,6 +190,8 @@ describe("EntitlementService.customPacksEntitlement (#1063)", () => {
           customToolpacks: true,
           customRbac: false,
           advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "pro"
       )
@@ -217,6 +225,8 @@ describe("EntitlementService.advancedViewFiltersEntitled (#644)", () => {
           customToolpacks: true,
           customRbac: false,
           advancedViewFilters: true,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "pro"
       )
@@ -287,6 +297,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -324,6 +336,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -352,6 +366,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -376,6 +392,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([customRow("otp-1", 1)]);
@@ -426,6 +444,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
   });
@@ -468,6 +488,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -527,6 +549,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -591,6 +615,8 @@ describe("EntitlementService — excludedCustomPacks (#1045)", () => {
       customToolpacks,
       customRbac: false,
       advancedViewFilters: false,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
 
   beforeEach(() => {

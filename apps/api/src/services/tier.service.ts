@@ -8,7 +8,8 @@
  * tier and never throws — it runs inside the gate prelude on the hot path.
  */
 
-import type { TierPolicy } from "@portalai/core/models";
+import { AllowedModelsSchema } from "@portalai/core/models";
+import type { AllowedModels, TierPolicy } from "@portalai/core/models";
 import { ALWAYS_ENTITLED_PACKS } from "@portalai/core/registries";
 
 import { DbService } from "./db.service.js";
@@ -68,9 +69,25 @@ export class TierService {
         customToolpacks: row.customToolpacks,
         customRbac: row.customRbac,
         advancedViewFilters: row.advancedViewFilters,
+        // #1177: a malformed stored map fails closed to defaults only.
+        allowedModels: TierService.allowedModelsFromRow(row),
+        byoModelCredentials: row.byoModelCredentials,
       },
       maxSeats: row.maxSeats,
     };
+  }
+
+  /** The row's `allowedModels`, or `{}` (each role's default only) when the
+   *  stored value isn't a valid map. Rows are data: a bad value must not cost
+   *  the org its tier, nor grant it anything. */
+  private static allowedModelsFromRow(row: TierSelect): AllowedModels {
+    const parsed = AllowedModelsSchema.safeParse(row.allowedModels);
+    if (parsed.success) return parsed.data;
+    logger.warn(
+      { slug: row.slug },
+      "Tier allowedModels is malformed; allowing each role's default only"
+    );
+    return {};
   }
 
   /**

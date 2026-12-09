@@ -8,6 +8,7 @@ import {
 import { BuiltinToolpackSlugSchema } from "../../registries/builtin-toolpacks";
 import { TierSchema } from "../../models/tier.model";
 import { ALWAYS_ENTITLED_PACKS } from "../../registries/tool-capabilities";
+import { AI_MODEL_ROLES } from "../../registries/ai-model-roles";
 
 // ── case 1 — the catalog parses and snapshots today's standard row ────
 
@@ -220,6 +221,50 @@ describe("TierCatalogEntrySchema ↔ TierSchema field mirror (#218)", () => {
     for (const field of catalogFields) {
       expect(tierFields).toContain(field);
     }
+  });
+});
+
+describe("TIER_CATALOG model entitlements (#1177)", () => {
+  const byOrder = [...TIER_CATALOG]
+    .filter((t) => t.public)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+
+  it("covers the four public tiers in ladder order", () => {
+    expect(byOrder.map((t) => t.slug)).toEqual([
+      "standard",
+      "plus",
+      "pro",
+      "enterprise",
+    ]);
+  });
+
+  it("an upgrade never loses a model, on any role", () => {
+    for (let i = 1; i < byOrder.length; i++) {
+      const lower = byOrder[i - 1];
+      const upper = byOrder[i];
+      for (const role of AI_MODEL_ROLES) {
+        for (const id of lower.allowedModels[role] ?? []) {
+          expect({ tier: upper.slug, role, id, listed: true }).toEqual({
+            tier: upper.slug,
+            role,
+            id,
+            listed: (upper.allowedModels[role] ?? []).includes(id),
+          });
+        }
+      }
+    }
+  });
+
+  it("own provider accounts are for paid and enterprise tiers, not standard", () => {
+    const byo = Object.fromEntries(
+      TIER_CATALOG.map((t) => [t.slug, t.byoModelCredentials])
+    );
+    expect(byo).toEqual({
+      standard: false,
+      plus: true,
+      pro: true,
+      enterprise: true,
+    });
   });
 });
 

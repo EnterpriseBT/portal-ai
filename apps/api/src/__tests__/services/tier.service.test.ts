@@ -13,6 +13,16 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
+const mockWarn = jest.fn();
+jest.unstable_mockModule("../../utils/logger.util.js", () => ({
+  createLogger: () => ({
+    warn: mockWarn,
+    info: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  }),
+}));
+
 const { TierService } = await import("../../services/tier.service.js");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
@@ -41,10 +51,13 @@ const standardRow = {
   selectable: true,
   builtinToolpacks: ["data_query", "web_search"],
   customToolpacks: true,
+  allowedModels: {},
+  byoModelCredentials: false,
 };
 
 beforeEach(() => {
   mockFindBySlug.mockReset();
+  mockWarn.mockReset();
   TierService.invalidate(); // static cache persists across cases
 });
 
@@ -78,6 +91,8 @@ describe("TierService.tierPolicyFromRow", () => {
         "tag_management",
       ],
       customToolpacks: true,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
 
     // A tier whose stored list is empty (or predates the pack) still gets
@@ -90,6 +105,8 @@ describe("TierService.tierPolicyFromRow", () => {
     expect(restrictive.entitlements).toEqual({
       builtinToolpacks: ["help", "member_management", "tag_management"],
       customToolpacks: false,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
   });
 
@@ -104,6 +121,33 @@ describe("TierService.tierPolicyFromRow", () => {
       "member_management",
       "tag_management",
     ]);
+  });
+});
+
+describe("tierPolicyFromRow model entitlements (#1177)", () => {
+  it("maps allowedModels and byoModelCredentials into policy.entitlements", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: { agent: ["claude-opus-4-8"] },
+      byoModelCredentials: true,
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-opus-4-8"],
+    });
+    expect(p.entitlements.byoModelCredentials).toBe(true);
+    expect(mockWarn).not.toHaveBeenCalled();
+  });
+
+  it("a malformed stored map fails closed to defaults only, with a warn", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: { assistant: "claude-opus-4-8" },
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({});
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard" }),
+      expect.stringContaining("allowedModels")
+    );
   });
 });
 
@@ -138,6 +182,8 @@ describe("TierService.resolveTier", () => {
         "tag_management",
       ],
       customToolpacks: true,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
     expect(second.entitlements).toEqual(first.entitlements);
   });

@@ -9,6 +9,8 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { AllowedModels } from "@portalai/core/models";
+
 import { baseColumns } from "./base.columns.js";
 import { organizations } from "./organizations.table.js";
 
@@ -66,6 +68,17 @@ export const tiers = pgTable(
     /** #644: advanced (SQL) curated-view row filters entitlement.
      *  Fail-closed default — the SQL mode is locked unless the tier grants it. */
     advancedViewFilters: boolean("advanced_view_filters")
+      .notNull()
+      .default(false),
+    /** #1177: extra AI models per role on the platform's account. Fail-closed
+     *  default — a row inserted without it allows each role's default only. */
+    allowedModels: jsonb("allowed_models")
+      .$type<AllowedModels>()
+      .notNull()
+      .default({}),
+    /** #1177: own provider accounts entitlement (#1181 enforces).
+     *  Fail-closed default. */
+    byoModelCredentials: boolean("byo_model_credentials")
       .notNull()
       .default(false),
     /** #241: the single source of truth for the Settings card's action —
