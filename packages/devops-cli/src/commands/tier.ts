@@ -12,6 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { InvalidArgumentError } from "commander";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -27,6 +28,7 @@ import {
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
 } from "@portalai/core/registries";
+import type { Overage, TierCta } from "@portalai/core/models";
 
 import {
   resolveStripeKey,
@@ -45,6 +47,18 @@ export class TierAlreadyExistsError extends Error {
   constructor(readonly slug: string) {
     super(`A tier with slug "${slug}" already exists`);
     this.name = "TierAlreadyExistsError";
+  }
+}
+
+/** A `subscribe` card with no Stripe price (#1251): the DB's
+ *  `tiers_cta_price_check` would refuse it, so refuse it first. Exit 2. */
+export class TierSubscribeNeedsPriceError extends Error {
+  readonly code = "TIER_SUBSCRIBE_NEEDS_PRICE";
+  constructor(readonly slug: string) {
+    super(
+      `Tier "${slug}" would be a subscribe card with no price: pass --stripe-price-id, or use --cta contact or none`
+    );
+    this.name = "TierSubscribeNeedsPriceError";
   }
 }
 
@@ -384,8 +398,8 @@ export async function tierApply(
 export interface TierWriteInput {
   slug: string;
   displayName?: string;
-  cta?: string;
-  overage?: string;
+  cta?: TierCta;
+  overage?: Overage;
   stripePriceId?: string | null;
   visibleToOrganizationId?: string | null;
   description?: string | null;
@@ -475,6 +489,11 @@ export async function tierCreate(
   opts: MutateOptions = {},
   deps: TierWriteDeps = {}
 ): Promise<{ slug: string; action: "insert" }> {
+  // Flags alone decide this for a new row, so refuse before the env guard
+  // or any connection (an update needs the stored row; see tierUpdate).
+  if (input.cta === "subscribe" && !input.stripePriceId) {
+    throw new TierSubscribeNeedsPriceError(input.slug);
+  }
   return withTierStore(def, opts, deps, async (store, rows) => {
     if (rows.some((r) => r.slug === input.slug)) {
       throw new TierAlreadyExistsError(input.slug);
@@ -503,8 +522,19 @@ export async function tierUpdate(
   deps: TierWriteDeps = {}
 ): Promise<{ slug: string; action: "update"; fields: string[] }> {
   return withTierStore(def, opts, deps, async (store, rows) => {
-    if (!rows.some((r) => r.slug === input.slug)) {
+    const row = rows.find((r) => r.slug === input.slug);
+    if (!row) {
       throw new TierNotFoundError(input.slug);
+    }
+    // The row as it would be after this update: the given fields over the
+    // stored ones.
+    const cta = input.cta ?? row.cta;
+    const price =
+      input.stripePriceId !== undefined
+        ? input.stripePriceId
+        : row.stripePriceId;
+    if (cta === "subscribe" && !price) {
+      throw new TierSubscribeNeedsPriceError(input.slug);
     }
     const sets = buildTierUpdateSets(input);
     await store.updateTier(input.slug, sets);
@@ -542,4 +572,39 @@ export async function tierDescription(
     });
     return { slug, description: value };
   });
+}
+
+/**
+ * A commander argParser for a flag whose value is one of an enum's options
+ * (#1251): `--cta` from `TierCtaSchema`, `--overage` from `OverageSchema`.
+ * An unlisted value throws `InvalidArgumentError`, so commander exits 2
+ * before the env guard or any store opens. Before this, the value reached
+ * the database's CHECK constraint and exited 1 with the generated SQL.
+ * Matching is exact: no trimming or case-folding.
+ */
+export function parseEnumFlag<V extends string>(schema: {
+  readonly options: readonly V[];
+}): (value: string) => V {
+  return (value) => {
+    const match = schema.options.find((option) => option === value);
+    if (match === undefined) {
+      throw new InvalidArgumentError(
+        `must be one of: ${schema.options.join(", ")}`
+      );
+    }
+    return match;
+  };
+}
+
+/**
+ * A commander argParser that refuses a blank value (#1251 review):
+ * `--stripe-price-id ""` would store an empty string, which the CLI treats
+ * as "no price" but the database counts as one (and as a duplicate across
+ * tiers). Exit 2 instead.
+ */
+export function parseNonBlankFlag(value: string): string {
+  if (value.trim() === "") {
+    throw new InvalidArgumentError("must not be blank");
+  }
+  return value;
 }

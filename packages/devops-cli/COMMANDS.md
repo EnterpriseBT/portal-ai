@@ -8,7 +8,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 |---|---|
 | 0 | success |
 | 1 | unclassified error |
-| 2 | usage error (missing/unknown flags or arguments) |
+| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; a blank `--stripe-price-id`; `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
 | 3 | `ENV_NOT_CONFIGURED` — unknown env, unknown catalog key, or missing local config |
 | 4 | `ENV_NOT_AUTHORIZED` — AWS credentials absent/expired or IAM-denied |
 | 5 | `ENV_CONFIRMATION_REQUIRED` — missing `--yes` and/or `--confirm-prod` |
@@ -17,7 +17,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 | 8 | not-found family — `TIER_APPLY_MISSING_PRICES` (a declared tier's Stripe lookup key resolves to no price; `tier apply` fails closed before any DB write) or `TIER_NOT_FOUND` (`tier update`/`tier description` target a slug that doesn't exist). Mirrors admin-cli's 8. |
 | 9 | conflict family — `TIER_ALREADY_EXISTS` (`tier create` targets a slug that already exists). Mirrors admin-cli's 9. |
 
-`--json` errors: `{"error":{"code":"<CODE>","message":"<human text>"}}` on stdout, exit code as above.
+`--json` errors: `{"error":{"code":"<CODE>","message":"<human text>"}}` on stdout, exit code as above. A usage error (exit 2) from flag parsing carries `"code":"USAGE"` (#1251); without `--json`, its message goes to stderr only.
 
 ## Guard classes
 
@@ -190,10 +190,10 @@ DATABASE_URL=postgresql://… STRIPE_SECRET_KEY=rk_test_… portalops tier apply
 - **Retire a tier from sale:** set `selectable: false` in the catalog + apply. Apply never deletes rows; removing an entry entirely just orphans the row as `unmanaged`.
 
 ### `portalops tier create --env <env> --slug <slug> --display-name <name> [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
-Mutation. Creates a **per-client custom tier** row directly (outside the catalog — `tier apply` never touches it, #241). Defaults are the enterprise posture: `--cta contact`, unlimited allocations (all `null`), all built-in toolpacks + custom toolpacks allowed, monthly period, `overage hard-deny`, listed (`selectable`). `--visible-to-org <orgId>` scopes the tier so it appears **only** in that org's Settings → Subscription & Billing (omit = public to all orgs). Conflict (**exit 9**) if the slug already exists. Audited.
+Mutation. Creates a **per-client custom tier** row directly (outside the catalog — `tier apply` never touches it, #241). Defaults are the enterprise posture: `--cta contact`, unlimited allocations (all `null`), all built-in toolpacks + custom toolpacks allowed, monthly period, `overage hard-deny`, listed (`selectable`). `--visible-to-org <orgId>` scopes the tier so it appears **only** in that org's Settings → Subscription & Billing (omit = public to all orgs). Conflict (**exit 9**) if the slug already exists. `--cta` takes `subscribe | contact | none` and `--overage` takes `hard-deny | soft-alert`; any other value is a usage error (**exit 2**) before anything runs (#1251). Audited.
 
 ### `portalops tier update --env <env> --slug <slug> [--display-name <name>] [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
-Mutation. Updates **only the fields provided** on an existing tier. Not-found (**exit 8**) if the slug is absent. Audited.
+Mutation. Updates **only the fields provided** on an existing tier. Not-found (**exit 8**) if the slug is absent. `--cta` / `--overage` take the same values as `tier create`; anything else exits 2 (#1251). Audited.
 
 ### `portalops tier description --env <env> --slug <slug> (--set <text> | --clear) --yes [--confirm-prod] [--json]`
 Mutation. Sets or clears a tier's operator-authored **blurb** — the copy shown on its billing card. `description` is deliberately **excluded from `tier apply` convergence**, so a subsequent apply never reverts it. Not-found (**exit 8**) if the slug is absent. Audited.
