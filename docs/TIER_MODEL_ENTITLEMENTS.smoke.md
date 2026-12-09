@@ -81,7 +81,7 @@ No route or screen passes a model selection yet; #1179 adds that. §3 therefore 
   - `unknown id: [ 'claude-sonnet-4-6' ]`: an id missing from the install's catalog is ignored, and only the default remains.
 - [ ] The same run logs exactly one `warn` with `event: "ai.selection_not_entitled"` (role `agent`, organizationId `smoke`, modelId `claude-opus-4-8`). — backend
 - [ ] The same run logs exactly one `warn` reading `A tier lists a model this install's catalog doesn't hold; ignoring it` with `modelId: "gpt-oss-120b"`. It is a warning, not an error, and the script still exits 0. — backend
-- [ ] In a portal on any station of the e2e fixture org (a `standard`-tier org), ask **"What time is it?"**. The agent answers, and the turn's `ai.usage` log line has `role: "agent"` and `modelId: "claude-sonnet-4-6"`. Nothing changed for the default path. The question is browser-walkable; the log read is backend.
+- [ ] In a portal on any station of the e2e fixture org (locally on `enterprise`; no selection is passed, so its plan doesn't matter), ask **"What time is it?"**. The agent answers, and the turn's `ai.usage` log line has `role: "agent"` and `modelId: "claude-sonnet-4-6"`. Nothing changed for the default path. The question is browser-walkable; the log read is backend.
 
 ## §4 — Help names AI models as a plan entitlement
 
