@@ -54,6 +54,8 @@ const {
   CONVERGED_POLICY_FIELDS,
   TierAlreadyExistsError,
   TierNotFoundError,
+  parseAllowedModelsFlag,
+  parseBooleanFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
   await import("@portalai/core/registries");
@@ -463,6 +465,50 @@ describe("tierApply converges AI model entitlements (#1177)", () => {
     });
     expect(values.allowedModels).toEqual({});
     expect(values.byoModelCredentials).toBe(false);
+  });
+});
+
+describe("custom-tier AI model flags (#1177)", () => {
+  it("--allowed-models parses a per-role map", () => {
+    expect(
+      parseAllowedModelsFlag('{"agent":["gpt-oss-120b","qwen3-27b"]}')
+    ).toEqual({ agent: ["gpt-oss-120b", "qwen3-27b"] });
+  });
+
+  it("--allowed-models refuses invalid JSON, naming the problem", () => {
+    expect(() => parseAllowedModelsFlag("{agent:")).toThrow(/JSON/);
+  });
+
+  it("--allowed-models refuses a key that isn't a model role", () => {
+    expect(() =>
+      parseAllowedModelsFlag('{"assistant":["gpt-oss-120b"]}')
+    ).toThrow(/assistant|role/);
+  });
+
+  it("--byo-model-credentials takes true or false only", () => {
+    expect(parseBooleanFlag("true")).toBe(true);
+    expect(parseBooleanFlag("false")).toBe(false);
+    expect(() => parseBooleanFlag("maybe")).toThrow(/true or false/);
+  });
+
+  it("create carries both fields; update writes only the ones given", () => {
+    const allowedModels = { agent: ["gpt-oss-120b"] };
+    const values = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+      allowedModels,
+      byoModelCredentials: true,
+    });
+    expect(values.allowedModels).toEqual(allowedModels);
+    expect(values.byoModelCredentials).toBe(true);
+
+    const sets = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      allowedModels,
+    });
+    expect(sets.allowedModels).toEqual(allowedModels);
+    expect(sets).not.toHaveProperty("byoModelCredentials");
+    expect(sets).not.toHaveProperty("displayName");
   });
 });
 

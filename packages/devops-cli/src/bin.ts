@@ -52,6 +52,8 @@ import {
   tierCreate,
   tierUpdate,
   tierDescription,
+  parseAllowedModelsFlag,
+  parseBooleanFlag,
   type TierApplyResult,
 } from "./commands/tier.js";
 import {
@@ -63,6 +65,7 @@ import { jobsRedispatch, jobsStatus } from "./commands/jobs.js";
 import { cacheStatus } from "./commands/cache.js";
 import { serviceScale } from "./commands/service.js";
 import { exitCodeFor, jsonError, printBanner } from "./output.js";
+import type { AllowedModels } from "@portalai/core/models";
 
 interface GlobalOpts {
   env: string;
@@ -411,6 +414,8 @@ export function buildProgram(): Command {
     stripePriceId?: string;
     visibleToOrg?: string;
     description?: string;
+    allowedModels?: AllowedModels;
+    byoModelCredentials?: boolean;
   };
   const writeInput = (o: TierWriteFlags) => ({
     slug: o.slug as string,
@@ -420,6 +425,8 @@ export function buildProgram(): Command {
     stripePriceId: o.stripePriceId,
     visibleToOrganizationId: o.visibleToOrg,
     description: o.description,
+    allowedModels: o.allowedModels,
+    byoModelCredentials: o.byoModelCredentials,
   });
 
   common(
@@ -438,6 +445,16 @@ export function buildProgram(): Command {
       .option("--description <text>", "operator blurb")
       .option("--overage <mode>", "hard-deny | soft-alert (default: hard-deny)")
       .option("--stripe-price-id <id>", "for a subscribe custom tier")
+      .option(
+        "--allowed-models <json>",
+        'AI models per role beyond each default, e.g. {"agent":["model-id"]}',
+        parseAllowedModelsFlag
+      )
+      .option(
+        "--byo-model-credentials <true|false>",
+        "let the org use its own AI provider accounts",
+        parseBooleanFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierCreate(def, writeInput(o), flags(o)))
   );
@@ -453,6 +470,16 @@ export function buildProgram(): Command {
       .option("--description <text>", "operator blurb")
       .option("--overage <mode>", "hard-deny | soft-alert")
       .option("--stripe-price-id <id>", "Stripe price id")
+      .option(
+        "--allowed-models <json>",
+        'AI models per role beyond each default, e.g. {"agent":["model-id"]}',
+        parseAllowedModelsFlag
+      )
+      .option(
+        "--byo-model-credentials <true|false>",
+        "let the org use its own AI provider accounts",
+        parseBooleanFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierUpdate(def, writeInput(o), flags(o)))
   );

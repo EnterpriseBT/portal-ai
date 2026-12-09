@@ -12,6 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 
+import { InvalidArgumentError } from "commander";
 import { eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -22,6 +23,7 @@ import {
   resolveEnvConnection,
   type EnvironmentDefinition,
 } from "@portalai/cli-env";
+import { AllowedModelsSchema, type AllowedModels } from "@portalai/core/models";
 import {
   TIER_CATALOG,
   BuiltinToolpackSlugSchema,
@@ -408,6 +410,37 @@ export interface TierWriteInput {
   stripePriceId?: string | null;
   visibleToOrganizationId?: string | null;
   description?: string | null;
+  /** #1177: the deal's models per role (a residency install's own ids). */
+  allowedModels?: AllowedModels;
+  /** #1177: own provider accounts entitlement. */
+  byoModelCredentials?: boolean;
+}
+
+/** `--allowed-models <json>` (#1177): a per-role map of catalog ids.
+ *  Throws commander's InvalidArgumentError, so a bad value is exit 2. */
+export function parseAllowedModelsFlag(value: string): AllowedModels {
+  let json: unknown;
+  try {
+    json = JSON.parse(value);
+  } catch {
+    throw new InvalidArgumentError('must be JSON, e.g. {"agent":["model-id"]}');
+  }
+  const parsed = AllowedModelsSchema.safeParse(json);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const where = issue.path.length ? ` at ${issue.path.join(".")}` : "";
+    throw new InvalidArgumentError(
+      `must map model roles to lists of model ids${where}: ${issue.message}`
+    );
+  }
+  return parsed.data;
+}
+
+/** A `true|false` flag value (#1177). */
+export function parseBooleanFlag(value: string): boolean {
+  if (value === "true") return true;
+  if (value === "false") return false;
+  throw new InvalidArgumentError("must be true or false");
 }
 
 export interface TierWriteDeps {
@@ -440,9 +473,9 @@ export function buildTierCreateValues(
     selectable: true,
     builtinToolpacks: [...BuiltinToolpackSlugSchema.options],
     customToolpacks: true,
-    // #1177: each role's default only, until the deal lists its models.
-    allowedModels: {},
-    byoModelCredentials: false,
+    // #1177: each role's default only, unless the deal lists its models.
+    allowedModels: input.allowedModels ?? {},
+    byoModelCredentials: input.byoModelCredentials ?? false,
     cta: input.cta ?? "contact",
     // #311: custom (per-client) tiers are never public — the DB CHECK
     // forbids public + org-scoped.
@@ -468,6 +501,8 @@ export function buildTierUpdateSets(
     "stripePriceId",
     "visibleToOrganizationId",
     "description",
+    "allowedModels",
+    "byoModelCredentials",
   ];
   for (const f of fields) if (input[f] !== undefined) sets[f] = input[f];
   return sets;

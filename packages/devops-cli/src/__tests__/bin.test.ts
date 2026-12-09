@@ -47,6 +47,23 @@ afterEach(() => {
   errSpy.mockRestore();
 });
 
+describe("tier create/update AI model flags (#1177)", () => {
+  it.each([
+    ["invalid JSON", ["--allowed-models", "{agent:"]],
+    ["an unknown role", ["--allowed-models", '{"assistant":["m"]}']],
+    ["a non-boolean", ["--byo-model-credentials", "maybe"]],
+  ])("%s is a usage error (exit 2) before anything runs", async (_c, extra) => {
+    for (const cmd of [
+      ["tier", "create", "--slug", "acme", "--display-name", "Acme"],
+      ["tier", "update", "--slug", "acme"],
+    ]) {
+      const code = await runCli([...cmd, "--env", "local", ...extra]);
+      expect(code).toBe(2);
+    }
+    expect(mocks.resolveEnvConnection).not.toHaveBeenCalled();
+  });
+});
+
 describe("runCli — the agent contract", () => {
   it("missing --env is a usage error → exit 2 (no implicit environment, ever)", async () => {
     const code = await runCli(["vars", "describe"]);
