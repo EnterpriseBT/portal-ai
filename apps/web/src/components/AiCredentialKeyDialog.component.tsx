@@ -13,6 +13,9 @@ import {
   Typography,
 } from "@portalai/core/ui";
 
+import type { AiConnectionType } from "@portalai/core/registries";
+
+import { AiProviderLogoUI } from "./AiProviderLogo.component";
 import { FormAlert } from "./FormAlert.component";
 import type { ServerError } from "../utils/api.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
@@ -38,9 +41,13 @@ export interface AiCredentialKeyDialogUIProps {
   open: boolean;
   /** Set to replace an existing account's key; its provider and name are
    *  fixed. Unset to add a new account. */
-  replacing?: { name: string; provider: string } | null;
+  replacing?: {
+    name: string;
+    provider: AiConnectionType;
+    providerName: string;
+  } | null;
   /** The providers this install can route an org's own key to. */
-  providers: string[];
+  providers: { id: AiConnectionType; name: string }[];
   /** True while the key is saved and tested against the provider. */
   isTesting: boolean;
   /** The save's failure, including a failed test with the provider's
@@ -68,7 +75,10 @@ export const AiCredentialKeyDialogUI: React.FC<
   onSubmit,
   onClose,
 }) => {
-  const seed = () => (open && replacing ? { ...EMPTY, ...replacing } : EMPTY);
+  const seed = () =>
+    open && replacing
+      ? { ...EMPTY, name: replacing.name, provider: replacing.provider }
+      : EMPTY;
   const [form, setForm] = useState(seed);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<FormErrors>({});
@@ -160,7 +170,7 @@ export const AiCredentialKeyDialogUI: React.FC<
         </Typography>
         {replacing ? (
           <Typography variant="body2">
-            Provider: {replacing.provider}
+            Provider: {replacing.providerName}
           </Typography>
         ) : (
           <>
@@ -170,7 +180,11 @@ export const AiCredentialKeyDialogUI: React.FC<
               required
               fullWidth
               value={form.provider}
-              options={providers.map((p) => ({ value: p, label: p }))}
+              options={providers.map((p) => ({
+                value: p.id,
+                label: p.name,
+                icon: <AiProviderLogoUI provider={p.id} />,
+              }))}
               onChange={(e) => update("provider", String(e.target.value))}
               onBlur={blur("provider")}
               error={invalid("provider")}

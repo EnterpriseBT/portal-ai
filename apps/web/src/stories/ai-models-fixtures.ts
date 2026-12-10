@@ -1,3 +1,5 @@
+import type { AiConnectionType } from "@portalai/core/registries";
+
 import type {
   AiCredentialRoleChoice,
   AiModelOption,
@@ -192,4 +194,13 @@ export const USE_FOR_ROLES: AiCredentialRoleChoice[] = [
     name: "View filter suggester",
     checked: true,
   },
+];
+
+/** The providers an install can route an org's own key to. */
+export const AI_PROVIDERS: { id: AiConnectionType; name: string }[] = [
+  { id: "anthropic", name: "Anthropic" },
+  { id: "openai", name: "OpenAI" },
+  { id: "bedrock", name: "Amazon Bedrock" },
+  { id: "azure", name: "Azure OpenAI" },
+  { id: "vertex", name: "Google Vertex AI" },
 ];

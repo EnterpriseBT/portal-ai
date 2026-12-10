@@ -5,11 +5,12 @@ const { render, screen, fireEvent, waitFor, expectNoAxeViolations } =
   await import("./test-utils");
 const { AiCredentialKeyDialogUI } =
   await import("../components/AiCredentialKeyDialog.component");
+const { AI_PROVIDERS } = await import("../stories/ai-models-fixtures");
 
 const props = {
   open: true,
   replacing: null,
-  providers: ["Anthropic", "OpenAI"],
+  providers: AI_PROVIDERS,
   isTesting: false,
   serverError: null,
   onSubmit: jest.fn(),
@@ -40,6 +41,24 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     );
   });
 
+  it("shows each provider's logo beside its name, and the chosen one's", async () => {
+    render(<AiCredentialKeyDialogUI {...props} />);
+    const picker = await screen.findByRole("combobox", { name: /Provider/ });
+    fireEvent.mouseDown(picker);
+    const option = screen.getByRole("option", { name: "Anthropic" });
+    expect(
+      option.querySelector('svg[data-provider="anthropic"]')
+    ).not.toBeNull();
+    expect(
+      screen.getByRole("option", { name: "OpenAI" }).querySelector("svg")
+    ).not.toBeNull();
+    await expectNoAxeViolations(screen.getByRole("listbox"));
+    fireEvent.click(option);
+    expect(
+      picker.querySelector('svg[data-provider="anthropic"]')
+    ).not.toBeNull();
+  });
+
   it("does not render when closed", () => {
     render(<AiCredentialKeyDialogUI {...props} open={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -67,7 +86,7 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     await fillAdd(user);
     await user.click(screen.getByRole("button", { name: "Test and save" }));
     expect(onSubmit).toHaveBeenCalledWith({
-      provider: "Anthropic",
+      provider: "anthropic",
       name: "Acme key",
       apiKey: "sk-ant-123",
     });
@@ -151,7 +170,11 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
 
   it("starts clean after Cancel, and for each account replaced", async () => {
     const onSubmit = jest.fn();
-    const a = { name: "Key A", provider: "Anthropic" };
+    const a = {
+      name: "Key A",
+      provider: "anthropic" as const,
+      providerName: "Anthropic",
+    };
     const { rerender } = render(
       <AiCredentialKeyDialogUI {...props} replacing={a} onSubmit={onSubmit} />
     );
@@ -167,7 +190,11 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     rerender(
       <AiCredentialKeyDialogUI
         {...props}
-        replacing={{ name: "Key B", provider: "OpenAI" }}
+        replacing={{
+          name: "Key B",
+          provider: "openai",
+          providerName: "OpenAI",
+        }}
         onSubmit={onSubmit}
       />
     );
@@ -177,7 +204,7 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     expect(screen.getByLabelText(/^API key/)).toHaveValue("");
     await user.type(screen.getByLabelText(/^API key/), "sk-new{Enter}");
     expect(onSubmit).toHaveBeenCalledWith({
-      provider: "OpenAI",
+      provider: "openai",
       name: "Key B",
       apiKey: "sk-new",
     });
@@ -188,7 +215,11 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     render(
       <AiCredentialKeyDialogUI
         {...props}
-        replacing={{ name: "Acme Anthropic key", provider: "Anthropic" }}
+        replacing={{
+          name: "Acme Anthropic key",
+          provider: "anthropic",
+          providerName: "Anthropic",
+        }}
         onSubmit={onSubmit}
       />
     );
@@ -200,7 +231,7 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     expect(screen.queryByRole("combobox", { name: /Provider/ })).toBeNull();
     await user.type(screen.getByLabelText(/^API key/), "sk-ant-new{Enter}");
     expect(onSubmit).toHaveBeenCalledWith({
-      provider: "Anthropic",
+      provider: "anthropic",
       name: "Acme Anthropic key",
       apiKey: "sk-ant-new",
     });

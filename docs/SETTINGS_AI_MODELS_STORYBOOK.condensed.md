@@ -84,6 +84,7 @@ Core does not change on this ticket. That keeps it condensed: no contract change
   - the label's text and link.
 
 **Slice 2: provider accounts.**
+- New: `AiProviderLogo.component.tsx`: each provider's mark beside its name in the key dialog's provider picker, through core `Select`'s option icons. The marks are bundled (no third-party request) from simple-icons (CC0), which has Anthropic and Google Cloud; OpenAI, AWS and Microsoft need their official brand files, and show a neutral icon until then.
 - New: `AiProviderAccounts.component.tsx`, `AiCredentialKeyDialog.component.tsx` (add an account or replace its key; the save-time test's pending and failed states live here), `AiCredentialUseForDialog.component.tsx`, plus their stories and tests:
   - masked key;
   - pending, failed and rejected states;

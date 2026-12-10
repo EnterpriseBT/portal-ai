@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
 
 import { AiCredentialKeyDialogUI } from "../components/AiCredentialKeyDialog.component";
+import { AI_PROVIDERS } from "./ai-models-fixtures";
 
 const meta = {
   title: "Components/AiCredentialKeyDialog",
@@ -11,7 +12,7 @@ const meta = {
   args: {
     open: true,
     replacing: null,
-    providers: ["Anthropic", "OpenAI", "Amazon Bedrock"],
+    providers: AI_PROVIDERS,
     isTesting: false,
     serverError: null,
     onSubmit: fn(),
@@ -25,7 +26,13 @@ type Story = StoryObj<typeof meta>;
 export const Add: Story = {};
 
 export const Replace: Story = {
-  args: { replacing: { name: "Acme Anthropic key", provider: "Anthropic" } },
+  args: {
+    replacing: {
+      name: "Acme Anthropic key",
+      provider: "anthropic",
+      providerName: "Anthropic",
+    },
+  },
 };
 
 /** The key is being tested with the provider. */

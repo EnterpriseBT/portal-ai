@@ -123,4 +123,38 @@ describe("Select accessibility", () => {
     );
     await expectNoAxeViolations(container);
   });
+
+  describe("Option icons", () => {
+    const withIcons = [
+      {
+        value: "a",
+        label: "Option A",
+        icon: <svg aria-hidden data-testid="icon-a" />,
+      },
+      {
+        value: "b",
+        label: "Option B",
+        icon: <svg aria-hidden data-testid="icon-b" />,
+      },
+    ];
+
+    it("shows each option's icon before its label, and the chosen one's", async () => {
+      const user = userEvent.setup();
+      render(
+        <Select
+          label="Choice"
+          options={withIcons}
+          value="b"
+          onChange={() => {}}
+        />
+      );
+      const combobox = screen.getByRole("combobox", { name: "Choice" });
+      expect(combobox).toHaveTextContent("Option B");
+      expect(combobox.querySelector('[data-testid="icon-b"]')).not.toBeNull();
+      await user.click(combobox);
+      const option = screen.getByRole("option", { name: "Option A" });
+      expect(option.querySelector('[data-testid="icon-a"]')).not.toBeNull();
+      await expectNoAxeViolations(document.body);
+    });
+  });
 });
