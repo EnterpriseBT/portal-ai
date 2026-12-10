@@ -1755,6 +1755,7 @@ export class PortalService {
       type: "turn_cancelled",
       portalId,
       messageId: savedMessage.id,
+      model,
     };
     sse.send("turn_cancelled", event);
     logger.info(
@@ -1833,6 +1834,8 @@ export class PortalService {
         type: "turn_cancelled",
         portalId,
         messageId: assistantMessage.id,
+        model:
+          AiModelAttributionSchema.safeParse(storedMessage.model).data ?? null,
       };
       sse.send("turn_cancelled", event);
     } else {

@@ -264,7 +264,9 @@ export const AiModelsSection: React.FC = () => {
   return (
     <AiModelsSectionUI
       roles={roles}
-      loading={query.isLoading}
+      // #1180: until the caller's capabilities load, whether they may edit
+      // is unknown, so the section waits rather than show live pickers.
+      loading={query.isLoading || !capabilitiesKnown}
       loadError={
         query.error
           ? serverErrorMessage(
@@ -273,11 +275,7 @@ export const AiModelsSection: React.FC = () => {
             )
           : null
       }
-      readOnlyReason={
-        capabilitiesKnown && !can("ai_model.write")
-          ? AI_MODELS_READ_ONLY_REASON
-          : null
-      }
+      readOnlyReason={can("ai_model.write") ? null : AI_MODELS_READ_ONLY_REASON}
       upgradeAction={<UpgradeLink />}
       isSaving={update.isPending}
       saveError={toServerError(update.error)}

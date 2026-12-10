@@ -754,6 +754,12 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
         ? { ...d, transform: undefined }
         : { ...d, recordsPath: "" }
     );
+    // #1180: leaving transform mode drops the expression, and with it what
+    // was said about it: the model that wrote it and any warning.
+    if (next === "recordsPath") {
+      setSuggestionWarning(null);
+      setSuggestionModel(null);
+    }
   };
 
   const onChange = <K extends keyof EndpointDraft>(

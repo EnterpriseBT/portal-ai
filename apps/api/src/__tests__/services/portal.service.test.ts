@@ -4015,6 +4015,12 @@ describe("streamResponse when the turn is cancelled (#1244)", () => {
       type: "turn_cancelled",
       portalId: PORTAL_ID,
       messageId: "msg-cancelled",
+      // #1180: the model the turn ran on, as `done` carries it.
+      model: expect.objectContaining({
+        modelId: expect.any(String),
+        displayName: expect.any(String),
+        account: "platform",
+      }),
     });
   });
 
@@ -4335,8 +4341,26 @@ describe("a cancelled answer in history and replay (#1244)", () => {
           type: "turn_cancelled",
           portalId: PORTAL_ID,
           messageId: "msg-asst-c",
+          model: null,
         },
       ],
     ]);
+  });
+
+  it("replays a cancelled answer with the model it ran on (#1180)", () => {
+    const sse = makeSse();
+
+    PortalService.replayTurn(
+      sse as any,
+      { ...cancelledRow, model: AGENT_MODEL } as any,
+      PORTAL_ID
+    );
+
+    expect(sse.send).toHaveBeenLastCalledWith("turn_cancelled", {
+      type: "turn_cancelled",
+      portalId: PORTAL_ID,
+      messageId: "msg-asst-c",
+      model: AGENT_MODEL,
+    });
   });
 });

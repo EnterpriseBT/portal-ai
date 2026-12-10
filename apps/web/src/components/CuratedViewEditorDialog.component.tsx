@@ -441,7 +441,8 @@ const EditorContainer: React.FC<{
 
   const runSuggest = async () => {
     setSuggestWarning(null);
-    setSuggestModel(null);
+    // #1180: the label stays until a new suggestion replaces the filter; a
+    // failed one leaves the earlier filter, and its model, in place.
     suggestMut.reset();
     try {
       const suggestion = await suggestMut.mutateAsync({

@@ -579,6 +579,10 @@ export const TurnCancelledEventSchema = z.object({
   type: z.literal("turn_cancelled"),
   portalId: z.string(),
   messageId: z.string(),
+  /** #1180: as on `done`: the model the turn ran on, null when it was
+   *  cancelled before one ran, so the live message is labelled as the
+   *  saved one is. */
+  model: AiModelAttributionSchema.nullable(),
 });
 
 export type TurnCancelledEvent = z.infer<typeof TurnCancelledEventSchema>;

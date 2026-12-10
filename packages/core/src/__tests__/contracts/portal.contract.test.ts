@@ -1044,7 +1044,12 @@ describe("turn cancel contracts (#1244)", () => {
   });
 
   it("parses the turn_cancelled event and refuses another type", () => {
-    const event = { type: "turn_cancelled", portalId: "p-1", messageId: "m-1" };
+    const event = {
+      type: "turn_cancelled",
+      portalId: "p-1",
+      messageId: "m-1",
+      model: null,
+    };
     expect(TurnCancelledEventSchema.safeParse(event).success).toBe(true);
     expect(
       TurnCancelledEventSchema.safeParse({ ...event, type: "done" }).success
@@ -1057,6 +1062,22 @@ describe("turn cancel contracts (#1244)", () => {
         type: "turn_cancelled",
         portalId: "p-1",
         messageId: "m-1",
+        model: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it("carries the turn's model on turn_cancelled, required like done's (#1180)", () => {
+    const base = { type: "turn_cancelled", portalId: "p-1", messageId: "m-1" };
+    expect(TurnCancelledEventSchema.safeParse(base).success).toBe(false);
+    expect(
+      TurnCancelledEventSchema.safeParse({
+        ...base,
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
       }).success
     ).toBe(true);
   });

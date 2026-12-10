@@ -512,6 +512,50 @@ describe("ApiEndpointForm — Suggest button + onSuggest wiring", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("drops the suggestion's label when switching away from transform mode (#1180)", async () => {
+    const onPreview = makeOnPreview({ data: { items: [{ id: 1 }] } });
+    const onSuggest = jest.fn<OnSuggest>().mockResolvedValue({
+      expression: "data.items",
+      warning: null,
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    } as SuggestResult);
+    render(
+      <ApiEndpointForm
+        open
+        initial={makeDraft({
+          key: "u",
+          label: "U",
+          path: "/x",
+          transform: "x",
+        })}
+        onSubmit={jest.fn()}
+        onClose={jest.fn()}
+        onPreview={onPreview}
+        onSuggest={onSuggest}
+      />
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /preview endpoint response/i })
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^suggest$/i })
+      ).not.toBeDisabled()
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^suggest$/i }));
+    await screen.findByRole("link", { name: /Suggested by/ });
+
+    await userEvent.click(screen.getByRole("radio", { name: /records path/i }));
+    await userEvent.click(screen.getByRole("radio", { name: /transform/i }));
+    expect(
+      screen.queryByRole("link", { name: /Suggested by/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("passes the trimmed hint via onSuggest's input arg", async () => {
     const onPreview = makeOnPreview({ data: {} });
     const onSuggest = jest.fn<OnSuggest>().mockResolvedValue({

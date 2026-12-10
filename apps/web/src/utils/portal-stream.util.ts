@@ -414,6 +414,9 @@ export const usePortalStream = (
             { type: TURN_CANCELLED_BLOCK_TYPE, content: notice },
           ],
           created: Date.now(),
+          // #1180: labelled live as it will be once reloaded; an older API
+          // sends no model.
+          model: data.model ?? null,
         };
         setLocalMessages((prev) => [...prev, assistantMsg]);
 

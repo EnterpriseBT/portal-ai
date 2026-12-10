@@ -67,11 +67,31 @@ describe("AiModelPickerUI (#1178)", () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("shows a saved model that has since become the default, not a blank", () => {
-    render(<AiModelPickerUI {...props} value={SONNET.modelId} />);
+  it("shows a saved pick of the default model apart from following it (#1180)", () => {
+    const onChange = jest.fn();
+    render(
+      <AiModelPickerUI {...props} value={SONNET.modelId} onChange={onChange} />
+    );
     expect(
       screen.getByRole("combobox", { name: "Portal agent model" })
-    ).toHaveTextContent("Claude Sonnet 4.6 (default)");
+    ).toHaveTextContent("Claude Sonnet 4.6 (saved, won't follow the default)");
+    open();
+    expect(
+      within(screen.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual([
+      "Claude Sonnet 4.6 (default)",
+      "Claude Sonnet 4.6 (saved, won't follow the default)",
+      "Claude Haiku 4.5",
+      "Claude Sonnet 4.5 (retires 2027-03-01)",
+      "Claude Opus 4.8 (not on your plan)",
+    ]);
+    // Picking "(default)" now follows it.
+    fireEvent.click(
+      screen.getByRole("option", { name: "Claude Sonnet 4.6 (default)" })
+    );
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
   it("still shows a saved model that's no longer offered, disabled", () => {

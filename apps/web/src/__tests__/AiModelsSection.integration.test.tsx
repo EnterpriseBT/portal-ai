@@ -116,6 +116,13 @@ describe("AiModelsSection (#1180)", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("waits for the caller's capabilities before showing any picker", () => {
+    mockCurrent.mockReturnValue({ data: undefined });
+    render(<AiModelsSection />);
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("Loading AI model settings")).toBeInTheDocument();
+  });
+
   it("saves only the changed features, with a toast and a refresh of the settings and activity", async () => {
     render(<AiModelsSection />);
     pick("Portal agent model", "Claude Opus 4.8");

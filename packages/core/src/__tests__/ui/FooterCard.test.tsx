@@ -20,19 +20,18 @@ describe("FooterCard (#1180)", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("fills its cell and lets the body grow, so the footer sits at the bottom", () => {
+  it("takes its layout from the theme's FooterCard classes", () => {
     const { container } = render(
       <FooterCard footer={<span>Footer</span>}>
         <span>Body</span>
       </FooterCard>
     );
-    expect(container.firstChild).toHaveStyle({
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-    });
-    expect(screen.getByText("Body").parentElement).toHaveStyle({
-      flexGrow: "1",
-    });
+    expect(container.firstChild).toHaveClass("FooterCard-root");
+    expect(screen.getByText("Body").parentElement).toHaveClass(
+      "FooterCard-body"
+    );
+    expect(screen.getByText("Body").parentElement!.parentElement).toHaveClass(
+      "FooterCard-content"
+    );
   });
 });

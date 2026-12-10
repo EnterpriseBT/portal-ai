@@ -32,12 +32,18 @@ export interface AiModelPickerUIProps {
 const withRetirement = (o: AiModelOption) =>
   o.retiresOn ? `${o.displayName} (retires ${o.retiresOn})` : o.displayName;
 
+/** The "(default)" option's value: following the default (null), apart
+ *  from any saved pick of the same model (#1180). */
+const FOLLOW_DEFAULT = "__follow-default__";
+
 /**
- * A role's model picker (#1178). Every model the plan offers is listed
- * once, the current default marked "(default)", then the models the plan
- * excludes, disabled. Picking another model saves it; picking the
- * "(default)" one follows the default (null), so the role moves with it
- * (#1180: this replaced the row's separate "Use default").
+ * A role's model picker (#1178). The default comes first, marked
+ * "(default)": picking it follows the default (null), so the role moves
+ * with it. A role saved on the model that is now its default (a pick made
+ * before, or a model that became the default since) shows that pick as its
+ * own option, "(saved, won't follow the default)", so the difference is
+ * visible and picking "(default)" is a real change (#1180). Then the other
+ * offered models, then the ones the plan excludes, disabled.
  */
 export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   label,
@@ -51,28 +57,33 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   inputRef,
   onChange,
 }) => {
-  const offered = [
-    defaultOption,
-    ...choices.filter((o) => o.modelId !== defaultOption.modelId),
-  ];
-  const shown = value ?? defaultOption.modelId;
-  const missing = ![...offered, ...excluded].some((o) => o.modelId === shown)
-    ? [
-        {
-          value: shown,
-          label: unavailableLabel ?? `${shown} (unavailable)`,
-          disabled: true,
-        },
-      ]
-    : [];
+  const others = choices.filter((o) => o.modelId !== defaultOption.modelId);
+  const pinnedToDefault = value === defaultOption.modelId;
+  const known = [defaultOption, ...others, ...excluded];
+  const missing =
+    value !== null && !known.some((o) => o.modelId === value)
+      ? [
+          {
+            value,
+            label: unavailableLabel ?? `${value} (unavailable)`,
+            disabled: true,
+          },
+        ]
+      : [];
   const options = [
-    ...offered.map((o) => ({
-      value: o.modelId,
-      label:
-        o.modelId === defaultOption.modelId
-          ? `${withRetirement(o)} (default)`
-          : withRetirement(o),
-    })),
+    {
+      value: FOLLOW_DEFAULT,
+      label: `${withRetirement(defaultOption)} (default)`,
+    },
+    ...(pinnedToDefault
+      ? [
+          {
+            value: defaultOption.modelId,
+            label: `${withRetirement(defaultOption)} (saved, won't follow the default)`,
+          },
+        ]
+      : []),
+    ...others.map((o) => ({ value: o.modelId, label: withRetirement(o) })),
     ...excluded.map((o) => ({
       value: o.modelId,
       label: `${o.displayName} (not on your plan)`,
@@ -84,12 +95,12 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
     <Select
       label={label}
       fullWidth
-      value={shown}
+      value={value ?? FOLLOW_DEFAULT}
       options={options}
       inputRef={inputRef}
       onChange={(e) => {
         const picked = String(e.target.value);
-        onChange(picked === defaultOption.modelId ? null : picked);
+        onChange(picked === FOLLOW_DEFAULT ? null : picked);
       }}
       slotProps={{
         input: { readOnly },

@@ -392,10 +392,19 @@ describe("usePortalStream — cancelling a turn (#1244)", () => {
         type: "turn_cancelled",
         portalId: PORTAL_ID,
         messageId: "msg-c",
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
       });
     });
 
     const state = harness.result.current[0];
+    // #1180: labelled live, as it will be once reloaded.
+    expect(state.localMessages[0]!.model?.displayName).toBe(
+      "Claude Sonnet 4.6"
+    );
     expect(state.isStreaming).toBe(false);
     expect(state.isCancelling).toBe(false);
     expect(es.close).toHaveBeenCalled();

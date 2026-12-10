@@ -1,7 +1,6 @@
 import React from "react";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
-
 import Stack from "@mui/material/Stack";
 
 export interface FooterCardProps {
@@ -20,31 +19,23 @@ export interface FooterCardProps {
 /**
  * A card that fills its grid cell and keeps its footer at the bottom
  * (#1180): the body grows, so cards of different body lengths in one row
- * still line their footers up.
+ * still line their footers up. The layout is the theme's: both theme JSONs
+ * style `.FooterCard-root`, `.FooterCard-content` and `.FooterCard-body`
+ * under MuiCard and MuiCardContent.
  */
 export const FooterCard = React.forwardRef<HTMLDivElement, FooterCardProps>(
   (
     { children, footer, spacing = 1, variant = "outlined", className, ...rest },
     ref
   ) => (
-    // The flex column is the layout this component exists for, so it stays
-    // here rather than in the theme: every other card keeps block layout.
     <Card
       ref={ref}
       variant={variant}
-      className={className}
-      sx={{ height: "100%", display: "flex", flexDirection: "column" }}
+      className={["FooterCard-root", className].filter(Boolean).join(" ")}
       {...rest}
     >
-      <CardContent
-        sx={{
-          flexGrow: 1,
-          display: "flex",
-          flexDirection: "column",
-          gap: spacing,
-        }}
-      >
-        <Stack spacing={spacing} sx={{ flexGrow: 1 }}>
+      <CardContent className="FooterCard-content">
+        <Stack spacing={spacing} className="FooterCard-body">
           {children}
         </Stack>
         <Stack spacing={spacing}>{footer}</Stack>

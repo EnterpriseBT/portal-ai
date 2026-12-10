@@ -1,6 +1,6 @@
 import { GlossaryEntry } from "@portalai/core/content";
 
-import { ApplicationRoute } from "./routes.util";
+import { AI_MODELS_SETTINGS_HREF, ApplicationRoute } from "./routes.util";
 
 /**
  * Glossary term → in-app route (#311).
@@ -15,7 +15,9 @@ import { ApplicationRoute } from "./routes.util";
  * from this map simply renders without a link — adding a glossary entry
  * never requires touching this file.
  */
-export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, ApplicationRoute>> = {
+export const GLOSSARY_PAGE_ROUTES: Partial<
+  Record<string, ApplicationRoute | typeof AI_MODELS_SETTINGS_HREF>
+> = {
   // Data Sources
   "Connector Definition": ApplicationRoute.Connectors,
   "Connector Instance": ApplicationRoute.Connectors,
@@ -53,7 +55,8 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, ApplicationRoute>> = {
   "Data Lock": ApplicationRoute.Jobs,
   Organization: ApplicationRoute.Settings,
   "Subscription Plan": ApplicationRoute.Settings,
-  "AI Model": ApplicationRoute.Settings,
+  // #1180: the section itself, not just the page.
+  "AI Model": AI_MODELS_SETTINGS_HREF,
   "Billing Portal": ApplicationRoute.Settings,
   // Access (#615): roles, policies, groups, invitations and the audit log
   // all live under Settings (Access, Members and Activity tabs).

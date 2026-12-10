@@ -680,7 +680,12 @@
         "root": {
           "borderRadius": 12,
           "border": "1px solid #3a3a55",
-          "backgroundColor": "#16162a"
+          "backgroundColor": "#16162a",
+          "&.FooterCard-root": {
+            "height": "100%",
+            "display": "flex",
+            "flexDirection": "column"
+          }
         }
       }
     },
@@ -690,6 +695,15 @@
           "padding": "20px",
           "&:last-child": {
             "paddingBottom": "20px"
+          },
+          "&.FooterCard-content": {
+            "flexGrow": 1,
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": "8px"
+          },
+          "& > .FooterCard-body": {
+            "flexGrow": 1
           }
         }
       }
