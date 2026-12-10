@@ -107,6 +107,21 @@ export class AiModelSelectionService {
       ]);
       const row = rows.find((r) => r.role === role);
       if (!row) return undefined;
+      // Only the platform's account can serve a call until #1181 routes an
+      // org's own; serving any other row here would run it, and bill it, on
+      // Portals AI's account. `describe` reports it as not_in_install.
+      if (row.account !== "platform") {
+        logger.warn(
+          {
+            event: "ai.selection_account_unsupported",
+            organizationId,
+            role,
+            account: row.account,
+          },
+          "The org's model choice names an account this install can't route; serving the default"
+        );
+        return undefined;
+      }
       const policy = await TierService.resolveTier(org ?? { tier: "" });
       return {
         modelId: row.modelId,

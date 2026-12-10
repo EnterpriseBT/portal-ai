@@ -127,6 +127,7 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
 - **`forCall(organizationId: string | undefined, role) → Promise<AiPlatformSelection | undefined>`**
   - No org id or no row → `undefined`.
   - Otherwise `{ modelId, allowedModels }` from the row and `TierService.resolveTier(org)`.
+  - A row on an account other than `"platform"` → `undefined`, plus a warning `ai.selection_account_unsupported` (only the platform's account can serve until #1181; `servingForSelection` reports such a row as `not_in_install`, so `describe` matches). Found by the adversarial walk.
   - The rows and the org are read in parallel. Any throw → `undefined`, plus an error log `ai.selection_load_failed {organizationId, role}`. This is fail-open to the default.
 - **`orLoad(selection, organizationId, role)`**: a passed selection wins (`null` means the default); only `undefined` loads one with `forCall`.
 - **`describe(organizationId) → Promise<OrganizationAiModelsGetResponsePayload>`**: builds all six roles through `servingForSelection` and `tierEntriesForRole`. A failure to resolve the plan throws; GET doesn't guess.

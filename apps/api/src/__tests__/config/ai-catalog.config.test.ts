@@ -1024,6 +1024,20 @@ describe("servingForSelection (#1179)", () => {
     });
   });
 
+  it("falls back with not_in_install for a choice on an account other than the platform's (#1179 adversarial)", () => {
+    const { entry: e, fallback } = servingForSelection(
+      "agent",
+      { modelId: OPUS, account: "org" },
+      { agent: [OPUS] },
+      NOW,
+      config
+    );
+    expect({ id: e.id, fallback }).toEqual({
+      id: SONNET,
+      fallback: "not_in_install",
+    });
+  });
+
   it("falls back with retired for a retired entry, even when the plan lists it (case 17)", () => {
     expect(serve("gone", { agent: ["gone"] })).toEqual({
       id: SONNET,

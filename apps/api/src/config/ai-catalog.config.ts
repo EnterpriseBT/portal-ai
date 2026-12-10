@@ -737,19 +737,24 @@ export interface SelectionServing {
  * The entry serving `role` for an org's saved choice under its tier list
  * (#1179). The choice serves when {@link tierEntriesForRole} admits it;
  * otherwise the role's default serves, with the first reason that applies:
- * `not_in_install` (no such entry, byoOnly, or not offered for the role),
- * then `retired`, then `not_in_plan`. The resolver and the settings GET both
+ * `not_in_install` (an account other than the platform's, which this install
+ * can't route until #1181; no such entry; byoOnly; or not offered for the
+ * role), then `retired`, then `not_in_plan`. The resolver and the settings GET both
  * use it, so what GET reports is what the next call runs on.
  */
 export function servingForSelection(
   role: AiModelRole,
-  selection: { modelId: string } | undefined,
+  selection: { modelId: string; account?: string } | undefined,
   allowed: AllowedModels,
   now: number = Date.now(),
   config: AiConfig = getAiConfig()
 ): SelectionServing {
   if (!selection) return { entry: roleEntry(role, config), fallback: null };
   const entries = tierEntriesForRole(role, allowed, now, config);
+  // tierEntriesForRole always starts with the role default.
+  if (selection.account !== undefined && selection.account !== "platform") {
+    return { entry: entries[0], fallback: "not_in_install" };
+  }
   const chosen = entries.find((e) => e.id === selection.modelId);
   if (chosen) return { entry: chosen, fallback: null };
   // tierEntriesForRole always starts with the role default.

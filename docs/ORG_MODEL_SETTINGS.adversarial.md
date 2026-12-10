@@ -34,7 +34,7 @@ The Settings picker ships in #1180, so these probes drive the API from the signe
 ## §2 — Malformed & injection input
 
 - [ ] `PATCH {"selections":[{"modelId":"claude-haiku-4-5-20251001","account":"platform"}]}` (array, not object) → `400 ORGANIZATION_AI_MODELS_INVALID_PAYLOAD`, nothing written.
-- [ ] `PATCH {"selections":{"__proto__":{"modelId":"x","account":"platform"}}}` sent as a raw JSON string (so the key survives `JSON.stringify`) → `400` naming the key; nothing written, and later requests behave normally.
+- [ ] `PATCH {"selections":{"__proto__":{"modelId":"x","account":"platform"}}}` sent as a raw JSON string (so the key survives `JSON.stringify`) → `400 ORGANIZATION_AI_MODELS_INVALID_PAYLOAD` ("selections must name at least one role": the parser drops the key); nothing written, and later requests behave normally.
 - [ ] `PATCH {"selections":{"owner":{"modelId":"claude-haiku-4-5-20251001","account":"platform"}}}` (a role that doesn't exist) → `400 ORGANIZATION_AI_MODELS_INVALID_PAYLOAD`.
 - [ ] `PATCH {"selections":{"agent":{"modelId":"claude-haiku-4-5-20251001'; DROP TABLE organization_ai_models;--","account":"platform"}}}` → `400 AI_MODEL_NOT_AVAILABLE`; the table still exists (`GET` answers 200).
 - [ ] `PATCH {"selections":{"agent":{"modelId":"claude-haiku-4-5-20251001\u0000","account":"platform"}}}` → `400 REQUEST_INVALID_CHARACTERS`, nothing written.
@@ -63,9 +63,9 @@ The Settings picker ships in #1180, so these probes drive the API from the signe
 ## §6 — State & lifecycle abuse
 
 - [ ] Stored row for a model the install no longer offers — backend: save the agent as Haiku, then in psql `UPDATE organization_ai_models SET model_id = 'claude-gone-1' WHERE organization_id = '<fixtureOrgId>' AND role = 'agent' AND deleted IS NULL;`. `GET` → agent `effective` = the default, `fallback: {reason: "not_in_install"}`; a portal message replies normally on the default. Undo: `PATCH {"selections":{"agent":null}}`.
-- [ ] Stored row for a model offered for another role only — backend: the same `UPDATE` with `model_id = 'claude-opus-4-8'` on `role = 'view_filter_suggester'` (Opus isn't offered for view filters). `GET` → that role falls back with `not_in_install`; a filter suggestion's `model` names the default (Haiku). Undo: PATCH it to `null`.
+- [ ] Stored row for a model the catalog offers for the role but the plan doesn't — backend: insert a live row `role = 'view_filter_suggester'`, `model_id = 'claude-opus-4-8'` (the default catalog offers every model for every role; plus doesn't include Opus there). `GET` → that role falls back with `not_in_plan`, effective Haiku; a filter suggestion's `model` names Haiku. Undo: PATCH it to `null`.
 - [ ] Downgrade with a saved choice: save the agent as Haiku on plus, `set-tier standard`, then try `PATCH {"selections":{"agent":{"modelId":"claude-haiku-4-5-20251001","account":"platform"}}}` again → `403 AI_MODEL_NOT_IN_PLAN` (no resave out of plan); the stored row is untouched, `GET` shows `fallback: not_in_plan`, and portal replies use Sonnet.
-- [ ] Hand-edited account — backend: `UPDATE organization_ai_models SET account = 'org' WHERE …role = 'agent'` → `GET` still answers `200` (or a clean 500 with `ORGANIZATION_FETCH_FAILED`, no stack or SQL in the body), and portal replies still run (on the default). Undo: PATCH it to `null`.
+- [ ] Hand-edited account — backend: `UPDATE organization_ai_models SET account = 'org' WHERE …role = 'agent'` → `GET` answers `200` with the agent's `fallback: {reason: "not_in_install"}` and the default as effective; a portal reply runs on the default (Sonnet), and the API log has `ai.selection_account_unsupported`. Undo: PATCH it to `null`.
 - [ ] Deleted org — manual (destructive): after `portalai org delete <secondOrgId> --env local --yes`, its `organization_ai_models` rows are gone, and the owner's next request lands in another org with that org's own settings.
 
 ## §7 — Misuse sequences

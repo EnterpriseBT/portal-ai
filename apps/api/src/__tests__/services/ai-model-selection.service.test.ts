@@ -166,6 +166,21 @@ describe("forCall", () => {
     expect(mockResolveTier).toHaveBeenCalledWith({ id: ORG, tier: "plus" });
   });
 
+  it("serves the default for a row on an account it can't route yet (#1179 adversarial)", async () => {
+    mockWarn.mockClear();
+    mockFindRows.mockResolvedValue([
+      { ...row("agent", HAIKU), account: "org" as never },
+    ]);
+    expect(await AiModelSelectionService.forCall(ORG, "agent")).toBe(undefined);
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    expect(mockWarn.mock.calls[0][0]).toMatchObject({
+      event: "ai.selection_account_unsupported",
+      organizationId: ORG,
+      role: "agent",
+      account: "org",
+    });
+  });
+
   it("fails open to undefined with one error log when the read throws (case 22)", async () => {
     mockError.mockClear();
     mockFindRows.mockRejectedValue(new Error("connection refused"));
@@ -246,6 +261,16 @@ describe("describe", () => {
     expect(agent.fallback).toEqual({ reason: "not_in_plan" });
     const chart = roles.find((r) => r.role === "chart_codegen")!;
     expect(chart.fallback).toEqual({ reason: "retired" });
+  });
+
+  it("reports a row on an account it can't route as not_in_install (#1179 adversarial)", async () => {
+    mockFindRows.mockResolvedValue([
+      { ...row("agent", HAIKU), account: "org" as never },
+    ]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].selected).toEqual({ modelId: HAIKU, account: "org" });
+    expect(roles[0].effective.modelId).toBe(SONNET);
+    expect(roles[0].fallback).toEqual({ reason: "not_in_install" });
   });
 });
 
