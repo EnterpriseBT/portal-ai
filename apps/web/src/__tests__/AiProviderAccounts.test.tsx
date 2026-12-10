@@ -28,6 +28,11 @@ describe("AiProviderAccountsUI (#1178)", () => {
     expect(items[0]).toHaveTextContent("Anthropic · Key sk-ant-…4f2a");
     expect(items[0]).toHaveTextContent("Used by Portal agent, Chart builder");
     expect(items[1]).toHaveTextContent("Not used by any feature");
+    // Each account shows its provider's mark (OpenAI: the neutral icon).
+    expect(
+      items[0].querySelector('svg[data-provider="anthropic"]')
+    ).not.toBeNull();
+    expect(items[1].querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     await expectNoAxeViolations(container);
   });
 

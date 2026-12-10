@@ -2,6 +2,7 @@ import React from "react";
 
 import { Button, Stack, StatusMessage, Typography } from "@portalai/core/ui";
 
+import { AiProviderLogoUI } from "./AiProviderLogo.component";
 import type { AiProviderAccountView } from "../utils/ai-models-view.util";
 
 export interface AiProviderAccountsUIProps {
@@ -57,9 +58,12 @@ export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
                 <Typography variant="subtitle1" component="h4">
                   {a.name}
                 </Typography>
-                <Typography variant="body2">
-                  {a.provider} · Key {a.maskedKey}
-                </Typography>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <AiProviderLogoUI provider={a.providerId} />
+                  <Typography variant="body2">
+                    {a.provider} · Key {a.maskedKey}
+                  </Typography>
+                </Stack>
                 <Typography variant="body2" color="text.secondary">
                   {a.usedBy.length > 0
                     ? `Used by ${a.usedBy.join(", ")}`

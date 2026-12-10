@@ -161,6 +161,7 @@ export const ACCOUNTS: AiProviderAccountView[] = [
   {
     id: "cred-1",
     name: "Acme Anthropic key",
+    providerId: "anthropic",
     provider: "Anthropic",
     maskedKey: "sk-ant-…4f2a",
     status: "active",
@@ -169,6 +170,7 @@ export const ACCOUNTS: AiProviderAccountView[] = [
   {
     id: "cred-2",
     name: "Acme OpenAI key",
+    providerId: "openai",
     provider: "OpenAI",
     maskedKey: "sk-…9c1e",
     status: "active",

@@ -2,7 +2,7 @@ import type {
   AiModelFallbackReason,
   AiModelSelection,
 } from "@portalai/core/contracts";
-import type { AiModelRole } from "@portalai/core/registries";
+import type { AiConnectionType, AiModelRole } from "@portalai/core/registries";
 
 /**
  * View types for the Settings → AI models section (#1178). They follow
@@ -169,6 +169,9 @@ export interface AiProviderAccountView {
   id: string;
   /** The org's name for the key, e.g. "Acme Anthropic key". */
   name: string;
+  /** Which provider the key is for; picks the logo. */
+  providerId: AiConnectionType;
+  /** The provider's name, e.g. "Anthropic". */
   provider: string;
   /** The key with all but its last characters hidden, e.g. "sk-…4f2a". */
   maskedKey: string;
