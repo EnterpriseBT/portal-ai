@@ -36,10 +36,10 @@ Each step names the value to read.
 
 ## §2 — A write the app didn't make (`psql`) reaches it too
 
-- [ ] Read `/api/public/site-config` and note the `enterprise` entry's display name. This warms the site-config cache.
+- [ ] `curl -s http://localhost:3001/api/public/site-config` and note the `enterprise` entry's `displayName`. This warms the site-config cache. Read it with `curl`, not the browser: the route sends `Cache-Control: public, max-age=60, s-maxage=300` (`public-site.router.ts:123`), so a browser or CDN re-serves its own copy for up to 60 s / 300 s. That HTTP layer is separate from the API's in-process cache, which is what this ticket clears.
 - [ ] In `psql`: `update tiers set display_name = 'Enterprise smoke-1252' where slug = 'enterprise';` (this stamps no `updated`).
 - [ ] Within about 5 s, the API log shows `Tier change detected; tier caches cleared`.
-- [ ] Read `/api/public/site-config` again, inside 60 s → the entry reads `Enterprise smoke-1252`.
+- [ ] `curl` it again, inside 60 s → the entry reads `Enterprise smoke-1252`.
 - [ ] Reset: `npx portalops tier apply --env local --yes`. The name is back after about 5 s.
 
 ## §3 — A plan switch takes effect at once — backend
