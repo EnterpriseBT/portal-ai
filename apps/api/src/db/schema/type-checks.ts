@@ -47,6 +47,7 @@ import type {
   PortalResult,
   StationToolpack,
   OrganizationToolpack,
+  OrganizationAiModel,
   Tier,
   Usage,
   CommercialEvent,
@@ -88,6 +89,7 @@ import type {
   PortalResultSelect,
   StationToolpackSelect,
   OrganizationToolpackSelect,
+  OrganizationAiModelSelect,
   TierSelect,
   UsageSelect,
   CommercialEventSelect,
@@ -130,6 +132,7 @@ import type { portalMessages } from "./portal-messages.table.js";
 import type { portalResults } from "./portal-results.table.js";
 import type { stationToolpacks } from "./station-toolpacks.table.js";
 import type { organizationToolpacks } from "./organization-toolpacks.table.js";
+import type { organizationAiModels } from "./organization-ai-models.table.js";
 import type { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import type { wideTableColumns } from "./wide-table-columns.table.js";
 import type { mapDissolveGeometries } from "./map-dissolve-geometries.table.js";
@@ -728,6 +731,33 @@ type _OrgToolpackInferredToModel = IsAssignable<
 >;
 const _orgToolpackInferredToModel: _OrgToolpackInferredToModel = true;
 
+// ── OrganizationAiModel ───────────────────────────────────────────────
+//
+// drizzle-zod reads `role` and `account` as plain text; core narrows them to
+// its enums. The inferred-row check (which honours `$type<>()`) holds them,
+// and the drizzle-zod checks cover the rest of the row.
+
+type _OrgAiModelNarrowedCols = "role" | "account";
+
+type _OrgAiModelDrizzleToModel = IsAssignable<
+  Omit<OrganizationAiModelSelect, _OrgAiModelNarrowedCols>,
+  Omit<OrganizationAiModel, _OrgAiModelNarrowedCols>
+>;
+const _orgAiModelDrizzleToModel: _OrgAiModelDrizzleToModel = true;
+
+type _OrgAiModelModelToDrizzle = IsAssignable<
+  OrganizationAiModel,
+  OrganizationAiModelSelect
+>;
+const _orgAiModelModelToDrizzle: _OrgAiModelModelToDrizzle = true;
+
+type _OrgAiModelInferredRow = InferSelectModel<typeof organizationAiModels>;
+type _OrgAiModelInferredToModel = IsAssignable<
+  _OrgAiModelInferredRow,
+  OrganizationAiModel
+>;
+const _orgAiModelInferredToModel: _OrgAiModelInferredToModel = true;
+
 // ── Portal ────────────────────────────────────────────────────────────
 
 type _PortalDrizzleToModel = IsAssignable<PortalSelect, Portal>;
@@ -741,16 +771,20 @@ type _PortalInferredToModel = IsAssignable<_PortalInferredRow, Portal>;
 const _portalInferredToModel: _PortalInferredToModel = true;
 
 // ── PortalMessage ─────────────────────────────────────────────────────
+//
+// #1179: drizzle-zod widens the `model` jsonb column to a generic JSON union,
+// and core makes it optional for messages stored before attribution. The
+// inferred-row check (which honours `$type<>()`) holds it.
 
 type _PortalMsgDrizzleToModel = IsAssignable<
-  PortalMessageSelect,
-  PortalMessage
+  Omit<PortalMessageSelect, "model">,
+  Omit<PortalMessage, "model">
 >;
 const _portalMsgDrizzleToModel: _PortalMsgDrizzleToModel = true;
 
 type _PortalMsgModelToDrizzle = IsAssignable<
-  PortalMessage,
-  PortalMessageSelect
+  Omit<PortalMessage, "model">,
+  Omit<PortalMessageSelect, "model">
 >;
 const _portalMsgModelToDrizzle: _PortalMsgModelToDrizzle = true;
 

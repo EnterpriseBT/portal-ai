@@ -106,8 +106,8 @@ Add `portal_messages.model jsonb NULL` (`portal-messages.table.ts:18`) as `.$typ
 
 ### API — `OrganizationAiModelsRepository` (`db/repositories/organization-ai-models.repository.ts`, new; on `DbService.repository.organizationAiModels`)
 - `findByOrganizationId(organizationId, client?) → OrganizationAiModelSelect[]`: live rows only.
-- `upsertForRole(organizationId, role, sel: {modelId, account}, actorId, client) → void`: updates the live row or inserts one, under the partial unique index. A concurrent insert conflict retries once as an update.
-- `resetRole(organizationId, role, actorId, client) → void`: soft-deletes the live row, if there is one.
+- `upsertForRole(organizationId, role, sel: {modelId, account}, actorId, client) → OrganizationAiModelSelect`: one `INSERT … ON CONFLICT (organization_id, role) WHERE deleted IS NULL DO UPDATE`, so it updates the live row or inserts one, and concurrent saves for a role converge on one live row with no retry.
+- `resetRole(organizationId, role, actorId, client) → boolean`: soft-deletes the live row, if there is one, and says whether it did.
 
 ### API — the decision function (`apps/api/src/config/ai-catalog.config.ts`)
 ```ts
