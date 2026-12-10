@@ -4,6 +4,7 @@ import { Stack, Typography } from "@portalai/core/ui";
 
 import { AiModelPickerUI } from "./AiModelPicker.component";
 import {
+  FALLBACK_REASONS,
   fallbackLabel,
   type AiModelRoleView,
 } from "../utils/ai-models-view.util";
@@ -53,6 +54,11 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
         choices={view.choices}
         excluded={view.excluded}
         readOnly={readOnly}
+        unavailableLabel={
+          view.fallback && view.selectedModelId
+            ? `${view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
+            : undefined
+        }
         describedBy={readOnly ? readOnlyReasonId : undefined}
         onChange={onChange}
       />

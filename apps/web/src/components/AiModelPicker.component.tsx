@@ -20,6 +20,9 @@ export interface AiModelPickerUIProps {
   /** True when the caller can't change models: the picker shows its value
    *  but can't be opened. */
   readOnly: boolean;
+  /** Labels a saved value no longer among the options (retired, or not
+   *  offered by this install), so the picker still shows it. */
+  unavailableLabel?: string;
   /** Describes the picker, e.g. the read-only reason. */
   describedBy?: string;
   onChange: (modelId: string | null) => void;
@@ -41,9 +44,21 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   choices,
   excluded,
   readOnly,
+  unavailableLabel,
   describedBy,
   onChange,
 }) => {
+  const listed = [defaultOption, ...choices, ...excluded];
+  const missing =
+    value !== null && !listed.some((o) => o.modelId === value)
+      ? [
+          {
+            value,
+            label: unavailableLabel ?? `${value} (unavailable)`,
+            disabled: true,
+          },
+        ]
+      : [];
   const options = [
     {
       value: DEFAULT_OPTION_VALUE,
@@ -57,6 +72,7 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
       label: `${o.displayName} (not on your plan)`,
       disabled: true,
     })),
+    ...missing,
   ];
   return (
     <Select

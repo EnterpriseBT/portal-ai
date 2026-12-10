@@ -121,7 +121,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
           if (inGroup.length === 0) return null;
           return (
             <Stack key={group} spacing={2}>
-              <Typography variant="h6" component="h3">
+              <Typography variant="h5" component="h3">
                 {title}
               </Typography>
               {inGroup.map((view) => (

@@ -67,6 +67,22 @@ describe("AiModelPickerUI (#1178)", () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
+  it("still shows a saved model that's no longer offered, disabled", () => {
+    render(
+      <AiModelPickerUI
+        {...props}
+        value="claude-sonnet-4-1"
+        unavailableLabel="claude-sonnet-4-1 (model retired)"
+      />
+    );
+    const picker = screen.getByRole("combobox", { name: "Portal agent model" });
+    expect(picker).toHaveTextContent("claude-sonnet-4-1 (model retired)");
+    open();
+    expect(
+      screen.getByRole("option", { name: "claude-sonnet-4-1 (model retired)" })
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
   it("doesn't open when read-only", () => {
     render(<AiModelPickerUI {...props} readOnly />);
     open();

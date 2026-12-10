@@ -86,5 +86,9 @@ describe("AiModelRoleRowUI (#1178)", () => {
     expect(container).toHaveTextContent(
       `Runs on ${view.effective.displayName}, ${label}`
     );
+    // The saved choice stays visible in the picker even when it isn't offered.
+    expect(
+      screen.getByRole("combobox", { name: `${view.name} model` })
+    ).not.toHaveTextContent(/^\s*$/);
   });
 });
