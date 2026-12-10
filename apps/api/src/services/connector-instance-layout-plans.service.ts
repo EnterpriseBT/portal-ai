@@ -31,7 +31,10 @@ import { JobLockService } from "./job-lock.service.js";
 import { FileUploadSessionService } from "./file-upload-session.service.js";
 import { GoogleSheetsConnectorService } from "./google-sheets-connector.service.js";
 import { LayoutPlanCommitService } from "./layout-plan-commit.service.js";
-import { LayoutPlanInterpretService } from "./layout-plan-interpret.service.js";
+import {
+  LayoutPlanInterpretService,
+  type InterpretAnalysis,
+} from "./layout-plan-interpret.service.js";
 import type { PermissionSet } from "./permission-set.js";
 import { MicrosoftExcelConnectorService } from "./microsoft-excel-connector.service.js";
 import { WorkbookCacheService } from "./workbook-cache.service.js";
@@ -94,14 +97,15 @@ export class ConnectorInstanceLayoutPlansService {
     );
 
     let plan: LayoutPlan;
+    let models: InterpretAnalysis["models"];
     try {
-      plan = await LayoutPlanInterpretService.analyze(
+      ({ plan, models } = await LayoutPlanInterpretService.analyze(
         body.workbook,
         body.regionHints ?? [],
         organizationId,
         userId,
         permissions
-      );
+      ));
     } catch (err) {
       throw interpretFailure(err);
     }
@@ -149,7 +153,7 @@ export class ConnectorInstanceLayoutPlansService {
       }
     );
 
-    return { planId, plan, interpretationTrace: null };
+    return { planId, plan, interpretationTrace: null, models };
   }
 
   /**

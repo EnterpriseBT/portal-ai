@@ -285,6 +285,44 @@ describe("VisualizeD3Tool.execute (#269)", () => {
   });
 });
 
+// #1179 case 39: the block names the model that wrote its program.
+describe("VisualizeD3Tool.execute — model attribution (#1179)", () => {
+  const OPUS = {
+    modelId: "claude-opus-4-8",
+    displayName: "Claude Opus 4.8",
+    account: "platform",
+  };
+
+  it.each([
+    ["inline", inlineDelivery],
+    ["handle", handleDelivery],
+  ])("a %s d3 block carries the codegen model", async (_label, delivery) => {
+    const exec = buildTool({
+      generateCode: (async () => PROGRAM) as never,
+      resolveSqlDelivery: (async () => delivery) as never,
+    });
+    const out = await exec({
+      sql: "SELECT month, revenue FROM sales",
+      instruction: "bar chart",
+    });
+    expect(out.type).toBe("d3");
+    expect(out.model).toEqual(OPUS);
+  });
+
+  it("the data-table fallback carries no model", async () => {
+    const exec = buildTool({
+      generateCode: (async () => "not javascript )(") as never,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    const out = await exec({
+      sql: "SELECT month, revenue FROM sales",
+      instruction: "bar chart",
+    });
+    expect(out.type).not.toBe("d3");
+    expect(out).not.toHaveProperty("model");
+  });
+});
+
 // #270 — the mint embeds the durable pipeline on the d3 block.
 describe("VisualizeD3Tool.execute — durable pipeline (#270)", () => {
   it("inline d3 block carries pipeline { sql, stationId, organizationId }", async () => {

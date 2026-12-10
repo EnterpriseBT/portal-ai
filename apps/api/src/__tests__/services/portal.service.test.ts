@@ -211,7 +211,14 @@ const mockStreamText = jest.fn<(opts?: unknown) => unknown>();
 const AGENT_ATTRIBUTION = {
   role: "agent",
   modelId: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
   provider: "anthropic",
+  account: "platform",
+};
+/** #1179: what a stored assistant reply names as its model. */
+const AGENT_MODEL = {
+  modelId: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
   account: "platform",
 };
 const AI_FIXED_COPY = "The AI service returned an error. Try again.";
@@ -3825,6 +3832,61 @@ describe("streamResponse when the turn is cancelled (#1244)", () => {
         blocks: Record<string, unknown>[];
       }
     ).blocks;
+  const savedModel = () =>
+    (
+      (mockCreate_message.mock.calls as unknown[][]).at(-1)![0] as {
+        model?: unknown;
+      }
+    ).model;
+
+  it("stores the model on a finished, a stopped and a cancelled turn (#1179 case 35)", async () => {
+    // Finished.
+    mockStreamText.mockReturnValue({
+      fullStream: makeStream([
+        { type: "text-delta", text: "Done" },
+        { type: "finish" },
+      ]),
+    });
+    await run(makeSse());
+    expect(savedModel()).toEqual(AGENT_MODEL);
+
+    // Stopped by the turn time limit.
+    const limit = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        limit.abort(new DOMException("Turn ran too long", "TimeoutError"))
+      )
+    );
+    await run(
+      { ...makeSse(), sendError: jest.fn() },
+      {
+        abortSignal: limit.signal,
+      }
+    );
+    expect(savedBlocks().at(-1)!.content).toBe(TURN_TIME_LIMIT_TEXT);
+    expect(savedModel()).toEqual(AGENT_MODEL);
+
+    // Cancelled mid-turn.
+    const cancel = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        cancel.abort("cancelled")
+      )
+    );
+    await run(makeSse(), {
+      abortSignal: cancel.signal,
+      cancelledBy: () => "user-007",
+    });
+    expect(savedBlocks().at(-1)!.type).toBe("turn-cancelled");
+    expect(savedModel()).toEqual(AGENT_MODEL);
+  });
+
+  it("stores no model for a turn cancelled before the model ran (#1179)", async () => {
+    mockCancelRequestedBy.mockResolvedValue("user-007");
+    await run(makeSse(), { abortSignal: new AbortController().signal });
+    expect(mockAiStream).not.toHaveBeenCalled();
+    expect(savedModel()).toBeNull();
+  });
 
   it("passes an abort signal to the AI service", async () => {
     mockStreamText.mockReturnValue({

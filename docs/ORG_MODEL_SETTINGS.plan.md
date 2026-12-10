@@ -201,7 +201,7 @@ Each AI output names its model and account.
 - Edit `spreadsheet-parsing-llm.service.ts`, `classifier.ai.ts` and `adapters/register.ts`: an `onModel` collector.
 - Edit both interpret routes (`connector-instance-layout-plans.router.ts`, `layout-plans.router.ts`).
 - Edit `visualize-d3.tool.ts`.
-- Edit `packages/core/src/content/troubleshooting.util.ts`: "My AI model change was refused" and "My AI model went back to the default". They name the permission, not a role.
+- ~~Edit `packages/core/src/content/troubleshooting.util.ts`~~: deferred to #1180. "My AI model change was refused" and "My AI model went back to the default" describe the Settings picker, which #1180 ships; Help says what ships, as #1177 did.
 
 **Steps**
 

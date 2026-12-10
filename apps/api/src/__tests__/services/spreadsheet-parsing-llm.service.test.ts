@@ -279,6 +279,46 @@ describe("createInterpretDeps — axisNameRecommender", () => {
   });
 });
 
+describe("createInterpretDeps — onModel (#1179 case 38)", () => {
+  it("reports the model behind each call that returned, and none for a failed one", async () => {
+    const generateObject = jest.fn<GenerateObjectFn>();
+    generateObject
+      .mockResolvedValueOnce({
+        object: {
+          classifications: [
+            {
+              sourceHeader: "email",
+              columnDefinitionId: "col-email",
+              confidence: 0.9,
+              rationale: null,
+            },
+          ],
+        },
+        usage: {},
+      })
+      .mockResolvedValueOnce({
+        object: { name: "Month", confidence: 0.8 },
+        usage: {},
+      })
+      .mockRejectedValueOnce(new Error("provider down"));
+    const seen: Array<{ role: string; modelId: string; account: string }> = [];
+    const deps = depsWith(generateObject, { onModel: (a) => seen.push(a) });
+
+    await deps.classifier!(candidates, catalog);
+    await deps.axisNameRecommender!(["Jan", "Feb"]);
+    await expect(deps.axisNameRecommender!(["Q1", "Q2"])).rejects.toThrow();
+
+    expect(seen).toEqual([
+      expect.objectContaining({
+        role: "spreadsheet_interpret",
+        modelId: "claude-haiku-4-5-20251001",
+        account: "platform",
+      }),
+      expect.objectContaining({ modelId: "claude-haiku-4-5-20251001" }),
+    ]);
+  });
+});
+
 describe("createInterpretDeps — configuration", () => {
   it("defaults both stages to Haiku 4.5", async () => {
     const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({

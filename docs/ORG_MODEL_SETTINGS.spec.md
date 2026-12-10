@@ -176,7 +176,7 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
 ### API — attribution
 - `persistAssistantTurn` (`portal.service.ts:1635`) takes `model: AiModelAttribution | null`. The three callers (:1595 stopped, :1612 normal, :1720 cancelled) pass `toModelAttribution(attribution)` from `streamResponse`. `notifyJobTerminal` (:1273) writes `null`.
 - `curated-view-filter-suggest.ai.ts:143` and `jsonata-suggest.ai.ts:78` return `model` with their result, and their routes (`curated-view.router.ts:453`, `connector-instance.router.ts:1274`) add it to the payload.
-- `createInterpretDeps` (`spreadsheet-parsing-llm.service.ts:67`) and `createDefaultClassifier` (`classifier.ai.ts:61`) accept `onModel?: (a: AiAttribution) => void`. Both interpret routes collect the calls and return the distinct `models`.
+- `createInterpretDeps` (`spreadsheet-parsing-llm.service.ts:67`) accepts `onModel?: (a: AiAttribution) => void`, and `LayoutPlanInterpretService.analyze` returns `{ plan, models }`, the distinct models its calls ran on. Both interpret routes return `models`. The REST connector's column classifier (`classifier.ai.ts`) is left out: its route's response has no model field, so nothing would carry the value.
 - `visualize-d3.tool.ts` adds `model` to both `type: "d3"` returns (:209, :218).
 
 ### Org delete

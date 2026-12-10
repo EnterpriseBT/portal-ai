@@ -114,6 +114,12 @@ describe("POST /api/connector-instances/suggest-transform — happy paths", () =
     expect(res.body.payload).toEqual({
       expression: "data.items",
       warning: null,
+      // #1179: the model that wrote it.
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
     });
     expect(suggestSpy).toHaveBeenCalledTimes(1);
   });

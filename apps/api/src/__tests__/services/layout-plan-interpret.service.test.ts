@@ -145,10 +145,52 @@ describe("LayoutPlanInterpretService (#834)", () => {
     );
   });
 
+  it("analyze returns each model its calls ran on, once (#1179)", async () => {
+    const attribution = (modelId: string) => ({
+      role: "spreadsheet_interpret" as const,
+      modelId,
+      displayName: modelId.toUpperCase(),
+      provider: "anthropic" as const,
+      account: "platform" as const,
+    });
+    interpret.mockImplementation(async () => {
+      const opts = createInterpretDeps.mock.calls.at(-1)![0] as {
+        onModel: (a: ReturnType<typeof attribution>) => void;
+      };
+      opts.onModel(attribution("haiku"));
+      opts.onModel(attribution("haiku"));
+      opts.onModel(attribution("sonnet"));
+      return planWith("cd-sys", "cd-sys");
+    });
+    const { models } = await LayoutPlanInterpretService.analyze(
+      { sheets: [] } as never,
+      [],
+      "org-1",
+      "u-1",
+      member
+    );
+    expect(models).toEqual([
+      { modelId: "haiku", displayName: "HAIKU", account: "platform" },
+      { modelId: "sonnet", displayName: "SONNET", account: "platform" },
+    ]);
+  });
+
+  it("analyze returns no models when the run made no model call (#1179)", async () => {
+    interpret.mockResolvedValue(planWith("cd-sys", "cd-sys"));
+    const { models } = await LayoutPlanInterpretService.analyze(
+      { sheets: [] } as never,
+      [],
+      "org-1",
+      "u-1",
+      member
+    );
+    expect(models).toEqual([]);
+  });
+
   it("analyze replaces an id the classifier returned outside the caller's catalog with the text default", async () => {
     interpret.mockResolvedValue(planWith("cd-own", "cd-made-up"));
 
-    const plan = await LayoutPlanInterpretService.analyze(
+    const { plan } = await LayoutPlanInterpretService.analyze(
       { sheets: [] } as never,
       [],
       "org-1",

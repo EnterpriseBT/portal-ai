@@ -47,7 +47,20 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 // Mock LayoutPlanInterpretService.analyze so we don't hit the LLM in integration tests.
-const mockAnalyze = jest.fn<(...args: unknown[]) => Promise<LayoutPlan>>();
+const mockAnalyze =
+  jest.fn<
+    (...args: unknown[]) => Promise<{ plan: LayoutPlan; models: unknown[] }>
+  >();
+/** #1179: the models an interpret ran on, as the stubbed analysis reports. */
+const INTERPRET_MODELS = [
+  {
+    modelId: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    account: "platform" as const,
+  },
+];
+const analysis = (plan: LayoutPlan) => ({ plan, models: INTERPRET_MODELS });
+
 jest.unstable_mockModule(
   "../../../services/layout-plan-interpret.service.js",
   () => ({
@@ -273,7 +286,7 @@ describe("Connector Instance Layout Plans Router", () => {
 
     await teardownOrg(db as Db);
     mockAnalyze.mockReset();
-    mockAnalyze.mockResolvedValue(makeLayoutPlan());
+    mockAnalyze.mockResolvedValue(analysis(makeLayoutPlan()));
 
     const seed = await seedUserAndOrg(db as Db, AUTH0_ID);
     organizationId = seed.organizationId;
@@ -307,6 +320,8 @@ describe("Connector Instance Layout Plans Router", () => {
       expect(payload.plan.planVersion).toBe("1.0.0");
       expect(payload.plan.regions).toHaveLength(1);
       expect(payload.interpretationTrace).toBeNull();
+      // #1179: the models the interpret ran on.
+      expect(payload.models).toEqual(INTERPRET_MODELS);
 
       expect(mockAnalyze).toHaveBeenCalledTimes(1);
       const [wb, hints, orgArg, userArg] = mockAnalyze.mock.calls[0] ?? [];
@@ -2267,7 +2282,7 @@ describe("Connector Instance Layout Plans Router", () => {
       };
       // Override the default mock for this test — the baseline returns a
       // plan with no warnings; we want the interpreter to yield a blocker.
-      mockAnalyze.mockResolvedValueOnce(planWithBlocker);
+      mockAnalyze.mockResolvedValueOnce(analysis(planWithBlocker));
 
       const postRes = await request(app)
         .post(

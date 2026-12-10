@@ -3,6 +3,11 @@ import type {
   LayoutPlan,
   RegionHint,
 } from "@portalai/core/contracts";
+import {
+  toModelAttribution,
+  type AiAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
 import { interpret } from "@portalai/spreadsheet-parsing";
 import type { Workbook, WorkbookData } from "@portalai/spreadsheet-parsing";
 
@@ -24,6 +29,28 @@ import { createLogger } from "../utils/logger.util.js";
  * recommender behind the parser's DI slots via `createInterpretDeps`, then
  * runs `interpret`. The parser itself never talks to a model.
  */
+/** An interpret's plan, and the models its calls ran on (#1179). */
+export interface InterpretAnalysis {
+  plan: LayoutPlan;
+  /** Distinct by model and account, in first-use order; empty when the run
+   *  made no model call. */
+  models: AiModelAttribution[];
+}
+
+/** Collects the models behind an interpret's calls, once each. */
+function modelCollector() {
+  const models: AiModelAttribution[] = [];
+  return {
+    models,
+    onModel(a: AiAttribution) {
+      if (
+        !models.some((m) => m.modelId === a.modelId && m.account === a.account)
+      )
+        models.push(toModelAttribution(a));
+    },
+  };
+}
+
 export class LayoutPlanInterpretService {
   static async analyze(
     workbook: Workbook | WorkbookData,
@@ -35,7 +62,7 @@ export class LayoutPlanInterpretService {
       CreateInterpretDepsOptions,
       "columnDefinitionCatalog" | "defaultColumnDefinitionId"
     >
-  ): Promise<LayoutPlan> {
+  ): Promise<InterpretAnalysis> {
     const catalog = await LayoutPlanInterpretService.loadCatalog(
       orgId,
       permissions
@@ -59,10 +86,15 @@ export class LayoutPlanInterpretService {
     const defaultColumnDefinitionId = catalog.find(
       (c) => c.normalizedKey === "text"
     )?.id;
+    const collected = modelCollector();
     const deps = createInterpretDeps({
       // Both stages run on the spreadsheet_interpret model role (#1172).
       organizationId: orgId,
       ...depsOverrides,
+      onModel: (a) => {
+        collected.onModel(a);
+        depsOverrides?.onModel?.(a);
+      },
       columnDefinitionCatalog: catalog,
       defaultColumnDefinitionId,
       logger:
@@ -73,7 +105,10 @@ export class LayoutPlanInterpretService {
     // #834: the classifier's ids aren't checked against the catalog it was
     // given, so one outside it (a model slip, or steered by cell text) falls
     // back to the default rather than landing in a stored plan.
-    return scopePlanToCatalog(plan, readable, defaultColumnDefinitionId);
+    return {
+      plan: scopePlanToCatalog(plan, readable, defaultColumnDefinitionId),
+      models: collected.models,
+    };
   }
 
   /**

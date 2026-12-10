@@ -16,6 +16,7 @@ import type {
   InterpretDeps,
 } from "@portalai/core/contracts";
 import { LlmBridge } from "@portalai/core/contracts";
+import type { AiAttribution } from "@portalai/core/registries";
 
 type ClassifierResponse = LlmBridge.ClassifierResponse;
 
@@ -41,6 +42,9 @@ export interface CreateInterpretDepsOptions {
    */
   columnDefinitionCatalog?: InterpretDeps["columnDefinitionCatalog"];
   defaultColumnDefinitionId?: InterpretDeps["defaultColumnDefinitionId"];
+  /** #1179: told the model behind each call that returned, so the interpret
+   *  response can name the models it used. */
+  onModel?: (attribution: AiAttribution) => void;
 }
 
 export class LlmResponseError extends Error {
@@ -77,12 +81,14 @@ export function createInterpretDeps(
     S extends Parameters<typeof AiService.generateObject>[0]["schema"],
   >(stage: LlmResponseError["stage"], prompt: string, schema: S) {
     try {
-      return await AiService.generateObject({
+      const out = await AiService.generateObject({
         role: "spreadsheet_interpret",
         organizationId,
         prompt,
         schema,
       });
+      opts.onModel?.(out.attribution);
+      return out;
     } catch (err) {
       if (err instanceof AiCallError && err.kind === "invalid_output") {
         logger.warn(

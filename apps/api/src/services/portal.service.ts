@@ -28,7 +28,11 @@ import {
   MutationToolResultSchema,
   TURN_CANCELLED_BLOCK_TYPE,
 } from "@portalai/core/contracts";
-import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
+import {
+  ALL_TOOL_CAPABILITIES,
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
@@ -1277,6 +1281,8 @@ export class PortalService {
       organizationId: portal.organizationId,
       role: "assistant",
       blocks: storableBlocks(blocks, portalId),
+      // #1179: a job's report, not a model's reply.
+      model: null,
       created: now,
       createdBy: authorId,
       updated: null,
@@ -1457,6 +1463,7 @@ export class PortalService {
         sse,
         blocks: [],
         cancelledBy: whoCancelled(),
+        model: null,
       });
       return;
     }
@@ -1503,6 +1510,8 @@ export class PortalService {
       abortSignal: turn.signal,
     });
     logger.info({ portalId, ...attribution }, "Agent turn started");
+    // #1179: the stored reply names the model that wrote it.
+    const model = toModelAttribution(attribution);
 
     // Accumulate assistant content blocks (full ModelMessage[] parts)
     const ctx: StreamContext = {
@@ -1594,6 +1603,7 @@ export class PortalService {
           sse,
           blocks: ctx.assistantBlocks,
           cancelledBy: whoCancelled(),
+          model,
         });
         return;
       }
@@ -1601,6 +1611,7 @@ export class PortalService {
       const stopped = await PortalService.persistAssistantTurn({
         portalId,
         userId,
+        model,
         blocks: [
           ...ctx.assistantBlocks,
           { type: "text", content: TURN_TIME_LIMIT_TEXT },
@@ -1618,6 +1629,7 @@ export class PortalService {
     const savedMessage = await PortalService.persistAssistantTurn({
       portalId,
       userId,
+      model,
       blocks: ctx.assistantBlocks,
     });
 
@@ -1642,10 +1654,13 @@ export class PortalService {
     portalId,
     userId,
     blocks,
+    model,
   }: {
     portalId: string;
     userId: string;
     blocks: StreamContext["assistantBlocks"];
+    /** #1179: the model behind the turn; null when none ran. */
+    model: AiModelAttribution | null;
   }): Promise<PortalMessageSelect> {
     // Strip orphaned tool-call blocks that have no matching tool-result.
     // This can happen when the step limit (stopWhen) is reached, or the turn
@@ -1675,6 +1690,7 @@ export class PortalService {
       organizationId: portal.organizationId,
       role: "assistant",
       blocks: assistantBlocks,
+      model,
       created: now,
       // #685: the turn runs as the caller; its reply is theirs.
       createdBy: userId,
@@ -1712,12 +1728,15 @@ export class PortalService {
     sse,
     blocks,
     cancelledBy,
+    model,
   }: {
     portalId: string;
     userId: string;
     sse: SseUtil;
     blocks: StreamContext["assistantBlocks"];
     cancelledBy: string;
+    /** #1179: null when the turn was cancelled before a model ran. */
+    model: AiModelAttribution | null;
   }): Promise<void> {
     const content: TurnCancelledBlockContent = {
       cancelledAt: SystemUtilities.utc.now().getTime(),
@@ -1727,6 +1746,7 @@ export class PortalService {
       portalId,
       userId,
       blocks: [...blocks, { type: TURN_CANCELLED_BLOCK_TYPE, content }],
+      model,
     });
     const event: TurnCancelledEvent = {
       type: "turn_cancelled",

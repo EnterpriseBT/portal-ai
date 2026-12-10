@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 
 import { FileUploadParseSheetSchema } from "./file-uploads.contract.js";
 import {
@@ -46,6 +47,9 @@ export const InterpretResponsePayloadSchema = z.object({
   planId: z.string().min(1),
   plan: LayoutPlanSchema,
   interpretationTrace: InterpretationTraceSchema.nullable(),
+  /** #1179: each model the interpret called, distinct by model and
+   *  account; empty when it made no model call. */
+  models: z.array(AiModelAttributionSchema),
 });
 export type InterpretResponsePayload = z.infer<
   typeof InterpretResponsePayloadSchema
@@ -204,6 +208,8 @@ export type LayoutPlanInterpretDraftRequestBody = z.infer<
 
 export const LayoutPlanInterpretDraftResponsePayloadSchema = z.object({
   plan: LayoutPlanSchema,
+  /** #1179: as on `InterpretResponsePayloadSchema`. */
+  models: z.array(AiModelAttributionSchema),
 });
 export type LayoutPlanInterpretDraftResponsePayload = z.infer<
   typeof LayoutPlanInterpretDraftResponsePayloadSchema

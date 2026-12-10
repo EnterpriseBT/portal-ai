@@ -93,6 +93,12 @@ describe("createDefaultFilterSqlSuggester (#644)", () => {
       suggester.suggest({ ...input, organizationId: "org-5" })
     ).resolves.toEqual({
       filterSql: "payload->>'status' = 'active'",
+      // #1179 case 36: the model that wrote it rides along.
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
     });
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({

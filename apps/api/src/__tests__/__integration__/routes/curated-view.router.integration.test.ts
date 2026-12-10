@@ -2370,7 +2370,16 @@ describe("curated-view.router integration", () => {
     const calls = stubSuggester(["age > 30"]);
     const res = await suggest({ prompt: "people over thirty" });
     expect(res.status).toBe(200);
-    expect(res.body.payload).toEqual({ filterSql: "age > 30", warning: null });
+    expect(res.body.payload).toEqual({
+      filterSql: "age > 30",
+      warning: null,
+      // #1179: the model that wrote it.
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    });
 
     expect(calls[0]).toContain("- age: number");
     expect(calls[0]).toContain("- tags: json (top-level keys: color, size)");

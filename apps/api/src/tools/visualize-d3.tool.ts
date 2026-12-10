@@ -2,6 +2,11 @@ import { z } from "zod";
 import { tool } from "ai";
 
 import {
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
+
+import {
   NAME_MAX_LENGTH,
   descriptionField,
   tooLongMessage,
@@ -135,18 +140,19 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
     // was sized from.
     // The turn's abort signal rides along, so an aborted turn stops a
     // codegen call instead of leaving it running (and billed).
+    // #1179: the block names the model that wrote its program.
     const generateCode = async (args: {
       system: string;
       prompt: string;
       abortSignal?: AbortSignal;
-    }) =>
-      (
-        await AiService.generateText({
-          role: "chart_codegen",
-          organizationId,
-          ...args,
-        })
-      ).result.text;
+    }) => {
+      const { result, attribution } = await AiService.generateText({
+        role: "chart_codegen",
+        organizationId,
+        ...args,
+      });
+      return { text: result.text, model: toModelAttribution(attribution) };
+    };
 
     return tool({
       description: this.description,
@@ -172,8 +178,9 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
         let lastError: string | undefined;
         for (let attempt = 0; attempt <= MAX_CODEGEN_RETRIES; attempt++) {
           let program: string;
+          let model: AiModelAttribution;
           try {
-            const raw = await generateCode({
+            const generated = await generateCode({
               abortSignal: options?.abortSignal,
               system: VISUALIZE_D3_CODEGEN_SYSTEM,
               prompt: buildCodegenPrompt({
@@ -185,7 +192,8 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
             });
             // #281: the model sometimes fences its output in ```…```; strip it
             // before validation/minting or the sandbox throws at runtime.
-            program = stripProgramFence(raw);
+            program = stripProgramFence(generated.text);
+            model = generated.model;
           } catch (err) {
             // Provider/infra error — retrying won't help; relay a typed
             // result the agent surfaces (never throw out of execute). The
@@ -211,6 +219,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
                 ...titleField,
                 ...summaryField,
                 pipeline,
+                model,
                 ...delivery.envelope,
               };
             }
@@ -220,6 +229,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
               ...titleField,
               ...summaryField,
               pipeline,
+              model,
               rows: rows ?? [],
             };
           }
