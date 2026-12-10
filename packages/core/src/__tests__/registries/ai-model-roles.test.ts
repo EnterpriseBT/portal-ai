@@ -3,7 +3,11 @@ import {
   AI_MODEL_ROLE_INFO,
   BUILTIN_AI_MODELS,
   BUILTIN_AI_MODEL_IDS,
+  AiAccountSchema,
+  AiModelRoleSchema,
+  toModelAttribution,
 } from "../../registries/ai-model-roles.js";
+import { AUDIT_ACTIONS } from "../../models/audit-log.model.js";
 
 describe("AI model roles (#1172)", () => {
   it("lists exactly the six roles, unique and snake_case", () => {
@@ -63,5 +67,32 @@ describe("built-in AI models (#1253)", () => {
     expect(
       BUILTIN_AI_MODELS.filter((m) => !m.reasoning).map((m) => m.id)
     ).toEqual(["claude-haiku-4-5-20251001"]);
+  });
+});
+
+describe("model attribution and selection vocabulary (#1179)", () => {
+  it("toModelAttribution keeps exactly modelId, displayName and account (case 11)", () => {
+    expect(
+      toModelAttribution({
+        role: "agent",
+        modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
+        provider: "anthropic",
+        account: "platform",
+      })
+    ).toEqual({
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "platform",
+    });
+  });
+
+  it("accounts are platform only until #1181, and roles parse from the registry", () => {
+    expect(AiAccountSchema.options).toEqual(["platform"]);
+    expect(AiModelRoleSchema.options).toEqual([...AI_MODEL_ROLES]);
+  });
+
+  it("ai_model.update is an audited action (case 12)", () => {
+    expect(AUDIT_ACTIONS).toContain("ai_model.update");
   });
 });

@@ -86,6 +86,7 @@ export * from "./station-toolpack.model.js";
 
 /** Organization toolpack model schema & type */
 export * from "./organization-toolpack.model.js";
+export * from "./organization-ai-model.model.js";
 
 /** Tool capability metadata — the taxonomy substrate (#121 child A) */
 export * from "./tool-capability.model.js";

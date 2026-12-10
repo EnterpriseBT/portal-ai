@@ -16,6 +16,7 @@ export * from "./health.contract.js";
 
 /** Organization contracts — schemas & types */
 export * from "./organization.contract.js";
+export * from "./organization-ai-models.contract.js";
 
 /** Organization invitation / seats contracts (#584) */
 export * from "./invitation.contract.js";

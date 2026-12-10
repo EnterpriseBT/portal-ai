@@ -61,6 +61,8 @@ export const PERMISSION_RESOURCE_TYPES = [
   "org",
   "member",
   "audit",
+  /** #1179: the org's AI model choice per role; class-only, verb `write`. */
+  "ai_model",
   "*",
 ] as const;
 export const PermissionResourceTypeSchema = z.enum(PERMISSION_RESOURCE_TYPES);
@@ -162,6 +164,8 @@ export const CALLER_CAPABILITY_ACTIONS = [
   "org.delete",
   /** #907: rename the organization; class `write org`. */
   "org.write",
+  /** #1179: change the org's AI model per role; class `write ai_model`. */
+  "ai_model.write",
   "org.audit.read",
   "member.role.assign",
   "member.invite",
@@ -370,6 +374,7 @@ export const RESOURCE_CAPABILITIES: Record<
   // `delete` stays first: it's the editor's default verb for `org`.
   org: { verbs: ["delete", "write"], instanceScope: false, ownership: false },
   audit: { verbs: ["read"], instanceScope: false, ownership: false },
+  ai_model: { verbs: ["write"], instanceScope: false, ownership: false },
   member: {
     verbs: ["invite", "manage", "delete"],
     instanceScope: false,

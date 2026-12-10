@@ -72,6 +72,7 @@ const ACTION_MAP: Record<string, { verb: string; resourceType: string }> = {
   "billing.manage": { verb: "manage", resourceType: "billing" },
   "org.delete": { verb: "delete", resourceType: "org" },
   "org.write": { verb: "write", resourceType: "org" },
+  "ai_model.write": { verb: "write", resourceType: "ai_model" },
   "org.audit.read": { verb: "read", resourceType: "audit" },
   "member.role.assign": { verb: "manage", resourceType: "member" },
   "member.invite": { verb: "invite", resourceType: "member" },

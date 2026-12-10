@@ -535,6 +535,8 @@ describe("RESOURCE_CAPABILITIES — statement validity matrix (#630)", () => {
       // #907: rename the organization.
       "org.write": { verb: "write", resourceType: "org" },
       "org.audit.read": { verb: "read", resourceType: "audit" },
+      // #1179: change the org's AI model per role.
+      "ai_model.write": { verb: "write", resourceType: "ai_model" },
       "member.role.assign": { verb: "manage", resourceType: "member" },
       "member.invite": { verb: "invite", resourceType: "member" },
       "member.remove": { verb: "delete", resourceType: "member" },
@@ -705,5 +707,21 @@ describe("PERSONAL_RESOURCE_TYPES (#1127)", () => {
     for (const t of PERSONAL_RESOURCE_TYPES) {
       expect(DATA_RESOURCE_TYPES as readonly string[]).toContain(t);
     }
+  });
+});
+
+describe("ai_model permission (#1179)", () => {
+  it("ai_model is a class-only resource type with only write (case 8)", () => {
+    expect(PERMISSION_RESOURCE_TYPES).toContain("ai_model");
+    expect(RESOURCE_CAPABILITIES.ai_model).toEqual({
+      verbs: ["write"],
+      instanceScope: false,
+      ownership: false,
+    });
+  });
+
+  it("ai_model.write is a caller capability and members don't get ai_model (case 9)", () => {
+    expect(CALLER_CAPABILITY_ACTIONS).toContain("ai_model.write");
+    expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain("ai_model");
   });
 });
