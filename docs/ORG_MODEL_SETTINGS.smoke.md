@@ -82,11 +82,11 @@ Sections are independent after preflight. Filing bugs: open an issue against `En
 ## §6 — Every AI result names its model
 
 - [ ] **Portal reply**: the newest assistant `portal_messages` row has a `model` object with `modelId`, `displayName` and `account`.
-- [ ] **Stopped turn**: press Stop during a long reply (e.g. "Write a 2,000-word essay about rivers"). The saved assistant row ends with a `turn-cancelled` block and still has `model` set.
-- [ ] **Chart**: prompt "Chart record counts by month as a bar chart" in a station with data. The `visualize_d3` tool result in the newest assistant row's `blocks` has `model.modelId: "claude-opus-4-8"`.
+- [ ] **Stopped turn**: press **Cancel** (the in-turn button) during a long reply (e.g. "Write a 2,000-word essay about rivers"). The saved assistant row ends with a `turn-cancelled` block and still has `model` set.
+- [ ] **Chart**: move the org to **pro** first (`portalai org set-tier <fixtureOrgId> pro --env local --yes`; plus doesn't include Visualize). In a station with the Visualize pack and attached views, prompt "Pick one of the views and make a bar chart of its record count grouped by any categorical column". The `d3` block in the newest assistant row's `blocks` has `content.model.modelId: "claude-opus-4-8"`.
 - [ ] **View filter suggestion**: in a curated view's filter editor, ask for a suggestion (e.g. "status is active"). In the browser Network tab, the `filter-sql/suggest` response payload has `model: {modelId: "claude-haiku-4-5-20251001", displayName: "Claude Haiku 4.5", account: "platform"}`.
 - [ ] **Transform suggestion**: in the REST API connector workflow's transform step, ask for a suggestion. The `suggest-transform` response payload has `model` with the same shape.
-- [ ] **Spreadsheet reading**: upload a CSV/XLSX in the file upload connector. The `layout-plans/interpret` response payload has `models: [{modelId: "claude-haiku-4-5-20251001", …}]` (one entry per distinct model).
+- [ ] **Spreadsheet reading**: upload a CSV/XLSX in the file upload connector, draw a region over it, bind it to an entity, and add a **row axis** (a header row) before Interpret. A headerless region makes no model call, so its `models` is correctly `[]`. The `layout-plans/interpret` response payload has `models: [{modelId: "claude-haiku-4-5-20251001", …}]` (one entry per distinct model).
 - [ ] The UI behaves exactly as before for each: none of these screens shows the new field yet (#1180).
 
 ## §7 — Activity log
