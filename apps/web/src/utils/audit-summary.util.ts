@@ -1,4 +1,9 @@
 import type { AuditLogEntry } from "@portalai/core/models";
+import {
+  AI_MODEL_ROLE_INFO,
+  BUILTIN_AI_MODELS,
+  type AiModelRole,
+} from "@portalai/core/registries";
 
 /**
  * A one-line, human summary of an audit entry's metadata, shown under its
@@ -16,7 +21,26 @@ export function auditActionSummary(
     if (field === "defaultStationId")
       return defaultStationSummary(entry.metadata ?? {});
   }
+  if (entry.action === "ai_model.update")
+    return aiModelSummary(entry.metadata ?? {});
   return null;
+}
+
+/** #1179: "Portal agent changed from the default to Claude Opus 4.8". A model
+ *  this build doesn't name (an install's own catalog entry) shows its id. */
+function aiModelSummary(metadata: Record<string, unknown>): string | null {
+  const { role, from, to } = metadata;
+  if (typeof role !== "string" || !(role in AI_MODEL_ROLE_INFO)) return null;
+  const model = (value: unknown): string | null => {
+    if (value === null) return "the default";
+    const id = (value as { modelId?: unknown } | undefined)?.modelId;
+    if (typeof id !== "string") return null;
+    return BUILTIN_AI_MODELS.find((m) => m.id === id)?.displayName ?? id;
+  };
+  const before = model(from);
+  const after = model(to);
+  if (before === null || after === null) return null;
+  return `${AI_MODEL_ROLE_INFO[role as AiModelRole].name} changed from ${before} to ${after}`;
 }
 
 const isStationId = (value: unknown): value is string | null =>

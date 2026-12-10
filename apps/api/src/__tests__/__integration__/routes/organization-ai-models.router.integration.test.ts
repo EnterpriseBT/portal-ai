@@ -1,0 +1,381 @@
+/**
+ * #1179: `GET` / `PATCH /api/organization/ai-models`, spec cases 45–54.
+ * Reads are open to every member; a save needs `ai_model.write`, is
+ * all-or-nothing, and records one `ai_model.update` per changed feature.
+ */
+
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+} from "@jest/globals";
+import request from "supertest";
+import { Request, Response, NextFunction } from "express";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+
+import type { OrganizationAiModelRole } from "@portalai/core/contracts";
+import { AI_MODEL_ROLES } from "@portalai/core/registries";
+
+import * as schema from "../../../db/schema/index.js";
+import { ApiCode } from "../../../constants/api-codes.constants.js";
+import {
+  createOrganizationUser,
+  generateId,
+  seedTenancyFixture,
+  teardownOrg,
+  type TenancyFixture,
+} from "../utils/application.util.js";
+import { atLeast, eventually } from "../utils/eventually.util.js";
+
+const OWNER_SUB = "auth0|aim-owner";
+const MEMBER_SUB = "auth0|aim-member";
+const OTHER_SUB = "auth0|aim-other-owner";
+let currentSub = OWNER_SUB;
+
+jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
+  jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
+    req.auth = { payload: { sub: currentSub } } as never;
+    next();
+  },
+}));
+jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
+  Auth0Service: {
+    hasAccessToken: jest.fn(),
+    getAccessToken: jest.fn(),
+    getAuth0UserProfile: jest.fn(),
+  },
+}));
+
+const { app } = await import("../../../app.js");
+
+const SONNET = "claude-sonnet-4-6";
+const OPUS = "claude-opus-4-8";
+const HAIKU = "claude-haiku-4-5-20251001";
+const TEST_TAG = "AI_MODELS_ROUTER_TEST";
+
+describe("/api/organization/ai-models (#1179)", () => {
+  let connection: ReturnType<typeof postgres>;
+  let db: ReturnType<typeof drizzle>;
+  let fx: TenancyFixture;
+  let plusTier: string;
+  let basicTier: string;
+
+  const get = () => request(app).get("/api/organization/ai-models");
+  const patch = (body: unknown) =>
+    request(app)
+      .patch("/api/organization/ai-models")
+      .send(body as object);
+  const role = (res: request.Response, name: string) =>
+    (res.body.payload.roles as OrganizationAiModelRole[]).find(
+      (r) => r.role === name
+    )!;
+  const liveRows = (orgId: string) =>
+    db
+      .select()
+      .from(schema.organizationAiModels)
+      .where(
+        and(
+          eq(schema.organizationAiModels.organizationId, orgId),
+          isNull(schema.organizationAiModels.deleted)
+        )
+      );
+  const auditRows = (orgId = fx.orgId) =>
+    db
+      .select()
+      .from(schema.auditLog)
+      .where(
+        and(
+          eq(schema.auditLog.organizationId, orgId),
+          eq(schema.auditLog.action, "ai_model.update")
+        )
+      );
+  const setTier = (orgId: string, tier: string) =>
+    db
+      .update(schema.organizations)
+      .set({ tier })
+      .where(eq(schema.organizations.id, orgId));
+  /** Audit writes land after the response; wait for the count to settle. */
+  const settleAudit = async () => {
+    let last = -1;
+    for (let i = 0; i < 40; i++) {
+      const [{ n }] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(schema.auditLog);
+      if (n === last) return;
+      last = n;
+      await new Promise((r) => setTimeout(r, 75));
+    }
+  };
+
+  beforeAll(() => {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL not set - setup.ts should have set this");
+    }
+    connection = postgres(process.env.DATABASE_URL, { max: 4 });
+    db = drizzle(connection, { schema });
+  });
+
+  afterAll(async () => {
+    await teardownOrg(db);
+    await db.delete(schema.tiers).where(eq(schema.tiers.createdBy, TEST_TAG));
+    await connection.end();
+  });
+
+  beforeEach(async () => {
+    await teardownOrg(db);
+    await db.delete(schema.tiers).where(eq(schema.tiers.createdBy, TEST_TAG));
+    fx = await seedTenancyFixture(db, {
+      owner: OWNER_SUB,
+      member: MEMBER_SUB,
+      otherOwner: OTHER_SUB,
+    });
+    const suffix = generateId().slice(0, 8);
+    plusTier = `aim-plus-${suffix}`;
+    basicTier = `aim-basic-${suffix}`;
+    const tier = (slug: string, allowedModels: Record<string, string[]>) => ({
+      id: generateId(),
+      created: Date.now(),
+      createdBy: TEST_TAG,
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+      slug,
+      displayName: slug,
+      allowedModels,
+    });
+    await db
+      .insert(schema.tiers)
+      .values([
+        tier(plusTier, { agent: [OPUS], chart_codegen: [SONNET] }),
+        tier(basicTier, {}),
+      ] as never);
+    await setTier(fx.orgId, plusTier);
+    await setTier(fx.otherOrgId, plusTier);
+    currentSub = OWNER_SUB;
+  });
+
+  afterEach(async () => {
+    await settleAudit();
+  });
+
+  it("GET as a member returns every feature on its default for a new org (case 45)", async () => {
+    currentSub = MEMBER_SUB;
+    const res = await get();
+    expect(res.status).toBe(200);
+    const roles = res.body.payload.roles as OrganizationAiModelRole[];
+    expect(roles.map((r) => r.role)).toEqual([...AI_MODEL_ROLES]);
+    for (const r of roles) {
+      expect(r.selected).toBeNull();
+      expect(r.fallback).toBeNull();
+      expect(r.effective.modelId).toBe(r.default.modelId);
+      expect(r.effective.account).toBe("platform");
+    }
+    expect(role(res, "agent").choices.map((c) => c.modelId)).toEqual([
+      SONNET,
+      OPUS,
+    ]);
+  });
+
+  it("PATCH as owner saves an allowed model, and GET shows it (case 46)", async () => {
+    const res = await patch({
+      selections: { agent: { modelId: OPUS, account: "platform" } },
+    });
+    expect(res.status).toBe(200);
+    expect(role(res, "agent")).toMatchObject({
+      selected: { modelId: OPUS, account: "platform" },
+      effective: { modelId: OPUS, account: "platform" },
+      fallback: null,
+    });
+
+    // The org router's PATCH /:id didn't take the request: GET agrees.
+    const after = await get();
+    expect(role(after, "agent").selected).toEqual({
+      modelId: OPUS,
+      account: "platform",
+    });
+    expect(await liveRows(fx.orgId)).toEqual([
+      expect.objectContaining({ role: "agent", modelId: OPUS }),
+    ]);
+  });
+
+  it("PATCH as a member is refused, and nothing is written (case 47)", async () => {
+    currentSub = MEMBER_SUB;
+    const res = await patch({
+      selections: { agent: { modelId: OPUS, account: "platform" } },
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe(ApiCode.PERMISSION_DENIED);
+    expect(res.body.message).toBe(
+      "You don't have permission to change the organization's AI models."
+    );
+    expect(await liveRows(fx.orgId)).toEqual([]);
+  });
+
+  it("refuses a model outside the plan (case 48)", async () => {
+    const res = await patch({
+      selections: { agent: { modelId: HAIKU, account: "platform" } },
+    });
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe(ApiCode.AI_MODEL_NOT_IN_PLAN);
+    expect(await liveRows(fx.orgId)).toEqual([]);
+  });
+
+  it("refuses an id the install doesn't know, writing no other feature (case 49)", async () => {
+    const res = await patch({
+      selections: {
+        agent: { modelId: OPUS, account: "platform" },
+        chart_codegen: { modelId: "no-such-model", account: "platform" },
+      },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(ApiCode.AI_MODEL_NOT_AVAILABLE);
+    expect(await liveRows(fx.orgId)).toEqual([]);
+  });
+
+  it.each([
+    ["an empty selections map", { selections: {} }],
+    ["an unknown feature", { selections: { pilot: null } }],
+    ["an unknown key", { selections: { agent: null }, extra: 1 }],
+    ["a missing account", { selections: { agent: { modelId: OPUS } } }],
+    [
+      "another account",
+      { selections: { agent: { modelId: OPUS, account: "org" } } },
+    ],
+  ])("refuses a malformed body: %s (case 50)", async (_label, body) => {
+    const res = await patch(body);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(ApiCode.ORGANIZATION_AI_MODELS_INVALID_PAYLOAD);
+    expect(await liveRows(fx.orgId)).toEqual([]);
+  });
+
+  it("falls back after a downgrade and serves the choice again after an upgrade (case 51)", async () => {
+    await patch({
+      selections: { agent: { modelId: OPUS, account: "platform" } },
+    });
+    await setTier(fx.orgId, basicTier);
+    const down = role(await get(), "agent");
+    expect(down.selected).toEqual({ modelId: OPUS, account: "platform" });
+    expect(down.effective).toMatchObject({ modelId: SONNET });
+    expect(down.fallback).toEqual({ reason: "not_in_plan" });
+
+    await setTier(fx.orgId, plusTier);
+    const up = role(await get(), "agent");
+    expect(up.effective).toMatchObject({ modelId: OPUS });
+    expect(up.fallback).toBeNull();
+  });
+
+  it("a user in two orgs reads and changes only the active org (case 52)", async () => {
+    // The owner also owns the other org, with an older login there.
+    await db.insert(schema.organizationUsers).values(
+      createOrganizationUser(fx.otherOrgId, fx.ownerId, {
+        role: "owner",
+        lastLogin: 1,
+      }) as never
+    );
+    await patch({
+      selections: { agent: { modelId: OPUS, account: "platform" } },
+    });
+    expect(await liveRows(fx.orgId)).toHaveLength(1);
+    expect(await liveRows(fx.otherOrgId)).toEqual([]);
+
+    // Switch: the other org is now the most recent login.
+    await db
+      .update(schema.organizationUsers)
+      .set({ lastLogin: Date.now() + 60_000 })
+      .where(
+        and(
+          eq(schema.organizationUsers.organizationId, fx.otherOrgId),
+          eq(schema.organizationUsers.userId, fx.ownerId)
+        )
+      );
+    expect(role(await get(), "agent").selected).toBeNull();
+    await patch({
+      selections: { chart_codegen: { modelId: SONNET, account: "platform" } },
+    });
+    expect(await liveRows(fx.otherOrgId)).toEqual([
+      expect.objectContaining({ role: "chart_codegen" }),
+    ]);
+    expect(await liveRows(fx.orgId)).toEqual([
+      expect.objectContaining({ role: "agent" }),
+    ]);
+  });
+
+  it("records one ai_model.update per changed feature, and none for a resave (case 53)", async () => {
+    await patch({
+      selections: {
+        agent: { modelId: OPUS, account: "platform" },
+        chart_codegen: { modelId: SONNET, account: "platform" },
+      },
+    });
+    const rows = await eventually(() => auditRows(), atLeast(2));
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.metadata)).toEqual(
+      expect.arrayContaining([
+        {
+          role: "agent",
+          from: null,
+          to: { modelId: OPUS, account: "platform" },
+        },
+        {
+          role: "chart_codegen",
+          from: null,
+          to: { modelId: SONNET, account: "platform" },
+        },
+      ])
+    );
+    for (const r of rows) {
+      expect(r).toMatchObject({
+        userId: fx.ownerId,
+        targetType: "organization",
+        targetId: fx.orgId,
+        outcome: "success",
+      });
+    }
+
+    // Saving the same values again changes nothing and records nothing.
+    expect(
+      (
+        await patch({
+          selections: { agent: { modelId: OPUS, account: "platform" } },
+        })
+      ).status
+    ).toBe(200);
+    await settleAudit();
+    expect(await auditRows()).toHaveLength(2);
+  });
+
+  it("null resets a feature, and so does saving its default (case 54)", async () => {
+    await patch({
+      selections: {
+        agent: { modelId: OPUS, account: "platform" },
+        chart_codegen: { modelId: SONNET, account: "platform" },
+      },
+    });
+    expect(await liveRows(fx.orgId)).toHaveLength(2);
+
+    const chartDefault = role(await get(), "chart_codegen").default.modelId;
+    const res = await patch({
+      selections: {
+        agent: null,
+        chart_codegen: { modelId: chartDefault, account: "platform" },
+      },
+    });
+    expect(res.status).toBe(200);
+    expect(role(res, "agent").selected).toBeNull();
+    expect(role(res, "chart_codegen").selected).toBeNull();
+    expect(await liveRows(fx.orgId)).toEqual([]);
+    const tombstones = await db
+      .select()
+      .from(schema.organizationAiModels)
+      .where(inArray(schema.organizationAiModels.organizationId, [fx.orgId]));
+    expect(tombstones.every((r) => r.deleted !== null)).toBe(true);
+  });
+});

@@ -43,6 +43,8 @@ import {
   OrganizationDeleteRequestSchema,
   OrganizationDeleteResponseSchema,
   OrganizationUpdateRequestSchema,
+  OrganizationAiModelsGetResponsePayloadSchema,
+  OrganizationAiModelsPatchRequestBodySchema,
   OrganizationUpdateResponseSchema,
   MemberRolesSetRequestSchema,
   MemberRolesSetResponseSchema,
@@ -469,6 +471,15 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   OrganizationDeleteResponse: z.toJSONSchema(
     OrganizationDeleteResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1179: GET / PATCH /api/organization/ai-models (PATCH answers the GET shape).
+  OrganizationAiModelsGetResponse: z.toJSONSchema(
+    OrganizationAiModelsGetResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  OrganizationAiModelsPatchRequest: z.toJSONSchema(
+    OrganizationAiModelsPatchRequestBodySchema,
     JSON_SCHEMA_OPTS
   ),
   // #907: PATCH /api/organization/:id.

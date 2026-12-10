@@ -184,7 +184,7 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
 - The #802 guard (`organization-delete.service.integration.test.ts:182`) lists `"organization_ai_models"` in `PURGED` (:188) and in case 3 (:132).
 
 ### Web
-- `apps/web/src/api/ai-models.api.ts` (new): `useAuthQuery` GET and `useAuthMutation` PATCH. On success, the mutation invalidates the ai-models key.
+- `apps/web/src/api/ai-models.api.ts` (new): `useAuthQuery` GET and `useAuthMutation` PATCH. Following the per-call invalidation rule (#970/#985), it exports `aiModelSaveKeys()`, which a save passes as its call's `invalidate`; a 403 refetches the settings and the caller's capabilities (`onPermissionDenied`).
 - Query keys go in `api/keys.ts`, and the SDK wiring in `api/sdk.ts`.
 
 ## Migration
@@ -277,7 +277,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (`--
 
 ### Web (`apps/web`)
 - **`__tests__/ai-models.api.test.ts`** (new), 1 case:
-  56. The update mutation invalidates the ai-models query.
+  56. A save's `aiModelSaveKeys()` prefix-matches the ai-models query.
 
 **Totals ≈ 56 cases:** 12 core, 28 API unit, 15 API integration, 1 web. The migration has no test of its own; the integration suite runs it.
 
