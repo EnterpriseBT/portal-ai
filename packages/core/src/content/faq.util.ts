@@ -138,7 +138,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "How do I choose the AI model a feature uses?",
     answer:
-      "Open Settings → Organization → AI models. Each AI feature (the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions) has a picker of the models your plan includes, with what the feature sends to the model and which account it runs on. Pick a model and save. Use default goes back to the feature's standard model and follows it if the standard changes. Changing these needs permission to change the organization's AI models; without it you can see the settings but not change them. Every AI result is labelled with the model that produced it, and the label links back to these settings.",
+      "Open Settings → Organization → AI models. Each AI feature (the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions) has a picker of the models your plan includes, with what the feature sends to the model and which account it runs on. Pick a model and save. The model marked (default) is the feature's standard one: picking it makes the feature follow the default, so it changes if the standard does. Changing these needs permission to change the organization's AI models; without it you can see the settings but not change them. Every AI result is labelled with the model that produced it, and the label links back to these settings.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["AI Model", "Plan Entitlement"],
     aliases: [

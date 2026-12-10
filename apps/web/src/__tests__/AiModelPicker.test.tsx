@@ -48,7 +48,7 @@ describe("AiModelPickerUI (#1178)", () => {
     await expectNoAxeViolations(listbox);
   });
 
-  it("reports every pick by its id, the default model included", () => {
+  it("reports a pick by its id, and the default one as null: follow it (#1180)", () => {
     const onChange = jest.fn();
     const { rerender } = render(
       <AiModelPickerUI {...props} onChange={onChange} />
@@ -64,7 +64,7 @@ describe("AiModelPickerUI (#1178)", () => {
     fireEvent.click(
       screen.getByRole("option", { name: "Claude Sonnet 4.6 (default)" })
     );
-    expect(onChange).toHaveBeenLastCalledWith(SONNET.modelId);
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
   it("shows a saved model that has since become the default, not a blank", () => {

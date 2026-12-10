@@ -21,12 +21,12 @@ export interface AiModelPickerUIProps {
   /** Labels a saved value no longer among the options (retired, or not
    *  offered by this install), so the picker still shows it. */
   unavailableLabel?: string;
-  /** Describes the picker, e.g. the read-only reason or "follows the
-   *  default". */
+  /** Describes the picker, e.g. the read-only reason. */
   describedBy?: string;
   /** Lets the section move focus to the picker. */
   inputRef?: React.Ref<{ focus: () => void }>;
-  onChange: (modelId: string) => void;
+  /** The model picked, or null for the "(default)" one: following it. */
+  onChange: (modelId: string | null) => void;
 }
 
 const withRetirement = (o: AiModelOption) =>
@@ -35,8 +35,9 @@ const withRetirement = (o: AiModelOption) =>
 /**
  * A role's model picker (#1178). Every model the plan offers is listed
  * once, the current default marked "(default)", then the models the plan
- * excludes, disabled. Picking a model, the default included, saves that
- * model; following the default is the row's "Use default" (null).
+ * excludes, disabled. Picking another model saves it; picking the
+ * "(default)" one follows the default (null), so the role moves with it
+ * (#1180: this replaced the row's separate "Use default").
  */
 export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   label,
@@ -86,7 +87,10 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
       value={shown}
       options={options}
       inputRef={inputRef}
-      onChange={(e) => onChange(String(e.target.value))}
+      onChange={(e) => {
+        const picked = String(e.target.value);
+        onChange(picked === defaultOption.modelId ? null : picked);
+      }}
       slotProps={{
         input: { readOnly },
         htmlInput: describedBy ? { "aria-describedby": describedBy } : {},

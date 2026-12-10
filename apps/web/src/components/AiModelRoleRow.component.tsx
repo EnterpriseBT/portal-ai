@@ -1,9 +1,6 @@
 import React from "react";
 
-import Card from "@mui/material/Card";
-import CardContent from "@mui/material/CardContent";
-
-import { Button, Stack, Typography } from "@portalai/core/ui";
+import { FooterCard, Typography } from "@portalai/core/ui";
 
 import { AiModelPickerUI } from "./AiModelPicker.component";
 import {
@@ -20,7 +17,7 @@ export interface AiModelRoleRowUIProps {
   readOnly: boolean;
   /** Id of the element explaining why the section is read-only. */
   readOnlyReasonId?: string;
-  /** Shown beside the picker when the plan excludes some models. */
+  /** Shown under what the role sends when the plan excludes some models. */
   upgradeAction?: React.ReactNode;
   /** Lets the section move focus to the row's picker. */
   pickerRef?: React.Ref<{ focus: () => void }>;
@@ -29,9 +26,10 @@ export interface AiModelRoleRowUIProps {
 
 /**
  * One role in Settings → AI models (#1178), as a card in its group's grid
- * (#1180): its name, where it appears, what it sends, its model and the
- * account it runs on. That a role on its default follows it is said once,
- * in the section's intro.
+ * (#1180): its name, where it appears, what it sends, then its picker and
+ * the model and account it runs on, pinned to the card's bottom so the
+ * pickers in a row line up. Picking the "(default)" model follows the
+ * default; the section's intro says so once.
  */
 export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   view,
@@ -42,23 +40,13 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   pickerRef,
   onChange,
 }) => {
-  const following = value === null;
   const runsOn = view.fallback
     ? `${view.effective.displayName}, ${fallbackLabel(view.fallback)}`
     : view.effective.displayName;
   return (
-    <Card variant="outlined">
-      <CardContent>
-        <Stack spacing={1}>
-          <Typography variant="subtitle1" component="h4">
-            {view.name}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {view.description}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Sends: {view.sends}
-          </Typography>
+    <FooterCard
+      footer={
+        <>
           <AiModelPickerUI
             label={`${view.name} model`}
             value={value}
@@ -75,24 +63,22 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
             inputRef={pickerRef}
             onChange={onChange}
           />
-          {following || readOnly ? null : (
-            <Stack direction="row">
-              <Button
-                type="button"
-                variant="text"
-                aria-label={`Use default for ${view.name}`}
-                onClick={() => onChange(null)}
-              >
-                Use default
-              </Button>
-            </Stack>
-          )}
           <Typography variant="body2">
             Runs on {runsOn} · {view.accountName}
           </Typography>
-          {view.excluded.length > 0 && !readOnly ? upgradeAction : null}
-        </Stack>
-      </CardContent>
-    </Card>
+        </>
+      }
+    >
+      <Typography variant="subtitle1" component="h4">
+        {view.name}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {view.description}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        Sends: {view.sends}
+      </Typography>
+      {view.excluded.length > 0 && !readOnly ? upgradeAction : null}
+    </FooterCard>
   );
 };

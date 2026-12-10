@@ -376,7 +376,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "Settings says a feature is using the default model",
     cause:
       "A model your organization chose for a feature isn't available to it right now, so the feature runs on its default model instead. Settings → Organization → AI models says why beside the choice: your plan changed and no longer includes the model, the model was retired, or this installation doesn't offer it.",
-    fix: "Nothing is lost: the saved choice is kept and is used again as soon as the model is available, for example after an upgrade. To settle it now, pick another model or Use default, and save.",
+    fix: "Nothing is lost: the saved choice is kept and is used again as soon as the model is available, for example after an upgrade. To settle it now, pick another model or the one marked (default), and save.",
     aliases: [
       "using the default model",
       "model went back to default",

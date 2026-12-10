@@ -349,7 +349,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     definition:
       "The model a Portals AI feature runs on: the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions each call one. Your plan sets which models each feature may use, and Settings → Organization → AI models shows and changes them. Each AI result is labelled with the model that produced it and the account it ran on, and the label links to those settings.",
     example:
-      'A chart reads "Written by Claude Opus 4.8 · Portals AI" under its summary. Opening the label shows the chart builder\'s model in Settings, where it can be changed or set back to Use default.',
+      'A chart reads "Written by Claude Opus 4.8 · Portals AI" under its summary. Opening the label shows the chart builder\'s model in Settings, where it can be changed or set back to the model marked (default).',
     relatedTerms: ["Plan Entitlement", "Portal"],
     aliases: ["ai model", "llm", "model", "claude"],
   },

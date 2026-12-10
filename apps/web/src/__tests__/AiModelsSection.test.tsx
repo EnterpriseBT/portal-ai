@@ -12,7 +12,6 @@ const {
   HAIKU,
   MIXED_ROLES,
   MULTI_PROVIDER_ROLES,
-  SONNET,
 } = await import("../stories/ai-models-fixtures");
 const { CONTEXT_WARNING } =
   await import("../components/AiModelsSaveDialog.component");
@@ -84,36 +83,28 @@ describe("AiModelsSectionUI (#1178)", () => {
     ).toHaveTextContent("Claude Sonnet 4.6 (default)");
   });
 
-  it("saves an explicit pick of the default, and Use default to follow it", async () => {
+  it("follows the default when its option is picked; there is no Use default (#1180)", async () => {
     const onSave = jest.fn(() => Promise.resolve());
     const { rerender } = render(
       <AiModelsSectionUI {...props} onSave={onSave} />
     );
-    // Following: no Use default.
-    expect(
-      screen.queryByRole("button", { name: "Use default for Portal agent" })
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Use default/ })).toBeNull();
+    // Away and back to the default is no change at all.
     pick("Portal agent model", "Claude Haiku 4.5");
     pick("Portal agent model", "Claude Sonnet 4.6 (default)");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    await user.click(
-      (await screen.findAllByRole("button", { name: "Save" })).at(-1)!
-    );
-    expect(onSave).toHaveBeenLastCalledWith({
-      agent: { modelId: SONNET.modelId, account: "platform" },
-    });
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
 
     rerender(
       <AiModelsSectionUI {...props} roles={MIXED_ROLES} onSave={onSave} />
     );
-    await user.click(
-      screen.getByRole("button", { name: "Use default for Portal agent" })
-    );
+    expect(screen.queryByRole("button", { name: /Use default/ })).toBeNull();
+    pick("Portal agent model", "Claude Sonnet 4.6 (default)");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "Portal agent: Claude Haiku 4.5 → Default (Claude Sonnet 4.6)"
     );
+    await user.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!);
+    expect(onSave).toHaveBeenLastCalledWith({ agent: null });
   });
 
   it("returns focus to the first changed picker after a save", async () => {
