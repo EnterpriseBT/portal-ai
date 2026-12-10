@@ -1,6 +1,8 @@
 import type {
+  AiCredentialRoleChoice,
   AiModelOption,
   AiModelRoleView,
+  AiProviderAccountView,
 } from "../utils/ai-models-view.util";
 
 /** Fixtures for the AI models section's stories and tests (#1178). */
@@ -151,3 +153,42 @@ export const FALLBACK_ROLES = withRole(
 export const MULTI_PROVIDER_ROLES = withRole(DEFAULT_ROLES, "agent", {
   choices: [SONNET, HAIKU, GPT],
 });
+
+export const ACCOUNTS: AiProviderAccountView[] = [
+  {
+    id: "cred-1",
+    name: "Acme Anthropic key",
+    provider: "Anthropic",
+    maskedKey: "sk-ant-…4f2a",
+    status: "active",
+    usedBy: ["Portal agent", "Chart builder"],
+  },
+  {
+    id: "cred-2",
+    name: "Acme OpenAI key",
+    provider: "OpenAI",
+    maskedKey: "sk-…9c1e",
+    status: "active",
+    usedBy: [],
+  },
+];
+
+export const REJECTED_ACCOUNTS: AiProviderAccountView[] = [
+  {
+    ...ACCOUNTS[0],
+    status: "rejected",
+    rejectedReason: "the key was revoked",
+  },
+  ACCOUNTS[1],
+];
+
+export const USE_FOR_ROLES: AiCredentialRoleChoice[] = [
+  { role: "agent", name: "Portal agent", checked: true },
+  { role: "chart_codegen", name: "Chart builder", checked: true },
+  { role: "spreadsheet_interpret", name: "Spreadsheet reader", checked: true },
+  {
+    role: "view_filter_suggester",
+    name: "View filter suggester",
+    checked: true,
+  },
+];

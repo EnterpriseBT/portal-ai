@@ -3,7 +3,9 @@ import { fn } from "@storybook/test";
 import { Link } from "@mui/material";
 
 import { AiModelsSectionUI } from "../components/AiModelsSection.component";
+import { AiProviderAccountsUI } from "../components/AiProviderAccounts.component";
 import {
+  ACCOUNTS,
   DEFAULT_ROLES,
   FALLBACK_ROLES,
   MIXED_ROLES,
@@ -72,5 +74,20 @@ export const LoadError: Story = {
   args: {
     roles: undefined,
     loadError: "Couldn't load the AI model settings. Try again in a moment.",
+  },
+};
+
+/** With the Provider accounts part, for a caller who can manage keys. */
+export const WithProviderAccounts: Story = {
+  args: {
+    providerAccounts: (
+      <AiProviderAccountsUI
+        accounts={ACCOUNTS}
+        entitled
+        onAdd={fn()}
+        onReplace={fn()}
+        onRemove={fn()}
+      />
+    ),
   },
 };

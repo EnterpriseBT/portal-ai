@@ -117,6 +117,18 @@ describe("AiModelsSectionUI (#1178)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("renders the Provider accounts part only when given", () => {
+    const { rerender } = render(<AiModelsSectionUI {...props} />);
+    expect(screen.queryByText("Provider accounts slot")).toBeNull();
+    rerender(
+      <AiModelsSectionUI
+        {...props}
+        providerAccounts={<p>Provider accounts slot</p>}
+      />
+    );
+    expect(screen.getByText("Provider accounts slot")).toBeInTheDocument();
+  });
+
   it("shows loading and load-error states", () => {
     const { rerender, container } = render(
       <AiModelsSectionUI {...props} roles={undefined} loading />

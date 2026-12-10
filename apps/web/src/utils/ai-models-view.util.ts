@@ -135,3 +135,31 @@ export function agentChangeLosesContext(
       : all.find((o) => o.modelId === id)?.provider;
   return provider(agent.selectedModelId) !== provider(next);
 }
+
+/**
+ * A provider account (credential) the org has saved (#1178 design for
+ * #1181). The key itself never reaches the browser: only its mask.
+ */
+export interface AiProviderAccountView {
+  id: string;
+  /** The org's name for the key, e.g. "Acme Anthropic key". */
+  name: string;
+  provider: string;
+  /** The key with all but its last characters hidden, e.g. "sk-…4f2a". */
+  maskedKey: string;
+  /** `rejected`: the provider refused the key on a call, so AI is paused
+   *  for the roles it covers until it's replaced. */
+  status: "active" | "rejected";
+  /** The provider's reason, when rejected. */
+  rejectedReason?: string;
+  /** The names of the roles that run on this account. */
+  usedBy: string[];
+}
+
+/** A role offered in the "Use this key for" step. */
+export interface AiCredentialRoleChoice {
+  role: AiModelRole;
+  name: string;
+  /** Ticked when the dialog opens. */
+  checked: boolean;
+}

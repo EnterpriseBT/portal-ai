@@ -84,7 +84,7 @@ Core does not change on this ticket. That keeps it condensed: no contract change
   - the label's text and link.
 
 **Slice 2: provider accounts.**
-- New: `AiProviderAccounts.component.tsx`, `AiCredentialUseForDialog.component.tsx`, plus their stories and tests:
+- New: `AiProviderAccounts.component.tsx`, `AiCredentialKeyDialog.component.tsx` (add an account or replace its key; the save-time test's pending and failed states live here), `AiCredentialUseForDialog.component.tsx`, plus their stories and tests:
   - masked key;
   - pending, failed and rejected states;
   - disabled on the plan with an upgrade link;
@@ -101,7 +101,7 @@ Core does not change on this ticket. That keeps it condensed: no contract change
 3. Change two roles: Save and Discard appear. Save opens the dialog listing both changes. The lost-context line appears only in the story where the agent's provider changes. Escape closes the dialog and keeps the changes; Discard restores the saved values.
 4. The fallback stories show the notice and each reason's label. The read-only story disables every control and names the permission.
 5. Keyboard only: tab through a row, open the picker, choose a model, save and confirm. Focus is always visible and returns to Save when the dialog closes. — manual
-6. Provider-account stories show the pending, failed and rejected states, and the rejected one reads "paused", not "fallback". — manual (visual)
+6. *AiProviderAccounts* shows the masked keys, the rejected key reading "paused" (not "fallback"), and the not-on-plan state with only an upgrade link. *AiCredentialKeyDialog* shows Testing and a failed test with the provider's reason; Replace hides the provider and name. — manual (visual)
 7. You approve the design on the PR. Then the settled points are written into `docs/AI_MODEL_CONTROL.discovery.md` Decision 7. — manual
 
 ## Out of scope

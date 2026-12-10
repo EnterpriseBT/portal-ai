@@ -34,6 +34,9 @@ export interface AiModelsSectionUIProps {
   readOnlyReason?: string | null;
   /** Rendered beside a role whose plan excludes some models. */
   upgradeAction?: React.ReactNode;
+  /** The Provider accounts part (`AiProviderAccountsUI`). Omitted for
+   *  callers without permission to manage keys, which hides it. */
+  providerAccounts?: React.ReactNode;
   isSaving: boolean;
   saveError?: ServerError | null;
   /** Called when the save confirmation opens; the container resets its
@@ -56,6 +59,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
   loadError,
   readOnlyReason,
   upgradeAction,
+  providerAccounts,
   isSaving,
   saveError,
   onSaveOpen,
@@ -158,6 +162,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
             </Button>
           </Stack>
         ) : null}
+        {providerAccounts}
       </Stack>
     );
   }
