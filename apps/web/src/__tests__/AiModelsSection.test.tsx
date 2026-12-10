@@ -46,6 +46,25 @@ describe("AiModelsSectionUI (#1178)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("says once, in the intro, that a role on its default follows it (#1180)", () => {
+    render(<AiModelsSectionUI {...props} />);
+    expect(screen.getAllByText(/follows it/)).toHaveLength(1);
+  });
+
+  it("marks each group with an icon and shows its roles as cards (#1180)", () => {
+    const { container } = render(<AiModelsSectionUI {...props} />);
+    for (const name of ["Portal", "Connector & view setup"]) {
+      const heading = screen.getByRole("heading", { level: 3, name });
+      expect(heading.parentElement!.querySelector("svg")).toHaveAttribute(
+        "aria-hidden",
+        "true"
+      );
+    }
+    expect(container.querySelectorAll(".MuiCard-root")).toHaveLength(
+      props.roles!.length
+    );
+  });
+
   it("carries the section id links target, ai-models by default (#1180)", () => {
     const { container, rerender } = render(<AiModelsSectionUI {...props} />);
     expect(container.querySelector("#ai-models")).not.toBeNull();
@@ -70,7 +89,7 @@ describe("AiModelsSectionUI (#1178)", () => {
     const { rerender } = render(
       <AiModelsSectionUI {...props} onSave={onSave} />
     );
-    // Following: no Use default, and the row says it follows.
+    // Following: no Use default.
     expect(
       screen.queryByRole("button", { name: "Use default for Portal agent" })
     ).toBeNull();

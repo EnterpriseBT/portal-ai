@@ -10,6 +10,7 @@ import {
   type AiConnectionType,
   type AiModelRole,
 } from "@portalai/core/registries";
+import { IconName } from "@portalai/core/ui";
 
 /**
  * View types for the Settings → AI models section (#1178). They follow
@@ -91,9 +92,19 @@ export function toAiModelRoleViews(
 export type AiModelGroup = "portal" | "setup";
 
 /** #1170 Decision 7: the two groups, in the order they render. */
-export const AI_MODEL_GROUPS: { group: AiModelGroup; title: string }[] = [
-  { group: "portal", title: "Portal" },
-  { group: "setup", title: "Connector & view setup" },
+/** The section's groups, each marked with its area's icon (#1180): the
+ *  portal's, and the sidebar's Connectors icon for setup. */
+export const AI_MODEL_GROUPS: {
+  group: AiModelGroup;
+  title: string;
+  icon: IconName;
+}[] = [
+  { group: "portal", title: "Portal", icon: IconName.Portal },
+  {
+    group: "setup",
+    title: "Connector & view setup",
+    icon: IconName.MemoryChip,
+  },
 ];
 
 const PORTAL_ROLES: readonly AiModelRole[] = ["agent", "chart_codegen"];

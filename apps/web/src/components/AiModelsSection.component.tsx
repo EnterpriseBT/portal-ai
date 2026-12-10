@@ -2,6 +2,8 @@ import React, { useEffect, useId, useRef, useState } from "react";
 
 import {
   Button,
+  Icon,
+  PageGrid,
   PageSection,
   Stack,
   StatusMessage,
@@ -138,7 +140,8 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
       <Stack spacing={3}>
         <Typography variant="body2" color="text.secondary">
           Choose the AI model each feature uses. Your plan sets which models are
-          available.
+          available. A feature on its default model follows it, so it changes
+          when Portals AI changes the default.
         </Typography>
         {readOnly ? (
           <Typography id={readOnlyId} variant="body2">
@@ -155,35 +158,40 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
               )}. Your saved choice serves again once it's available.`}
           />
         ) : null}
-        {AI_MODEL_GROUPS.map(({ group, title }) => {
+        {AI_MODEL_GROUPS.map(({ group, title, icon }) => {
           const inGroup = roles.filter((r) => aiModelGroup(r.role) === group);
           if (inGroup.length === 0) return null;
           return (
             <Stack key={group} spacing={2}>
-              <Typography variant="h5" component="h3">
-                {title}
-              </Typography>
-              {inGroup.map((view) => (
-                <AiModelRoleRowUI
-                  key={view.role}
-                  view={view}
-                  value={
-                    view.role in draft
-                      ? (draft[view.role] ?? null)
-                      : view.selectedModelId
-                  }
-                  readOnly={readOnly}
-                  readOnlyReasonId={readOnlyId}
-                  upgradeAction={upgradeAction}
-                  pickerRef={(el) => {
-                    if (el) pickers.current[view.role] = el;
-                    else delete pickers.current[view.role];
-                  }}
-                  onChange={(modelId) =>
-                    setDraft((d) => ({ ...d, [view.role]: modelId }))
-                  }
-                />
-              ))}
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Icon name={icon} color="primary" aria-hidden />
+                <Typography variant="h5" component="h3">
+                  {title}
+                </Typography>
+              </Stack>
+              <PageGrid columns={{ xs: 1, md: 2 }} spacing={2}>
+                {inGroup.map((view) => (
+                  <AiModelRoleRowUI
+                    key={view.role}
+                    view={view}
+                    value={
+                      view.role in draft
+                        ? (draft[view.role] ?? null)
+                        : view.selectedModelId
+                    }
+                    readOnly={readOnly}
+                    readOnlyReasonId={readOnlyId}
+                    upgradeAction={upgradeAction}
+                    pickerRef={(el) => {
+                      if (el) pickers.current[view.role] = el;
+                      else delete pickers.current[view.role];
+                    }}
+                    onChange={(modelId) =>
+                      setDraft((d) => ({ ...d, [view.role]: modelId }))
+                    }
+                  />
+                ))}
+              </PageGrid>
             </Stack>
           );
         })}
