@@ -62,7 +62,7 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
         readOnly={readOnly}
         unavailableLabel={
           view.fallback && view.selectedModelId
-            ? `${view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
+            ? `${view.selectedName ?? view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
             : undefined
         }
         describedBy={

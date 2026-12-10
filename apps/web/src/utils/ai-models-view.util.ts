@@ -1,8 +1,15 @@
 import type {
+  AiModelChoice,
   AiModelFallbackReason,
   AiModelSelection,
+  OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
-import type { AiConnectionType, AiModelRole } from "@portalai/core/registries";
+import {
+  AI_PROVIDER_NAMES,
+  type AiAccount,
+  type AiConnectionType,
+  type AiModelRole,
+} from "@portalai/core/registries";
 
 /**
  * View types for the Settings → AI models section (#1178). They follow
@@ -28,6 +35,9 @@ export interface AiModelRoleView {
   default: AiModelOption;
   /** The saved model; null when the role follows its default. */
   selectedModelId: string | null;
+  /** The saved model's name, or its id once the catalog no longer lists it
+   *  (#1180). Absent when nothing is saved. */
+  selectedName?: string | null;
   /** What the role's next call runs on. */
   effective: AiModelOption;
   /** The account the saved choice runs on. Only "platform" (Portals AI's)
@@ -41,6 +51,41 @@ export interface AiModelRoleView {
   choices: AiModelOption[];
   /** Models the install offers for the role that the plan excludes. */
   excluded: AiModelOption[];
+}
+
+const toOption = (c: AiModelChoice): AiModelOption => ({
+  modelId: c.modelId,
+  displayName: c.displayName,
+  retiresOn: c.retiresOn,
+  provider: AI_PROVIDER_NAMES[c.provider],
+});
+
+/**
+ * The settings GET as the section shows it (#1180): providers by name, the
+ * account by `accountName` (which knows the deploy mode), and a saved model
+ * the catalog dropped by its id.
+ */
+export function toAiModelRoleViews(
+  payload: OrganizationAiModelsGetResponsePayload,
+  accountName: (account: AiAccount) => string
+): AiModelRoleView[] {
+  return payload.roles.map((r) => ({
+    role: r.role,
+    name: r.name,
+    description: r.description,
+    sends: r.sends,
+    default: toOption(r.default),
+    selectedModelId: r.selected?.modelId ?? null,
+    selectedName: r.selected
+      ? (r.selected.displayName ?? r.selected.modelId)
+      : null,
+    effective: toOption(r.effective),
+    account: r.effective.account,
+    accountName: accountName(r.effective.account),
+    fallback: r.fallback?.reason ?? null,
+    choices: r.choices.map(toOption),
+    excluded: r.excluded.map(toOption),
+  }));
 }
 
 export type AiModelGroup = "portal" | "setup";

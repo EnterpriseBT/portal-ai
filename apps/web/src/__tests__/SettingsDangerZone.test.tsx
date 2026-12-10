@@ -15,6 +15,17 @@ const mockMutate = jest.fn(
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
+    // AI models section (#1180) — inert stub; behavior is covered by
+    // AiModelsSection.integration.test.tsx.
+    aiModels: {
+      get: () => ({ data: { roles: [] }, isLoading: false, error: null }),
+      update: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+    },
     // Checkout-return sync (#939) — inert stub; behavior is covered by
     // SettingsBilling.test.tsx.
     billing: {
@@ -239,5 +250,53 @@ describe("SettingsView — Profile roles + groups (#620)", () => {
   it("#622: shows the empty-groups message when the caller has none", () => {
     render(<SettingsView />); // orgData has no groups
     expect(screen.getByText(/don't belong to any groups/i)).toBeInTheDocument();
+  });
+});
+
+describe("SettingsView — AI models (#1180)", () => {
+  const heading = (name: string) => screen.getByRole("heading", { name });
+
+  it("shows every member the AI models, without permission to change them too", async () => {
+    mockCurrent.mockReturnValue(
+      loaded({ ...orgData, roles: ["member"], capabilities: memberCaps })
+    );
+    await openOrganizationTab();
+    expect(heading("AI models")).toBeInTheDocument();
+  });
+
+  it("sits after Subscription & Usage and before the Danger zone", async () => {
+    await openOrganizationTab();
+    const [usage, models, danger] = [
+      heading("Subscription & Usage"),
+      heading("AI models"),
+      heading("Danger zone"),
+    ];
+    expect(
+      usage.compareDocumentPosition(models) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      models.compareDocumentPosition(danger) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it("a link to #ai-models opens the Organization tab and scrolls to the section", async () => {
+    const scroll = jest.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView =
+      scroll as unknown as Element["scrollIntoView"];
+    window.history.replaceState(null, "", "/settings#ai-models");
+    try {
+      render(<SettingsView />);
+      expect(screen.getByRole("tab", { name: "Organization" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      );
+      expect(heading("AI models")).toBeInTheDocument();
+      expect(scroll).toHaveBeenCalled();
+      expect(scroll.mock.contexts[0]).toHaveAttribute("id", "ai-models");
+    } finally {
+      window.history.replaceState(null, "", "/");
+      Element.prototype.scrollIntoView = original;
+    }
   });
 });

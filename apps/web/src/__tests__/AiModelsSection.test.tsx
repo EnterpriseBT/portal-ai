@@ -46,6 +46,13 @@ describe("AiModelsSectionUI (#1178)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("carries the section id links target, ai-models by default (#1180)", () => {
+    const { container, rerender } = render(<AiModelsSectionUI {...props} />);
+    expect(container.querySelector("#ai-models")).not.toBeNull();
+    rerender(<AiModelsSectionUI {...props} sectionId="models-here" />);
+    expect(container.querySelector("#models-here")).not.toBeNull();
+  });
+
   it("shows Save and Discard only while something has changed", async () => {
     render(<AiModelsSectionUI {...props} />);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();

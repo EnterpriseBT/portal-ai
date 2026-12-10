@@ -22,6 +22,7 @@ import { Chip } from "@mui/material";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import { useQueryClient } from "@tanstack/react-query";
+import { AiModelsSection } from "../components/AiModelsSection.component";
 import { AuditLogActivity } from "../components/AuditLogActivity.component";
 import { MembersTab } from "../components/MembersTab.component";
 import { AccessAuthoring } from "../modules/AccessAuthoring";
@@ -46,7 +47,7 @@ import { formatSeats } from "../utils/tier-format.util";
 import {
   SETTINGS_TAB_INDEX,
   SettingsTab,
-  settingsTabIndexFromSearch,
+  settingsTabIndexFromLocation,
 } from "../utils/routes.util";
 import { UpgradeLink } from "../components/UpgradeLink.component";
 import { SettingsTabSwitchContext } from "../utils/settings-tab.context";
@@ -64,7 +65,7 @@ export const SettingsView = () => {
   // the tab is seeded from the param at mount. Read the same way as the
   // ?billing= checkout return below; clicking a tab does not rewrite it.
   const { tabsProps, getTabProps, getTabPanelProps, setValue } = useTabs(
-    settingsTabIndexFromSearch(window.location.search)
+    settingsTabIndexFromLocation(window.location.search, window.location.hash)
   );
   const theme = useTheme();
   const queryClient = useQueryClient();
@@ -488,6 +489,10 @@ export const SettingsView = () => {
                     onClose={() => setLedgerDialogOpen(false)}
                     defaultPeriodId={usage.periodId}
                   />
+
+                  {/* #1180: every member sees the AI models; without
+                    ai_model.write the section is read-only. */}
+                  <AiModelsSection />
 
                   {/* #691: only a caller with org.delete gets the danger
                     zone. A disabled button under an owner-only note told

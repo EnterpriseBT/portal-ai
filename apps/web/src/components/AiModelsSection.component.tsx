@@ -10,6 +10,9 @@ import {
 import type { AiModelSelection } from "@portalai/core/contracts";
 import type { AiModelRole } from "@portalai/core/registries";
 
+import { sdk } from "../api/sdk";
+import { aiModelSaveKeys } from "../api/ai-models.api";
+
 import { AiModelRoleRowUI } from "./AiModelRoleRow.component";
 import { AiModelsSaveDialogUI } from "./AiModelsSaveDialog.component";
 import {
@@ -19,11 +22,18 @@ import {
   aiModelChanges,
   aiModelGroup,
   aiModelSelections,
+  toAiModelRoleViews,
   type AiModelChange,
   type AiModelDraft,
   type AiModelRoleView,
 } from "../utils/ai-models-view.util";
-import type { ServerError } from "../utils/api.util";
+import { aiAccountName } from "../utils/ai-account-name.util";
+import { toServerError, type ServerError } from "../utils/api.util";
+import { AI_MODELS_SECTION_ID } from "../utils/routes.util";
+import { getRuntimeConfig } from "../utils/runtime-config.util";
+import { serverErrorMessage } from "../utils/permission-denied.util";
+import { useCapabilities } from "../utils/use-capabilities.util";
+import { UpgradeLink } from "./UpgradeLink.component";
 
 export interface AiModelsSectionUIProps {
   /** The roles, or undefined while loading or after an error. */
@@ -48,6 +58,8 @@ export interface AiModelsSectionUIProps {
   onSave: (
     selections: Partial<Record<AiModelRole, AiModelSelection | null>>
   ) => Promise<void>;
+  /** The section's id, the target of links to it (#1180). */
+  sectionId?: string;
 }
 
 /**
@@ -65,6 +77,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
   saveError,
   onSaveOpen,
   onSave,
+  sectionId = AI_MODELS_SECTION_ID,
 }) => {
   const [draft, setDraft] = useState<AiModelDraft>({});
   const [confirming, setConfirming] = useState(false);
@@ -194,7 +207,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
   }
 
   return (
-    <PageSection title="AI models" variant="outlined">
+    <PageSection title="AI models" variant="outlined" id={sectionId}>
       {body}
       <AiModelsSaveDialogUI
         open={confirming}
@@ -206,5 +219,70 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
         onClose={() => setConfirming(false)}
       />
     </PageSection>
+  );
+};
+
+/** Why a member without `ai_model.write` sees the section read-only. */
+export const AI_MODELS_READ_ONLY_REASON =
+  "You can see these settings. Changing them needs permission to change the organization's AI models.";
+
+/**
+ * The section's container (#1180): reads the settings and the caller's
+ * capabilities, and saves through the settings PATCH. Every member sees it;
+ * without `ai_model.write` it is read-only.
+ */
+export const AiModelsSection: React.FC = () => {
+  const query = sdk.aiModels.get();
+  const update = sdk.aiModels.update();
+  const { can, capabilitiesKnown } = useCapabilities();
+
+  // A link to the section (`#ai-models`, from each AI result's label) lands
+  // here; the section exists only once the settings load, so scroll then.
+  const loaded = query.data !== undefined;
+  useEffect(() => {
+    if (!loaded || window.location.hash !== `#${AI_MODELS_SECTION_ID}`) return;
+    document
+      .getElementById(AI_MODELS_SECTION_ID)
+      ?.scrollIntoView({ block: "start" });
+  }, [loaded]);
+
+  const config = getRuntimeConfig();
+  const roles = query.data
+    ? toAiModelRoleViews(query.data, (account) =>
+        aiAccountName(account, config)
+      )
+    : undefined;
+
+  return (
+    <AiModelsSectionUI
+      roles={roles}
+      loading={query.isLoading}
+      loadError={
+        query.error
+          ? serverErrorMessage(
+              query.error,
+              "Couldn't load the AI model settings."
+            )
+          : null
+      }
+      readOnlyReason={
+        capabilitiesKnown && !can("ai_model.write")
+          ? AI_MODELS_READ_ONLY_REASON
+          : null
+      }
+      upgradeAction={<UpgradeLink />}
+      isSaving={update.isPending}
+      saveError={toServerError(update.error)}
+      onSaveOpen={() => update.reset()}
+      onSave={async (selections) => {
+        await update.mutateAsync(
+          { selections },
+          {
+            toast: { success: "AI models saved" },
+            invalidate: aiModelSaveKeys(),
+          }
+        );
+      }}
+    />
   );
 };

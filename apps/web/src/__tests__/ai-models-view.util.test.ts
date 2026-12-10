@@ -3,7 +3,12 @@ import {
   aiModelChanges,
   aiModelGroup,
   aiModelSelections,
+  toAiModelRoleViews,
 } from "../utils/ai-models-view.util";
+import type {
+  OrganizationAiModelRole,
+  OrganizationAiModelsGetResponsePayload,
+} from "@portalai/core/contracts";
 import {
   DEFAULT_ROLES,
   GPT,
@@ -93,5 +98,84 @@ describe("ai-models-view.util (#1178)", () => {
         chart_codegen: SONNET.modelId,
       })
     ).toBe(false);
+  });
+});
+
+describe("toAiModelRoleViews (#1180)", () => {
+  const choice = (
+    modelId: string,
+    displayName: string,
+    provider: OrganizationAiModelRole["default"]["provider"] = "anthropic"
+  ) => ({ modelId, displayName, retiresOn: null, provider });
+  const role = (
+    over: Partial<OrganizationAiModelRole> = {}
+  ): OrganizationAiModelRole => ({
+    role: "agent",
+    name: "Portal agent",
+    description: "Answers questions.",
+    sends: "Your messages.",
+    default: choice("sonnet", "Claude Sonnet 4.6"),
+    selected: null,
+    effective: {
+      ...choice("sonnet", "Claude Sonnet 4.6"),
+      account: "platform",
+    },
+    fallback: null,
+    choices: [choice("sonnet", "Claude Sonnet 4.6")],
+    excluded: [choice("gpt", "GPT-5", "openai")],
+    ...over,
+  });
+  const payload = (
+    ...roles: OrganizationAiModelRole[]
+  ): OrganizationAiModelsGetResponsePayload => ({ roles });
+
+  it("names providers and the account, and keeps the plan's excluded models", () => {
+    const [view] = toAiModelRoleViews(payload(role()), () => "Acme IT");
+    expect(view).toMatchObject({
+      role: "agent",
+      sends: "Your messages.",
+      selectedModelId: null,
+      account: "platform",
+      accountName: "Acme IT",
+      default: { modelId: "sonnet", provider: "Anthropic" },
+      effective: { provider: "Anthropic" },
+      excluded: [{ modelId: "gpt", provider: "OpenAI" }],
+    });
+  });
+
+  it("carries a saved choice, its name and the fallback reason", () => {
+    const [view] = toAiModelRoleViews(
+      payload(
+        role({
+          selected: {
+            modelId: "opus",
+            account: "platform",
+            displayName: "Claude Opus 4.8",
+          },
+          fallback: { reason: "not_in_plan" },
+        })
+      ),
+      () => "Portals AI"
+    );
+    expect(view.selectedModelId).toBe("opus");
+    expect(view.selectedName).toBe("Claude Opus 4.8");
+    expect(view.fallback).toBe("not_in_plan");
+  });
+
+  it("names a saved model the catalog dropped by its id", () => {
+    const [view] = toAiModelRoleViews(
+      payload(
+        role({
+          selected: {
+            modelId: "old-model",
+            account: "platform",
+            displayName: null,
+          },
+          fallback: { reason: "not_in_install" },
+        })
+      ),
+      () => "Portals AI"
+    );
+    expect(view.selectedName).toBe("old-model");
   });
 });

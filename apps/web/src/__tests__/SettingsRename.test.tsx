@@ -15,6 +15,17 @@ const mockReset = jest.fn();
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
+    // AI models section (#1180) — inert stub; behavior is covered by
+    // AiModelsSection.integration.test.tsx.
+    aiModels: {
+      get: () => ({ data: { roles: [] }, isLoading: false, error: null }),
+      update: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+    },
     // Checkout-return sync (#939) — inert stub; behavior is covered by
     // SettingsBilling.test.tsx.
     billing: {
