@@ -160,7 +160,7 @@ OrganizationAiModelRoleSchema = z.object({
 
 - **`glossary.util.ts`:** new term "AI model", routed to `ApplicationRoute.Settings` in `apps/web/src/utils/glossary-routes.util.ts`: "The model a Portals AI feature runs on. Your plan sets which models each feature may use, and Settings → Organization → AI models shows and changes them."
 - **`faq.util.ts`:**
-  - New: "How do I choose the AI model a feature uses?" It names the permission and Use default.
+  - New: "How do I choose the AI model a feature uses?" It names the permission, and that picking the model marked "(default)" follows the default.
   - "Which AI models does my plan include?" now ends by pointing to Settings.
 - **`troubleshooting.util.ts`:**
   - New: "Settings says a feature is using the default model": the saved model left the plan, was retired, or isn't offered, and the saved choice serves again once it's available.
@@ -239,7 +239,7 @@ Each package runs its own scripts: `npm run test:unit -- --testPathPattern <patt
 - [ ] Settings → Organization shows **AI models** between Subscription & Usage and Danger zone, as #1178 approved, to every member.
 - [ ] A member without `ai_model.write` sees it read-only, with the permission named. With it, a change saves only after the confirmation, then toasts "AI models saved".
 - [ ] Each picker lists the plan's models with the default marked, and the plan's excluded models disabled with an upgrade link.
-- [ ] Picking the current default saves it. Use default saves `null`. A following role says so.
+- [ ] Picking the model marked "(default)" saves `null`, so the role follows the default; there is no separate Use default button. The section intro says once that a role on its default follows it. In a row of cards the pickers line up.
 - [ ] After a downgrade removes a saved model, the section shows the fallback notice and labels, and the picker shows the saved model by name.
 - [ ] The lost-context warning shows only when the agent changes provider.
 - [ ] Portal turns (live and reloaded), charts, interpret results, field matches, and transform and filter suggestions each show "<model> · <account>". The link opens Settings at the AI models section.
