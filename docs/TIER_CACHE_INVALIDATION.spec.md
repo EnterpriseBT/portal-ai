@@ -130,7 +130,7 @@ All tests run from `apps/api`: `npm run test:unit -- --testPathPattern <file>` a
 3. An UPDATE that stamps an `updated` *older* than the table's max (a clock running behind) changes it.
 4. An INSERT changes it.
 5. A soft delete (`deleted` set) changes it.
-6. An empty `tiers` table returns `null`.
+6. It returns a 32-character hex digest. (`null` for an empty table is Postgres's `string_agg` over no rows; emptying `tiers` here would fight the `organizations.tier` FK, so the `null` path is covered by unit case 11.)
 7. A no-op UPDATE (a column set to its current value) also changes it: any row write counts, which over-clears harmlessly (see Risks).
 
 ### Service — `src/__tests__/services/tier-freshness.service.test.ts` (new; mocks `DbService.repository.tiers.changeFingerprint`, spies on `TierService.invalidate` and `SiteConfigService.clearCache`)
