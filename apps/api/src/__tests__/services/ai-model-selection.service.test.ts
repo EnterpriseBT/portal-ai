@@ -335,20 +335,23 @@ describe("update", () => {
     expect(mockReset).not.toHaveBeenCalled();
   });
 
-  it("turns a selection equal to the default into a reset (case 28)", async () => {
+  it("stores a selection equal to the default, so it stays if the default moves (case 28)", async () => {
     mockFindRows.mockResolvedValue([row("agent", OPUS)]);
     const { changes } = await AiModelSelectionService.update(
       ORG,
       { agent: { modelId: SONNET, account: "platform" } },
       ACTOR
     );
-    expect(mockUpsert).not.toHaveBeenCalled();
-    expect(mockReset).toHaveBeenCalledWith(ORG, "agent", ACTOR, TX);
+    expect(mockReset).not.toHaveBeenCalled();
+    expect(mockUpsert).toHaveBeenCalledTimes(1);
+    expect(mockUpsert.mock.calls[0]).toEqual(
+      expect.arrayContaining([ORG, "agent"])
+    );
     expect(changes).toEqual([
       {
         role: "agent",
         from: { modelId: OPUS, account: "platform" },
-        to: null,
+        to: { modelId: SONNET, account: "platform" },
       },
     ]);
   });
