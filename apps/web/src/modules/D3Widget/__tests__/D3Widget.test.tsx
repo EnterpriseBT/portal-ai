@@ -286,7 +286,34 @@ describe("D3WidgetUI", () => {
 
 // ── D3Widget container (spec cases 23–24) ────────────────────────────
 
+const MODEL = {
+  modelId: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
+  account: "platform" as const,
+};
+
 describe("D3Widget", () => {
+  it("names the model that wrote the chart, and nothing for an older chart (#1180)", async () => {
+    const content: D3BlockContent = {
+      program: PROGRAM,
+      rows: [{ month: "Jan", total: 12 }],
+    };
+    // The label is a router link, so these render under the shared router.
+    const { unmount } = renderThemed(
+      <D3Widget content={{ ...content, model: MODEL }} />
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Written by Claude Sonnet 4.6 · Portals AI. Open AI model settings",
+      })
+    ).toBeInTheDocument();
+    unmount();
+    renderThemed(<D3Widget content={content} />);
+    expect(
+      screen.queryByRole("link", { name: /Open AI model settings/ })
+    ).toBeNull();
+  });
+
   it("renders inline content as a single done batch with no SDK call", async () => {
     const content: D3BlockContent = {
       program: PROGRAM,
@@ -561,6 +588,20 @@ describe("D3Widget pin data (#640)", () => {
     expect(screen.getByTestId("d3-widget-loading")).toBeInTheDocument();
     expect(screen.getByText("Loading rows…")).toBeInTheDocument();
     expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("names the model that wrote a pinned chart (#1180)", () => {
+    renderThemed(
+      <D3Widget
+        content={{ ...pinBlock(), model: MODEL } as D3BlockContent}
+        blockRef={pinRef()}
+      />
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Written by Claude Sonnet 4.6 · Portals AI. Open AI model settings",
+      })
+    ).toBeInTheDocument();
   });
 
   it("renders the chart once the pin's data arrives", () => {
