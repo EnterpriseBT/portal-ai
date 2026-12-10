@@ -2,7 +2,13 @@ import React from "react";
 
 import { Link } from "@mui/material";
 
+import type { AiModelAttribution } from "@portalai/core/registries";
 import { Typography } from "@portalai/core/ui";
+
+import { RouterLink } from "./RouterLink.component";
+import { aiAccountName } from "../utils/ai-account-name.util";
+import { AI_MODELS_SETTINGS_HREF } from "../utils/routes.util";
+import { getRuntimeConfig } from "../utils/runtime-config.util";
 
 export interface ModelAttributionLabelUIProps {
   /** The model's display name, from the result's `model` attribution. */
@@ -38,5 +44,33 @@ export const ModelAttributionLabelUI: React.FC<
         {text}
       </Link>
     </Typography>
+  );
+};
+
+export interface ModelAttributionLabelProps {
+  /** The result's attribution; nothing renders without one (a result from
+   *  before attribution, or one that made no model call). */
+  model: AiModelAttribution | null | undefined;
+  /** What the model did: "Suggested by", "Written by". */
+  verb?: string;
+}
+
+/**
+ * The label on an AI result (#1180): names its account for this install and
+ * links to Settings → Organization → AI models through the router.
+ */
+export const ModelAttributionLabel: React.FC<ModelAttributionLabelProps> = ({
+  model,
+  verb,
+}) => {
+  if (!model) return null;
+  return (
+    <ModelAttributionLabelUI
+      displayName={model.displayName}
+      accountName={aiAccountName(model.account, getRuntimeConfig())}
+      verb={verb}
+      href={AI_MODELS_SETTINGS_HREF}
+      linkComponent={RouterLink}
+    />
   );
 };

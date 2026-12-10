@@ -1860,6 +1860,12 @@ describe("PortalService", () => {
         type: "done",
         portalId: PORTAL_ID,
         messageId: "msg-assistant",
+        // #1180: the turn's stored model, so the live label needs no reload.
+        model: expect.objectContaining({
+          modelId: expect.any(String),
+          displayName: expect.any(String),
+          account: "platform",
+        }),
       });
     });
 
@@ -3349,7 +3355,15 @@ describe("PortalService.replayTurn (#504)", () => {
         },
       ],
       ["delta", { type: "delta", content: "Let me know if you want changes." }],
-      ["done", { type: "done", portalId: PORTAL, messageId: "msg-asst-9" }],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-9",
+          model: null,
+        },
+      ],
     ]);
   });
 
@@ -3372,7 +3386,54 @@ describe("PortalService.replayTurn (#504)", () => {
 
     // Only the terminal done — a scalar result produces no tool_result.
     expect((sse.send as any).mock.calls).toEqual([
-      ["done", { type: "done", portalId: PORTAL, messageId: "msg-asst-10" }],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-10",
+          model: null,
+        },
+      ],
+    ]);
+  });
+
+  it("names the stored model on the replayed done, and null for an unreadable one (#1180)", () => {
+    const model = {
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "platform",
+    };
+    const sse = makeSse();
+    PortalService.replayTurn(
+      sse as any,
+      { id: "msg-asst-11", role: "assistant", blocks: [], model } as any,
+      PORTAL
+    );
+    PortalService.replayTurn(
+      sse as any,
+      {
+        id: "msg-asst-12",
+        role: "assistant",
+        blocks: [],
+        model: { modelId: 7 },
+      } as any,
+      PORTAL
+    );
+    expect((sse.send as any).mock.calls).toEqual([
+      [
+        "done",
+        { type: "done", portalId: PORTAL, messageId: "msg-asst-11", model },
+      ],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-12",
+          model: null,
+        },
+      ],
     ]);
   });
 });
@@ -4074,6 +4135,12 @@ describe("streamResponse when the turn is cancelled (#1244)", () => {
       type: "done",
       portalId: PORTAL_ID,
       messageId: "msg-cancelled",
+      // #1180: the turn's stored model, so the live label needs no reload.
+      model: expect.objectContaining({
+        modelId: expect.any(String),
+        displayName: expect.any(String),
+        account: "platform",
+      }),
     });
   });
 

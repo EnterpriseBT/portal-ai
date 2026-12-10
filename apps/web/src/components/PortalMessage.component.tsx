@@ -14,6 +14,7 @@ import {
   type BulkFailuresTableBlockContent,
 } from "./BulkFailuresTableBlock.component";
 import { MessageTimestamp } from "./MessageTimestamp.component";
+import { ModelAttributionLabel } from "./ModelAttributionLabel.component";
 import { TurnCancelledBlockUI } from "./TurnCancelledBlock.component";
 import { PinResultDialog } from "./PinResultDialog.component";
 
@@ -137,6 +138,9 @@ export function shouldRenderViaWeb(block: PortalMessageBlock): boolean {
 
 export interface PortalMessageUIProps {
   message: PortalMessageResponse;
+  /** #1180: the line naming the model that wrote an assistant turn, rendered
+   *  under its blocks (`ModelAttributionLabel`). */
+  attribution?: React.ReactNode;
   pinnedBlocks: Map<string, string>;
   /** #690: the caller may create pins (`canOnResource("pin", "create")`, the
    *  create route's own check, #708). Without it no Pin result is offered; Unpin on
@@ -165,6 +169,7 @@ export interface PortalMessageUIProps {
 
 export const PortalMessageUI: React.FC<PortalMessageUIProps> = ({
   message,
+  attribution,
   local = false,
   pinnedBlocks,
   canPin,
@@ -330,6 +335,7 @@ export const PortalMessageUI: React.FC<PortalMessageUIProps> = ({
         );
       })}
 
+      {attribution}
       <MessageTimestamp created={message.created} align="left" />
 
       <PinResultDialog
@@ -406,6 +412,7 @@ export const PortalMessage: React.FC<PortalMessageProps> = ({
   return (
     <PortalMessageUI
       message={message}
+      attribution={<ModelAttributionLabel model={message.model} />}
       local={local}
       pinnedBlocks={pinnedBlocks}
       canPin={canOnResource("pin", "create")}

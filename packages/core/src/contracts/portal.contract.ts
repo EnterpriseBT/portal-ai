@@ -7,6 +7,7 @@ import { withCapabilities } from "./capabilities.contract.js";
 import { withShareableCapabilities } from "./capabilities.contract.js";
 
 import { PortalSchema } from "../models/portal.model.js";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 import {
   PortalResultSchema,
   PortalResultTypeSchema,
@@ -73,6 +74,9 @@ export const PortalMessageResponseSchema = z.object({
   role: z.enum(["user", "assistant"]),
   blocks: z.array(PortalMessageBlockSchema),
   created: z.number(),
+  /** #1180: the model that wrote an assistant turn and the account it ran
+   *  on, as stored (#1179). Absent or null before attribution. */
+  model: AiModelAttributionSchema.nullable().optional(),
 });
 
 export type PortalMessageResponse = z.infer<typeof PortalMessageResponseSchema>;
@@ -553,6 +557,9 @@ export const DoneEventSchema = z.object({
   type: z.literal("done"),
   portalId: z.string(),
   messageId: z.string(),
+  /** #1180: the model stored with the message, so a live turn shows its
+   *  label without a reload; null when the turn made no model call. */
+  model: AiModelAttributionSchema.nullable(),
 });
 
 export type DoneEvent = z.infer<typeof DoneEventSchema>;

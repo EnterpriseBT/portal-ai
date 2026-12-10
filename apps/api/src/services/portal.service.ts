@@ -30,6 +30,7 @@ import {
 } from "@portalai/core/contracts";
 import {
   ALL_TOOL_CAPABILITIES,
+  AiModelAttributionSchema,
   toModelAttribution,
   type AiModelAttribution,
 } from "@portalai/core/registries";
@@ -1621,6 +1622,7 @@ export class PortalService {
         type: "done",
         portalId,
         messageId: stopped.id,
+        model,
       };
       sse.send("done", doneEvent);
       return;
@@ -1637,6 +1639,7 @@ export class PortalService {
       type: "done",
       portalId,
       messageId: savedMessage.id,
+      model,
     };
     sse.send("done", doneEvent);
 
@@ -1837,6 +1840,9 @@ export class PortalService {
         type: "done",
         portalId,
         messageId: assistantMessage.id,
+        // #1180: the replayed turn's stored model, as the live turn sent it.
+        model:
+          AiModelAttributionSchema.safeParse(storedMessage.model).data ?? null,
       };
       sse.send("done", doneEvent);
     }

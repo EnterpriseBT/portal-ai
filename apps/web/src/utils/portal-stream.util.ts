@@ -376,6 +376,9 @@ export const usePortalStream = (
             role: "assistant",
             blocks: finalBlocks,
             created: Date.now(),
+            // #1180: the label shows on the live turn without a reload; an
+            // older API sends no model.
+            model: doneData.model ?? null,
           };
           setLocalMessages((prev) => [...prev, assistantMsg]);
         }
