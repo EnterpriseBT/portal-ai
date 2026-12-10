@@ -41,6 +41,8 @@ import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 import { curatedViewUpdateBody } from "../utils/curated-view-update-body.util";
 import { useActionGate } from "../utils/use-action-gate.util";
+import { ModelAttributionLabel } from "./ModelAttributionLabel.component";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 /** A FilterExpression carries a real predicate only when it has conditions. */
 function filterOrNull(f: FilterExpression): FilterExpression | null {
@@ -341,6 +343,11 @@ const EditorContainer: React.FC<{
   const [filterSql, setFilterSql] = useState(view?.filterSql ?? "");
   const [suggestPrompt, setSuggestPrompt] = useState("");
   const [suggestWarning, setSuggestWarning] = useState<string | null>(null);
+  // #1180: the model behind the suggested filter, until the filter is
+  // edited by hand or replaced by the next suggestion.
+  const [suggestModel, setSuggestModel] = useState<AiModelAttribution | null>(
+    null
+  );
   const [previewResult, setPreviewResult] =
     useState<CuratedViewFilterSqlPreviewResponsePayload | null>(null);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -434,6 +441,7 @@ const EditorContainer: React.FC<{
 
   const runSuggest = async () => {
     setSuggestWarning(null);
+    setSuggestModel(null);
     suggestMut.reset();
     try {
       const suggestion = await suggestMut.mutateAsync({
@@ -444,6 +452,7 @@ const EditorContainer: React.FC<{
       });
       handleFilterSqlChange(suggestion.filterSql);
       setSuggestWarning(suggestion.warning);
+      setSuggestModel(suggestion.model);
       await runPreview(suggestion.filterSql);
     } catch {
       // The failure renders from the mutation's error; hand-editing goes on.
@@ -536,7 +545,10 @@ const EditorContainer: React.FC<{
       sqlModeGate={sqlModeGate}
       filterSqlEditor={{
         value: filterSql,
-        onChange: handleFilterSqlChange,
+        onChange: (next: string) => {
+          setSuggestModel(null);
+          handleFilterSqlChange(next);
+        },
         onBlur: () => setTouched((p) => ({ ...p, filterSql: true })),
         error: errors.filterSql,
         touched: !!touched.filterSql,
@@ -549,6 +561,9 @@ const EditorContainer: React.FC<{
           pending: suggestMut.isPending,
           serverError: toServerError(suggestMut.error as never),
           warning: suggestWarning,
+          attribution: (
+            <ModelAttributionLabel model={suggestModel} verb="Suggested by" />
+          ),
         },
         preview: {
           onRun: () => void runPreview(filterSql),

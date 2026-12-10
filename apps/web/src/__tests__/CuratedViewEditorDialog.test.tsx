@@ -395,6 +395,39 @@ describe("CuratedViewEditorDialog SQL mode (#644)", () => {
     expect(await screen.findByText("42")).toBeInTheDocument();
   });
 
+  it("labels a suggested filter with its model until it is edited (#1180)", async () => {
+    mockSuggestMutateAsync.mockResolvedValue({
+      filterSql: "age > 40",
+      warning: null,
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    });
+    mockPreviewMutateAsync.mockResolvedValue({
+      columns: [],
+      records: [],
+      hasMore: false,
+    });
+    open({ view: sqlView });
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /describe the rows/i }),
+      "over forty"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Suggest" }));
+    expect(
+      await screen.findByRole("link", {
+        name: /Suggested by Claude Haiku 4\.5 · Portals AI/,
+      })
+    ).toBeInTheDocument();
+
+    await userEvent.type(await screen.findByDisplayValue("age > 40"), "0");
+    expect(
+      screen.queryByRole("link", { name: /Suggested by/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("puts a suggestion in the editor and previews it", async () => {
     mockSuggestMutateAsync.mockResolvedValue({
       filterSql: "age > 40",
