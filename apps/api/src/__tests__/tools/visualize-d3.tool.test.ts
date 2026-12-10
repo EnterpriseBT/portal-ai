@@ -309,6 +309,23 @@ describe("VisualizeD3Tool.execute — model attribution (#1179)", () => {
     expect(out.model).toEqual(OPUS);
   });
 
+  it("loads the org's model choice once for every codegen attempt", async () => {
+    const forCall = jest.spyOn(AiModelSelectionService, "forCall");
+    forCall.mockClear();
+    const generateCode = jest
+      .fn<(a: CodegenArgs) => Promise<string>>()
+      .mockResolvedValueOnce("this is not javascript )(")
+      .mockResolvedValueOnce(PROGRAM);
+    const exec = buildTool({
+      generateCode: generateCode as never,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    await exec({ sql: "s", instruction: "i" });
+    expect(generateCode).toHaveBeenCalledTimes(2);
+    expect(forCall).toHaveBeenCalledTimes(1);
+    expect(forCall).toHaveBeenCalledWith("org-1", "chart_codegen");
+  });
+
   it("the data-table fallback carries no model", async () => {
     const exec = buildTool({
       generateCode: (async () => "not javascript )(") as never,

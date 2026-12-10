@@ -15,7 +15,7 @@ This spec pins the contract for an org's saved AI model choice per role:
 2. **The wrappers load the choice.** `AiService.generateText` and `generateObject` load the org's selection themselves. `AiService.stream` stays synchronous, so `PortalService.streamResponse` loads it and passes `selection`. `selection` never reaches the model SDK.
 3. **No selection cache.** Each AI call reads at most six indexed rows, so a save applies on every API instance at once. The plan comes from `TierService`, which #1252 keeps fresh within ~5 s.
 4. **Fallback is computed, never stored.** One pure function decides what serves for `(role, saved choice, plan list)`, and both the resolver and GET use it, so GET's `effective` is what the next call gets.
-5. **A failed selection read serves the role default,** with a warning; the AI call itself never fails. The default is always allowed on every plan.
+5. **A failed selection read serves the role default,** logged at error (the org's saved choice is being ignored, and the GET answers 500 on the same failure); the AI call itself never fails. The default is always allowed on every plan.
 6. **Permission and audit names.**
    - The permission is `ai_model.write`: a new class-only resource type, with no migration or backfill. Members are refused by the seed's member policy.
    - GET is open to every member.
@@ -127,21 +127,23 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
 - **`forCall(organizationId: string | undefined, role) → Promise<AiPlatformSelection | undefined>`**
   - No org id or no row → `undefined`.
   - Otherwise `{ modelId, allowedModels }` from the row and `TierService.resolveTier(org)`.
-  - Any throw → `undefined`, plus a warning `ai.selection_load_failed {organizationId, role}`. This is fail-open to the default.
+  - The rows and the org are read in parallel. Any throw → `undefined`, plus an error log `ai.selection_load_failed {organizationId, role}`. This is fail-open to the default.
+- **`orLoad(selection, organizationId, role)`**: a passed selection wins (`null` means the default); only `undefined` loads one with `forCall`.
 - **`describe(organizationId) → Promise<OrganizationAiModelsGetResponsePayload>`**: builds all six roles through `servingForSelection` and `tierEntriesForRole`. A failure to resolve the plan throws; GET doesn't guess.
 - **`update(organizationId, selections, actor) → Promise<{ payload, changes: AuditChange[] }>`**
   1. It validates every named role first, and refuses the whole request on the first failure, in role order:
-     - an `account` other than `"platform"` → 400 `AI_MODEL_ACCOUNT_UNSUPPORTED`;
+     - an `account` other than `"platform"` → 400 `AI_MODEL_ACCOUNT_UNSUPPORTED` (unreachable from the route until #1181 widens the account enum: the body parse answers `ORGANIZATION_AI_MODELS_INVALID_PAYLOAD` first, and the OpenAPI block says so);
      - an id with no catalog entry, or one that's `byoOnly`, not offered for the role, or retired → 400 `AI_MODEL_NOT_AVAILABLE`;
      - `!EntitlementService.modelEntitled(org, role, id)` → 403 `AI_MODEL_NOT_IN_PLAN`.
   2. It normalises: a selection equal to `roleEntry(role).id` on `platform` becomes `null`.
-  3. In one transaction, for each role it calls `upsertForRole` (non-null) or `resetRole` (null). The previous value comes from rows read inside the transaction.
+  3. In one transaction, which first takes a per-org `pg_advisory_xact_lock`, for each role it calls `upsertForRole` (non-null) or `resetRole` (null). The previous value comes from rows read inside the transaction, under the lock, so overlapping saves record a chained history.
   4. `changes` lists only the roles whose stored value changed, each `{role, from, to}`.
   5. It returns `describe(org)` read after commit.
 
 ### API — resolver wiring (`apps/api/src/services/ai.service.ts`)
 - `generateText` (:754) and `generateObject` (:803):
-  - `const selection = args.selection ?? await AiModelSelectionService.forCall(organizationId, role)`;
+  - `const selection = await AiModelSelectionService.orLoad(args.selection, organizationId, role)`;
+  - `AiCallContext.selection` is `AiPlatformSelection | null | undefined`. A run of several calls loads it once and passes it to each: `LayoutPlanInterpretService.analyze` (through `createInterpretDeps({ selection })`) and `visualize_d3` (once per execute, across its retries). So the run reads the database once and serves one model throughout.
   - then `resolveModel({ role, organizationId, selection })`;
   - destructure `selection` out of `callArgs`.
 - `stream` (:656): destructure `selection` out of the args, and pass it to `resolveModel`. It's still synchronous.
@@ -168,6 +170,7 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
   - `AI_MODEL_NOT_AVAILABLE`
   - `AI_MODEL_NOT_IN_PLAN`
   - `ORGANIZATION_AI_MODELS_INVALID_PAYLOAD`
+  - `ORGANIZATION_AI_MODELS_UPDATE_FAILED` (a PATCH's 500; the GET's stays `ORGANIZATION_FETCH_FAILED`)
 - API permission plumbing:
   - `"ai_model.write"` in `PermissionAction` (`permission.service.ts:43`);
   - `ACTION_MAP` (`permission-set.ts:71`): `{ verb: "write", resourceType: "ai_model" }`;
@@ -184,7 +187,7 @@ export function servingForSelection(role: AiModelRole, selection: { modelId: str
 - The #802 guard (`organization-delete.service.integration.test.ts:182`) lists `"organization_ai_models"` in `PURGED` (:188) and in case 3 (:132).
 
 ### Web
-- `apps/web/src/api/ai-models.api.ts` (new): `useAuthQuery` GET and `useAuthMutation` PATCH. Following the per-call invalidation rule (#970/#985), it exports `aiModelSaveKeys()`, which a save passes as its call's `invalidate`; a 403 refetches the settings and the caller's capabilities (`onPermissionDenied`).
+- `apps/web/src/api/ai-models.api.ts` (new): `useAuthQuery` GET and `useAuthMutation` PATCH. Following the per-call invalidation rule (#970/#985), it exports `aiModelSaveKeys()` (the settings and the activity log, since a save writes `ai_model.update` entries), which a save passes as its call's `invalidate`; a 403 refetches the settings and the caller's capabilities (`onPermissionDenied`).
 - Query keys go in `api/keys.ts`, and the SDK wiring in `api/sdk.ts`.
 
 ## Migration
@@ -230,7 +233,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (`--
   19. `forCall` with no org id → `undefined`, and no DB read.
   20. `forCall` with no row → `undefined`.
   21. `forCall` with a row → `{modelId, allowedModels}` from the row and the tier.
-  22. `forCall` when the repo throws → `undefined`, plus one warning.
+  22. `forCall` when the repo throws → `undefined`, plus one error log.
   23. `describe` returns all six roles in order, with defaults and choices.
   24. `describe` gives `effective` and `fallback` from `servingForSelection` after a downgrade.
   25. `update` refuses an `org` account (400), and writes nothing.

@@ -28,7 +28,10 @@ const mockFindRows = jest.fn<(orgId: string, tx?: unknown) => Promise<Row[]>>();
 const mockUpsert = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockReset = jest.fn<(...args: unknown[]) => Promise<boolean>>();
 const mockFindOrg = jest.fn<() => Promise<unknown>>();
-const TX = { tx: true };
+const mockExecute = jest.fn<(query: unknown) => Promise<unknown>>(
+  async () => undefined
+);
+const TX = { tx: true, execute: mockExecute };
 
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
@@ -56,11 +59,12 @@ jest.unstable_mockModule("../../services/entitlement.service.js", () => ({
 }));
 
 const mockWarn = jest.fn();
+const mockError = jest.fn();
 jest.unstable_mockModule("../../utils/logger.util.js", () => {
   const stub = {
     info: jest.fn(),
     warn: mockWarn,
-    error: jest.fn(),
+    error: mockError,
     debug: jest.fn(),
     trace: jest.fn(),
     fatal: jest.fn(),
@@ -162,15 +166,34 @@ describe("forCall", () => {
     expect(mockResolveTier).toHaveBeenCalledWith({ id: ORG, tier: "plus" });
   });
 
-  it("fails open to undefined with one warning when the read throws (case 22)", async () => {
+  it("fails open to undefined with one error log when the read throws (case 22)", async () => {
+    mockError.mockClear();
     mockFindRows.mockRejectedValue(new Error("connection refused"));
     expect(await AiModelSelectionService.forCall(ORG, "agent")).toBe(undefined);
-    expect(mockWarn).toHaveBeenCalledTimes(1);
-    expect(mockWarn.mock.calls[0][0]).toMatchObject({
+    expect(mockError).toHaveBeenCalledTimes(1);
+    expect(mockError.mock.calls[0][0]).toMatchObject({
       event: "ai.selection_load_failed",
       organizationId: ORG,
       role: "agent",
     });
+  });
+});
+
+describe("orLoad", () => {
+  it("serves the caller's selection, null as the default, and loads only when none was passed", async () => {
+    const sel = { modelId: OPUS, allowedModels: {} };
+    mockFindRows.mockClear();
+    expect(await AiModelSelectionService.orLoad(sel, ORG, "agent")).toBe(sel);
+    expect(await AiModelSelectionService.orLoad(null, ORG, "agent")).toBe(
+      undefined
+    );
+    expect(mockFindRows).not.toHaveBeenCalled();
+
+    mockFindRows.mockResolvedValue([]);
+    expect(await AiModelSelectionService.orLoad(undefined, ORG, "agent")).toBe(
+      undefined
+    );
+    expect(mockFindRows).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -335,8 +358,13 @@ describe("update", () => {
       TX
     );
     expect(mockReset).not.toHaveBeenCalled();
-    // The previous values were read inside the transaction.
+    // The previous values were read inside the transaction, after it took
+    // the org's save lock (so two saves can't both read the same `from`).
     expect(mockFindRows).toHaveBeenCalledWith(ORG, TX);
+    expect(mockExecute).toHaveBeenCalledTimes(1);
+    expect(mockExecute.mock.invocationCallOrder[0]).toBeLessThan(
+      mockFindRows.mock.invocationCallOrder.at(-1)!
+    );
     expect(payload.roles).toHaveLength(AI_MODEL_ROLES.length);
   });
 });

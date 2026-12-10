@@ -66,6 +66,7 @@ describe("/api/organization/ai-models (#1179)", () => {
   let fx: TenancyFixture;
   let plusTier: string;
   let basicTier: string;
+  let wideTier: string;
 
   const get = () => request(app).get("/api/organization/ai-models");
   const patch = (body: unknown) =>
@@ -139,6 +140,7 @@ describe("/api/organization/ai-models (#1179)", () => {
     const suffix = generateId().slice(0, 8);
     plusTier = `aim-plus-${suffix}`;
     basicTier = `aim-basic-${suffix}`;
+    wideTier = `aim-wide-${suffix}`;
     const tier = (slug: string, allowedModels: Record<string, string[]>) => ({
       id: generateId(),
       created: Date.now(),
@@ -156,6 +158,7 @@ describe("/api/organization/ai-models (#1179)", () => {
       .values([
         tier(plusTier, { agent: [OPUS], chart_codegen: [SONNET] }),
         tier(basicTier, {}),
+        tier(wideTier, { agent: [OPUS, HAIKU] }),
       ] as never);
     await setTier(fx.orgId, plusTier);
     await setTier(fx.otherOrgId, plusTier);
@@ -350,6 +353,30 @@ describe("/api/organization/ai-models (#1179)", () => {
     ).toBe(200);
     await settleAudit();
     expect(await auditRows()).toHaveLength(2);
+  });
+
+  it("two overlapping saves of one feature record a chained history (#1179 review)", async () => {
+    await setTier(fx.orgId, wideTier);
+    const [a, b] = await Promise.all([
+      patch({ selections: { agent: { modelId: OPUS, account: "platform" } } }),
+      patch({ selections: { agent: { modelId: HAIKU, account: "platform" } } }),
+    ]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const rows = await eventually(() => auditRows(), atLeast(2));
+    const changes = rows.map(
+      (r) =>
+        r.metadata as {
+          from: { modelId: string } | null;
+          to: { modelId: string } | null;
+        }
+    );
+    // The saves ran one after the other: one changed from the default, and
+    // the other from the first one's model, never both from the default.
+    expect(changes.filter((c) => c.from === null)).toHaveLength(1);
+    const first = changes.find((c) => c.from === null)!;
+    const second = changes.find((c) => c.from !== null)!;
+    expect(second.from?.modelId).toBe(first.to?.modelId);
+    expect(await liveRows(fx.orgId)).toHaveLength(1);
   });
 
   it("null resets a feature, and so does saving its default (case 54)", async () => {

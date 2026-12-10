@@ -2,12 +2,18 @@
  * An org's saved AI model per role (#1179): loaded for each AI call,
  * described for Settings, and saved from Settings.
  *
- * Nothing is cached. A call reads the org's live rows (at most one per role,
- * on an index), so a save reaches every API instance on the next call; the
+ * Nothing is cached. A run reads the org's live rows once (at most one per
+ * role, on an index): a multi-call run (an interpret, a chart's retries)
+ * loads before its first call and passes the result to each, and a single
+ * call loads its own. So a save reaches every API instance on the next run; the
  * plan comes from `TierService`, which #1252 keeps fresh. What serves is
  * decided by `servingForSelection`, for calls and for the GET alike, so the
  * GET's `effective` is what the next call runs on.
  */
+
+import crypto from "node:crypto";
+
+import { sql } from "drizzle-orm";
 
 import type {
   AiModelChoice,
@@ -38,6 +44,14 @@ import { ApiError } from "./http.service.js";
 import { TierService } from "./tier.service.js";
 
 const logger = createLogger({ module: "ai-model-selection" });
+
+/** The advisory-lock key serialising one org's model saves. */
+const aiModelsLockKey = (organizationId: string): bigint =>
+  crypto
+    .createHash("sha256")
+    .update(`organization_ai_models:${organizationId}`)
+    .digest()
+    .readBigInt64BE(0);
 
 /** One role's stored value before and after a save; `null` is the default. */
 export interface AiModelSelectionChange {
@@ -85,26 +99,41 @@ export class AiModelSelectionService {
   ): Promise<AiPlatformSelection | undefined> {
     if (!organizationId) return undefined;
     try {
-      const rows =
-        await DbService.repository.organizationAiModels.findByOrganizationId(
+      const [rows, org] = await Promise.all([
+        DbService.repository.organizationAiModels.findByOrganizationId(
           organizationId
-        );
+        ),
+        DbService.repository.organizations.findById(organizationId),
+      ]);
       const row = rows.find((r) => r.role === role);
       if (!row) return undefined;
-      const org =
-        await DbService.repository.organizations.findById(organizationId);
       const policy = await TierService.resolveTier(org ?? { tier: "" });
       return {
         modelId: row.modelId,
         allowedModels: policy.entitlements.allowedModels,
       };
     } catch (err) {
-      logger.warn(
+      // Fails open by design: without the plan the choice can't be checked,
+      // so the call serves the default rather than an unchecked model. An
+      // error, not a warning: the org's saved choice is being ignored, and
+      // Settings (`describe`) answers 500 on the same failure.
+      logger.error(
         { event: "ai.selection_load_failed", organizationId, role, err },
         "Couldn't load the org's model choice; serving the default"
       );
       return undefined;
     }
+  }
+
+  /** The selection a call serves: the caller's when it passed one (`null`
+   *  for "follows the default"), otherwise loaded for this call. */
+  static async orLoad(
+    selection: AiPlatformSelection | null | undefined,
+    organizationId: string | undefined,
+    role: AiModelRole
+  ): Promise<AiPlatformSelection | undefined> {
+    if (selection !== undefined) return selection ?? undefined;
+    return AiModelSelectionService.forCall(organizationId, role);
   }
 
   /** Every role's default, saved choice, what serves and what the plan
@@ -178,6 +207,11 @@ export class AiModelSelectionService {
     }
 
     const changes = await DbService.transaction(async (tx) => {
+      // One save per org at a time, so each change's `from` is the value
+      // the previous save left (the audit trail has no gaps).
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(${aiModelsLockKey(organizationId)}::bigint)`
+      );
       const repo = DbService.repository.organizationAiModels;
       const rows = await repo.findByOrganizationId(organizationId, tx);
       const out: AiModelSelectionChange[] = [];

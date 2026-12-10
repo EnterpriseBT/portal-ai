@@ -18,7 +18,9 @@ import {
   AI_CALL_ERROR_MESSAGES,
   AiCallError,
   AiService,
+  type AiPlatformSelection,
 } from "../services/ai.service.js";
+import { AiModelSelectionService } from "../services/ai-model-selection.service.js";
 import { validateProgram, stripProgramFence } from "./visualize-d3.validate.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
@@ -145,6 +147,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
       system: string;
       prompt: string;
       abortSignal?: AbortSignal;
+      selection: AiPlatformSelection | null;
     }) => {
       const { result, attribution } = await AiService.generateText({
         role: "chart_codegen",
@@ -175,6 +178,13 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
         // too; a degraded chart is still a query-backed table.
         const pipeline = { sql, stationId, organizationId };
 
+        // #1179: the org's model choice, read once for every attempt, so a
+        // retry runs on the same model.
+        const selection =
+          (await AiModelSelectionService.forCall(
+            organizationId,
+            "chart_codegen"
+          )) ?? null;
         let lastError: string | undefined;
         for (let attempt = 0; attempt <= MAX_CODEGEN_RETRIES; attempt++) {
           let program: string;
@@ -182,6 +192,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
           try {
             const generated = await generateCode({
               abortSignal: options?.abortSignal,
+              selection,
               system: VISUALIZE_D3_CODEGEN_SYSTEM,
               prompt: buildCodegenPrompt({
                 instruction,

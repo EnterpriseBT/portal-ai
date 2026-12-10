@@ -42,6 +42,15 @@ jest.unstable_mockModule("@portalai/spreadsheet-parsing", () => ({
   interpret,
 }));
 const createInterpretDeps = jest.fn((_opts: unknown) => ({}));
+const mockForCall = jest.fn<(orgId: string, role: string) => Promise<unknown>>(
+  async () => undefined
+);
+jest.unstable_mockModule(
+  "../../services/ai-model-selection.service.js",
+  () => ({
+    AiModelSelectionService: { forCall: mockForCall },
+  })
+);
 jest.unstable_mockModule(
   "../../services/spreadsheet-parsing-llm.service.js",
   () => ({ createInterpretDeps })
@@ -173,6 +182,40 @@ describe("LayoutPlanInterpretService (#834)", () => {
       { modelId: "haiku", displayName: "HAIKU", account: "platform" },
       { modelId: "sonnet", displayName: "SONNET", account: "platform" },
     ]);
+  });
+
+  it("analyze loads the org's model choice once and gives it to every call (#1179)", async () => {
+    const selection = { modelId: "claude-opus-4-8", allowedModels: {} };
+    mockForCall.mockClear();
+    mockForCall.mockResolvedValueOnce(selection);
+    interpret.mockResolvedValue(planWith("cd-sys", "cd-sys"));
+    await LayoutPlanInterpretService.analyze(
+      { sheets: [] } as never,
+      [],
+      "org-1",
+      "u-1",
+      member
+    );
+    expect(mockForCall).toHaveBeenCalledTimes(1);
+    expect(mockForCall).toHaveBeenCalledWith("org-1", "spreadsheet_interpret");
+    expect(createInterpretDeps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selection })
+    );
+  });
+
+  it("analyze passes null when the org follows the default, so no call reloads it (#1179)", async () => {
+    mockForCall.mockResolvedValueOnce(undefined);
+    interpret.mockResolvedValue(planWith("cd-sys", "cd-sys"));
+    await LayoutPlanInterpretService.analyze(
+      { sheets: [] } as never,
+      [],
+      "org-1",
+      "u-1",
+      member
+    );
+    expect(createInterpretDeps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selection: null })
+    );
   });
 
   it("analyze returns no models when the run made no model call (#1179)", async () => {

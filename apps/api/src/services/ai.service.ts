@@ -147,9 +147,11 @@ export interface AiCallContext {
   /** #1177: served only when the tier admits it (`tierEntriesForRole`);
    *  otherwise the role's default serves. #1179: when absent,
    *  `generateText`/`generateObject` load the org's saved choice; `stream`
-   *  stays synchronous, so its caller loads and passes it. Never reaches the
-   *  model SDK. */
-  selection?: AiPlatformSelection;
+   *  stays synchronous, so its caller loads and passes it. A caller making
+   *  several calls for one run loads it once and passes it to each, `null`
+   *  meaning "follows the default", so the run reads the database once and
+   *  serves one model throughout. Never reaches the model SDK. */
+  selection?: AiPlatformSelection | null;
 }
 
 /** Settings the AI service owns; a call site can't pass them. */
@@ -608,7 +610,8 @@ export class AiService {
   /** The catalog entry serving `ctx`: `servingForSelection` decides
    *  (#1179); this adds the warning when a saved choice falls back. */
   private static servingEntry(ctx: AiCallContext): AiCatalogEntry {
-    const { selection } = ctx;
+    // `null` (a run that follows the default) serves like no selection.
+    const selection = ctx.selection ?? undefined;
     const { entry, fallback } = servingForSelection(
       ctx.role,
       selection,
@@ -769,9 +772,11 @@ export class AiService {
       AiService.resolveModel({
         role,
         organizationId,
-        selection:
-          selection ??
-          (await AiModelSelectionService.forCall(organizationId, role)),
+        selection: await AiModelSelectionService.orLoad(
+          selection,
+          organizationId,
+          role
+        ),
       });
     const { timeout, providerOptions, ...settings } = callSettings;
     const cached = applyCachePlan(
@@ -828,9 +833,11 @@ export class AiService {
     const { model, callSettings, attribution } = AiService.resolveModel({
       role,
       organizationId,
-      selection:
-        args.selection ??
-        (await AiModelSelectionService.forCall(organizationId, role)),
+      selection: await AiModelSelectionService.orLoad(
+        args.selection,
+        organizationId,
+        role
+      ),
     });
     const { timeout, ...settings } = callSettings;
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);

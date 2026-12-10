@@ -12,6 +12,7 @@ import { interpret } from "@portalai/spreadsheet-parsing";
 import type { Workbook, WorkbookData } from "@portalai/spreadsheet-parsing";
 
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
 import type { PermissionSet } from "./permission-set.js";
@@ -63,10 +64,12 @@ export class LayoutPlanInterpretService {
       "columnDefinitionCatalog" | "defaultColumnDefinitionId"
     >
   ): Promise<InterpretAnalysis> {
-    const catalog = await LayoutPlanInterpretService.loadCatalog(
-      orgId,
-      permissions
-    );
+    // #1179: the org's model choice is read once, so the run serves one
+    // model and its parallel calls don't each query the database.
+    const [catalog, selection] = await Promise.all([
+      LayoutPlanInterpretService.loadCatalog(orgId, permissions),
+      AiModelSelectionService.forCall(orgId, "spreadsheet_interpret"),
+    ]);
     // #834: a hint's column definition is the caller's reference, so it must
     // be one they read; unreadable answers like absent.
     const readable = new Set(catalog.map((c) => c.id));
@@ -90,6 +93,7 @@ export class LayoutPlanInterpretService {
     const deps = createInterpretDeps({
       // Both stages run on the spreadsheet_interpret model role (#1172).
       organizationId: orgId,
+      selection: selection ?? null,
       ...depsOverrides,
       onModel: (a) => {
         collected.onModel(a);

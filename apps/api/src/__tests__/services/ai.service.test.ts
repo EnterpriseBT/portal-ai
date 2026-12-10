@@ -50,7 +50,18 @@ const mockForCall = jest.fn<
 jest.unstable_mockModule(
   "../../services/ai-model-selection.service.js",
   () => ({
-    AiModelSelectionService: { forCall: mockForCall },
+    AiModelSelectionService: {
+      forCall: mockForCall,
+      // The real rule: a caller's selection (null = the default) wins.
+      orLoad: async (
+        selection: unknown,
+        organizationId: string | undefined,
+        role: string
+      ) =>
+        selection !== undefined
+          ? (selection ?? undefined)
+          : mockForCall(organizationId, role as never),
+    },
   })
 );
 

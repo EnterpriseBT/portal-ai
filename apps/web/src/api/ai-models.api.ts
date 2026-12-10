@@ -17,7 +17,11 @@ const URL = "/api/organization/ai-models";
  * as the call's `invalidate` (`mutate(body, { invalidate: aiModelSaveKeys()
  * })`), so the refresh still runs if the user leaves mid-save (#970).
  */
-export const aiModelSaveKeys = (): QueryKey[] => [queryKeys.aiModels.root];
+export const aiModelSaveKeys = (): QueryKey[] => [
+  queryKeys.aiModels.root,
+  // A save records `ai_model.update` entries in the activity log.
+  queryKeys.auditLog.root,
+];
 
 export const aiModels = {
   /** Which model each AI feature runs on, its default and what the plan

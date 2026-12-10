@@ -14,6 +14,7 @@ import type {
 
 import { createInterpretDeps } from "../../services/spreadsheet-parsing-llm.service.js";
 import { AiService } from "../../services/ai.service.js";
+import { AiModelSelectionService } from "../../services/ai-model-selection.service.js";
 import { mockModelFromGenerateObject } from "../helpers/ai-mock-model.util.js";
 
 type GenerateObjectResult = {
@@ -276,6 +277,24 @@ describe("createInterpretDeps — axisNameRecommender", () => {
       suggestion: { confidence: number };
     };
     expect(out.suggestion.confidence).toBe(1);
+  });
+});
+
+describe("createInterpretDeps — selection (#1179)", () => {
+  it("uses the run's selection for every call and never reloads it", async () => {
+    const forCall = jest
+      .spyOn(AiModelSelectionService, "forCall")
+      .mockResolvedValue(undefined);
+    const generateObject = jest.fn<GenerateObjectFn>().mockResolvedValue({
+      object: { name: "Month", confidence: 0.8 },
+      usage: {},
+    });
+    const deps = depsWith(generateObject, { selection: null });
+    await deps.axisNameRecommender!(["Jan", "Feb"]);
+    await deps.axisNameRecommender!(["Q1", "Q2"]);
+    expect(generateObject).toHaveBeenCalledTimes(2);
+    expect(forCall).not.toHaveBeenCalled();
+    forCall.mockRestore();
   });
 });
 

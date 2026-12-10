@@ -29,10 +29,8 @@ const logger = createLogger({ module: "organization-ai-models-router" });
 
 export const organizationAiModelsRouter = Router();
 
-const failed = (error: unknown, message: string): ApiError =>
-  error instanceof ApiError
-    ? error
-    : new ApiError(500, ApiCode.ORGANIZATION_FETCH_FAILED, message);
+const failed = (error: unknown, code: ApiCode, message: string): ApiError =>
+  error instanceof ApiError ? error : new ApiError(500, code, message);
 
 /**
  * @openapi
@@ -76,7 +74,13 @@ organizationAiModelsRouter.get(
       );
     } catch (error) {
       logger.error({ error }, "Failed to read the AI model settings");
-      return next(failed(error, "Failed to read the AI model settings"));
+      return next(
+        failed(
+          error,
+          ApiCode.ORGANIZATION_FETCH_FAILED,
+          "Failed to read the AI model settings"
+        )
+      );
     }
   }
 );
@@ -112,9 +116,9 @@ organizationAiModelsRouter.get(
  *               $ref: '#/components/schemas/OrganizationAiModelsGetResponse'
  *       400:
  *         description: >-
- *           A malformed body (ORGANIZATION_AI_MODELS_INVALID_PAYLOAD), an
- *           account the install can't serve (AI_MODEL_ACCOUNT_UNSUPPORTED), or
- *           a model it doesn't offer for the feature (AI_MODEL_NOT_AVAILABLE)
+ *           A malformed body, including an account other than "platform"
+ *           (ORGANIZATION_AI_MODELS_INVALID_PAYLOAD), or a model the install
+ *           doesn't offer for the feature (AI_MODEL_NOT_AVAILABLE)
  *         content:
  *           application/json:
  *             schema:
@@ -181,7 +185,13 @@ organizationAiModelsRouter.patch(
       );
     } catch (error) {
       logger.error({ error }, "Failed to save the AI model settings");
-      return next(failed(error, "Failed to save the AI model settings"));
+      return next(
+        failed(
+          error,
+          ApiCode.ORGANIZATION_AI_MODELS_UPDATE_FAILED,
+          "Failed to save the AI model settings"
+        )
+      );
     }
   }
 );

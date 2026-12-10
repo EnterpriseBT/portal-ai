@@ -97,6 +97,7 @@ export enum ApiCode {
   ORGANIZATION_DELETE_FAILED = "ORGANIZATION_DELETE_FAILED",
   /** #1179: the AI model settings PATCH body failed its schema. 400. */
   ORGANIZATION_AI_MODELS_INVALID_PAYLOAD = "ORGANIZATION_AI_MODELS_INVALID_PAYLOAD",
+  ORGANIZATION_AI_MODELS_UPDATE_FAILED = "ORGANIZATION_AI_MODELS_UPDATE_FAILED",
 
   // AI model settings (#1179)
   /** A selection names an account this install can't serve yet (only the
