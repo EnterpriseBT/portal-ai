@@ -39,8 +39,8 @@ Core does not change on this ticket. That keeps it condensed: no contract change
    - its model picker;
    - the account it runs on (*Portals AI* today).
 2. **The picker** lists:
-   - "Default (<model>)" once, first. Choosing it saves `null`, and a role following the default shows it selected (decided on #1179, 2026-12-10).
-   - Then the plan's other choices.
+   - Every model the plan offers, once, the current default marked "(default)". Picking any model saves that model, the default included, and it stays when the operator changes the default (decided in #1178's code review, 2026-12-10, reversing #1179's "a default pick saves nothing").
+   - A role that follows the default shows the default model selected and says it follows the default. A role with a saved choice offers **Use default**, which saves `null`.
    - Then the models the plan excludes, disabled, with the shared upgrade link.
    - A retiring model shows its retirement date.
 3. **Saving** happens once per section, with **Save** and **Discard** shown only while something has changed, because the API's PATCH takes every change at once. Save opens a confirmation dialog that lists each change as "role: old → new".
@@ -97,7 +97,7 @@ Core does not change on this ticket. That keeps it condensed: no contract change
 ## Smoke (manual, against your dev stack)
 
 1. `npm run storybook --workspace=apps/web` (port 7007). Every story under *Components/AiModels…*, *AiProviderAccounts*, *AiCredentialUseForDialog* and *ModelAttributionLabel* renders in Brand and Brand Dark with no console errors.
-2. In the default story, each role's picker shows "Default (<model>)" once and first, then the plan's choices, then the excluded models disabled with an upgrade link.
+2. In the default story, each role's picker lists the plan's models once with the default marked "(default)", then the excluded models disabled with an upgrade link. A following role says so; a role with a saved choice offers Use default.
 3. Change two roles: Save and Discard appear. Save opens the dialog listing both changes. The lost-context line appears only in the story where the agent's provider changes. Escape closes the dialog and keeps the changes; Discard restores the saved values.
 4. The fallback stories show the notice and each reason's label. The read-only story disables every control and names the permission.
 5. Keyboard only: tab through a row, open the picker, choose a model, save and confirm. Focus is always visible and returns to Save when the dialog closes. — manual

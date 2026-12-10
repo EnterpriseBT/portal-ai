@@ -1,6 +1,6 @@
-import React from "react";
+import React, { useId } from "react";
 
-import { Stack, Typography } from "@portalai/core/ui";
+import { Button, Stack, Typography } from "@portalai/core/ui";
 
 import { AiModelPickerUI } from "./AiModelPicker.component";
 import {
@@ -11,13 +11,16 @@ import {
 
 export interface AiModelRoleRowUIProps {
   view: AiModelRoleView;
-  /** The picker's value: the pending edit if any, else what's saved. */
+  /** The pending edit if any, else what's saved; null follows the
+   *  default. */
   value: string | null;
   readOnly: boolean;
   /** Id of the element explaining why the section is read-only. */
   readOnlyReasonId?: string;
   /** Shown beside the picker when the plan excludes some models. */
   upgradeAction?: React.ReactNode;
+  /** Lets the section move focus to the row's picker. */
+  pickerRef?: React.Ref<{ focus: () => void }>;
   onChange: (modelId: string | null) => void;
 }
 
@@ -31,8 +34,11 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   readOnly,
   readOnlyReasonId,
   upgradeAction,
+  pickerRef,
   onChange,
 }) => {
+  const followsId = useId();
+  const following = value === null;
   const runsOn = view.fallback
     ? `${view.effective.displayName}, ${fallbackLabel(view.fallback)}`
     : view.effective.displayName;
@@ -59,9 +65,31 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
             ? `${view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
             : undefined
         }
-        describedBy={readOnly ? readOnlyReasonId : undefined}
+        describedBy={
+          [readOnly ? readOnlyReasonId : null, following ? followsId : null]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        inputRef={pickerRef}
         onChange={onChange}
       />
+      {following ? (
+        <Typography id={followsId} variant="body2" color="text.secondary">
+          Follows the default, so it changes when Portals AI changes the
+          default.
+        </Typography>
+      ) : readOnly ? null : (
+        <Stack direction="row">
+          <Button
+            type="button"
+            variant="text"
+            aria-label={`Use default for ${view.name}`}
+            onClick={() => onChange(null)}
+          >
+            Use default
+          </Button>
+        </Stack>
+      )}
       <Typography variant="body2">
         Runs on {runsOn} · {view.accountName}
       </Typography>

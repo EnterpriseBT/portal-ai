@@ -40,12 +40,13 @@ export const OLD_SONNET: AiModelOption = {
 const role = (
   view: Omit<
     AiModelRoleView,
-    "selectedModelId" | "effective" | "accountName" | "fallback"
+    "selectedModelId" | "effective" | "account" | "accountName" | "fallback"
   > &
     Partial<AiModelRoleView>
 ): AiModelRoleView => ({
   selectedModelId: null,
   effective: view.default,
+  account: "platform",
   accountName: "Portals AI",
   fallback: null,
   ...view,

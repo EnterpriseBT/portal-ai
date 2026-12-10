@@ -43,7 +43,7 @@ describe("ai-models-view.util (#1178)", () => {
     ]);
   });
 
-  it("turns the default into null and a model into a platform selection", () => {
+  it("turns Use default into null, and stores any picked model", () => {
     expect(
       aiModelSelections(MIXED_ROLES, {
         agent: null,
@@ -54,6 +54,31 @@ describe("ai-models-view.util (#1178)", () => {
       chart_codegen: { modelId: SONNET.modelId, account: "platform" },
     });
     expect(aiModelSelections(DEFAULT_ROLES, { agent: null })).toEqual({});
+    // Picking the current default is a choice, not "follow the default".
+    expect(aiModelSelections(DEFAULT_ROLES, { agent: SONNET.modelId })).toEqual(
+      { agent: { modelId: SONNET.modelId, account: "platform" } }
+    );
+  });
+
+  it("compares the agent's next provider with what it runs on now", () => {
+    // Saved model retired: it runs on the Anthropic default, so another
+    // Anthropic model keeps the context.
+    const retired = DEFAULT_ROLES.map((r) =>
+      r.role === "agent"
+        ? {
+            ...r,
+            selectedModelId: "claude-sonnet-3-7",
+            fallback: "retired" as const,
+          }
+        : r
+    );
+    expect(agentChangeLosesContext(retired, { agent: HAIKU.modelId })).toBe(
+      false
+    );
+    // An id it can't place doesn't warn.
+    expect(
+      agentChangeLosesContext(DEFAULT_ROLES, { agent: "unknown-model" })
+    ).toBe(false);
   });
 
   it("warns only when the agent changes provider", () => {

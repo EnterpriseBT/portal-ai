@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 
 import {
   Button,
@@ -19,6 +19,7 @@ import {
   aiModelChanges,
   aiModelGroup,
   aiModelSelections,
+  type AiModelChange,
   type AiModelDraft,
   type AiModelRoleView,
 } from "../utils/ai-models-view.util";
@@ -67,20 +68,41 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
 }) => {
   const [draft, setDraft] = useState<AiModelDraft>({});
   const [confirming, setConfirming] = useState(false);
+  // What the confirmation lists, fixed when it opens, so it doesn't empty
+  // while it closes after a save.
+  const [pending, setPending] = useState<{
+    changes: AiModelChange[];
+    warn: boolean;
+  }>({ changes: [], warn: false });
+  // After a save the Save button is gone, so focus goes to the first
+  // changed role's picker.
+  const focusAfterSave = useRef<AiModelRole | null>(null);
+  const pickers = useRef<Partial<Record<AiModelRole, { focus: () => void }>>>(
+    {}
+  );
   const readOnlyId = useId();
   const readOnly = !!readOnlyReason;
 
   const changes = roles ? aiModelChanges(roles, draft) : [];
   const fellBack = roles?.filter((r) => r.fallback) ?? [];
 
+  useEffect(() => {
+    if (confirming || !focusAfterSave.current) return;
+    pickers.current[focusAfterSave.current]?.focus();
+    focusAfterSave.current = null;
+  }, [confirming]);
+
   const openConfirm = () => {
+    if (!roles) return;
     onSaveOpen?.();
+    setPending({ changes, warn: agentChangeLosesContext(roles, draft) });
     setConfirming(true);
   };
   const confirm = () => {
     if (!roles) return;
     onSave(aiModelSelections(roles, draft)).then(
       () => {
+        focusAfterSave.current = pending.changes[0]?.role ?? null;
         setConfirming(false);
         setDraft({});
       },
@@ -140,6 +162,10 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
                   readOnly={readOnly}
                   readOnlyReasonId={readOnlyId}
                   upgradeAction={upgradeAction}
+                  pickerRef={(el) => {
+                    if (el) pickers.current[view.role] = el;
+                    else delete pickers.current[view.role];
+                  }}
                   onChange={(modelId) =>
                     setDraft((d) => ({ ...d, [view.role]: modelId }))
                   }
@@ -172,10 +198,8 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
       {body}
       <AiModelsSaveDialogUI
         open={confirming}
-        changes={changes}
-        showContextWarning={
-          roles ? agentChangeLosesContext(roles, draft) : false
-        }
+        changes={pending.changes}
+        showContextWarning={pending.warn}
         isPending={isSaving}
         serverError={saveError}
         onConfirm={confirm}

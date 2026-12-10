@@ -25,21 +25,21 @@ const open = () =>
 describe("AiModelPickerUI (#1178)", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("shows the default by name when the role follows it", async () => {
+  it("shows the default model, marked, when the role follows it", async () => {
     const { container } = render(<AiModelPickerUI {...props} />);
     expect(
       screen.getByRole("combobox", { name: "Portal agent model" })
-    ).toHaveTextContent("Default (Claude Sonnet 4.6)");
+    ).toHaveTextContent("Claude Sonnet 4.6 (default)");
     await expectNoAxeViolations(container);
   });
 
-  it("lists Default once and first, the plan's choices, then excluded models disabled", async () => {
+  it("lists each offered model once, the default marked, then excluded models disabled", async () => {
     render(<AiModelPickerUI {...props} />);
     open();
     const listbox = screen.getByRole("listbox");
     const options = within(listbox).getAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual([
-      "Default (Claude Sonnet 4.6)",
+      "Claude Sonnet 4.6 (default)",
       "Claude Haiku 4.5",
       "Claude Sonnet 4.5 (retires 2027-03-01)",
       "Claude Opus 4.8 (not on your plan)",
@@ -48,7 +48,7 @@ describe("AiModelPickerUI (#1178)", () => {
     await expectNoAxeViolations(listbox);
   });
 
-  it("reports the default as null and a model by its id", () => {
+  it("reports every pick by its id, the default model included", () => {
     const onChange = jest.fn();
     const { rerender } = render(
       <AiModelPickerUI {...props} onChange={onChange} />
@@ -62,9 +62,16 @@ describe("AiModelPickerUI (#1178)", () => {
     );
     open();
     fireEvent.click(
-      screen.getByRole("option", { name: "Default (Claude Sonnet 4.6)" })
+      screen.getByRole("option", { name: "Claude Sonnet 4.6 (default)" })
     );
-    expect(onChange).toHaveBeenLastCalledWith(null);
+    expect(onChange).toHaveBeenLastCalledWith(SONNET.modelId);
+  });
+
+  it("shows a saved model that has since become the default, not a blank", () => {
+    render(<AiModelPickerUI {...props} value={SONNET.modelId} />);
+    expect(
+      screen.getByRole("combobox", { name: "Portal agent model" })
+    ).toHaveTextContent("Claude Sonnet 4.6 (default)");
   });
 
   it("still shows a saved model that's no longer offered, disabled", () => {

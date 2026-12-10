@@ -68,11 +68,23 @@ export const AiCredentialKeyDialogUI: React.FC<
   onSubmit,
   onClose,
 }) => {
-  const [form, setForm] = useState(
-    replacing ? { ...EMPTY, ...replacing } : EMPTY
-  );
+  const seed = () => (open && replacing ? { ...EMPTY, ...replacing } : EMPTY);
+  const [form, setForm] = useState(seed);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<FormErrors>({});
+  // Start clean on every open and close, and for each account replaced: a
+  // cancelled key mustn't stay in state, nor one account's name and
+  // provider reach another's replace.
+  const seedKey = open
+    ? `open:${replacing?.provider ?? ""}:${replacing?.name ?? ""}`
+    : "closed";
+  const [seededFor, setSeededFor] = useState(seedKey);
+  if (seedKey !== seededFor) {
+    setSeededFor(seedKey);
+    setForm(seed());
+    setTouched({});
+    setErrors({});
+  }
   const firstRef = useDialogAutoFocus(open);
 
   const validate = (next = form) =>

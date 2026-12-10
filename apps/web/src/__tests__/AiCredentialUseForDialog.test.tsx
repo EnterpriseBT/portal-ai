@@ -1,7 +1,8 @@
 import { jest } from "@jest/globals";
 import userEvent from "@testing-library/user-event";
 
-const { render, screen, expectNoAxeViolations } = await import("./test-utils");
+const { render, screen, waitFor, expectNoAxeViolations } =
+  await import("./test-utils");
 const { AiCredentialUseForDialogUI } =
   await import("../components/AiCredentialUseForDialog.component");
 const { USE_FOR_ROLES } = await import("../stories/ai-models-fixtures");
@@ -27,6 +28,27 @@ describe("AiCredentialUseForDialogUI (#1178)", () => {
     ).toBeInTheDocument();
     for (const r of USE_FOR_ROLES) {
       expect(screen.getByRole("checkbox", { name: r.name })).toBeChecked();
+    }
+  });
+
+  it("focuses the first feature when it opens", async () => {
+    render(<AiCredentialUseForDialogUI {...props} />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Portal agent" })
+      ).toHaveFocus()
+    );
+  });
+
+  it("ticks the roles that arrive after mount, on open", async () => {
+    const { rerender } = render(
+      <AiCredentialUseForDialogUI {...props} open={false} roles={[]} />
+    );
+    rerender(<AiCredentialUseForDialogUI {...props} />);
+    for (const r of USE_FOR_ROLES) {
+      expect(
+        await screen.findByRole("checkbox", { name: r.name })
+      ).toBeChecked();
     }
   });
 
@@ -65,7 +87,13 @@ describe("AiCredentialUseForDialogUI (#1178)", () => {
   it("confirms once on a real Enter key press on the confirm button", async () => {
     const onConfirm = jest.fn();
     render(<AiCredentialUseForDialogUI {...props} onConfirm={onConfirm} />);
-    (await screen.findByRole("button", { name: "Use for these" })).focus();
+    // Let the opening focus land first, or it takes focus back.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("checkbox", { name: "Portal agent" })
+      ).toHaveFocus()
+    );
+    screen.getByRole("button", { name: "Use for these" }).focus();
     await user.keyboard("{Enter}");
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });

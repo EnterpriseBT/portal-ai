@@ -149,6 +149,40 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("starts clean after Cancel, and for each account replaced", async () => {
+    const onSubmit = jest.fn();
+    const a = { name: "Key A", provider: "Anthropic" };
+    const { rerender } = render(
+      <AiCredentialKeyDialogUI {...props} replacing={a} onSubmit={onSubmit} />
+    );
+    await user.type(await screen.findByLabelText(/^API key/), "sk-old");
+    rerender(
+      <AiCredentialKeyDialogUI
+        {...props}
+        open={false}
+        replacing={a}
+        onSubmit={onSubmit}
+      />
+    );
+    rerender(
+      <AiCredentialKeyDialogUI
+        {...props}
+        replacing={{ name: "Key B", provider: "OpenAI" }}
+        onSubmit={onSubmit}
+      />
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Replace key for Key B" })
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+    await user.type(screen.getByLabelText(/^API key/), "sk-new{Enter}");
+    expect(onSubmit).toHaveBeenCalledWith({
+      provider: "OpenAI",
+      name: "Key B",
+      apiKey: "sk-new",
+    });
+  });
+
   it("replaces only the key, keeping the account's provider and name", async () => {
     const onSubmit = jest.fn();
     render(

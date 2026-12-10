@@ -4,16 +4,14 @@ import { Select } from "@portalai/core/ui";
 
 import type { AiModelOption } from "../utils/ai-models-view.util";
 
-/** The option value standing for "follow the role's default" (saves null). */
-export const DEFAULT_OPTION_VALUE = "__default__";
-
 export interface AiModelPickerUIProps {
   /** The role's user-facing name, which labels the picker. */
   label: string;
-  /** The model id chosen, or null for the default. */
+  /** The model id chosen, or null when the role follows its default,
+   *  which shows the default model. */
   value: string | null;
   defaultOption: AiModelOption;
-  /** What the plan offers, the default first. */
+  /** What the plan offers, the default among them. */
   choices: AiModelOption[];
   /** Models the plan excludes, shown disabled. */
   excluded: AiModelOption[];
@@ -23,19 +21,22 @@ export interface AiModelPickerUIProps {
   /** Labels a saved value no longer among the options (retired, or not
    *  offered by this install), so the picker still shows it. */
   unavailableLabel?: string;
-  /** Describes the picker, e.g. the read-only reason. */
+  /** Describes the picker, e.g. the read-only reason or "follows the
+   *  default". */
   describedBy?: string;
-  onChange: (modelId: string | null) => void;
+  /** Lets the section move focus to the picker. */
+  inputRef?: React.Ref<{ focus: () => void }>;
+  onChange: (modelId: string) => void;
 }
 
 const withRetirement = (o: AiModelOption) =>
   o.retiresOn ? `${o.displayName} (retires ${o.retiresOn})` : o.displayName;
 
 /**
- * A role's model picker (#1178): "Default (<model>)" once and first, the
- * plan's other choices, then the models the plan excludes, disabled. The
- * default model isn't listed again as a choice: picking the default and
- * following it are the same, and save nothing (#1179).
+ * A role's model picker (#1178). Every model the plan offers is listed
+ * once, the current default marked "(default)", then the models the plan
+ * excludes, disabled. Picking a model, the default included, saves that
+ * model; following the default is the row's "Use default" (null).
  */
 export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   label,
@@ -46,27 +47,31 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   readOnly,
   unavailableLabel,
   describedBy,
+  inputRef,
   onChange,
 }) => {
-  const listed = [defaultOption, ...choices, ...excluded];
-  const missing =
-    value !== null && !listed.some((o) => o.modelId === value)
-      ? [
-          {
-            value,
-            label: unavailableLabel ?? `${value} (unavailable)`,
-            disabled: true,
-          },
-        ]
-      : [];
+  const offered = [
+    defaultOption,
+    ...choices.filter((o) => o.modelId !== defaultOption.modelId),
+  ];
+  const shown = value ?? defaultOption.modelId;
+  const missing = ![...offered, ...excluded].some((o) => o.modelId === shown)
+    ? [
+        {
+          value: shown,
+          label: unavailableLabel ?? `${shown} (unavailable)`,
+          disabled: true,
+        },
+      ]
+    : [];
   const options = [
-    {
-      value: DEFAULT_OPTION_VALUE,
-      label: `Default (${withRetirement(defaultOption)})`,
-    },
-    ...choices
-      .filter((o) => o.modelId !== defaultOption.modelId)
-      .map((o) => ({ value: o.modelId, label: withRetirement(o) })),
+    ...offered.map((o) => ({
+      value: o.modelId,
+      label:
+        o.modelId === defaultOption.modelId
+          ? `${withRetirement(o)} (default)`
+          : withRetirement(o),
+    })),
     ...excluded.map((o) => ({
       value: o.modelId,
       label: `${o.displayName} (not on your plan)`,
@@ -78,12 +83,10 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
     <Select
       label={label}
       fullWidth
-      value={value ?? DEFAULT_OPTION_VALUE}
+      value={shown}
       options={options}
-      onChange={(e) => {
-        const next = String(e.target.value);
-        onChange(next === DEFAULT_OPTION_VALUE ? null : next);
-      }}
+      inputRef={inputRef}
+      onChange={(e) => onChange(String(e.target.value))}
       slotProps={{
         input: { readOnly },
         htmlInput: describedBy ? { "aria-describedby": describedBy } : {},

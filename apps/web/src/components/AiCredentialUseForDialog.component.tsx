@@ -13,6 +13,7 @@ import type { AiModelRole } from "@portalai/core/registries";
 import { FormAlert } from "./FormAlert.component";
 import type { AiCredentialRoleChoice } from "../utils/ai-models-view.util";
 import type { ServerError } from "../utils/api.util";
+import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 
 export interface AiCredentialUseForDialogUIProps {
   open: boolean;
@@ -43,9 +44,20 @@ export const AiCredentialUseForDialogUI: React.FC<
   onConfirm,
   onClose,
 }) => {
-  const [checked, setChecked] = useState<Set<AiModelRole>>(
-    () => new Set(roles.filter((r) => r.checked).map((r) => r.role))
-  );
+  const ticked = () =>
+    new Set(roles.filter((r) => r.checked).map((r) => r.role));
+  const [checked, setChecked] = useState<Set<AiModelRole>>(ticked);
+  // Re-tick on each open, account or role list: the roles can arrive after
+  // mount, and one mounted dialog serves several accounts.
+  const seedKey = open
+    ? `${accountName}:${roles.map((r) => `${r.role}=${r.checked}`).join(",")}`
+    : null;
+  const [seededFor, setSeededFor] = useState(seedKey);
+  if (seedKey !== seededFor) {
+    setSeededFor(seedKey);
+    setChecked(ticked());
+  }
+  const firstRef = useDialogAutoFocus(open);
   const confirm = () =>
     onConfirm(roles.map((r) => r.role).filter((r) => checked.has(r)));
   const toggle = (role: AiModelRole, on: boolean) =>
@@ -94,9 +106,10 @@ export const AiCredentialUseForDialogUI: React.FC<
           }
         </Typography>
         <Stack role="group" aria-label="Features">
-          {roles.map((r) => (
+          {roles.map((r, i) => (
             <Checkbox
               key={r.role}
+              inputRef={i === 0 ? firstRef : undefined}
               label={r.name}
               checked={checked.has(r.role)}
               onChange={(on) => toggle(r.role, on)}

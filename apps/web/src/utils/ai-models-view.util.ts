@@ -30,6 +30,10 @@ export interface AiModelRoleView {
   selectedModelId: string | null;
   /** What the role's next call runs on. */
   effective: AiModelOption;
+  /** The account the saved choice runs on. Only "platform" (Portals AI's)
+   *  exists until #1181 widens the contract to provider accounts; a save
+   *  keeps the role's account while the model stays with its provider. */
+  account: AiModelSelection["account"];
   /** The account it runs on, as the user reads it ("Portals AI"). */
   accountName: string;
   fallback: AiModelFallbackReason | null;
@@ -64,7 +68,11 @@ export const FALLBACK_REASONS: Record<AiModelFallbackReason, string> = {
 export const fallbackLabel = (reason: AiModelFallbackReason) =>
   `default (${FALLBACK_REASONS[reason]})`;
 
-/** A role's pending edit: a model id, or null for "use the default". */
+/**
+ * A role's pending edit: a model id, or null to follow the default. A
+ * model id is stored as chosen, the current default included, and stays
+ * when the operator changes the default; only null follows it (#1178).
+ */
 export type AiModelDraft = Partial<Record<AiModelRole, string | null>>;
 
 export interface AiModelChange {
@@ -74,13 +82,27 @@ export interface AiModelChange {
   to: string;
 }
 
-const describeValue = (view: AiModelRoleView, modelId: string | null) => {
-  if (modelId === null) return `Default (${view.default.displayName})`;
-  const option = [view.default, ...view.choices, ...view.excluded].find(
+const findOption = (view: AiModelRoleView, modelId: string) =>
+  [view.default, ...view.choices, ...view.excluded].find(
     (o) => o.modelId === modelId
   );
-  return option?.displayName ?? modelId;
+
+const describeValue = (view: AiModelRoleView, modelId: string | null) => {
+  if (modelId === null) return `Default (${view.default.displayName})`;
+  return findOption(view, modelId)?.displayName ?? modelId;
 };
+
+/** The provider a value runs through; undefined for an unknown id. */
+const providerOf = (view: AiModelRoleView, modelId: string | null) =>
+  modelId === null
+    ? view.default.provider
+    : findOption(view, modelId)?.provider;
+
+/** The account a pick runs on: the role's, while the provider stays. */
+const accountFor = (view: AiModelRoleView, modelId: string) =>
+  providerOf(view, modelId) === view.effective.provider
+    ? view.account
+    : "platform";
 
 /** The edits that differ from what's saved, in the roles' order. */
 export function aiModelChanges(
@@ -110,8 +132,9 @@ export function aiModelSelections(
   const out: Partial<Record<AiModelRole, AiModelSelection | null>> = {};
   for (const change of aiModelChanges(roles, draft)) {
     const next = draft[change.role] ?? null;
+    const view = roles.find((r) => r.role === change.role)!;
     out[change.role] =
-      next === null ? null : { modelId: next, account: "platform" };
+      next === null ? null : { modelId: next, account: accountFor(view, next) };
   }
   return out;
 }
@@ -128,12 +151,14 @@ export function agentChangeLosesContext(
   if (!agent || !("agent" in draft)) return false;
   const next = draft.agent ?? null;
   if (next === agent.selectedModelId) return false;
-  const all = [agent.default, ...agent.choices];
-  const provider = (id: string | null) =>
-    id === null
-      ? agent.default.provider
-      : all.find((o) => o.modelId === id)?.provider;
-  return provider(agent.selectedModelId) !== provider(next);
+  // Compare with what the agent runs on now, which after a fallback isn't
+  // the saved model. An unknown id can't be judged, so it doesn't warn.
+  const nextProvider = providerOf(agent, next);
+  if (nextProvider === undefined) return false;
+  const nextAccount = next === null ? "platform" : accountFor(agent, next);
+  return (
+    nextProvider !== agent.effective.provider || nextAccount !== agent.account
+  );
 }
 
 /**
