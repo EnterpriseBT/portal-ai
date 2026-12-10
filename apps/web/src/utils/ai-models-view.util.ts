@@ -1,0 +1,137 @@
+import type {
+  AiModelFallbackReason,
+  AiModelSelection,
+} from "@portalai/core/contracts";
+import type { AiModelRole } from "@portalai/core/registries";
+
+/**
+ * View types for the Settings → AI models section (#1178). They follow
+ * `OrganizationAiModelRole` (#1179) and add what its GET doesn't return
+ * yet, which #1180 supplies: each model's provider, the models the plan
+ * excludes, and what each role sends.
+ */
+export interface AiModelOption {
+  modelId: string;
+  displayName: string;
+  /** ISO date the install retires the model, or null. */
+  retiresOn: string | null;
+  /** The provider the model runs through, e.g. "Anthropic". */
+  provider: string;
+}
+
+export interface AiModelRoleView {
+  role: AiModelRole;
+  name: string;
+  description: string;
+  /** One line on what the role sends to the model. */
+  sends: string;
+  default: AiModelOption;
+  /** The saved model; null when the role follows its default. */
+  selectedModelId: string | null;
+  /** What the role's next call runs on. */
+  effective: AiModelOption;
+  /** The account it runs on, as the user reads it ("Portals AI"). */
+  accountName: string;
+  fallback: AiModelFallbackReason | null;
+  /** What the plan offers, the default first. */
+  choices: AiModelOption[];
+  /** Models the install offers for the role that the plan excludes. */
+  excluded: AiModelOption[];
+}
+
+export type AiModelGroup = "portal" | "setup";
+
+/** #1170 Decision 7: the two groups, in the order they render. */
+export const AI_MODEL_GROUPS: { group: AiModelGroup; title: string }[] = [
+  { group: "portal", title: "Portal" },
+  { group: "setup", title: "Connector & view setup" },
+];
+
+const PORTAL_ROLES: readonly AiModelRole[] = ["agent", "chart_codegen"];
+
+export function aiModelGroup(role: AiModelRole): AiModelGroup {
+  return PORTAL_ROLES.includes(role) ? "portal" : "setup";
+}
+
+/** Why a saved choice isn't serving, as the user reads it. */
+export const FALLBACK_REASONS: Record<AiModelFallbackReason, string> = {
+  not_in_plan: "your plan changed",
+  retired: "model retired",
+  not_in_install: "model unavailable",
+};
+
+/** The label a role shows when a saved choice isn't serving (#1170). */
+export const fallbackLabel = (reason: AiModelFallbackReason) =>
+  `default (${FALLBACK_REASONS[reason]})`;
+
+/** A role's pending edit: a model id, or null for "use the default". */
+export type AiModelDraft = Partial<Record<AiModelRole, string | null>>;
+
+export interface AiModelChange {
+  role: AiModelRole;
+  name: string;
+  from: string;
+  to: string;
+}
+
+const describeValue = (view: AiModelRoleView, modelId: string | null) => {
+  if (modelId === null) return `Default (${view.default.displayName})`;
+  const option = [view.default, ...view.choices, ...view.excluded].find(
+    (o) => o.modelId === modelId
+  );
+  return option?.displayName ?? modelId;
+};
+
+/** The edits that differ from what's saved, in the roles' order. */
+export function aiModelChanges(
+  roles: AiModelRoleView[],
+  draft: AiModelDraft
+): AiModelChange[] {
+  return roles.flatMap((view) => {
+    if (!(view.role in draft)) return [];
+    const next = draft[view.role] ?? null;
+    if (next === view.selectedModelId) return [];
+    return [
+      {
+        role: view.role,
+        name: view.name,
+        from: describeValue(view, view.selectedModelId),
+        to: describeValue(view, next),
+      },
+    ];
+  });
+}
+
+/** The PATCH body's `selections` for the changes in `draft`. */
+export function aiModelSelections(
+  roles: AiModelRoleView[],
+  draft: AiModelDraft
+): Partial<Record<AiModelRole, AiModelSelection | null>> {
+  const out: Partial<Record<AiModelRole, AiModelSelection | null>> = {};
+  for (const change of aiModelChanges(roles, draft)) {
+    const next = draft[change.role] ?? null;
+    out[change.role] =
+      next === null ? null : { modelId: next, account: "platform" };
+  }
+  return out;
+}
+
+/**
+ * #1170 Decision 7: earlier turns may lose detail only when the agent moves
+ * to another provider or account, so only that change carries the warning.
+ */
+export function agentChangeLosesContext(
+  roles: AiModelRoleView[],
+  draft: AiModelDraft
+): boolean {
+  const agent = roles.find((r) => r.role === "agent");
+  if (!agent || !("agent" in draft)) return false;
+  const next = draft.agent ?? null;
+  if (next === agent.selectedModelId) return false;
+  const all = [agent.default, ...agent.choices];
+  const provider = (id: string | null) =>
+    id === null
+      ? agent.default.provider
+      : all.find((o) => o.modelId === id)?.provider;
+  return provider(agent.selectedModelId) !== provider(next);
+}
