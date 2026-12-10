@@ -23,6 +23,8 @@ BASEMAP_MODE: {{ .Values.web.basemap.mode | quote }}
 BASEMAP_STYLE_URL: {{ .Values.web.basemap.styleUrl | quote }}
 BASEMAP_STYLE_URL_DARK: {{ .Values.web.basemap.styleUrlDark | quote }}
 BASEMAP_ATTRIBUTION: {{ .Values.web.basemap.attribution | quote }}
+# What the web app calls this install's AI account on each AI result (#1180).
+AI_PLATFORM_ACCOUNT_NAME: {{ .Values.web.aiPlatformAccountName | quote }}
 # S3-compatible uploads (#567). Composed bundled-vs-external in _helpers.tpl.
 UPLOAD_S3_ENDPOINT: {{ include "portalai.s3Endpoint" . | quote }}
 UPLOAD_S3_BUCKET: {{ include "portalai.s3Bucket" . | quote }}
