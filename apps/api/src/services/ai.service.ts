@@ -32,6 +32,7 @@ import {
 } from "../config/ai-catalog.config.js";
 import { createLogger } from "../utils/logger.util.js";
 import { ProviderRegistry } from "./ai-providers/provider-registry.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import type { CacheTtl, ProviderOptions } from "./ai-providers/types.js";
 
 const aiLogger = createLogger({ module: "ai" });
@@ -144,7 +145,10 @@ export interface AiCallContext {
   /** The org the call serves; logged with usage. */
   organizationId?: string;
   /** #1177: served only when the tier admits it (`tierEntriesForRole`);
-   *  otherwise, and when absent, the role's default serves. */
+   *  otherwise the role's default serves. #1179: when absent,
+   *  `generateText`/`generateObject` load the org's saved choice; `stream`
+   *  stays synchronous, so its caller loads and passes it. Never reaches the
+   *  model SDK. */
   selection?: AiPlatformSelection;
 }
 
@@ -671,10 +675,11 @@ export class AiService {
       onAbort,
       onStepFinish,
       settledMessages,
+      selection,
       ...callArgs
     } = args;
     const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({ role, organizationId });
+      AiService.resolveModel({ role, organizationId, selection });
     const cached = applyCachePlan(
       role,
       callArgs,
@@ -759,9 +764,15 @@ export class AiService {
     result: Awaited<ReturnType<typeof sdkGenerateText>>;
     attribution: AiAttribution;
   }> {
-    const { role, organizationId, abortSignal, ...callArgs } = args;
+    const { role, organizationId, abortSignal, selection, ...callArgs } = args;
     const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({ role, organizationId });
+      AiService.resolveModel({
+        role,
+        organizationId,
+        selection:
+          selection ??
+          (await AiModelSelectionService.forCall(organizationId, role)),
+      });
     const { timeout, providerOptions, ...settings } = callSettings;
     const cached = applyCachePlan(
       role,
@@ -817,6 +828,9 @@ export class AiService {
     const { model, callSettings, attribution } = AiService.resolveModel({
       role,
       organizationId,
+      selection:
+        args.selection ??
+        (await AiModelSelectionService.forCall(organizationId, role)),
     });
     const { timeout, ...settings } = callSettings;
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);

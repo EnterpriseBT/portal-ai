@@ -216,12 +216,28 @@ const AGENT_ATTRIBUTION = {
 };
 const AI_FIXED_COPY = "The AI service returned an error. Try again.";
 const mockAiStream = jest.fn((opts: Record<string, unknown>) => {
-  const { role: _role, organizationId: _org, ...streamOpts } = opts;
+  const {
+    role: _role,
+    organizationId: _org,
+    selection: _selection,
+    ...streamOpts
+  } = opts;
   return { result: mockStreamText(streamOpts), attribution: AGENT_ATTRIBUTION };
 });
 const mockToAiCallError = jest.fn((_role: string, _err: unknown) => ({
   message: AI_FIXED_COPY,
 }));
+
+// #1179: streamResponse loads the org's saved agent model and passes it in.
+const mockForCall = jest.fn<
+  (organizationId: string | undefined, role: string) => Promise<unknown>
+>(async () => undefined);
+jest.unstable_mockModule(
+  "../../services/ai-model-selection.service.js",
+  () => ({
+    AiModelSelectionService: { forCall: mockForCall },
+  })
+);
 
 jest.unstable_mockModule("../../services/ai.service.js", () => ({
   AiService: {
@@ -2439,6 +2455,29 @@ describe("PortalService", () => {
       });
       expect(mockAiStream).toHaveBeenCalledWith(
         expect.objectContaining({ role: "agent", settledMessages: 4 })
+      );
+    });
+
+    it("passes the org's saved agent model to the agent stream (#1179 case 34)", async () => {
+      const saved = {
+        modelId: "claude-opus-4-8",
+        allowedModels: { agent: ["claude-opus-4-8"] },
+      };
+      mockForCall.mockResolvedValueOnce(saved);
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      expect(mockForCall).toHaveBeenCalledWith(ORG_ID, "agent");
+      expect(mockAiStream).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", selection: saved })
       );
     });
 

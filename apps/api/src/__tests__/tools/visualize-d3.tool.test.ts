@@ -1,9 +1,17 @@
-import { afterEach, describe, it, expect, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  it,
+  expect,
+  jest,
+} from "@jest/globals";
 
 import {
   AI_CALL_ERROR_MESSAGES,
   AiService,
 } from "../../services/ai.service.js";
+import { AiModelSelectionService } from "../../services/ai-model-selection.service.js";
 import { VisualizeD3Tool } from "../../tools/visualize-d3.tool.js";
 import type { VisualizeD3Deps } from "../../tools/visualize-d3.tool.js";
 import {
@@ -60,7 +68,15 @@ type TestDeps = VisualizeD3Deps & {
   generateCode?: (a: CodegenArgs) => Promise<string>;
 };
 
-afterEach(() => AiService.clearModelsForTesting());
+// #1179: the AI wrappers load the org's saved model; these cases use the
+// default, so the load reads no database.
+beforeEach(() => {
+  jest.spyOn(AiModelSelectionService, "forCall").mockResolvedValue(undefined);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  AiService.clearModelsForTesting();
+});
 
 function buildTool({
   generateCode,

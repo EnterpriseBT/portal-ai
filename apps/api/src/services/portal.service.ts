@@ -32,6 +32,7 @@ import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import {
   PortalTurnGuardService,
   TURN_SUPERSEDED_REASON,
@@ -1461,14 +1462,18 @@ export class PortalService {
     }
 
     // #1244: runs are recorded so a stopped turn can save what they did.
-    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(
-      await ToolService.buildAnalyticsTools(
+    // #1179: AiService.stream stays synchronous, so the org's saved agent
+    // model is loaded here (fail-open to the default) and passed in.
+    const [builtTools, selection] = await Promise.all([
+      ToolService.buildAnalyticsTools(
         organizationId,
         stationContext.stationId,
         userId,
         portalId
-      )
-    );
+      ),
+      AiModelSelectionService.forCall(organizationId, "agent"),
+    ]);
+    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(builtTools);
 
     // The agent runs on the `agent` model role (#1172): the AI service picks
     // the model, timeouts and retries, and logs the turn's usage. The stream
@@ -1477,6 +1482,7 @@ export class PortalService {
     const { result, attribution } = AiService.stream({
       role: "agent",
       organizationId,
+      selection,
       system: [
         { role: "system", content: stable },
         { role: "system", content: variable },
