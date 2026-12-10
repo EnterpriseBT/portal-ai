@@ -169,9 +169,11 @@ export const AiCredentialKeyDialogUI: React.FC<
           }
         </Typography>
         {replacing ? (
-          <Typography variant="body2">
-            Provider: {replacing.providerName}
-          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Typography variant="body2">Provider:</Typography>
+            <AiProviderLogoUI provider={replacing.provider} />
+            <Typography variant="body2">{replacing.providerName}</Typography>
+          </Stack>
         ) : (
           <>
             <Select

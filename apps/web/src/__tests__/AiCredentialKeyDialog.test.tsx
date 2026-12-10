@@ -229,6 +229,11 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
       })
     ).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: /Provider/ })).toBeNull();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Provider:Anthropic");
+    expect(
+      dialog.querySelector('svg[data-provider="anthropic"]')
+    ).not.toBeNull();
     await user.type(screen.getByLabelText(/^API key/), "sk-ant-new{Enter}");
     expect(onSubmit).toHaveBeenCalledWith({
       provider: "anthropic",
