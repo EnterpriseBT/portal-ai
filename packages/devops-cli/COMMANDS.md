@@ -170,6 +170,8 @@ Mutation. Puts every live `pending` / `active` / `stalled` row whose BullMQ entr
 
 ## tier
 
+A tier write (`tier apply`, `create`, `update`, `description`) reaches every running API instance within about 5 s: each instance checks the `tiers` table every 5 s and drops its cached plans when anything changed, whoever wrote it (#1252). If that check fails, a change shows within the 60 s cache window instead.
+
 ### `portalops tier apply --env <env> [--dry-run] [--yes] [--confirm-prod] [--json]`
 Mutation (`--dry-run` is read-only — no `--yes` needed). Converges the environment's `tiers` rows to the in-repo declarative catalog (`packages/core/src/registries/tier-catalog.ts`, #218): upserts **declared slugs only**, converging every policy field plus the env-local `stripe_price_id` resolved from each entry's Stripe `lookup_key` (read-only `prices.list` — apply never creates or mutates Stripe objects). Rows the catalog doesn't name (ad-hoc enterprise deals) are never touched; they're listed once as `unmanaged`. Validate-all-then-write: a declared lookup key with no price in the env's Stripe account aborts before any DB write. Audits per changed slug.
 `--json`: `{ "dryRun": bool, "changes": [{ "slug", "action": "insert|update|noop", "fields": { "<field>": { "from", "to" } }, "stripePriceId" }], "unmanaged": [string] }`

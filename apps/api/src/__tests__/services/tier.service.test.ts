@@ -5,12 +5,20 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 const mockFindBySlug =
   jest.fn<(slug: string) => Promise<Record<string, unknown> | undefined>>();
 
+const mockFingerprint =
+  jest.fn<(opts: { statementTimeoutMs: number }) => Promise<string | null>>();
+
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
-      tiers: { findBySlug: mockFindBySlug },
+      tiers: { findBySlug: mockFindBySlug, changeFingerprint: mockFingerprint },
     },
   },
+}));
+
+// #1252: the freshness probe also clears the site-config cache.
+jest.unstable_mockModule("../../services/site-config.service.js", () => ({
+  SiteConfigService: { clearCache: jest.fn() },
 }));
 
 const mockWarn = jest.fn();
@@ -24,6 +32,8 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
 }));
 
 const { TierService } = await import("../../services/tier.service.js");
+const { TierFreshnessService } =
+  await import("../../services/tier-freshness.service.js");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 
@@ -349,5 +359,57 @@ describe("tierPolicyFromRow agentTurns (#498)", () => {
       agentTurnsPerDay: null,
     } as never);
     expect(unlimited.agentTurns).toEqual({ perMin: null, perDay: null });
+  });
+});
+
+describe("a tier write reaches the cache through the freshness probe (#1252)", () => {
+  beforeEach(() => {
+    TierFreshnessService.resetForTests();
+    mockFingerprint.mockReset();
+  });
+
+  it("serves the cached policy until a probe sees a change, then re-reads inside the TTL (case 17)", async () => {
+    const acme = {
+      ...standardRow,
+      id: "t9",
+      slug: "acme",
+      allowedModels: { agent: ["claude-opus-4-8"] },
+    };
+    mockFindBySlug.mockResolvedValue(acme);
+    mockFingerprint.mockResolvedValueOnce("v1");
+    await TierFreshnessService.probe(); // baseline
+
+    const before = await TierService.resolveTier({ tier: "acme" });
+    expect(before.entitlements.allowedModels.agent).toEqual([
+      "claude-opus-4-8",
+    ]);
+
+    // The operator shrinks the list; the cache still serves the old policy.
+    mockFindBySlug.mockResolvedValue({ ...acme, allowedModels: {} });
+    expect(
+      (await TierService.resolveTier({ tier: "acme" })).entitlements
+        .allowedModels.agent
+    ).toEqual(["claude-opus-4-8"]);
+    expect(mockFindBySlug).toHaveBeenCalledTimes(1);
+
+    // The next probe sees the write and clears; the next read is fresh.
+    mockFingerprint.mockResolvedValueOnce("v2");
+    expect(await TierFreshnessService.probe()).toBe(true);
+    const after = await TierService.resolveTier({ tier: "acme" });
+    expect(mockFindBySlug).toHaveBeenCalledTimes(2);
+    expect(after.entitlements.allowedModels.agent ?? []).toEqual([]);
+  });
+
+  it("an org moved to another plan resolves that plan at once, no probe needed (case 18)", async () => {
+    mockFindBySlug.mockImplementation(async (slug) =>
+      slug === "plus"
+        ? { ...standardRow, id: "t2", slug: "plus", displayName: "Plus" }
+        : standardRow
+    );
+    expect((await TierService.resolveTier({ tier: "standard" })).tier).toBe(
+      "standard"
+    );
+    expect((await TierService.resolveTier({ tier: "plus" })).tier).toBe("plus");
+    expect(mockFingerprint).not.toHaveBeenCalled();
   });
 });
