@@ -60,13 +60,33 @@ function makeOkResponse(
 }
 
 describe("createDefaultClassifier — happy path", () => {
+  it("names the models it ran on, once each across batches (#1180)", async () => {
+    const gen = jest
+      .fn<() => Promise<unknown>>()
+      .mockImplementation(async () => makeOkResponse([]));
+    const classifier = classifierWith(gen, { concurrency: 1 });
+
+    const { models } = await classifier.classify(makeCandidates(20), []);
+
+    expect(gen.mock.calls.length).toBeGreaterThan(1);
+    expect(models).toEqual([
+      expect.objectContaining({
+        displayName: expect.any(String),
+        account: "platform",
+      }),
+    ]);
+  });
+
   it("returns one classification per candidate (single batch under BATCH_SIZE)", async () => {
     const gen = jest
       .fn<() => Promise<unknown>>()
       .mockResolvedValueOnce(makeOkResponse(["field_0", "field_1"]));
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify(makeCandidates(2), []);
+    const { classifications: result } = await classifier.classify(
+      makeCandidates(2),
+      []
+    );
 
     expect(gen).toHaveBeenCalledTimes(1);
     expect(result).toHaveLength(2);
@@ -100,7 +120,10 @@ describe("createDefaultClassifier — happy path", () => {
     });
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify(makeCandidates(2), []);
+    const { classifications: result } = await classifier.classify(
+      makeCandidates(2),
+      []
+    );
     expect(result[0].confidence).toBe(1);
     expect(result[1].confidence).toBe(0);
   });
@@ -130,7 +153,10 @@ describe("createDefaultClassifier — happy path", () => {
     });
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify(makeCandidates(1), []);
+    const { classifications: result } = await classifier.classify(
+      makeCandidates(1),
+      []
+    );
     expect(result).toHaveLength(1);
     expect(result[0].sourceField).toBe("field_0");
   });
@@ -139,7 +165,7 @@ describe("createDefaultClassifier — happy path", () => {
     const gen = jest.fn<() => Promise<unknown>>();
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify([], []);
+    const { classifications: result } = await classifier.classify([], []);
     expect(result).toEqual([]);
     expect(gen).not.toHaveBeenCalled();
   });
@@ -151,7 +177,10 @@ describe("createDefaultClassifier — happy path", () => {
       .mockResolvedValueOnce(makeOkResponse(["field_0"]));
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify(makeCandidates(2), []);
+    const { classifications: result } = await classifier.classify(
+      makeCandidates(2),
+      []
+    );
     expect(result).toHaveLength(1);
     expect(result[0].sourceField).toBe("field_0");
   });
@@ -167,7 +196,10 @@ describe("createDefaultClassifier — batching + concurrency", () => {
       .mockResolvedValueOnce(makeOkResponse(["field_8", "field_9"]));
     const classifier = classifierWith(gen);
 
-    const result = await classifier.classify(makeCandidates(10), []);
+    const { classifications: result } = await classifier.classify(
+      makeCandidates(10),
+      []
+    );
     expect(gen).toHaveBeenCalledTimes(2);
     expect(result).toHaveLength(10);
   });

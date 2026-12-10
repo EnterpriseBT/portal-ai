@@ -216,6 +216,12 @@ function jsonResponse(
   });
 }
 
+const MATCHER_MODEL = {
+  modelId: "claude-haiku-4-5-20251001",
+  displayName: "Claude Haiku 4.5",
+  account: "platform" as const,
+};
+
 describe("REST API connector — end-to-end probe pipeline", () => {
   it("returns 4 inferred columns with suggestions on first call; cache + forceRefresh + degradation paths all work", async () => {
     const records = buildRecords();
@@ -225,40 +231,44 @@ describe("REST API connector — end-to-end probe pipeline", () => {
       .mockResolvedValueOnce(jsonResponse({ items: records })); // for forceRefresh
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
 
-    const classify = jest.fn(async () => [
-      {
-        sourceField: "id",
-        columnDefinitionId: null,
-        suggestedNormalizedKey: "user_id",
-        suggestedSemanticType: "string" as const,
-        confidence: 0.9,
-        rationale: "ID-shaped",
-      },
-      {
-        sourceField: "name",
-        columnDefinitionId: null,
-        suggestedNormalizedKey: "first_name",
-        suggestedSemanticType: "string" as const,
-        confidence: 0.7,
-        rationale: "Name field",
-      },
-      {
-        sourceField: "age",
-        columnDefinitionId: null,
-        suggestedNormalizedKey: "age",
-        suggestedSemanticType: "number" as const,
-        confidence: 0.95,
-        rationale: "Numeric age",
-      },
-      {
-        sourceField: "tags",
-        columnDefinitionId: null,
-        suggestedNormalizedKey: "tags",
-        suggestedSemanticType: "json" as const,
-        confidence: 0.6,
-        rationale: "Array of strings",
-      },
-    ]);
+    // #1180: the matcher answers with its classifications and its models.
+    const classify = jest.fn(async () => ({
+      models: [MATCHER_MODEL],
+      classifications: [
+        {
+          sourceField: "id",
+          columnDefinitionId: null,
+          suggestedNormalizedKey: "user_id",
+          suggestedSemanticType: "string" as const,
+          confidence: 0.9,
+          rationale: "ID-shaped",
+        },
+        {
+          sourceField: "name",
+          columnDefinitionId: null,
+          suggestedNormalizedKey: "first_name",
+          suggestedSemanticType: "string" as const,
+          confidence: 0.7,
+          rationale: "Name field",
+        },
+        {
+          sourceField: "age",
+          columnDefinitionId: null,
+          suggestedNormalizedKey: "age",
+          suggestedSemanticType: "number" as const,
+          confidence: 0.95,
+          rationale: "Numeric age",
+        },
+        {
+          sourceField: "tags",
+          columnDefinitionId: null,
+          suggestedNormalizedKey: "tags",
+          suggestedSemanticType: "json" as const,
+          confidence: 0.6,
+          rationale: "Array of strings",
+        },
+      ],
+    }));
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: classify as never },
@@ -274,6 +284,7 @@ describe("REST API connector — end-to-end probe pipeline", () => {
     expect(first.status).toBe(200);
     expect(first.body.payload.source).toBe("live");
     expect(first.body.payload.degradation).toBeNull();
+    expect(first.body.payload.models).toEqual([MATCHER_MODEL]);
     expect(first.body.payload.recordsScanned).toBe(25);
 
     const colsByKey = Object.fromEntries(
@@ -369,7 +380,7 @@ describe("REST API connector — end-to-end probe pipeline", () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(new Response("nope", { status: 401 }));
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
-    const classify = jest.fn(async () => []);
+    const classify = jest.fn(async () => ({ classifications: [], models: [] }));
     const cache = new ProbeCache<never>();
     configureRestApiAdapterDeps({
       cache: cache as never,

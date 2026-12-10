@@ -459,6 +459,59 @@ describe("ApiEndpointForm — Suggest button + onSuggest wiring", () => {
     });
   });
 
+  it("labels the suggestion with its model until the expression is edited (#1180)", async () => {
+    const onPreview = makeOnPreview({ data: { items: [{ id: 1 }] } });
+    const onSuggest = jest.fn<OnSuggest>().mockResolvedValue({
+      expression: "data.items",
+      warning: null,
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    } as SuggestResult);
+
+    render(
+      <ApiEndpointForm
+        open
+        initial={makeDraft({
+          key: "u",
+          label: "U",
+          path: "/x",
+          transform: "stale",
+        })}
+        onSubmit={jest.fn()}
+        onClose={jest.fn()}
+        onPreview={onPreview}
+        onSuggest={onSuggest}
+      />
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /preview endpoint response/i })
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /^suggest$/i })
+      ).not.toBeDisabled()
+    );
+    await userEvent.click(screen.getByRole("button", { name: /^suggest$/i }));
+
+    expect(
+      await screen.findByRole("link", {
+        name: /Suggested by Claude Haiku 4\.5 · Portals AI/,
+      })
+    ).toBeInTheDocument();
+
+    fireEvent.change(
+      screen.getByRole("textbox", { name: /transform expression/i }),
+      { target: { value: "data.items[0]" } }
+    );
+    expect(
+      screen.queryByRole("link", { name: /Suggested by/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("passes the trimmed hint via onSuggest's input arg", async () => {
     const onPreview = makeOnPreview({ data: {} });
     const onSuggest = jest.fn<OnSuggest>().mockResolvedValue({

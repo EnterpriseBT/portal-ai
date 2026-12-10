@@ -33,6 +33,9 @@ export type EndpointReviewState =
       degradation: "llm-failed" | "llm-disabled" | "transform-failed" | null;
       recordsScanned: number;
       transformError?: { kind: "parse" | "runtime"; message: string } | null;
+      /** #1180: the lines naming the models that matched the fields, built
+       *  by the container; none when the matcher didn't run. */
+      attribution?: React.ReactNode;
     }
   | { kind: "empty" }
   | { kind: "error"; serverError: ServerError };
@@ -129,6 +132,9 @@ export const EndpointColumnReviewUI: React.FC<EndpointColumnReviewUIProps> = ({
           Scanned {state.recordsScanned} record
           {state.recordsScanned === 1 ? "" : "s"}.
         </Typography>
+        {state.attribution ? (
+          <Stack spacing={0.5}>{state.attribution}</Stack>
+        ) : null}
         <InferredColumnsTableUI
           rows={rows}
           onChange={onChange}

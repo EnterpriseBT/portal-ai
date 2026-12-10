@@ -26,6 +26,7 @@
 import { useCallback, useRef, useState } from "react";
 
 import type { LayoutPlan } from "@portalai/core/contracts";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 import type {
   CellBounds,
@@ -66,6 +67,9 @@ export interface SpreadsheetWorkflowState {
   commitProgress: number | null;
   plan: LayoutPlan | null;
   overallConfidence?: number;
+  /** #1180: each model the last interpret ran on, for the review step's
+   *  label. Not persisted: it lasts while the plan is on screen. */
+  interpretModels: AiModelAttribution[];
 }
 
 export interface SpreadsheetWorkflowCallbacks {
@@ -77,6 +81,8 @@ export interface SpreadsheetWorkflowCallbacks {
     regions: RegionDraft[];
     plan: LayoutPlan;
     overallConfidence: number;
+    /** #1180: the interpret response's `models`; none when omitted. */
+    models?: AiModelAttribution[];
   }>;
   /**
    * Atomic commit — server creates the ConnectorInstance (or finalizes
@@ -139,6 +145,7 @@ const EMPTY_STATE: SpreadsheetWorkflowState = {
   isCommitting: false,
   commitProgress: null,
   plan: null,
+  interpretModels: [],
 };
 
 export function mintRegionId(sheetId: string): string {
@@ -681,6 +688,7 @@ export function useSpreadsheetWorkflow(
         regions: nextRegions,
         plan,
         overallConfidence,
+        models,
       } = await callbacks.runInterpret(sentRegions);
       if (token !== runTokenRef.current) return;
       setState((prev) => ({
@@ -694,6 +702,7 @@ export function useSpreadsheetWorkflow(
         ),
         plan,
         overallConfidence,
+        interpretModels: models ?? [],
         isInterpreting: false,
         phase: "review",
       }));

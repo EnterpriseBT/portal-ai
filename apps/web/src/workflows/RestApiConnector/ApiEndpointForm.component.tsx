@@ -40,6 +40,8 @@ import { PreviewPaneUI } from "./PreviewPane.component";
 
 import type { ServerError } from "../../utils/api.util";
 import { blurUnlessDialogControl } from "../../utils/dialog-blur.util";
+import { ModelAttributionLabel } from "../../components/ModelAttributionLabel.component";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 // ── Draft shape ──────────────────────────────────────────────────────
 
@@ -144,6 +146,8 @@ export interface ApiEndpointFormUIProps {
    *  array-of-objects check. Surfaced via `TransformEditorUI`'s
    *  existing serverError-style Alert. */
   suggestionWarning: { kind: "validation-failed"; message: string } | null;
+  /** #1180: the line naming the model behind the current suggestion. */
+  suggestionAttribution?: React.ReactNode;
 }
 
 export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
@@ -174,6 +178,7 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
   isSuggesting,
   suggestServerError,
   suggestionWarning,
+  suggestionAttribution,
 }) => {
   const keyRef = useDialogAutoFocus(open);
 
@@ -494,6 +499,7 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
                 disabled={previewResponse == null}
                 disabledReason="Run Preview first to capture a sample response."
                 serverError={suggestServerError}
+                attribution={suggestionAttribution}
               />
             </Box>
           ) : null}
@@ -607,6 +613,8 @@ export interface ApiEndpointFormProps {
   }) => Promise<{
     expression: string;
     warning: { kind: "validation-failed"; message: string } | null;
+    /** #1180: the model that wrote the suggestion. */
+    model?: AiModelAttribution | null;
   }>;
 }
 
@@ -643,6 +651,10 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
     kind: "validation-failed";
     message: string;
   } | null>(null);
+  // #1180: the model behind the expression on screen; a hand edit or the
+  // next suggestion replaces it.
+  const [suggestionModel, setSuggestionModel] =
+    useState<AiModelAttribution | null>(null);
 
   // Mutual exclusion is enforced via the radio choice (decision 10).
   // Initial mode is derived from the draft: if `transform` carries a
@@ -674,6 +686,7 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
       setIsSuggesting(false);
       setSuggestServerError(null);
       setSuggestionWarning(null);
+      setSuggestionModel(null);
     }
   }, [open, initial]);
 
@@ -717,6 +730,7 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
       });
       setDraft((d) => ({ ...d, transform: result.expression }));
       setSuggestionWarning(result.warning);
+      setSuggestionModel(result.model ?? null);
     } catch (err) {
       // The workflow rejects with a ServerError-shaped exception.
       // Anything else degrades to a generic error code.
@@ -762,6 +776,7 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
     // changes it.
     if (field === "transform") {
       setSuggestionWarning(null);
+      setSuggestionModel(null);
     }
     const rowsTouched =
       (field === "queryParams" || field === "totalCountParams") &&
@@ -882,6 +897,9 @@ export const ApiEndpointForm: React.FC<ApiEndpointFormProps> = ({
       isSuggesting={isSuggesting}
       suggestServerError={suggestServerError}
       suggestionWarning={suggestionWarning}
+      suggestionAttribution={
+        <ModelAttributionLabel model={suggestionModel} verb="Suggested by" />
+      }
     />
   );
 };

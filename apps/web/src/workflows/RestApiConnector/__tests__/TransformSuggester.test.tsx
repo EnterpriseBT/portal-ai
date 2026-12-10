@@ -8,6 +8,23 @@ import { render, expectNoAxeViolations } from "../../../__tests__/test-utils";
 import { TransformSuggesterUI } from "../TransformSuggester.component";
 
 describe("TransformSuggesterUI — render shape", () => {
+  it("shows the line naming the suggestion's model (#1180)", async () => {
+    const { container } = render(
+      <TransformSuggesterUI
+        promptHint=""
+        onPromptHintChange={jest.fn()}
+        onSuggest={jest.fn()}
+        isSuggesting={false}
+        disabled={false}
+        attribution={<span>Suggested by Claude Haiku 4.5 · Portals AI</span>}
+      />
+    );
+    expect(
+      screen.getByText("Suggested by Claude Haiku 4.5 · Portals AI")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
   it("renders the prompt-hint textarea + the Suggest button", () => {
     render(
       <TransformSuggesterUI

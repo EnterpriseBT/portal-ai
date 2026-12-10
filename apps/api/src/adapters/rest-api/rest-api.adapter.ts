@@ -1484,6 +1484,7 @@ async function runProbePipeline(
         cachedAt: Date.now(),
         recordsScanned: 0,
         degradation: "transform-failed",
+        models: [],
         transformError: {
           kind: (err.details?.kind as "parse" | "runtime") ?? "runtime",
           message: (err.details?.message as string) ?? err.message,
@@ -1502,6 +1503,7 @@ async function runProbePipeline(
 
   // AI-assist layer.
   let degradation: DiscoverColumnsResult["degradation"] = null;
+  let models: DiscoverColumnsResult["models"] = [];
   const suggestionsByField = new Map<
     string,
     {
@@ -1529,11 +1531,11 @@ async function runProbePipeline(
           ),
         })
       );
-      const classifications = await columnClassifier.classify(
-        candidates,
-        catalog,
-        { organizationId: ctx.organizationId }
-      );
+      const classified = await columnClassifier.classify(candidates, catalog, {
+        organizationId: ctx.organizationId,
+      });
+      const classifications = classified.classifications;
+      models = classified.models;
       // #838: a suggested id is pre-filled as the column's mapping, so one
       // the model made up, or one outside the caller's catalog, is dropped
       // rather than carried to a commit that would 404 on it.
@@ -1584,6 +1586,7 @@ async function runProbePipeline(
     cachedAt: Date.now(),
     recordsScanned: scanned.length,
     degradation,
+    models,
   };
 
   probeCache.set(cacheKey, result);
