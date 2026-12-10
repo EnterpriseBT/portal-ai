@@ -100,7 +100,7 @@ Core does not change on this ticket. That keeps it condensed: no contract change
 2. In the default story, each role's picker lists the plan's models once with the default marked "(default)", then the excluded models disabled with an upgrade link. A following role says so; a role with a saved choice offers Use default.
 3. Change two roles: Save and Discard appear. Save opens the dialog listing both changes. The lost-context line appears only in the story where the agent's provider changes. Escape closes the dialog and keeps the changes; Discard restores the saved values.
 4. The fallback stories show the notice and each reason's label. The read-only story disables every control and names the permission.
-5. Keyboard only: tab through a row, open the picker, choose a model, save and confirm. Focus is always visible and returns to Save when the dialog closes. — manual
+5. Keyboard only: tab through a row, open the picker, choose a model, save and confirm. Focus is always visible; Cancel returns it to Save, and after a save it lands on the first changed picker. — manual
 6. *AiProviderAccounts* shows the masked keys, the rejected key reading "paused" (not "fallback"), and the not-on-plan state with only an upgrade link. *AiCredentialKeyDialog* shows Testing and a failed test with the provider's reason; Replace hides the provider and name. — manual (visual)
 7. You approve the design on the PR. Then the settled points are written into `docs/AI_MODEL_CONTROL.discovery.md` Decision 7. — manual
 
