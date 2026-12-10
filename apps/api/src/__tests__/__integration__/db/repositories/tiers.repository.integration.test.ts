@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { TiersRepository } from "../../../../db/repositories/tiers.repository.js";
 import { SeedService } from "../../../../services/seed.service.js";
@@ -137,5 +137,68 @@ describe("TiersRepository Integration Tests", () => {
       .from(schema.tiers)
       .where(eq(schema.tiers.slug, "standard"));
     expect(rows.length).toBe(1);
+  });
+
+  // ── #1252: changeFingerprint (spec cases 1–7) ───────────────────────
+  describe("changeFingerprint (#1252)", () => {
+    const d = () => db as ReturnType<typeof drizzle>;
+    const fp = () =>
+      repo.changeFingerprint({ statementTimeoutMs: 2_000 }, d() as never);
+
+    it("is stable when nothing is written (case 1)", async () => {
+      await insert(tierRow(`fp-${generateId()}`));
+      expect(await fp()).toBe(await fp());
+    });
+
+    it("changes on an update that leaves `updated` alone (case 2)", async () => {
+      const slug = `fp-${generateId()}`;
+      await insert(tierRow(slug));
+      const before = await fp();
+      await d().execute(
+        sql`update tiers set display_name = 'renamed' where slug = ${slug}`
+      );
+      expect(await fp()).not.toBe(before);
+    });
+
+    it("changes on an update stamped with an older clock (case 3)", async () => {
+      const slug = `fp-${generateId()}`;
+      await insert(tierRow(slug, { updated: Date.now() }));
+      const before = await fp();
+      await d()
+        .update(schema.tiers)
+        .set({ displayName: "skewed", updated: 1 })
+        .where(eq(schema.tiers.slug, slug));
+      expect(await fp()).not.toBe(before);
+    });
+
+    it("changes on an insert (case 4)", async () => {
+      const before = await fp();
+      await insert(tierRow(`fp-${generateId()}`));
+      expect(await fp()).not.toBe(before);
+    });
+
+    it("changes on a soft delete (case 5)", async () => {
+      const slug = `fp-${generateId()}`;
+      await insert(tierRow(slug));
+      const before = await fp();
+      await d()
+        .update(schema.tiers)
+        .set({ deleted: Date.now(), deletedBy: "SYSTEM_TEST" })
+        .where(eq(schema.tiers.slug, slug));
+      expect(await fp()).not.toBe(before);
+    });
+
+    it("is a 32-character hex digest (case 6)", async () => {
+      await insert(tierRow(`fp-${generateId()}`));
+      expect(await fp()).toMatch(/^[0-9a-f]{32}$/);
+    });
+
+    it("changes on a no-op update: any row write counts (case 7)", async () => {
+      const slug = `fp-${generateId()}`;
+      await insert(tierRow(slug));
+      const before = await fp();
+      await d().execute(sql`update tiers set slug = slug where slug = ${slug}`);
+      expect(await fp()).not.toBe(before);
+    });
   });
 });
