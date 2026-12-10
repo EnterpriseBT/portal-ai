@@ -46,14 +46,14 @@ Issue: [#1180](https://github.com/EnterpriseBT/portal-ai/issues/1180), epic #117
 
   | Role | `sends` |
   |---|---|
-  | `agent` | "Your question, the station's view schemas and the results of the tools it runs." |
-  | `chart_codegen` | "Your chart request, the view's columns and up to 10 of its rows." |
-  | `spreadsheet_interpret` | "Candidate headers with up to 8 sample values each, and your column names." |
-  | `api_field_classifier` | "Field names, up to 5 short sample values each, and your column names." |
-  | `api_transform_suggester` | "A sample API response, with lists cut to 5 items." |
-  | `view_filter_suggester` | "Your description, the view's column names and types. No row values." |
+  | `agent` | "Your messages in the portal, the station's view schemas and the results of the tools it runs." |
+  | `chart_codegen` | "Your chart request, the column names and types of the data it charts, and up to 10 of its rows." |
+  | `spreadsheet_interpret` | "Candidate column headers with up to 8 sample values each, up to 30 axis labels, and your column definitions' names and descriptions." |
+  | `api_field_classifier` | "Field names with up to 5 sample values each, cut to 80 characters, and your column definitions' names and descriptions." |
+  | `api_transform_suggester` | "A sample API response, with each list cut to 5 items." |
+  | `view_filter_suggester` | "Your description, the view's column names and types, and the key names inside its JSON columns. No row values." |
 
-  Each line is checked against its call site's real payload in slice 1. A line that overstates what is sent is corrected before it ships.
+  Each line was checked against its call site in slice 1: `visualize-d3.prompt.ts` (query result, not a view), `interpret/llm/prompt.ts` (8 samples, 30 axis labels, definition labels and descriptions), `classifier.prompt.ts` (5 samples cut to 80 characters), `jsonata-suggest.prompt.ts` (`ARRAY_KEEP = 5`) and `curated-view-filter-suggest.ai.ts` (JSON key names).
 - **New:** `export const AI_PROVIDER_NAMES: Record<AiConnectionType, string>`:
 
   | Id | Name |

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   AiAccountSchema,
+  AiConnectionTypeSchema,
   AiModelRoleSchema,
 } from "../registries/ai-model-roles.js";
 
@@ -25,6 +26,8 @@ export const AiModelChoiceSchema = z.object({
   modelId: z.string().min(1),
   displayName: z.string().min(1),
   retiresOn: z.string().nullable(),
+  /** The provider serving the model (#1180), named by `AI_PROVIDER_NAMES`. */
+  provider: AiConnectionTypeSchema,
 });
 export type AiModelChoice = z.infer<typeof AiModelChoiceSchema>;
 
@@ -41,10 +44,20 @@ export const OrganizationAiModelRoleSchema = z.object({
   role: AiModelRoleSchema,
   name: z.string(),
   description: z.string(),
+  /** What the role sends to its model (#1180). */
+  sends: z.string(),
   /** The install's default for the role; always allowed on every plan. */
   default: AiModelChoiceSchema,
-  /** The saved choice as stored; `null` when the role follows its default. */
-  selected: AiModelSelectionSchema.nullable(),
+  /** The saved choice as stored; `null` when the role follows its default.
+   *  `displayName` is `null` when the saved model has left the catalog, so
+   *  the section shows its id (#1180). */
+  selected: z
+    .object({
+      modelId: z.string().min(1),
+      account: AiAccountSchema,
+      displayName: z.string().nullable(),
+    })
+    .nullable(),
   /** What the role's next call will run on. */
   effective: AiModelChoiceSchema.extend({ account: AiAccountSchema }),
   /** Set only when a saved choice isn't serving. Computed, never stored: the
@@ -52,6 +65,9 @@ export const OrganizationAiModelRoleSchema = z.object({
   fallback: z.object({ reason: AiModelFallbackReasonSchema }).nullable(),
   /** What the org's plan offers for the role, the default first. */
   choices: z.array(AiModelChoiceSchema),
+  /** Models the platform offers for the role that the plan leaves out,
+   *  in catalog order (#1180). */
+  excluded: z.array(AiModelChoiceSchema),
 });
 export type OrganizationAiModelRole = z.infer<
   typeof OrganizationAiModelRoleSchema

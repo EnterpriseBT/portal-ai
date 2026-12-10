@@ -28,6 +28,8 @@ import {
 } from "@portalai/core/registries";
 
 import {
+  entriesForRole,
+  entryConnection,
   getAiConfig,
   isRetired,
   roleEntry,
@@ -75,6 +77,7 @@ const toChoice = (entry: AiCatalogEntry): AiModelChoice => ({
   modelId: entry.id,
   displayName: entry.displayName,
   retiresOn: entry.deprecated?.retiresOn ?? null,
+  provider: entryConnection(entry).type,
 });
 
 const sameSelection = (
@@ -166,27 +169,41 @@ export class AiModelSelectionService {
     const policy = await TierService.resolveTier(org ?? { tier: "" });
     const allowed = policy.entitlements.allowedModels;
     const now = Date.now();
+    const { catalog } = getAiConfig();
 
     const roles = AI_MODEL_ROLES.map((role): OrganizationAiModelRole => {
       const row = rows.find((r) => r.role === role);
-      const selected: AiModelSelection | null = row
+      const saved: AiModelSelection | null = row
         ? { modelId: row.modelId, account: row.account }
         : null;
       const { entry, fallback } = servingForSelection(
         role,
-        selected ?? undefined,
+        saved ?? undefined,
         allowed,
         now
       );
+      const offered = tierEntriesForRole(role, allowed, now);
+      const offeredIds = new Set(offered.map((e) => e.id));
       return {
         role,
         name: AI_MODEL_ROLE_INFO[role].name,
         description: AI_MODEL_ROLE_INFO[role].description,
+        sends: AI_MODEL_ROLE_INFO[role].sends,
         default: toChoice(roleEntry(role)),
-        selected,
+        selected: saved
+          ? {
+              ...saved,
+              displayName:
+                catalog.find((e) => e.id === saved.modelId)?.displayName ??
+                null,
+            }
+          : null,
         effective: { ...toChoice(entry), account: "platform" },
         fallback: fallback ? { reason: fallback } : null,
-        choices: tierEntriesForRole(role, allowed, now).map(toChoice),
+        choices: offered.map(toChoice),
+        excluded: entriesForRole(role, now)
+          .filter((e) => !offeredIds.has(e.id))
+          .map(toChoice),
       };
     });
     return { roles };

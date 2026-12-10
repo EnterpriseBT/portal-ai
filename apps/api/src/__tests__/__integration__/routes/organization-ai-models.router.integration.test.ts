@@ -193,7 +193,13 @@ describe("/api/organization/ai-models (#1179)", () => {
     });
     expect(res.status).toBe(200);
     expect(role(res, "agent")).toMatchObject({
-      selected: { modelId: OPUS, account: "platform" },
+      sends: expect.any(String),
+      selected: {
+        modelId: OPUS,
+        account: "platform",
+        displayName: "Claude Opus 4.8",
+      },
+      default: { provider: "anthropic" },
       effective: { modelId: OPUS, account: "platform" },
       fallback: null,
     });
@@ -203,6 +209,7 @@ describe("/api/organization/ai-models (#1179)", () => {
     expect(role(after, "agent").selected).toEqual({
       modelId: OPUS,
       account: "platform",
+      displayName: "Claude Opus 4.8",
     });
     expect(await liveRows(fx.orgId)).toEqual([
       expect.objectContaining({ role: "agent", modelId: OPUS }),
@@ -265,7 +272,18 @@ describe("/api/organization/ai-models (#1179)", () => {
     });
     await setTier(fx.orgId, basicTier);
     const down = role(await get(), "agent");
-    expect(down.selected).toEqual({ modelId: OPUS, account: "platform" });
+    expect(down.selected).toEqual({
+      modelId: OPUS,
+      account: "platform",
+      displayName: "Claude Opus 4.8",
+    });
+    // #1180: the plan's missing models are listed, each with its provider.
+    expect(down.choices.map((c) => c.modelId)).toEqual([SONNET]);
+    expect(down.excluded.map((c) => c.modelId)).toEqual(
+      expect.arrayContaining([OPUS, HAIKU])
+    );
+    expect(down.excluded.every((c) => c.provider === "anthropic")).toBe(true);
+    expect(down.sends.length).toBeGreaterThan(0);
     expect(down.effective).toMatchObject({ modelId: SONNET });
     expect(down.fallback).toEqual({ reason: "not_in_plan" });
 
@@ -399,10 +417,9 @@ describe("/api/organization/ai-models (#1179)", () => {
     expect(role(res, "agent").selected).toBeNull();
     // An explicit pick of the default is a choice: it's stored, and stays
     // if the operator later changes the default.
-    expect(role(res, "chart_codegen").selected).toEqual({
-      modelId: chartDefault,
-      account: "platform",
-    });
+    expect(role(res, "chart_codegen").selected).toEqual(
+      expect.objectContaining({ modelId: chartDefault, account: "platform" })
+    );
     const live = await liveRows(fx.orgId);
     expect(live.map((r) => [r.role, r.modelId])).toEqual([
       ["chart_codegen", chartDefault],

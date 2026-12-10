@@ -3,7 +3,10 @@ import {
   AI_MODEL_ROLE_INFO,
   BUILTIN_AI_MODELS,
   BUILTIN_AI_MODEL_IDS,
+  AI_CONNECTION_TYPES,
+  AI_PROVIDER_NAMES,
   AiAccountSchema,
+  AiConnectionTypeSchema,
   AiModelRoleSchema,
   toModelAttribution,
 } from "../../registries/ai-model-roles.js";
@@ -94,5 +97,21 @@ describe("model attribution and selection vocabulary (#1179)", () => {
 
   it("ai_model.update is an audited action (case 12)", () => {
     expect(AUDIT_ACTIONS).toContain("ai_model.update");
+  });
+});
+
+describe("Settings copy for each role and provider (#1180)", () => {
+  it("every role says what it sends to the model", () => {
+    for (const role of AI_MODEL_ROLES) {
+      expect(AI_MODEL_ROLE_INFO[role].sends.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it("every connection type has a provider name and parses", () => {
+    for (const type of AI_CONNECTION_TYPES) {
+      expect(AI_PROVIDER_NAMES[type].length).toBeGreaterThan(0);
+      expect(AiConnectionTypeSchema.parse(type)).toBe(type);
+    }
+    expect(AiConnectionTypeSchema.safeParse("gemini").success).toBe(false);
   });
 });

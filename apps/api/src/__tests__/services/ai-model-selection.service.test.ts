@@ -225,12 +225,18 @@ describe("describe", () => {
       role: "agent",
       name: "Portal agent",
       description: expect.any(String),
+      sends: expect.any(String),
       default: {
         modelId: SONNET,
         displayName: expect.any(String),
         retiresOn: null,
+        provider: "anthropic",
       },
-      selected: { modelId: OPUS, account: "platform" },
+      selected: {
+        modelId: OPUS,
+        account: "platform",
+        displayName: expect.any(String),
+      },
       effective: expect.objectContaining({
         modelId: OPUS,
         account: "platform",
@@ -239,6 +245,7 @@ describe("describe", () => {
       choices: [SONNET, OPUS, HAIKU].map((modelId) =>
         expect.objectContaining({ modelId })
       ),
+      excluded: [],
     });
     // A role with no row follows its default, and its plan offers only it.
     const chart = roles.find((r) => r.role === "chart_codegen")!;
@@ -256,7 +263,9 @@ describe("describe", () => {
     const { roles } = await AiModelSelectionService.describe(ORG);
 
     const agent = roles[0];
-    expect(agent.selected).toEqual({ modelId: OPUS, account: "platform" });
+    expect(agent.selected).toEqual(
+      expect.objectContaining({ modelId: OPUS, account: "platform" })
+    );
     expect(agent.effective.modelId).toBe(SONNET);
     expect(agent.fallback).toEqual({ reason: "not_in_plan" });
     const chart = roles.find((r) => r.role === "chart_codegen")!;
@@ -268,9 +277,52 @@ describe("describe", () => {
       { ...row("agent", HAIKU), account: "org" as never },
     ]);
     const { roles } = await AiModelSelectionService.describe(ORG);
-    expect(roles[0].selected).toEqual({ modelId: HAIKU, account: "org" });
+    expect(roles[0].selected).toEqual(
+      expect.objectContaining({ modelId: HAIKU, account: "org" })
+    );
     expect(roles[0].effective.modelId).toBe(SONNET);
     expect(roles[0].fallback).toEqual({ reason: "not_in_install" });
+  });
+});
+
+describe("describe: what Settings shows (#1180)", () => {
+  it("lists the platform's models the plan leaves out, in catalog order", async () => {
+    mockResolveTier.mockResolvedValue(policy({}));
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    const agent = roles[0];
+    expect(agent.choices.map((c) => c.modelId)).toEqual([SONNET]);
+    expect(agent.excluded.map((c) => c.modelId)).toEqual([OPUS, HAIKU]);
+    // A retired model is neither offered nor listed as excluded.
+    expect(agent.excluded.some((c) => c.modelId === "gone")).toBe(false);
+  });
+
+  it("names each choice's provider", async () => {
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    for (const r of roles) {
+      for (const c of [r.default, r.effective, ...r.choices, ...r.excluded]) {
+        expect(c.provider).toBe("anthropic");
+      }
+    }
+  });
+
+  it("names a saved model, and gives null for one the catalog no longer lists", async () => {
+    mockFindRows.mockResolvedValue([
+      row("agent", OPUS),
+      row("chart_codegen", "removed-model"),
+    ]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].selected?.displayName).toBe("Claude Opus 4.8");
+    const chart = roles.find((r) => r.role === "chart_codegen")!;
+    expect(chart.selected).toEqual({
+      modelId: "removed-model",
+      account: "platform",
+      displayName: null,
+    });
+  });
+
+  it("says what each role sends", async () => {
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    for (const r of roles) expect(r.sends.length).toBeGreaterThan(0);
   });
 });
 
