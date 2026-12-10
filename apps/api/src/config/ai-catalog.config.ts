@@ -21,6 +21,7 @@
 
 import { z } from "zod";
 
+import type { AiModelFallbackReason } from "@portalai/core/contracts";
 import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_CONNECTION_TYPES,
@@ -722,4 +723,46 @@ export function tierEntriesForRole(
       (e) => e.id !== roleDefault.id && listed.has(e.id)
     ),
   ];
+}
+
+/** What serves a role for a saved choice, and why the choice doesn't, if it
+ *  doesn't (#1179). */
+export interface SelectionServing {
+  entry: AiCatalogEntry;
+  /** Null when the choice serves, or when there is no choice. */
+  fallback: AiModelFallbackReason | null;
+}
+
+/**
+ * The entry serving `role` for an org's saved choice under its tier list
+ * (#1179). The choice serves when {@link tierEntriesForRole} admits it;
+ * otherwise the role's default serves, with the first reason that applies:
+ * `not_in_install` (an account other than the platform's, which this install
+ * can't route until #1181; no such entry; byoOnly; or not offered for the
+ * role), then `retired`, then `not_in_plan`. The resolver and the settings GET both
+ * use it, so what GET reports is what the next call runs on.
+ */
+export function servingForSelection(
+  role: AiModelRole,
+  selection: { modelId: string; account?: string } | undefined,
+  allowed: AllowedModels,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): SelectionServing {
+  if (!selection) return { entry: roleEntry(role, config), fallback: null };
+  const entries = tierEntriesForRole(role, allowed, now, config);
+  // tierEntriesForRole always starts with the role default.
+  if (selection.account !== undefined && selection.account !== "platform") {
+    return { entry: entries[0], fallback: "not_in_install" };
+  }
+  const chosen = entries.find((e) => e.id === selection.modelId);
+  if (chosen) return { entry: chosen, fallback: null };
+  // tierEntriesForRole always starts with the role default.
+  const entry = entries[0];
+  const listed = config.catalog.find((e) => e.id === selection.modelId);
+  if (!listed || listed.byoOnly || !listed.roles.includes(role)) {
+    return { entry, fallback: "not_in_install" };
+  }
+  if (isRetired(listed, now)) return { entry, fallback: "retired" };
+  return { entry, fallback: "not_in_plan" };
 }

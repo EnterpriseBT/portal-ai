@@ -130,6 +130,7 @@ describe("OrganizationDeleteService integration tests", () => {
         ["wide_table_columns", schema.wideTableColumns],
         ["api_endpoint_configs", schema.apiEndpointConfigs],
         ["organization_toolpacks", schema.organizationToolpacks],
+        ["organization_ai_models", schema.organizationAiModels],
         ["file_uploads", schema.fileUploads],
         ["jobs", schema.jobs],
         // #802: the view tables hold FKs to field mappings, stations and
@@ -202,6 +203,7 @@ describe("OrganizationDeleteService integration tests", () => {
         "file_uploads",
         "jobs",
         "map_dissolve_geometries",
+        "organization_ai_models",
         "organization_toolpacks",
         "permission_grants",
         "portal_messages",

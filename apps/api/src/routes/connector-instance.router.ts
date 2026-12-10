@@ -1324,6 +1324,7 @@ connectorInstanceRouter.post(
         const payload: SuggestTransformResponse = {
           expression: first.expression,
           warning: null,
+          model: first.model,
         };
         return HttpService.success(res, payload, 200);
       }
@@ -1354,6 +1355,7 @@ connectorInstanceRouter.post(
         const payload: SuggestTransformResponse = {
           expression: second.expression,
           warning: null,
+          model: second.model,
         };
         return HttpService.success(res, payload, 200);
       }
@@ -1378,6 +1380,7 @@ connectorInstanceRouter.post(
       const payload: SuggestTransformResponse = {
         expression: second.expression,
         warning: { kind: "validation-failed", message: validationMessage },
+        model: second.model,
       };
       return HttpService.success(res, payload, 200);
     } catch (error) {

@@ -1,4 +1,6 @@
 import { z } from "zod";
+
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
 
 /**
@@ -19,6 +21,10 @@ export const PortalMessageSchema = CoreSchema.extend({
   organizationId: z.string(),
   role: PortalMessageRoleSchema,
   blocks: z.array(z.record(z.string(), z.unknown())),
+  /** #1179: the model that produced an assistant message, and whose account
+   *  it ran on. `null` for a user message, a message written without a model
+   *  call, or one from before attribution. */
+  model: AiModelAttributionSchema.nullable().optional(),
 });
 
 export type PortalMessage = z.infer<typeof PortalMessageSchema>;

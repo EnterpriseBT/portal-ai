@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 
 import { QueryHandleEnvelopeFieldsSchema } from "./portal-sql.contract.js";
 
@@ -53,6 +54,9 @@ export const D3BaseContentSchema = z.object({
   params: D3ProgramParamsSchema.optional(),
   /** Durable re-executable pipeline (#270). Optional — see `VizPipelineSchema`. */
   pipeline: VizPipelineSchema.optional(),
+  /** #1179: the model that wrote the program. Optional: charts saved before
+   *  attribution have none. */
+  model: AiModelAttributionSchema.optional(),
 });
 
 /**

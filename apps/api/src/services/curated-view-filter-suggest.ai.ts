@@ -17,6 +17,11 @@
  */
 import { z } from "zod";
 
+import {
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
+
 import { AiService } from "./ai.service.js";
 import { createLogger } from "../utils/logger.util.js";
 
@@ -43,7 +48,10 @@ export interface FilterSqlSuggesterInput {
 }
 
 export interface FilterSqlSuggester {
-  suggest(input: FilterSqlSuggesterInput): Promise<{ filterSql: string }>;
+  /** The filter, and the model that wrote it (#1179). */
+  suggest(
+    input: FilterSqlSuggesterInput
+  ): Promise<{ filterSql: string; model: AiModelAttribution }>;
 }
 
 export type FilterSqlSuggestFailureReason =
@@ -138,6 +146,7 @@ export function createDefaultFilterSqlSuggester(
         usage?: { inputTokens?: number; outputTokens?: number };
       };
       let modelId: string;
+      let model: AiModelAttribution;
       try {
         const call = await AiService.generateObject({
           role: "view_filter_suggester",
@@ -147,6 +156,7 @@ export function createDefaultFilterSqlSuggester(
         });
         result = call.result;
         modelId = call.attribution.modelId;
+        model = toModelAttribution(call.attribution);
       } catch (err) {
         // The AI service logged the provider's error; only its fixed copy
         // travels on from here (#1172).
@@ -193,7 +203,7 @@ export function createDefaultFilterSqlSuggester(
         },
         "filter SQL suggester call completed"
       );
-      return { filterSql: parsed.data.filterSql.trim() };
+      return { filterSql: parsed.data.filterSql.trim(), model };
     },
   };
 }

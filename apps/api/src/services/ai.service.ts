@@ -27,12 +27,12 @@ import {
 } from "../config/ai-models.config.js";
 import {
   entryConnection,
-  roleEntry,
-  tierEntriesForRole,
+  servingForSelection,
   type AiCatalogEntry,
 } from "../config/ai-catalog.config.js";
 import { createLogger } from "../utils/logger.util.js";
 import { ProviderRegistry } from "./ai-providers/provider-registry.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import type { CacheTtl, ProviderOptions } from "./ai-providers/types.js";
 
 const aiLogger = createLogger({ module: "ai" });
@@ -145,8 +145,13 @@ export interface AiCallContext {
   /** The org the call serves; logged with usage. */
   organizationId?: string;
   /** #1177: served only when the tier admits it (`tierEntriesForRole`);
-   *  otherwise, and when absent, the role's default serves. */
-  selection?: AiPlatformSelection;
+   *  otherwise the role's default serves. #1179: when absent,
+   *  `generateText`/`generateObject` load the org's saved choice; `stream`
+   *  stays synchronous, so its caller loads and passes it. A caller making
+   *  several calls for one run loads it once and passes it to each, `null`
+   *  meaning "follows the default", so the run reads the database once and
+   *  serves one model throughout. Never reaches the model SDK. */
+  selection?: AiPlatformSelection | null;
 }
 
 /** Settings the AI service owns; a call site can't pass them. */
@@ -602,13 +607,17 @@ export class AiService {
     };
   }
 
-  /** The catalog entry serving `ctx`. */
+  /** The catalog entry serving `ctx`: `servingForSelection` decides
+   *  (#1179); this adds the warning when a saved choice falls back. */
   private static servingEntry(ctx: AiCallContext): AiCatalogEntry {
-    const { selection } = ctx;
-    if (!selection) return roleEntry(ctx.role);
-    const allowed = tierEntriesForRole(ctx.role, selection.allowedModels);
-    const chosen = allowed.find((e) => e.id === selection.modelId);
-    if (chosen) return chosen;
+    // `null` (a run that follows the default) serves like no selection.
+    const selection = ctx.selection ?? undefined;
+    const { entry, fallback } = servingForSelection(
+      ctx.role,
+      selection,
+      selection?.allowedModels ?? {}
+    );
+    if (!selection || !fallback) return entry;
     // An org keeps its saved choice after a downgrade, so this repeats on
     // every call until it changes the choice: warn once per org, role and
     // model per process (bounded), debug after that.
@@ -625,11 +634,11 @@ export class AiService {
         role: ctx.role,
         organizationId: ctx.organizationId ?? null,
         modelId: selection.modelId,
+        reason: fallback,
       },
-      "Selected model isn't allowed on the org's plan; serving the default"
+      "Selected model isn't available to the org; serving the default"
     );
-    // tierEntriesForRole always starts with the role default.
-    return allowed[0];
+    return entry;
   }
 
   /** Classify any caught model error. Idempotent on an AiCallError. */
@@ -669,10 +678,11 @@ export class AiService {
       onAbort,
       onStepFinish,
       settledMessages,
+      selection,
       ...callArgs
     } = args;
     const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({ role, organizationId });
+      AiService.resolveModel({ role, organizationId, selection });
     const cached = applyCachePlan(
       role,
       callArgs,
@@ -757,9 +767,17 @@ export class AiService {
     result: Awaited<ReturnType<typeof sdkGenerateText>>;
     attribution: AiAttribution;
   }> {
-    const { role, organizationId, abortSignal, ...callArgs } = args;
+    const { role, organizationId, abortSignal, selection, ...callArgs } = args;
     const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({ role, organizationId });
+      AiService.resolveModel({
+        role,
+        organizationId,
+        selection: await AiModelSelectionService.orLoad(
+          selection,
+          organizationId,
+          role
+        ),
+      });
     const { timeout, providerOptions, ...settings } = callSettings;
     const cached = applyCachePlan(
       role,
@@ -815,6 +833,11 @@ export class AiService {
     const { model, callSettings, attribution } = AiService.resolveModel({
       role,
       organizationId,
+      selection: await AiModelSelectionService.orLoad(
+        args.selection,
+        organizationId,
+        role
+      ),
     });
     const { timeout, ...settings } = callSettings;
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);

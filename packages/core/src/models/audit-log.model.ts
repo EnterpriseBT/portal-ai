@@ -58,6 +58,9 @@ export const AUDIT_ACTIONS = [
   "connector.credential.update",
   "connector.credential.access",
   "toolpack.secret.rotate",
+  /** #1179: an AI role's model changed; metadata `{ role, from, to }`, each
+   *  side `{ modelId, account }` or `null` for the role default. */
+  "ai_model.update",
   // #674: a station's attached views / connector instances changed (ids only).
   "station.attachments.change",
   "data.export",

@@ -6,6 +6,7 @@
  * adapter's internal types).
  */
 import { z } from "zod";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 
 import { keyField, nameField } from "./text-limits.contract.js";
 
@@ -202,6 +203,8 @@ export const SuggestTransformResponseSchema = z.object({
       message: z.string(),
     })
     .nullable(),
+  /** #1179: the model that wrote the expression. */
+  model: AiModelAttributionSchema,
 });
 export type SuggestTransformResponse = z.infer<
   typeof SuggestTransformResponseSchema

@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * AI model roles (#1172): one per AI feature, so each feature's model can be
  * chosen on its own (by the install operator today; per org in #1179).
@@ -50,6 +52,8 @@ export const AI_MODEL_ROLES = [
 ] as const;
 
 export type AiModelRole = (typeof AI_MODEL_ROLES)[number];
+
+export const AiModelRoleSchema = z.enum(AI_MODEL_ROLES);
 
 export interface AiModelRoleInfo {
   /** Short user-facing name. Names no model or vendor. */
@@ -104,7 +108,8 @@ export const AI_CONNECTION_TYPES = [
 export type AiConnectionType = (typeof AI_CONNECTION_TYPES)[number];
 
 /** Whose account paid for a call. `org` arrives with #1181. */
-export type AiAccount = "platform";
+export const AiAccountSchema = z.enum(["platform"]);
+export type AiAccount = z.infer<typeof AiAccountSchema>;
 
 /** Which model served a call, returned by every AI service wrapper. */
 export interface AiAttribution {
@@ -116,4 +121,23 @@ export interface AiAttribution {
   /** The type of the connection that served the call. */
   provider: AiConnectionType;
   account: AiAccount;
+}
+
+/** The part of an {@link AiAttribution} users see: which model produced an
+ *  output and whose account it ran on (#1179). Stored on portal messages and
+ *  returned with every AI feature's result; a snapshot, so it survives the
+ *  catalog changing. `provider` stays in logs. */
+export const AiModelAttributionSchema = z.object({
+  modelId: z.string().min(1),
+  displayName: z.string().min(1),
+  account: AiAccountSchema,
+});
+export type AiModelAttribution = z.infer<typeof AiModelAttributionSchema>;
+
+export function toModelAttribution(a: AiAttribution): AiModelAttribution {
+  return {
+    modelId: a.modelId,
+    displayName: a.displayName,
+    account: a.account,
+  };
 }

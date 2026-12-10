@@ -128,15 +128,13 @@ export class CuratedViewFilterSqlService {
       error: string;
     }) => {
       try {
-        return (
-          await suggester.suggest({
-            organizationId: params.organizationId,
-            prompt: params.prompt,
-            columns,
-            currentSql: params.currentSql,
-            previousAttempt,
-          })
-        ).filterSql;
+        return await suggester.suggest({
+          organizationId: params.organizationId,
+          prompt: params.prompt,
+          columns,
+          currentSql: params.currentSql,
+          previousAttempt,
+        });
       } catch (err) {
         // The provider's own error text stays in the log (a 502's message
         // reaches the client); the reason here is the user's to read.
@@ -166,13 +164,17 @@ export class CuratedViewFilterSqlService {
     };
 
     const first = await ask();
-    const firstError = await check(first);
-    if (firstError === null) return { filterSql: first, warning: null };
-    const revised = await ask({ filterSql: first, error: firstError });
-    const revisedError = await check(revised);
+    const firstError = await check(first.filterSql);
+    if (firstError === null) return { ...first, warning: null };
+    const revised = await ask({
+      filterSql: first.filterSql,
+      error: firstError,
+    });
+    const revisedError = await check(revised.filterSql);
     if (revisedError !== null) throw failed(revisedError);
+    // The model that wrote the filter returned is the revision's.
     return {
-      filterSql: revised,
+      ...revised,
       warning: `The first suggestion was refused (${firstError}); this is a corrected one.`,
     };
   }

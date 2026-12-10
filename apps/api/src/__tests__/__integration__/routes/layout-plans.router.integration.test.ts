@@ -44,7 +44,20 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 
 // Mock LayoutPlanInterpretService.analyze to return a fixed plan so interpret
 // tests don't touch an LLM.
-const mockAnalyze = jest.fn<(...args: unknown[]) => Promise<LayoutPlan>>();
+const mockAnalyze =
+  jest.fn<
+    (...args: unknown[]) => Promise<{ plan: LayoutPlan; models: unknown[] }>
+  >();
+/** #1179: the models an interpret ran on, as the stubbed analysis reports. */
+const INTERPRET_MODELS = [
+  {
+    modelId: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    account: "platform" as const,
+  },
+];
+const analysis = (plan: LayoutPlan) => ({ plan, models: INTERPRET_MODELS });
+
 jest.unstable_mockModule(
   "../../../services/layout-plan-interpret.service.js",
   () => ({
@@ -490,7 +503,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       const uploadSessionId = await seedUploadSession(
         db as Db,
@@ -508,6 +521,8 @@ describe("Layout Plans Draft Router", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.payload.plan.planVersion).toBe("1.0.0");
       expect(res.body.payload.plan.regions).toHaveLength(1);
+      // #1179: the models the interpret ran on.
+      expect(res.body.payload.models).toEqual(INTERPRET_MODELS);
 
       // No ConnectorInstance or layout plan row should have been created.
       const instances = await (db as Db).select().from(connectorInstances);
@@ -1713,7 +1728,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       const ciId = await seedPendingConnectorInstance(
         db as Db,
@@ -1790,7 +1805,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       // Seed a microsoft-excel-shaped instance: cache key uses the
       // microsoft-excel slug so only the right dispatcher branch finds

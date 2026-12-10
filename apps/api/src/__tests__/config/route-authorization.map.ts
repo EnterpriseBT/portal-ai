@@ -392,6 +392,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org + resource.read job (404); metadata/result redacted unless creator or job control (#692)",
   },
+  "GET /api/organization/ai-models": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata; any member reads its AI model settings (#1179)",
+  },
   "GET /api/organization/audit-log": {
     kind: "authorized",
     by: "org-scoped findPage + org.audit.read capability",
@@ -597,6 +601,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "loadReadableMapping (org + entity readable, else 404) + write on its entity (#829: mappings are parts of the entity)",
     locks: { target: "fieldMapping" },
+  },
+  "PATCH /api/organization/ai-models": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata + class ai_model.write (#1179)",
+    locks: { none: "org AI model settings; no job reads or writes them" },
   },
   "PATCH /api/organization/{id}": {
     kind: "authorized",

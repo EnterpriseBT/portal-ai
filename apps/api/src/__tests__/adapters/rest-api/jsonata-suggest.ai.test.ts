@@ -45,7 +45,15 @@ describe("createDefaultJsonataSuggester — happy path", () => {
     });
 
     expect(gen).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ expression: "data.items" });
+    // #1179 case 37: the model that wrote it rides along.
+    expect(result).toEqual({
+      expression: "data.items",
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    });
   });
 
   it("threads the hint through the prompt argument to generateObject", async () => {

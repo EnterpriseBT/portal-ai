@@ -18,6 +18,8 @@
  */
 import { z } from "zod";
 
+import { toModelAttribution } from "@portalai/core/registries";
+
 import { AiService } from "../../services/ai.service.js";
 import { createLogger } from "../../utils/logger.util.js";
 
@@ -73,6 +75,7 @@ export function createDefaultJsonataSuggester(
         usage?: { inputTokens?: number; outputTokens?: number };
       };
       let modelId: string;
+      let model: JsonataSuggesterOutput["model"];
       try {
         const call = await AiService.generateObject({
           role: "api_transform_suggester",
@@ -82,6 +85,7 @@ export function createDefaultJsonataSuggester(
         });
         result = call.result;
         modelId = call.attribution.modelId;
+        model = toModelAttribution(call.attribution);
       } catch (err) {
         // The AI service logged the provider's error; only its fixed copy
         // travels on from here (#1172).
@@ -136,7 +140,7 @@ export function createDefaultJsonataSuggester(
         "jsonata suggester call completed"
       );
 
-      return { expression: parsed.data.expression };
+      return { expression: parsed.data.expression, model };
     },
   };
 }

@@ -41,6 +41,7 @@ import { portalMessages } from "./portal-messages.table.js";
 import { portalResults } from "./portal-results.table.js";
 import { stationToolpacks } from "./station-toolpacks.table.js";
 import { organizationToolpacks } from "./organization-toolpacks.table.js";
+import { organizationAiModels } from "./organization-ai-models.table.js";
 import { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import { fileUploads } from "./file-uploads.table.js";
 import { wideTableColumns } from "./wide-table-columns.table.js";
@@ -492,6 +493,24 @@ export type OrganizationToolpackSelect = z.infer<
 >;
 export type OrganizationToolpackInsert = z.infer<
   typeof OrganizationToolpackInsertSchema
+>;
+
+// ── Organization AI Models ───────────────────────────────────────────
+
+/** Zod schema for an `organization_ai_models` row returned by SELECT. */
+export const OrganizationAiModelSelectSchema =
+  createSelectSchema(organizationAiModels);
+
+/** Zod schema for inserting into `organization_ai_models`. */
+export const OrganizationAiModelInsertSchema =
+  createInsertSchema(organizationAiModels);
+
+/** Inferred types */
+export type OrganizationAiModelSelect = z.infer<
+  typeof OrganizationAiModelSelectSchema
+>;
+export type OrganizationAiModelInsert = z.infer<
+  typeof OrganizationAiModelInsertSchema
 >;
 
 // ── Connector Instance Layout Plans ──────────────────────────────────

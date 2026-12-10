@@ -95,12 +95,29 @@ describe("SuggestTransformRequestBodySchema", () => {
 // ── Suggest-transform response ───────────────────────────────────────
 
 describe("SuggestTransformResponseSchema", () => {
+  // #1179: every suggestion names the model that wrote it.
+  const model = {
+    modelId: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    account: "platform",
+  };
+
   it("accepts a success response with warning: null", () => {
     const result = SuggestTransformResponseSchema.safeParse({
       expression: "data.items",
       warning: null,
+      model,
     });
     expect(result.success).toBe(true);
+  });
+
+  it("requires the model (#1179)", () => {
+    expect(
+      SuggestTransformResponseSchema.safeParse({
+        expression: "data.items",
+        warning: null,
+      }).success
+    ).toBe(false);
   });
 
   it("accepts a success response with a validation-failed warning", () => {
@@ -110,6 +127,7 @@ describe("SuggestTransformResponseSchema", () => {
         kind: "validation-failed",
         message: "the expression returned 0 records",
       },
+      model,
     });
     expect(result.success).toBe(true);
     if (result.success) {

@@ -95,6 +95,19 @@ export enum ApiCode {
   ORGANIZATION_CONFIRMATION_MISMATCH = "ORGANIZATION_CONFIRMATION_MISMATCH",
   /** DELETE cascade failed server-side (transaction rolled back). 500. */
   ORGANIZATION_DELETE_FAILED = "ORGANIZATION_DELETE_FAILED",
+  /** #1179: the AI model settings PATCH body failed its schema. 400. */
+  ORGANIZATION_AI_MODELS_INVALID_PAYLOAD = "ORGANIZATION_AI_MODELS_INVALID_PAYLOAD",
+  ORGANIZATION_AI_MODELS_UPDATE_FAILED = "ORGANIZATION_AI_MODELS_UPDATE_FAILED",
+
+  // AI model settings (#1179)
+  /** A selection names an account this install can't serve yet (only the
+   *  platform's account until own-account keys ship). 400. */
+  AI_MODEL_ACCOUNT_UNSUPPORTED = "AI_MODEL_ACCOUNT_UNSUPPORTED",
+  /** A selection names a model this install doesn't offer for the feature:
+   *  unknown, own-account only, not offered for the role, or retired. 400. */
+  AI_MODEL_NOT_AVAILABLE = "AI_MODEL_NOT_AVAILABLE",
+  /** A selection names a model the org's plan doesn't include. 403. */
+  AI_MODEL_NOT_IN_PLAN = "AI_MODEL_NOT_IN_PLAN",
 
   // Authorization / RBAC (#576)
   /** #711: only the owner may assign or remove the owner/admin roles. A rule

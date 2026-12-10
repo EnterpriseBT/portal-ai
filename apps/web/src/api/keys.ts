@@ -43,6 +43,11 @@ export const queryKeys = {
     memberships: () =>
       [...queryKeys.organizations.root, "memberships"] as const,
   },
+  /** #1179: the org's AI model settings. */
+  aiModels: {
+    root: ["aiModels"] as const,
+    get: () => [...queryKeys.aiModels.root, "get"] as const,
+  },
   members: {
     root: ["members"] as const,
     list: () => [...queryKeys.members.root, "list"] as const,

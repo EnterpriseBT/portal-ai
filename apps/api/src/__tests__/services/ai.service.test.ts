@@ -40,6 +40,31 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
+// #1179: the wrappers load the org's saved choice; tests set what it returns.
+const mockForCall = jest.fn<
+  (
+    organizationId: string | undefined,
+    role: string
+  ) => Promise<{ modelId: string; allowedModels: object } | undefined>
+>(async () => undefined);
+jest.unstable_mockModule(
+  "../../services/ai-model-selection.service.js",
+  () => ({
+    AiModelSelectionService: {
+      forCall: mockForCall,
+      // The real rule: a caller's selection (null = the default) wins.
+      orLoad: async (
+        selection: unknown,
+        organizationId: string | undefined,
+        role: string
+      ) =>
+        selection !== undefined
+          ? (selection ?? undefined)
+          : mockForCall(organizationId, role as never),
+    },
+  })
+);
+
 const { AI_CALL_ERROR_MESSAGES, AiCallError, AiService, cacheMarkers } =
   await import("../../services/ai.service.js");
 const { ProviderRegistry } =
@@ -720,6 +745,88 @@ describe("AiService model roles (#1172)", () => {
         role: "agent",
         kind: "unavailable",
       });
+    });
+  });
+
+  describe("the org's saved choice (#1179)", () => {
+    const OPUS = "claude-opus-4-8";
+    const saved = { modelId: OPUS, allowedModels: { agent: [OPUS] } };
+
+    beforeEach(() => {
+      mockForCall.mockReset();
+      mockForCall.mockResolvedValue(undefined);
+    });
+
+    it("generateObject serves the org's allowed choice and names it (case 30)", async () => {
+      mockForCall.mockResolvedValue(saved);
+      AiService.setModelForTesting("agent", mockObjectModel({ answer: "y" }));
+      const { attribution } = await AiService.generateObject({
+        role: "agent",
+        organizationId: "org-1",
+        schema: z.object({ answer: z.string() }),
+        prompt: "p",
+      });
+      expect(mockForCall).toHaveBeenCalledWith("org-1", "agent");
+      expect(attribution.modelId).toBe(OPUS);
+      expect(attribution.displayName).toBe("Claude Opus 4.8");
+    });
+
+    it("generateText serves the org's allowed choice, and the SDK never sees selection (case 31)", async () => {
+      mockForCall.mockResolvedValue(saved);
+      const model = mockTextModel("ok");
+      AiService.setModelForTesting("agent", model);
+      const { attribution } = await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        prompt: "p",
+      });
+      expect(attribution.modelId).toBe(OPUS);
+
+      // A caller's selection wins and isn't loaded again.
+      mockForCall.mockClear();
+      const passed = await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        selection: { modelId: "claude-sonnet-4-6", allowedModels: {} },
+        prompt: "p",
+      });
+      expect(mockForCall).not.toHaveBeenCalled();
+      expect(passed.attribution.modelId).toBe("claude-sonnet-4-6");
+      expect(JSON.stringify(model.doGenerateCalls)).not.toContain(
+        "allowedModels"
+      );
+    });
+
+    it("stream serves the selection it is passed, and the SDK args never carry it (case 32)", async () => {
+      const model = mockStreamModel([textStep("hi")]);
+      AiService.setModelForTesting("agent", model);
+      const { result, attribution } = AiService.stream({
+        role: "agent",
+        organizationId: "org-1",
+        selection: saved,
+        prompt: "hello",
+      });
+      for await (const part of result.fullStream) void part;
+      expect(attribution.modelId).toBe(OPUS);
+      // stream stays synchronous: it never loads a choice itself.
+      expect(mockForCall).not.toHaveBeenCalled();
+      expect(model.doStreamCalls).toHaveLength(1);
+      expect(JSON.stringify(model.doStreamCalls[0])).not.toContain(
+        "allowedModels"
+      );
+    });
+
+    it("a failed load serves the default and the call succeeds (case 33)", async () => {
+      // forCall fails open: it resolves undefined rather than throwing.
+      mockForCall.mockResolvedValue(undefined);
+      AiService.setModelForTesting("agent", mockTextModel("fine"));
+      const { result, attribution } = await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        prompt: "p",
+      });
+      expect(result.text).toBe("fine");
+      expect(attribution.modelId).toBe("claude-sonnet-4-6");
     });
   });
 

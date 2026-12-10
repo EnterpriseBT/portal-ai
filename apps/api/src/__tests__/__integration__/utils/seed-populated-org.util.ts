@@ -248,6 +248,15 @@ export async function seedPopulatedOrg(
     schemaFetchedAt: now,
   } as never);
 
+  // #1179: a saved model choice, so org delete is shown to purge it.
+  await db.insert(schema.organizationAiModels).values({
+    ...base(now),
+    organizationId: org.id,
+    role: "agent",
+    modelId: "claude-sonnet-4-6",
+    account: "platform",
+  } as never);
+
   await db.insert(schema.apiEndpointConfigs).values({
     ...base(now),
     organizationId: org.id,
