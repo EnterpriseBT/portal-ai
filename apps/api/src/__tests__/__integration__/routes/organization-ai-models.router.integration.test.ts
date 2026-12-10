@@ -379,7 +379,7 @@ describe("/api/organization/ai-models (#1179)", () => {
     expect(await liveRows(fx.orgId)).toHaveLength(1);
   });
 
-  it("null resets a feature, and so does saving its default (case 54)", async () => {
+  it("null resets a feature; saving its default stores it (case 54)", async () => {
     await patch({
       selections: {
         agent: { modelId: OPUS, account: "platform" },
@@ -397,12 +397,20 @@ describe("/api/organization/ai-models (#1179)", () => {
     });
     expect(res.status).toBe(200);
     expect(role(res, "agent").selected).toBeNull();
-    expect(role(res, "chart_codegen").selected).toBeNull();
-    expect(await liveRows(fx.orgId)).toEqual([]);
-    const tombstones = await db
+    // An explicit pick of the default is a choice: it's stored, and stays
+    // if the operator later changes the default.
+    expect(role(res, "chart_codegen").selected).toEqual({
+      modelId: chartDefault,
+      account: "platform",
+    });
+    const live = await liveRows(fx.orgId);
+    expect(live.map((r) => [r.role, r.modelId])).toEqual([
+      ["chart_codegen", chartDefault],
+    ]);
+    const all = await db
       .select()
       .from(schema.organizationAiModels)
       .where(inArray(schema.organizationAiModels.organizationId, [fx.orgId]));
-    expect(tombstones.every((r) => r.deleted !== null)).toBe(true);
+    expect(all.find((r) => r.role === "agent")?.deleted).not.toBeNull();
   });
 });

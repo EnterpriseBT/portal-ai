@@ -195,8 +195,9 @@ export class AiModelSelectionService {
   /**
    * Save `selections` all-or-nothing. Every named role is checked before
    * anything is written, in role order, and the first refusal fails the
-   * request. A choice equal to the role's default resets the role, so the
-   * org follows a later change of default.
+   * request. Every choice is stored as made, the role's current default
+   * included, so it stays when the operator changes the default; only
+   * `null` resets a role to follow the default (#1178 review).
    */
   static async update(
     organizationId: string,
@@ -213,12 +214,7 @@ export class AiModelSelectionService {
           role,
           sel
         );
-      target.set(
-        role,
-        sel && sel.account === "platform" && sel.modelId === roleEntry(role).id
-          ? null
-          : sel
-      );
+      target.set(role, sel);
     }
 
     const changes = await DbService.transaction(async (tx) => {

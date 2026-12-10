@@ -124,6 +124,14 @@ A. Refuse on SaaS; endpoints are operator-declared catalog entries only. B. Allo
 
 **Lean: as listed.** #1178's review confirms the grouping and the wording.
 
+**Decided (#1178, design approved 2026-12-10):** the grouping and wording above stand, with these settled in Storybook:
+- **Picks are explicit.** Each picker lists every offered model once, the current default marked "(default)", then the plan's excluded models disabled with the upgrade link. Picking any model stores it, the default included, and it stays when the operator changes the default. Only **Use default** (`null`) follows the default, and a following role says so. This reverses #1179's "a pick equal to the default stores nothing", which left a pick that later became the default indistinguishable from following it; the API change landed on #1178's branch.
+- **Saving** is one Save/Discard for the section, through a confirmation that lists each change as "role: old → new". The lost-context line shows only when `agent` changes provider or account, judged against what it runs on now (not a retired saved model). After a save, focus moves to the first changed picker.
+- **Fallback:** the section notice names each role and its reason ("your plan changed", "model retired", "model unavailable"), and the row reads "Runs on <model>, default (<reason>) · <account>". A saved model no longer offered still shows in its picker, disabled.
+- **Read-only:** pickers show their value but don't open, described by the permission needed; no Save, Use default or upgrade link.
+- **Provider accounts:** each account shows its provider's logo, name, masked key and the features on it. A rejected key reads "AI is paused for …" (fail closed, not a fallback). Adding an account tests the key before saving; Replace keeps the provider and name. After a save, "Use this key for" lists that provider's features, ticked. Provider logos are bundled (no third-party request); OpenAI, AWS and Microsoft show a neutral icon until their official brand files are added.
+- **For #1180's GET:** each role's excluded models, each model's provider, what the role sends, and a retired saved model's display name. **For #1181:** widen `account` beyond `"platform"` and move the key form's schema into a core request contract.
+
 ### Decision 8 — Billing
 
 Decided: caps are sized for the costliest allowed agent model, with no weighting.

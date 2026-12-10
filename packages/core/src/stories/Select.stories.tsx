@@ -115,6 +115,23 @@ export const WithDisabledOption: Story = {
   },
 };
 
+/** Options with a decorative leading icon; the chosen value shows it too. */
+export const WithIcons: Story = {
+  args: {
+    label: "Fruit",
+    options: sampleOptions.map((o) => ({
+      ...o,
+      icon: (
+        <svg aria-hidden width="16" height="16" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r="7" fill="currentColor" />
+        </svg>
+      ),
+    })),
+    value: "banana",
+    sx: { minWidth: 200 },
+  },
+};
+
 export const Interactive: Story = {
   args: {
     label: "Fruit",
