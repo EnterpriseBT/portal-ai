@@ -5,7 +5,7 @@
  * finder `TierService.resolveTier` needs.
  */
 
-import { eq, and, or, isNull, isNotNull } from "drizzle-orm";
+import { eq, and, or, isNull, isNotNull, sql } from "drizzle-orm";
 import { tiers } from "../schema/index.js";
 import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
@@ -18,6 +18,33 @@ export class TiersRepository extends Repository<
 > {
   constructor() {
     super(tiers);
+  }
+
+  /**
+   * A digest that changes whenever any `tiers` row is inserted, updated or
+   * soft-deleted, by any writer (#1252). Built from each row's `xmin`, so it
+   * doesn't depend on a writer's clock or on `updated` being set. Includes
+   * deleted rows. `null` when the table is empty. Runs in its own read-only
+   * transaction with the query capped at `statementTimeoutMs` (the wait for a
+   * pool connection isn't; the caller bounds that).
+   *
+   * Pass the root client only, never a transaction: inside one, `.transaction`
+   * opens a savepoint, and the `SET LOCAL`s would last until the *caller's*
+   * transaction ends (read-only, statement-capped).
+   */
+  async changeFingerprint(
+    opts: { statementTimeoutMs: number },
+    client: typeof db = db
+  ): Promise<string | null> {
+    const timeout = Math.max(1, Math.trunc(opts.statementTimeoutMs));
+    return client.transaction(async (tx) => {
+      await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${timeout}ms'`));
+      await tx.execute(sql.raw("SET LOCAL transaction_read_only = on"));
+      const rows = (await tx.execute(
+        sql`SELECT md5(string_agg(${tiers.id} || ':' || xmin::text, ',' ORDER BY ${tiers.id})) AS fingerprint FROM ${tiers}`
+      )) as unknown as Array<{ fingerprint: string | null }>;
+      return rows[0]?.fingerprint ?? null;
+    });
   }
 
   /** Find a tier by its unique slug (soft-delete aware). */

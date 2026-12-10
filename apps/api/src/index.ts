@@ -28,6 +28,7 @@ import {
   STALE_UPLOAD_SWEEP_INTERVAL_MS,
 } from "./services/file-upload-session.service.js";
 import { JobReconciliationService } from "./services/job-reconciliation.service.js";
+import { TierFreshnessService } from "./services/tier-freshness.service.js";
 import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.service.js";
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
@@ -311,6 +312,11 @@ async function start() {
     });
   }, environment.JOB_STRANDED_SWEEP_INTERVAL_MS).unref();
 
+  // #1252: a tier write from outside the API (portalops, psql, the seed)
+  // reaches this instance's tier caches within one probe interval. Never
+  // blocks boot; a failing probe falls back to the caches' 60 s TTL.
+  TierFreshnessService.start();
+
   return server;
 }
 
@@ -322,6 +328,8 @@ const serverPromise = start().catch((err) => {
 // Graceful shutdown
 async function shutdown() {
   const server = await serverPromise;
+  // Let a probe in progress finish before the pool closes.
+  await TierFreshnessService.stop();
   await gracefulShutdown({
     server: server || undefined,
     closeWorker: async () => {

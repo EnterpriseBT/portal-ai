@@ -33,6 +33,9 @@ interface CacheEntry {
 export class TierService {
   static readonly DEFAULT_TIER = "standard";
   private static cache = new Map<string, CacheEntry>();
+  /** Bumped by every invalidate (#1252 review): a load that began before a
+   *  clear must not be stored after it, or it'd outlive the clear by a TTL. */
+  private static generation = 0;
 
   /** Assemble the nested {@link TierPolicy} from a flat `tiers` row. */
   static tierPolicyFromRow(row: TierSelect): TierPolicy {
@@ -130,6 +133,7 @@ export class TierService {
     const hit = TierService.cache.get(slug);
     if (hit && hit.expires > now) return hit.policy;
 
+    const generation = TierService.generation;
     let row = await DbService.repository.tiers.findBySlug(slug);
     if (!row) {
       logger.warn({ slug }, "Unknown tier slug; falling back to default tier");
@@ -148,7 +152,9 @@ export class TierService {
     }
 
     const policy = TierService.tierPolicyFromRow(row);
-    TierService.cache.set(slug, { policy, expires: now + CACHE_TTL_MS });
+    if (generation === TierService.generation) {
+      TierService.cache.set(slug, { policy, expires: now + CACHE_TTL_MS });
+    }
     return policy;
   }
 
@@ -183,6 +189,7 @@ export class TierService {
 
   /** Drop cached policies (a specific slug, or all). Call after a tier write. */
   static invalidate(slug?: string): void {
+    TierService.generation += 1;
     if (slug) TierService.cache.delete(slug);
     else TierService.cache.clear();
   }
