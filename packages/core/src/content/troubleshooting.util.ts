@@ -373,6 +373,34 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "Settings says a feature is using the default model",
+    cause:
+      "A model your organization chose for a feature isn't available to it right now, so the feature runs on its default model instead. Settings → Organization → AI models says why beside the choice: your plan changed and no longer includes the model, the model was retired, or this installation doesn't offer it.",
+    fix: "Nothing is lost: the saved choice is kept and is used again as soon as the model is available, for example after an upgrade. To settle it now, pick another model or Use default, and save.",
+    aliases: [
+      "using the default model",
+      "model went back to default",
+      "model choice went back",
+      "default model instead",
+      "your plan changed",
+      "model retired",
+      "model unavailable",
+    ],
+  },
+  {
+    symptom: "I can't change the AI models",
+    cause:
+      "Changing which model each feature uses needs permission to change the organization's AI models. Without it, Settings → Organization → AI models shows the choices, but the pickers are read-only.",
+    fix: "Ask someone who can manage access in your organization to grant the permission to change its AI models.",
+    aliases: [
+      "can't change model",
+      "cannot change ai model",
+      "model picker read only",
+      "ai models read only",
+      "model picker disabled",
+    ],
+  },
+  {
     symptom: "An AI feature says the model took too long or is busy",
     cause:
       'The assistant, chart building, spreadsheet reading and the connector and view suggestions each call an AI model. "The AI model took too long to respond" means the call ran past its time limit; "The AI service is busy right now" means the model provider was overloaded or rate-limited the request. Neither is caused by your data, and nothing was saved from the failed call.',

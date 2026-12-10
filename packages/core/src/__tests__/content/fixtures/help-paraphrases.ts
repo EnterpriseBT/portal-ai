@@ -8,6 +8,37 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1180: choosing a feature's AI model in Settings.
+  {
+    query: "change ai model",
+    expect: "faq:how-do-i-choose-the-ai-model-a-feature-uses",
+  },
+  {
+    query: "how do i switch the assistant to opus",
+    expect: "faq:how-do-i-choose-the-ai-model-a-feature-uses",
+  },
+  {
+    query: "using the default model",
+    expect:
+      "troubleshooting:settings-says-a-feature-is-using-the-default-model",
+  },
+  {
+    query: "my model choice went back to default",
+    expect:
+      "troubleshooting:settings-says-a-feature-is-using-the-default-model",
+  },
+  {
+    query: "can't change model",
+    expect: "troubleshooting:i-can-t-change-the-ai-models",
+  },
+  {
+    query: "ai model picker is read only",
+    expect: "troubleshooting:i-can-t-change-the-ai-models",
+  },
+  {
+    query: "what is an ai model",
+    expect: "glossary:ai-model",
+  },
   // #1177: which AI models a plan includes.
   {
     query: "what ai models are on the pro plan",

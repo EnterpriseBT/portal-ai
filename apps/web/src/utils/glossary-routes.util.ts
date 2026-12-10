@@ -53,6 +53,7 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, ApplicationRoute>> = {
   "Data Lock": ApplicationRoute.Jobs,
   Organization: ApplicationRoute.Settings,
   "Subscription Plan": ApplicationRoute.Settings,
+  "AI Model": ApplicationRoute.Settings,
   "Billing Portal": ApplicationRoute.Settings,
   // Access (#615): roles, policies, groups, invitations and the audit log
   // all live under Settings (Access, Members and Activity tabs).

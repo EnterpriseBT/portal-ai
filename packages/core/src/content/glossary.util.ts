@@ -344,10 +344,20 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     relatedTerms: ["Tool Pack", "Station", "Portal"],
   },
   {
+    term: "AI Model",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "The model a Portals AI feature runs on: the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions each call one. Your plan sets which models each feature may use, and Settings → Organization → AI models shows and changes them. Each AI result is labelled with the model that produced it and the account it ran on, and the label links to those settings.",
+    example:
+      'A chart reads "Written by Claude Opus 4.8 · Portals AI" under its summary. Opening the label shows the chart builder\'s model in Settings, where it can be changed or set back to Use default.',
+    relatedTerms: ["Plan Entitlement", "Portal"],
+    aliases: ["ai model", "llm", "model", "claude"],
+  },
+  {
     term: "Custom Toolpack",
     category: GlossaryCategory.Analytics,
     definition:
-      "A user-registered toolpack backed by your organization's webhook endpoints. Define a schema endpoint (lists the tools and their input schemas), a runtime endpoint (the assistant POSTs `{tool, input}` here per call), and an optional metadata endpoint (docs and examples). Once registered, attach the pack to any station the same way you enable a built-in pack. Custom toolpacks are most useful for *analytical* operations specific to your domain — a risk-scoring algorithm, an LTV model, a domain-specific anomaly detector. For raw data storage and lookup, prefer connectors: connectors materialize data into entity records that the data-query toolpack can already SELECT against, without burning context window on per-record lookups. Every outbound call is HMAC-signed with a per-toolpack secret so your server can cryptographically verify the request came from us — see the **Signing Secret** entry for the wire format.",
+      "A user-registered toolpack backed by your organization's webhook endpoints. Define a schema endpoint (lists the tools and their input schemas), a runtime endpoint (the assistant POSTs `{tool, input}` here per call), and an optional metadata endpoint (docs and examples). Once registered, attach the pack to any station the same way you enable a built-in pack. Custom toolpacks are most useful for *analytical* operations specific to your domain — a credit-risk algorithm, an LTV model, a domain-specific anomaly detector. For raw data storage and lookup, prefer connectors: connectors materialize data into entity records that the data-query toolpack can already SELECT against, without burning context window on per-record lookups. Every outbound call is HMAC-signed with a per-toolpack secret so your server can cryptographically verify the request came from us — see the **Signing Secret** entry for the wire format.",
     example:
       'Register a "customer_intel" pack with a `score_churn_risk` tool that calls your in-house ML service. Attach it to your retention station and the assistant can compute risk scores mid-session — something a SQL query alone can\'t do.',
     relatedTerms: ["Tool", "Tool Pack", "Station", "Portal", "Signing Secret"],
