@@ -328,7 +328,8 @@ const serverPromise = start().catch((err) => {
 // Graceful shutdown
 async function shutdown() {
   const server = await serverPromise;
-  TierFreshnessService.stop();
+  // Let a probe in progress finish before the pool closes.
+  await TierFreshnessService.stop();
   await gracefulShutdown({
     server: server || undefined,
     closeWorker: async () => {

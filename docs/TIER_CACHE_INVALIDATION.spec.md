@@ -11,6 +11,10 @@ This pins the tier freshness probe: a repository fingerprint of the `tiers` tabl
 5. **Fail open to the existing 60 s TTL.** A failed probe clears nothing, warns once per failure streak, and logs recovery at info. `CACHE_TTL_MS` is unchanged.
 6. **The probe query runs in its own read-only transaction with `SET LOCAL statement_timeout = '2000ms'`**, so a saturated pool skips a tick (open question 2).
 7. **Every deployment shape gets it, with no switch**: ECS, Helm residency and local (open question 3).
+8. **Code review additions.**
+   - **Generation counters.** `TierService` and `SiteConfigService` each get one: `invalidate` / `clearCache` bump it, and a load that began before a clear isn't stored after it. Without this, a read racing a probe could re-cache the old row for a full TTL.
+   - **A client-side deadline.** The probe bounds the whole read at 2.5 s, since `statement_timeout` doesn't cover the wait for a pool connection. A read still waiting keeps later ticks skipped.
+   - **`stop()` returns a promise** that resolves after any probe in progress, and shutdown awaits it.
 
 ## Scope
 
@@ -83,7 +87,7 @@ export class TierFreshnessService {
 
 | State | Fingerprint read | Result |
 |---|---|---|
-| no baseline yet | value `v` (incl. `null`) | baseline := `v`; returns `false`; clears nothing |
+| no baseline yet | value `v` (incl. `null`) | baseline := `v`; clears both caches (dropping anything cached before a baseline existed, code review); returns `false`; no info log |
 | baseline `b` | `v === b` | returns `false` |
 | baseline `b` | `v !== b` | `TierService.invalidate()`, `SiteConfigService.clearCache()`, baseline := `v`, info log `{ msg: "Tier change detected; tier caches cleared" }`, returns `true` |
 | any | throws | returns `false`, clears nothing, keeps the baseline. Warn `{ err }` "Tier freshness probe failed; caches fall back to their TTL" only on the first failure of a streak |

@@ -50,6 +50,12 @@ const cleared = () => {
   expect(mockInvalidate).toHaveBeenCalledWith();
   expect(mockClearSiteConfig).toHaveBeenCalledTimes(1);
 };
+/** The first probe clears once (case 8); count later clears from here. */
+const baseline = async () => {
+  await TierFreshnessService.probe();
+  mockInvalidate.mockClear();
+  mockClearSiteConfig.mockClear();
+};
 const notCleared = () => {
   expect(mockInvalidate).not.toHaveBeenCalled();
   expect(mockClearSiteConfig).not.toHaveBeenCalled();
@@ -70,15 +76,15 @@ afterEach(() => {
 });
 
 describe("TierFreshnessService.probe (#1252)", () => {
-  it("first probe sets the baseline and clears nothing (case 8)", async () => {
+  it("first probe sets the baseline and clears once, dropping anything cached before it (case 8, #1252 review)", async () => {
     mockFingerprint.mockResolvedValueOnce("a");
     expect(await TierFreshnessService.probe()).toBe(false);
-    notCleared();
+    cleared();
   });
 
   it("an unchanged fingerprint returns false and clears nothing (case 9)", async () => {
     mockFingerprint.mockResolvedValue("a");
-    await TierFreshnessService.probe();
+    await baseline();
     expect(await TierFreshnessService.probe()).toBe(false);
     notCleared();
   });
@@ -88,7 +94,7 @@ describe("TierFreshnessService.probe (#1252)", () => {
       .mockResolvedValueOnce("a")
       .mockResolvedValueOnce("b")
       .mockResolvedValueOnce("b");
-    await TierFreshnessService.probe();
+    await baseline();
     expect(await TierFreshnessService.probe()).toBe(true);
     cleared();
     expect(mockInfo).toHaveBeenCalledWith(
@@ -104,7 +110,7 @@ describe("TierFreshnessService.probe (#1252)", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce("a")
       .mockResolvedValueOnce(null);
-    await TierFreshnessService.probe();
+    await baseline();
     expect(await TierFreshnessService.probe()).toBe(true);
     expect(await TierFreshnessService.probe()).toBe(true);
     expect(mockInvalidate).toHaveBeenCalledTimes(2);
@@ -112,7 +118,7 @@ describe("TierFreshnessService.probe (#1252)", () => {
 
   it("a failing read returns false, clears nothing, keeps the baseline and warns once per streak (case 12)", async () => {
     mockFingerprint.mockResolvedValueOnce("a");
-    await TierFreshnessService.probe();
+    await baseline();
     mockFingerprint.mockRejectedValue(new Error("pool busy"));
     for (let i = 0; i < 3; i++) {
       expect(await TierFreshnessService.probe()).toBe(false);
@@ -136,7 +142,7 @@ describe("TierFreshnessService.probe (#1252)", () => {
       .mockRejectedValueOnce(new Error("down"))
       .mockResolvedValueOnce("b")
       .mockResolvedValueOnce("b");
-    await TierFreshnessService.probe();
+    await baseline();
     await TierFreshnessService.probe();
     expect(await TierFreshnessService.probe()).toBe(true);
     await TierFreshnessService.probe();
@@ -190,5 +196,50 @@ describe("TierFreshnessService.start / stop (case 16)", () => {
     TierFreshnessService.stop();
     await jest.advanceTimersByTimeAsync(TIER_FRESHNESS_INTERVAL_MS * 3);
     expect(mockFingerprint).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("#1252 review: a read stuck waiting for a connection, and shutdown", () => {
+  it("a read that doesn't settle within the timeout counts as a failure; later ticks stay skipped until it settles", async () => {
+    jest.useFakeTimers();
+    let release!: (v: string) => void;
+    mockFingerprint.mockReturnValueOnce(
+      new Promise<string>((r) => {
+        release = r;
+      })
+    );
+    const first = TierFreshnessService.probe();
+    await jest.advanceTimersByTimeAsync(
+      TIER_FRESHNESS_STATEMENT_TIMEOUT_MS + 1_000
+    );
+    expect(await first).toBe(false);
+    expect(mockWarn).toHaveBeenCalledTimes(1);
+    // Still waiting on the pool: the next tick doesn't stack a second read.
+    expect(await TierFreshnessService.probe()).toBe(false);
+    expect(mockFingerprint).toHaveBeenCalledTimes(1);
+    release("a");
+    await jest.advanceTimersByTimeAsync(0);
+    mockFingerprint.mockResolvedValueOnce("a");
+    await TierFreshnessService.probe();
+    expect(mockFingerprint).toHaveBeenCalledTimes(2);
+  });
+
+  it("stop() resolves once a running probe has finished", async () => {
+    let release!: (v: string) => void;
+    mockFingerprint.mockReturnValueOnce(
+      new Promise<string>((r) => {
+        release = r;
+      })
+    );
+    void TierFreshnessService.probe();
+    let stopped = false;
+    const stopping = TierFreshnessService.stop().then(() => {
+      stopped = true;
+    });
+    await Promise.resolve();
+    expect(stopped).toBe(false);
+    release("a");
+    await stopping;
+    expect(stopped).toBe(true);
   });
 });

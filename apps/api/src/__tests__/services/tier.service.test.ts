@@ -413,3 +413,21 @@ describe("a tier write reaches the cache through the freshness probe (#1252)", (
     expect(mockFingerprint).not.toHaveBeenCalled();
   });
 });
+
+describe("a load that began before invalidate isn't cached after it (#1252 review)", () => {
+  it("the next resolveTier reads the row again", async () => {
+    let release!: (row: Record<string, unknown>) => void;
+    mockFindBySlug.mockReturnValueOnce(
+      new Promise((r) => {
+        release = r;
+      })
+    );
+    const inFlight = TierService.resolveTier({ tier: "standard" });
+    TierService.invalidate(); // the probe clears while the old row is in flight
+    release(standardRow);
+    await inFlight;
+    mockFindBySlug.mockResolvedValueOnce(standardRow);
+    await TierService.resolveTier({ tier: "standard" });
+    expect(mockFindBySlug).toHaveBeenCalledTimes(2);
+  });
+});
