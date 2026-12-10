@@ -23,6 +23,10 @@ import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
 import { SystemUtilities } from "../../utils/system.util.js";
 
+/** A row as stored, with `role` and `account` narrowed to core's enums
+ *  (drizzle-zod's select schema reads both as plain text). */
+export type OrganizationAiModelRow = typeof organizationAiModels.$inferSelect;
+
 /** A stored choice: which model, on whose account. */
 export interface AiModelChoiceWrite {
   modelId: string;
@@ -42,8 +46,8 @@ export class OrganizationAiModelsRepository extends Repository<
   async findByOrganizationId(
     organizationId: string,
     client: DbClient = db
-  ): Promise<OrganizationAiModelSelect[]> {
-    return (await (client as typeof db)
+  ): Promise<OrganizationAiModelRow[]> {
+    return await (client as typeof db)
       .select()
       .from(organizationAiModels)
       .where(
@@ -52,10 +56,7 @@ export class OrganizationAiModelsRepository extends Repository<
           isNull(organizationAiModels.deleted)
         )
       )
-      .orderBy(
-        asc(organizationAiModels.role),
-        asc(organizationAiModels.id)
-      )) as OrganizationAiModelSelect[];
+      .orderBy(asc(organizationAiModels.role), asc(organizationAiModels.id));
   }
 
   /**
@@ -68,7 +69,7 @@ export class OrganizationAiModelsRepository extends Repository<
     choice: AiModelChoiceWrite,
     actorId: string,
     client: DbClient = db
-  ): Promise<OrganizationAiModelSelect> {
+  ): Promise<OrganizationAiModelRow> {
     const now = Date.now();
     const [row] = await (client as typeof db)
       .insert(organizationAiModels)
@@ -99,7 +100,7 @@ export class OrganizationAiModelsRepository extends Repository<
         },
       })
       .returning();
-    return row as OrganizationAiModelSelect;
+    return row;
   }
 
   /**

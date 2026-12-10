@@ -26,6 +26,7 @@ import {
   resolveAiConfig,
   roleEntry,
   setAiConfigForTesting,
+  servingForSelection,
   setTierModelWarnerForTesting,
   tierEntriesForRole,
   type AiCapabilities,
@@ -952,6 +953,90 @@ describe("tierEntriesForRole (#1177)", () => {
     expect(
       ids("api_field_classifier", { api_field_classifier: ["setup-only"] })
     ).toEqual([HAIKU, "setup-only"]);
+  });
+});
+
+describe("servingForSelection (#1179)", () => {
+  const SONNET = "claude-sonnet-4-6";
+  const OPUS = "claude-opus-4-8";
+  const config = resolveAiConfig(
+    withCatalog([
+      ...DEFAULT_CATALOG,
+      entry({
+        id: "gone",
+        connection: "anthropic",
+        deprecated: { retiresOn: "2026-12-08" },
+      }),
+      entry({ id: "theirs", connection: "anthropic", byoOnly: true }),
+      entry({
+        id: "setup-only",
+        connection: "anthropic",
+        roles: ["api_field_classifier"],
+      }),
+    ]),
+    NOW
+  ).config;
+  const serve = (modelId: string | undefined, allowed: object = {}) => {
+    const { entry: e, fallback } = servingForSelection(
+      "agent",
+      modelId === undefined ? undefined : { modelId },
+      allowed,
+      NOW,
+      config
+    );
+    return { id: e.id, fallback };
+  };
+
+  beforeEach(() => setTierModelWarnerForTesting(() => undefined));
+  afterEach(() => setTierModelWarnerForTesting(undefined));
+
+  it("serves the default with no fallback when there is no selection (case 13)", () => {
+    expect(serve(undefined, { agent: [OPUS] })).toEqual({
+      id: SONNET,
+      fallback: null,
+    });
+  });
+
+  it("serves an allowed selection (case 14)", () => {
+    expect(serve(OPUS, { agent: [OPUS] })).toEqual({
+      id: OPUS,
+      fallback: null,
+    });
+    // The default is allowed on every plan.
+    expect(serve(SONNET)).toEqual({ id: SONNET, fallback: null });
+  });
+
+  it("falls back with not_in_install for an unknown id (case 15)", () => {
+    expect(serve("gpt-oss-120b", { agent: ["gpt-oss-120b"] })).toEqual({
+      id: SONNET,
+      fallback: "not_in_install",
+    });
+  });
+
+  it("falls back with not_in_install for a byoOnly id or one not offered for the role (case 16)", () => {
+    expect(serve("theirs", { agent: ["theirs"] })).toEqual({
+      id: SONNET,
+      fallback: "not_in_install",
+    });
+    expect(serve("setup-only", { agent: ["setup-only"] })).toEqual({
+      id: SONNET,
+      fallback: "not_in_install",
+    });
+  });
+
+  it("falls back with retired for a retired entry, even when the plan lists it (case 17)", () => {
+    expect(serve("gone", { agent: ["gone"] })).toEqual({
+      id: SONNET,
+      fallback: "retired",
+    });
+  });
+
+  it("falls back with not_in_plan for an entry the plan doesn't list (case 18)", () => {
+    expect(serve(OPUS, {})).toEqual({ id: SONNET, fallback: "not_in_plan" });
+    expect(serve(OPUS, { chart_codegen: [OPUS] })).toEqual({
+      id: SONNET,
+      fallback: "not_in_plan",
+    });
   });
 });
 

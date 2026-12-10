@@ -27,8 +27,7 @@ import {
 } from "../config/ai-models.config.js";
 import {
   entryConnection,
-  roleEntry,
-  tierEntriesForRole,
+  servingForSelection,
   type AiCatalogEntry,
 } from "../config/ai-catalog.config.js";
 import { createLogger } from "../utils/logger.util.js";
@@ -602,13 +601,16 @@ export class AiService {
     };
   }
 
-  /** The catalog entry serving `ctx`. */
+  /** The catalog entry serving `ctx`: `servingForSelection` decides
+   *  (#1179); this adds the warning when a saved choice falls back. */
   private static servingEntry(ctx: AiCallContext): AiCatalogEntry {
     const { selection } = ctx;
-    if (!selection) return roleEntry(ctx.role);
-    const allowed = tierEntriesForRole(ctx.role, selection.allowedModels);
-    const chosen = allowed.find((e) => e.id === selection.modelId);
-    if (chosen) return chosen;
+    const { entry, fallback } = servingForSelection(
+      ctx.role,
+      selection,
+      selection?.allowedModels ?? {}
+    );
+    if (!selection || !fallback) return entry;
     // An org keeps its saved choice after a downgrade, so this repeats on
     // every call until it changes the choice: warn once per org, role and
     // model per process (bounded), debug after that.
@@ -625,11 +627,11 @@ export class AiService {
         role: ctx.role,
         organizationId: ctx.organizationId ?? null,
         modelId: selection.modelId,
+        reason: fallback,
       },
-      "Selected model isn't allowed on the org's plan; serving the default"
+      "Selected model isn't available to the org; serving the default"
     );
-    // tierEntriesForRole always starts with the role default.
-    return allowed[0];
+    return entry;
   }
 
   /** Classify any caught model error. Idempotent on an AiCallError. */
