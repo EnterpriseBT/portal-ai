@@ -55,13 +55,15 @@ export type AiModelFallbackReason = z.infer<typeof AiModelFallbackReasonSchema>;
  *  `credential_unavailable` (#1181), in the order they're checked: the
  *  install doesn't allow the provider, the plan doesn't include own
  *  accounts, the account is gone, the account can't run the role's model,
- *  or the provider rejected its key. The settings and the failed call say
- *  the same thing from it. */
+ *  its saved key can't be decrypted (the installation's encryption keys
+ *  changed), or the provider rejected its key. The settings and the failed
+ *  call say the same thing from it. */
 export const AiOrgAccountProblemSchema = z.enum([
   "not_allowed",
   "not_entitled",
   "missing",
   "model_unavailable",
+  "unreadable",
   "rejected",
 ]);
 export type AiOrgAccountProblem = z.infer<typeof AiOrgAccountProblemSchema>;

@@ -1278,6 +1278,16 @@ describe("servingForSelection on the org's account (#1181)", () => {
         credential: { ...ok.credential!, status: "rejected" },
       })
     ).toMatchObject(closedFor("rejected"));
+    expect(
+      serve(OPUS, {
+        ...ok,
+        credential: {
+          ...ok.credential!,
+          status: "rejected",
+          rejectedReason: "undecryptable",
+        },
+      })
+    ).toMatchObject(closedFor("unreadable"));
   });
 
   it("names the first problem in order: install, plan, account, model, key", () => {

@@ -249,6 +249,16 @@ export class AiModelSelectionService {
           found && found.secrets
             ? loadedCredential(found.row, found.secrets)
             : null,
+        // A row whose key can't be decrypted here: the call fails closed
+        // saying so, not as a removed account.
+        ...(found && !found.secrets
+          ? {
+              unreadableCredential: {
+                id: found.row.id,
+                provider: found.row.provider,
+              },
+            }
+          : {}),
         byoEntitled,
         byoPolicy: getAiConfig().byoPolicy,
       };
@@ -360,6 +370,7 @@ export class AiModelSelectionService {
               id: credential.id,
               provider: credential.provider,
               status: credential.status,
+              rejectedReason: credential.rejectedReason,
             }
           : null,
       };

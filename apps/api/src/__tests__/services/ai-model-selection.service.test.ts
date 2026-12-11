@@ -252,7 +252,13 @@ describe("forCall", () => {
     expect(await AiModelSelectionService.forCall(ORG, "agent")).toMatchObject({
       account: "org",
       credential: null,
+      // Undecryptable, not gone: the call says its key can't be read.
+      unreadableCredential: { id: CRED_ROW.id, provider: CRED_ROW.provider },
     });
+    mockFindForCall.mockResolvedValue(null);
+    const gone = await AiModelSelectionService.forCall(ORG, "agent");
+    expect(gone).toMatchObject({ account: "org", credential: null });
+    expect(gone).not.toHaveProperty("unreadableCredential");
     mockFindForCall.mockRejectedValue(new Error("connection refused"));
     await expect(
       AiModelSelectionService.forCall(ORG, "agent")
@@ -410,6 +416,18 @@ describe("describe", () => {
     expect(roles[0].fallback).toEqual({
       reason: "credential_unavailable",
       accountProblem: "rejected",
+    });
+  });
+
+  it("reports a key it can't decrypt as unreadable, not as a provider refusal (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([
+      { ...CRED_ROW, status: "rejected", rejectedReason: "undecryptable" },
+    ]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "unreadable",
     });
   });
 

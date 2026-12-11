@@ -259,6 +259,9 @@ describe("toAiModelRoleViews (#1180)", () => {
         "this installation no longer allows Acme Anthropic key's provider"
       );
       expect(say("missing")).toContain("its provider account no longer exists");
+      expect(say("unreadable")).toBe(
+        "AI is paused for Portal agent: the saved key for Acme Anthropic key can't be read. Replace its key, or move this feature to another account."
+      );
       expect(say("model_unavailable")).toContain(
         "Acme Anthropic key can't run this feature's model"
       );

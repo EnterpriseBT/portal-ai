@@ -1514,6 +1514,25 @@ describe("the org's own account (#1181)", () => {
     expect(built).not.toHaveBeenCalled();
   });
 
+  it("a key this installation can't decrypt fails closed saying so, not as a removed account", async () => {
+    const err = await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection({
+        credential: null,
+        unreadableCredential: { id: "cred-1", provider: "anthropic" as const },
+      }),
+      prompt: "hello",
+    }).catch((e: unknown) => e);
+    const call = err as InstanceType<typeof AiCallError>;
+    expect(call.kind).toBe("org_credential_unavailable");
+    expect(call.message).toBe(
+      "This feature is set to your organization's own AI provider account, but its saved key can't be read. Someone who can manage AI provider accounts can replace the key in Settings → AI models."
+    );
+    expect(built).not.toHaveBeenCalled();
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
   it("a rejected key fails closed as the provider's refusal, naming it, without marking it again", async () => {
     const err = await AiService.generateText({
       role: "agent",

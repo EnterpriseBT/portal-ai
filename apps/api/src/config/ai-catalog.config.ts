@@ -801,6 +801,9 @@ export interface OrgAccountContext {
     id: string;
     provider: AiConnectionType;
     status: "active" | "rejected";
+    /** Why it's rejected; `undecryptable` when its saved key can't be
+     *  read here, which no provider refusal caused. */
+    rejectedReason?: string | null;
   } | null;
 }
 
@@ -871,7 +874,11 @@ function orgServing(
   if (!listed || entryConnection(listed, config).type !== credential.provider) {
     return closed("model_unavailable");
   }
-  if (credential.status !== "active") return closed("rejected");
+  if (credential.status !== "active") {
+    return closed(
+      credential.rejectedReason === "undecryptable" ? "unreadable" : "rejected"
+    );
+  }
   if (!isRetired(listed, now)) return { entry: listed, fallback: null };
   if (entryConnection(roleDefault, config).type === credential.provider) {
     return { entry: roleDefault, fallback: "retired" };

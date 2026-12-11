@@ -165,6 +165,8 @@ export function pausedMessage(
       return `${lead} its provider account no longer exists. Move this feature to another account.`;
     case "model_unavailable":
       return `${lead} ${view.accountName} can't run this feature's model. Choose another model or account.`;
+    case "unreadable":
+      return `${lead} the saved key for ${view.accountName} can't be read. Replace its key, or move this feature to another account.`;
     case "rejected":
       return `${lead} the provider didn't accept the key for ${view.accountName}. Replace its key, or move this feature to another account.`;
     default:

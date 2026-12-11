@@ -489,10 +489,15 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A provider account says its saved key can't be read",
     cause:
-      "The stored key can't be decrypted with this installation's keys any more, for example after its encryption keys were changed without keeping the old one: \"The saved key can't be read. Replace it with a new key.\" Features on the account are paused until then.",
+      "The stored key can't be decrypted with this installation's keys any more, for example after its encryption keys were changed without keeping the old one: \"The saved key can't be read. Replace it with a new key.\" Features on the account are paused until then, and an AI feature on it says \"its saved key can't be read\".",
     fix: "Replace the account's key in Settings → Organization → AI models. On a self-hosted installation, ask its administrator to keep the previous encryption key configured when changing keys.",
     related: [{ surface: "glossary", title: "Provider Account" }],
-    aliases: ["key can't be read", "undecryptable", "decrypt key"],
+    aliases: [
+      "key can't be read",
+      "saved key can't be read",
+      "undecryptable",
+      "decrypt key",
+    ],
   },
   {
     symptom: "I can't remove a provider account",

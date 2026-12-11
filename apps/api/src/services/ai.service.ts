@@ -117,6 +117,8 @@ const UNAVAILABLE_MESSAGES: Record<
     "This feature is set to an AI provider account your organization no longer has. Someone who can manage AI provider accounts can move it to another account in Settings → AI models.",
   model_unavailable:
     "Your organization's AI provider account can't run this feature's model. Someone who can manage AI provider accounts can choose another model or account in Settings → AI models.",
+  unreadable:
+    "This feature is set to your organization's own AI provider account, but its saved key can't be read. Someone who can manage AI provider accounts can replace the key in Settings → AI models.",
 };
 
 function messageFor(
@@ -255,6 +257,9 @@ export interface AiOrgSelection {
         rejectedReason?: AiCredentialRejection | null;
       })
     | null;
+  /** Set when the credential exists but its saved key can't be decrypted
+   *  here; `credential` is then null. */
+  unreadableCredential?: { id: string; provider: AiConnectionType };
   byoEntitled: boolean;
   byoPolicy: AiByoPolicy;
 }
@@ -761,7 +766,13 @@ export class AiService {
               provider: credential.provider,
               status: credential.status,
             }
-          : null,
+          : selection.unreadableCredential
+            ? {
+                ...selection.unreadableCredential,
+                status: "rejected",
+                rejectedReason: "undecryptable",
+              }
+            : null,
       }
     );
     if (failClosed || !credential) {
@@ -771,7 +782,8 @@ export class AiService {
           role: ctx.role,
           organizationId: ctx.organizationId ?? null,
           modelId: selection.modelId,
-          credentialId: credential?.id ?? null,
+          credentialId:
+            credential?.id ?? selection.unreadableCredential?.id ?? null,
           accountProblem: accountProblem ?? "missing",
         },
         "The org's own AI provider account can't serve this role"
