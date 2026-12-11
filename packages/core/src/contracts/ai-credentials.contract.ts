@@ -104,6 +104,28 @@ export const AiCredentialRejectionSchema = z.enum([
 ]);
 export type AiCredentialRejection = z.infer<typeof AiCredentialRejectionSchema>;
 
+/** What each cause means, in the user's words. The API's test refusal and
+ *  Settings' status line both read it; the provider's own text never
+ *  surfaces. */
+export const AI_CREDENTIAL_REJECTION_COPY: Record<
+  AiCredentialRejection,
+  string
+> = {
+  invalid_key:
+    "The provider didn't accept this key. Check that it's correct and still active.",
+  no_model_access:
+    "This account can't use the models this installation offers for the provider.",
+  out_of_credit: "The provider account is out of credit or over its quota.",
+  rate_limited:
+    "The provider is limiting requests from this account. Try again in a minute.",
+  unreachable: "We couldn't reach the provider. Try again.",
+  below_capability_floor: "This model can't do what the feature needs.",
+  undecryptable: "The saved key can't be read. Replace it with a new key.",
+};
+
+/** How many provider accounts one organization can save. */
+export const AI_CREDENTIAL_LIMIT = 20;
+
 export const AiCredentialSchema = z.object({
   id: z.string(),
   name: z.string(),

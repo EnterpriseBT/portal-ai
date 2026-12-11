@@ -109,6 +109,28 @@ export enum ApiCode {
   /** A selection names a model the org's plan doesn't include. 403. */
   AI_MODEL_NOT_IN_PLAN = "AI_MODEL_NOT_IN_PLAN",
 
+  // Org AI provider credentials (#1181)
+  /** A credential body failed its schema, or a key file can't be read. 400. */
+  AI_CREDENTIAL_INVALID_PAYLOAD = "AI_CREDENTIAL_INVALID_PAYLOAD",
+  /** No such credential in the caller's org. 404. */
+  AI_CREDENTIAL_NOT_FOUND = "AI_CREDENTIAL_NOT_FOUND",
+  /** The org's plan doesn't include its own provider accounts. 403. */
+  AI_CREDENTIAL_NOT_ENTITLED = "AI_CREDENTIAL_NOT_ENTITLED",
+  /** The install doesn't allow the org's own account for the provider. 403. */
+  AI_CREDENTIAL_PROVIDER_NOT_ALLOWED = "AI_CREDENTIAL_PROVIDER_NOT_ALLOWED",
+  /** Another of the org's credentials has the name. 409. */
+  AI_CREDENTIAL_NAME_TAKEN = "AI_CREDENTIAL_NAME_TAKEN",
+  /** The org holds the most credentials it can. 409. */
+  AI_CREDENTIAL_LIMIT_REACHED = "AI_CREDENTIAL_LIMIT_REACHED",
+  /** The provider refused the save-time test; `details.cause` says why. 422. */
+  AI_CREDENTIAL_TEST_FAILED = "AI_CREDENTIAL_TEST_FAILED",
+  /** AI features run on the credential; `details.roles` names them. 409. */
+  AI_CREDENTIAL_IN_USE = "AI_CREDENTIAL_IN_USE",
+  /** The credential changed while the request was testing it. 409. */
+  AI_CREDENTIAL_CHANGED = "AI_CREDENTIAL_CHANGED",
+  /** Saving or deleting a credential failed server-side. 500. */
+  AI_CREDENTIAL_WRITE_FAILED = "AI_CREDENTIAL_WRITE_FAILED",
+
   // Authorization / RBAC (#576)
   /** #711: only the owner may assign or remove the owner/admin roles. A rule
    *  about roles (an accepted heuristic, not a policy permission), so it names

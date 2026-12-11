@@ -537,6 +537,8 @@ describe("RESOURCE_CAPABILITIES — statement validity matrix (#630)", () => {
       "org.audit.read": { verb: "read", resourceType: "audit" },
       // #1179: change the org's AI model per role.
       "ai_model.write": { verb: "write", resourceType: "ai_model" },
+      // #1181: manage the org's own AI provider credentials.
+      "ai_credential.manage": { verb: "manage", resourceType: "ai_credential" },
       "member.role.assign": { verb: "manage", resourceType: "member" },
       "member.invite": { verb: "invite", resourceType: "member" },
       "member.remove": { verb: "delete", resourceType: "member" },
@@ -723,5 +725,23 @@ describe("ai_model permission (#1179)", () => {
   it("ai_model.write is a caller capability and members don't get ai_model (case 9)", () => {
     expect(CALLER_CAPABILITY_ACTIONS).toContain("ai_model.write");
     expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain("ai_model");
+  });
+});
+
+describe("ai_credential permission (#1181)", () => {
+  it("ai_credential is a class-only resource type with only manage", () => {
+    expect(PERMISSION_RESOURCE_TYPES).toContain("ai_credential");
+    expect(RESOURCE_CAPABILITIES.ai_credential).toEqual({
+      verbs: ["manage"],
+      instanceScope: false,
+      ownership: false,
+    });
+  });
+
+  it("ai_credential.manage is a caller capability and not a data type", () => {
+    expect(CALLER_CAPABILITY_ACTIONS).toContain("ai_credential.manage");
+    expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain(
+      "ai_credential"
+    );
   });
 });

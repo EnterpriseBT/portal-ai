@@ -45,6 +45,10 @@ import {
   OrganizationUpdateRequestSchema,
   OrganizationAiModelsGetResponsePayloadSchema,
   OrganizationAiModelsPatchRequestBodySchema,
+  AiCredentialCreateBodySchema,
+  AiCredentialReplaceBodySchema,
+  AiCredentialResponsePayloadSchema,
+  AiCredentialsListResponsePayloadSchema,
   OrganizationUpdateResponseSchema,
   MemberRolesSetRequestSchema,
   MemberRolesSetResponseSchema,
@@ -480,6 +484,23 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   OrganizationAiModelsPatchRequest: z.toJSONSchema(
     OrganizationAiModelsPatchRequestBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1181: the org's own AI provider accounts.
+  AiCredentialsListResponse: z.toJSONSchema(
+    AiCredentialsListResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialResponse: z.toJSONSchema(
+    AiCredentialResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialCreateRequest: z.toJSONSchema(
+    AiCredentialCreateBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialReplaceRequest: z.toJSONSchema(
+    AiCredentialReplaceBodySchema,
     JSON_SCHEMA_OPTS
   ),
   // #907: PATCH /api/organization/:id.

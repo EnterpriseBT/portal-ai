@@ -49,8 +49,9 @@ import { TierService } from "./tier.service.js";
 
 const logger = createLogger({ module: "ai-model-selection" });
 
-/** The advisory-lock key serialising one org's model saves. */
-const aiModelsLockKey = (organizationId: string): bigint =>
+/** The advisory-lock key serialising one org's model saves, and since #1181
+ *  its credential writes, so a delete can't race an assignment. */
+export const aiModelsLockKey = (organizationId: string): bigint =>
   crypto
     .createHash("sha256")
     .update(`organization_ai_models:${organizationId}`)

@@ -289,6 +289,18 @@ export class EntitlementService {
     };
   }
 
+  /**
+   * Whether the org's tier lets it run AI features on its own provider
+   * accounts (#1181). Fail-closed: an unresolvable policy throws, and the
+   * org account is refused rather than assumed.
+   */
+  static async byoModelCredentialsEntitled(
+    organizationId: string
+  ): Promise<boolean> {
+    const policy = await EntitlementService.resolvePolicy(organizationId);
+    return policy.entitlements.byoModelCredentials;
+  }
+
   /** Whether the org's tier includes advanced (SQL) view filters (#644). */
   static async advancedViewFiltersEntitled(
     organizationId: string

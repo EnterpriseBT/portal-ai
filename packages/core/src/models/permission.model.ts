@@ -63,6 +63,9 @@ export const PERMISSION_RESOURCE_TYPES = [
   "audit",
   /** #1179: the org's AI model choice per role; class-only, verb `write`. */
   "ai_model",
+  /** #1181: the org's own AI provider credentials; class-only, verb
+   *  `manage`. */
+  "ai_credential",
   "*",
 ] as const;
 export const PermissionResourceTypeSchema = z.enum(PERMISSION_RESOURCE_TYPES);
@@ -166,6 +169,9 @@ export const CALLER_CAPABILITY_ACTIONS = [
   "org.write",
   /** #1179: change the org's AI model per role; class `write ai_model`. */
   "ai_model.write",
+  /** #1181: save, replace and delete the org's AI provider credentials;
+   *  class `manage ai_credential`. */
+  "ai_credential.manage",
   "org.audit.read",
   "member.role.assign",
   "member.invite",
@@ -375,6 +381,11 @@ export const RESOURCE_CAPABILITIES: Record<
   org: { verbs: ["delete", "write"], instanceScope: false, ownership: false },
   audit: { verbs: ["read"], instanceScope: false, ownership: false },
   ai_model: { verbs: ["write"], instanceScope: false, ownership: false },
+  ai_credential: {
+    verbs: ["manage"],
+    instanceScope: false,
+    ownership: false,
+  },
   member: {
     verbs: ["invite", "manage", "delete"],
     instanceScope: false,

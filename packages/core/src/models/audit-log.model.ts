@@ -61,6 +61,11 @@ export const AUDIT_ACTIONS = [
   /** #1179: an AI role's model changed; metadata `{ role, from, to }`, each
    *  side `{ modelId, account }` or `null` for the role default. */
   "ai_model.update",
+  /** #1181: an org AI provider credential saved, its key replaced, or
+   *  deleted; metadata `{ credentialId, name, provider }`, never a secret. */
+  "ai_credential.create",
+  "ai_credential.replace",
+  "ai_credential.delete",
   // #674: a station's attached views / connector instances changed (ids only).
   "station.attachments.change",
   "data.export",
