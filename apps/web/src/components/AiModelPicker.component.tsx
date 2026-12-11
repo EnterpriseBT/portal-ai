@@ -18,8 +18,10 @@ export interface AiModelPickerUIProps {
   /** True when the caller can't change models: the picker shows its value
    *  but can't be opened. */
   readOnly: boolean;
-  /** Labels a saved value no longer among the options (retired, or not
-   *  offered by this install), so the picker still shows it. */
+  /** Labels a saved value that isn't serving: one no longer among the
+   *  options (retired, or not offered by this install), or one the plan now
+   *  excludes, which then reads as the card does, e.g. "Claude Haiku 4.5
+   *  (your plan changed)" (#1180). */
   unavailableLabel?: string;
   /** Describes the picker, e.g. the read-only reason. */
   describedBy?: string;
@@ -86,7 +88,10 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
     ...others.map((o) => ({ value: o.modelId, label: withRetirement(o) })),
     ...excluded.map((o) => ({
       value: o.modelId,
-      label: `${o.displayName} (not on your plan)`,
+      label:
+        o.modelId === value && unavailableLabel
+          ? unavailableLabel
+          : `${o.displayName} (not on your plan)`,
       disabled: true,
     })),
     ...missing,

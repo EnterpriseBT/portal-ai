@@ -110,6 +110,28 @@ describe("AiModelPickerUI (#1178)", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("names a saved model the plan now excludes by why it isn't serving (#1180)", () => {
+    render(
+      <AiModelPickerUI
+        {...props}
+        value={OPUS.modelId}
+        unavailableLabel="Claude Opus 4.8 (your plan changed)"
+      />
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Portal agent model" })
+    ).toHaveTextContent("Claude Opus 4.8 (your plan changed)");
+    open();
+    expect(
+      screen.getByRole("option", {
+        name: "Claude Opus 4.8 (your plan changed)",
+      })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.queryByRole("option", { name: /not on your plan/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("doesn't open when read-only", () => {
     render(<AiModelPickerUI {...props} readOnly />);
     open();
