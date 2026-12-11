@@ -40,7 +40,17 @@ export type CostBearer = "application" | "organization";
  * read its input cardinality (e.g. `PortalSqlHandleService.getMeta(handle).rowCount`)
  * and return `f(N)`.
  */
-export type CostResolver = (input: unknown) => number | Promise<number>;
+export type CostResolver = (
+  input: unknown,
+  ctx: CostResolverContext
+) => number | Promise<number>;
+
+/** What a resolver knows about the call besides its input (#1181). The
+ *  registry is process-wide, so a resolver whose cost depends on the org
+ *  reads it here, never from the closure that registered it. */
+export interface CostResolverContext {
+  organizationId: string;
+}
 
 /**
  * Registry of per-tool cost functions, keyed by tool name. Empty by default —
@@ -67,10 +77,11 @@ export function registerCostResolver(
  */
 export async function resolveCallCost(
   toolName: string,
-  input: unknown
+  input: unknown,
+  ctx: CostResolverContext
 ): Promise<number> {
   const resolver = COST_RESOLVERS[toolName];
-  return resolver ? resolver(input) : 1;
+  return resolver ? resolver(input, ctx) : 1;
 }
 
 /** Per-tool-call context the gate needs. Assembled by the `buildAnalyticsTools`
@@ -149,7 +160,9 @@ export class CostGateService {
     if (ctx.costBearer === "organization")
       return { allowed: true, charge: null };
 
-    const units = await resolveCallCost(ctx.toolName, ctx.input);
+    const units = await resolveCallCost(ctx.toolName, ctx.input, {
+      organizationId: ctx.organizationId,
+    });
     if (units <= 0) return { allowed: true, charge: null };
 
     try {
