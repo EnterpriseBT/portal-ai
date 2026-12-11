@@ -761,6 +761,13 @@ Resources:
             - Name: DB_MASTER_SECRET_ARN
               Value: !ImportValue
                 Fn::Sub: "${Environment}-DbMasterSecretArn"
+            # #1181: organizations on a plan with byoModelCredentials may
+            # run AI features on their own Anthropic account. Anthropic only:
+            # an org account runs catalog models on its own provider, and this
+            # service's catalog is the built-in Anthropic one. Another provider
+            # needs its own-account-only catalog entries and connection first.
+            - Name: AI_BYO_POLICY
+              Value: '{"enabled":true,"connectionTypes":["anthropic"]}'
             # #1184: invitation email through SES, with the task role's
             # credentials. With EmailProvider=off none of these are set, and
             # the API runs with email off.
