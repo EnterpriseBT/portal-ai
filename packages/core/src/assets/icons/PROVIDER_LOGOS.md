@@ -14,7 +14,7 @@ A maintainer downloaded each file from its company's brand resources on 2026-12-
 
 ## Changes from the downloaded files
 
-- `openai.svg`: `fill="black"` → `fill="currentColor"`, so the mark takes the theme's text colour and stays visible in the dark theme. OpenAI's guidelines offer the mark in black and in white.
+- `openai.svg`: `fill="black"` → `fill="currentColor"`, so the mark takes the theme's text colour and stays visible in the dark theme. OpenAI's guidelines offer the mark in black and in white. Its canvas is also cropped from `0 0 716 716` to `178 178 360 360`, the mark's own bounds: the file builds its clear space into the canvas, which drew the mark at half the size of the others. Where it's shown, the layout gives it that space instead.
 - `bedrock.svg`: the file's `<title>` (an internal asset name) is removed, so it can't become the icon's accessible name.
 
-Nothing else is edited: each file keeps its colours, paths and `viewBox`. Replacing a mark means replacing its file and updating this table.
+Nothing else is edited: each file keeps its paths, and the others keep their colours and `viewBox`. Replacing a mark means replacing its file and updating this table.

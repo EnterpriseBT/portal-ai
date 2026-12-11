@@ -29,7 +29,7 @@ Alternative rejected: rewriting each file's `viewBox` and stripping its dimensio
 
 ## Decision 2: colour
 
-The marks keep their brand colours rather than following `currentColor`. The exception is OpenAI: its file is black only, which would disappear on the dark theme, and OpenAI's guidelines offer black and white versions. Its `fill="black"` becomes `fill="currentColor"`, so it takes the theme text colour. That is the only edit to any delivered file.
+The marks keep their brand colours rather than following `currentColor`. The exception is OpenAI: its file is black only, which would disappear on the dark theme, and OpenAI's guidelines offer black and white versions. Its `fill="black"` becomes `fill="currentColor"`, so it takes the theme text colour. Its canvas is also cropped from `0 0 716 716` to its mark's bounds (`178 178 360 360`): the file builds its clear space into the canvas, which drew the mark at half the size of the others. The Bedrock file's internal `<title>` is removed so it can't become an accessible name. Those are the only edits to the delivered files.
 
 The marks are decorative: the provider's name beside them is the label, so WCAG 1.4.11 doesn't set a contrast floor. Azure's gradient `id` is fixed, so several Azure marks on one page share it. The gradient is identical, so they still draw the same, and axe 4.x no longer flags duplicate ids. Accepted.
 
@@ -51,12 +51,14 @@ The marks are decorative: the provider's name beside them is the label, so WCAG 
 
 ## Smoke (manual, against your dev stack)
 
-1. Settings → AI models, as an owner. The provider accounts list shows the official mark beside Anthropic, OpenAI, Amazon Bedrock, Azure OpenAI and Google Vertex AI, and the neutral icon beside an OpenAI-compatible endpoint.
-2. Open "Replace key" on an account. The dialog shows that provider's mark.
-3. Switch to the dark theme. Every mark is visible; OpenAI's is drawn in the light text colour. Nothing is clipped or overflows at small size.
-4. DevTools → Network while the page loads: no request goes to a third-party host for any logo.
-5. Each mark is skipped by a screen reader. Its `<svg>` is `aria-hidden`, and the provider's name is still read.
-6. Core Storybook → Icon: the five new names render. Web Storybook → AiProviderLogo: all six providers render. — manual
+The provider accounts list and the replace-key dialog aren't mounted in the app until #1181, so this ticket's surfaces are their Storybook stories. After `npm run build` in `packages/core`, restart web Storybook: its Vite server doesn't watch core's built SVGs.
+
+1. Web Storybook → Components/AiProviderLogo → All Providers. Anthropic, Amazon Bedrock, Azure OpenAI, Google Vertex AI and OpenAI each show their official mark at the same size; "OpenAI-compatible endpoint" shows the neutral icon.
+2. Switch the Storybook theme to Brand Dark. Every mark is visible; OpenAI's takes the light text colour. Nothing is clipped. — manual
+3. Components/AiProviderAccounts → Default, and Components/AiCredentialKeyDialog. Each account and the dialog show the provider's mark beside its name.
+4. DevTools → Network on those stories: no request goes to a third-party host for any logo.
+5. Inspect a mark: the outer `<svg>` is `aria-hidden="true"`, and the provider's name is the text beside it.
+6. Core Storybook → Icon: pick `anthropic`, `openai`, `bedrock`, `azure` and `vertex` from the name control; each renders and resizes with `fontSize`. — manual
 
 ## Out of scope
 
