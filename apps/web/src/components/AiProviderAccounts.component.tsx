@@ -45,9 +45,11 @@ export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
     {!entitled ? (
       <Stack spacing={1}>
         <Typography variant="body2">
-          {accounts.length > 0
+          {accounts.some((a) => a.usedBy.length > 0)
             ? "Your plan doesn't include your own provider accounts, so features on them are paused. You can still remove them."
-            : "Your plan doesn't include your own provider accounts."}
+            : accounts.length > 0
+              ? "Your plan doesn't include your own provider accounts. You can still remove the ones saved."
+              : "Your plan doesn't include your own provider accounts."}
         </Typography>
         {upgradeAction}
       </Stack>

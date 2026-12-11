@@ -90,6 +90,21 @@ describe("AiProviderAccountsUI (#1178)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("doesn't call unused accounts paused when the plan excludes them", () => {
+    render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS.map((a) => ({ ...a, usedBy: [] }))}
+        entitled={false}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Your plan doesn't include your own provider accounts. You can still remove the ones saved."
+      )
+    ).toBeInTheDocument();
+  });
+
   it("still lists saved accounts with Remove only when the plan excludes them (#1181)", async () => {
     const onRemove = jest.fn();
     const { container } = render(
