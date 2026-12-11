@@ -16,8 +16,14 @@ import {
 } from "ai";
 import type { z } from "zod";
 
+import type { AiCredentialRejection } from "@portalai/core/contracts";
 import type { AllowedModels } from "@portalai/core/models";
-import type { AiAttribution, AiModelRole } from "@portalai/core/registries";
+import {
+  AI_PROVIDER_NAMES,
+  type AiAttribution,
+  type AiConnectionType,
+  type AiModelRole,
+} from "@portalai/core/registries";
 
 import {
   AI_ROLE_SETTINGS,
@@ -27,10 +33,17 @@ import {
 } from "../config/ai-models.config.js";
 import {
   entryConnection,
+  getAiConfig,
   servingForSelection,
+  type AiByoPolicy,
   type AiCatalogEntry,
 } from "../config/ai-catalog.config.js";
+import { credentialCause } from "../utils/ai-credential-cause.util.js";
 import { createLogger } from "../utils/logger.util.js";
+import {
+  OrgClientCache,
+  type LoadedCredential,
+} from "./ai-providers/org-client-cache.js";
 import { ProviderRegistry } from "./ai-providers/provider-registry.js";
 import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import type { CacheTtl, ProviderOptions } from "./ai-providers/types.js";
@@ -52,7 +65,11 @@ export type AiCallErrorKind =
   | "auth"
   | "invalid_output"
   | "provider_error"
-  | "cancelled";
+  | "cancelled"
+  // #1181: the org's own provider account refused the call, or can't be
+  // used at all. Neither ever runs on the platform's account instead.
+  | "org_credential_rejected"
+  | "org_credential_unavailable";
 
 export const AI_CALL_ERROR_MESSAGES: Record<AiCallErrorKind, string> = {
   timeout: "The AI model took too long to respond. Try again.",
@@ -62,7 +79,36 @@ export const AI_CALL_ERROR_MESSAGES: Record<AiCallErrorKind, string> = {
     "The AI model returned a response that couldn't be used. Try again.",
   provider_error: "The AI service returned an error. Try again.",
   cancelled: "The request was cancelled.",
+  org_credential_rejected:
+    "Your organization's AI provider account refused the request. Someone who can manage AI provider accounts can replace the key in Settings → AI models.",
+  org_credential_unavailable:
+    "This feature is set to your organization's own AI provider account, which can't be used right now. Someone who can manage AI provider accounts can check it in Settings → AI models.",
 };
+
+/** Why the org's account refused, as the rejected message says it. Fixed
+ *  copy: the provider's own text never reaches it. */
+const REJECTION_PHRASE: Partial<Record<AiCredentialRejection, string>> = {
+  invalid_key: "the key wasn't accepted",
+  no_model_access: "the account can't use this model",
+  out_of_credit: "the account is out of credit or over its quota",
+};
+
+/** The provider and cause of an `org_credential_rejected` failure. */
+export interface AiOrgRejection {
+  provider: AiConnectionType;
+  reason: AiCredentialRejection;
+}
+
+function messageFor(
+  kind: AiCallErrorKind,
+  rejection: AiOrgRejection | undefined
+): string {
+  const phrase = rejection && REJECTION_PHRASE[rejection.reason];
+  if (kind !== "org_credential_rejected" || !rejection || !phrase) {
+    return AI_CALL_ERROR_MESSAGES[kind];
+  }
+  return `Your organization's ${AI_PROVIDER_NAMES[rejection.provider]} account refused the request (${phrase}). Someone who can manage AI provider accounts can replace the key in Settings → AI models.`;
+}
 
 /** A failed model call. `message` is always fixed copy; the provider's error
  *  is the `cause`, for logs only. */
@@ -71,9 +117,10 @@ export class AiCallError extends Error {
   constructor(
     readonly role: AiModelRole,
     readonly kind: AiCallErrorKind,
-    options?: ErrorOptions
+    options?: ErrorOptions,
+    readonly rejection?: AiOrgRejection
   ) {
-    super(AI_CALL_ERROR_MESSAGES[kind], options);
+    super(messageFor(kind, rejection), options);
   }
 
   /** Serializes without the cause, so a stray JSON.stringify can't leak it. */
@@ -119,6 +166,23 @@ function classify(err: unknown): AiCallErrorKind {
   return "provider_error";
 }
 
+/** The org account's fault in a failure (#1181), or null when it isn't the
+ *  account's: a rate limit, a timeout, a bad output. */
+function orgRejection(err: unknown): AiCredentialRejection | null {
+  const name = (
+    (RetryError.isInstance(err) ? err.lastError : err) as {
+      name?: unknown;
+    } | null
+  )?.name;
+  if (name === "TimeoutError" || name === "AbortError") return null;
+  const cause = credentialCause(err);
+  return cause === "invalid_key" ||
+    cause === "no_model_access" ||
+    cause === "out_of_credit"
+    ? cause
+    : null;
+}
+
 export interface ResolvedModel {
   model: LanguageModel;
   callSettings: {
@@ -130,15 +194,40 @@ export interface ResolvedModel {
   /** The serving connection's cache marker for a TTL; null when it writes
    *  none (#1176), and then the call gets no cache plan. */
   cacheMarker: (ttl: CacheTtl) => ProviderOptions | null;
+  /** Set when the call runs on the org's own account (#1181). */
+  org?: OrgCallContext;
+}
+
+/** The org account a call runs on, for marking a refused key. */
+interface OrgCallContext {
+  organizationId: string | undefined;
+  credential: LoadedCredential;
 }
 
 /** A model chosen for a role on the platform's account, with the tier list
  *  that must admit it (#1177). #1179 loads both and passes them in, so
  *  resolution stays synchronous. */
 export interface AiPlatformSelection {
+  account?: "platform";
   modelId: string;
   allowedModels: AllowedModels;
 }
+
+/** A model chosen for a role on the org's own provider account (#1181),
+ *  with what it is checked against. `credential` is null when the saved
+ *  credential is gone or can't be decrypted: the role then fails closed. */
+export interface AiOrgSelection {
+  account: "org";
+  modelId: string;
+  credential: (LoadedCredential & { status: "active" | "rejected" }) | null;
+  byoEntitled: boolean;
+  byoPolicy: AiByoPolicy;
+}
+
+export type AiSelection = AiPlatformSelection | AiOrgSelection;
+
+const isOrgSelection = (s: AiSelection): s is AiOrgSelection =>
+  s.account === "org";
 
 export interface AiCallContext {
   role: AiModelRole;
@@ -151,7 +240,7 @@ export interface AiCallContext {
    *  several calls for one run loads it once and passes it to each, `null`
    *  meaning "follows the default", so the run reads the database once and
    *  serves one model throughout. Never reaches the model SDK. */
-  selection?: AiPlatformSelection | null;
+  selection?: AiSelection | null;
 }
 
 /** Settings the AI service owns; a call site can't pass them. */
@@ -278,6 +367,8 @@ function logUsage(
     {
       event: "ai.usage",
       ...attribution,
+      // #1181: which org credential paid; null on the platform's account.
+      credentialId: attribution.credentialId ?? null,
       organizationId: organizationId ?? null,
       ...usageFields(usage, stepResults),
       durationMs: Date.now() - started,
@@ -527,6 +618,8 @@ function logError(
       modelId: attribution.modelId,
       // The connection type, like ai.usage (#1176).
       provider: attribution.provider,
+      account: attribution.account,
+      credentialId: attribution.credentialId ?? null,
       organizationId: organizationId ?? null,
       kind,
       durationMs: Date.now() - started,
@@ -578,6 +671,9 @@ export class AiService {
    *  tier admits it, else the role's default (#1177). Never refuses: a
    *  selection the tier doesn't allow falls back, whatever the caller sent. */
   static resolveModel(ctx: AiCallContext): ResolvedModel {
+    if (ctx.selection && isOrgSelection(ctx.selection)) {
+      return AiService.resolveOrgModel(ctx, ctx.selection);
+    }
     const settings = AI_ROLE_SETTINGS[ctx.role];
     const entry = AiService.servingEntry(ctx);
     const connection = entryConnection(entry);
@@ -607,11 +703,96 @@ export class AiService {
     };
   }
 
+  /** A role on the org's own account (#1181): served by the org's client,
+   *  or refused with `org_credential_unavailable`. Never the platform's. */
+  private static resolveOrgModel(
+    ctx: AiCallContext,
+    selection: AiOrgSelection
+  ): ResolvedModel {
+    const settings = AI_ROLE_SETTINGS[ctx.role];
+    const credential = selection.credential;
+    const { entry, fallback, failClosed } = servingForSelection(
+      ctx.role,
+      { modelId: selection.modelId, account: "org" },
+      {},
+      Date.now(),
+      getAiConfig(),
+      {
+        byoPolicy: selection.byoPolicy,
+        byoEntitled: selection.byoEntitled,
+        credential: credential
+          ? {
+              id: credential.id,
+              provider: credential.provider,
+              status: credential.status,
+            }
+          : null,
+      }
+    );
+    if (failClosed || !credential) {
+      aiLogger.warn(
+        {
+          event: "ai.org_credential_unavailable",
+          role: ctx.role,
+          organizationId: ctx.organizationId ?? null,
+          modelId: selection.modelId,
+          credentialId: credential?.id ?? null,
+        },
+        "The org's own AI provider account can't serve this role"
+      );
+      throw new AiCallError(ctx.role, "org_credential_unavailable");
+    }
+    if (fallback) {
+      aiLogger.warn(
+        {
+          event: "ai.selection_not_entitled",
+          role: ctx.role,
+          organizationId: ctx.organizationId ?? null,
+          modelId: selection.modelId,
+          reason: fallback,
+        },
+        "The org's chosen model is retired; serving the default on its account"
+      );
+    }
+    const connection = entryConnection(entry);
+    const mapper = ProviderRegistry.mapper(connection.type);
+    const { status: _status, ...loaded } = credential;
+    const model =
+      testModels.get(ctx.role) ?? OrgClientCache.languageModel(entry, loaded);
+    const reasoning = settings.reasoning
+      ? mapper.reasoning(settings.reasoning, entry)
+      : null;
+    return {
+      model,
+      callSettings: {
+        ...(settings.timeout !== undefined
+          ? { timeout: settings.timeout }
+          : {}),
+        maxRetries: settings.maxRetries,
+        ...(reasoning ? { providerOptions: reasoning } : {}),
+      },
+      attribution: {
+        role: ctx.role,
+        modelId: entry.id,
+        displayName: entry.displayName,
+        provider: connection.type,
+        account: "org",
+        accountName: credential.name,
+        credentialId: credential.id,
+      },
+      cacheMarker: (ttl) => mapper.cacheMarker(ttl, entry),
+      org: { organizationId: ctx.organizationId, credential: loaded },
+    };
+  }
+
   /** The catalog entry serving `ctx`: `servingForSelection` decides
    *  (#1179); this adds the warning when a saved choice falls back. */
   private static servingEntry(ctx: AiCallContext): AiCatalogEntry {
     // `null` (a run that follows the default) serves like no selection.
-    const selection = ctx.selection ?? undefined;
+    // Only a platform selection reaches here.
+    const selection = (ctx.selection ?? undefined) as
+      | AiPlatformSelection
+      | undefined;
     const { entry, fallback } = servingForSelection(
       ctx.role,
       selection,
@@ -641,23 +822,55 @@ export class AiService {
     return entry;
   }
 
-  /** Classify any caught model error. Idempotent on an AiCallError. */
-  static toAiCallError(role: AiModelRole, err: unknown): AiCallError {
+  /** Classify any caught model error. Idempotent on an AiCallError. Pass
+   *  the call's attribution so a failure on the org's own account (#1181)
+   *  reads as that account's, e.g. a stream's error. */
+  static toAiCallError(
+    role: AiModelRole,
+    err: unknown,
+    attribution?: AiAttribution
+  ): AiCallError {
     if (err instanceof AiCallError) return err;
+    if (attribution?.account === "org") {
+      const reason = orgRejection(err);
+      if (reason) {
+        return new AiCallError(
+          role,
+          "org_credential_rejected",
+          { cause: err },
+          { provider: attribution.provider, reason }
+        );
+      }
+    }
     return new AiCallError(role, classify(err), { cause: err });
   }
 
   /** As toAiCallError, but a failure after the caller aborted its own signal
-   *  is `cancelled`, not a timeout. */
+   *  is `cancelled`, not a timeout. On the org's account, a refused key
+   *  marks the credential rejected (best-effort, #1181). */
   private static failure(
     role: AiModelRole,
     err: unknown,
-    callerSignal: AbortSignal | undefined
+    callerSignal: AbortSignal | undefined,
+    resolved?: Pick<ResolvedModel, "attribution" | "org">
   ): AiCallError {
     if (callerSignal?.aborted && !(err instanceof AiCallError)) {
       return new AiCallError(role, "cancelled", { cause: err });
     }
-    return AiService.toAiCallError(role, err);
+    const error = AiService.toAiCallError(role, err, resolved?.attribution);
+    const org = resolved?.org;
+    if (
+      org?.organizationId &&
+      error.kind === "org_credential_rejected" &&
+      error.rejection?.reason === "invalid_key"
+    ) {
+      AiModelSelectionService.markCredentialRejected(
+        org.organizationId,
+        org.credential,
+        "invalid_key"
+      );
+    }
+    return error;
   }
 
   /** Streams a multi-step call (the agent loop). Returns synchronously, so
@@ -681,8 +894,12 @@ export class AiService {
       selection,
       ...callArgs
     } = args;
-    const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({ role, organizationId, selection });
+    const resolved = AiService.resolveModel({
+      role,
+      organizationId,
+      selection,
+    });
+    const { model, callSettings, attribution, cacheMarker } = resolved;
     const cached = applyCachePlan(
       role,
       callArgs,
@@ -750,7 +967,7 @@ export class AiService {
         logError(
           attribution,
           organizationId,
-          AiService.failure(role, event.error, rest.abortSignal).kind,
+          AiService.failure(role, event.error, rest.abortSignal, resolved).kind,
           event.error,
           started
         );
@@ -768,16 +985,16 @@ export class AiService {
     attribution: AiAttribution;
   }> {
     const { role, organizationId, abortSignal, selection, ...callArgs } = args;
-    const { model, callSettings, attribution, cacheMarker } =
-      AiService.resolveModel({
-        role,
+    const resolved = AiService.resolveModel({
+      role,
+      organizationId,
+      selection: await AiModelSelectionService.orLoad(
+        selection,
         organizationId,
-        selection: await AiModelSelectionService.orLoad(
-          selection,
-          organizationId,
-          role
-        ),
-      });
+        role
+      ),
+    });
+    const { model, callSettings, attribution, cacheMarker } = resolved;
     const { timeout, providerOptions, ...settings } = callSettings;
     const cached = applyCachePlan(
       role,
@@ -807,7 +1024,7 @@ export class AiService {
       );
       return { result, attribution };
     } catch (err) {
-      const error = AiService.failure(role, err, abortSignal);
+      const error = AiService.failure(role, err, abortSignal, resolved);
       logError(attribution, organizationId, error.kind, err, started);
       throw error;
     } finally {
@@ -830,7 +1047,7 @@ export class AiService {
     attribution: AiAttribution;
   }> {
     const { role, organizationId, abortSignal, schema, prompt, system } = args;
-    const { model, callSettings, attribution } = AiService.resolveModel({
+    const resolved = AiService.resolveModel({
       role,
       organizationId,
       selection: await AiModelSelectionService.orLoad(
@@ -839,6 +1056,7 @@ export class AiService {
         role
       ),
     });
+    const { model, callSettings, attribution } = resolved;
     const { timeout, ...settings } = callSettings;
     const limit = withTimeout(totalTimeoutMs(timeout), abortSignal);
     const started = Date.now();
@@ -857,7 +1075,7 @@ export class AiService {
         attribution,
       };
     } catch (err) {
-      const error = AiService.failure(role, err, abortSignal);
+      const error = AiService.failure(role, err, abortSignal, resolved);
       logError(attribution, organizationId, error.kind, err, started);
       throw error;
     } finally {

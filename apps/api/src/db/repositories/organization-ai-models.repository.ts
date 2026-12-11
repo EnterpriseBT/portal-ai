@@ -31,6 +31,8 @@ export type OrganizationAiModelRow = typeof organizationAiModels.$inferSelect;
 export interface AiModelChoiceWrite {
   modelId: string;
   account: AiAccount;
+  /** Set exactly when `account` is "org" (#1181). */
+  credentialId?: string;
 }
 
 export class OrganizationAiModelsRepository extends Repository<
@@ -85,6 +87,8 @@ export class OrganizationAiModelsRepository extends Repository<
         role,
         modelId: choice.modelId,
         account: choice.account,
+        // #1181: the org credential, exactly when the account is the org's.
+        credentialId: choice.credentialId ?? null,
       })
       .onConflictDoUpdate({
         target: [
@@ -95,6 +99,7 @@ export class OrganizationAiModelsRepository extends Repository<
         set: {
           modelId: choice.modelId,
           account: choice.account,
+          credentialId: choice.credentialId ?? null,
           updated: now,
           updatedBy: actorId,
         },

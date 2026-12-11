@@ -90,9 +90,28 @@ describe("model attribution and selection vocabulary (#1179)", () => {
     });
   });
 
-  it("accounts are platform only until #1181, and roles parse from the registry", () => {
-    expect(AiAccountSchema.options).toEqual(["platform"]);
+  it("accounts are the platform's and the org's own (#1181), and roles parse from the registry", () => {
+    expect(AiAccountSchema.options).toEqual(["platform", "org"]);
     expect(AiModelRoleSchema.options).toEqual([...AI_MODEL_ROLES]);
+  });
+
+  it("toModelAttribution keeps the org account's name and drops the credential id (#1181)", () => {
+    expect(
+      toModelAttribution({
+        role: "agent",
+        modelId: "claude-sonnet-4-6",
+        displayName: "Claude Sonnet 4.6",
+        provider: "anthropic",
+        account: "org",
+        accountName: "Acme prod",
+        credentialId: "cred-1",
+      })
+    ).toEqual({
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "org",
+      accountName: "Acme prod",
+    });
   });
 
   it("ai_model.update is an audited action (case 12)", () => {

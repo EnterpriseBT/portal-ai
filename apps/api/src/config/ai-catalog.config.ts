@@ -758,30 +758,53 @@ export interface SelectionServing {
   entry: AiCatalogEntry;
   /** Null when the choice serves, or when there is no choice. */
   fallback: AiModelFallbackReason | null;
+  /** Set on the org's account (#1181) when the role can't run at all: it
+   *  never falls back to the platform's account. `entry` is then what would
+   *  run once the account is usable. */
+  failClosed?: true;
+}
+
+/** What an org-account choice is checked against (#1181). */
+export interface OrgAccountContext {
+  byoPolicy: AiByoPolicy;
+  /** The plan's `byoModelCredentials`. */
+  byoEntitled: boolean;
+  /** The credential the choice names; null when it is gone. */
+  credential: {
+    id: string;
+    provider: AiConnectionType;
+    status: "active" | "rejected";
+  } | null;
 }
 
 /**
  * The entry serving `role` for an org's saved choice under its tier list
  * (#1179). The choice serves when {@link tierEntriesForRole} admits it;
  * otherwise the role's default serves, with the first reason that applies:
- * `not_in_install` (an account other than the platform's, which this install
- * can't route until #1181; no such entry; byoOnly; or not offered for the
- * role), then `retired`, then `not_in_plan`. The resolver and the settings GET both
+ * `not_in_install` (no such entry, byoOnly, or not offered for the role),
+ * then `retired`, then `not_in_plan`. The resolver and the settings GET both
  * use it, so what GET reports is what the next call runs on.
+ *
+ * On the org's own account (#1181) the tier list doesn't apply and byoOnly
+ * entries are allowed; the install's BYO policy, the plan's entitlement, the
+ * entry and a live credential are checked in that order, and any failure
+ * fails closed (`credential_unavailable`). A retired choice serves the role's
+ * default on the same account when that default is the credential's
+ * provider, and fails closed otherwise.
  */
 export function servingForSelection(
   role: AiModelRole,
   selection: { modelId: string; account?: string } | undefined,
   allowed: AllowedModels,
   now: number = Date.now(),
-  config: AiConfig = getAiConfig()
+  config: AiConfig = getAiConfig(),
+  org?: OrgAccountContext
 ): SelectionServing {
   if (!selection) return { entry: roleEntry(role, config), fallback: null };
-  const entries = tierEntriesForRole(role, allowed, now, config);
-  // tierEntriesForRole always starts with the role default.
-  if (selection.account !== undefined && selection.account !== "platform") {
-    return { entry: entries[0], fallback: "not_in_install" };
+  if (selection.account === "org") {
+    return orgServing(role, selection.modelId, now, config, org);
   }
+  const entries = tierEntriesForRole(role, allowed, now, config);
   const chosen = entries.find((e) => e.id === selection.modelId);
   if (chosen) return { entry: chosen, fallback: null };
   // tierEntriesForRole always starts with the role default.
@@ -792,4 +815,40 @@ export function servingForSelection(
   }
   if (isRetired(listed, now)) return { entry, fallback: "retired" };
   return { entry, fallback: "not_in_plan" };
+}
+
+function orgServing(
+  role: AiModelRole,
+  modelId: string,
+  now: number,
+  config: AiConfig,
+  org: OrgAccountContext | undefined
+): SelectionServing {
+  const roleDefault = roleEntry(role, config);
+  const listed = config.catalog.find(
+    (e) => e.id === modelId && e.roles.includes(role)
+  );
+  const closed: SelectionServing = {
+    entry: listed ?? roleDefault,
+    fallback: "credential_unavailable",
+    failClosed: true,
+  };
+  const credential = org?.credential;
+  if (
+    !org ||
+    !org.byoPolicy.enabled ||
+    !org.byoEntitled ||
+    !credential ||
+    !org.byoPolicy.connectionTypes.includes(credential.provider) ||
+    !listed ||
+    entryConnection(listed, config).type !== credential.provider ||
+    credential.status !== "active"
+  ) {
+    return closed;
+  }
+  if (!isRetired(listed, now)) return { entry: listed, fallback: null };
+  if (entryConnection(roleDefault, config).type === credential.provider) {
+    return { entry: roleDefault, fallback: "retired" };
+  }
+  return { ...closed, entry: roleDefault };
 }

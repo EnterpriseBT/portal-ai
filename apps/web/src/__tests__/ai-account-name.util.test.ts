@@ -23,4 +23,17 @@ describe("aiAccountName", () => {
       "your organization's install"
     );
   });
+
+  it("names the org's own account by the name the org gave it (#1181)", () => {
+    const hosted = readRuntimeConfig({});
+    const residency = readRuntimeConfig({
+      DEPLOY_MODE: "residency",
+      AI_PLATFORM_ACCOUNT_NAME: "Acme IT",
+    });
+    expect(aiAccountName("org", hosted, "Acme prod")).toBe("Acme prod");
+    expect(aiAccountName("org", residency, "Acme prod")).toBe("Acme prod");
+    expect(aiAccountName("org", hosted, null)).toBe(
+      "your organization's account"
+    );
+  });
 });

@@ -256,8 +256,8 @@ export const AiModelsSection: React.FC = () => {
 
   const config = getRuntimeConfig();
   const roles = query.data
-    ? toAiModelRoleViews(query.data, (account) =>
-        aiAccountName(account, config)
+    ? toAiModelRoleViews(query.data, (account, orgAccountName) =>
+        aiAccountName(account, config, orgAccountName)
       )
     : undefined;
 

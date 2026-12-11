@@ -1,5 +1,6 @@
 import { Router, Response, NextFunction } from "express";
 import { createLogger } from "../utils/logger.util.js";
+import { AiCallError } from "../services/ai.service.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { DbService } from "../services/db.service.js";
@@ -392,8 +393,11 @@ portalEventsRouter.get(
       // #687: a 500's message is the caught error's text (possibly SQL), so
       // it stays in the log, like on a JSON response; other ApiErrors carry
       // copy written for the user.
+      // An AiCallError's message is fixed copy too: e.g. an agent set to the
+      // org's own provider account that can't be used (#1181).
       const message =
-        error instanceof ApiError && (error.status ?? 500) !== 500
+        (error instanceof ApiError && (error.status ?? 500) !== 500) ||
+        error instanceof AiCallError
           ? error.message
           : "Failed to stream portal response";
 

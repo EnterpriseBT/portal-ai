@@ -29,6 +29,7 @@ import {
   roleEntry,
   setAiConfigForTesting,
   servingForSelection,
+  type OrgAccountContext,
   setTierModelWarnerForTesting,
   tierEntriesForRole,
   type AiCapabilities,
@@ -1026,18 +1027,16 @@ describe("servingForSelection (#1179)", () => {
     });
   });
 
-  it("falls back with not_in_install for a choice on an account other than the platform's (#1179 adversarial)", () => {
-    const { entry: e, fallback } = servingForSelection(
+  it("fails closed for the org's account without its context (#1181)", () => {
+    const serving = servingForSelection(
       "agent",
       { modelId: OPUS, account: "org" },
       { agent: [OPUS] },
       NOW,
       config
     );
-    expect({ id: e.id, fallback }).toEqual({
-      id: SONNET,
-      fallback: "not_in_install",
-    });
+    expect(serving.fallback).toBe("credential_unavailable");
+    expect(serving.failClosed).toBe(true);
   });
 
   it("falls back with retired for a retired entry, even when the plan lists it (case 17)", () => {
@@ -1114,5 +1113,136 @@ describe("orgEntriesForRole / orgEntriesForProvider (#1181)", () => {
     expect(
       orgEntriesForProvider("bedrock", NOW, config).map((e) => e.id)
     ).toEqual(["claude-bedrock", "bedrock-byo", "bedrock-setup"]);
+  });
+});
+
+describe("servingForSelection on the org's account (#1181)", () => {
+  const SONNET = "claude-sonnet-4-6";
+  const OPUS = "claude-opus-4-8";
+  const config = resolveAiConfig(
+    withCatalog([
+      ...DEFAULT_CATALOG,
+      entry({
+        id: "gone",
+        connection: "anthropic",
+        deprecated: { retiresOn: "2026-12-08" },
+      }),
+      entry({ id: "theirs", connection: "anthropic", byoOnly: true }),
+      entry({
+        id: "setup-only",
+        connection: "anthropic",
+        roles: ["api_field_classifier"],
+      }),
+    ]),
+    NOW
+  ).config;
+  const ok: OrgAccountContext = {
+    byoPolicy: { enabled: true, connectionTypes: ["anthropic"] },
+    byoEntitled: true,
+    credential: { id: "cred-1", provider: "anthropic", status: "active" },
+  };
+  const serve = (
+    modelId: string,
+    org: OrgAccountContext | undefined = ok,
+    cfg = config
+  ) => {
+    const s = servingForSelection(
+      "agent",
+      { modelId, account: "org" },
+      {},
+      NOW,
+      cfg,
+      org
+    );
+    return { id: s.entry.id, fallback: s.fallback, failClosed: s.failClosed };
+  };
+  const closed = { fallback: "credential_unavailable", failClosed: true };
+
+  it("serves the chosen entry, byoOnly included, ignoring the tier list", () => {
+    expect(serve(OPUS)).toEqual({
+      id: OPUS,
+      fallback: null,
+      failClosed: undefined,
+    });
+    expect(serve("theirs")).toEqual({
+      id: "theirs",
+      fallback: null,
+      failClosed: undefined,
+    });
+  });
+
+  it("fails closed when the install's policy is off or leaves the provider out", () => {
+    expect(
+      serve(OPUS, { ...ok, byoPolicy: { enabled: false, connectionTypes: [] } })
+    ).toMatchObject(closed);
+    expect(
+      serve(OPUS, {
+        ...ok,
+        byoPolicy: { enabled: true, connectionTypes: ["bedrock"] },
+      })
+    ).toMatchObject(closed);
+  });
+
+  it("fails closed without the plan's entitlement", () => {
+    expect(serve(OPUS, { ...ok, byoEntitled: false })).toMatchObject(closed);
+  });
+
+  it("fails closed on a missing or rejected credential", () => {
+    expect(serve(OPUS, { ...ok, credential: null })).toMatchObject(closed);
+    expect(
+      serve(OPUS, {
+        ...ok,
+        credential: { ...ok.credential!, status: "rejected" },
+      })
+    ).toMatchObject(closed);
+  });
+
+  it("fails closed on an unknown entry, one not for the role, or another provider's", () => {
+    expect(serve("nope")).toMatchObject(closed);
+    expect(serve("setup-only")).toMatchObject(closed);
+    expect(
+      serve(OPUS, {
+        ...ok,
+        byoPolicy: { enabled: true, connectionTypes: ["anthropic", "bedrock"] },
+        credential: { ...ok.credential!, provider: "bedrock" },
+      })
+    ).toMatchObject(closed);
+  });
+
+  it("a retired choice serves the role default on the same account when the provider matches", () => {
+    expect(serve("gone")).toEqual({
+      id: SONNET,
+      fallback: "retired",
+      failClosed: undefined,
+    });
+  });
+
+  it("a retired choice fails closed when the role default is another provider's", () => {
+    const cfg = resolveAiConfig(
+      {
+        ...TWO_CONNECTIONS,
+        AI_MODEL_CATALOG: JSON.stringify([
+          ...JSON.parse(TWO_CONNECTIONS.AI_MODEL_CATALOG!),
+          entry({
+            id: "bedrock-gone",
+            connection: "aws",
+            model: "us.anthropic.claude-3",
+            deprecated: { retiresOn: "2026-12-01" },
+          }),
+        ]),
+      },
+      NOW
+    ).config;
+    expect(
+      serve(
+        "bedrock-gone",
+        {
+          ...ok,
+          byoPolicy: { enabled: true, connectionTypes: ["bedrock"] },
+          credential: { ...ok.credential!, provider: "bedrock" },
+        },
+        cfg
+      )
+    ).toMatchObject(closed);
   });
 });

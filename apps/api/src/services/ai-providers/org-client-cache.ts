@@ -14,7 +14,11 @@
  * Azure's resource (clearing an operator base URL), Vertex's project and
  * location.
  */
-import type { LanguageModel } from "ai";
+import {
+  wrapLanguageModel,
+  type LanguageModel,
+  type LanguageModelMiddleware,
+} from "ai";
 
 import type { AiConnectionType } from "@portalai/core/registries";
 
@@ -26,6 +30,10 @@ import {
   type AiConnection,
 } from "../../config/ai-catalog.config.js";
 import type { AiCredentialSecrets } from "../../utils/ai-credential-fields.util.js";
+import {
+  redactSecrets,
+  secretValues,
+} from "../../utils/secret-redaction.util.js";
 import { providerAdapter, testBuildOptions } from "./provider-registry.js";
 import type { ModelFactory } from "./types.js";
 
@@ -140,6 +148,53 @@ export function orgBuildInputs(
 
 const factories = new Map<string, ModelFactory>();
 
+/**
+ * The model with every error it throws or streams scrubbed of the
+ * credential's secrets, in place, before the SDK, a log line, a caller or
+ * a tool result sees it (#1181): a provider may echo the key it refused.
+ */
+function scrubbing(
+  model: LanguageModel,
+  secrets: AiCredentialSecrets
+): LanguageModel {
+  if (typeof model === "string") return model;
+  const values = secretValues(secrets);
+  const scrub = (err: unknown) => redactSecrets(err, values);
+  const middleware: LanguageModelMiddleware = {
+    specificationVersion: "v3",
+    wrapGenerate: async ({ doGenerate }) => {
+      try {
+        return await doGenerate();
+      } catch (err) {
+        throw scrub(err);
+      }
+    },
+    wrapStream: async ({ doStream }) => {
+      let result;
+      try {
+        result = await doStream();
+      } catch (err) {
+        throw scrub(err);
+      }
+      return {
+        ...result,
+        stream: result.stream.pipeThrough(
+          new TransformStream({
+            transform(part, controller) {
+              if (part.type === "error") scrub(part.error);
+              controller.enqueue(part);
+            },
+          })
+        ),
+      };
+    },
+  };
+  return wrapLanguageModel({
+    model: model as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware,
+  });
+}
+
 export class OrgClientCache {
   static readonly MAX = 500;
 
@@ -172,7 +227,7 @@ export class OrgClientCache {
         factories.delete(factories.keys().next().value!);
       }
     }
-    return factory(entry.model);
+    return scrubbing(factory(entry.model), credential.secrets);
   }
 
   /** A one-off model for a credential that isn't saved yet (the save-time
@@ -186,11 +241,14 @@ export class OrgClientCache {
       entryConnection(entry, config),
       credential
     );
-    return providerAdapter(connection.type).build(connection, {
-      env,
-      structuredOutput: entry.capabilities.structuredOutput,
-      ...testBuildOptions(),
-    })(entry.model);
+    return scrubbing(
+      providerAdapter(connection.type).build(connection, {
+        env,
+        structuredOutput: entry.capabilities.structuredOutput,
+        ...testBuildOptions(),
+      })(entry.model),
+      credential.secrets
+    );
   }
 
   /** Drops every client built for the credential (Replace, delete). */

@@ -100,9 +100,6 @@ export enum ApiCode {
   ORGANIZATION_AI_MODELS_UPDATE_FAILED = "ORGANIZATION_AI_MODELS_UPDATE_FAILED",
 
   // AI model settings (#1179)
-  /** A selection names an account this install can't serve yet (only the
-   *  platform's account until own-account keys ship). 400. */
-  AI_MODEL_ACCOUNT_UNSUPPORTED = "AI_MODEL_ACCOUNT_UNSUPPORTED",
   /** A selection names a model this install doesn't offer for the feature:
    *  unknown, own-account only, not offered for the role, or retired. 400. */
   AI_MODEL_NOT_AVAILABLE = "AI_MODEL_NOT_AVAILABLE",

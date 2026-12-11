@@ -60,10 +60,16 @@ const agent: OrganizationAiModelRole = {
   sends: "Your messages in the portal.",
   default: SONNET,
   selected: null,
-  effective: { ...SONNET, account: "platform" },
+  effective: {
+    ...SONNET,
+    account: "platform",
+    credentialId: null,
+    accountName: null,
+  },
   fallback: null,
   choices: [SONNET, OPUS],
   excluded: [],
+  orgChoices: [],
 };
 const PAYLOAD: OrganizationAiModelsGetResponsePayload = { roles: [agent] };
 

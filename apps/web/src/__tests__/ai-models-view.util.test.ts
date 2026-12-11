@@ -119,10 +119,13 @@ describe("toAiModelRoleViews (#1180)", () => {
     effective: {
       ...choice("sonnet", "Claude Sonnet 4.6"),
       account: "platform",
+      credentialId: null,
+      accountName: null,
     },
     fallback: null,
     choices: [choice("sonnet", "Claude Sonnet 4.6")],
     excluded: [choice("gpt", "GPT-5", "openai")],
+    orgChoices: [],
     ...over,
   });
   const payload = (
@@ -150,6 +153,8 @@ describe("toAiModelRoleViews (#1180)", () => {
           selected: {
             modelId: "opus",
             account: "platform",
+            credentialId: null,
+            accountName: null,
             displayName: "Claude Opus 4.8",
           },
           fallback: { reason: "not_in_plan" },
@@ -169,6 +174,8 @@ describe("toAiModelRoleViews (#1180)", () => {
           selected: {
             modelId: "old-model",
             account: "platform",
+            credentialId: null,
+            accountName: null,
             displayName: null,
           },
           fallback: { reason: "not_in_install" },

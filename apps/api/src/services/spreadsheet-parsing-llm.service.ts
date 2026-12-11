@@ -20,11 +20,7 @@ import type { AiAttribution } from "@portalai/core/registries";
 
 type ClassifierResponse = LlmBridge.ClassifierResponse;
 
-import {
-  AiCallError,
-  AiService,
-  type AiPlatformSelection,
-} from "./ai.service.js";
+import { AiCallError, AiService, type AiSelection } from "./ai.service.js";
 import { createLogger } from "../utils/logger.util.js";
 
 export interface CreateInterpretDepsOptions {
@@ -52,7 +48,7 @@ export interface CreateInterpretDepsOptions {
   /** #1179: the org's model choice, loaded once for the whole interpret
    *  (`null`: the role's default), so the run reads it once and serves one
    *  model throughout. Absent: each call loads it. */
-  selection?: AiPlatformSelection | null;
+  selection?: AiSelection | null;
 }
 
 export class LlmResponseError extends Error {
