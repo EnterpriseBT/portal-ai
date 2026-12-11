@@ -1,3 +1,4 @@
+import React from "react";
 import { jest } from "@jest/globals";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -74,6 +75,15 @@ const mutation = {
 
 jest.unstable_mockModule("@tanstack/react-router", () => ({
   useNavigate: () => jest.fn(),
+  // #1180: the interpret result's model label links to Settings.
+  Link: React.forwardRef<
+    HTMLAnchorElement,
+    { to: string; hash?: string; children?: React.ReactNode }
+  >(({ to, hash, children, ...rest }, ref) => (
+    <a ref={ref} href={hash ? `${to}#${hash}` : to} {...rest}>
+      {children}
+    </a>
+  )),
 }));
 jest.unstable_mockModule("../utils/use-running-job-subscriptions.util", () => ({
   useRunningJobSubscriptions: () => undefined,
