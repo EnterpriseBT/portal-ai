@@ -56,6 +56,11 @@ import ExtensionIcon from "@mui/icons-material/Extension";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import PortalIcon from "../assets/icons/portal.svg";
+import AnthropicIcon from "../assets/icons/anthropic.svg";
+import OpenAIIcon from "../assets/icons/openai.svg";
+import BedrockIcon from "../assets/icons/bedrock.svg";
+import AzureIcon from "../assets/icons/azure.svg";
+import VertexIcon from "../assets/icons/vertex.svg";
 
 export enum IconName {
   Home = "home",
@@ -114,7 +119,36 @@ export enum IconName {
   Portal = "portal",
   Add = "add",
   ArrowDropDown = "arrow_drop_down",
+  // #1269: the AI providers' official marks (sources and terms:
+  // assets/icons/PROVIDER_LOGOS.md)
+  Anthropic = "anthropic",
+  OpenAI = "openai",
+  Bedrock = "bedrock",
+  Azure = "azure",
+  Vertex = "vertex",
 }
+
+/**
+ * The AI providers' official marks (#1269). `vite/client` types a `*.svg`
+ * import as its URL, but svgr turns each file into a component at build
+ * time (as it does for `heart.svg` and `portal.svg`), so these are typed as
+ * the components they are, to take a size.
+ */
+type SvgMark = React.FC<React.SVGProps<SVGSVGElement>>;
+const PROVIDER_MARKS = {
+  [IconName.Anthropic]: AnthropicIcon,
+  [IconName.OpenAI]: OpenAIIcon,
+  [IconName.Bedrock]: BedrockIcon,
+  [IconName.Azure]: AzureIcon,
+  [IconName.Vertex]: VertexIcon,
+} as unknown as Record<
+  | IconName.Anthropic
+  | IconName.OpenAI
+  | IconName.Bedrock
+  | IconName.Azure
+  | IconName.Vertex,
+  SvgMark
+>;
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
   /**
@@ -249,6 +283,20 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
             <PortalIcon />
           </MuiSvgIcon>
         );
+      // #1269: a brand file keeps its own viewBox and fills the 24-unit
+      // box, so it sizes like every other icon without editing the artwork.
+      case IconName.Anthropic:
+      case IconName.OpenAI:
+      case IconName.Bedrock:
+      case IconName.Azure:
+      case IconName.Vertex: {
+        const Mark = PROVIDER_MARKS[name];
+        return (
+          <MuiSvgIcon ref={ref} {...props}>
+            <Mark width="100%" height="100%" />
+          </MuiSvgIcon>
+        );
+      }
       default:
         // If no name is provided or the name doesn't match, render children as a custom icon
         throw new Error(

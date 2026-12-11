@@ -60,6 +60,45 @@ describe("Icon Component", () => {
     await expectNoAxeViolations(container);
   });
 
+  // #1269: the AI providers' official marks, drawn from the brand files at
+  // their own proportions inside the icon box.
+  describe("the AI provider marks", () => {
+    const PROVIDER_ICONS = [
+      IconName.Anthropic,
+      IconName.OpenAI,
+      IconName.Bedrock,
+      IconName.Azure,
+      IconName.Vertex,
+    ];
+
+    it.each(PROVIDER_ICONS)("%s fills the icon box", (name) => {
+      render(<Icon name={name} data-testid="mark" />);
+      const icon = screen.getByTestId("mark");
+      expect(icon).toHaveClass("MuiSvgIcon-root");
+      const mark = icon.querySelector("svg")!;
+      expect(mark).toHaveAttribute("width", "100%");
+      expect(mark).toHaveAttribute("height", "100%");
+    });
+
+    it.each(PROVIDER_ICONS)("%s forwards its ref", (name) => {
+      const ref = React.createRef<SVGSVGElement>();
+      render(<Icon ref={ref} name={name} />);
+      expect(ref.current).toBeInstanceOf(SVGSVGElement);
+      expect(ref.current).toHaveClass("MuiSvgIcon-root");
+    });
+
+    it("has no axe violations as decoration", async () => {
+      const { container } = render(
+        <>
+          {PROVIDER_ICONS.map((name) => (
+            <Icon key={name} name={name} aria-hidden />
+          ))}
+        </>
+      );
+      await expectNoAxeViolations(container);
+    });
+  });
+
   // #1079: a filled star always means a favorite, so it's the brand yellow
   // (palette.favorite) everywhere unless a caller says otherwise.
   describe("the favorite star", () => {
