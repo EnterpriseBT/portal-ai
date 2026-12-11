@@ -15,15 +15,24 @@ import { nameField } from "./text-limits.contract.js";
  * it rather than a value the route drops.
  */
 
-const secret = z.string().trim().min(1).max(4096);
+/** A required secret; `missing` is what the form and the API's 400 say
+ *  when it's empty. */
+const secret = (missing: string) =>
+  z
+    .string()
+    .trim()
+    .min(1, missing)
+    .max(4096, "That's longer than any key we accept");
 const name = nameField("Name");
+const PROVIDER = { error: "Choose a provider" };
 
-const apiKeyFields = { apiKey: secret };
+const apiKeyFields = { apiKey: secret("Enter the key") };
 const azureFields = {
-  apiKey: secret,
+  apiKey: secret("Enter the key"),
   /** The Azure OpenAI resource: `https://<resourceName>.openai.azure.com`. */
   resourceName: z
     .string()
+    .min(1, "Enter the resource name")
     .regex(
       /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]$/,
       "Use the resource name only, in lowercase letters, numbers and hyphens"
@@ -33,39 +42,52 @@ const bedrockFields = {
   accessKeyId: z
     .string()
     .trim()
+    .min(1, "Enter the access key ID")
     .regex(/^[A-Z0-9]{16,128}$/, "That isn't an AWS access key ID"),
-  secretAccessKey: secret,
+  secretAccessKey: secret("Enter the secret access key"),
   region: z
     .string()
+    .min(1, "Enter the region")
     .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, "Use an AWS region, such as us-east-1"),
 };
 const vertexFields = {
   /** The service account key file's contents; parsed by the API. */
-  serviceAccountJson: z.string().trim().min(2).max(16_384),
+  serviceAccountJson: z
+    .string()
+    .trim()
+    .min(2, "Add the service account key file")
+    .max(16_384, "That's larger than a service account key file"),
   location: z
     .string()
+    .min(1, "Enter the location")
     .regex(
       /^[a-z]+(-[a-z0-9]+)+$/,
       "Use a Google Cloud location, such as us-central1"
     ),
 };
 
-export const AiCredentialCreateBodySchema = z.discriminatedUnion("provider", [
-  z
-    .object({ provider: z.literal("anthropic"), name, ...apiKeyFields })
-    .strict(),
-  z.object({ provider: z.literal("openai"), name, ...apiKeyFields }).strict(),
-  z
-    .object({
-      provider: z.literal("openai-compatible"),
-      name,
-      ...apiKeyFields,
-    })
-    .strict(),
-  z.object({ provider: z.literal("azure"), name, ...azureFields }).strict(),
-  z.object({ provider: z.literal("bedrock"), name, ...bedrockFields }).strict(),
-  z.object({ provider: z.literal("vertex"), name, ...vertexFields }).strict(),
-]);
+export const AiCredentialCreateBodySchema = z.discriminatedUnion(
+  "provider",
+  [
+    z
+      .object({ provider: z.literal("anthropic"), name, ...apiKeyFields })
+      .strict(),
+    z.object({ provider: z.literal("openai"), name, ...apiKeyFields }).strict(),
+    z
+      .object({
+        provider: z.literal("openai-compatible"),
+        name,
+        ...apiKeyFields,
+      })
+      .strict(),
+    z.object({ provider: z.literal("azure"), name, ...azureFields }).strict(),
+    z
+      .object({ provider: z.literal("bedrock"), name, ...bedrockFields })
+      .strict(),
+    z.object({ provider: z.literal("vertex"), name, ...vertexFields }).strict(),
+  ],
+  PROVIDER
+);
 export type AiCredentialCreateBody = z.infer<
   typeof AiCredentialCreateBodySchema
 >;
@@ -73,16 +95,20 @@ export type AiCredentialCreateBody = z.infer<
 /** Replace keeps the credential's provider and name: the same secret and
  *  setting fields as create, without `name`. `provider` must match the
  *  stored one (the route checks). */
-export const AiCredentialReplaceBodySchema = z.discriminatedUnion("provider", [
-  z.object({ provider: z.literal("anthropic"), ...apiKeyFields }).strict(),
-  z.object({ provider: z.literal("openai"), ...apiKeyFields }).strict(),
-  z
-    .object({ provider: z.literal("openai-compatible"), ...apiKeyFields })
-    .strict(),
-  z.object({ provider: z.literal("azure"), ...azureFields }).strict(),
-  z.object({ provider: z.literal("bedrock"), ...bedrockFields }).strict(),
-  z.object({ provider: z.literal("vertex"), ...vertexFields }).strict(),
-]);
+export const AiCredentialReplaceBodySchema = z.discriminatedUnion(
+  "provider",
+  [
+    z.object({ provider: z.literal("anthropic"), ...apiKeyFields }).strict(),
+    z.object({ provider: z.literal("openai"), ...apiKeyFields }).strict(),
+    z
+      .object({ provider: z.literal("openai-compatible"), ...apiKeyFields })
+      .strict(),
+    z.object({ provider: z.literal("azure"), ...azureFields }).strict(),
+    z.object({ provider: z.literal("bedrock"), ...bedrockFields }).strict(),
+    z.object({ provider: z.literal("vertex"), ...vertexFields }).strict(),
+  ],
+  PROVIDER
+);
 export type AiCredentialReplaceBody = z.infer<
   typeof AiCredentialReplaceBodySchema
 >;

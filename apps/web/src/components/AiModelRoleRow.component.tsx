@@ -1,11 +1,18 @@
 import React from "react";
 
-import { FooterCard, Typography } from "@portalai/core/ui";
+import {
+  FooterCard,
+  Select,
+  StatusMessage,
+  Typography,
+} from "@portalai/core/ui";
 
 import { AiModelPickerUI } from "./AiModelPicker.component";
 import {
   FALLBACK_REASONS,
   fallbackLabel,
+  isPaused,
+  type AiModelOption,
   type AiModelRoleView,
 } from "../utils/ai-models-view.util";
 
@@ -22,7 +29,19 @@ export interface AiModelRoleRowUIProps {
   /** Lets the section move focus to the row's picker. */
   pickerRef?: React.Ref<{ focus: () => void }>;
   onChange: (modelId: string | null) => void;
+  /** The accounts the role can run on (#1181): the platform's (id null)
+   *  first, then the org's own. The selector shows only when there's a
+   *  choice. */
+  accountOptions?: { id: string | null; name: string }[];
+  /** The account chosen: the pending edit, else the saved one. */
+  accountValue?: string | null;
+  /** The models the chosen org account can run; unset on the platform's. */
+  accountModels?: AiModelOption[];
+  onAccountChange?: (credentialId: string | null) => void;
 }
+
+/** The account selector's value for the platform's account. */
+const PLATFORM = "__platform__";
 
 /**
  * One role in Settings → AI models (#1178), as a card in its group's grid
@@ -39,14 +58,47 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   upgradeAction,
   pickerRef,
   onChange,
+  accountOptions = [],
+  accountValue = null,
+  accountModels,
+  onAccountChange,
 }) => {
-  const runsOn = view.fallback
-    ? `${view.effective.displayName}, ${fallbackLabel(view.fallback)}`
-    : view.effective.displayName;
+  const paused = isPaused(view);
+  const runsOn = paused
+    ? "Paused"
+    : view.fallback
+      ? `Runs on ${view.effective.displayName}, ${fallbackLabel(view.fallback)}`
+      : `Runs on ${view.effective.displayName}`;
   return (
     <FooterCard
       footer={
         <>
+          {accountOptions.length > 1 ? (
+            <Select
+              label={`${view.name} account`}
+              fullWidth
+              value={accountValue ?? PLATFORM}
+              options={accountOptions.map((a) => ({
+                value: a.id ?? PLATFORM,
+                label: a.name,
+              }))}
+              onChange={(e) => {
+                const picked = String(e.target.value);
+                onAccountChange?.(picked === PLATFORM ? null : picked);
+              }}
+              slotProps={{
+                input: { readOnly },
+                select: {
+                  SelectDisplayProps: {
+                    ...(readOnly ? { "aria-readonly": true } : {}),
+                    ...(readOnly && readOnlyReasonId
+                      ? { "aria-describedby": readOnlyReasonId }
+                      : {}),
+                  },
+                },
+              }}
+            />
+          ) : null}
           <AiModelPickerUI
             label={`${view.name} model`}
             value={value}
@@ -61,10 +113,11 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
             }
             describedBy={readOnly ? readOnlyReasonId : undefined}
             inputRef={pickerRef}
+            accountModels={accountModels}
             onChange={onChange}
           />
           <Typography variant="body2">
-            Runs on {runsOn} · {view.accountName}
+            {runsOn} · {view.accountName}
           </Typography>
         </>
       }
@@ -78,7 +131,15 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
       <Typography variant="body2" color="text.secondary">
         Sends: {view.sends}
       </Typography>
-      {view.excluded.length > 0 && !readOnly ? upgradeAction : null}
+      {paused ? (
+        <StatusMessage
+          variant="error"
+          message={`AI is paused for ${view.name}: ${view.accountName} can't be used. Replace its key, or move this feature to another account.`}
+        />
+      ) : null}
+      {view.excluded.length > 0 && !readOnly && !accountModels
+        ? upgradeAction
+        : null}
     </FooterCard>
   );
 };

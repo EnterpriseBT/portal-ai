@@ -15,6 +15,15 @@ const mockRefetch = jest.fn();
 const mockMutateAsync = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockReset = jest.fn();
 const mockCurrent = jest.fn();
+// #1181: the provider accounts' calls.
+const mockList = jest.fn();
+const mockCreate = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockReplace = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockRemove = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+let removeState: { isPending: boolean; error: unknown } = {
+  isPending: false,
+  error: null,
+};
 let updateState: { isPending: boolean; error: unknown } = {
   isPending: false,
   error: null,
@@ -31,6 +40,26 @@ jest.unstable_mockModule("../api/sdk", () => ({
       }),
     },
     organizations: { current: mockCurrent },
+    aiCredentials: {
+      list: mockList,
+      create: () => ({
+        mutateAsync: mockCreate,
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+      replace: () => ({
+        mutateAsync: mockReplace,
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+      remove: () => ({
+        mutateAsync: mockRemove,
+        reset: jest.fn(),
+        ...removeState,
+      }),
+    },
   },
 }));
 
@@ -205,5 +234,234 @@ describe("AiModelsSection (#1180)", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByRole("dialog");
     expect(mockReset).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── #1181: Provider accounts ─────────────────────────────────────────
+
+const CREDENTIAL = {
+  id: "cred-1",
+  name: "Acme Anthropic key",
+  provider: "anthropic" as const,
+  region: null,
+  resourceName: null,
+  location: null,
+  project: null,
+  keyHint: "…4f2a",
+  status: "active" as const,
+  rejectedReason: null,
+  rejectedAt: null,
+  usedBy: [],
+  created: 1,
+  updated: null,
+};
+const ORG_AGENT: OrganizationAiModelRole = {
+  ...agent,
+  orgChoices: [SONNET, OPUS],
+};
+
+describe("AiModelsSection: provider accounts (#1181)", () => {
+  const user = userEvent.setup();
+
+  const listing = (over: Record<string, unknown> = {}) =>
+    mockList.mockReturnValue({
+      data: {
+        credentials: [CREDENTIAL],
+        providers: ["anthropic", "openai"],
+        entitled: true,
+        ...over,
+      },
+      error: null,
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    updateState = { isPending: false, error: null };
+    removeState = { isPending: false, error: null };
+    mockGet.mockReturnValue({
+      data: { roles: [ORG_AGENT] },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+    mockMutateAsync.mockResolvedValue(PAYLOAD);
+    withCaps({ "ai_model.write": true, "ai_credential.manage": true });
+    listing();
+  });
+
+  it("is hidden, and the list isn't read, without permission to manage provider accounts", () => {
+    withCaps({ "ai_model.write": true });
+    render(<AiModelsSection />);
+    expect(screen.queryByText("Provider accounts")).toBeNull();
+    expect(mockList).toHaveBeenCalledWith({ enabled: false });
+    expect(
+      screen.queryByRole("combobox", { name: "Portal agent account" })
+    ).toBeNull();
+  });
+
+  it("offers the upgrade when the plan doesn't include provider accounts", async () => {
+    listing({ credentials: [], entitled: false });
+    const { container } = render(<AiModelsSection />);
+    expect(
+      screen.getByText("Your plan doesn't include your own provider accounts.")
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add provider account" })
+    ).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it('saves a key, then moves the features picked in "Use this key for" onto it', async () => {
+    listing({ credentials: [] });
+    mockCreate.mockResolvedValue({ credential: CREDENTIAL });
+    render(<AiModelsSection />);
+    await user.click(
+      screen.getByRole("button", { name: "Add provider account" })
+    );
+    fireEvent.mouseDown(
+      await screen.findByRole("combobox", { name: /Provider/ })
+    );
+    fireEvent.click(screen.getByRole("option", { name: "Anthropic" }));
+    await user.type(screen.getByLabelText(/^Name/), "Acme Anthropic key");
+    await user.type(screen.getByLabelText(/^API key/), "sk-ant-1{Enter}");
+
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    const [body, options] = mockCreate.mock.calls[0] as [
+      unknown,
+      { invalidate: unknown[] },
+    ];
+    expect(body).toEqual({
+      provider: "anthropic",
+      name: "Acme Anthropic key",
+      apiKey: "sk-ant-1",
+    });
+    expect(options.invalidate).toEqual([
+      queryKeys.aiCredentials.root,
+      queryKeys.aiModels.root,
+      queryKeys.auditLog.root,
+    ]);
+    // Nothing moved yet: the next step asks which features use the key.
+    expect(mockMutateAsync).not.toHaveBeenCalled();
+    const step = await screen.findByRole("dialog", {
+      name: "Use Acme Anthropic key for",
+    });
+    expect(
+      screen.getByRole("checkbox", { name: "Portal agent" })
+    ).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Use for these" }));
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    expect(mockMutateAsync.mock.calls[0][0]).toEqual({
+      selections: {
+        agent: {
+          modelId: SONNET.modelId,
+          account: "org",
+          credentialId: "cred-1",
+        },
+      },
+    });
+    await waitFor(() => expect(step).not.toBeInTheDocument());
+  });
+
+  it("moves a feature to the org's account from its account selector", async () => {
+    render(<AiModelsSection />);
+    pick("Portal agent account", "Acme Anthropic key");
+    // On the account, the picker offers that account's models only.
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "Portal agent model" })
+    );
+    expect(screen.queryByRole("option", { name: /\(default\)/ })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "Claude Opus 4.8" }));
+    const dialog = await openConfirmAndSave(user);
+    expect(dialog).toHaveTextContent("on Acme Anthropic key");
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalledTimes(1));
+    expect(mockMutateAsync.mock.calls[0][0]).toEqual({
+      selections: {
+        agent: {
+          modelId: OPUS.modelId,
+          account: "org",
+          credentialId: "cred-1",
+        },
+      },
+    });
+  });
+
+  it("removing an account in use shows the refusal naming its features", async () => {
+    listing({ credentials: [{ ...CREDENTIAL, usedBy: ["agent"] }] });
+    const refusal = new ApiError(
+      "Portal agent runs on this provider account. Move it to another account first.",
+      "AI_CREDENTIAL_IN_USE",
+      409
+    );
+    removeState = { isPending: false, error: refusal };
+    mockRemove.mockRejectedValue(refusal);
+    render(<AiModelsSection />);
+    await user.click(
+      screen.getByRole("button", { name: "Remove Acme Anthropic key" })
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove Acme Anthropic key",
+    });
+    expect(dialog).toHaveTextContent("Portal agent runs on this account.");
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() =>
+      expect(mockRemove).toHaveBeenCalledWith(
+        { id: "cred-1" },
+        expect.anything()
+      )
+    );
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Move it to another account first."
+    );
+  });
+
+  it("says AI is paused, with the cause's copy, for a rejected key", () => {
+    listing({
+      credentials: [
+        {
+          ...CREDENTIAL,
+          status: "rejected",
+          rejectedReason: "out_of_credit",
+          usedBy: ["agent"],
+        },
+      ],
+    });
+    mockGet.mockReturnValue({
+      data: {
+        roles: [
+          {
+            ...ORG_AGENT,
+            selected: {
+              modelId: SONNET.modelId,
+              account: "org",
+              credentialId: "cred-1",
+              accountName: "Acme Anthropic key",
+              displayName: SONNET.displayName,
+            },
+            effective: {
+              ...SONNET,
+              account: "org",
+              credentialId: "cred-1",
+              accountName: "Acme Anthropic key",
+            },
+            fallback: { reason: "credential_unavailable" },
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
+    const { container } = render(<AiModelsSection />);
+    expect(container).toHaveTextContent(
+      "This key can't be used. The provider account is out of credit or over its quota. AI is paused for Portal agent until you replace it."
+    );
+    expect(container).toHaveTextContent(
+      "AI is paused for Portal agent: Acme Anthropic key can't be used."
+    );
+    // Paused isn't a fallback: no "Using the default model" notice.
+    expect(container).not.toHaveTextContent("Using the default model");
   });
 });

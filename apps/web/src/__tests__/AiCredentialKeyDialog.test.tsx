@@ -205,7 +205,6 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
     await user.type(screen.getByLabelText(/^API key/), "sk-new{Enter}");
     expect(onSubmit).toHaveBeenCalledWith({
       provider: "openai",
-      name: "Key B",
       apiKey: "sk-new",
     });
   });
@@ -235,10 +234,102 @@ describe("AiCredentialKeyDialogUI (#1178)", () => {
       dialog.querySelector('svg[data-provider="anthropic"]')
     ).not.toBeNull();
     await user.type(screen.getByLabelText(/^API key/), "sk-ant-new{Enter}");
+    // Replace keeps the name: the body carries the provider and its key.
     expect(onSubmit).toHaveBeenCalledWith({
       provider: "anthropic",
-      name: "Acme Anthropic key",
       apiKey: "sk-ant-new",
     });
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
+  });
+
+  const pickProvider = async (name: string) => {
+    fireEvent.mouseDown(
+      await screen.findByRole("combobox", { name: /Provider/ })
+    );
+    fireEvent.click(screen.getByRole("option", { name }));
+  };
+
+  it("asks for each provider's own fields, and switching provider drops the other's (#1181)", async () => {
+    render(<AiCredentialKeyDialogUI {...props} />);
+    await pickProvider("Amazon Bedrock");
+    expect(screen.getByLabelText(/^Access key ID/)).toBeRequired();
+    expect(screen.getByLabelText(/^Secret access key/)).toHaveAttribute(
+      "type",
+      "password"
+    );
+    expect(screen.getByLabelText(/^Region/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^API key/)).toBeNull();
+    await user.type(screen.getByLabelText(/^Secret access key/), "secret");
+
+    await pickProvider("Azure OpenAI");
+    expect(screen.getByLabelText(/^Resource name/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^API key/)).toHaveValue("");
+    expect(screen.queryByLabelText(/^Region/)).toBeNull();
+    await expectNoAxeViolations(screen.getByRole("dialog"));
+  });
+
+  it("shows the request contract's errors and submits only a valid body (#1181)", async () => {
+    const onSubmit = jest.fn();
+    render(<AiCredentialKeyDialogUI {...props} onSubmit={onSubmit} />);
+    await pickProvider("Amazon Bedrock");
+    await user.type(screen.getByLabelText(/^Name/), "Acme AWS");
+    await user.type(
+      screen.getByLabelText(/^Access key ID/),
+      "AKIAIOSFODNN7EXAMPLE"
+    );
+    await user.type(screen.getByLabelText(/^Secret access key/), "s3cret");
+    await user.type(screen.getByLabelText(/^Region/), "Virginia");
+    await user.click(screen.getByRole("button", { name: "Test and save" }));
+    expect(
+      await screen.findByText("Use an AWS region, such as us-east-1")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Region/)).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    await user.clear(screen.getByLabelText(/^Region/));
+    await user.type(screen.getByLabelText(/^Region/), "us-east-1{Enter}");
+    expect(onSubmit).toHaveBeenCalledWith({
+      provider: "bedrock",
+      name: "Acme AWS",
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "s3cret",
+      region: "us-east-1",
+    });
+  });
+
+  it("reads Vertex's service account key file into the body (#1181)", async () => {
+    const onSubmit = jest.fn();
+    render(<AiCredentialKeyDialogUI {...props} onSubmit={onSubmit} />);
+    await pickProvider("Google Vertex AI");
+    await user.type(screen.getByLabelText(/^Name/), "Acme GCP");
+    const json = '{"type":"service_account","project_id":"acme"}';
+    await user.upload(
+      screen.getByLabelText(/^Service account key file/),
+      new File([json], "acme-key.json", { type: "application/json" })
+    );
+    expect(await screen.findByText("Read acme-key.json")).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Location/), "us-central1{Enter}");
+    expect(onSubmit).toHaveBeenCalledWith({
+      provider: "vertex",
+      name: "Acme GCP",
+      serviceAccountJson: json,
+      location: "us-central1",
+    });
+  });
+
+  it("says a missing key file is needed (#1181)", async () => {
+    render(<AiCredentialKeyDialogUI {...props} />);
+    await pickProvider("Google Vertex AI");
+    await user.click(screen.getByRole("button", { name: "Test and save" }));
+    expect(
+      await screen.findByText("Add the service account key file")
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Service account key file/)).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
   });
 });

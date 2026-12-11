@@ -1,4 +1,5 @@
 import type {
+  AiCredential,
   AiModelChoice,
   AiModelFallbackReason,
   AiModelSelection,
@@ -25,6 +26,8 @@ export interface AiModelOption {
   retiresOn: string | null;
   /** The provider the model runs through, e.g. "Anthropic". */
   provider: string;
+  /** That provider's id, which matches it to the org's accounts (#1181). */
+  providerId: AiConnectionType;
 }
 
 export interface AiModelRoleView {
@@ -36,6 +39,9 @@ export interface AiModelRoleView {
   default: AiModelOption;
   /** The saved model; null when the role follows its default. */
   selectedModelId: string | null;
+  /** The org account the saved choice names; null on the platform's
+   *  (#1181). */
+  selectedCredentialId: string | null;
   /** The saved model's name, or its id once the catalog no longer lists it
    *  (#1180). Absent when nothing is saved. */
   selectedName?: string | null;
@@ -54,6 +60,9 @@ export interface AiModelRoleView {
   choices: AiModelOption[];
   /** Models the install offers for the role that the plan excludes. */
   excluded: AiModelOption[];
+  /** The models the role can run on the org's own accounts, each with the
+   *  provider that matches it to an account (#1181). */
+  orgChoices: AiModelOption[];
 }
 
 const toOption = (c: AiModelChoice): AiModelOption => ({
@@ -61,6 +70,7 @@ const toOption = (c: AiModelChoice): AiModelOption => ({
   displayName: c.displayName,
   retiresOn: c.retiresOn,
   provider: AI_PROVIDER_NAMES[c.provider],
+  providerId: c.provider,
 });
 
 /**
@@ -79,6 +89,7 @@ export function toAiModelRoleViews(
     sends: r.sends,
     default: toOption(r.default),
     selectedModelId: r.selected?.modelId ?? null,
+    selectedCredentialId: r.selected?.credentialId ?? null,
     selectedName: r.selected
       ? (r.selected.displayName ?? r.selected.modelId)
       : null,
@@ -89,6 +100,7 @@ export function toAiModelRoleViews(
     fallback: r.fallback?.reason ?? null,
     choices: r.choices.map(toOption),
     excluded: r.excluded.map(toOption),
+    orgChoices: r.orgChoices.map(toOption),
   }));
 }
 
@@ -124,6 +136,11 @@ export const FALLBACK_REASONS: Record<AiModelFallbackReason, string> = {
   credential_unavailable: "provider account unavailable",
 };
 
+/** A role whose org account can't serve it runs on nothing: AI is paused
+ *  for it until the account is fixed or the role moves (#1181). */
+export const isPaused = (view: AiModelRoleView) =>
+  view.fallback === "credential_unavailable";
+
 /** The label a role shows when a saved choice isn't serving (#1170). */
 export const fallbackLabel = (reason: AiModelFallbackReason) =>
   `default (${FALLBACK_REASONS[reason]})`;
@@ -134,6 +151,60 @@ export const fallbackLabel = (reason: AiModelFallbackReason) =>
  * when the operator changes the default; only null follows it (#1178).
  */
 export type AiModelDraft = Partial<Record<AiModelRole, string | null>>;
+
+/**
+ * A role's pending account change (#1181): an org credential's id, or null
+ * for the platform's account. A role absent here keeps its account while its
+ * model stays with the account's provider.
+ */
+export type AiAccountDraft = Partial<Record<AiModelRole, string | null>>;
+
+/** The org's accounts as the section needs them to name and match. */
+export interface AiAccountOption {
+  id: string;
+  name: string;
+  providerId: AiConnectionType;
+}
+
+/** The account a role's saved choice runs on: a credential id, or null. */
+const savedAccount = (view: AiModelRoleView) =>
+  view.selectedModelId !== null ? view.selectedCredentialId : null;
+
+/** The org accounts a role can move to: those whose provider has a model
+ *  for the role. Empty when the org has none, which hides the selector. */
+export function accountChoicesFor(
+  view: AiModelRoleView,
+  accounts: AiAccountOption[]
+): AiAccountOption[] {
+  const providers = new Set(view.orgChoices.map((o) => o.providerId));
+  return accounts.filter((a) => providers.has(a.providerId));
+}
+
+/** The models a role can run on one org account. */
+export const orgModelsFor = (
+  view: AiModelRoleView,
+  account: AiAccountOption | undefined
+) =>
+  account
+    ? view.orgChoices.filter((o) => o.providerId === account.providerId)
+    : [];
+
+/**
+ * The model a role takes when it moves to an org account (#1181): the model
+ * it runs on now when that account's provider offers it, else the provider's
+ * first model for the role.
+ */
+export function modelOnAccount(
+  view: AiModelRoleView,
+  account: AiAccountOption
+): string | null {
+  const models = orgModelsFor(view, account);
+  return (
+    models.find((o) => o.modelId === view.effective.modelId)?.modelId ??
+    models[0]?.modelId ??
+    null
+  );
+}
 
 export interface AiModelChange {
   role: AiModelRole;
@@ -158,11 +229,19 @@ const providerOf = (view: AiModelRoleView, modelId: string | null) =>
     ? view.default.provider
     : findOption(view, modelId)?.provider;
 
-/** The account a pick runs on: the role's, while the provider stays. */
+/** The account a pick runs on: the one the user chose, else the role's,
+ *  while the provider stays. */
 const accountFor = (
   view: AiModelRoleView,
-  modelId: string
+  modelId: string,
+  accounts: AiAccountDraft = {}
 ): AiModelSelection => {
+  if (view.role in accounts) {
+    const credentialId = accounts[view.role] ?? null;
+    return credentialId
+      ? { modelId, account: "org", credentialId }
+      : { modelId, account: "platform" };
+  }
   if (
     providerOf(view, modelId) === view.effective.provider &&
     view.account === "org" &&
@@ -176,18 +255,32 @@ const accountFor = (
 /** The edits that differ from what's saved, in the roles' order. */
 export function aiModelChanges(
   roles: AiModelRoleView[],
-  draft: AiModelDraft
+  draft: AiModelDraft,
+  accounts: AiAccountDraft = {},
+  accountName: (credentialId: string | null) => string = () => ""
 ): AiModelChange[] {
   return roles.flatMap((view) => {
-    if (!(view.role in draft)) return [];
-    const next = draft[view.role] ?? null;
-    if (next === view.selectedModelId) return [];
+    const modelEdited = view.role in draft;
+    const accountEdited =
+      view.role in accounts &&
+      (accounts[view.role] ?? null) !== savedAccount(view);
+    if (!modelEdited && !accountEdited) return [];
+    const next = modelEdited
+      ? (draft[view.role] ?? null)
+      : view.selectedModelId;
+    if (next === view.selectedModelId && !accountEdited) return [];
+    const from = describeValue(view, view.selectedModelId);
+    const to = describeValue(view, next);
     return [
       {
         role: view.role,
         name: view.name,
-        from: describeValue(view, view.selectedModelId),
-        to: describeValue(view, next),
+        ...(accountEdited
+          ? {
+              from: `${from} on ${accountName(savedAccount(view))}`,
+              to: `${to} on ${accountName(accounts[view.role] ?? null)}`,
+            }
+          : { from, to }),
       },
     ];
   });
@@ -196,13 +289,17 @@ export function aiModelChanges(
 /** The PATCH body's `selections` for the changes in `draft`. */
 export function aiModelSelections(
   roles: AiModelRoleView[],
-  draft: AiModelDraft
+  draft: AiModelDraft,
+  accounts: AiAccountDraft = {}
 ): Partial<Record<AiModelRole, AiModelSelection | null>> {
   const out: Partial<Record<AiModelRole, AiModelSelection | null>> = {};
-  for (const change of aiModelChanges(roles, draft)) {
-    const next = draft[change.role] ?? null;
+  for (const change of aiModelChanges(roles, draft, accounts)) {
     const view = roles.find((r) => r.role === change.role)!;
-    out[change.role] = next === null ? null : accountFor(view, next);
+    const next =
+      change.role in draft
+        ? (draft[change.role] ?? null)
+        : view.selectedModelId;
+    out[change.role] = next === null ? null : accountFor(view, next, accounts);
   }
   return out;
 }
@@ -213,18 +310,23 @@ export function aiModelSelections(
  */
 export function agentChangeLosesContext(
   roles: AiModelRoleView[],
-  draft: AiModelDraft
+  draft: AiModelDraft,
+  accounts: AiAccountDraft = {}
 ): boolean {
   const agent = roles.find((r) => r.role === "agent");
-  if (!agent || !("agent" in draft)) return false;
-  const next = draft.agent ?? null;
+  if (!agent || (!("agent" in draft) && !("agent" in accounts))) return false;
+  const next = "agent" in draft ? (draft.agent ?? null) : agent.selectedModelId;
+  if ("agent" in accounts) {
+    // Another account is another conversation store, whatever the model.
+    if ((accounts.agent ?? null) !== (agent.credentialId ?? null)) return true;
+  }
   if (next === agent.selectedModelId) return false;
   // Compare with what the agent runs on now, which after a fallback isn't
   // the saved model. An unknown id can't be judged, so it doesn't warn.
   const nextProvider = providerOf(agent, next);
   if (nextProvider === undefined) return false;
   const nextAccount =
-    next === null ? "platform" : accountFor(agent, next).account;
+    next === null ? "platform" : accountFor(agent, next, accounts).account;
   return (
     nextProvider !== agent.effective.provider || nextAccount !== agent.account
   );
@@ -247,7 +349,8 @@ export interface AiProviderAccountView {
   /** `rejected`: the provider refused the key on a call, so AI is paused
    *  for the roles it covers until it's replaced. */
   status: "active" | "rejected";
-  /** The provider's reason, when rejected. */
+  /** Why it can't be used, in the user's words (never the provider's
+   *  text), when rejected. */
   rejectedReason?: string;
   /** The names of the roles that run on this account. */
   usedBy: string[];
@@ -259,4 +362,62 @@ export interface AiCredentialRoleChoice {
   name: string;
   /** Ticked when the dialog opens. */
   checked: boolean;
+}
+
+/**
+ * A saved credential as Provider accounts shows it (#1181): the masked hint,
+ * the cause's fixed copy when it's rejected, and the names of the roles on it.
+ */
+export function toAiProviderAccountView(
+  credential: AiCredential,
+  roleName: (role: AiModelRole) => string,
+  rejectionCopy: (cause: NonNullable<AiCredential["rejectedReason"]>) => string
+): AiProviderAccountView {
+  return {
+    id: credential.id,
+    name: credential.name,
+    providerId: credential.provider,
+    provider: AI_PROVIDER_NAMES[credential.provider],
+    maskedKey: credential.keyHint,
+    status: credential.status,
+    ...(credential.status === "rejected" && credential.rejectedReason
+      ? { rejectedReason: rejectionCopy(credential.rejectedReason) }
+      : {}),
+    usedBy: credential.usedBy.map(roleName),
+  };
+}
+
+/**
+ * The "Use this key for" step's roles (#1181): every role with a model on
+ * the account's provider, ticked when it already runs on that provider, so
+ * confirming moves it with its model.
+ */
+export function accountRoleChoices(
+  roles: AiModelRoleView[],
+  account: AiAccountOption
+): AiCredentialRoleChoice[] {
+  return roles
+    .filter((r) => orgModelsFor(r, account).length > 0)
+    .map((r) => ({
+      role: r.role,
+      name: r.name,
+      checked: r.effective.providerId === account.providerId,
+    }));
+}
+
+/** The settings PATCH that moves `picked` roles onto an account. */
+export function moveToAccountSelections(
+  roles: AiModelRoleView[],
+  account: AiAccountOption,
+  picked: AiModelRole[]
+): Partial<Record<AiModelRole, AiModelSelection>> {
+  const out: Partial<Record<AiModelRole, AiModelSelection>> = {};
+  for (const role of picked) {
+    const view = roles.find((r) => r.role === role);
+    const modelId = view ? modelOnAccount(view, account) : null;
+    if (modelId) {
+      out[role] = { modelId, account: "org", credentialId: account.id };
+    }
+  }
+  return out;
 }

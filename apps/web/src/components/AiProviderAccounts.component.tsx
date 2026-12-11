@@ -72,9 +72,9 @@ export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
                 {a.status === "rejected" ? (
                   <StatusMessage
                     variant="error"
-                    message={`${a.provider} rejected this key${
-                      a.rejectedReason ? `: ${a.rejectedReason}` : ""
-                    }. AI is paused for ${
+                    message={`This key can't be used.${
+                      a.rejectedReason ? ` ${a.rejectedReason}` : ""
+                    } AI is paused for ${
                       a.usedBy.length > 0 ? a.usedBy.join(", ") : "its features"
                     } until you replace it.`}
                   />

@@ -56,11 +56,11 @@ describe("AiProviderAccountsUI (#1178)", () => {
     expect(onRemove).toHaveBeenCalledWith("cred-1");
   });
 
-  it("says AI is paused, with the provider's reason, for a rejected key", () => {
+  it("says AI is paused, with the cause's copy (never the provider's text), for a rejected key", () => {
     render(<AiProviderAccountsUI {...props} accounts={REJECTED_ACCOUNTS} />);
     expect(
       screen.getByText(
-        /Anthropic rejected this key: the key was revoked\. AI is paused for Portal agent, Chart builder until you replace it\./
+        /This key can't be used\. The provider didn't accept this key\. Check that it's correct and still active\. AI is paused for Portal agent, Chart builder until you replace it\./
       )
     ).toBeInTheDocument();
   });

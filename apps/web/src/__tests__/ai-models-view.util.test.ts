@@ -1,17 +1,23 @@
 import {
+  accountChoicesFor,
   agentChangeLosesContext,
   aiModelChanges,
   aiModelGroup,
   aiModelSelections,
+  moveToAccountSelections,
   toAiModelRoleViews,
+  accountRoleChoices,
 } from "../utils/ai-models-view.util";
 import type {
   OrganizationAiModelRole,
   OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
 import {
+  ACCOUNT_OPTIONS,
   DEFAULT_ROLES,
   GPT,
+  OPUS,
+  ORG_ROLES,
   HAIKU,
   MIXED_ROLES,
   MULTI_PROVIDER_ROLES,
@@ -184,5 +190,113 @@ describe("toAiModelRoleViews (#1180)", () => {
       () => "Portals AI"
     );
     expect(view.selectedName).toBe("old-model");
+  });
+
+  describe("the org's own accounts (#1181)", () => {
+    const [ANTHROPIC, OPENAI] = ACCOUNT_OPTIONS;
+    const names = (id: string | null) =>
+      id === null
+        ? "Portals AI"
+        : (ACCOUNT_OPTIONS.find((a) => a.id === id)?.name ?? id);
+
+    it("offers a role only the accounts whose provider has a model for it", () => {
+      const agent = ORG_ROLES.find((r) => r.role === "agent")!;
+      const reader = ORG_ROLES.find((r) => r.role === "spreadsheet_interpret")!;
+      expect(accountChoicesFor(agent, ACCOUNT_OPTIONS)).toEqual([
+        ANTHROPIC,
+        OPENAI,
+      ]);
+      expect(accountChoicesFor(reader, ACCOUNT_OPTIONS)).toEqual([ANTHROPIC]);
+      expect(accountChoicesFor(DEFAULT_ROLES[0], ACCOUNT_OPTIONS)).toEqual([]);
+    });
+
+    it("an account change alone is a change, and saves the model on the new account", () => {
+      const changes = aiModelChanges(
+        ORG_ROLES,
+        { chart_codegen: OPUS.modelId },
+        { chart_codegen: "cred-1" },
+        names
+      );
+      expect(changes).toEqual([
+        {
+          role: "chart_codegen",
+          name: "Chart builder",
+          from: "Default (Claude Opus 4.8) on Portals AI",
+          to: "Claude Opus 4.8 on Acme Anthropic key",
+        },
+      ]);
+      expect(
+        aiModelSelections(
+          ORG_ROLES,
+          { chart_codegen: OPUS.modelId },
+          { chart_codegen: "cred-1" }
+        )
+      ).toEqual({
+        chart_codegen: {
+          modelId: OPUS.modelId,
+          account: "org",
+          credentialId: "cred-1",
+        },
+      });
+      // Back to the platform's account, following its default.
+      expect(
+        aiModelSelections(ORG_ROLES, { agent: null }, { agent: null })
+      ).toEqual({ agent: null });
+      // Re-choosing the saved account and model is no change.
+      expect(aiModelChanges(ORG_ROLES, {}, { agent: "cred-1" }, names)).toEqual(
+        []
+      );
+    });
+
+    it("moving the agent to another account warns, whatever the model", () => {
+      expect(
+        agentChangeLosesContext(
+          ORG_ROLES,
+          { agent: GPT.modelId },
+          {
+            agent: "cred-2",
+          }
+        )
+      ).toBe(true);
+      expect(
+        agentChangeLosesContext(
+          ORG_ROLES,
+          { agent: SONNET.modelId },
+          {
+            agent: null,
+          }
+        )
+      ).toBe(true);
+      expect(agentChangeLosesContext(ORG_ROLES, { agent: HAIKU.modelId })).toBe(
+        false
+      );
+    });
+
+    it('"Use this key for" ticks the roles already on the provider, and moves each with its model', () => {
+      const roles = accountRoleChoices(ORG_ROLES, OPENAI);
+      expect(roles).toEqual([
+        { role: "agent", name: "Portal agent", checked: false },
+      ]);
+      const anthropic = accountRoleChoices(
+        DEFAULT_ROLES.map((r) => ({
+          ...r,
+          orgChoices: [r.default],
+        })),
+        ANTHROPIC
+      );
+      expect(anthropic.every((r) => r.checked)).toBe(true);
+      expect(moveToAccountSelections(ORG_ROLES, OPENAI, ["agent"])).toEqual({
+        agent: { modelId: GPT.modelId, account: "org", credentialId: "cred-2" },
+      });
+      expect(
+        moveToAccountSelections(ORG_ROLES, ANTHROPIC, ["chart_codegen"])
+      ).toEqual({
+        chart_codegen: {
+          modelId: OPUS.modelId,
+          account: "org",
+          credentialId: "cred-1",
+        },
+      });
+    });
   });
 });
