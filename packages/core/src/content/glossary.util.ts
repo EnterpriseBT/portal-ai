@@ -354,6 +354,16 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     aliases: ["ai model", "llm", "model", "claude"],
   },
   {
+    term: "Provider Account",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "Your organization's own account with an AI model provider (Anthropic, OpenAI, Amazon Bedrock, Azure OpenAI or Google Vertex AI), saved in Settings → Organization → AI models on plans that include it. Each AI feature runs either on Portals AI's account or on one of your provider accounts, chosen per feature; on yours, the provider bills you for its usage. Keys are tested before they're saved, stored encrypted and shown only masked. A feature on your account never runs on ours instead: if the provider refuses the key, the feature pauses until the key is replaced or the feature moves.",
+    example:
+      'An organization saves "Acme Anthropic key" and moves the portal assistant onto it. Its answers are labelled "Claude Sonnet 4.6 · Acme Anthropic key", and the other features keep running on Portals AI\'s account.',
+    relatedTerms: ["AI Model", "Plan Entitlement"],
+    aliases: ["provider account", "own api key", "byok", "bring your own key"],
+  },
+  {
     term: "Custom Toolpack",
     category: GlossaryCategory.Analytics,
     definition:

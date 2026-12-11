@@ -401,6 +401,110 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "AI is paused for a feature that runs on our own provider account",
+    cause:
+      "A feature set to your organization's own AI provider account runs only on that account: if the account can't be used, the feature stops rather than running on Portals AI's account. \"Your organization's AI provider account refused the request\" means the provider turned the key down, for example because it was revoked or the account ran out of credit; Settings → Organization → AI models then marks the account rejected and says why. \"This feature is set to your organization's own AI provider account, which can't be used right now\" means the account is missing, your plan no longer includes your own provider accounts, this installation no longer allows the provider, or the account can't run the feature's model.",
+    fix: "In Settings → Organization → AI models, replace the account's key under Provider accounts, or move the feature to another account or back to Portals AI's account and save. Both need permission to manage the organization's AI provider accounts. Nothing else changes: the other features keep running on their own accounts.",
+    related: [
+      { surface: "faq", title: "Can we use our own AI provider account?" },
+      { surface: "glossary", title: "Provider Account" },
+    ],
+    aliases: [
+      "ai is paused",
+      "provider account refused the request",
+      "can't be used right now",
+      "own provider account",
+      "own api key not working",
+      "byo key",
+      "key rejected",
+      "provider account rejected",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says the provider didn't accept the key",
+    cause:
+      "Every key is tested with the provider before it's saved, and the test failed: \"The provider didn't accept this key. Check that it's correct and still active.\" The provider turned the key down, usually because it was mistyped, was copied only in part, has been revoked, or belongs to another provider. Nothing was saved.",
+    fix: "Copy the key again from the provider's console, check the provider chosen matches it, and save again. For Amazon Bedrock, check both the access key ID and the secret access key; for Google Vertex AI, choose the service account's JSON key file.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "didn't accept this key",
+      "invalid api key",
+      "key not accepted",
+      "key test failed",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says it can't use the models this installation offers",
+    cause:
+      "The key works, but the test call to the provider's models was refused: \"This account can't use the models this installation offers for the provider.\" The account hasn't been given access to them; Amazon Bedrock and Google Vertex AI, for example, need each model enabled in the account and region.",
+    fix: "Enable access to the provider's models in its console (for Bedrock, model access in the region you entered; for Vertex AI, the models in the location you entered), then save the key again.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: ["no model access", "model access denied", "enable model access"],
+  },
+  {
+    symptom:
+      "Saving a provider account says it's out of credit or over its quota",
+    cause:
+      'The provider refused the test call because the account has no credit left or has hit a spending or usage limit: "The provider account is out of credit or over its quota."',
+    fix: "Add credit or raise the limit in the provider's billing settings, then save the key again. A saved account that runs out later pauses the features on it until it's topped up and its key is saved again.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "out of credit",
+      "over its quota",
+      "quota exceeded",
+      "billing limit",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says the provider is limiting requests or can't be reached",
+    cause:
+      '"The provider is limiting requests from this account" means the provider rate-limited the test call; "We couldn\'t reach the provider" means the test call didn\'t get an answer. Neither says anything is wrong with the key, but nothing was saved.',
+    fix: "Wait a minute and save again. If the provider keeps limiting requests, check the account's rate limits in its console.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "limiting requests",
+      "couldn't reach the provider",
+      "provider unreachable",
+      "rate limited",
+    ],
+  },
+  {
+    symptom:
+      "Moving a feature to a provider account says the model can't do what the feature needs",
+    cause:
+      "Each feature needs some abilities from its model, such as calling tools or reading long inputs. The model picked for it on that account was tested and doesn't have them: \"This model can't do what the feature needs.\" Nothing was changed.",
+    fix: "Pick another of that account's models for the feature, or keep the feature on its current account.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "model can't do what the feature needs",
+      "capability",
+      "model not capable",
+    ],
+  },
+  {
+    symptom: "A provider account says its saved key can't be read",
+    cause:
+      "The stored key can't be decrypted with this installation's keys any more, for example after its encryption keys were changed without keeping the old one: \"The saved key can't be read. Replace it with a new key.\" Features on the account are paused until then.",
+    fix: "Replace the account's key in Settings → Organization → AI models. On a self-hosted installation, ask its administrator to keep the previous encryption key configured when changing keys.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: ["key can't be read", "undecryptable", "decrypt key"],
+  },
+  {
+    symptom: "I can't remove a provider account",
+    cause:
+      "An account a feature runs on can't be removed, since the feature would have nothing to run on: \"AI features run on this provider account. Move them to another account first.\" Removing an account also needs permission to manage the organization's AI provider accounts; without it, Provider accounts doesn't show at all.",
+    fix: "Move each feature the account lists to another account, or back to Portals AI's account, and save; then remove it. Without the permission, ask someone who can manage access in your organization to grant it.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "remove provider account",
+      "remove api key",
+      "provider accounts missing",
+    ],
+  },
+  {
     symptom: "An AI feature says the model took too long or is busy",
     cause:
       'The assistant, chart building, spreadsheet reading and the connector and view suggestions each call an AI model. "The AI model took too long to respond" means the call ran past its time limit; "The AI service is busy right now" means the model provider was overloaded or rate-limited the request. Neither is caused by your data, and nothing was saved from the failed call.',

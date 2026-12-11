@@ -207,6 +207,8 @@ describe("filterGlossary", () => {
         "Portal",
         "Portal Message",
         "Portal Result",
+        // #1181: the org's own AI provider account.
+        "Provider Account",
         "Query Handle",
         "Signing Secret",
         "Station",
