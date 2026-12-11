@@ -164,7 +164,7 @@ describe("AiModelsSection (#1180)", () => {
     expect(screen.getByText("Loading AI model settings")).toBeInTheDocument();
   });
 
-  it("saves only the changed features, with a toast and a refresh of the settings and activity", async () => {
+  it("saves only the changed features, with a toast and a refresh of the settings, accounts and activity", async () => {
     render(<AiModelsSection />);
     pick("Portal agent model", "Claude Opus 4.8");
     await openConfirmAndSave(user);
@@ -180,6 +180,8 @@ describe("AiModelsSection (#1180)", () => {
     expect(options.toast.success).toBe("AI models saved");
     expect(options.invalidate).toEqual([
       queryKeys.aiModels.root,
+      // The accounts' "Used by" lists, which Remove reads (#1181).
+      queryKeys.aiCredentials.root,
       queryKeys.auditLog.root,
     ]);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

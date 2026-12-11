@@ -21,7 +21,10 @@
 
 import { z } from "zod";
 
-import type { AiModelFallbackReason } from "@portalai/core/contracts";
+import type {
+  AiModelFallbackReason,
+  AiOrgAccountProblem,
+} from "@portalai/core/contracts";
 import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_CONNECTION_TYPES,
@@ -784,6 +787,8 @@ export interface SelectionServing {
    *  never falls back to the platform's account. `entry` is then what would
    *  run once the account is usable. */
   failClosed?: true;
+  /** With `failClosed`: why the account can't serve the role. */
+  accountProblem?: AiOrgAccountProblem;
 }
 
 /** What an org-account choice is checked against (#1181). */
@@ -850,27 +855,26 @@ function orgServing(
   const listed = config.catalog.find(
     (e) => e.id === modelId && e.roles.includes(role)
   );
-  const closed: SelectionServing = {
+  const closed = (accountProblem: AiOrgAccountProblem): SelectionServing => ({
     entry: listed ?? roleDefault,
     fallback: "credential_unavailable",
     failClosed: true,
-  };
+    accountProblem,
+  });
   const credential = org?.credential;
-  if (
-    !org ||
-    !org.byoPolicy.enabled ||
-    !org.byoEntitled ||
-    !credential ||
-    !org.byoPolicy.connectionTypes.includes(credential.provider) ||
-    !listed ||
-    entryConnection(listed, config).type !== credential.provider ||
-    credential.status !== "active"
-  ) {
-    return closed;
+  if (!org || !org.byoPolicy.enabled) return closed("not_allowed");
+  if (!org.byoEntitled) return closed("not_entitled");
+  if (!credential) return closed("missing");
+  if (!org.byoPolicy.connectionTypes.includes(credential.provider)) {
+    return closed("not_allowed");
   }
+  if (!listed || entryConnection(listed, config).type !== credential.provider) {
+    return closed("model_unavailable");
+  }
+  if (credential.status !== "active") return closed("rejected");
   if (!isRetired(listed, now)) return { entry: listed, fallback: null };
   if (entryConnection(roleDefault, config).type === credential.provider) {
     return { entry: roleDefault, fallback: "retired" };
   }
-  return { ...closed, entry: roleDefault };
+  return { ...closed("model_unavailable"), entry: roleDefault };
 }

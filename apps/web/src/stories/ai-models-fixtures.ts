@@ -261,4 +261,13 @@ export const ORG_ROLES: AiModelRoleView[] = withRole(
 /** The agent's account was rejected: AI is paused for it (#1181). */
 export const PAUSED_ROLES: AiModelRoleView[] = withRole(ORG_ROLES, "agent", {
   fallback: "credential_unavailable",
+  accountProblem: "rejected",
 });
+
+/** The plan no longer includes own accounts: the agent is paused on one,
+ *  and the plan offers no org models (#1181). */
+export const PLAN_PAUSED_ROLES: AiModelRoleView[] = withRole(
+  PAUSED_ROLES,
+  "agent",
+  { accountProblem: "not_entitled", orgChoices: [] }
+);

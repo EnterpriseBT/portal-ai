@@ -75,9 +75,9 @@ describe("AiProviderAccountsUI (#1178)", () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
-  it("offers only the upgrade when the plan excludes own accounts", async () => {
+  it("offers only the upgrade when the plan excludes own accounts and none are saved", async () => {
     const { container } = render(
-      <AiProviderAccountsUI {...props} entitled={false} />
+      <AiProviderAccountsUI {...props} accounts={[]} entitled={false} />
     );
     expect(
       screen.getByRole("link", { name: "Upgrade your plan" })
@@ -86,6 +86,37 @@ describe("AiProviderAccountsUI (#1178)", () => {
       screen.queryByRole("button", { name: "Add provider account" })
     ).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("No provider accounts yet.")).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("still lists saved accounts with Remove only when the plan excludes them (#1181)", async () => {
+    const onRemove = jest.fn();
+    const { container } = render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS}
+        entitled={false}
+        onRemove={onRemove}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Your plan doesn't include your own provider accounts, so features on them are paused. You can still remove them."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Replace / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Add provider account" })
+    ).toBeNull();
+    // The key isn't the problem here: no "replace it" advice.
+    expect(screen.queryByText(/until you replace it/)).toBeNull();
+    const [first] = REJECTED_ACCOUNTS;
+    await user.click(
+      screen.getByRole("button", { name: `Remove ${first.name}` })
+    );
+    expect(onRemove).toHaveBeenCalledWith(first.id);
     await expectNoAxeViolations(container);
   });
 });

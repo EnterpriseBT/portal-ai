@@ -403,8 +403,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "AI is paused for a feature that runs on our own provider account",
     cause:
-      "A feature set to your organization's own AI provider account runs only on that account: if the account can't be used, the feature stops rather than running on Portals AI's account. \"Your organization's AI provider account refused the request\" means the provider turned the key down, for example because it was revoked or the account ran out of credit; Settings → Organization → AI models then marks the account rejected and says why. \"This feature is set to your organization's own AI provider account, which can't be used right now\" means the account is missing, your plan no longer includes your own provider accounts, this installation no longer allows the provider, or the account can't run the feature's model.",
-    fix: "In Settings → Organization → AI models, replace the account's key under Provider accounts, or move the feature to another account or back to Portals AI's account and save. Both need permission to manage the organization's AI provider accounts. Nothing else changes: the other features keep running on their own accounts.",
+      'A feature set to your organization\'s own AI provider account runs only on that account: if the account can\'t be used, the feature stops rather than running on Portals AI\'s account, and Settings → Organization → AI models says why on the feature. "Your organization\'s Anthropic account refused the request" (or another provider\'s) means the provider turned the key down, for example because it was revoked or the account ran out of credit; the account is then marked rejected until its key is replaced. "Your plan no longer includes your own provider accounts" means the plan changed. "This installation no longer allows that provider" means its administrator turned the provider off. "An AI provider account your organization no longer has" means the account was removed, and "can\'t run this feature\'s model" means the model isn\'t one the account\'s provider offers.',
+    fix: "In Settings → Organization → AI models, replace the account's key under Provider accounts, or move the feature to another account or back to Portals AI's account and save. After a plan change, move the feature back to Portals AI's account; the account stays listed so you can remove it. Both need permission to manage the organization's AI provider accounts. Nothing else changes: the other features keep running on their own accounts.",
     related: [
       { surface: "faq", title: "Can we use our own AI provider account?" },
       { surface: "glossary", title: "Provider Account" },
@@ -413,6 +413,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "ai is paused",
       "provider account refused the request",
       "can't be used right now",
+      "plan no longer includes your own provider accounts",
+      "installation no longer allows that provider",
       "own provider account",
       "own api key not working",
       "byo key",

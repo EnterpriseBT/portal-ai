@@ -16,7 +16,10 @@ import {
 } from "ai";
 import type { z } from "zod";
 
-import type { AiCredentialRejection } from "@portalai/core/contracts";
+import type {
+  AiCredentialRejection,
+  AiOrgAccountProblem,
+} from "@portalai/core/contracts";
 import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_PROVIDER_NAMES,
@@ -99,10 +102,35 @@ export interface AiOrgRejection {
   reason: AiCredentialRejection;
 }
 
+/** Why the org's account can't serve a role, as `org_credential_unavailable`
+ *  says it (#1181). Fixed copy, matching the settings row's. A rejected key
+ *  is `org_credential_rejected` instead, which names the provider. */
+const UNAVAILABLE_MESSAGES: Record<
+  Exclude<AiOrgAccountProblem, "rejected">,
+  string
+> = {
+  not_allowed:
+    "This feature is set to your organization's own AI provider account, but this installation no longer allows that provider. Someone who can manage AI provider accounts can move it to another account in Settings → AI models.",
+  not_entitled:
+    "This feature is set to your organization's own AI provider account, but your plan no longer includes your own provider accounts. Someone who can manage AI provider accounts can move it back to Portals AI's account in Settings → AI models.",
+  missing:
+    "This feature is set to an AI provider account your organization no longer has. Someone who can manage AI provider accounts can move it to another account in Settings → AI models.",
+  model_unavailable:
+    "Your organization's AI provider account can't run this feature's model. Someone who can manage AI provider accounts can choose another model or account in Settings → AI models.",
+};
+
 function messageFor(
   kind: AiCallErrorKind,
-  rejection: AiOrgRejection | undefined
+  rejection: AiOrgRejection | undefined,
+  accountProblem: AiOrgAccountProblem | undefined
 ): string {
+  if (
+    kind === "org_credential_unavailable" &&
+    accountProblem &&
+    accountProblem !== "rejected"
+  ) {
+    return UNAVAILABLE_MESSAGES[accountProblem];
+  }
   const phrase = rejection && REJECTION_PHRASE[rejection.reason];
   if (kind !== "org_credential_rejected" || !rejection || !phrase) {
     return AI_CALL_ERROR_MESSAGES[kind];
@@ -118,9 +146,11 @@ export class AiCallError extends Error {
     readonly role: AiModelRole,
     readonly kind: AiCallErrorKind,
     options?: ErrorOptions,
-    readonly rejection?: AiOrgRejection
+    readonly rejection?: AiOrgRejection,
+    /** With `org_credential_unavailable`: why the account can't serve. */
+    readonly accountProblem?: AiOrgAccountProblem
   ) {
-    super(messageFor(kind, rejection), options);
+    super(messageFor(kind, rejection, accountProblem), options);
   }
 
   /** Serializes without the cause, so a stray JSON.stringify can't leak it. */
@@ -219,7 +249,12 @@ export interface AiPlatformSelection {
 export interface AiOrgSelection {
   account: "org";
   modelId: string;
-  credential: (LoadedCredential & { status: "active" | "rejected" }) | null;
+  credential:
+    | (LoadedCredential & {
+        status: "active" | "rejected";
+        rejectedReason?: AiCredentialRejection | null;
+      })
+    | null;
   byoEntitled: boolean;
   byoPolicy: AiByoPolicy;
 }
@@ -711,7 +746,7 @@ export class AiService {
   ): ResolvedModel {
     const settings = AI_ROLE_SETTINGS[ctx.role];
     const credential = selection.credential;
-    const { entry, fallback, failClosed } = servingForSelection(
+    const { entry, fallback, failClosed, accountProblem } = servingForSelection(
       ctx.role,
       { modelId: selection.modelId, account: "org" },
       {},
@@ -737,10 +772,25 @@ export class AiService {
           organizationId: ctx.organizationId ?? null,
           modelId: selection.modelId,
           credentialId: credential?.id ?? null,
+          accountProblem: accountProblem ?? "missing",
         },
         "The org's own AI provider account can't serve this role"
       );
-      throw new AiCallError(ctx.role, "org_credential_unavailable");
+      // A key the provider already rejected reads as that refusal, naming
+      // the provider and why; it is never marked again from here.
+      if (accountProblem === "rejected" && credential) {
+        throw new AiCallError(ctx.role, "org_credential_rejected", undefined, {
+          provider: credential.provider,
+          reason: credential.rejectedReason ?? "invalid_key",
+        });
+      }
+      throw new AiCallError(
+        ctx.role,
+        "org_credential_unavailable",
+        undefined,
+        undefined,
+        accountProblem ?? "missing"
+      );
     }
     if (fallback) {
       aiLogger.warn(

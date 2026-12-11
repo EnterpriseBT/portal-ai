@@ -12,6 +12,7 @@ import {
   FALLBACK_REASONS,
   fallbackLabel,
   isPaused,
+  pausedMessage,
   type AiModelOption,
   type AiModelRoleView,
 } from "../utils/ai-models-view.util";
@@ -38,6 +39,8 @@ export interface AiModelRoleRowUIProps {
   /** The models the chosen org account can run; unset on the platform's. */
   accountModels?: AiModelOption[];
   onAccountChange?: (credentialId: string | null) => void;
+  /** What the platform's account is called here ("Portals AI"). */
+  platformAccountName?: string;
 }
 
 /** The account selector's value for the platform's account. */
@@ -62,6 +65,7 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   accountValue = null,
   accountModels,
   onAccountChange,
+  platformAccountName = "Portals AI",
 }) => {
   const paused = isPaused(view);
   const runsOn = paused
@@ -134,7 +138,7 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
       {paused ? (
         <StatusMessage
           variant="error"
-          message={`AI is paused for ${view.name}: ${view.accountName} can't be used. Replace its key, or move this feature to another account.`}
+          message={pausedMessage(view, platformAccountName)}
         />
       ) : null}
       {view.excluded.length > 0 && !readOnly && !accountModels

@@ -127,7 +127,10 @@ const savedSelection = (row: {
 const loadedCredential = (
   row: AiCredentialRow,
   secrets: AiCredentialSecrets
-): LoadedCredential & { status: AiCredentialRow["status"] } => ({
+): LoadedCredential & {
+  status: AiCredentialRow["status"];
+  rejectedReason: AiCredentialRow["rejectedReason"];
+} => ({
   id: row.id,
   version: row.version,
   name: row.name,
@@ -138,6 +141,7 @@ const loadedCredential = (
   project: row.project,
   secrets,
   status: row.status,
+  rejectedReason: row.rejectedReason,
 });
 
 /** The providers an org may run on its own accounts: none without the
@@ -359,7 +363,7 @@ export class AiModelSelectionService {
             }
           : null,
       };
-      const { entry, fallback } = servingForSelection(
+      const { entry, fallback, accountProblem } = servingForSelection(
         role,
         saved ?? undefined,
         allowed,
@@ -397,7 +401,9 @@ export class AiModelSelectionService {
             }
           : null,
         effective: { ...toChoice(entry), ...account },
-        fallback: fallback ? { reason: fallback } : null,
+        fallback: fallback
+          ? { reason: fallback, ...(accountProblem ? { accountProblem } : {}) }
+          : null,
         choices: offered.map(toChoice),
         excluded: entriesForRole(role, now)
           .filter((e) => !offeredIds.has(e.id))

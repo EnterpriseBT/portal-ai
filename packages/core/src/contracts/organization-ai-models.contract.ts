@@ -51,6 +51,21 @@ export const AiModelFallbackReasonSchema = z.enum([
 ]);
 export type AiModelFallbackReason = z.infer<typeof AiModelFallbackReasonSchema>;
 
+/** Why the org's own account can't serve a role, when the fallback is
+ *  `credential_unavailable` (#1181), in the order they're checked: the
+ *  install doesn't allow the provider, the plan doesn't include own
+ *  accounts, the account is gone, the account can't run the role's model,
+ *  or the provider rejected its key. The settings and the failed call say
+ *  the same thing from it. */
+export const AiOrgAccountProblemSchema = z.enum([
+  "not_allowed",
+  "not_entitled",
+  "missing",
+  "model_unavailable",
+  "rejected",
+]);
+export type AiOrgAccountProblem = z.infer<typeof AiOrgAccountProblemSchema>;
+
 export const OrganizationAiModelRoleSchema = z.object({
   role: AiModelRoleSchema,
   name: z.string(),
@@ -84,7 +99,14 @@ export const OrganizationAiModelRoleSchema = z.object({
   }),
   /** Set only when a saved choice isn't serving. Computed, never stored: the
    *  saved choice serves again once the plan or install allows it. */
-  fallback: z.object({ reason: AiModelFallbackReasonSchema }).nullable(),
+  fallback: z
+    .object({
+      reason: AiModelFallbackReasonSchema,
+      /** Set with `credential_unavailable` only: why the account can't
+       *  serve the role. */
+      accountProblem: AiOrgAccountProblemSchema.optional(),
+    })
+    .nullable(),
   /** What the org's plan offers for the role, the default first. */
   choices: z.array(AiModelChoiceSchema),
   /** Models the platform offers for the role that the plan leaves out,

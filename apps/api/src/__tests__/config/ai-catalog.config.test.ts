@@ -1227,9 +1227,15 @@ describe("servingForSelection on the org's account (#1181)", () => {
       cfg,
       org
     );
-    return { id: s.entry.id, fallback: s.fallback, failClosed: s.failClosed };
+    return {
+      id: s.entry.id,
+      fallback: s.fallback,
+      failClosed: s.failClosed,
+      ...(s.accountProblem ? { accountProblem: s.accountProblem } : {}),
+    };
   };
   const closed = { fallback: "credential_unavailable", failClosed: true };
+  const closedFor = (accountProblem: string) => ({ ...closed, accountProblem });
 
   it("serves the chosen entry, byoOnly included, ignoring the tier list", () => {
     expect(serve(OPUS)).toEqual({
@@ -1247,39 +1253,59 @@ describe("servingForSelection on the org's account (#1181)", () => {
   it("fails closed when the install's policy is off or leaves the provider out", () => {
     expect(
       serve(OPUS, { ...ok, byoPolicy: { enabled: false, connectionTypes: [] } })
-    ).toMatchObject(closed);
+    ).toMatchObject(closedFor("not_allowed"));
     expect(
       serve(OPUS, {
         ...ok,
         byoPolicy: { enabled: true, connectionTypes: ["bedrock"] },
       })
-    ).toMatchObject(closed);
+    ).toMatchObject(closedFor("not_allowed"));
   });
 
   it("fails closed without the plan's entitlement", () => {
-    expect(serve(OPUS, { ...ok, byoEntitled: false })).toMatchObject(closed);
+    expect(serve(OPUS, { ...ok, byoEntitled: false })).toMatchObject(
+      closedFor("not_entitled")
+    );
   });
 
   it("fails closed on a missing or rejected credential", () => {
-    expect(serve(OPUS, { ...ok, credential: null })).toMatchObject(closed);
+    expect(serve(OPUS, { ...ok, credential: null })).toMatchObject(
+      closedFor("missing")
+    );
     expect(
       serve(OPUS, {
         ...ok,
         credential: { ...ok.credential!, status: "rejected" },
       })
-    ).toMatchObject(closed);
+    ).toMatchObject(closedFor("rejected"));
+  });
+
+  it("names the first problem in order: install, plan, account, model, key", () => {
+    expect(
+      serve(OPUS, {
+        byoPolicy: { enabled: true, connectionTypes: ["anthropic"] },
+        byoEntitled: false,
+        credential: { ...ok.credential!, status: "rejected" },
+      })
+    ).toMatchObject(closedFor("not_entitled"));
+    expect(
+      serve("nope", {
+        ...ok,
+        credential: { ...ok.credential!, status: "rejected" },
+      })
+    ).toMatchObject(closedFor("model_unavailable"));
   });
 
   it("fails closed on an unknown entry, one not for the role, or another provider's", () => {
-    expect(serve("nope")).toMatchObject(closed);
-    expect(serve("setup-only")).toMatchObject(closed);
+    expect(serve("nope")).toMatchObject(closedFor("model_unavailable"));
+    expect(serve("setup-only")).toMatchObject(closedFor("model_unavailable"));
     expect(
       serve(OPUS, {
         ...ok,
         byoPolicy: { enabled: true, connectionTypes: ["anthropic", "bedrock"] },
         credential: { ...ok.credential!, provider: "bedrock" },
       })
-    ).toMatchObject(closed);
+    ).toMatchObject(closedFor("model_unavailable"));
   });
 
   it("a retired choice serves the role default on the same account when the provider matches", () => {

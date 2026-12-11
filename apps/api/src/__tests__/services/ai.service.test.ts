@@ -1488,14 +1488,18 @@ describe("the org's own account (#1181)", () => {
     expect(JSON.stringify(usage)).not.toContain(credential.secrets.apiKey);
   });
 
-  it("fails closed with org_credential_unavailable, never serving the platform", async () => {
-    for (const sel of [
-      orgSelection({ credential: null }),
-      orgSelection({ byoEntitled: false }),
-      orgSelection({
-        credential: { ...credential, status: "rejected" as const },
-      }),
-    ]) {
+  it("fails closed with org_credential_unavailable naming why, never serving the platform", async () => {
+    const cases = [
+      [orgSelection({ credential: null }), "no longer has"],
+      [orgSelection({ byoEntitled: false }), "your plan no longer includes"],
+      [
+        orgSelection({
+          byoPolicy: { enabled: true, connectionTypes: ["bedrock"] },
+        }),
+        "no longer allows that provider",
+      ],
+    ] as const;
+    for (const [sel, says] of cases) {
       const err = await AiService.generateText({
         role: "agent",
         organizationId: "org-1",
@@ -1503,11 +1507,33 @@ describe("the org's own account (#1181)", () => {
         prompt: "hello",
       }).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(AiCallError);
-      expect((err as InstanceType<typeof AiCallError>).kind).toBe(
-        "org_credential_unavailable"
-      );
+      const call = err as InstanceType<typeof AiCallError>;
+      expect(call.kind).toBe("org_credential_unavailable");
+      expect(call.message).toContain(says);
     }
     expect(built).not.toHaveBeenCalled();
+  });
+
+  it("a rejected key fails closed as the provider's refusal, naming it, without marking it again", async () => {
+    const err = await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection({
+        credential: {
+          ...credential,
+          status: "rejected" as const,
+          rejectedReason: "invalid_key" as const,
+        },
+      }),
+      prompt: "hello",
+    }).catch((e: unknown) => e);
+    const call = err as InstanceType<typeof AiCallError>;
+    expect(call.kind).toBe("org_credential_rejected");
+    expect(call.message).toBe(
+      "Your organization's Anthropic account refused the request (the key wasn't accepted). Someone who can manage AI provider accounts can replace the key in Settings → AI models."
+    );
+    expect(built).not.toHaveBeenCalled();
+    expect(mockMarkRejected).not.toHaveBeenCalled();
   });
 
   it("a 401 is org_credential_rejected, names the provider, and marks the credential", async () => {

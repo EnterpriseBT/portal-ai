@@ -286,6 +286,7 @@ export const AiModelsSectionUI: React.FC<AiModelsSectionUIProps> = ({
                             )
                       }
                       onAccountChange={(id) => changeAccount(view, id)}
+                      platformAccountName={platformAccountName}
                       pickerRef={(el) => {
                         if (el) pickers.current[view.role] = el;
                         else delete pickers.current[view.role];

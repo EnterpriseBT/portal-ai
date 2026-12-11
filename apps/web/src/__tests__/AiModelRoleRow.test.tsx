@@ -9,6 +9,7 @@ const {
   FALLBACK_ROLES,
   ORG_ROLES,
   PAUSED_ROLES,
+  PLAN_PAUSED_ROLES,
   HAIKU,
   OPUS,
   SONNET,
@@ -164,10 +165,29 @@ describe("AiModelRoleRowUI (#1178)", () => {
       />
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "AI is paused for Portal agent: Acme Anthropic key can't be used. Replace its key, or move this feature to another account."
+      "AI is paused for Portal agent: the provider didn't accept the key for Acme Anthropic key. Replace its key, or move this feature to another account."
     );
     expect(container).toHaveTextContent("Paused · Acme Anthropic key");
     expect(container).not.toHaveTextContent("Runs on");
     await expectNoAxeViolations(container);
+  });
+
+  it("says the plan is why AI is paused, naming the platform's account (#1181)", () => {
+    render(
+      <AiModelRoleRowUI
+        view={PLAN_PAUSED_ROLES[0]}
+        value={SONNET.modelId}
+        readOnly={false}
+        accountOptions={ACCOUNTS}
+        accountValue="cred-1"
+        accountModels={[]}
+        platformAccountName="Acme install"
+        onChange={jest.fn()}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "AI is paused for Portal agent: your plan doesn't include your own provider accounts. Move this feature back to Acme install's account, or upgrade your plan."
+    );
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Replace its key");
   });
 });

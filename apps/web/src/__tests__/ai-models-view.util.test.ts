@@ -5,6 +5,7 @@ import {
   aiModelGroup,
   aiModelSelections,
   moveToAccountSelections,
+  pausedMessage,
   toAiModelRoleViews,
   accountRoleChoices,
 } from "../utils/ai-models-view.util";
@@ -12,6 +13,7 @@ import type {
   OrganizationAiModelRole,
   OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
+import type { AiModelRoleView } from "../utils/ai-models-view.util";
 import {
   ACCOUNT_OPTIONS,
   DEFAULT_ROLES,
@@ -22,6 +24,8 @@ import {
   HAIKU,
   MIXED_ROLES,
   MULTI_PROVIDER_ROLES,
+  PAUSED_ROLES,
+  PLAN_PAUSED_ROLES,
   SONNET,
 } from "../stories/ai-models-fixtures";
 
@@ -174,6 +178,23 @@ describe("toAiModelRoleViews (#1180)", () => {
     expect(view.fallback).toBe("not_in_plan");
   });
 
+  it("carries why an org account can't serve, and null otherwise (#1181)", () => {
+    const [paused] = toAiModelRoleViews(
+      payload(
+        role({
+          fallback: {
+            reason: "credential_unavailable",
+            accountProblem: "not_entitled",
+          },
+        })
+      ),
+      () => "Portals AI"
+    );
+    expect(paused.accountProblem).toBe("not_entitled");
+    const [plain] = toAiModelRoleViews(payload(role()), () => "Portals AI");
+    expect(plain.accountProblem).toBeNull();
+  });
+
   it("names a saved model the catalog dropped by its id", () => {
     const [view] = toAiModelRoleViews(
       payload(
@@ -209,6 +230,41 @@ describe("toAiModelRoleViews (#1180)", () => {
       ]);
       expect(accountChoicesFor(reader, ACCOUNT_OPTIONS)).toEqual([ANTHROPIC]);
       expect(accountChoicesFor(DEFAULT_ROLES[0], ACCOUNT_OPTIONS)).toEqual([]);
+    });
+
+    it("keeps a role's own account in its choices when the plan offers it no org models", () => {
+      const [agent] = PLAN_PAUSED_ROLES;
+      expect(accountChoicesFor(agent, ACCOUNT_OPTIONS)).toEqual([ANTHROPIC]);
+      // A removed account still shows, by the name the role reports.
+      expect(accountChoicesFor(agent, [])).toEqual([
+        {
+          id: "cred-1",
+          name: "Acme Anthropic key",
+          providerId: agent.effective.providerId,
+        },
+      ]);
+    });
+
+    it("says why AI is paused, by the account's problem", () => {
+      const [agent] = PAUSED_ROLES;
+      const say = (accountProblem: AiModelRoleView["accountProblem"]) =>
+        pausedMessage({ ...agent, accountProblem }, "Portals AI");
+      expect(say("rejected")).toBe(
+        "AI is paused for Portal agent: the provider didn't accept the key for Acme Anthropic key. Replace its key, or move this feature to another account."
+      );
+      expect(say("not_entitled")).toBe(
+        "AI is paused for Portal agent: your plan doesn't include your own provider accounts. Move this feature back to Portals AI's account, or upgrade your plan."
+      );
+      expect(say("not_allowed")).toContain(
+        "this installation no longer allows Acme Anthropic key's provider"
+      );
+      expect(say("missing")).toContain("its provider account no longer exists");
+      expect(say("model_unavailable")).toContain(
+        "Acme Anthropic key can't run this feature's model"
+      );
+      expect(say(null)).toBe(
+        "AI is paused for Portal agent: Acme Anthropic key can't be used. Move this feature to another account."
+      );
     });
 
     it("an account change alone is a change, and saves the model on the new account", () => {

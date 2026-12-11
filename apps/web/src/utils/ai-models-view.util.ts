@@ -2,6 +2,7 @@ import type {
   AiCredential,
   AiModelChoice,
   AiModelFallbackReason,
+  AiOrgAccountProblem,
   AiModelSelection,
   OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
@@ -56,6 +57,9 @@ export interface AiModelRoleView {
   /** The account it runs on, as the user reads it ("Portals AI"). */
   accountName: string;
   fallback: AiModelFallbackReason | null;
+  /** Why the role's own account can't serve it, when it's paused
+   *  (#1181); null otherwise. */
+  accountProblem?: AiOrgAccountProblem | null;
   /** What the plan offers, the default first. */
   choices: AiModelOption[];
   /** Models the install offers for the role that the plan excludes. */
@@ -98,6 +102,7 @@ export function toAiModelRoleViews(
     credentialId: r.effective.credentialId,
     accountName: accountName(r.effective.account, r.effective.accountName),
     fallback: r.fallback?.reason ?? null,
+    accountProblem: r.fallback?.accountProblem ?? null,
     choices: r.choices.map(toOption),
     excluded: r.excluded.map(toOption),
     orgChoices: r.orgChoices.map(toOption),
@@ -141,6 +146,32 @@ export const FALLBACK_REASONS: Record<AiModelFallbackReason, string> = {
 export const isPaused = (view: AiModelRoleView) =>
   view.fallback === "credential_unavailable";
 
+/**
+ * Why AI is paused for a role, and what fixes it (#1181), from the reason
+ * its account can't serve it. The failed call says the same thing.
+ * `platformAccountName` is what the platform's account is called here.
+ */
+export function pausedMessage(
+  view: AiModelRoleView,
+  platformAccountName: string
+): string {
+  const lead = `AI is paused for ${view.name}:`;
+  switch (view.accountProblem) {
+    case "not_entitled":
+      return `${lead} your plan doesn't include your own provider accounts. Move this feature back to ${platformAccountName}'s account, or upgrade your plan.`;
+    case "not_allowed":
+      return `${lead} this installation no longer allows ${view.accountName}'s provider. Move this feature to another account.`;
+    case "missing":
+      return `${lead} its provider account no longer exists. Move this feature to another account.`;
+    case "model_unavailable":
+      return `${lead} ${view.accountName} can't run this feature's model. Choose another model or account.`;
+    case "rejected":
+      return `${lead} the provider didn't accept the key for ${view.accountName}. Replace its key, or move this feature to another account.`;
+    default:
+      return `${lead} ${view.accountName} can't be used. Move this feature to another account.`;
+  }
+}
+
 /** The label a role shows when a saved choice isn't serving (#1170). */
 export const fallbackLabel = (reason: AiModelFallbackReason) =>
   `default (${FALLBACK_REASONS[reason]})`;
@@ -177,7 +208,24 @@ export function accountChoicesFor(
   accounts: AiAccountOption[]
 ): AiAccountOption[] {
   const providers = new Set(view.orgChoices.map((o) => o.providerId));
-  return accounts.filter((a) => providers.has(a.providerId));
+  const choices = accounts.filter(
+    (a) => providers.has(a.providerId) || a.id === view.credentialId
+  );
+  // A role on an account it can no longer use (a plan without own accounts,
+  // a removed key) keeps that account in its list, so the selector still
+  // shows and the role can move back to the platform's.
+  if (
+    view.account === "org" &&
+    view.credentialId &&
+    !choices.some((a) => a.id === view.credentialId)
+  ) {
+    choices.push({
+      id: view.credentialId,
+      name: view.accountName,
+      providerId: view.effective.providerId,
+    });
+  }
+  return choices;
 }
 
 /** The models a role can run on one org account. */

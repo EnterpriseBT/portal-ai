@@ -22,6 +22,8 @@ export interface AiProviderAccountsUIProps {
  * provider rejected pauses AI for the roles it covers, which reads
  * differently from a fallback: nothing serves those roles until it's
  * replaced. Callers without permission to manage keys don't see this part.
+ * On a plan without own accounts, saved accounts stay listed so they can be
+ * removed; adding and replacing need the plan.
  */
 export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
   accounts,
@@ -43,73 +45,77 @@ export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
     {!entitled ? (
       <Stack spacing={1}>
         <Typography variant="body2">
-          {"Your plan doesn't include your own provider accounts."}
+          {accounts.length > 0
+            ? "Your plan doesn't include your own provider accounts, so features on them are paused. You can still remove them."
+            : "Your plan doesn't include your own provider accounts."}
         </Typography>
         {upgradeAction}
       </Stack>
-    ) : (
-      <>
-        {accounts.length === 0 ? (
-          <Typography variant="body2">No provider accounts yet.</Typography>
-        ) : (
-          <Stack role="list" spacing={2}>
-            {accounts.map((a) => (
-              <Stack role="listitem" key={a.id} spacing={1}>
-                <Typography variant="subtitle1" component="h4">
-                  {a.name}
-                </Typography>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <AiProviderLogoUI provider={a.providerId} />
-                  <Typography variant="body2">
-                    {a.provider} · Key {a.maskedKey}
-                  </Typography>
-                </Stack>
-                <Typography variant="body2" color="text.secondary">
-                  {a.usedBy.length > 0
-                    ? `Used by ${a.usedBy.join(", ")}`
-                    : "Not used by any feature"}
-                </Typography>
-                {a.status === "rejected" ? (
-                  <StatusMessage
-                    variant="error"
-                    message={`This key can't be used.${
-                      a.rejectedReason ? ` ${a.rejectedReason}` : ""
-                    } AI is paused for ${
-                      a.usedBy.length > 0 ? a.usedBy.join(", ") : "its features"
-                    } until you replace it.`}
-                  />
-                ) : null}
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    type="button"
-                    variant="outlined"
-                    size="small"
-                    onClick={() => onReplace(a.id)}
-                    aria-label={`Replace ${a.name}`}
-                  >
-                    Replace
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outlined"
-                    size="small"
-                    color="error"
-                    onClick={() => onRemove(a.id)}
-                    aria-label={`Remove ${a.name}`}
-                  >
-                    Remove
-                  </Button>
-                </Stack>
-              </Stack>
-            ))}
+    ) : null}
+    {entitled && accounts.length === 0 ? (
+      <Typography variant="body2">No provider accounts yet.</Typography>
+    ) : null}
+    {accounts.length > 0 ? (
+      <Stack role="list" spacing={2}>
+        {accounts.map((a) => (
+          <Stack role="listitem" key={a.id} spacing={1}>
+            <Typography variant="subtitle1" component="h4">
+              {a.name}
+            </Typography>
+            <Stack direction="row" spacing={1} alignItems="center">
+              <AiProviderLogoUI provider={a.providerId} />
+              <Typography variant="body2">
+                {a.provider} · Key {a.maskedKey}
+              </Typography>
+            </Stack>
+            <Typography variant="body2" color="text.secondary">
+              {a.usedBy.length > 0
+                ? `Used by ${a.usedBy.join(", ")}`
+                : "Not used by any feature"}
+            </Typography>
+            {a.status === "rejected" && entitled ? (
+              <StatusMessage
+                variant="error"
+                message={`This key can't be used.${
+                  a.rejectedReason ? ` ${a.rejectedReason}` : ""
+                } AI is paused for ${
+                  a.usedBy.length > 0 ? a.usedBy.join(", ") : "its features"
+                } until you replace it.`}
+              />
+            ) : null}
+            <Stack direction="row" spacing={1}>
+              {entitled ? (
+                <Button
+                  type="button"
+                  variant="outlined"
+                  size="small"
+                  onClick={() => onReplace(a.id)}
+                  aria-label={`Replace ${a.name}`}
+                >
+                  Replace
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outlined"
+                size="small"
+                color="error"
+                onClick={() => onRemove(a.id)}
+                aria-label={`Remove ${a.name}`}
+              >
+                Remove
+              </Button>
+            </Stack>
           </Stack>
-        )}
-        <Stack direction="row">
-          <Button type="button" variant="contained" onClick={onAdd}>
-            Add provider account
-          </Button>
-        </Stack>
-      </>
-    )}
+        ))}
+      </Stack>
+    ) : null}
+    {entitled ? (
+      <Stack direction="row">
+        <Button type="button" variant="contained" onClick={onAdd}>
+          Add provider account
+        </Button>
+      </Stack>
+    ) : null}
   </Stack>
 );

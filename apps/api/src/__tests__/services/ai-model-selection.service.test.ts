@@ -401,14 +401,29 @@ describe("describe", () => {
     expect(roles[1].selected).toBeNull();
   });
 
-  it("reports a rejected credential as credential_unavailable, and no orgChoices without the plan (#1181)", async () => {
+  it("reports a rejected credential as credential_unavailable, saying why (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([
+      { ...CRED_ROW, status: "rejected" },
+    ]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "rejected",
+    });
+  });
+
+  it("reports the plan as the reason, and no orgChoices, without the plan (#1181)", async () => {
     mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
     mockListCredentials.mockResolvedValue([
       { ...CRED_ROW, status: "rejected" },
     ]);
     mockByoEntitled.mockResolvedValue(false);
     const { roles } = await AiModelSelectionService.describe(ORG);
-    expect(roles[0].fallback).toEqual({ reason: "credential_unavailable" });
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "not_entitled",
+    });
     expect(roles.every((r) => r.orgChoices.length === 0)).toBe(true);
   });
 });
