@@ -55,7 +55,7 @@ The marks are inline and repeat on a page, so a file must not reach outside itse
 The provider accounts list and the replace-key dialog aren't mounted in the app until #1181, so this ticket's surfaces are their Storybook stories. After `npm run build` in `packages/core`, restart web Storybook: its Vite server doesn't watch core's built SVGs.
 
 1. Web Storybook → Components/AiProviderLogo → All Providers. Anthropic, Amazon Bedrock, Azure OpenAI, Google Vertex AI and OpenAI each show their official mark at the same size; "OpenAI-compatible endpoint" shows the neutral icon.
-2. Switch the Storybook theme to Brand Dark. Every mark is visible; OpenAI's takes the light text colour. Nothing is clipped. — manual
+2. Switch the Storybook theme to Brand Dark. Every mark is visible; Anthropic's and OpenAI's take the light text colour. Nothing is clipped. — manual
 3. Components/AiProviderAccounts → Default, and Components/AiCredentialKeyDialog. Each account and the dialog show the provider's mark beside its name.
 4. DevTools → Network on those stories: no request goes to a third-party host for any logo.
 5. Inspect a mark: the outer `<svg>` is `aria-hidden="true"`, and the provider's name is the text beside it.
