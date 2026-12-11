@@ -64,6 +64,9 @@ const synthesizeCurrentPlanTier = (
   description: null,
   cta: "none",
   price: null,
+  // The usage payload carries no per-feature models; Settings → AI models
+  // shows this org's (#1180).
+  models: [],
 });
 
 /** #691: shown once, in place of the plan-change and portal buttons a caller

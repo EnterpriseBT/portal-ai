@@ -42,6 +42,25 @@ const subscribeTier: BillingTier = {
   description: "Everything in Standard, plus more.",
   cta: "subscribe",
   price: { unitAmount: 4900, currency: "usd", interval: "month" },
+  models: [
+    {
+      role: "agent",
+      models: [
+        {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          retiresOn: null,
+          provider: "anthropic",
+        },
+        {
+          modelId: "claude-haiku-4-5-20251001",
+          displayName: "Claude Haiku 4.5",
+          retiresOn: null,
+          provider: "anthropic",
+        },
+      ],
+    },
+  ],
 };
 
 const contactTier: BillingTier = {
@@ -51,6 +70,7 @@ const contactTier: BillingTier = {
   description: "Tailored to Acme.",
   cta: "contact",
   price: null,
+  models: [],
 };
 
 const noneTier: BillingTier = {
@@ -60,6 +80,7 @@ const noneTier: BillingTier = {
   description: null,
   cta: "none",
   price: null,
+  models: [],
 };
 
 const base = {
@@ -89,10 +110,36 @@ describe("TierCardUI — subscribe", () => {
     expect(
       screen.getByText(/2,500 units \/ period · 20 \/ min/)
     ).toBeInTheDocument();
-    expect(screen.getByText(/Data Query/)).toBeInTheDocument();
 
     const subscribe = screen.getByRole("button", { name: /subscribe/i });
     expect(subscribe).toBeEnabled();
+  });
+
+  it("folds toolpacks and AI models behind a Show link (#1180)", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<TierCardUI {...base} tier={subscribeTier} />);
+    expect(screen.queryByText(/Data Query/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Portal agent:/)).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", {
+      name: "Show toolpacks and AI models",
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveAccessibleName("Hide toolpacks and AI models");
+    expect(screen.getByText(/Data Query/)).toBeInTheDocument();
+    expect(screen.getByText(/AI providers:/).parentElement).toHaveTextContent(
+      "AI providers: Anthropic"
+    );
+    expect(screen.getByText(/Portal agent:/).parentElement).toHaveTextContent(
+      "Portal agent: Claude Sonnet 4.6 (default), Claude Haiku 4.5"
+    );
+    await expectNoAxeViolations(container);
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("#691: hides Subscribe without billing.manage", () => {
@@ -237,7 +284,8 @@ describe("TierCardUI — none (free default)", () => {
     expect(screen.getByText("Free")).toBeInTheDocument();
     // Free default: grid shown, but no action affordance.
     expect(screen.getByText(/Metered tools:/)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // The only button is the details toggle (#1180); no plan action.
+    expect(screen.getByRole("button")).toHaveAttribute("aria-expanded");
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     // No blurb paragraph (description is null).
     expect(screen.queryByText("Tailored to Acme.")).not.toBeInTheDocument();

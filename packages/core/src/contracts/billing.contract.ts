@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { TierPolicySchema, TierCtaSchema } from "../models/tier.model.js";
+import { AiModelRoleSchema } from "../registries/ai-model-roles.js";
+import { AiModelChoiceSchema } from "./organization-ai-models.contract.js";
 
 /**
  * Billing endpoint contracts (#176, enriched #241) — the self-serve
@@ -15,6 +17,15 @@ import { TierPolicySchema, TierCtaSchema } from "../models/tier.model.js";
  *  entitlements — is projected, plus an operator blurb and a single-source-of-
  *  truth `cta`. `cta` is distinct from `price` so a Stripe outage (price
  *  `null`) can't be confused with a non-`subscribe` card. */
+/** The models a plan lets one AI feature use (#1180), as this install's
+ *  catalog serves them: the feature's default first, then each model the
+ *  plan adds, so a card can say what an upgrade adds. */
+export const BillingTierRoleModelsSchema = z.object({
+  role: AiModelRoleSchema,
+  models: z.array(AiModelChoiceSchema),
+});
+export type BillingTierRoleModels = z.infer<typeof BillingTierRoleModelsSchema>;
+
 export const BillingTierSchema = z.object({
   slug: z.string(),
   displayName: z.string(),
@@ -33,6 +44,8 @@ export const BillingTierSchema = z.object({
       interval: z.enum(["month", "year"]),
     })
     .nullable(),
+  /** Each AI feature's models on this plan (#1180), in feature order. */
+  models: z.array(BillingTierRoleModelsSchema),
 });
 export type BillingTier = z.infer<typeof BillingTierSchema>;
 

@@ -121,7 +121,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "Which AI models does my plan include?",
     answer:
-      "On our hosted service, every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans include more models for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro also adds Claude Opus 4.8, the most capable. Enterprise plans include every model we offer, for every feature. A self-hosted installation uses the models its administrator configures. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
+      "On our hosted service, every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans include more models for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro also adds Claude Opus 4.8, the most capable. Enterprise plans include every model we offer, for every feature. A self-hosted installation uses the models its administrator configures. Each plan card in Settings → Billing lists its models for every feature: open “Show toolpacks and AI models” on the card. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Plan Entitlement", "Subscription Plan", "Portal"],
     aliases: [

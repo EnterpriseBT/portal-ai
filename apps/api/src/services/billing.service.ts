@@ -16,6 +16,7 @@ import type {
   BillingSyncResponse,
   BillingTier,
 } from "@portalai/core/contracts";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import { DbService } from "./db.service.js";
 import { StripeService } from "./stripe.service.js";
 import { TierService } from "./tier.service.js";
@@ -469,17 +470,26 @@ export class BillingService {
   ): Promise<BillingTier[]> {
     const rows =
       await DbService.repository.tiers.findSelectableForOrg(organizationId);
+    const now = Date.now();
     return Promise.all(
-      rows.map(async (row) => ({
-        slug: row.slug,
-        displayName: row.displayName,
-        policy: TierService.tierPolicyFromRow(row),
-        description: row.description,
-        cta: row.cta as BillingTier["cta"],
-        price: row.stripePriceId
-          ? await StripeService.getPrice(row.stripePriceId)
-          : null,
-      }))
+      rows.map(async (row) => {
+        const policy = TierService.tierPolicyFromRow(row);
+        return {
+          slug: row.slug,
+          displayName: row.displayName,
+          policy,
+          description: row.description,
+          cta: row.cta as BillingTier["cta"],
+          price: row.stripePriceId
+            ? await StripeService.getPrice(row.stripePriceId)
+            : null,
+          // #1180: what each AI feature can run on with this plan.
+          models: AiModelSelectionService.tierModels(
+            policy.entitlements.allowedModels,
+            now
+          ),
+        };
+      })
     );
   }
 

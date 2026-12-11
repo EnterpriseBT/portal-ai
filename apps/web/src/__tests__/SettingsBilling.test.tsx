@@ -148,6 +148,7 @@ const tiersData = {
       description: null,
       cta: "none",
       price: null,
+      models: [],
     },
   ],
 };

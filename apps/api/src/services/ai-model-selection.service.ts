@@ -18,6 +18,7 @@ import { sql } from "drizzle-orm";
 import type {
   AiModelChoice,
   AiModelSelection,
+  BillingTierRoleModels,
   OrganizationAiModelRole,
   OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
@@ -26,6 +27,7 @@ import {
   AI_MODEL_ROLE_INFO,
   type AiModelRole,
 } from "@portalai/core/registries";
+import type { AllowedModels } from "@portalai/core/models";
 
 import {
   entriesForRole,
@@ -91,6 +93,21 @@ const sameSelection = (
     a.account === b.account);
 
 export class AiModelSelectionService {
+  /**
+   * The models a plan lets each AI feature use on this install (#1180), for
+   * the plan cards: per feature, its default and then what the plan adds,
+   * as {@link tierEntriesForRole} admits them at `now`.
+   */
+  static tierModels(
+    allowed: AllowedModels,
+    now: number = Date.now()
+  ): BillingTierRoleModels[] {
+    return AI_MODEL_ROLES.map((role) => ({
+      role,
+      models: tierEntriesForRole(role, allowed, now).map(toChoice),
+    }));
+  }
+
   /**
    * The org's saved choice for `role`, with its plan's model list, for one AI
    * call; `undefined` when the role follows its default. Fails open: a read

@@ -285,6 +285,29 @@ describe("describe", () => {
   });
 });
 
+describe("tierModels: what a plan card lists (#1180)", () => {
+  it("gives every feature its default first, then what the plan adds", () => {
+    const models = AiModelSelectionService.tierModels({
+      agent: [HAIKU, "gone", "not-in-catalog"],
+    });
+    expect(models.map((m) => m.role)).toEqual([
+      "agent",
+      "chart_codegen",
+      "spreadsheet_interpret",
+      "api_field_classifier",
+      "api_transform_suggester",
+      "view_filter_suggester",
+    ]);
+    // A retired or unknown id isn't listed.
+    expect(models[0].models.map((m) => m.modelId)).toEqual([SONNET, HAIKU]);
+    expect(models[0].models[0]).toMatchObject({
+      displayName: "Claude Sonnet 4.6",
+      provider: "anthropic",
+    });
+    expect(models[1].models.map((m) => m.modelId)).toEqual([OPUS]);
+  });
+});
+
 describe("describe: what Settings shows (#1180)", () => {
   it("lists the platform's models the plan leaves out, in catalog order", async () => {
     mockResolveTier.mockResolvedValue(policy({}));
