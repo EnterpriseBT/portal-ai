@@ -319,7 +319,19 @@ export class AiCredentialService {
       );
       const now = await repo.findOneForOrganization(organizationId, id, tx);
       if (!now) throw notFound();
-      if (now.version !== current.version) {
+      // A feature moved onto (or off) the account during the tests was
+      // never checked against the new key.
+      const usedNow = await AiCredentialService.rolesUsing(
+        organizationId,
+        id,
+        tx
+      );
+      const key = (u: { role: string; modelId: string }) =>
+        `${u.role}:${u.modelId}`;
+      const sameUse =
+        usedNow.length === usedBy.length &&
+        usedNow.map(key).sort().join() === usedBy.map(key).sort().join();
+      if (now.version !== current.version || !sameUse) {
         throw new ApiError(
           409,
           ApiCode.AI_CREDENTIAL_CHANGED,

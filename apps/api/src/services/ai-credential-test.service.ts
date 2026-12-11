@@ -100,6 +100,10 @@ async function tinyCall(
   }
 }
 
+/** The most models one key test tries, so a save stays bounded on a large
+ *  catalog. */
+const MAX_KEY_TEST_MODELS = 5;
+
 export class AiCredentialTestService {
   /** Whether `secrets` can call the provider at all. */
   static async testKey(
@@ -110,9 +114,20 @@ export class AiCredentialTestService {
     options: TestOptions = {}
   ): Promise<void> {
     const config = getAiConfig();
-    // Catalog order: an install lists cheaper models first.
-    const [entry] = orgEntriesForProvider(provider, Date.now(), config);
-    if (!entry) {
+    // Catalog order (an install lists cheaper models first), current models
+    // before deprecated ones. Bedrock and Azure grant access per model, so a
+    // key refused by one model is tried on the next; a key-level failure
+    // (a bad key, no credit, unreachable) ends the test at once.
+    const entries = orgEntriesForProvider(provider, Date.now(), config)
+      .map((entry, i) => ({ entry, i }))
+      .sort(
+        (a, b) =>
+          Number(!!a.entry.deprecated) - Number(!!b.entry.deprecated) ||
+          a.i - b.i
+      )
+      .slice(0, MAX_KEY_TEST_MODELS)
+      .map(({ entry }) => entry);
+    if (entries.length === 0) {
       throw new AiCredentialTestError("no_model_access");
     }
     const credential: LoadedCredential = {
@@ -123,12 +138,28 @@ export class AiCredentialTestService {
       ...settings,
       secrets,
     };
-    await tinyCall(
-      OrgClientCache.uncachedLanguageModel(entry, credential, config),
-      secrets,
-      { organizationId, provider, modelId: entry.id, check: "key" },
-      options
-    );
+    let refused: AiCredentialTestError | undefined;
+    for (const entry of entries) {
+      try {
+        await tinyCall(
+          OrgClientCache.uncachedLanguageModel(entry, credential, config),
+          secrets,
+          { organizationId, provider, modelId: entry.id, check: "key" },
+          options
+        );
+        return;
+      } catch (err) {
+        if (
+          err instanceof AiCredentialTestError &&
+          err.rejection === "no_model_access"
+        ) {
+          refused = err;
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw refused!;
   }
 
   /** Whether `role` can run `entry` on the credential. */

@@ -15,9 +15,12 @@ const SERVICE_ACCOUNT = JSON.stringify({
 describe("credentialFieldsFromBody (#1181)", () => {
   it("splits an API-key provider into the secret and a last-4 hint", () => {
     expect(
-      credentialFieldsFromBody({ provider: "openai", apiKey: "sk-abcdef9876" })
+      credentialFieldsFromBody({
+        provider: "openai",
+        apiKey: "sk-proj-abcdef9876",
+      })
     ).toEqual({
-      secrets: { apiKey: "sk-abcdef9876" },
+      secrets: { apiKey: "sk-proj-abcdef9876" },
       keyHint: "…9876",
       settings: {
         region: null,
@@ -93,5 +96,19 @@ describe("credentialFieldsFromBody (#1181)", () => {
       expect(error).toBeInstanceOf(AiCredentialFieldsError);
       expect((error as Error).message).not.toContain(serviceAccountJson);
     }
+  });
+
+  it("shows no tail of a key shorter than 16 characters (code review #7)", () => {
+    for (const apiKey of ["abcd", "abcdefgh", "abcdefghijklmno"]) {
+      expect(
+        credentialFieldsFromBody({ provider: "anthropic", apiKey }).keyHint
+      ).toBe("…");
+    }
+    expect(
+      credentialFieldsFromBody({
+        provider: "anthropic",
+        apiKey: "abcdefghijklmnop",
+      }).keyHint
+    ).toBe("…mnop");
   });
 });

@@ -439,14 +439,50 @@ export class AiModelSelectionService {
         );
       target.set(role, sel);
     }
+    // The key each org-account target was checked against: a remove or a
+    // replace can land while the tests run, outside the lock.
+    const credentials = DbService.repository.organizationAiCredentials;
+    const checkedVersions = new Map<string, number>();
+    for (const sel of target.values()) {
+      if (sel?.account !== "org" || !sel.credentialId) continue;
+      const row = await credentials.findOneForOrganization(
+        organizationId,
+        sel.credentialId
+      );
+      if (row) checkedVersions.set(sel.credentialId, row.version);
+    }
     await AiModelSelectionService.testMovedOrgRoles(organizationId, target);
 
     const changes = await DbService.transaction(async (tx) => {
       // One save per org at a time, so each change's `from` is the value
-      // the previous save left (the audit trail has no gaps).
+      // the previous save left (the audit trail has no gaps). A credential
+      // remove or replace takes the same lock.
       await tx.execute(
         sql`SELECT pg_advisory_xact_lock(${aiModelsLockKey(organizationId)}::bigint)`
       );
+      for (const [credentialId, version] of checkedVersions) {
+        const now = await credentials.findOneForOrganization(
+          organizationId,
+          credentialId,
+          tx
+        );
+        if (!now) {
+          throw new ApiError(
+            404,
+            ApiCode.AI_CREDENTIAL_NOT_FOUND,
+            "That provider account was removed while its key was being checked.",
+            { credentialId }
+          );
+        }
+        if (now.version !== version) {
+          throw new ApiError(
+            409,
+            ApiCode.AI_CREDENTIAL_CHANGED,
+            "That provider account's key was replaced while it was being checked. Try again.",
+            { credentialId }
+          );
+        }
+      }
       const repo = DbService.repository.organizationAiModels;
       const rows = await repo.findByOrganizationId(organizationId, tx);
       const out: AiModelSelectionChange[] = [];

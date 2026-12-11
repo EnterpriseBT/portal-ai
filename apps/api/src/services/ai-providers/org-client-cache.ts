@@ -153,7 +153,7 @@ const factories = new Map<string, ModelFactory>();
  * credential's secrets, in place, before the SDK, a log line, a caller or
  * a tool result sees it (#1181): a provider may echo the key it refused.
  */
-function scrubbing(
+export function scrubbing(
   model: LanguageModel,
   secrets: AiCredentialSecrets
 ): LanguageModel {
@@ -181,8 +181,13 @@ function scrubbing(
         stream: result.stream.pipeThrough(
           new TransformStream({
             transform(part, controller) {
-              if (part.type === "error") scrub(part.error);
-              controller.enqueue(part);
+              // redactSecrets scrubs an object in place but returns a new
+              // string, so keep what it returns.
+              controller.enqueue(
+                part.type === "error"
+                  ? { ...part, error: scrub(part.error) }
+                  : part
+              );
             },
           })
         ),

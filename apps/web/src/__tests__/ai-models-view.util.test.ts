@@ -18,6 +18,7 @@ import {
   GPT,
   OPUS,
   ORG_ROLES,
+  OWN_ONLY,
   HAIKU,
   MIXED_ROLES,
   MULTI_PROVIDER_ROLES,
@@ -298,5 +299,17 @@ describe("toAiModelRoleViews (#1180)", () => {
         },
       });
     });
+  });
+
+  it("keeps a role on its org account when it picks a model offered only there (code review #5)", () => {
+    expect(aiModelSelections(ORG_ROLES, { agent: OWN_ONLY.modelId })).toEqual({
+      agent: {
+        modelId: OWN_ONLY.modelId,
+        account: "org",
+        credentialId: "cred-1",
+      },
+    });
+    const [change] = aiModelChanges(ORG_ROLES, { agent: OWN_ONLY.modelId });
+    expect(change.to).toContain(OWN_ONLY.displayName);
   });
 });

@@ -111,6 +111,7 @@ export function redactSecrets<T>(err: T, secrets: readonly string[]): T {
     return value;
   };
 
-  scrub(err, 0);
-  return err;
+  // An object is scrubbed in place and comes back as itself; a string
+  // comes back redacted, so return what scrub gives.
+  return scrub(err, 0) as T;
 }

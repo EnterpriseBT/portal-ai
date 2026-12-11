@@ -4,7 +4,8 @@
  * registry. Requests go to a recording stub.
  */
 import { describe, it, expect, beforeEach, afterEach } from "@jest/globals";
-import { generateText } from "ai";
+import { generateText, simulateReadableStream } from "ai";
+import { MockLanguageModelV3 } from "ai/test";
 
 import {
   resolveAiConfig,
@@ -14,6 +15,7 @@ import {
 import {
   OrgClientCache,
   orgBuildInputs,
+  scrubbing,
   type LoadedCredential,
 } from "../../../services/ai-providers/org-client-cache.js";
 import { ProviderRegistry } from "../../../services/ai-providers/provider-registry.js";
@@ -291,5 +293,32 @@ describe("OrgClientCache (#1181)", () => {
     expect(new URL(stub.requests[0].url).pathname).toContain(
       "/projects/acme-ai/locations/europe-west4/"
     );
+  });
+
+  it("scrubs the key from a streamed error that is a plain string (code review #6)", async () => {
+    const secret = "sk-org-STREAMED-0123456789";
+    const model = scrubbing(
+      new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "error", error: `Invalid API key ${secret}` },
+            ] as never[],
+          }),
+        }),
+      }),
+      { apiKey: secret }
+    ) as MockLanguageModelV3;
+    const { stream } = await model.doStream({ prompt: [] } as never);
+    const parts: unknown[] = [];
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+    }
+    expect(parts).toHaveLength(1);
+    expect(JSON.stringify(parts)).not.toContain(secret);
+    expect((parts[0] as { error: string }).error).toContain("Invalid API key");
   });
 });

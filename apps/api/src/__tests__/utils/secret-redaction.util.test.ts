@@ -80,4 +80,11 @@ describe("redactSecrets (#1181)", () => {
       })
     ).toEqual(["AKIAIOSFODNN7EXAMPLE", "wJalr/K7MDENG"]);
   });
+
+  it("returns a string redacted, not the original (code review #6)", () => {
+    const secret = "sk-org-STRING-0123456789";
+    const out = redactSecrets(`Invalid API key ${secret}`, [secret]);
+    expect(out).not.toContain(secret);
+    expect(out).toContain("Invalid API key");
+  });
 });

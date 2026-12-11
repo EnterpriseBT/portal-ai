@@ -213,8 +213,11 @@ export interface AiModelChange {
   to: string;
 }
 
+// orgChoices too: a model offered only on organizations' own accounts
+// (byoOnly) is in no platform list, and missing it sent such a pick to the
+// platform's account.
 const findOption = (view: AiModelRoleView, modelId: string) =>
-  [view.default, ...view.choices, ...view.excluded].find(
+  [view.default, ...view.choices, ...view.excluded, ...view.orgChoices].find(
     (o) => o.modelId === modelId
   );
 

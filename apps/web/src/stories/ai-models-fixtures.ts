@@ -37,6 +37,14 @@ export const GPT: AiModelOption = {
   provider: "OpenAI",
   providerId: "openai",
 };
+/** Offered only on organizations' own accounts (byoOnly, #1181). */
+export const OWN_ONLY: AiModelOption = {
+  modelId: "claude-own-only",
+  displayName: "Claude (own account only)",
+  retiresOn: null,
+  provider: "Anthropic",
+  providerId: "anthropic",
+};
 export const OLD_SONNET: AiModelOption = {
   modelId: "claude-sonnet-4-5",
   displayName: "Claude Sonnet 4.5",
@@ -246,7 +254,7 @@ export const ORG_ROLES: AiModelRoleView[] = withRole(
     account: "org",
     credentialId: "cred-1",
     accountName: "Acme Anthropic key",
-    orgChoices: [SONNET, HAIKU, OPUS, GPT],
+    orgChoices: [SONNET, HAIKU, OPUS, OWN_ONLY, GPT],
   }
 );
 

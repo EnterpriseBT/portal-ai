@@ -86,12 +86,17 @@ const logged = (fn: jest.Mock, event: string) =>
 
 const SECRET = "sk-ant-api03-SECRET";
 
-const apiError = (statusCode: number, message = "provider said no") =>
+const apiError = (
+  statusCode: number,
+  message = "provider said no",
+  responseBody?: string
+) =>
   new APICallError({
     message,
     url: "https://api.anthropic.com/v1/messages",
     requestBodyValues: {},
     statusCode,
+    responseBody,
     isRetryable: false,
   });
 
@@ -1516,6 +1521,46 @@ describe("the org's own account (#1181)", () => {
     expect(err.kind).toBe("org_credential_rejected");
     expect(err.message).toContain("Anthropic");
     expect(err.message).not.toContain("bad key");
+    expect(mockMarkRejected).toHaveBeenCalledWith(
+      "org-1",
+      credential,
+      "invalid_key"
+    );
+  });
+
+  it("a 403 refusing one model is no_model_access and pauses nothing (code review #1)", async () => {
+    serveOrgWith(
+      mockErrorModel(
+        apiError(
+          403,
+          "You don't have access to the model with the specified model ID.",
+          JSON.stringify({
+            message:
+              "You don't have access to the model with the specified model ID.",
+          })
+        )
+      )
+    );
+    const err = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(err.kind).toBe("org_credential_rejected");
+    expect(err.rejection?.reason).toBe("no_model_access");
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
+  it("a 403 that isn't about a model still marks the key rejected", async () => {
+    serveOrgWith(mockErrorModel(apiError(403, "Forbidden")));
+    const err = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(err.rejection?.reason).toBe("invalid_key");
     expect(mockMarkRejected).toHaveBeenCalledWith(
       "org-1",
       credential,

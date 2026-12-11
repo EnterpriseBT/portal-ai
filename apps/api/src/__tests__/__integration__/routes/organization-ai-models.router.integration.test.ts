@@ -454,6 +454,8 @@ describe("/api/organization/ai-models (#1179)", () => {
     const KEY = "sk-ant-api03-ORGKEY-qrstuvwx-2468";
     let status = 200;
     let credentialId: string;
+    // Runs inside the next provider call: another admin acting mid-test.
+    let during: (() => Promise<unknown>) | null = null;
     const orgPick = (modelId = OPUS) => ({
       selections: {
         agent: { modelId, account: "org", credentialId },
@@ -471,14 +473,18 @@ describe("/api/organization/ai-models (#1179)", () => {
         byoPolicy: { enabled: true, connectionTypes: ["anthropic"] },
       });
       status = 200;
-      const stub = stubEndpoint(() =>
-        status === 200
+      during = null;
+      const stub = stubEndpoint((async () => {
+        const run = during;
+        during = null;
+        await run?.();
+        return status === 200
           ? anthropicText("o")
           : new Response(JSON.stringify({ error: { message: "nope" } }), {
               status,
               headers: { "content-type": "application/json" },
-            })
-      );
+            });
+      }) as unknown as Parameters<typeof stubEndpoint>[0]);
       ProviderRegistry.setFetchForTesting(stub.fetch);
       OrgClientCache.clearForTesting();
       const created = await request(app)
@@ -556,6 +562,29 @@ describe("/api/organization/ai-models (#1179)", () => {
         role: "agent",
       });
       expect(JSON.stringify(res.body)).not.toContain("nope");
+      expect(await liveRows(fx.orgId)).toHaveLength(0);
+    });
+
+    it("answers 404, not a 500, when the account is removed while its key is tested (code review #2)", async () => {
+      during = () =>
+        db
+          .delete(schema.organizationAiCredentials)
+          .where(eq(schema.organizationAiCredentials.id, credentialId));
+      const res = await patch(orgPick());
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_NOT_FOUND);
+      expect(await liveRows(fx.orgId)).toHaveLength(0);
+    });
+
+    it("refuses with 409 when the account's key is replaced while it's tested (code review #2)", async () => {
+      during = () =>
+        db
+          .update(schema.organizationAiCredentials)
+          .set({ version: 2 } as never)
+          .where(eq(schema.organizationAiCredentials.id, credentialId));
+      const res = await patch(orgPick());
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_CHANGED);
       expect(await liveRows(fx.orgId)).toHaveLength(0);
     });
 

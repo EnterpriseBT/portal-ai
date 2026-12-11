@@ -79,6 +79,8 @@ describe("/api/organization/ai-credentials (#1181)", () => {
   let plusTier: string;
   let basicTier: string;
   let status = 200;
+  // Runs inside the next provider call: another admin acting mid-test.
+  let during: (() => Promise<unknown>) | null = null;
 
   const create = (body: Record<string, unknown> = {}) =>
     request(app)
@@ -169,14 +171,18 @@ describe("/api/organization/ai-credentials (#1181)", () => {
       byoPolicy: { enabled: true, connectionTypes: ["anthropic", "bedrock"] },
     });
     status = 200;
-    stub = stubEndpoint(() =>
-      status === 200
+    during = null;
+    stub = stubEndpoint((async () => {
+      const run = during;
+      during = null;
+      await run?.();
+      return status === 200
         ? anthropicText("o")
         : new Response(
             JSON.stringify({ error: { message: `invalid x-api-key ${KEY}` } }),
             { status, headers: { "content-type": "application/json" } }
-          )
-    );
+          );
+    }) as unknown as Parameters<typeof stubEndpoint>[0]);
     ProviderRegistry.setFetchForTesting(stub.fetch);
     OrgClientCache.clearForTesting();
   });
@@ -423,5 +429,19 @@ describe("/api/organization/ai-credentials (#1181)", () => {
     // One key test and one call on the agent's model.
     const models = stub.requests.slice(-2).map((r) => r.body.model);
     expect(models).toContain("claude-sonnet-4-6");
+  });
+
+  it("Replace refuses with 409 when a feature moves onto the account while the new key is tested (code review #3)", async () => {
+    const own = await create();
+    const id = own.body.payload.credential.id;
+    await useOnRole(id, "agent");
+    during = () => useOnRole(id, "chart_codegen");
+    const res = await request(app)
+      .put(`${BASE}/${id}`)
+      .send({ provider: "anthropic", apiKey: NEW_KEY });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_CHANGED);
+    const [stored] = await rows();
+    expect(stored.version).toBe(1);
   });
 });

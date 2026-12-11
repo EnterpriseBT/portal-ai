@@ -151,6 +151,57 @@ describe("AiCredentialTestService.testKey (#1181)", () => {
     }
   });
 
+  describe("more than one model on the provider (code review #4)", () => {
+    const twoModels: AiConfig = {
+      ...config,
+      catalog: [
+        ...config.catalog,
+        {
+          ...config.catalog[0],
+          id: "sonnet",
+          model: "claude-sonnet-4-6",
+          displayName: "Sonnet",
+        },
+      ],
+    };
+    const noAccess = () =>
+      respond(403, {
+        message:
+          "You don't have access to the model with the specified model ID.",
+      });
+
+    it("passes a key whose account can use only a later model", async () => {
+      setAiConfigForTesting(twoModels);
+      stub = stubEndpoint((req) =>
+        req.body.model === "claude-haiku-4-5" ? noAccess() : anthropicText("o")
+      );
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      await testKey();
+      expect(stub.requests.map((r) => r.body.model)).toEqual([
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+      ]);
+    });
+
+    it("fails as no_model_access when every model is refused", async () => {
+      setAiConfigForTesting(twoModels);
+      stub = stubEndpoint(noAccess);
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      expect(await causeOf(testKey)).toBe("no_model_access");
+      expect(stub.requests).toHaveLength(2);
+    });
+
+    it("stops at the first key-level failure", async () => {
+      setAiConfigForTesting(twoModels);
+      stub = stubEndpoint(() =>
+        respond(401, { type: "error", error: { message: "bad key" } })
+      );
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      expect(await causeOf(testKey)).toBe("invalid_key");
+      expect(stub.requests).toHaveLength(1);
+    });
+  });
+
   it("maps a billing failure to out_of_credit and 429 to rate_limited", async () => {
     for (const [status, body, cause] of [
       [402, {}, "out_of_credit"],

@@ -11,6 +11,12 @@ import type { AiCredentialRejection } from "@portalai/core/contracts";
 const BILLING =
   /credit balance|insufficient_quota|billing|payment required|exceeded your current quota|quota exceeded/i;
 
+/** A 403 that refuses one model, not the key: Bedrock's AccessDeniedException
+ *  for a model the account hasn't enabled, OpenAI's "not allowed to sample
+ *  from this model", Vertex's model not enabled for the project. */
+const MODEL_ACCESS =
+  /access to (the |this )?model|model access|not allowed to (sample from|use|access|invoke) (the |this )?model|model\b[^.]*\bnot (enabled|allowlisted|available)/i;
+
 function unwrap(err: unknown): unknown {
   return RetryError.isInstance(err) ? err.lastError : err;
 }
@@ -36,6 +42,14 @@ export function credentialCause(err: unknown): AiCredentialRejection | null {
   if (APICallError.isInstance(inner)) {
     if (isBillingFailure(inner)) return "out_of_credit";
     const status = inner.statusCode;
+    // A 403 about one model leaves the key good for the others; only an
+    // auth failure is the key's, which pauses every feature on the account.
+    if (
+      status === 403 &&
+      MODEL_ACCESS.test(`${inner.message} ${inner.responseBody ?? ""}`)
+    ) {
+      return "no_model_access";
+    }
     if (status === 401 || status === 403) return "invalid_key";
     if (status === 404) return "no_model_access";
     if (status === 429) return "rate_limited";

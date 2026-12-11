@@ -40,7 +40,12 @@ const NO_SETTINGS: AiCredentialSettings = {
   project: null,
 };
 
-const lastFour = (value: string): string => `…${value.slice(-4)}`;
+/** Keys shorter than this show no tail: four characters of a short key
+ *  give away most or all of it. */
+const MIN_KEY_LENGTH_FOR_HINT = 16;
+
+const lastFour = (value: string): string =>
+  value.length < MIN_KEY_LENGTH_FOR_HINT ? "…" : `…${value.slice(-4)}`;
 
 const VERTEX_FILE_ERROR =
   "That file isn't a Google Cloud service account key. Download a JSON key for the service account and choose it again.";
