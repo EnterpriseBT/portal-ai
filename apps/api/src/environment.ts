@@ -107,6 +107,11 @@ export const environment = {
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,
   // Encryption key for securing sensitive data at rest (base64-encoded, 32 bytes)
   ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
+  // #1181: the key ring. ENCRYPTION_KEY is the current key at this version
+  // (default 1); older keys stay readable from ENCRYPTION_KEYS_PREVIOUS, JSON
+  // {"<version>": "<base64 key>"}, so ENCRYPTION_KEY can rotate.
+  ENCRYPTION_KEY_VERSION: process.env.ENCRYPTION_KEY_VERSION,
+  ENCRYPTION_KEYS_PREVIOUS: process.env.ENCRYPTION_KEYS_PREVIOUS,
   // ── Toolpack outbound webhook hardening (phase 6)
   // Maximum size of a runtime response body before the call aborts.
   // Schema/metadata cap stays at 256 KB (declared inline in

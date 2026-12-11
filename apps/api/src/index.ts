@@ -45,6 +45,7 @@ import {
 } from "./config/deploy-mode.js";
 import { publicUrlWarnings } from "./utils/public-url.util.js";
 import { requireSystemId } from "./utils/system.util.js";
+import { assertKeyRing } from "./utils/crypto.util.js";
 
 // Created in start() after the boot guards (#956 review): a BullMQ worker
 // starts pulling jobs as soon as it's constructed, so one built at module load
@@ -98,6 +99,15 @@ async function start() {
       { err, code: ApiCode.DEPLOY_MODE_CONFIG_INVALID },
       "Deploy-mode config is inconsistent — refusing to start"
     );
+    process.exit(1);
+  }
+
+  // #1181: a malformed key ring refuses boot rather than failing on the first
+  // secret read (a wrong version would leave every stored secret unreadable).
+  try {
+    assertKeyRing();
+  } catch (err) {
+    logger.fatal({ err }, "Encryption key ring is invalid — refusing to start");
     process.exit(1);
   }
 
