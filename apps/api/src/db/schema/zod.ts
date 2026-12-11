@@ -42,6 +42,7 @@ import { portalResults } from "./portal-results.table.js";
 import { stationToolpacks } from "./station-toolpacks.table.js";
 import { organizationToolpacks } from "./organization-toolpacks.table.js";
 import { organizationAiModels } from "./organization-ai-models.table.js";
+import { organizationAiCredentials } from "./organization-ai-credentials.table.js";
 import { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import { fileUploads } from "./file-uploads.table.js";
 import { wideTableColumns } from "./wide-table-columns.table.js";
@@ -511,6 +512,21 @@ export type OrganizationAiModelSelect = z.infer<
 >;
 export type OrganizationAiModelInsert = z.infer<
   typeof OrganizationAiModelInsertSchema
+>;
+
+// ── OrganizationAiCredential (#1181) ─────────────────────────────────
+
+export const OrganizationAiCredentialSelectSchema = createSelectSchema(
+  organizationAiCredentials
+);
+export const OrganizationAiCredentialInsertSchema = createInsertSchema(
+  organizationAiCredentials
+);
+export type OrganizationAiCredentialSelect = z.infer<
+  typeof OrganizationAiCredentialSelectSchema
+>;
+export type OrganizationAiCredentialInsert = z.infer<
+  typeof OrganizationAiCredentialInsertSchema
 >;
 
 // ── Connector Instance Layout Plans ──────────────────────────────────

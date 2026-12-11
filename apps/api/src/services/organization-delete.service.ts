@@ -43,6 +43,7 @@ import {
   fieldMappings,
   fileUploads,
   jobs,
+  organizationAiCredentials,
   organizationAiModels,
   organizationToolpacks,
   organizationUsers,
@@ -273,6 +274,10 @@ export class OrganizationDeleteService {
       await tx
         .delete(organizationAiModels)
         .where(eq(organizationAiModels.organizationId, organizationId));
+      // #1181: after the selections that reference them (FK order).
+      await tx
+        .delete(organizationAiCredentials)
+        .where(eq(organizationAiCredentials.organizationId, organizationId));
       await tx
         .delete(fileUploads)
         .where(eq(fileUploads.organizationId, organizationId));
