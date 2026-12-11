@@ -26,6 +26,7 @@ import type {
   GoogleAuthClient,
   ModelFactory,
   ProviderAdapter,
+  ProviderBuildOptions,
   ProviderOptionsMapper,
 } from "./types.js";
 
@@ -49,6 +50,24 @@ function adapter(type: AiConnectionType): ProviderAdapter {
     throw new Error(`No provider adapter for connection type "${type}".`);
   }
   return found;
+}
+
+/** The adapter for a connection type. #1181's `OrgClientCache` builds org
+ *  clients with it, outside this registry's memo. */
+export function providerAdapter(type: AiConnectionType): ProviderAdapter {
+  return adapter(type);
+}
+
+/** The test-only build options in effect (a stub fetch, a Google auth
+ *  client), so org clients reach the same stubs. Empty outside tests. */
+export function testBuildOptions(): Pick<
+  ProviderBuildOptions,
+  "fetch" | "googleAuthClient"
+> {
+  return {
+    ...(testFetch ? { fetch: testFetch } : {}),
+    ...(testGoogleAuth ? { googleAuthClient: testGoogleAuth } : {}),
+  };
 }
 
 export class ProviderRegistry {

@@ -14,6 +14,8 @@ import {
 } from "@portalai/core/registries";
 
 import {
+  orgEntriesForProvider,
+  orgEntriesForRole,
   AGENT_MIN_CONTEXT_TOKENS,
   CHART_CODEGEN_MIN_CONTEXT_TOKENS,
   DEFAULT_CATALOG,
@@ -1070,5 +1072,47 @@ describe("DEFAULT_CATALOG comes from core's BUILTIN_AI_MODELS (#1253)", () => {
     expect(DEFAULT_CATALOG.map((e) => e.capabilities.reasoning)).toEqual(
       BUILTIN_AI_MODELS.map((m) => m.reasoning)
     );
+  });
+});
+
+describe("orgEntriesForRole / orgEntriesForProvider (#1181)", () => {
+  const config = resolveAiConfig(
+    {
+      ...TWO_CONNECTIONS,
+      AI_MODEL_CATALOG: JSON.stringify([
+        ...JSON.parse(TWO_CONNECTIONS.AI_MODEL_CATALOG!),
+        entry({
+          id: "bedrock-byo",
+          connection: "aws",
+          model: "us.anthropic.claude-opus-4-8",
+          byoOnly: true,
+        }),
+        entry({
+          id: "bedrock-gone",
+          connection: "aws",
+          model: "us.anthropic.claude-3",
+          deprecated: { retiresOn: "2026-12-01" },
+        }),
+        entry({
+          id: "bedrock-setup",
+          connection: "aws",
+          model: "us.anthropic.claude-haiku",
+          roles: ["api_field_classifier"],
+        }),
+      ]),
+    },
+    NOW
+  ).config;
+
+  it("lists the role's live entries on the provider, byoOnly included, in catalog order", () => {
+    expect(
+      orgEntriesForRole("agent", "bedrock", NOW, config).map((e) => e.id)
+    ).toEqual(["claude-bedrock", "bedrock-byo"]);
+    expect(
+      orgEntriesForRole("agent", "anthropic", NOW, config).map((e) => e.id)
+    ).toEqual([]);
+    expect(
+      orgEntriesForProvider("bedrock", NOW, config).map((e) => e.id)
+    ).toEqual(["claude-bedrock", "bedrock-byo", "bedrock-setup"]);
   });
 });

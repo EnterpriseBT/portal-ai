@@ -668,6 +668,32 @@ export function entriesForRole(
   );
 }
 
+/** Every live entry an org's own `provider` account can serve, `byoOnly`
+ *  included, in catalog order (#1181): the save-time key test's choices.
+ *  The tier's model list doesn't apply on the org's account. */
+export function orgEntriesForProvider(
+  provider: AiConnectionType,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): AiCatalogEntry[] {
+  return config.catalog.filter(
+    (e) => entryConnection(e, config).type === provider && !isRetired(e, now)
+  );
+}
+
+/** The entries an org's own `provider` account can serve `role` with at
+ *  `now`, `byoOnly` included, in catalog order (#1181). */
+export function orgEntriesForRole(
+  role: AiModelRole,
+  provider: AiConnectionType,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): AiCatalogEntry[] {
+  return orgEntriesForProvider(provider, now, config).filter((e) =>
+    e.roles.includes(role)
+  );
+}
+
 const logger = createLogger({ module: "ai-catalog" });
 
 type TierModelWarner = (id: string, role: AiModelRole) => void;
