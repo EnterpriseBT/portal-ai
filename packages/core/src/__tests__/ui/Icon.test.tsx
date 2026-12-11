@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { Icon, IconName } from "../../ui/Icon";
 import type { IconProps } from "../../ui/Icon";
 import { expectNoAxeViolations } from "../axe.util";
@@ -71,14 +71,22 @@ describe("Icon Component", () => {
       IconName.Vertex,
     ];
 
-    it.each(PROVIDER_ICONS)("%s fills the icon box", (name) => {
-      render(<Icon name={name} data-testid="mark" />);
-      const icon = screen.getByTestId("mark");
-      expect(icon).toHaveClass("MuiSvgIcon-root");
-      const mark = icon.querySelector("svg")!;
-      expect(mark).toHaveAttribute("width", "100%");
-      expect(mark).toHaveAttribute("height", "100%");
-    });
+    it.each(PROVIDER_ICONS)(
+      "%s draws the icon box at once, then fills it with the mark",
+      async (name) => {
+        render(<Icon name={name} data-testid="mark" />);
+        const icon = screen.getByTestId("mark");
+        expect(icon).toHaveClass("MuiSvgIcon-root");
+        // The mark loads on first use (kept out of every page's bundle).
+        const mark = await waitFor(() => {
+          const svg = icon.querySelector("svg");
+          expect(svg).not.toBeNull();
+          return svg!;
+        });
+        expect(mark).toHaveAttribute("width", "100%");
+        expect(mark).toHaveAttribute("height", "100%");
+      }
+    );
 
     it.each(PROVIDER_ICONS)("%s forwards its ref", (name) => {
       const ref = React.createRef<SVGSVGElement>();
@@ -94,6 +102,11 @@ describe("Icon Component", () => {
             <Icon key={name} name={name} aria-hidden />
           ))}
         </>
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll("svg svg")).toHaveLength(
+          PROVIDER_ICONS.length
+        )
       );
       await expectNoAxeViolations(container);
     });
