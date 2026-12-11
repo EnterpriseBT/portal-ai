@@ -53,7 +53,7 @@ const api = (path, init = {}) => fetch(`http://localhost:3001/api${path}`, { ...
 ## §2 — Pickers and saving
 
 - [ ] Open the **Portal agent model** picker. Options in order: "Claude Sonnet 4.6 (default)", "Claude Haiku 4.5", then "Claude Opus 4.8 (not on your plan)" disabled.
-- [ ] The Portal agent card shows the upgrade link (plus excludes Opus). A card whose plan excludes nothing shows none.
+- [ ] The Portal agent card shows the upgrade link "View plans" (plus excludes Opus). On plus every feature excludes at least one model, so every card shows it; the member in §4 sees none.
 - [ ] Pick "Claude Haiku 4.5". A **Save** button appears. Click it: a dialog "Save AI model changes" reads "This changes the model one feature uses:" and lists "Portal agent: Default (Claude Sonnet 4.6) → Claude Haiku 4.5".
 - [ ] The dialog shows no "Earlier turns stay; the new model may not pick up every detail from them." warning (Sonnet → Haiku stays on the same provider and account).
 - [ ] Confirm. The toast "AI models saved" appears; the card reads "Runs on Claude Haiku 4.5 · Portals AI"; `GET` shows `agent.selected.modelId: "claude-haiku-4-5-20251001"`.
@@ -64,7 +64,7 @@ const api = (path, init = {}) => fetch(`http://localhost:3001/api${path}`, { ...
 
 ## §3 — A feature saved on its default
 
-- [ ] Save the agent onto its default model by id: `await api("/organization/ai-models", { method: "PATCH", body: JSON.stringify({ selections: { agent: "claude-sonnet-4-6" } }) })` → `200`. Reload Settings.
+- [ ] Save the agent onto its default model by id: `await api("/organization/ai-models", { method: "PATCH", body: JSON.stringify({ selections: { agent: { modelId: "claude-sonnet-4-6", account: "platform" } } }) })` → `200`. Reload Settings.
 - [ ] The picker reads "Claude Sonnet 4.6 (saved, won't follow the default)". Opened, it lists "Claude Sonnet 4.6 (default)" then "Claude Sonnet 4.6 (saved, won't follow the default)" then the rest.
 - [ ] Pick "Claude Sonnet 4.6 (default)": Save appears; the dialog lists the agent change; after saving, `GET` shows `agent.selected: null`.
 
@@ -82,12 +82,12 @@ Each label reads "<verb> <model> · Portals AI" (the portal turn has no verb) an
 
 - [ ] Open a portal on your station and send "How many entities do I have?". When the answer finishes, under it: "Claude Sonnet 4.6 · Portals AI" (or the agent's saved model).
 - [ ] Reload the portal: the same message still shows the label.
-- [ ] Send "Summarize every entity's fields in detail" and press **Stop** mid-answer. The cancelled answer shows the model label immediately, and still after a reload.
-- [ ] Ask "Chart the record count per entity as a bar chart". Under the chart: "Written by Claude Opus 4.8 · Portals AI".
+- [ ] Send "Using the help tool for each one, explain in detail how connectors, entities, views, stations, tags, toolpacks and roles work in Portals, one long section each." and press the composer's **Cancel** mid-answer. The cancelled answer shows the model label immediately, and still after a reload.
+- [ ] Charts need the Visualize pack, which plus doesn't include: run `portalai org set-tier <fixtureOrgId> enterprise --env local --yes` (back to plus afterwards). In a Playground portal ask "Draw a bar chart of these values: North 12, South 7, East 9, West 4.". Under the chart: "Written by Claude Opus 4.8 · Portals AI".
 - [ ] Click any label above: the app lands on `/settings?tab=organization#ai-models`, scrolled to the section.
-- [ ] Connectors → add a **File upload** connector with the sample CSV, run interpret. On the review step: "Suggested by Claude Haiku 4.5 · Portals AI".
+- [ ] Connectors → Catalog → File Upload → Connect, upload a small CSV with a header row, type the range (e.g. `A1:D4`) and **Add region**, create a target entity, click **+ Add row axis** (a region with no header axis runs no model, so it shows no label), then **Interpret**. Discard the import afterwards. On the review step: "Suggested by Claude Haiku 4.5 · Portals AI".
 - [ ] Connectors → add a **REST API** connector with base URL `https://jsonplaceholder.typicode.com`, endpoint `/users`. On column review after the scan: "Suggested by Claude Haiku 4.5 · Portals AI" beside the field matches.
-- [ ] In that endpoint's form, Preview, choose **Transform**, enter a hint "just the names and emails", click **Suggest**: the expression fills and "Suggested by Claude Haiku 4.5 · Portals AI" shows. Edit the expression by hand: the label goes. Suggest again, then switch to **Records path** and back to **Transform**: the label is gone.
+- [ ] In that endpoint's form, Preview, choose **Advanced — JSONata transform**, enter a hint "just the names and emails", click **Suggest**: the expression fills and "Suggested by Claude Haiku 4.5 · Portals AI" shows. Edit the expression by hand: the label goes. Suggest again, then switch to **Records path** and back to **Advanced — JSONata transform**: the label is gone.
 - [ ] Views → create a view on an entity, switch the filter to SQL, describe "rows created this year", click **Suggest**: the filter fills with "Suggested by Claude Haiku 4.5 · Portals AI". Type in the filter: the label goes.
 - [ ] An older portal message from before #1179 (one with `portal_messages.model` NULL in `db:studio`) shows no label. — backend (needs a pre-#1179 row, or set one message's `model` to NULL in `db:studio`)
 
