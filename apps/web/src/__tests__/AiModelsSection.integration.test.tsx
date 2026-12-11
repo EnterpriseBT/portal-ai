@@ -11,6 +11,7 @@ import type {
 } from "@portalai/core/contracts";
 
 const mockGet = jest.fn();
+const mockRefetch = jest.fn();
 const mockMutateAsync = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockReset = jest.fn();
 const mockCurrent = jest.fn();
@@ -91,7 +92,12 @@ describe("AiModelsSection (#1180)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     updateState = { isPending: false, error: null };
-    mockGet.mockReturnValue({ data: PAYLOAD, isLoading: false, error: null });
+    mockGet.mockReturnValue({
+      data: PAYLOAD,
+      isLoading: false,
+      error: null,
+      refetch: mockRefetch,
+    });
     mockMutateAsync.mockResolvedValue(PAYLOAD);
     withCaps({ "ai_model.write": true });
   });
@@ -161,6 +167,30 @@ describe("AiModelsSection (#1180)", () => {
     await waitFor(() => expect(mockMutateAsync).toHaveBeenCalled());
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveTextContent("That model isn't on your plan.");
+  });
+
+  it("re-reads the settings when a save is refused, so the pickers show what the plan offers now", async () => {
+    const refusal = new ApiError(
+      "Your plan doesn't include Claude Opus 4.8 for Portal agent.",
+      "AI_MODEL_NOT_IN_PLAN",
+      400
+    );
+    updateState = { isPending: false, error: refusal };
+    mockMutateAsync.mockRejectedValue(refusal);
+    render(<AiModelsSection />);
+    pick("Portal agent model", "Claude Opus 4.8");
+    await openConfirmAndSave(user);
+
+    await waitFor(() => expect(mockRefetch).toHaveBeenCalledTimes(1));
+  });
+
+  it("doesn't re-read the settings on a successful save beyond its refresh", async () => {
+    render(<AiModelsSection />);
+    pick("Portal agent model", "Claude Opus 4.8");
+    await openConfirmAndSave(user);
+
+    await waitFor(() => expect(mockMutateAsync).toHaveBeenCalled());
+    expect(mockRefetch).not.toHaveBeenCalled();
   });
 
   it("resets the save each time the confirmation opens", async () => {

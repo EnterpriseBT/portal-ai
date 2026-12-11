@@ -281,13 +281,21 @@ export const AiModelsSection: React.FC = () => {
       saveError={toServerError(update.error)}
       onSaveOpen={() => update.reset()}
       onSave={async (selections) => {
-        await update.mutateAsync(
-          { selections },
-          {
-            toast: { success: "AI models saved" },
-            invalidate: aiModelSaveKeys(),
-          }
-        );
+        try {
+          await update.mutateAsync(
+            { selections },
+            {
+              toast: { success: "AI models saved" },
+              invalidate: aiModelSaveKeys(),
+            }
+          );
+        } catch (error) {
+          // #1180: a refusal usually means the plan or the install changed
+          // under the page (a downgrade, a retired model), so re-read the
+          // settings: the pickers then show what the plan offers now.
+          void query.refetch();
+          throw error;
+        }
       }}
     />
   );
