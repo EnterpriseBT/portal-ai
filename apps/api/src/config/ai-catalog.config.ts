@@ -592,6 +592,28 @@ export function resolveAiConfig(
     parseJsonVar(env, AI_BYO_POLICY_ENV_VAR, AiByoPolicySchema, problems) ??
     DEFAULT_BYO_POLICY;
 
+  // #1181: an org account runs only catalog models on its own provider's
+  // connection, so a type no entry runs on would take keys that can serve
+  // nothing (each save fails its test). Refuse it at boot; warn when every
+  // model left for a type is on its way out. Skipped when the connections or
+  // catalog were refused: the fallback they leave would add false lines.
+  if (byoPolicy.enabled && !connectionsRefused && !catalogRefused) {
+    for (const type of byoPolicy.connectionTypes) {
+      const onType = catalog.filter(
+        (e) => connections.get(e.connection)?.type === type
+      );
+      if (onType.length === 0) {
+        problems.push(
+          `${AI_BYO_POLICY_ENV_VAR} allows "${type}", but no model in the catalog runs on an ${type} connection, so an organization's ${type} account could run nothing. Add a ${type} connection and catalog entries on it (byoOnly: true offers them only on organizations' own accounts), or remove "${type}" from the policy.`
+        );
+      } else if (onType.every((e) => e.deprecated || isRetired(e, now))) {
+        warnings.push(
+          `${AI_BYO_POLICY_ENV_VAR} allows "${type}", but every model on a ${type} connection is deprecated; organizations' ${type} accounts will run nothing once they retire. Add a current model on a ${type} connection.`
+        );
+      }
+    }
+  }
+
   let promptCaching = true;
   try {
     promptCaching = parsePromptCaching(env[AI_PROMPT_CACHING_ENV_VAR]);

@@ -290,6 +290,79 @@ describe("problems (case 3)", () => {
     ).toMatch(/AI_CONNECTIONS is invalid at 0/);
   });
 
+  describe("a BYO policy the catalog can't serve (#1181)", () => {
+    const policy = (...connectionTypes: string[]) =>
+      JSON.stringify({ enabled: true, connectionTypes });
+
+    it("refuses a type no catalog model runs on, since its keys could serve nothing", () => {
+      expect(
+        problemsOf({ AI_BYO_POLICY: policy("anthropic", "openai") })
+      ).toMatch(
+        /AI_BYO_POLICY allows "openai", but no model in the catalog runs on an openai connection/
+      );
+    });
+
+    it("accepts the hosted service's value on the built-in catalog", () => {
+      const { config, warnings } = resolveAiConfig(
+        { AI_BYO_POLICY: policy("anthropic") },
+        NOW
+      );
+      expect(config.byoPolicy.connectionTypes).toEqual(["anthropic"]);
+      expect(warnings.filter((w) => w.includes("AI_BYO_POLICY"))).toEqual([]);
+    });
+
+    it("accepts each type a catalog entry's connection has", () => {
+      expect(() =>
+        resolveAiConfig(
+          {
+            ...TWO_CONNECTIONS,
+            AI_BYO_POLICY: policy("bedrock", "openai-compatible"),
+          },
+          NOW
+        )
+      ).not.toThrow();
+    });
+
+    it("warns when every model on an allowed type is deprecated", () => {
+      const { warnings } = resolveAiConfig(
+        {
+          ...TWO_CONNECTIONS,
+          AI_MODEL_CATALOG: JSON.stringify([
+            ...JSON.parse(TWO_CONNECTIONS.AI_MODEL_CATALOG!),
+            entry({
+              id: "old-bedrock",
+              connection: "aws",
+              model: "us.anthropic.claude-old",
+              byoOnly: true,
+              deprecated: { retiresOn: "2099-01-01" },
+            }),
+          ]).replace(
+            '"id":"claude-bedrock"',
+            '"deprecated":{"retiresOn":"2099-01-01"},"id":"claude-bedrock"'
+          ),
+          AI_MODEL_API_TRANSFORM_SUGGESTER: "qwen",
+          AI_MODEL_VIEW_FILTER_SUGGESTER: "qwen",
+          AI_BYO_POLICY: policy("bedrock"),
+        },
+        NOW
+      );
+      expect(warnings).toContainEqual(
+        expect.stringMatching(
+          /AI_BYO_POLICY allows "bedrock", but every model on a bedrock connection is deprecated/
+        )
+      );
+    });
+
+    it("adds no line of its own when the catalog itself was refused", () => {
+      const message = problemsOf({
+        AI_MODEL_CATALOG: "[",
+        AI_BYO_POLICY: policy("openai"),
+      });
+      expect(message).toMatch(/AI_MODEL_CATALOG is not valid JSON/);
+      expect(message).not.toMatch(/AI_BYO_POLICY allows/);
+    });
+  });
+
   it("1. refuses an enabled BYO policy naming no type", () => {
     expect(
       problemsOf({
