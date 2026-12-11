@@ -6,7 +6,7 @@ A maintainer downloaded each file from its company's brand resources on 2026-12-
 
 | File | Mark | Source |
 |---|---|---|
-| `anthropic.svg` | Anthropic | Anthropic press kit |
+| `anthropic.svg` | Anthropic (company mark) | Anthropic press kit |
 | `openai.svg` | OpenAI | openai.com/brand |
 | `bedrock.svg` | Amazon Bedrock | AWS Architecture Icons |
 | `azure.svg` | Azure OpenAI | Azure Architecture Icons |
@@ -14,7 +14,14 @@ A maintainer downloaded each file from its company's brand resources on 2026-12-
 
 ## Changes from the downloaded files
 
-- `openai.svg`: `fill="black"` → `fill="currentColor"`, so the mark takes the theme's text colour and stays visible in the dark theme. OpenAI's guidelines offer the mark in black and in white. Its canvas is also cropped from `0 0 716 716` to `178 178 360 360`, the mark's own bounds: the file builds its clear space into the canvas, which drew the mark at half the size of the others. Where it's shown, the layout gives it that space instead.
-- `bedrock.svg`: the file's `<title>` (an internal asset name) is removed, so it can't become the icon's accessible name.
+The marks are drawn inline in the page, many at once, so nothing in a file may reach outside it: no ids that could repeat in the page, and no stylesheet.
 
-Nothing else is edited: each file keeps its paths, and the others keep their colours and `viewBox`. Replacing a mark means replacing its file and updating this table.
+- `anthropic.svg`: Anthropic's company mark. Its `<style>` rule (`.st0{fill:#181818}`, which would apply to the whole page) and Illustrator metadata are replaced by `fill="currentColor"` on the path, so it takes the theme's text colour and stays visible in the dark theme.
+- `openai.svg`: `fill="black"` → `fill="currentColor"`, for the same reason. OpenAI's guidelines offer the mark in black and in white. Its canvas is also cropped from `0 0 716 716` to `178 178 360 360`, the mark's own bounds. The file builds its clear space into the canvas, which drew the mark at half the size of the others.
+- `azure.svg`: the radial gradient (`#83b9f9` → `#0078d4`) becomes a flat `#0078d4`, Azure's brand blue. Every copy of the icon on a page shared the gradient's id, and if the first copy was in a hidden container, Chrome and Safari drew every Azure mark blank.
+- `bedrock.svg`: the internal `<title>` (an asset name) is removed, so it can't become the icon's accessible name, along with its unused group ids.
+- `vertex.svg`: its unused group ids are removed.
+
+Clear space: the marks are shown at icon size beside the provider's name, 8px apart. They don't reserve the clear space each brand's guidelines ask for around a standalone logo.
+
+Nothing else is edited: each file keeps its paths and `viewBox` (OpenAI's cropped as above). Replacing a mark means replacing its file, re-applying the rules above, and updating this table.

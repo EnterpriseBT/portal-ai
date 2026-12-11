@@ -17,7 +17,7 @@
 | Callers | `AiProviderAccounts.component.tsx`, `AiCredentialKeyDialog.component.tsx`, `AiProviderLogo.component.stories.tsx`, `__tests__/AiProviderLogo.test.tsx` | Only `AiProviderLogoUI` changes; the callers' props stay the same |
 | Provider ids | `packages/core/src/registries/ai-model-roles.ts:113–120` | `anthropic`, `bedrock`, `azure`, `vertex`, `openai`, `openai-compatible` |
 
-The new files, as delivered: Anthropic `248×248`, `#D97757`; OpenAI `716×716`, `fill="black"`; Bedrock `64×64`, green tile with a white glyph; Azure `18×18`, radial gradient with a fixed `id`; Vertex `512×512`, four Google colours.
+The new files, as delivered: Anthropic company mark `92.2×65`, `#181818` (replacing a first file that was the Claude spark); OpenAI `716×716`, `fill="black"`; Bedrock `64×64`, green tile with a white glyph; Azure `18×18`, radial gradient with a fixed `id`; Vertex `512×512`, four Google colours.
 
 ## Decision 1: how a brand file sits inside `SvgIcon`
 
@@ -27,16 +27,17 @@ The files keep their own `width`/`height` (up to 716), so nesting them the way `
 
 Alternative rejected: rewriting each file's `viewBox` and stripping its dimensions. That edits official artwork for no gain.
 
-## Decision 2: colour
+## Decision 2: colour, and files that stay self-contained
 
-The marks keep their brand colours rather than following `currentColor`. The exception is OpenAI: its file is black only, which would disappear on the dark theme, and OpenAI's guidelines offer black and white versions. Its `fill="black"` becomes `fill="currentColor"`, so it takes the theme text colour. Its canvas is also cropped from `0 0 716 716` to its mark's bounds (`178 178 360 360`): the file builds its clear space into the canvas, which drew the mark at half the size of the others. The Bedrock file's internal `<title>` is removed so it can't become an accessible name. Those are the only edits to the delivered files.
+The marks keep their brand colours, with two exceptions. Anthropic's company mark (near-black `#181818`) and OpenAI's (black) would disappear on the dark theme, and both brands offer black and white versions, so those two take `currentColor`, the theme's text colour. The marks are decorative: the provider's name beside them is the label, so WCAG 1.4.11 doesn't set a contrast floor.
 
-The marks are decorative: the provider's name beside them is the label, so WCAG 1.4.11 doesn't set a contrast floor. Azure's gradient `id` is fixed, so several Azure marks on one page share it. The gradient is identical, so they still draw the same, and axe 4.x no longer flags duplicate ids. Accepted.
+The marks are inline and repeat on a page, so a file must not reach outside itself (code review). Azure's gradient referenced a fixed id: if the first copy on a page is hidden, Chrome and Safari draw every Azure mark blank. Its gradient becomes the flat brand blue `#0078d4`. Anthropic's inline `<style>` (which would apply page-wide), Bedrock's `<title>`, and the unused ids in the Bedrock and Vertex files are removed. OpenAI's canvas is cropped to its mark's bounds: the file builds in a clear space that drew it at half size. `provider-logos.guard.test.ts` holds the rule, and `PROVIDER_LOGOS.md` records every change.
 
 ## Plan: one slice
 
 **Files**
-- Edit: `packages/core/src/assets/icons/openai.svg`, only `fill="black"` → `fill="currentColor"`.
+- Edit: the five brand files, per Decision 2.
+- New: `packages/core/src/__tests__/provider-logos.guard.test.ts`: no id, `url(#…)`, `<style>`, `class` or `<title>` in a provider file.
 - New: `packages/core/src/assets/icons/PROVIDER_LOGOS.md`. For each file: its source page, download date, and usage terms (colour, clear space, monochrome allowed?). This needs the maintainer's notes.
 - Edit: `packages/core/src/ui/Icon.tsx`. Add `IconName.Anthropic`, `.OpenAI`, `.Bedrock`, `.Azure` and `.Vertex` (values `anthropic`, `openai`, `bedrock`, `azure`, `vertex`); each case is `<MuiSvgIcon ref {...props}><XIcon width="100%" height="100%" /></MuiSvgIcon>`.
 - Edit: `apps/web/src/components/AiProviderLogo.component.tsx`. Use a `Partial<Record<AiConnectionType, IconName>>` map to pick the icon, rendered as `<Icon name fontSize="small" aria-hidden data-provider>`. `openai-compatible` keeps `IconName.Hub`.
