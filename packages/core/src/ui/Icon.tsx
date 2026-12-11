@@ -114,7 +114,21 @@ export enum IconName {
   Portal = "portal",
   Add = "add",
   ArrowDropDown = "arrow_drop_down",
+  // #1269: the AI providers' official marks (sources and terms:
+  // assets/icons/PROVIDER_LOGOS.md)
+  Anthropic = "anthropic",
+  OpenAI = "openai",
+  Bedrock = "bedrock",
+  Azure = "azure",
+  Vertex = "vertex",
 }
+
+/**
+ * The AI providers' official marks (#1269) live in one module loaded on
+ * first use: they appear on a few Settings screens, and bundling them into
+ * every page's `Icon` broke the web bundle budget.
+ */
+const ProviderMark = React.lazy(() => import("./ProviderMark.js"));
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
   /**
@@ -249,6 +263,22 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
             <PortalIcon />
           </MuiSvgIcon>
         );
+      // #1269: a brand file keeps its own viewBox and fills the 24-unit
+      // box, so it sizes like every other icon without editing the artwork.
+      // The box renders at once, so a list doesn't shift while a mark loads.
+      case IconName.Anthropic:
+      case IconName.OpenAI:
+      case IconName.Bedrock:
+      case IconName.Azure:
+      case IconName.Vertex: {
+        return (
+          <MuiSvgIcon ref={ref} {...props}>
+            <React.Suspense fallback={null}>
+              <ProviderMark provider={name} />
+            </React.Suspense>
+          </MuiSvgIcon>
+        );
+      }
       default:
         // If no name is provided or the name doesn't match, render children as a custom icon
         throw new Error(

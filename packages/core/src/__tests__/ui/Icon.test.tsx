@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { Icon, IconName } from "../../ui/Icon";
 import type { IconProps } from "../../ui/Icon";
 import { expectNoAxeViolations } from "../axe.util";
@@ -58,6 +58,58 @@ describe("Icon Component", () => {
   it("has no axe violations", async () => {
     const { container } = render(<Icon name={IconName.Home} />);
     await expectNoAxeViolations(container);
+  });
+
+  // #1269: the AI providers' official marks, drawn from the brand files at
+  // their own proportions inside the icon box.
+  describe("the AI provider marks", () => {
+    const PROVIDER_ICONS = [
+      IconName.Anthropic,
+      IconName.OpenAI,
+      IconName.Bedrock,
+      IconName.Azure,
+      IconName.Vertex,
+    ];
+
+    it.each(PROVIDER_ICONS)(
+      "%s draws the icon box at once, then fills it with the mark",
+      async (name) => {
+        render(<Icon name={name} data-testid="mark" />);
+        const icon = screen.getByTestId("mark");
+        expect(icon).toHaveClass("MuiSvgIcon-root");
+        // The mark loads on first use (kept out of every page's bundle).
+        const mark = await waitFor(() => {
+          const svg = icon.querySelector("svg");
+          expect(svg).not.toBeNull();
+          return svg!;
+        });
+        expect(mark).toHaveAttribute("width", "100%");
+        expect(mark).toHaveAttribute("height", "100%");
+      }
+    );
+
+    it.each(PROVIDER_ICONS)("%s forwards its ref", (name) => {
+      const ref = React.createRef<SVGSVGElement>();
+      render(<Icon ref={ref} name={name} />);
+      expect(ref.current).toBeInstanceOf(SVGSVGElement);
+      expect(ref.current).toHaveClass("MuiSvgIcon-root");
+    });
+
+    it("has no axe violations as decoration", async () => {
+      const { container } = render(
+        <>
+          {PROVIDER_ICONS.map((name) => (
+            <Icon key={name} name={name} aria-hidden />
+          ))}
+        </>
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll("svg svg")).toHaveLength(
+          PROVIDER_ICONS.length
+        )
+      );
+      await expectNoAxeViolations(container);
+    });
   });
 
   // #1079: a filled star always means a favorite, so it's the brand yellow
