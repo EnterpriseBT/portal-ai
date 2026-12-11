@@ -15,6 +15,7 @@
  * spreadsheet stages' "fall back silently" discipline.
  */
 import type { ColumnDataType } from "@portalai/core/models";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 /**
  * One inferred column candidate the heuristic layer emits per record
@@ -78,7 +79,14 @@ export interface ColumnDefinitionClassifier {
     /** The org the call serves (#1172): rides the AI usage log, and is what
      *  per-org model selection resolves against. */
     context?: { organizationId?: string }
-  ): Promise<ApiColumnClassification[]>;
+  ): Promise<ApiClassifierResult>;
+}
+
+/** What a classify call returns (#1180): its classifications, and each
+ *  model it ran on, distinct by model and account. */
+export interface ApiClassifierResult {
+  classifications: ApiColumnClassification[];
+  models: AiModelAttribution[];
 }
 
 /**

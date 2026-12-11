@@ -872,4 +872,17 @@ describe("BillingService.listBillingTiers (#241)", () => {
     const pro = tiers.find((t) => t.slug === "pro");
     expect(pro).toMatchObject({ cta: "subscribe", price: null });
   });
+
+  it("lists each AI feature's models on every tier, the default first (#1180)", async () => {
+    const tiers = await BillingService.listBillingTiers("org-1");
+    for (const tier of tiers) {
+      expect(tier.models).toHaveLength(6);
+      expect(tier.models[0].role).toBe("agent");
+      expect(tier.models[0].models[0]).toMatchObject({
+        modelId: expect.any(String),
+        displayName: expect.any(String),
+        provider: expect.any(String),
+      });
+    }
+  });
 });

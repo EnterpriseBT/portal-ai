@@ -18,25 +18,34 @@ export interface AiModelPickerUIProps {
   /** True when the caller can't change models: the picker shows its value
    *  but can't be opened. */
   readOnly: boolean;
-  /** Labels a saved value no longer among the options (retired, or not
-   *  offered by this install), so the picker still shows it. */
+  /** Labels a saved value that isn't serving: one no longer among the
+   *  options (retired, or not offered by this install), or one the plan now
+   *  excludes, which then reads as the card does, e.g. "Claude Haiku 4.5
+   *  (your plan changed)" (#1180). */
   unavailableLabel?: string;
-  /** Describes the picker, e.g. the read-only reason or "follows the
-   *  default". */
+  /** Describes the picker, e.g. the read-only reason. */
   describedBy?: string;
   /** Lets the section move focus to the picker. */
   inputRef?: React.Ref<{ focus: () => void }>;
-  onChange: (modelId: string) => void;
+  /** The model picked, or null for the "(default)" one: following it. */
+  onChange: (modelId: string | null) => void;
 }
 
 const withRetirement = (o: AiModelOption) =>
   o.retiresOn ? `${o.displayName} (retires ${o.retiresOn})` : o.displayName;
 
+/** The "(default)" option's value: following the default (null), apart
+ *  from any saved pick of the same model (#1180). */
+const FOLLOW_DEFAULT = "__follow-default__";
+
 /**
- * A role's model picker (#1178). Every model the plan offers is listed
- * once, the current default marked "(default)", then the models the plan
- * excludes, disabled. Picking a model, the default included, saves that
- * model; following the default is the row's "Use default" (null).
+ * A role's model picker (#1178). The default comes first, marked
+ * "(default)": picking it follows the default (null), so the role moves
+ * with it. A role saved on the model that is now its default (a pick made
+ * before, or a model that became the default since) shows that pick as its
+ * own option, "(saved, won't follow the default)", so the difference is
+ * visible and picking "(default)" is a real change (#1180). Then the other
+ * offered models, then the ones the plan excludes, disabled.
  */
 export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   label,
@@ -50,31 +59,39 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   inputRef,
   onChange,
 }) => {
-  const offered = [
-    defaultOption,
-    ...choices.filter((o) => o.modelId !== defaultOption.modelId),
-  ];
-  const shown = value ?? defaultOption.modelId;
-  const missing = ![...offered, ...excluded].some((o) => o.modelId === shown)
-    ? [
-        {
-          value: shown,
-          label: unavailableLabel ?? `${shown} (unavailable)`,
-          disabled: true,
-        },
-      ]
-    : [];
+  const others = choices.filter((o) => o.modelId !== defaultOption.modelId);
+  const pinnedToDefault = value === defaultOption.modelId;
+  const known = [defaultOption, ...others, ...excluded];
+  const missing =
+    value !== null && !known.some((o) => o.modelId === value)
+      ? [
+          {
+            value,
+            label: unavailableLabel ?? `${value} (unavailable)`,
+            disabled: true,
+          },
+        ]
+      : [];
   const options = [
-    ...offered.map((o) => ({
-      value: o.modelId,
-      label:
-        o.modelId === defaultOption.modelId
-          ? `${withRetirement(o)} (default)`
-          : withRetirement(o),
-    })),
+    {
+      value: FOLLOW_DEFAULT,
+      label: `${withRetirement(defaultOption)} (default)`,
+    },
+    ...(pinnedToDefault
+      ? [
+          {
+            value: defaultOption.modelId,
+            label: `${withRetirement(defaultOption)} (saved, won't follow the default)`,
+          },
+        ]
+      : []),
+    ...others.map((o) => ({ value: o.modelId, label: withRetirement(o) })),
     ...excluded.map((o) => ({
       value: o.modelId,
-      label: `${o.displayName} (not on your plan)`,
+      label:
+        o.modelId === value && unavailableLabel
+          ? unavailableLabel
+          : `${o.displayName} (not on your plan)`,
       disabled: true,
     })),
     ...missing,
@@ -83,13 +100,23 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
     <Select
       label={label}
       fullWidth
-      value={shown}
+      value={value ?? FOLLOW_DEFAULT}
       options={options}
       inputRef={inputRef}
-      onChange={(e) => onChange(String(e.target.value))}
+      onChange={(e) => {
+        const picked = String(e.target.value);
+        onChange(picked === FOLLOW_DEFAULT ? null : picked);
+      }}
       slotProps={{
         input: { readOnly },
-        htmlInput: describedBy ? { "aria-describedby": describedBy } : {},
+        // The combobox is what takes focus, so it carries the read-only
+        // state and its reason (#1180); the theme hides the arrow.
+        select: {
+          SelectDisplayProps: {
+            ...(readOnly ? { "aria-readonly": true } : {}),
+            ...(describedBy ? { "aria-describedby": describedBy } : {}),
+          },
+        },
       }}
     />
   );

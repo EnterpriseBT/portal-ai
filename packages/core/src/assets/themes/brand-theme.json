@@ -611,7 +611,10 @@
     "MuiSelect": {
       "styleOverrides": {
         "icon": {
-          "color": "#6b6680"
+          "color": "#6b6680",
+          ".MuiInputBase-readOnly &": {
+            "display": "none"
+          }
         }
       }
     },
@@ -671,7 +674,12 @@
         "root": {
           "borderRadius": 12,
           "border": "1px solid #e8e5f4",
-          "backgroundColor": "#faf9fe"
+          "backgroundColor": "#faf9fe",
+          "&.FooterCard-root": {
+            "height": "100%",
+            "display": "flex",
+            "flexDirection": "column"
+          }
         }
       }
     },
@@ -681,6 +689,15 @@
           "padding": "20px",
           "&:last-child": {
             "paddingBottom": "20px"
+          },
+          "&.FooterCard-content": {
+            "flexGrow": 1,
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": "8px"
+          },
+          "& > .FooterCard-body": {
+            "flexGrow": 1
           }
         }
       }

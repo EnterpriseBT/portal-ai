@@ -55,6 +55,8 @@ import {
   splitPlanRegionsBySheet,
 } from "../workflows/FileUploadConnector/utils/layout-plan-mapping.util";
 import type { OrphanedRegion } from "../workflows/FileUploadConnector/utils/layout-plan-mapping.util";
+import { modelAttributionLabels } from "../utils/model-attribution.util";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 const STEP_CONFIGS: StepConfig[] = [
   { label: "Draw regions", description: "Outline the data on each sheet" },
@@ -213,6 +215,8 @@ export interface EditLayoutPlanViewUIProps {
    */
   onInterpret: () => void;
   isInterpreting?: boolean;
+  /** #1180: the lines naming the models the last interpret ran on. */
+  reviewAttribution?: React.ReactNode;
 
   /**
    * Per-region IdentityPanel dropdown options + change handler. The
@@ -260,6 +264,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
   onNavigate,
   onInterpret,
   isInterpreting,
+  reviewAttribution,
   resolveIdentityLocatorOptions,
   onIdentityUpdate,
   orphans = [],
@@ -432,6 +437,7 @@ export const EditLayoutPlanViewUI: React.FC<EditLayoutPlanViewUIProps> = ({
           // preserve user overrides; this prop just plumbs it.
           onInterpret={handleInterpretClick}
           isInterpreting={isInterpreting}
+          reviewAttribution={reviewAttribution}
           onJumpToRegion={onJumpToRegion}
           {...bindingEditor}
           onCommit={onCommit}
@@ -594,6 +600,12 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
   const [activeSheetId, setActiveSheetId] = useState<string>("");
   const [selectedRegionId, setSelectedRegionId] = useState<string | null>(null);
   const [step, setStep] = useState<0 | 1>(0);
+  // #1180: the models the last interpret ran on, for the review label. A
+  // plan reopened from storage has none: the label names this session's
+  // suggestions only.
+  const [interpretModels, setInterpretModels] = useState<AiModelAttribution[]>(
+    []
+  );
   const [hydratedFromContextId, setHydratedFromContextId] = useState<
     string | null
   >(null);
@@ -812,6 +824,7 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       const nextPlan = preserveUserRegionConfig(res.plan, regions);
       const nextRegions = planRegionsToDrafts(nextPlan, workbook);
       setRegions(nextRegions);
+      setInterpretModels(res.models);
       // Interpret renames the regions; keep the same one selected (#999).
       setSelectedRegionId((prev) =>
         remapSelectedRegionId(prev, regions, nextRegions)
@@ -1043,6 +1056,10 @@ export const EditLayoutPlanView: React.FC<EditLayoutPlanViewProps> = ({
       onNavigate={(href) => navigate({ to: href })}
       onInterpret={handleInterpret}
       isInterpreting={isInterpreting}
+      reviewAttribution={modelAttributionLabels(
+        interpretModels,
+        "Suggested by"
+      )}
       resolveIdentityLocatorOptions={
         editContext?.editable && editContext.workbookPreview
           ? (region: RegionDraft) =>

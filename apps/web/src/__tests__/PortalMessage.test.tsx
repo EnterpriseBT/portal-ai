@@ -951,3 +951,43 @@ describe("PortalMessage container — unpin", () => {
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("PortalMessage container — model label (#1180)", () => {
+  const renderWith = (message: PortalMessageResponse) =>
+    render(
+      <ToastContext.Provider value={mockToast}>
+        <PortalMessage
+          message={message}
+          portalId="portal-1"
+          pinnedBlocks={new Map()}
+          onPinChange={jest.fn()}
+        />
+      </ToastContext.Provider>
+    );
+
+  it("names the model that wrote the turn, linking to the AI models settings", async () => {
+    const { container } = renderWith(
+      makeMessage({
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
+      })
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Claude Sonnet 4.6 · Portals AI. Open AI model settings",
+      })
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("shows no label on a turn from before attribution", () => {
+    renderWith(makeMessage({ model: null }));
+    renderWith(makeMessage({ id: "msg-2" }));
+    expect(
+      screen.queryByRole("link", { name: /Open AI model settings/ })
+    ).toBeNull();
+  });
+});

@@ -376,6 +376,9 @@ export const usePortalStream = (
             role: "assistant",
             blocks: finalBlocks,
             created: Date.now(),
+            // #1180: the label shows on the live turn without a reload; an
+            // older API sends no model.
+            model: doneData.model ?? null,
           };
           setLocalMessages((prev) => [...prev, assistantMsg]);
         }
@@ -411,6 +414,9 @@ export const usePortalStream = (
             { type: TURN_CANCELLED_BLOCK_TYPE, content: notice },
           ],
           created: Date.now(),
+          // #1180: labelled live as it will be once reloaded; an older API
+          // sends no model.
+          model: data.model ?? null,
         };
         setLocalMessages((prev) => [...prev, assistantMsg]);
 

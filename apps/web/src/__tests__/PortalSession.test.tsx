@@ -887,6 +887,7 @@ describe("PortalSession (container) via PortalSessionUI", () => {
           type: "turn_cancelled",
           portalId: "portal-1",
           messageId: "msg-c",
+          model: null,
         });
       });
 

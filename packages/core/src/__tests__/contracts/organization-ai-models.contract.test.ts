@@ -66,16 +66,19 @@ describe("OrganizationAiModelsGetResponsePayloadSchema (#1179)", () => {
     modelId,
     displayName,
     retiresOn: null,
+    provider: "anthropic",
   });
   const role = {
     role: "agent",
     name: "Portal agent",
     description: "Answers questions and runs tools in portal sessions.",
+    sends: "Your messages and the results of the tools it runs.",
     default: choice("claude-sonnet-4-6", "Claude Sonnet 4.6"),
     choices: [
       choice("claude-sonnet-4-6", "Claude Sonnet 4.6"),
       choice("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
     ],
+    excluded: [choice("claude-opus-4-8", "Claude Opus 4.8")],
   };
 
   it("parses a role with no fallback, and one that fell back (case 7)", () => {
@@ -83,7 +86,7 @@ describe("OrganizationAiModelsGetResponsePayloadSchema (#1179)", () => {
       roles: [
         {
           ...role,
-          selected: sel,
+          selected: { ...sel, displayName: "Claude Haiku 4.5" },
           effective: {
             ...choice("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
             account: "platform",
@@ -93,7 +96,11 @@ describe("OrganizationAiModelsGetResponsePayloadSchema (#1179)", () => {
         {
           ...role,
           role: "chart_codegen",
-          selected: { modelId: "claude-opus-4-8", account: "platform" },
+          selected: {
+            modelId: "claude-opus-4-8",
+            account: "platform",
+            displayName: null,
+          },
           effective: {
             ...choice("claude-sonnet-4-6", "Claude Sonnet 4.6"),
             account: "platform",
@@ -103,5 +110,46 @@ describe("OrganizationAiModelsGetResponsePayloadSchema (#1179)", () => {
       ],
     });
     expect(ok.success).toBe(true);
+  });
+
+  it("carries sends, excluded, each choice's provider and the saved model's name (#1180)", () => {
+    const parsed = OrganizationAiModelsGetResponsePayloadSchema.parse({
+      roles: [
+        {
+          ...role,
+          selected: { ...sel, displayName: "Claude Haiku 4.5" },
+          effective: {
+            ...choice("claude-haiku-4-5-20251001", "Claude Haiku 4.5"),
+            account: "platform",
+          },
+          fallback: null,
+        },
+      ],
+    });
+    expect(parsed.roles[0].sends).toBe(role.sends);
+    expect(parsed.roles[0].excluded[0].provider).toBe("anthropic");
+    expect(parsed.roles[0].selected?.displayName).toBe("Claude Haiku 4.5");
+  });
+
+  it("refuses a choice from an unknown provider (#1180)", () => {
+    const bad = OrganizationAiModelsGetResponsePayloadSchema.safeParse({
+      roles: [
+        {
+          ...role,
+          choices: [{ ...choice("x", "X"), provider: "gemini" }],
+          selected: null,
+          effective: { ...choice("x", "X"), account: "platform" },
+          fallback: null,
+        },
+      ],
+    });
+    expect(bad.success).toBe(false);
+  });
+
+  it("the PATCH body still refuses a displayName on a selection (#1180)", () => {
+    const bad = OrganizationAiModelsPatchRequestBodySchema.safeParse({
+      selections: { agent: { ...sel, displayName: "Claude Haiku 4.5" } },
+    });
+    expect(bad.success).toBe(false);
   });
 });

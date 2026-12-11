@@ -79,6 +79,10 @@ export const DiscoverColumnsResultSchema = z.object({
   degradation: z
     .enum(["llm-failed", "llm-disabled", "transform-failed"])
     .nullable(),
+  /** #1180: each model the field matcher ran on, distinct by model and
+   *  account; empty when it didn't run or failed. A cached result keeps the
+   *  models of the run that made it. */
+  models: z.array(AiModelAttributionSchema),
   /**
    * Populated when `degradation === "transform-failed"`. Carries the
    * classified failure (parse vs runtime) and message so the UI can

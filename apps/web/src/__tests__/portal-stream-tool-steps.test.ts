@@ -153,6 +153,28 @@ describe("usePortalStream — tool step tracking (#279)", () => {
     expect(harness.result.current[0].toolSteps).toEqual([]);
   });
 
+  it("keeps done's model on the finished turn, for its label (#1180)", async () => {
+    const { harness, es } = await startStream();
+    const model = {
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "platform",
+    };
+
+    act(() => es.__emit("delta", { type: "delta", content: "Hi" }));
+    act(() =>
+      es.__emit("done", {
+        type: "done",
+        portalId: PORTAL_ID,
+        messageId: "m-1",
+        model,
+      })
+    );
+
+    const finished = harness.result.current[0].localMessages.at(-1)!;
+    expect(finished).toMatchObject({ id: "m-1", role: "assistant", model });
+  });
+
   it("clears open steps on stream_error", async () => {
     const { harness, es } = await startStream();
 
@@ -370,10 +392,19 @@ describe("usePortalStream — cancelling a turn (#1244)", () => {
         type: "turn_cancelled",
         portalId: PORTAL_ID,
         messageId: "msg-c",
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
       });
     });
 
     const state = harness.result.current[0];
+    // #1180: labelled live, as it will be once reloaded.
+    expect(state.localMessages[0]!.model?.displayName).toBe(
+      "Claude Sonnet 4.6"
+    );
     expect(state.isStreaming).toBe(false);
     expect(state.isCancelling).toBe(false);
     expect(es.close).toHaveBeenCalled();

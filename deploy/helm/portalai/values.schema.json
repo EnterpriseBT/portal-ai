@@ -120,6 +120,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "aiPlatformAccountName": { "type": "string", "maxLength": 120 },
         "basemap": {
           "type": "object",
           "additionalProperties": false,

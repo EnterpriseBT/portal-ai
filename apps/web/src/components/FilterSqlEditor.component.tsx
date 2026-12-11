@@ -31,6 +31,9 @@ export interface FilterSqlEditorUIProps {
     serverError: ServerError | null;
     /** Set when the first suggestion was refused and revised. */
     warning: string | null;
+    /** #1180: the line naming the model behind the filter on screen; the
+     *  container drops it once the filter is edited by hand. */
+    attribution?: React.ReactNode;
   };
   preview: {
     onRun: () => void;
@@ -110,6 +113,7 @@ export const FilterSqlEditorUI: React.FC<FilterSqlEditorUIProps> = ({
         required
         minRows={3}
       />
+      {suggest.attribution}
       {columnKeys.length > 0 && (
         <Typography variant="caption" color="text.secondary">
           Columns: {columnKeys.join(", ")}

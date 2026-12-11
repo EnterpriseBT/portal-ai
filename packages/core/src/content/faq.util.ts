@@ -121,7 +121,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "Which AI models does my plan include?",
     answer:
-      "On our hosted service, every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans include more models for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro also adds Claude Opus 4.8, the most capable. Enterprise plans include every model we offer, for every feature. A self-hosted installation uses the models its administrator configures.",
+      "On our hosted service, every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans include more models for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro also adds Claude Opus 4.8, the most capable. Enterprise plans include every model we offer, for every feature. A self-hosted installation uses the models its administrator configures. Each plan card in Settings → Billing lists its models for every feature: open “Show toolpacks and AI models” on the card. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Plan Entitlement", "Subscription Plan", "Portal"],
     aliases: [
@@ -133,6 +133,25 @@ export const FAQ_ENTRIES: FAQEntry[] = [
       "claude",
       "model choice",
       "llm",
+    ],
+  },
+  {
+    question: "How do I choose the AI model a feature uses?",
+    answer:
+      "Open Settings → Organization → AI models. Each AI feature (the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions) has a picker of the models your plan includes, with what the feature sends to the model and which account it runs on. Pick a model and save. The model marked (default) is the feature's standard one: picking it makes the feature follow the default, so it changes if the standard does. Changing these needs permission to change the organization's AI models; without it you can see the settings but not change them. Every AI result is labelled with the model that produced it, and the label links back to these settings.",
+    category: FAQCategory.GettingStarted,
+    relatedGlossaryTerms: ["AI Model", "Plan Entitlement"],
+    aliases: [
+      "change ai model",
+      "switch model",
+      "choose model",
+      "pick a model",
+      "select model",
+      "model settings",
+      "model picker",
+      "use default",
+      "switch to opus",
+      "switch to haiku",
     ],
   },
   {

@@ -17,6 +17,17 @@ const mockSync = jest.fn<(body: unknown) => Promise<unknown>>();
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
+    // AI models section (#1180) — inert stub; behavior is covered by
+    // AiModelsSection.integration.test.tsx.
+    aiModels: {
+      get: () => ({ data: { roles: [] }, isLoading: false, error: null }),
+      update: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+    },
     auth: { profile: mockProfile, logout: () => ({ logout: jest.fn() }) },
     organizations: {
       current: mockCurrent,
@@ -137,6 +148,7 @@ const tiersData = {
       description: null,
       cta: "none",
       price: null,
+      models: [],
     },
   ],
 };

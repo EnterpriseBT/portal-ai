@@ -1,6 +1,6 @@
-import React, { useId } from "react";
+import React from "react";
 
-import { Button, Stack, Typography } from "@portalai/core/ui";
+import { FooterCard, Typography } from "@portalai/core/ui";
 
 import { AiModelPickerUI } from "./AiModelPicker.component";
 import {
@@ -17,7 +17,7 @@ export interface AiModelRoleRowUIProps {
   readOnly: boolean;
   /** Id of the element explaining why the section is read-only. */
   readOnlyReasonId?: string;
-  /** Shown beside the picker when the plan excludes some models. */
+  /** Shown under what the role sends when the plan excludes some models. */
   upgradeAction?: React.ReactNode;
   /** Lets the section move focus to the row's picker. */
   pickerRef?: React.Ref<{ focus: () => void }>;
@@ -25,8 +25,11 @@ export interface AiModelRoleRowUIProps {
 }
 
 /**
- * One role in Settings → AI models (#1178): its name, where it appears,
- * what it sends, its model and the account it runs on.
+ * One role in Settings → AI models (#1178), as a card in its group's grid
+ * (#1180): its name, where it appears, what it sends, then its picker and
+ * the model and account it runs on, pinned to the card's bottom so the
+ * pickers in a row line up. Picking the "(default)" model follows the
+ * default; the section's intro says so once.
  */
 export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   view,
@@ -37,13 +40,35 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
   pickerRef,
   onChange,
 }) => {
-  const followsId = useId();
-  const following = value === null;
   const runsOn = view.fallback
     ? `${view.effective.displayName}, ${fallbackLabel(view.fallback)}`
     : view.effective.displayName;
   return (
-    <Stack spacing={1}>
+    <FooterCard
+      footer={
+        <>
+          <AiModelPickerUI
+            label={`${view.name} model`}
+            value={value}
+            defaultOption={view.default}
+            choices={view.choices}
+            excluded={view.excluded}
+            readOnly={readOnly}
+            unavailableLabel={
+              view.fallback && view.selectedModelId
+                ? `${view.selectedName ?? view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
+                : undefined
+            }
+            describedBy={readOnly ? readOnlyReasonId : undefined}
+            inputRef={pickerRef}
+            onChange={onChange}
+          />
+          <Typography variant="body2">
+            Runs on {runsOn} · {view.accountName}
+          </Typography>
+        </>
+      }
+    >
       <Typography variant="subtitle1" component="h4">
         {view.name}
       </Typography>
@@ -53,47 +78,7 @@ export const AiModelRoleRowUI: React.FC<AiModelRoleRowUIProps> = ({
       <Typography variant="body2" color="text.secondary">
         Sends: {view.sends}
       </Typography>
-      <AiModelPickerUI
-        label={`${view.name} model`}
-        value={value}
-        defaultOption={view.default}
-        choices={view.choices}
-        excluded={view.excluded}
-        readOnly={readOnly}
-        unavailableLabel={
-          view.fallback && view.selectedModelId
-            ? `${view.selectedModelId} (${FALLBACK_REASONS[view.fallback]})`
-            : undefined
-        }
-        describedBy={
-          [readOnly ? readOnlyReasonId : null, following ? followsId : null]
-            .filter(Boolean)
-            .join(" ") || undefined
-        }
-        inputRef={pickerRef}
-        onChange={onChange}
-      />
-      {following ? (
-        <Typography id={followsId} variant="body2" color="text.secondary">
-          Follows the default, so it changes when Portals AI changes the
-          default.
-        </Typography>
-      ) : readOnly ? null : (
-        <Stack direction="row">
-          <Button
-            type="button"
-            variant="text"
-            aria-label={`Use default for ${view.name}`}
-            onClick={() => onChange(null)}
-          >
-            Use default
-          </Button>
-        </Stack>
-      )}
-      <Typography variant="body2">
-        Runs on {runsOn} · {view.accountName}
-      </Typography>
       {view.excluded.length > 0 && !readOnly ? upgradeAction : null}
-    </Stack>
+    </FooterCard>
   );
 };

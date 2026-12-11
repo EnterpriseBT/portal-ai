@@ -58,6 +58,8 @@ import {
   type ColumnRowDraft,
   type CredentialsDraft,
 } from "./utils/rest-api-validation.util";
+import type { AiModelAttribution } from "@portalai/core/registries";
+import { modelAttributionLabels } from "../../utils/model-attribution.util";
 
 const STEPS: StepConfig[] = [
   { label: "Basics", description: "Name + base URL" },
@@ -102,6 +104,8 @@ export interface RestApiConnectorWorkflowUIProps {
   }) => Promise<{
     expression: string;
     warning: { kind: "validation-failed"; message: string } | null;
+    /** #1180: the model that wrote the suggestion. */
+    model?: AiModelAttribution | null;
   }>;
   /** Shared column-definition search hook for the inferred-columns table picker. */
   columnDefinitionSearch: import("../../api/types").SearchResult;
@@ -532,12 +536,14 @@ export const RestApiConnectorWorkflow: React.FC<ConnectorWorkflowProps> = ({
   }): Promise<{
     expression: string;
     warning: { kind: "validation-failed"; message: string } | null;
+    model: AiModelAttribution | null;
   }> => {
     try {
       const result = await suggestTransform.mutateAsync(input as never);
       return {
         expression: result.expression,
         warning: result.warning,
+        model: result.model ?? null,
       };
     } catch (err) {
       // `useAuthMutation` surfaces `ApiError`s from the route with a
@@ -605,6 +611,10 @@ export const RestApiConnectorWorkflow: React.FC<ConnectorWorkflowProps> = ({
         degradation: entry.result.degradation,
         recordsScanned: entry.result.recordsScanned,
         transformError: entry.result.transformError ?? null,
+        attribution: modelAttributionLabels(
+          entry.result.models,
+          "Suggested by"
+        ),
       };
     }
     return out;

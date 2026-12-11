@@ -1,8 +1,16 @@
 import type {
+  AiModelChoice,
   AiModelFallbackReason,
   AiModelSelection,
+  OrganizationAiModelsGetResponsePayload,
 } from "@portalai/core/contracts";
-import type { AiConnectionType, AiModelRole } from "@portalai/core/registries";
+import {
+  AI_PROVIDER_NAMES,
+  type AiAccount,
+  type AiConnectionType,
+  type AiModelRole,
+} from "@portalai/core/registries";
+import { IconName } from "@portalai/core/ui";
 
 /**
  * View types for the Settings → AI models section (#1178). They follow
@@ -28,6 +36,9 @@ export interface AiModelRoleView {
   default: AiModelOption;
   /** The saved model; null when the role follows its default. */
   selectedModelId: string | null;
+  /** The saved model's name, or its id once the catalog no longer lists it
+   *  (#1180). Absent when nothing is saved. */
+  selectedName?: string | null;
   /** What the role's next call runs on. */
   effective: AiModelOption;
   /** The account the saved choice runs on. Only "platform" (Portals AI's)
@@ -43,12 +54,57 @@ export interface AiModelRoleView {
   excluded: AiModelOption[];
 }
 
+const toOption = (c: AiModelChoice): AiModelOption => ({
+  modelId: c.modelId,
+  displayName: c.displayName,
+  retiresOn: c.retiresOn,
+  provider: AI_PROVIDER_NAMES[c.provider],
+});
+
+/**
+ * The settings GET as the section shows it (#1180): providers by name, the
+ * account by `accountName` (which knows the deploy mode), and a saved model
+ * the catalog dropped by its id.
+ */
+export function toAiModelRoleViews(
+  payload: OrganizationAiModelsGetResponsePayload,
+  accountName: (account: AiAccount) => string
+): AiModelRoleView[] {
+  return payload.roles.map((r) => ({
+    role: r.role,
+    name: r.name,
+    description: r.description,
+    sends: r.sends,
+    default: toOption(r.default),
+    selectedModelId: r.selected?.modelId ?? null,
+    selectedName: r.selected
+      ? (r.selected.displayName ?? r.selected.modelId)
+      : null,
+    effective: toOption(r.effective),
+    account: r.effective.account,
+    accountName: accountName(r.effective.account),
+    fallback: r.fallback?.reason ?? null,
+    choices: r.choices.map(toOption),
+    excluded: r.excluded.map(toOption),
+  }));
+}
+
 export type AiModelGroup = "portal" | "setup";
 
 /** #1170 Decision 7: the two groups, in the order they render. */
-export const AI_MODEL_GROUPS: { group: AiModelGroup; title: string }[] = [
-  { group: "portal", title: "Portal" },
-  { group: "setup", title: "Connector & view setup" },
+/** The section's groups, each marked with its area's icon (#1180): the
+ *  portal's, and the sidebar's Connectors icon for setup. */
+export const AI_MODEL_GROUPS: {
+  group: AiModelGroup;
+  title: string;
+  icon: IconName;
+}[] = [
+  { group: "portal", title: "Portal", icon: IconName.Portal },
+  {
+    group: "setup",
+    title: "Connector & view setup",
+    icon: IconName.MemoryChip,
+  },
 ];
 
 const PORTAL_ROLES: readonly AiModelRole[] = ["agent", "chart_codegen"];

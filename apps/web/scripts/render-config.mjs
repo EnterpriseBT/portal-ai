@@ -26,6 +26,9 @@ const RUNTIME_KEYS = [
   "BASEMAP_STYLE_URL",
   "BASEMAP_STYLE_URL_DARK",
   "BASEMAP_ATTRIBUTION",
+  // What a residency install calls its own AI account (#1180), shown on each
+  // AI result. Empty ⇒ the SPA's default name.
+  "AI_PLATFORM_ACCOUNT_NAME",
 ];
 
 /** Defaults preserving today's SaaS behavior when a key is unset. */

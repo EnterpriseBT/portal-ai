@@ -70,6 +70,7 @@ const standardTier: BillingTier = {
   description: null,
   cta: "none",
   price: null,
+  models: [],
 };
 
 const proTier: BillingTier = {
@@ -79,6 +80,7 @@ const proTier: BillingTier = {
   description: null,
   cta: "subscribe",
   price: { unitAmount: 4900, currency: "usd", interval: "month" },
+  models: [],
 };
 
 // A second priced tier, so a subscribed org (on pro) has a switch target.
@@ -89,6 +91,7 @@ const scaleTier: BillingTier = {
   description: null,
   cta: "subscribe",
   price: { unitAmount: 9900, currency: "usd", interval: "month" },
+  models: [],
 };
 
 const contactTier: BillingTier = {
@@ -98,6 +101,7 @@ const contactTier: BillingTier = {
   description: "Tailored to Acme.",
   cta: "contact",
   price: null,
+  models: [],
 };
 
 // A managed (unlisted) tier synthesized from usage() — cta "none", no price.
@@ -108,6 +112,7 @@ const managedTier: BillingTier = {
   description: null,
   cta: "none",
   price: null,
+  models: [],
 };
 
 const baseUIProps = {
@@ -371,7 +376,10 @@ describe("SubscriptionBillingUI — managed", () => {
       .getByRole("heading", { name: "X Enterprise" })
       .closest("[class*='MuiPaper'], [class*='MuiCard']") as HTMLElement;
     expect(card).toBeTruthy();
-    expect(within(card).queryByRole("button")).not.toBeInTheDocument();
+    // The only button is the details toggle (#1180); no plan action.
+    expect(within(card).getByRole("button")).toHaveAccessibleName(
+      "Show toolpacks"
+    );
     expect(within(card).queryByRole("link")).not.toBeInTheDocument();
   });
 });

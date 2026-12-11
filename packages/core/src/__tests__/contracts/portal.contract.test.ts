@@ -342,6 +342,22 @@ describe("PortalMessageResponseSchema", () => {
     });
     expect(result.success).toBe(false);
   });
+  it("carries the model that wrote an assistant turn, or none (#1180)", () => {
+    const model = {
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "platform",
+    };
+    for (const m of [model, null, undefined]) {
+      expect(
+        PortalMessageResponseSchema.safeParse({
+          ...validMessage,
+          role: "assistant",
+          model: m,
+        }).success
+      ).toBe(true);
+    }
+  });
 });
 
 // ── PortalBlockTypeSchema ────────────────────────────────────────────
@@ -630,8 +646,24 @@ describe("DoneEventSchema", () => {
       type: "done",
       portalId: "p-1",
       messageId: "m-1",
+      model: null,
     });
     expect(result.success).toBe(true);
+  });
+
+  it("names the stored model, and requires the field (#1180)", () => {
+    const base = { type: "done", portalId: "p-1", messageId: "m-1" };
+    expect(
+      DoneEventSchema.safeParse({
+        ...base,
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
+      }).success
+    ).toBe(true);
+    expect(DoneEventSchema.safeParse(base).success).toBe(false);
   });
 
   it("should reject wrong type", () => {
@@ -657,7 +689,7 @@ describe("PortalSSEEventSchema", () => {
     { type: "tool_call", toolCallId: "c-1", toolName: "sql_query" },
     { type: "tool_call_end", toolCallId: "c-1", toolName: "sql_query" },
     { type: "tool_result", toolName: "sql_query", result: {} },
-    { type: "done", portalId: "p-1", messageId: "m-1" },
+    { type: "done", portalId: "p-1", messageId: "m-1", model: null },
     { type: "stream_error", message: "boom" },
   ];
 
@@ -1012,7 +1044,12 @@ describe("turn cancel contracts (#1244)", () => {
   });
 
   it("parses the turn_cancelled event and refuses another type", () => {
-    const event = { type: "turn_cancelled", portalId: "p-1", messageId: "m-1" };
+    const event = {
+      type: "turn_cancelled",
+      portalId: "p-1",
+      messageId: "m-1",
+      model: null,
+    };
     expect(TurnCancelledEventSchema.safeParse(event).success).toBe(true);
     expect(
       TurnCancelledEventSchema.safeParse({ ...event, type: "done" }).success
@@ -1025,6 +1062,22 @@ describe("turn cancel contracts (#1244)", () => {
         type: "turn_cancelled",
         portalId: "p-1",
         messageId: "m-1",
+        model: null,
+      }).success
+    ).toBe(true);
+  });
+
+  it("carries the turn's model on turn_cancelled, required like done's (#1180)", () => {
+    const base = { type: "turn_cancelled", portalId: "p-1", messageId: "m-1" };
+    expect(TurnCancelledEventSchema.safeParse(base).success).toBe(false);
+    expect(
+      TurnCancelledEventSchema.safeParse({
+        ...base,
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
       }).success
     ).toBe(true);
   });

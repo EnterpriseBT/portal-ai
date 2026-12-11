@@ -723,6 +723,33 @@ const scenarios = [
     ],
   },
   {
+    name: "platform AI account name (#1180)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "web.aiPlatformAccountName=Acme IT",
+    ],
+    assertions: [
+      [
+        "AI_PLATFORM_ACCOUNT_NAME reaches the web config.js env",
+        (out) => out.includes('AI_PLATFORM_ACCOUNT_NAME: "Acme IT"'),
+      ],
+    ],
+  },
+  {
+    name: "platform AI account name unset (#1180)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS],
+    assertions: [
+      [
+        "renders empty, so the SPA shows its default name",
+        (out) => out.includes('AI_PLATFORM_ACCOUNT_NAME: ""'),
+      ],
+    ],
+  },
+  {
     name: "custom basemap (#910)",
     args: ["template", "p", CHART, ...IMAGE_ARGS, ...CUSTOM_BASEMAP_ARGS],
     assertions: [

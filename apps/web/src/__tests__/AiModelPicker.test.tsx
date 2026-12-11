@@ -48,7 +48,7 @@ describe("AiModelPickerUI (#1178)", () => {
     await expectNoAxeViolations(listbox);
   });
 
-  it("reports every pick by its id, the default model included", () => {
+  it("reports a pick by its id, and the default one as null: follow it (#1180)", () => {
     const onChange = jest.fn();
     const { rerender } = render(
       <AiModelPickerUI {...props} onChange={onChange} />
@@ -64,14 +64,34 @@ describe("AiModelPickerUI (#1178)", () => {
     fireEvent.click(
       screen.getByRole("option", { name: "Claude Sonnet 4.6 (default)" })
     );
-    expect(onChange).toHaveBeenLastCalledWith(SONNET.modelId);
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("shows a saved model that has since become the default, not a blank", () => {
-    render(<AiModelPickerUI {...props} value={SONNET.modelId} />);
+  it("shows a saved pick of the default model apart from following it (#1180)", () => {
+    const onChange = jest.fn();
+    render(
+      <AiModelPickerUI {...props} value={SONNET.modelId} onChange={onChange} />
+    );
     expect(
       screen.getByRole("combobox", { name: "Portal agent model" })
-    ).toHaveTextContent("Claude Sonnet 4.6 (default)");
+    ).toHaveTextContent("Claude Sonnet 4.6 (saved, won't follow the default)");
+    open();
+    expect(
+      within(screen.getByRole("listbox"))
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual([
+      "Claude Sonnet 4.6 (default)",
+      "Claude Sonnet 4.6 (saved, won't follow the default)",
+      "Claude Haiku 4.5",
+      "Claude Sonnet 4.5 (retires 2027-03-01)",
+      "Claude Opus 4.8 (not on your plan)",
+    ]);
+    // Picking "(default)" now follows it.
+    fireEvent.click(
+      screen.getByRole("option", { name: "Claude Sonnet 4.6 (default)" })
+    );
+    expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
   it("still shows a saved model that's no longer offered, disabled", () => {
@@ -90,9 +110,53 @@ describe("AiModelPickerUI (#1178)", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("names a saved model the plan now excludes by why it isn't serving (#1180)", () => {
+    render(
+      <AiModelPickerUI
+        {...props}
+        value={OPUS.modelId}
+        unavailableLabel="Claude Opus 4.8 (your plan changed)"
+      />
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Portal agent model" })
+    ).toHaveTextContent("Claude Opus 4.8 (your plan changed)");
+    open();
+    expect(
+      screen.getByRole("option", {
+        name: "Claude Opus 4.8 (your plan changed)",
+      })
+    ).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.queryByRole("option", { name: /not on your plan/ })
+    ).not.toBeInTheDocument();
+  });
+
   it("doesn't open when read-only", () => {
     render(<AiModelPickerUI {...props} readOnly />);
     open();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("tells assistive tech a read-only picker is read-only, and why (#1180)", async () => {
+    const { container } = render(
+      <>
+        <p id="why">Changing them needs permission.</p>
+        <AiModelPickerUI {...props} readOnly describedBy="why" />
+      </>
+    );
+    const combobox = screen.getByRole("combobox", { name: props.label });
+    expect(combobox).toHaveAttribute("aria-readonly", "true");
+    expect(combobox).toHaveAccessibleDescription(
+      "Changing them needs permission."
+    );
+    await expectNoAxeViolations(container);
+  });
+
+  it("isn't marked read-only when editable", () => {
+    render(<AiModelPickerUI {...props} />);
+    expect(
+      screen.getByRole("combobox", { name: props.label })
+    ).not.toHaveAttribute("aria-readonly");
   });
 });

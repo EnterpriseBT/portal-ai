@@ -160,6 +160,14 @@ const { ProbeCache } =
 const { createStubClassifier, createThrowingClassifier } =
   await import("../../../adapters/rest-api/classifier.stub.js");
 
+/** #1180: a classifier answer with no suggestions, from no model. */
+const NO_SUGGESTIONS = { classifications: [], models: [] };
+const CLASSIFIER_MODEL = {
+  modelId: "claude-haiku-4-5-20251001",
+  displayName: "Claude Haiku 4.5",
+  account: "platform" as const,
+};
+
 const INSTANCE = {
   id: "ci-rest-1",
   organizationId: "org-1",
@@ -1774,6 +1782,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
 
     expect(result.degradation).toBe("llm-disabled");
     expect(result.columns[0].suggestion).toBeUndefined();
+    expect(result.models).toEqual([]);
   });
 
   it("marks degradation: 'llm-failed' when the classifier throws (heuristic columns still returned)", async () => {
@@ -1791,6 +1800,8 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
     );
 
     expect(result.degradation).toBe("llm-failed");
+    // #1180: a failed matcher names no model, so the step shows no label.
+    expect(result.models).toEqual([]);
     expect(result.columns).toHaveLength(1);
     expect(result.columns[0].key).toBe("id");
     expect(result.columns[0].suggestion).toBeUndefined();
@@ -1840,7 +1851,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
   it("tells the classifier which org the probe serves (#1172)", async () => {
     withEndpoint();
     fetchMock.mockResolvedValueOnce(okResponse([{ id: "a" }]));
-    const stub = jest.fn(async () => []);
+    const stub = jest.fn(async () => NO_SUGGESTIONS);
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: stub as never },
@@ -1858,16 +1869,19 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
   it("serves the second call from cache (no second fetch, no second classifier call)", async () => {
     withEndpoint();
     fetchMock.mockResolvedValueOnce(okResponse([{ id: "a" }]));
-    const stub = jest.fn(async () => [
-      {
-        sourceField: "id",
-        columnDefinitionId: null,
-        suggestedNormalizedKey: "id",
-        suggestedSemanticType: "string" as const,
-        confidence: 0.5,
-        rationale: "ok",
-      },
-    ]);
+    const stub = jest.fn(async () => ({
+      classifications: [
+        {
+          sourceField: "id",
+          columnDefinitionId: null,
+          suggestedNormalizedKey: "id",
+          suggestedSemanticType: "string" as const,
+          confidence: 0.5,
+          rationale: "ok",
+        },
+      ],
+      models: [CLASSIFIER_MODEL],
+    }));
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: stub as never },
@@ -1886,6 +1900,9 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
 
     expect(first.source).toBe("live");
     expect(second.source).toBe("cache");
+    // #1180: the matcher's models, kept with the cached result.
+    expect(first.models).toEqual([CLASSIFIER_MODEL]);
+    expect(second.models).toEqual([CLASSIFIER_MODEL]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(stub).toHaveBeenCalledTimes(1);
   });
@@ -1895,7 +1912,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
     fetchMock
       .mockResolvedValueOnce(okResponse([{ id: "a" }]))
       .mockResolvedValueOnce(okResponse([{ id: "b" }]));
-    const stub = jest.fn(async () => []);
+    const stub = jest.fn(async () => NO_SUGGESTIONS);
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: stub as never },
@@ -1916,7 +1933,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
   it("returns no columns and skips the classifier when records are empty", async () => {
     withEndpoint();
     fetchMock.mockResolvedValueOnce(okResponse([]));
-    const stub = jest.fn(async () => []);
+    const stub = jest.fn(async () => NO_SUGGESTIONS);
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: stub as never },
@@ -1931,6 +1948,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
     expect(result.columns).toEqual([]);
     expect(result.degradation).toBeNull();
     expect(stub).not.toHaveBeenCalled();
+    expect(result.models).toEqual([]);
   });
 
   it("propagates REST_API_AUTH_FAILED on 401 without populating the cache or calling the classifier", async () => {
@@ -1941,7 +1959,7 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
         headers: { "content-type": "text/plain" },
       })
     );
-    const stub = jest.fn(async () => []);
+    const stub = jest.fn(async () => NO_SUGGESTIONS);
     const cache = new ProbeCache<never>();
     configureRestApiAdapterDeps({
       cache: cache as never,
@@ -2064,8 +2082,8 @@ describe("restApiAdapter.discoverColumnsWithSamples", () => {
       })
     );
     const classifyMock = jest
-      .fn<(candidates: unknown[], catalog: unknown) => Promise<unknown[]>>()
-      .mockResolvedValue([]);
+      .fn<(candidates: unknown[], catalog: unknown) => Promise<unknown>>()
+      .mockResolvedValue(NO_SUGGESTIONS);
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: classifyMock as never },
@@ -2282,7 +2300,7 @@ describe("restApiAdapter.probeEndpointDraft", () => {
     fetchMock.mockResolvedValueOnce(
       okResponse([{ id: "a", "na\u0000me": "Al\u0000ice" }])
     );
-    const classify = jest.fn(async () => []);
+    const classify = jest.fn(async () => NO_SUGGESTIONS);
     configureRestApiAdapterDeps({
       cache: new ProbeCache(),
       classifier: { classify: classify as never },
@@ -2370,7 +2388,7 @@ describe("restApiAdapter.probeEndpointDraft", () => {
     it("offers the classifier only the column definitions the caller can read", async () => {
       findColumnDefinitionsMock.mockResolvedValue(CATALOG);
       fetchMock.mockResolvedValueOnce(okResponse([{ id: "a", email: "x" }]));
-      const classify = jest.fn(async () => []);
+      const classify = jest.fn(async () => NO_SUGGESTIONS);
       configureRestApiAdapterDeps({
         cache: new ProbeCache(),
         classifier: { classify: classify as never },

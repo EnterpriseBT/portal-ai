@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useId, useState } from "react";
 
 import Chip from "@mui/material/Chip";
+import Collapse from "@mui/material/Collapse";
 import Link from "@mui/material/Link";
 import WorkspacePremium from "@mui/icons-material/WorkspacePremium";
 import {
@@ -23,7 +24,9 @@ import {
   formatPerToolCaps,
   formatPrice,
   formatSeats,
+  formatTierModels,
   entitlementPackNames,
+  tierProviderNames,
 } from "../utils/tier-format.util";
 
 import type { BillingTier } from "@portalai/core/contracts";
@@ -71,6 +74,9 @@ export const TierCardUI: React.FC<TierCardUIProps> = ({
   subscribeGate,
 }) => {
   const { policy, cta } = tier;
+  // #1180: toolpacks and AI models fold away so the cards stay scannable.
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsId = useId();
   // An upgrade teaser for a custom tier presents generically: no specific
   // name, no negotiated policy, no client-specific blurb until the org is on it.
   const isContactTeaser = cta === "contact" && !isCurrentPlan;
@@ -106,6 +112,11 @@ export const TierCardUI: React.FC<TierCardUIProps> = ({
   ];
   const caps = formatPerToolCaps(policy.perToolCaps);
   const packNames = entitlementPackNames(policy.entitlements.builtinToolpacks);
+  const modelRows = formatTierModels(tier.models);
+  const providers = tierProviderNames(tier.models);
+  const detailsSubject = modelRows.length
+    ? "toolpacks and AI models"
+    : "toolpacks";
 
   return (
     <Card
@@ -181,15 +192,43 @@ export const TierCardUI: React.FC<TierCardUIProps> = ({
                   <strong>{r.label}:</strong> {r.value}
                 </Typography>
               ))}
-              <Typography variant="body2" color="text.secondary">
-                <strong>Toolpacks:</strong>{" "}
-                {packNames.length ? packNames.join(", ") : "None"}
-              </Typography>
               {caps.length > 0 && (
                 <Typography variant="body2" color="text.secondary">
                   <strong>Per-tool caps:</strong> {caps.join("; ")}
                 </Typography>
               )}
+              <Link
+                component="button"
+                type="button"
+                variant="body2"
+                aria-expanded={detailsOpen}
+                aria-controls={detailsOpen ? detailsId : undefined}
+                onClick={() => setDetailsOpen((o) => !o)}
+              >
+                {`${detailsOpen ? "Hide" : "Show"} ${detailsSubject}`}
+              </Link>
+              <Collapse in={detailsOpen} unmountOnExit>
+                <Stack id={detailsId} spacing={1}>
+                  <Typography variant="body2" color="text.secondary">
+                    <strong>Toolpacks:</strong>{" "}
+                    {packNames.length ? packNames.join(", ") : "None"}
+                  </Typography>
+                  {providers.length > 0 && (
+                    <Typography variant="body2" color="text.secondary">
+                      <strong>AI providers:</strong> {providers.join(", ")}
+                    </Typography>
+                  )}
+                  {modelRows.map((r) => (
+                    <Typography
+                      key={r.label}
+                      variant="body2"
+                      color="text.secondary"
+                    >
+                      <strong>{r.label}:</strong> {r.value}
+                    </Typography>
+                  ))}
+                </Stack>
+              </Collapse>
             </>
           )}
         </Stack>

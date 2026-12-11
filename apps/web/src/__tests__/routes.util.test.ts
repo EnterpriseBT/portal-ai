@@ -13,11 +13,27 @@ import {
   CONNECTOR_CREATE_KINDS,
   parseHelpAnchor,
   settingsTabIndexFromSearch,
+  settingsTabIndexFromLocation,
+  AI_MODELS_SETTINGS_HREF,
 } from "../utils/routes.util";
 
 describe("ApplicationRoute", () => {
   it("includes Help route at /help", () => {
     expect(ApplicationRoute.Help).toBe("/help");
+  });
+});
+
+describe("settingsTabIndexFromLocation (#1180)", () => {
+  it("opens Organization for #ai-models, unless ?tab= names a tab", () => {
+    const org = SETTINGS_TAB_INDEX[SettingsTab.Organization];
+    expect(settingsTabIndexFromLocation("", "#ai-models")).toBe(org);
+    expect(settingsTabIndexFromLocation("?tab=billing", "#ai-models")).toBe(
+      SETTINGS_TAB_INDEX[SettingsTab.Billing]
+    );
+    expect(settingsTabIndexFromLocation("", "#other")).toBe(0);
+    expect(AI_MODELS_SETTINGS_HREF).toBe(
+      "/settings?tab=organization#ai-models"
+    );
   });
 });
 

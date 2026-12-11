@@ -21,6 +21,10 @@
 import { z } from "zod";
 
 import { ColumnDataTypeEnum, type ColumnDataType } from "@portalai/core/models";
+import {
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
 
 import { AiService } from "../../services/ai.service.js";
 import { createLogger } from "../../utils/logger.util.js";
@@ -30,6 +34,7 @@ import { pLimit } from "./p-limit.util.js";
 import {
   ClassifierError,
   type ApiClassifierCandidate,
+  type ApiClassifierResult,
   type ApiColumnClassification,
   type ColumnDefinitionCatalogEntry,
   type ColumnDefinitionClassifier,
@@ -69,8 +74,8 @@ export function createDefaultClassifier(
       candidates: ApiClassifierCandidate[],
       catalog: ColumnDefinitionCatalogEntry[],
       context?: { organizationId?: string }
-    ): Promise<ApiColumnClassification[]> {
-      if (candidates.length === 0) return [];
+    ): Promise<ApiClassifierResult> {
+      if (candidates.length === 0) return { classifications: [], models: [] };
 
       // Batch candidates so a 50-column endpoint doesn't try to send
       // a single 50-column prompt — keeps prompt sizes bounded and
@@ -89,9 +94,14 @@ export function createDefaultClassifier(
       );
 
       const merged: ApiColumnClassification[] = [];
+      const models = new Map<string, AiModelAttribution>();
       const candidateFields = new Set(candidates.map((c) => c.sourceField));
       for (const batch of batchResults) {
-        for (const entry of batch) {
+        models.set(
+          `${batch.model.modelId}\u0000${batch.model.account}`,
+          batch.model
+        );
+        for (const entry of batch.classifications) {
           // Silent drop on hallucinated sourceFields — the model
           // occasionally returns extras; the adapter has nowhere to
           // merge them so we discard.
@@ -100,7 +110,7 @@ export function createDefaultClassifier(
           }
         }
       }
-      return merged;
+      return { classifications: merged, models: [...models.values()] };
     },
   };
 }
@@ -110,7 +120,10 @@ async function runOneBatch(
   catalog: ColumnDefinitionCatalogEntry[],
   organizationId: string | undefined,
   logger: ReturnType<typeof createLogger>
-): Promise<ApiColumnClassification[]> {
+): Promise<{
+  classifications: ApiColumnClassification[];
+  model: AiModelAttribution;
+}> {
   const prompt = buildApiClassifierPrompt({ candidates: batch, catalog });
   const started = Date.now();
   let result: {
@@ -118,6 +131,7 @@ async function runOneBatch(
     usage?: { inputTokens?: number; outputTokens?: number };
   };
   let modelId: string;
+  let model: AiModelAttribution;
   try {
     const call = await AiService.generateObject({
       role: "api_field_classifier",
@@ -127,6 +141,7 @@ async function runOneBatch(
     });
     result = call.result;
     modelId = call.attribution.modelId;
+    model = toModelAttribution(call.attribution);
   } catch (err) {
     // The AI service logged the provider's error; only its fixed copy
     // travels on from here.
@@ -183,7 +198,7 @@ async function runOneBatch(
     "api classifier batch completed"
   );
 
-  return parsed.data.classifications.map((entry) => ({
+  const classifications = parsed.data.classifications.map((entry) => ({
     sourceField: entry.sourceField,
     columnDefinitionId: entry.columnDefinitionId,
     suggestedNormalizedKey: entry.suggestedNormalizedKey,
@@ -191,6 +206,7 @@ async function runOneBatch(
     confidence: clampConfidence(entry.confidence),
     rationale: entry.rationale,
   }));
+  return { classifications, model };
 }
 
 function clampConfidence(value: number): number {

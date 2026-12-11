@@ -362,6 +362,25 @@ describe("ReviewStepUI — keyboard and commit (#789)", () => {
   });
 });
 
+describe("ReviewStepUI — model attribution (#1180)", () => {
+  test("shows the lines naming the models that read the sheet", async () => {
+    const { container } = setup({
+      attribution: [
+        <span key="a">Suggested by Claude Haiku 4.5 · Portals AI</span>,
+        <span key="b">Suggested by Claude Sonnet 4.6 · Portals AI</span>,
+      ],
+    });
+    expect(screen.getByText(/Claude Haiku 4\.5/)).toBeInTheDocument();
+    expect(screen.getByText(/Claude Sonnet 4\.6/)).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  test("shows no label without attribution", () => {
+    setup();
+    expect(screen.queryByText(/Suggested by/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ReviewStepUI — accessibility", () => {
   test("has no axe violations", async () => {
     const { container } = setup();

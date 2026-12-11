@@ -5,6 +5,7 @@ import {
   ProbeEndpointDraftRequestBodySchema,
   SuggestTransformRequestBodySchema,
   SuggestTransformResponseSchema,
+  DiscoverColumnsResultSchema,
 } from "../../contracts/api-connector.contract.js";
 
 // ── Suggest-transform request body ───────────────────────────────────
@@ -297,6 +298,34 @@ describe("GraphQL endpoints in the request contracts (#1164)", () => {
     expect(
       PatchApiEndpointRequestBodySchema.safeParse({
         config: { graphql: { query: "query { viewer { id } }" } },
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe("DiscoverColumnsResultSchema (#1180)", () => {
+  const base = {
+    columns: [],
+    source: "live" as const,
+    recordsScanned: 0,
+    degradation: null,
+  };
+
+  it("requires the models the field matcher ran on, which may be none", () => {
+    expect(DiscoverColumnsResultSchema.safeParse(base).success).toBe(false);
+    expect(
+      DiscoverColumnsResultSchema.safeParse({ ...base, models: [] }).success
+    ).toBe(true);
+    expect(
+      DiscoverColumnsResultSchema.safeParse({
+        ...base,
+        models: [
+          {
+            modelId: "claude-haiku-4-5-20251001",
+            displayName: "Claude Haiku 4.5",
+            account: "platform",
+          },
+        ],
       }).success
     ).toBe(true);
   });

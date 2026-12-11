@@ -22,6 +22,7 @@ import type {
   MicrosoftExcelSelectWorkbookResponsePayload,
   PublicAccountInfo,
 } from "@portalai/core/contracts";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 import type {
   CellBounds,
@@ -60,6 +61,8 @@ export interface MicrosoftExcelWorkflowCallbacks {
     regions: RegionDraft[];
     plan: LayoutPlan;
     overallConfidence: number;
+    /** #1180: the interpret response's `models`; none when omitted. */
+    models?: AiModelAttribution[];
   }>;
   runCommit: (plan: LayoutPlan) => Promise<{ connectorInstanceId: string }>;
   onCommitSuccess?: (connectorInstanceId: string) => void;
@@ -99,6 +102,8 @@ export interface UseMicrosoftExcelWorkflowReturn {
   isCommitting: boolean;
   plan: LayoutPlan | null;
   overallConfidence?: number;
+  /** #1180: each model the last interpret ran on. */
+  interpretModels: AiModelAttribution[];
 
   onActiveSheetChange: (sheetId: string) => void;
   onSelectRegion: (regionId: string | null) => void;
@@ -287,6 +292,7 @@ export function useMicrosoftExcelWorkflow(
     isCommitting: core.isCommitting,
     plan: core.plan,
     overallConfidence: core.overallConfidence,
+    interpretModels: core.interpretModels,
 
     onActiveSheetChange: core.onActiveSheetChange,
     onSelectRegion: core.onSelectRegion,
