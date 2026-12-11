@@ -137,4 +137,26 @@ describe("AiModelPickerUI (#1178)", () => {
     open();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
+
+  it("tells assistive tech a read-only picker is read-only, and why (#1180)", async () => {
+    const { container } = render(
+      <>
+        <p id="why">Changing them needs permission.</p>
+        <AiModelPickerUI {...props} readOnly describedBy="why" />
+      </>
+    );
+    const combobox = screen.getByRole("combobox", { name: props.label });
+    expect(combobox).toHaveAttribute("aria-readonly", "true");
+    expect(combobox).toHaveAccessibleDescription(
+      "Changing them needs permission."
+    );
+    await expectNoAxeViolations(container);
+  });
+
+  it("isn't marked read-only when editable", () => {
+    render(<AiModelPickerUI {...props} />);
+    expect(
+      screen.getByRole("combobox", { name: props.label })
+    ).not.toHaveAttribute("aria-readonly");
+  });
 });

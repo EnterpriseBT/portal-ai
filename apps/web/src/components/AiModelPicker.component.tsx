@@ -109,7 +109,14 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
       }}
       slotProps={{
         input: { readOnly },
-        htmlInput: describedBy ? { "aria-describedby": describedBy } : {},
+        // The combobox is what takes focus, so it carries the read-only
+        // state and its reason (#1180); the theme hides the arrow.
+        select: {
+          SelectDisplayProps: {
+            ...(readOnly ? { "aria-readonly": true } : {}),
+            ...(describedBy ? { "aria-describedby": describedBy } : {}),
+          },
+        },
       }}
     />
   );

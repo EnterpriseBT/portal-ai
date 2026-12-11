@@ -611,7 +611,10 @@
     "MuiSelect": {
       "styleOverrides": {
         "icon": {
-          "color": "#6b6680"
+          "color": "#6b6680",
+          ".MuiInputBase-readOnly &": {
+            "display": "none"
+          }
         }
       }
     },
