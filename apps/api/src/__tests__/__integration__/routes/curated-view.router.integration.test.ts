@@ -49,7 +49,8 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
-const { AiService } = await import("../../../services/ai.service.js");
+const { AiService, AI_CALL_ERROR_MESSAGES } =
+  await import("../../../services/ai.service.js");
 const { mockModelFromGenerateObject } =
   await import("../../helpers/ai-mock-model.util.js");
 const { SystemUtilities } = await import("../../../utils/system.util.js");
@@ -2410,6 +2411,38 @@ describe("curated-view.router integration", () => {
     const down = await suggest({ prompt: "people over thirty" });
     expect(down.status).toBe(502);
     expect(down.body.message).not.toContain("upstream 529");
+  });
+
+  // #1280: the reason reaches the user as the AI service's fixed copy, not
+  // one "didn't respond" for every failure.
+  it("#1280: a model failure says what went wrong, in the AI service's own words", async () => {
+    await entitleSqlFilters(true);
+
+    AiService.setModelForTesting(
+      "view_filter_suggester",
+      mockModelFromGenerateObject(async () => ({ object: { nope: 1 } }))
+    );
+    const unusable = await suggest({ prompt: "people over thirty" });
+    expect(unusable.status).toBe(502);
+    expect(unusable.body.code).toBe(ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED);
+    expect(unusable.body.message).toContain(
+      AI_CALL_ERROR_MESSAGES.invalid_output
+    );
+    expect(unusable.body.message).not.toContain("didn't respond");
+    expect(unusable.body.message).toContain("write the filter by hand");
+
+    const slow = Object.assign(new Error("deadline"), { name: "TimeoutError" });
+    stubSuggester([slow]);
+    const timedOut = await suggest({ prompt: "people over thirty" });
+    expect(timedOut.status).toBe(502);
+    expect(timedOut.body.message).toContain(AI_CALL_ERROR_MESSAGES.timeout);
+
+    stubSuggester([new Error("upstream secret-ish")]);
+    const failed = await suggest({ prompt: "people over thirty" });
+    expect(failed.body.message).toContain(
+      AI_CALL_ERROR_MESSAGES.provider_error
+    );
+    expect(failed.body.message).not.toContain("secret-ish");
   });
 });
 
