@@ -426,6 +426,8 @@ export function buildProgram(): Command {
     description?: string;
     allowedModels?: AllowedModels;
     byoModelCredentials?: boolean;
+    advancedViewFilters?: boolean;
+    customRbac?: boolean;
   };
   const writeInput = (o: TierWriteFlags) => ({
     slug: o.slug as string,
@@ -437,6 +439,8 @@ export function buildProgram(): Command {
     description: o.description,
     allowedModels: o.allowedModels,
     byoModelCredentials: o.byoModelCredentials,
+    advancedViewFilters: o.advancedViewFilters,
+    customRbac: o.customRbac,
   });
 
   common(
@@ -477,6 +481,16 @@ export function buildProgram(): Command {
         "let the org use its own AI provider accounts",
         parseBooleanFlag
       )
+      .option(
+        "--advanced-view-filters <true|false>",
+        "SQL view filters and their suggester",
+        parseBooleanFlag
+      )
+      .option(
+        "--custom-rbac <true|false>",
+        "custom roles and groups",
+        parseBooleanFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierCreate(def, writeInput(o), flags(o)))
   );
@@ -508,6 +522,16 @@ export function buildProgram(): Command {
       .option(
         "--byo-model-credentials <true|false>",
         "let the org use its own AI provider accounts",
+        parseBooleanFlag
+      )
+      .option(
+        "--advanced-view-filters <true|false>",
+        "SQL view filters and their suggester",
+        parseBooleanFlag
+      )
+      .option(
+        "--custom-rbac <true|false>",
+        "custom roles and groups",
         parseBooleanFlag
       )
   ).action(async (o: TierWriteFlags) =>

@@ -140,13 +140,13 @@ same names to the ingress controller inside the cluster.
    export DATABASE_URL=postgresql://portalai:portalai@localhost:5433/portalai
    npx portalai org list --env local
    npx portalops tier create --env local --slug install --display-name "Install" \
-     --visible-to-org <organization-id> --cta none --yes
+     --visible-to-org <organization-id> --cta none \
+     --advanced-view-filters true --custom-rbac true --yes
    npx portalai org set-tier <organization-id> install --env local --yes
    ```
-   That plan has no limits and every built-in tool pack. View filter
-   suggestions (SQL view filters) are a separate switch `tier create` doesn't
-   set yet; turn it on with
-   `kubectl -n portalai exec portalai-postgresql-0 -- psql -U portalai -d portalai -c "update tiers set advanced_view_filters = true where slug = 'install'"`.
+   That plan has no limits and every built-in tool pack, plus SQL view filters
+   with their suggester and custom roles. Leave either switch out (or pass
+   `false`) to keep it off; `tier update --slug install` changes them later.
    [Checking that no model call leaves](#checking-that-no-model-call-leaves)
    shows how to confirm where the AI calls go.
 

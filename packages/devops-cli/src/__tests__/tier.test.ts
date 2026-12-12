@@ -60,6 +60,7 @@ const {
   unknownModelWarnings,
   TierPriceInUseError,
   TierPublicNotScopableError,
+  TierCatalogManagedError,
   parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
@@ -535,6 +536,41 @@ describe("custom-tier AI model flags (#1177)", () => {
   });
 });
 
+describe("custom-tier feature switches (#1279)", () => {
+  it("create leaves both switches off unless a flag turns one on", () => {
+    const off = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+    });
+    expect(off.advancedViewFilters).toBe(false);
+    expect(off.customRbac).toBe(false);
+
+    const on = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+      advancedViewFilters: true,
+    });
+    expect(on.advancedViewFilters).toBe(true);
+    expect(on.customRbac).toBe(false);
+  });
+
+  it("update writes only the switch given", () => {
+    const sets = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      customRbac: true,
+    });
+    expect(sets.customRbac).toBe(true);
+    expect(sets).not.toHaveProperty("advancedViewFilters");
+
+    const off = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      advancedViewFilters: false,
+    });
+    expect(off.advancedViewFilters).toBe(false);
+    expect(off).not.toHaveProperty("customRbac");
+  });
+});
+
 describe("every catalog field is converged or deliberately excluded (#701)", () => {
   // A new TierCatalogEntry field must either join CONVERGED_POLICY_FIELDS or
   // be named here with why; #584 (maxSeats) and #622 (customRbac) were added
@@ -866,6 +902,28 @@ describe("tierUpdate (#241 case 18)", () => {
       updatedBy: "portalops",
     });
     expect(sets).not.toHaveProperty("displayName");
+  });
+
+  it("a feature switch is written and audited by name (#1279)", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "acme_enterprise" }),
+    ]);
+
+    const res = await tierUpdate(
+      local as never,
+      { slug: "acme_enterprise", customRbac: true },
+      { yes: true },
+      { store: factory as never }
+    );
+
+    expect(res.fields).toEqual(["customRbac"]);
+    const sets = store.updateTier.mock.calls[0][1] as Record<string, unknown>;
+    expect(sets.customRbac).toBe(true);
+    expect(mocks.recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: { slug: "acme_enterprise", fields: ["customRbac"] },
+      })
+    );
   });
 
   it("throws TierNotFoundError (exit 8) for a missing slug", async () => {
@@ -1339,6 +1397,46 @@ describe("tier rules checked before the write (#1255)", () => {
     expect(err).toBeInstanceOf(TierPublicNotScopableError);
     expect(exitCodeFor(err)).toBe(2);
     expect(store.updateTier).not.toHaveBeenCalled();
+  });
+
+  // #1279: tier apply converges these fields on a catalog tier, so an update
+  // there would be reverted on the next apply with no warning.
+  it.each([
+    [{ customRbac: true }, "customRbac"],
+    [{ advancedViewFilters: true }, "advancedViewFilters"],
+    [{ byoModelCredentials: true }, "byoModelCredentials"],
+    [{ cta: "contact" as const }, "cta"],
+  ])(
+    "a catalog-managed field on a catalog tier → TIER_CATALOG_MANAGED (2), nothing opened (%j)",
+    async (fields, name) => {
+      const { store, factory } = fakeWriteStore([
+        standardRow({ slug: "standard" }),
+      ]);
+      const err = await tierUpdate(
+        local as never,
+        { slug: "standard", ...fields },
+        { yes: true },
+        { store: factory as never }
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TierCatalogManagedError);
+      expect((err as Error).message).toContain(name);
+      expect(exitCodeFor(err)).toBe(2);
+      expect(factory).not.toHaveBeenCalled();
+      expect(store.updateTier).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a field the catalog leaves alone still updates a catalog tier", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "standard" }),
+    ]);
+    await tierUpdate(
+      local as never,
+      { slug: "standard", description: "Our starter plan." },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
   });
 
   it("--visible-to-org on a non-public tier goes through", async () => {

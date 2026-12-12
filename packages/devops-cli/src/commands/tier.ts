@@ -28,6 +28,7 @@ import {
   AI_MODEL_ROLES,
   BUILTIN_AI_MODEL_IDS,
   TIER_CATALOG,
+  TIER_CATALOG_BY_SLUG,
   BuiltinToolpackSlugSchema,
   type TierCatalogEntry,
 } from "@portalai/core/registries";
@@ -77,6 +78,21 @@ export class TierPublicNotScopableError extends Error {
       `Tier "${slug}" is public (on the marketing site), so it can't be scoped to one org; make a custom tier with tier create --visible-to-org instead`
     );
     this.name = "TierPublicNotScopableError";
+  }
+}
+
+/** `tier update` setting a field `tier apply` converges, on a catalog tier
+ *  (#1279): the next apply would revert it with no warning. Exit 2. */
+export class TierCatalogManagedError extends Error {
+  readonly code = "TIER_CATALOG_MANAGED";
+  constructor(
+    readonly slug: string,
+    readonly fields: string[]
+  ) {
+    super(
+      `Tier "${slug}" comes from the tier catalog, and tier apply would set ${fields.join(", ")} back on its next run: change the catalog (packages/core/src/registries/tier-catalog.ts), or make a custom tier with tier create`
+    );
+    this.name = "TierCatalogManagedError";
   }
 }
 
@@ -456,6 +472,10 @@ export interface TierWriteInput {
   allowedModels?: AllowedModels;
   /** #1177: own provider accounts entitlement. */
   byoModelCredentials?: boolean;
+  /** #1279: SQL view filters and their suggester (#644). */
+  advancedViewFilters?: boolean;
+  /** #1279: custom roles and groups (#622). */
+  customRbac?: boolean;
 }
 
 /** `--allowed-models <json>` (#1177): a per-role map of catalog ids.
@@ -489,7 +509,7 @@ export function parseAllowedModelsFlag(value: string): AllowedModels {
   return parsed.data;
 }
 
-/** A `true|false` flag value (#1177). */
+/** A `true|false` flag value (#1177, #1279). */
 export function parseBooleanFlag(value: string): boolean {
   if (value === "true") return true;
   if (value === "false") return false;
@@ -567,6 +587,9 @@ export function buildTierCreateValues(
     // #1177: each role's default only, unless the deal lists its models.
     allowedModels: input.allowedModels ?? {},
     byoModelCredentials: input.byoModelCredentials ?? false,
+    // #1279: feature switches stay fail-closed unless the operator asks.
+    advancedViewFilters: input.advancedViewFilters ?? false,
+    customRbac: input.customRbac ?? false,
     cta: input.cta ?? "contact",
     // #311: custom (per-client) tiers are never public — the DB CHECK
     // forbids public + org-scoped.
@@ -594,6 +617,8 @@ export function buildTierUpdateSets(
     "description",
     "allowedModels",
     "byoModelCredentials",
+    "advancedViewFilters",
+    "customRbac",
   ];
   for (const f of fields) if (input[f] !== undefined) sets[f] = input[f];
   return sets;
@@ -663,6 +688,19 @@ export async function tierUpdate(
   fields: string[];
   warnings?: string[];
 }> {
+  // A catalog tier's converged fields belong to tier apply (#1279). The
+  // catalog is in-repo, so refuse before the env guard or any connection.
+  if (TIER_CATALOG_BY_SLUG.has(input.slug)) {
+    const managed: readonly string[] = [
+      ...CONVERGED_POLICY_FIELDS,
+      "stripePriceId",
+    ];
+    const fields = Object.keys(buildTierUpdateSets(input)).filter((f) =>
+      managed.includes(f)
+    );
+    if (fields.length > 0)
+      throw new TierCatalogManagedError(input.slug, fields);
+  }
   const warned = emitWarnings(input, deps);
   return withTierStore(def, opts, deps, async (store, rows) => {
     const row = rows.find((r) => r.slug === input.slug);
