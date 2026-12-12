@@ -27,6 +27,7 @@
 - `apps/web/src/utils/user-initials.util.ts` (new): `userInitials(name?, email?)` → up to two uppercase letters, or `null`.
 - `apps/web/src/components/UserAvatar.component.tsx` (new, pure UI): `UserAvatarUI({ name, email, size })`, initials or the Person icon, never a `src`; decorative where the name sits beside it.
 - `HeaderMenu.component.tsx`: `image` prop → `name`/`email`, renders `UserAvatarUI`. `Settings.view.tsx`: the profile avatar renders `UserAvatarUI`.
+- `packages/core/src/ui/ThemeProvider.tsx` (`a11yComponents`): an avatar without a picture takes `primary.main` with `primary.contrastText` (7.2:1 in light), since MUI's default grey read at about 2:1, under the 4.5:1 its initials need (found in the smoke walk); `theme-contrast.test.ts` holds it in both themes.
 - `apps/web/src/__tests__/profile-picture.guard.test.ts` (new): fails on `.picture` in `apps/web/src` outside `Auth.provider.tsx`'s type.
 - `release-notes/unreleased/1282-profile-initials.md` (`kind: fix`).
 
