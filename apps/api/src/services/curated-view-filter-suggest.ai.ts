@@ -175,7 +175,13 @@ export function createDefaultFilterSqlSuggester(
           },
           "filter SQL suggester call failed"
         );
-        throw new FilterSqlSuggestError(reason, aiErr.message, { cause: err });
+        // The classified error is the cause, not the raw one: model
+        // selection runs before the AI service's own catch, so a failure
+        // there arrives unwrapped, and the route shows the cause's fixed copy
+        // (#1280). The raw error stays reachable as aiErr.cause.
+        throw new FilterSqlSuggestError(reason, aiErr.message, {
+          cause: aiErr,
+        });
       }
       const parsed = SuggesterResponseSchema.safeParse(result.object);
       if (!parsed.success) {

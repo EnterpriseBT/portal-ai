@@ -12,6 +12,7 @@ import type {
   CuratedViewFilterSqlSuggestResponsePayload,
 } from "@portalai/core/contracts";
 
+import { AI_CALL_ERROR_MESSAGES, AiCallError } from "./ai.service.js";
 import { ApiError } from "./http.service.js";
 import { EntitlementService } from "./entitlement.service.js";
 import { PortalSqlService } from "./portal-sql.service.js";
@@ -137,9 +138,21 @@ export class CuratedViewFilterSqlService {
         });
       } catch (err) {
         // The provider's own error text stays in the log (a 502's message
-        // reaches the client); the reason here is the user's to read.
+        // reaches the client). The user reads the AI service's fixed copy
+        // for what went wrong (#1280), as the JSONata suggester does: a
+        // timeout, an unusable answer, the org's own account refusing. An
+        // answer our schema check refused has no AiCallError: unusable.
         if (err instanceof FilterSqlSuggestError) {
-          throw failed("the suggestion service didn't respond");
+          const reason =
+            err.cause instanceof AiCallError
+              ? err.cause.message
+              : AI_CALL_ERROR_MESSAGES.invalid_output;
+          throw new ApiError(
+            502,
+            ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED,
+            `Couldn't suggest a filter. ${reason} You can still write the filter by hand.`,
+            { reason: err.reason }
+          );
         }
         throw err;
       }
