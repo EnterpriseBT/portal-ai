@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
-import { Icon, IconName } from "../../ui/Icon";
+import { Icon, IconName, connectorIconName } from "../../ui/Icon";
 import type { IconProps } from "../../ui/Icon";
 import { expectNoAxeViolations } from "../axe.util";
 
@@ -110,6 +110,46 @@ describe("Icon Component", () => {
       );
       await expectNoAxeViolations(container);
     });
+  });
+
+  // #1277: the built-in connectors' icons ship with the app, by slug.
+  describe("the connector icons", () => {
+    const CONNECTORS: Array<[string, IconName]> = [
+      ["sandbox", IconName.ConnectorSandbox],
+      ["file-upload", IconName.ConnectorFileUpload],
+      ["google-sheets", IconName.ConnectorGoogleSheets],
+      ["microsoft-excel", IconName.ConnectorMicrosoftExcel],
+      ["rest-api", IconName.ConnectorRestApi],
+    ];
+
+    it.each(CONNECTORS)(
+      "the %s connector's slug names its icon",
+      (slug, name) => {
+        expect(connectorIconName(slug)).toBe(name);
+      }
+    );
+
+    it("a slug with no icon has none", () => {
+      expect(connectorIconName("salesforce")).toBeNull();
+      expect(connectorIconName("constructor")).toBeNull();
+      expect(connectorIconName("")).toBeNull();
+    });
+
+    it.each(CONNECTORS)(
+      "%s draws the icon box at once, then fills it with the icon",
+      async (_slug, name) => {
+        render(<Icon name={name} data-testid="mark" />);
+        const icon = screen.getByTestId("mark");
+        expect(icon).toHaveClass("MuiSvgIcon-root");
+        const mark = await waitFor(() => {
+          const svg = icon.querySelector("svg");
+          expect(svg).not.toBeNull();
+          return svg!;
+        });
+        expect(mark).toHaveAttribute("width", "100%");
+        expect(mark).toHaveAttribute("height", "100%");
+      }
+    );
   });
 
   // #1079: a filled star always means a favorite, so it's the brand yellow

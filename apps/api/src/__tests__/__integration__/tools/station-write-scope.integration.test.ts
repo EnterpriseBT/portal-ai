@@ -103,7 +103,6 @@ describe("station write scope (#824)", () => {
       capabilityFlags: { read: true, write: true, sync: false },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     const instId = generateId();

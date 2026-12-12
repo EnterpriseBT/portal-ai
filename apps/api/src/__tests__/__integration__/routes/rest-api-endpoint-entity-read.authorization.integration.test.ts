@@ -139,7 +139,6 @@ describe("REST endpoint entity permissions (#780 reads, #782 writes)", () => {
       capabilityFlags: { sync: true, read: true },
       isActive: true,
       version: "0.1.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
 

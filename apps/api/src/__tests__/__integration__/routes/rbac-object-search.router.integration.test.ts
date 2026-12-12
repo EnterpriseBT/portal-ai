@@ -194,7 +194,6 @@ describe("GET /api/rbac/objects (#622 slice 5)", () => {
       capabilityFlags: { read: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...baseRow(SystemUtilities.id.system),
     } as never);
     return id;

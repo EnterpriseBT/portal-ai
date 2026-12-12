@@ -64,7 +64,6 @@ async function seedSandboxDefinition(db: Db): Promise<void> {
     capabilityFlags: { sync: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
   } as never);
 }
 

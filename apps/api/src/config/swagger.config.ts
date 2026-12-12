@@ -1291,11 +1291,6 @@ const options: swaggerJsdoc.Options = {
               description: "Semantic version of the connector definition",
               example: "1.0.0",
             },
-            iconUrl: {
-              type: ["string", "null"],
-              description: "URL to the connector icon",
-              example: "https://example.com/icons/postgres.svg",
-            },
             created: {
               type: "number",
               description: "Creation timestamp (epoch ms)",

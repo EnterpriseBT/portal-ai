@@ -121,6 +121,28 @@ export enum IconName {
   Bedrock = "bedrock",
   Azure = "azure",
   Vertex = "vertex",
+  // #1277: the built-in connectors' icons, by connector slug
+  // (`connectorIconName`)
+  ConnectorSandbox = "connector_sandbox",
+  ConnectorFileUpload = "connector_file_upload",
+  ConnectorGoogleSheets = "connector_google_sheets",
+  ConnectorMicrosoftExcel = "connector_microsoft_excel",
+  ConnectorRestApi = "connector_rest_api",
+}
+
+const CONNECTOR_ICONS: Readonly<Record<string, IconName>> = {
+  sandbox: IconName.ConnectorSandbox,
+  "file-upload": IconName.ConnectorFileUpload,
+  "google-sheets": IconName.ConnectorGoogleSheets,
+  "microsoft-excel": IconName.ConnectorMicrosoftExcel,
+  "rest-api": IconName.ConnectorRestApi,
+};
+
+/** The icon for a connector definition's slug; null for one with none. */
+export function connectorIconName(slug: string): IconName | null {
+  return Object.prototype.hasOwnProperty.call(CONNECTOR_ICONS, slug)
+    ? CONNECTOR_ICONS[slug]
+    : null;
 }
 
 /**
@@ -129,6 +151,8 @@ export enum IconName {
  * every page's `Icon` broke the web bundle budget.
  */
 const ProviderMark = React.lazy(() => import("./ProviderMark.js"));
+/** The built-in connectors' icons (#1277), loaded the same way. */
+const ConnectorMark = React.lazy(() => import("./ConnectorMark.js"));
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
   /**
@@ -275,6 +299,19 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
           <MuiSvgIcon ref={ref} {...props}>
             <React.Suspense fallback={null}>
               <ProviderMark provider={name} />
+            </React.Suspense>
+          </MuiSvgIcon>
+        );
+      }
+      case IconName.ConnectorSandbox:
+      case IconName.ConnectorFileUpload:
+      case IconName.ConnectorGoogleSheets:
+      case IconName.ConnectorMicrosoftExcel:
+      case IconName.ConnectorRestApi: {
+        return (
+          <MuiSvgIcon ref={ref} {...props}>
+            <React.Suspense fallback={null}>
+              <ConnectorMark connector={name} />
             </React.Suspense>
           </MuiSvgIcon>
         );

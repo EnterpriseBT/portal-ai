@@ -50,7 +50,6 @@ const makeConnectorDefinition = (
   capabilityFlags: { sync: true, read: true, write: false, push: false },
   isActive: true,
   version: "1.0.0",
-  iconUrl: "https://example.com/pg.png",
   created: 1735689600000,
   createdBy: "user-1",
   updated: 1735689600000,
@@ -196,23 +195,28 @@ describe("ConnectorDefinitionCardUI", () => {
     expect(screen.queryByText("push")).not.toBeInTheDocument();
   });
 
-  it("should render avatar with icon when iconUrl is provided", () => {
+  // #1277: the icon ships with the app, so the card loads no image.
+  it("draws a built-in connector's own icon, with no image to load", () => {
     const cd = makeConnectorDefinition({
-      iconUrl: "https://example.com/icon.png",
-      display: "PostgreSQL",
+      slug: "google-sheets",
+      display: "Google Sheets",
     });
-    render(<ConnectorDefinitionCardUI connectorDefinition={cd} />);
-    const avatar = screen.getByAltText("PostgreSQL");
-    expect(avatar).toHaveAttribute("src", "https://example.com/icon.png");
+    const { container } = render(
+      <ConnectorDefinitionCardUI connectorDefinition={cd} />
+    );
+    expect(screen.getByTestId("connector-icon")).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.queryByText("G")).not.toBeInTheDocument();
   });
 
-  it("should render avatar with first letter when iconUrl is null", () => {
-    const cd = makeConnectorDefinition({
-      iconUrl: null,
-      display: "PostgreSQL",
-    });
-    render(<ConnectorDefinitionCardUI connectorDefinition={cd} />);
+  it("shows the first letter for a connector with no icon", () => {
+    const cd = makeConnectorDefinition({ display: "PostgreSQL" });
+    const { container } = render(
+      <ConnectorDefinitionCardUI connectorDefinition={cd} />
+    );
     expect(screen.getByText("P")).toBeInTheDocument();
+    expect(screen.queryByTestId("connector-icon")).not.toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
   });
 
   it("should render Connect button", () => {
@@ -270,7 +274,7 @@ describe("ConnectorDefinitionCardUI", () => {
   });
 
   it("has no axe violations as an inactive letter-avatar card", async () => {
-    const cd = makeConnectorDefinition({ iconUrl: null, isActive: false });
+    const cd = makeConnectorDefinition({ isActive: false });
     const { container } = render(
       <ConnectorDefinitionCardUI connectorDefinition={cd} />
     );

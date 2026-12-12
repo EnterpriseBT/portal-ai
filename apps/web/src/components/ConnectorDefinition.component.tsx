@@ -8,7 +8,8 @@ import { sdk } from "../api/sdk";
 import { UseQueryResult } from "@tanstack/react-query";
 import { ConnectorDefinition } from "@portalai/core/models";
 import { ApiError } from "../utils";
-import { Avatar, DetailCard, MetadataList, Stack } from "@portalai/core/ui";
+import { ConnectorAvatarUI } from "./ConnectorAvatar.component";
+import { DetailCard, MetadataList, Stack } from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
 import Chip from "@mui/material/Chip";
 import LinkIcon from "@mui/icons-material/Link";
@@ -89,29 +90,7 @@ export const ConnectorDefinitionCardUI = ({
     <DetailCard
       title={cd.display}
       headingLevel={headingLevel}
-      icon={
-        <Avatar
-          src={cd.iconUrl ?? undefined}
-          alt={cd.display}
-          sx={{
-            width: 40,
-            height: 40,
-            borderRadius: 1,
-            bgcolor: "white",
-            p: 0.5,
-            // Mixed aspect ratios across connector icons — `contain`
-            // letterboxes inside the fixed 40×40 frame; `objectPosition`
-            // pins the letterboxed asset to the avatar center so square,
-            // tall, and wide logos all sit on the same visual axis.
-            "& .MuiAvatar-img": {
-              objectFit: "contain",
-              objectPosition: "center",
-            },
-          }}
-        >
-          {cd.display.charAt(0).toUpperCase()}
-        </Avatar>
-      }
+      icon={<ConnectorAvatarUI slug={cd.slug} label={cd.display} />}
       actions={actions.length > 0 ? actions : undefined}
     >
       <MetadataList

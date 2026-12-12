@@ -277,7 +277,6 @@ describe("object provenance (#641)", () => {
       capabilityFlags: { sync: true, read: true, write: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...rowAudit("SYSTEM_TEST"),
     } as never);
     const instId = generateId();

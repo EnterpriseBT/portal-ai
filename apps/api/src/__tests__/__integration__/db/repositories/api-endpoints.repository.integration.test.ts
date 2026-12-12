@@ -58,7 +58,6 @@ describe("ApiEndpointsRepository Integration Tests", () => {
         capabilityFlags: { sync: true, read: true },
         isActive: true,
         version: "0.1.0",
-        iconUrl: null,
         created: Date.now(),
         createdBy: actor,
         updated: null,

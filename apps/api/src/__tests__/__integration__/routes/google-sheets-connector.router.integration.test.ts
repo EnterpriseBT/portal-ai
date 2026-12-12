@@ -242,7 +242,6 @@ function insertGoogleSheetsDefinition(
       capabilityFlags: { sync: true, read: true, write: false, push: false },
       isActive: false,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "SYSTEM_TEST",
       updated: null,
