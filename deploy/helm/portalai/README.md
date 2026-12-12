@@ -304,8 +304,11 @@ own host at `http://host.docker.internal:11434/v1`). The server needs:
 - a context of at least the entry's `contextTokens`: start it with
   `OLLAMA_CONTEXT_LENGTH=65536`, since its default of 4,096 silently cuts an
   agent turn's prompt;
-- to listen where the pods can reach it (`OLLAMA_HOST=0.0.0.0:11434` for a
-  server outside the cluster);
+- to listen where the pods can reach it. For a server outside the cluster,
+  bind it to the address the cluster reaches it on rather than every
+  interface: Ollama has no authentication, so anyone who can reach its port
+  can run, pull and delete models. If it must listen on all interfaces
+  (`OLLAMA_HOST=0.0.0.0:11434`), firewall the port to the cluster;
 - the model pulled (`ollama pull gpt-oss:20b`). Name an exact tag: the API
   refuses `:latest`.
 
@@ -313,6 +316,9 @@ Declare `structuredOutput: native`: Ollama enforces the response schema the
 API sends, so every structured result comes back in the shape it expects. With
 `json` the schema isn't sent and the model has to guess the shape from the
 prompt, which a small model sometimes gets wrong.
+
+With the egress policy on, port 11434 needs an `extraEgress` rule to the
+server, e.g. `{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ollama}}}], ports: [{protocol: TCP, port: 11434}]}`.
 
 <!-- Ollama example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
 ```yaml
@@ -618,20 +624,24 @@ residency operator most often needs to know about:
 
 Every lookup a pod makes goes through the cluster's DNS, so its query log shows
 which model hosts the install contacts. Add `log` to the CoreDNS Corefile
-(beside `errors`), restart CoreDNS, use each AI feature once, then:
+(beside `errors`), restart CoreDNS, note the time, use each AI feature once,
+then read the log of every CoreDNS replica since that time. One replica's log
+misses the lookups the others answered, and `--tail=-1` keeps all of each
+pod's lines, where `-l` otherwise keeps only the last 10:
 
 ```bash
+START=2026-01-01T09:00:00Z   # when you started using the features
 # Empty when no third-party model host was looked up
-kubectl -n kube-system logs deploy/coredns --since=1h \
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START \
   | grep -Ei 'anthropic|openai\.com|openai\.azure|bedrock|aiplatform'
 # Your model server's lookups, which show the log captured the calls
-kubectl -n kube-system logs deploy/coredns --since=1h | grep -i ollama
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START | grep -i ollama
 ```
 
 Grep for the host in your `baseURL` (for a server on Docker Desktop's host,
-`host.docker.internal`). A cluster whose network enforces `NetworkPolicy` can
-also turn on the [egress policy](#egress); Docker Desktop's doesn't, so there
-the DNS log is the evidence.
+`host.docker.internal`). The [egress policy](#egress) is not this evidence:
+it limits the ports the pods reach, and still allows 443 to any host, a model
+provider's included.
 
 ## Security review & image verification
 
