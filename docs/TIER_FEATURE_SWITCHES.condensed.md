@@ -30,7 +30,7 @@ The options were one flag per switch (`--advanced-view-filters <true|false>`, `-
   - both join update's field list.
 - `packages/devops-cli/src/bin.ts`: the two options on both commands, wired through `TierWriteFlags` / `writeInput`.
 - `packages/devops-cli/COMMANDS.md`: both signatures, and one paragraph saying what each switch turns on.
-- `deploy/helm/portalai/README.md` step 8: `--advanced-view-filters true` on the `tier create` line, in place of the SQL.
+- `deploy/helm/portalai/README.md` step 8: `--advanced-view-filters true --custom-rbac true` on the `tier create` line, in place of the SQL, so an install's plan offers what its organizations would otherwise lack with no billing to upgrade through.
 - `release-notes/unreleased/1279-tier-feature-switches.md`: `kind: none`, since this is operator CLI only.
 
 **Tests** (`npm run --workspace @portalai/devops-cli test:unit -- --testPathPattern tier|bin`):

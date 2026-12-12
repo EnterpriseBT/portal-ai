@@ -535,6 +535,41 @@ describe("custom-tier AI model flags (#1177)", () => {
   });
 });
 
+describe("custom-tier feature switches (#1279)", () => {
+  it("create leaves both switches off unless a flag turns one on", () => {
+    const off = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+    });
+    expect(off.advancedViewFilters).toBe(false);
+    expect(off.customRbac).toBe(false);
+
+    const on = buildTierCreateValues({
+      slug: "acme_enterprise",
+      displayName: "Acme",
+      advancedViewFilters: true,
+    });
+    expect(on.advancedViewFilters).toBe(true);
+    expect(on.customRbac).toBe(false);
+  });
+
+  it("update writes only the switch given", () => {
+    const sets = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      customRbac: true,
+    });
+    expect(sets.customRbac).toBe(true);
+    expect(sets).not.toHaveProperty("advancedViewFilters");
+
+    const off = buildTierUpdateSets({
+      slug: "acme_enterprise",
+      advancedViewFilters: false,
+    });
+    expect(off.advancedViewFilters).toBe(false);
+    expect(off).not.toHaveProperty("customRbac");
+  });
+});
+
 describe("every catalog field is converged or deliberately excluded (#701)", () => {
   // A new TierCatalogEntry field must either join CONVERGED_POLICY_FIELDS or
   // be named here with why; #584 (maxSeats) and #622 (customRbac) were added
@@ -866,6 +901,28 @@ describe("tierUpdate (#241 case 18)", () => {
       updatedBy: "portalops",
     });
     expect(sets).not.toHaveProperty("displayName");
+  });
+
+  it("a feature switch is written and audited by name (#1279)", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "acme_enterprise" }),
+    ]);
+
+    const res = await tierUpdate(
+      local as never,
+      { slug: "acme_enterprise", customRbac: true },
+      { yes: true },
+      { store: factory as never }
+    );
+
+    expect(res.fields).toEqual(["customRbac"]);
+    const sets = store.updateTier.mock.calls[0][1] as Record<string, unknown>;
+    expect(sets.customRbac).toBe(true);
+    expect(mocks.recordAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: { slug: "acme_enterprise", fields: ["customRbac"] },
+      })
+    );
   });
 
   it("throws TierNotFoundError (exit 8) for a missing slug", async () => {

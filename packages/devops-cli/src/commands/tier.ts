@@ -456,6 +456,10 @@ export interface TierWriteInput {
   allowedModels?: AllowedModels;
   /** #1177: own provider accounts entitlement. */
   byoModelCredentials?: boolean;
+  /** #1279: SQL view filters and their suggester (#644). */
+  advancedViewFilters?: boolean;
+  /** #1279: custom roles and groups (#622). */
+  customRbac?: boolean;
 }
 
 /** `--allowed-models <json>` (#1177): a per-role map of catalog ids.
@@ -489,7 +493,7 @@ export function parseAllowedModelsFlag(value: string): AllowedModels {
   return parsed.data;
 }
 
-/** A `true|false` flag value (#1177). */
+/** A `true|false` flag value (#1177, #1279). */
 export function parseBooleanFlag(value: string): boolean {
   if (value === "true") return true;
   if (value === "false") return false;
@@ -567,6 +571,9 @@ export function buildTierCreateValues(
     // #1177: each role's default only, unless the deal lists its models.
     allowedModels: input.allowedModels ?? {},
     byoModelCredentials: input.byoModelCredentials ?? false,
+    // #1279: feature switches stay fail-closed unless the operator asks.
+    advancedViewFilters: input.advancedViewFilters ?? false,
+    customRbac: input.customRbac ?? false,
     cta: input.cta ?? "contact",
     // #311: custom (per-client) tiers are never public — the DB CHECK
     // forbids public + org-scoped.
@@ -594,6 +601,8 @@ export function buildTierUpdateSets(
     "description",
     "allowedModels",
     "byoModelCredentials",
+    "advancedViewFilters",
+    "customRbac",
   ];
   for (const f of fields) if (input[f] !== undefined) sets[f] = input[f];
   return sets;
