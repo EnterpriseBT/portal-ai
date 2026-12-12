@@ -235,6 +235,40 @@ ai:
     view_filter_suggester: claude-haiku-4-5-bedrock
 ```
 
+**In-cluster only.** To keep every model call inside the cluster, put all six
+roles on a server you run and declare no other connection. Leave
+`ai.byoPolicy` off (its default), or allow only `openai-compatible`: an
+organization's own account on any other type reaches that provider's cloud:
+
+<!-- in-cluster-only example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
+```yaml
+ai:
+  connections:
+    - id: vllm
+      type: openai-compatible
+      baseURL: http://vllm.ai.svc.cluster.local:8000/v1
+  catalog:
+    - id: gpt-oss-120b
+      connection: vllm
+      model: openai/gpt-oss-120b
+      displayName: gpt-oss 120B
+      roles: [agent, chart_codegen, spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
+      capabilities: { tools: true, streaming: true, structuredOutput: json, contextTokens: 131072, reasoning: true }
+  roleDefaults:
+    agent: gpt-oss-120b
+    chart_codegen: gpt-oss-120b
+    spreadsheet_interpret: gpt-oss-120b
+    api_field_classifier: gpt-oss-120b
+    api_transform_suggester: gpt-oss-120b
+    view_filter_suggester: gpt-oss-120b
+```
+
+With the egress policy on, port 8000 needs an `extraEgress` rule to the
+server's pods. Also turn off the other vectors you don't want (web search,
+geocoding, basemaps); the security review lists them. The startup log always
+lists the built-in `anthropic` connection alongside yours; with no catalog
+entry on it, nothing calls it.
+
 The chart renders these as JSON env (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`,
 `AI_MODEL_<ROLE>`); the API validates them at boot and refuses to start with
 `AI_MODEL_CONFIG_INVALID` and a list of every problem. The boot log names each
@@ -292,7 +326,10 @@ OpenAI-compatible server).
   can let an organization choose other catalog models for a role. Plans on
   an install are managed by our operator tooling, which an install doesn't
   run, so every organization on an install uses each role's default model.
-  Choose those defaults with `AI_MODEL_<ROLE>`.
+  Choose those defaults with `AI_MODEL_<ROLE>`. The exception is
+  `ai.byoPolicy`: with it on, an organization whose plan allows its own
+  provider accounts can move a role onto its own account, running a catalog
+  model offered on that account's connection type.
 
 ## Notes & caveats
 
@@ -454,7 +491,12 @@ residency operator most often needs to know about:
   All are HTTPS on 443 except a `baseURL` you give another port: an in-cluster
   vLLM on 8000 or Ollama on 11434 needs an `extraEgress` rule when the egress
   policy is on. Some roles send record or sample values; the review lists
-  which. The agent and chart codegen ask the provider to cache their prompt
+  which. With `ai.byoPolicy` on, an organization's own account sends the
+  roles it moves on its own key, through your connection of that type: its
+  `baseURL` if you set one, or the vendor's API. Azure goes to the
+  organization's own resource (`<resourceName>.openai.azure.com`), and
+  Bedrock and Vertex to the organization's own region or project. An
+  organization never enters a URL. The agent and chart codegen ask the provider to cache their prompt
   prefix (up to an hour); `ai.promptCaching: "off"` turns that off.
 - **Map basemaps (browser).** The chart defaults `web.basemap.mode` to
   `none`: maps draw their data on a plain background and browsers fetch no
