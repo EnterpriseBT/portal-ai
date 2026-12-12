@@ -26,7 +26,7 @@ The operator's choice, and the README says so: a Service in the cluster, or any 
 
 ## Decision — the model and its settings
 
-- **Catalog entry:** `gpt-oss:20b`, with tools, streaming, reasoning, `structuredOutput: json` (Ollama's JSON mode) and `contextTokens: 65536`. `qwen3:8b` is the smaller alternative.
+- **Catalog entry:** `gpt-oss:20b`, with tools, streaming, reasoning, `structuredOutput: native` (Ollama enforces the schema; with `json` the walk's view filter suggester got an answer in the wrong shape) and `contextTokens: 65536`. `qwen3:8b` is the smaller alternative.
 - **Server settings:** `OLLAMA_CONTEXT_LENGTH=65536`. A server outside the cluster must also listen beyond loopback (`OLLAMA_HOST=0.0.0.0:11434`).
 - **Roles:** all six default to that entry, and `ai.byoPolicy` stays off.
 - **Labels:** `web.aiPlatformAccountName` names the account each AI result shows.

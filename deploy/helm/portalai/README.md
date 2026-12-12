@@ -127,20 +127,28 @@ same names to the ingress controller inside the cluster.
    owner; later users join it as members.
 7. **Your own models (optional).** To run every AI feature on models you
    serve, add the [Ollama](#ollama) `ai:` block to the values file and
-   `helm upgrade` with it. A new organization starts on the `standard` plan,
-   which has a daily agent-turn limit and no view filter suggestions; to
-   raise it, port-forward the bundled Postgres
-   (`kubectl -n portalai port-forward svc/portalai-postgresql 5433:5432`)
-   and run `portalai` against it, since a `DATABASE_URL` in the shell wins
-   over the CLI's own `.env` (the bundled database's default credentials
-   below; use yours if you set `postgresql.auth`):
+   `helm upgrade` with it.
+8. **A plan for the organization.** A new organization starts on the
+   `standard` plan, which limits daily agent turns and has no view filter
+   suggestions. An install has no billing, so give it a plan of its own:
+   port-forward the bundled Postgres
+   (`kubectl -n portalai port-forward svc/portalai-postgresql 5433:5432`) and
+   run the operator CLIs against it, since a `DATABASE_URL` in the shell wins
+   over their own `.env` (the bundled database's default credentials below;
+   use yours if you set `postgresql.auth`):
    ```bash
    export DATABASE_URL=postgresql://portalai:portalai@localhost:5433/portalai
    npx portalai org list --env local
-   npx portalai org set-tier <organization-id> pro --env local --yes
+   npx portalops tier create --env local --slug install --display-name "Install" \
+     --visible-to-org <organization-id> --cta none --yes
+   npx portalai org set-tier <organization-id> install --env local --yes
    ```
+   That plan has no limits and every built-in tool pack. View filter
+   suggestions (SQL view filters) are a separate switch `tier create` doesn't
+   set yet; turn it on with
+   `kubectl -n portalai exec portalai-postgresql-0 -- psql -U portalai -d portalai -c "update tiers set advanced_view_filters = true where slug = 'install'"`.
    [Checking that no model call leaves](#checking-that-no-model-call-leaves)
-   shows how to confirm where the calls go.
+   shows how to confirm where the AI calls go.
 
 A browser running *inside* the devcontainer (the Playwright MCP) resolves
 `*.localhost` to the container itself. Forward the container's port 80 to the
@@ -301,6 +309,11 @@ own host at `http://host.docker.internal:11434/v1`). The server needs:
 - the model pulled (`ollama pull gpt-oss:20b`). Name an exact tag: the API
   refuses `:latest`.
 
+Declare `structuredOutput: native`: Ollama enforces the response schema the
+API sends, so every structured result comes back in the shape it expects. With
+`json` the schema isn't sent and the model has to guess the shape from the
+prompt, which a small model sometimes gets wrong.
+
 <!-- Ollama example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
 ```yaml
 ai:
@@ -314,7 +327,7 @@ ai:
       model: gpt-oss:20b
       displayName: gpt-oss 20B
       roles: [agent, chart_codegen, spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
-      capabilities: { tools: true, streaming: true, structuredOutput: json, contextTokens: 65536, reasoning: true }
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 65536, reasoning: true }
   roleDefaults:
     agent: gpt-oss-20b
     chart_codegen: gpt-oss-20b
