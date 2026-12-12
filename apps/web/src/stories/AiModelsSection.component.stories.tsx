@@ -5,8 +5,12 @@ import { Link } from "@mui/material";
 import { AiModelsSectionUI } from "../components/AiModelsSection.component";
 import { AiProviderAccountsUI } from "../components/AiProviderAccounts.component";
 import {
+  ACCOUNT_OPTIONS,
   ACCOUNTS,
   DEFAULT_ROLES,
+  ORG_ROLES,
+  PAUSED_ROLES,
+  REJECTED_ACCOUNTS,
   FALLBACK_ROLES,
   MIXED_ROLES,
   MULTI_PROVIDER_ROLES,
@@ -90,4 +94,33 @@ export const WithProviderAccounts: Story = {
       />
     ),
   },
+};
+
+/** #1181: the agent runs on the org's Anthropic account; each role's
+ *  account selector offers the accounts with a model for it. */
+export const OnOrgAccount: Story = {
+  args: { roles: ORG_ROLES, accounts: ACCOUNT_OPTIONS },
+};
+
+/** #1181: the agent's account was rejected, so AI is paused for it. */
+export const Paused: Story = {
+  args: {
+    roles: PAUSED_ROLES,
+    accounts: ACCOUNT_OPTIONS,
+    providerAccounts: (
+      <AiProviderAccountsUI
+        accounts={REJECTED_ACCOUNTS}
+        entitled
+        onAdd={fn()}
+        onReplace={fn()}
+        onRemove={fn()}
+      />
+    ),
+  },
+};
+
+/** #1181: a caller who can change models but not manage provider accounts:
+ *  the role on the org's account is read-only for them. */
+export const OrgAccountLocked: Story = {
+  args: { roles: ORG_ROLES, canUseOrgAccounts: false },
 };

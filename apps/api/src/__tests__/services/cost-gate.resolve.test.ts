@@ -547,6 +547,26 @@ describe("resolveCallCost default (#499)", () => {
   it("defaults to 1 unit for a tool with no registered resolver", async () => {
     const { resolveCallCost } =
       await import("../../services/cost-gate.service.js");
-    await expect(resolveCallCost("visualize_d3", {})).resolves.toBe(1);
+    await expect(
+      resolveCallCost("visualize_d3", {}, { organizationId: "org-1" })
+    ).resolves.toBe(1);
+  });
+});
+
+// #1181 — the resolver registry is process-wide, so a resolver whose cost
+// depends on the org reads it from the call's context, never a build closure.
+describe("resolver context (#1181)", () => {
+  it("passes the calling org to the resolver at admission", async () => {
+    const seen: unknown[] = [];
+    COST_RESOLVERS["web_search"] = (input, rctx) => {
+      seen.push({ input, rctx });
+      return 1;
+    };
+    await CostGateService.checkAdmission(
+      ctx({ organizationId: "org-9", input: { q: "x" } })
+    );
+    expect(seen).toEqual([
+      { input: { q: "x" }, rctx: { organizationId: "org-9" } },
+    ]);
   });
 });

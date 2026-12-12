@@ -107,6 +107,7 @@ const OPERATOR_SMTP =
 
 /** Read, but sends no customer data to a third party. */
 const INTERNAL: Record<string, string> = {
+  AI_PLATFORM_ACCOUNT_NAME: SELF,
   BUILD_SHA: SELF,
   BUILD_VERSION: SELF,
   CORS_ORIGIN: SELF,
@@ -135,6 +136,8 @@ const INTERNAL: Record<string, string> = {
   SMTP_TLS_REJECT_UNAUTHORIZED: OPERATOR_SMTP,
 
   ENCRYPTION_KEY: SECRET,
+  ENCRYPTION_KEY_VERSION: SECRET,
+  ENCRYPTION_KEYS_PREVIOUS: SECRET,
   OAUTH_STATE_SECRET: SECRET,
   DEMO_TOOLPACK_SIGNING_SECRETS:
     "signs the demo seed's fetches to our own demo toolpack Lambda; reaches no third party",

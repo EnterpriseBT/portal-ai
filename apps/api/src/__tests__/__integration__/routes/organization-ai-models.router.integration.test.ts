@@ -15,7 +15,11 @@ import {
   afterEach,
 } from "@jest/globals";
 import request from "supertest";
-import { Request, Response, NextFunction } from "express";
+import type {
+  Request,
+  Response as ExpressResponse,
+  NextFunction,
+} from "express";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -33,6 +37,17 @@ import {
   type TenancyFixture,
 } from "../utils/application.util.js";
 import { atLeast, eventually } from "../utils/eventually.util.js";
+import { allowForUser } from "../utils/application.util.js";
+import {
+  getAiConfig,
+  setAiConfigForTesting,
+} from "../../../config/ai-catalog.config.js";
+import { ProviderRegistry } from "../../../services/ai-providers/provider-registry.js";
+import { OrgClientCache } from "../../../services/ai-providers/org-client-cache.js";
+import {
+  anthropicText,
+  stubEndpoint,
+} from "../../services/ai-providers/stub-endpoint.js";
 
 const OWNER_SUB = "auth0|aim-owner";
 const MEMBER_SUB = "auth0|aim-member";
@@ -40,7 +55,7 @@ const OTHER_SUB = "auth0|aim-other-owner";
 let currentSub = OWNER_SUB;
 
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
-  jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
+  jwtCheck: (req: Request, _res: ExpressResponse, next: NextFunction) => {
     req.auth = { payload: { sub: currentSub } } as never;
     next();
   },
@@ -209,6 +224,8 @@ describe("/api/organization/ai-models (#1179)", () => {
     expect(role(after, "agent").selected).toEqual({
       modelId: OPUS,
       account: "platform",
+      credentialId: null,
+      accountName: null,
       displayName: "Claude Opus 4.8",
     });
     expect(await liveRows(fx.orgId)).toEqual([
@@ -275,6 +292,8 @@ describe("/api/organization/ai-models (#1179)", () => {
     expect(down.selected).toEqual({
       modelId: OPUS,
       account: "platform",
+      credentialId: null,
+      accountName: null,
       displayName: "Claude Opus 4.8",
     });
     // #1180: the plan's missing models are listed, each with its provider.
@@ -429,5 +448,152 @@ describe("/api/organization/ai-models (#1179)", () => {
       .from(schema.organizationAiModels)
       .where(inArray(schema.organizationAiModels.organizationId, [fx.orgId]));
     expect(all.find((r) => r.role === "agent")?.deleted).not.toBeNull();
+  });
+
+  describe("on the org's own provider account (#1181)", () => {
+    const KEY = "sk-ant-api03-ORGKEY-qrstuvwx-2468";
+    let status = 200;
+    let credentialId: string;
+    // Runs inside the next provider call: another admin acting mid-test.
+    let during: (() => Promise<unknown>) | null = null;
+    const orgPick = (modelId = OPUS) => ({
+      selections: {
+        agent: { modelId, account: "org", credentialId },
+      },
+    });
+
+    beforeEach(async () => {
+      await db
+        .update(schema.tiers)
+        .set({ byoModelCredentials: true } as never)
+        .where(eq(schema.tiers.slug, plusTier));
+      setAiConfigForTesting(undefined);
+      setAiConfigForTesting({
+        ...getAiConfig(),
+        byoPolicy: { enabled: true, connectionTypes: ["anthropic"] },
+      });
+      status = 200;
+      during = null;
+      const stub = stubEndpoint((async () => {
+        const run = during;
+        during = null;
+        await run?.();
+        return status === 200
+          ? anthropicText("o")
+          : new Response(JSON.stringify({ error: { message: "nope" } }), {
+              status,
+              headers: { "content-type": "application/json" },
+            });
+      }) as unknown as Parameters<typeof stubEndpoint>[0]);
+      ProviderRegistry.setFetchForTesting(stub.fetch);
+      OrgClientCache.clearForTesting();
+      const created = await request(app)
+        .post("/api/organization/ai-credentials")
+        .send({ provider: "anthropic", name: "Acme prod", apiKey: KEY });
+      expect(created.status).toBe(201);
+      credentialId = created.body.payload.credential.id;
+    });
+
+    afterEach(() => {
+      ProviderRegistry.setFetchForTesting(undefined);
+      setAiConfigForTesting(undefined);
+    });
+
+    it("a PATCH onto or off the org's account needs ai_credential.manage as well as ai_model.write", async () => {
+      // A member granted only ai_model.write can change platform models...
+      await allowForUser(db, {
+        organizationId: fx.orgId,
+        userId: fx.memberId,
+        verb: "write",
+        resourceType: "ai_model",
+      });
+      currentSub = MEMBER_SUB;
+      expect(
+        (
+          await patch({
+            selections: { agent: { modelId: OPUS, account: "platform" } },
+          })
+        ).status
+      ).toBe(200);
+      // ...but not move a feature onto the org's account,
+      const onto = await patch(orgPick());
+      expect(onto.status).toBe(403);
+      expect(onto.body.code).toBe(ApiCode.PERMISSION_DENIED);
+      // and not off it either.
+      currentSub = OWNER_SUB;
+      expect((await patch(orgPick())).status).toBe(200);
+      currentSub = MEMBER_SUB;
+      const off = await patch({
+        selections: { agent: { modelId: OPUS, account: "platform" } },
+      });
+      expect(off.status).toBe(403);
+      const live = await liveRows(fx.orgId);
+      expect(live.map((r) => [r.role, r.account, r.credentialId])).toEqual([
+        ["agent", "org", credentialId],
+      ]);
+    });
+
+    it("stores a picked org model with its credential, and GET names the account to a member", async () => {
+      const res = await patch(orgPick());
+      expect(res.status).toBe(200);
+      expect(role(res, "agent").effective).toMatchObject({
+        modelId: OPUS,
+        account: "org",
+        credentialId,
+        accountName: "Acme prod",
+      });
+      currentSub = MEMBER_SUB;
+      const read = await get();
+      expect(read.status).toBe(200);
+      expect(role(read, "agent").selected).toMatchObject({
+        account: "org",
+        accountName: "Acme prod",
+      });
+      expect(JSON.stringify(read.body)).not.toContain(KEY);
+    });
+
+    it("a failed check on the key saves nothing, and names the feature", async () => {
+      status = 401;
+      const res = await patch(orgPick());
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_TEST_FAILED);
+      expect(res.body.details).toMatchObject({
+        cause: "invalid_key",
+        role: "agent",
+      });
+      expect(JSON.stringify(res.body)).not.toContain("nope");
+      expect(await liveRows(fx.orgId)).toHaveLength(0);
+    });
+
+    it("answers 404, not a 500, when the account is removed while its key is tested (code review #2)", async () => {
+      during = () =>
+        db
+          .delete(schema.organizationAiCredentials)
+          .where(eq(schema.organizationAiCredentials.id, credentialId));
+      const res = await patch(orgPick());
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_NOT_FOUND);
+      expect(await liveRows(fx.orgId)).toHaveLength(0);
+    });
+
+    it("refuses with 409 when the account's key is replaced while it's tested (code review #2)", async () => {
+      during = () =>
+        db
+          .update(schema.organizationAiCredentials)
+          .set({ version: 2 } as never)
+          .where(eq(schema.organizationAiCredentials.id, credentialId));
+      const res = await patch(orgPick());
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_CHANGED);
+      expect(await liveRows(fx.orgId)).toHaveLength(0);
+    });
+
+    it("refuses another org's credential as not found", async () => {
+      currentSub = OTHER_SUB;
+      const res = await patch(orgPick());
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_NOT_FOUND);
+      expect(await liveRows(fx.otherOrgId)).toHaveLength(0);
+    });
   });
 });

@@ -57,6 +57,7 @@ export const GLOSSARY_PAGE_ROUTES: Partial<
   "Subscription Plan": ApplicationRoute.Settings,
   // #1180: the section itself, not just the page.
   "AI Model": AI_MODELS_SETTINGS_HREF,
+  "Provider Account": AI_MODELS_SETTINGS_HREF,
   "Billing Portal": ApplicationRoute.Settings,
   // Access (#615): roles, policies, groups, invitations and the audit log
   // all live under Settings (Access, Members and Activity tabs).

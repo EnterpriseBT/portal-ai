@@ -21,7 +21,8 @@ type Row = {
   organizationId: string;
   role: string;
   modelId: string;
-  account: "platform";
+  account: "platform" | "org";
+  credentialId?: string | null;
 };
 
 const mockFindRows = jest.fn<(orgId: string, tx?: unknown) => Promise<Row[]>>();
@@ -33,10 +34,20 @@ const mockExecute = jest.fn<(query: unknown) => Promise<unknown>>(
 );
 const TX = { tx: true, execute: mockExecute };
 
+const mockFindForCall = jest.fn<(...args: unknown[]) => Promise<unknown>>();
+const mockListCredentials = jest.fn<(...args: unknown[]) => Promise<unknown>>(
+  async () => []
+);
+const mockFindCredential = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
       organizations: { findById: mockFindOrg },
+      organizationAiCredentials: {
+        findForCall: mockFindForCall,
+        findByOrganizationId: mockListCredentials,
+        findOneForOrganization: mockFindCredential,
+      },
       organizationAiModels: {
         findByOrganizationId: mockFindRows,
         upsertForRole: mockUpsert,
@@ -54,9 +65,26 @@ jest.unstable_mockModule("../../services/tier.service.js", () => ({
 
 const mockModelEntitled =
   jest.fn<(org: string, role: string, id: string) => Promise<boolean>>();
+const mockByoEntitled = jest.fn<(org: string) => Promise<boolean>>();
 jest.unstable_mockModule("../../services/entitlement.service.js", () => ({
-  EntitlementService: { modelEntitled: mockModelEntitled },
+  EntitlementService: {
+    modelEntitled: mockModelEntitled,
+    byoModelCredentialsEntitled: mockByoEntitled,
+  },
 }));
+
+const mockTestRole = jest.fn<(...args: unknown[]) => Promise<void>>();
+jest.unstable_mockModule("../../services/ai-credential-test.service.js", () => {
+  class AiCredentialTestError extends Error {
+    constructor(readonly rejection: string) {
+      super(rejection);
+    }
+  }
+  return {
+    AiCredentialTestError,
+    AiCredentialTestService: { testRole: mockTestRole },
+  };
+});
 
 const mockWarn = jest.fn();
 const mockError = jest.fn();
@@ -99,6 +127,27 @@ const row = (role: string, modelId: string): Row => ({
   account: "platform",
 });
 
+const orgRow = (role: string, modelId: string): Row => ({
+  ...row(role, modelId),
+  account: "org",
+  credentialId: "cred-1",
+});
+
+const CRED_ROW = {
+  id: "cred-1",
+  organizationId: ORG,
+  name: "Acme prod",
+  provider: "anthropic",
+  version: 2,
+  status: "active",
+  rejectedReason: null,
+  keyHint: "…6789",
+  region: null,
+  resourceName: null,
+  location: null,
+  project: null,
+};
+
 const policy = (allowedModels: Record<string, string[]>) => ({
   tier: "plus",
   entitlements: { allowedModels },
@@ -128,12 +177,19 @@ beforeEach(() => {
           deprecated: { retiresOn: "2026-01-01" },
         },
       ]),
+      AI_BYO_POLICY: JSON.stringify({
+        enabled: true,
+        connectionTypes: ["anthropic"],
+      }),
     }).config
   );
   mockFindOrg.mockResolvedValue({ id: ORG, tier: "plus" });
   mockResolveTier.mockResolvedValue(policy({ agent: [OPUS, HAIKU] }));
   mockFindRows.mockResolvedValue([]);
   mockModelEntitled.mockResolvedValue(true);
+  mockByoEntitled.mockResolvedValue(true);
+  mockTestRole.mockResolvedValue(undefined);
+  mockListCredentials.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -160,24 +216,55 @@ describe("forCall", () => {
   it("returns the row's model with the tier's list (case 21)", async () => {
     mockFindRows.mockResolvedValue([row("agent", OPUS)]);
     expect(await AiModelSelectionService.forCall(ORG, "agent")).toEqual({
+      account: "platform",
       modelId: OPUS,
       allowedModels: { agent: [OPUS, HAIKU] },
     });
     expect(mockResolveTier).toHaveBeenCalledWith({ id: ORG, tier: "plus" });
   });
 
-  it("serves the default for a row on an account it can't route yet (#1179 adversarial)", async () => {
-    mockWarn.mockClear();
-    mockFindRows.mockResolvedValue([
-      { ...row("agent", HAIKU), account: "org" as never },
-    ]);
-    expect(await AiModelSelectionService.forCall(ORG, "agent")).toBe(undefined);
-    expect(mockWarn).toHaveBeenCalledTimes(1);
-    expect(mockWarn.mock.calls[0][0]).toMatchObject({
-      event: "ai.selection_account_unsupported",
-      organizationId: ORG,
-      role: "agent",
+  it("loads an org row's credential, entitlement and policy (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockFindForCall.mockResolvedValue({
+      row: CRED_ROW,
+      secrets: { apiKey: "sk-ant-org" },
+    });
+    const sel = await AiModelSelectionService.forCall(ORG, "agent");
+    expect(mockFindForCall).toHaveBeenCalledWith(ORG, "cred-1");
+    expect(sel).toMatchObject({
       account: "org",
+      modelId: OPUS,
+      byoEntitled: true,
+      byoPolicy: { enabled: true, connectionTypes: ["anthropic"] },
+      credential: {
+        id: "cred-1",
+        version: 2,
+        name: "Acme prod",
+        status: "active",
+        secrets: { apiKey: "sk-ant-org" },
+      },
+    });
+  });
+
+  it("a missing or undecryptable credential loads as null; a read failure on an org row throws (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockFindForCall.mockResolvedValue({ row: CRED_ROW, secrets: null });
+    expect(await AiModelSelectionService.forCall(ORG, "agent")).toMatchObject({
+      account: "org",
+      credential: null,
+      // Undecryptable, not gone: the call says its key can't be read.
+      unreadableCredential: { id: CRED_ROW.id, provider: CRED_ROW.provider },
+    });
+    mockFindForCall.mockResolvedValue(null);
+    const gone = await AiModelSelectionService.forCall(ORG, "agent");
+    expect(gone).toMatchObject({ account: "org", credential: null });
+    expect(gone).not.toHaveProperty("unreadableCredential");
+    mockFindForCall.mockRejectedValue(new Error("connection refused"));
+    await expect(
+      AiModelSelectionService.forCall(ORG, "agent")
+    ).rejects.toMatchObject({
+      name: "AiCallError",
+      kind: "org_credential_unavailable",
     });
   });
 
@@ -191,6 +278,26 @@ describe("forCall", () => {
       organizationId: ORG,
       role: "agent",
     });
+  });
+});
+
+describe("accountFor (#1181)", () => {
+  it("answers org for a role saved on the org's account, platform otherwise and on a failed read", async () => {
+    mockFindRows.mockResolvedValue([
+      orgRow("agent", OPUS),
+      row("chart_codegen", OPUS),
+    ]);
+    expect(await AiModelSelectionService.accountFor(ORG, "agent")).toBe("org");
+    expect(await AiModelSelectionService.accountFor(ORG, "chart_codegen")).toBe(
+      "platform"
+    );
+    expect(await AiModelSelectionService.accountFor(undefined, "agent")).toBe(
+      "platform"
+    );
+    mockFindRows.mockRejectedValue(new Error("connection refused"));
+    expect(await AiModelSelectionService.accountFor(ORG, "agent")).toBe(
+      "platform"
+    );
   });
 });
 
@@ -235,6 +342,8 @@ describe("describe", () => {
       selected: {
         modelId: OPUS,
         account: "platform",
+        credentialId: null,
+        accountName: null,
         displayName: expect.any(String),
       },
       effective: expect.objectContaining({
@@ -246,6 +355,10 @@ describe("describe", () => {
         expect.objectContaining({ modelId })
       ),
       excluded: [],
+      // #1181: the install's policy allows Anthropic accounts in this test.
+      orgChoices: expect.arrayContaining([
+        expect.objectContaining({ modelId: OPUS }),
+      ]),
     });
     // A role with no row follows its default, and its plan offers only it.
     const chart = roles.find((r) => r.role === "chart_codegen")!;
@@ -272,16 +385,64 @@ describe("describe", () => {
     expect(chart.fallback).toEqual({ reason: "retired" });
   });
 
-  it("reports a row on an account it can't route as not_in_install (#1179 adversarial)", async () => {
-    mockFindRows.mockResolvedValue([
-      { ...row("agent", HAIKU), account: "org" as never },
+  it("names an org row's account and fills orgChoices from the policy (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([CRED_ROW]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    const agent = roles[0];
+    expect(agent.selected).toMatchObject({
+      modelId: OPUS,
+      account: "org",
+      credentialId: "cred-1",
+      accountName: "Acme prod",
+    });
+    expect(agent.effective).toMatchObject({
+      modelId: OPUS,
+      account: "org",
+      credentialId: "cred-1",
+      accountName: "Acme prod",
+    });
+    expect(agent.fallback).toBeNull();
+    expect(agent.orgChoices.map((c) => c.modelId)).toContain(OPUS);
+    expect(roles[1].selected).toBeNull();
+  });
+
+  it("reports a rejected credential as credential_unavailable, saying why (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([
+      { ...CRED_ROW, status: "rejected" },
     ]);
     const { roles } = await AiModelSelectionService.describe(ORG);
-    expect(roles[0].selected).toEqual(
-      expect.objectContaining({ modelId: HAIKU, account: "org" })
-    );
-    expect(roles[0].effective.modelId).toBe(SONNET);
-    expect(roles[0].fallback).toEqual({ reason: "not_in_install" });
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "rejected",
+    });
+  });
+
+  it("reports a key it can't decrypt as unreadable, not as a provider refusal (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([
+      { ...CRED_ROW, status: "rejected", rejectedReason: "undecryptable" },
+    ]);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "unreadable",
+    });
+  });
+
+  it("reports the plan as the reason, and no orgChoices, without the plan (#1181)", async () => {
+    mockFindRows.mockResolvedValue([orgRow("agent", OPUS)]);
+    mockListCredentials.mockResolvedValue([
+      { ...CRED_ROW, status: "rejected" },
+    ]);
+    mockByoEntitled.mockResolvedValue(false);
+    const { roles } = await AiModelSelectionService.describe(ORG);
+    expect(roles[0].fallback).toEqual({
+      reason: "credential_unavailable",
+      accountProblem: "not_entitled",
+    });
+    expect(roles.every((r) => r.orgChoices.length === 0)).toBe(true);
   });
 });
 
@@ -339,6 +500,8 @@ describe("describe: what Settings shows (#1180)", () => {
     expect(chart.selected).toEqual({
       modelId: "removed-model",
       account: "platform",
+      credentialId: null,
+      accountName: null,
       displayName: null,
     });
   });
@@ -352,18 +515,89 @@ describe("describe: what Settings shows (#1180)", () => {
 // ── update ────────────────────────────────────────────────────────────
 
 describe("update", () => {
-  it("refuses an account other than the platform's, and writes nothing (case 25)", async () => {
+  it("refuses an org choice the org can't make, and writes nothing (#1181)", async () => {
+    const pick = (over: object = {}) =>
+      AiModelSelectionService.update(
+        ORG,
+        {
+          agent: {
+            modelId: OPUS,
+            account: "org",
+            credentialId: "cred-1",
+            ...over,
+          },
+        },
+        ACTOR
+      );
+    mockFindCredential.mockResolvedValue(null);
+    expect((await refusal(pick())).code).toBe(ApiCode.AI_CREDENTIAL_NOT_FOUND);
+    mockFindCredential.mockResolvedValue(CRED_ROW);
+    mockByoEntitled.mockResolvedValue(false);
+    expect((await refusal(pick())).code).toBe(
+      ApiCode.AI_CREDENTIAL_NOT_ENTITLED
+    );
+    mockByoEntitled.mockResolvedValue(true);
+    mockFindCredential.mockResolvedValue({ ...CRED_ROW, provider: "bedrock" });
+    expect((await refusal(pick())).code).toBe(
+      ApiCode.AI_CREDENTIAL_PROVIDER_NOT_ALLOWED
+    );
+    mockFindCredential.mockResolvedValue(CRED_ROW);
+    expect((await refusal(pick({ modelId: "nope" }))).code).toBe(
+      ApiCode.AI_MODEL_NOT_AVAILABLE
+    );
+    mockFindCredential.mockResolvedValue({
+      ...CRED_ROW,
+      status: "rejected",
+      rejectedReason: "invalid_key",
+    });
+    const rejected = await refusal(pick());
+    expect(rejected.status).toBe(409);
+    expect(rejected.code).toBe(ApiCode.AI_CREDENTIAL_TEST_FAILED);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("checks each moved org role's model on the key before writing; a failure writes nothing (#1181)", async () => {
+    mockFindCredential.mockResolvedValue(CRED_ROW);
+    mockFindForCall.mockResolvedValue({
+      row: CRED_ROW,
+      secrets: { apiKey: "sk-ant-org" },
+    });
+    const { AiCredentialTestError } =
+      await import("../../services/ai-credential-test.service.js");
+    mockTestRole.mockRejectedValueOnce(
+      new AiCredentialTestError("below_capability_floor" as never)
+    );
     const err = await refusal(
       AiModelSelectionService.update(
         ORG,
-        { agent: { modelId: OPUS, account: "org" as never } },
+        {
+          agent: { modelId: OPUS, account: "org", credentialId: "cred-1" },
+          chart_codegen: { modelId: OPUS, account: "platform" },
+        },
         ACTOR
       )
     );
-    expect(err.status).toBe(400);
-    expect(err.code).toBe(ApiCode.AI_MODEL_ACCOUNT_UNSUPPORTED);
+    expect(err.status).toBe(422);
+    expect(err.details).toMatchObject({
+      cause: "below_capability_floor",
+      role: "agent",
+    });
+    expect(mockTestRole).toHaveBeenCalledTimes(1);
     expect(mockUpsert).not.toHaveBeenCalled();
-    expect(mockReset).not.toHaveBeenCalled();
+
+    mockTestRole.mockResolvedValue(undefined);
+    await AiModelSelectionService.update(
+      ORG,
+      { agent: { modelId: OPUS, account: "org", credentialId: "cred-1" } },
+      ACTOR
+    );
+    expect(mockUpsert).toHaveBeenCalledWith(
+      ORG,
+      "agent",
+      { modelId: OPUS, account: "org", credentialId: "cred-1" },
+      ACTOR,
+      TX
+    );
   });
 
   it.each([

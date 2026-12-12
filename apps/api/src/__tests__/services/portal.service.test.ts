@@ -1776,7 +1776,12 @@ describe("PortalService", () => {
         userId: "user-001",
         sse: sse as any,
       });
-      expect(mockToAiCallError).toHaveBeenCalledWith("agent", providerError);
+      // #1181: with the turn's attribution, so an org account reads as its own.
+      expect(mockToAiCallError).toHaveBeenCalledWith(
+        "agent",
+        providerError,
+        expect.objectContaining({ account: "platform" })
+      );
       expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
       expect(JSON.stringify(sse.sendError.mock.calls)).not.toContain("SECRET");
     });
@@ -1801,7 +1806,12 @@ describe("PortalService", () => {
         userId: "user-001",
         sse: sse as any,
       });
-      expect(mockToAiCallError).toHaveBeenCalledWith("agent", thrown);
+      // #1181: with the turn's attribution, so an org account reads as its own.
+      expect(mockToAiCallError).toHaveBeenCalledWith(
+        "agent",
+        thrown,
+        expect.objectContaining({ account: "platform" })
+      );
       expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
     });
 

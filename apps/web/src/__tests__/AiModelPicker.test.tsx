@@ -159,4 +159,31 @@ describe("AiModelPickerUI (#1178)", () => {
       screen.getByRole("combobox", { name: props.label })
     ).not.toHaveAttribute("aria-readonly");
   });
+
+  it("on an org account, offers only that account's models, with no default to follow (#1181)", async () => {
+    const onChange = jest.fn();
+    render(
+      <AiModelPickerUI
+        {...props}
+        value={HAIKU.modelId}
+        accountModels={[SONNET, HAIKU, OPUS]}
+        onChange={onChange}
+      />
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Portal agent model" })
+    ).toHaveTextContent("Claude Haiku 4.5");
+    open();
+    const listbox = screen.getByRole("listbox");
+    expect(
+      within(listbox)
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual(["Claude Sonnet 4.6", "Claude Haiku 4.5", "Claude Opus 4.8"]);
+    await expectNoAxeViolations(listbox);
+    fireEvent.click(
+      within(listbox).getByRole("option", { name: "Claude Opus 4.8" })
+    );
+    expect(onChange).toHaveBeenCalledWith(OPUS.modelId);
+  });
 });

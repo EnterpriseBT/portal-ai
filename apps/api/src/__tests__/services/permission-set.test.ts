@@ -239,6 +239,12 @@ describe("PermissionSet — switch parity (spec case 8)", () => {
     ["org.audit.read", undefined, { owner: true, admin: true, member: false }],
     // #1179 (case 40): AdminAccess's carve-outs don't touch ai_model.
     ["ai_model.write", undefined, { owner: true, admin: true, member: false }],
+    // #1181: the org's own AI provider credentials.
+    [
+      "ai_credential.manage",
+      undefined,
+      { owner: true, admin: true, member: false },
+    ],
     [
       "member.role.assign",
       undefined,

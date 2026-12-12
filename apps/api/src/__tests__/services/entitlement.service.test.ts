@@ -172,6 +172,38 @@ describe("EntitlementService.customRbacEntitled (#622)", () => {
   });
 });
 
+// ── byoModelCredentialsEntitled (#1181) ───────────────────────────────
+
+describe("EntitlementService.byoModelCredentialsEntitled (#1181)", () => {
+  it("reflects the tier's byoModelCredentials boolean, and throws when the policy can't resolve", async () => {
+    expect(await EntitlementService.byoModelCredentialsEntitled(ORG_ID)).toBe(
+      false
+    );
+
+    mockResolveTier.mockResolvedValue(
+      makePolicy(
+        {
+          builtinToolpacks: [],
+          customToolpacks: false,
+          customRbac: false,
+          advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: true,
+        },
+        "plus"
+      )
+    );
+    expect(await EntitlementService.byoModelCredentialsEntitled(ORG_ID)).toBe(
+      true
+    );
+
+    mockResolveTier.mockRejectedValue(new Error("tier unreadable"));
+    await expect(
+      EntitlementService.byoModelCredentialsEntitled(ORG_ID)
+    ).rejects.toThrow();
+  });
+});
+
 // ── customPacksEntitlement (#1063) ─────────────────────────────────────
 
 describe("EntitlementService.customPacksEntitlement (#1063)", () => {

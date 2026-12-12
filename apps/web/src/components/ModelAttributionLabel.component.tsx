@@ -67,7 +67,11 @@ export const ModelAttributionLabel: React.FC<ModelAttributionLabelProps> = ({
   return (
     <ModelAttributionLabelUI
       displayName={model.displayName}
-      accountName={aiAccountName(model.account, getRuntimeConfig())}
+      accountName={aiAccountName(
+        model.account,
+        getRuntimeConfig(),
+        model.accountName
+      )}
       verb={verb}
       href={AI_MODELS_SETTINGS_HREF}
       linkComponent={RouterLink}

@@ -24,6 +24,7 @@ const ACTION_PHRASES: Partial<Record<PermissionAction, string>> = {
   "org.delete": "delete the organization",
   "org.write": "edit the organization",
   "ai_model.write": "change the organization's AI models",
+  "ai_credential.manage": "manage the organization's AI provider accounts",
   "org.audit.read": "view the audit log",
   // Gates role assignment and access authoring (roles, groups, policies).
   "member.role.assign": "manage roles and access",

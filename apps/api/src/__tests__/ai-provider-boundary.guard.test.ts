@@ -22,6 +22,10 @@ const apiSrc = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ALLOWED = new Set([
   "services/ai.service.ts",
   "config/ai-models.config.ts",
+  // #1181: the save-time probe of an org's key, which may not be saved yet.
+  // It has no role, no usage billing and no retries, and runs on a one-off
+  // org client; AiService's role calls never reach an unsaved key.
+  "services/ai-credential-test.service.ts",
 ]);
 
 /** Owns every provider package import (#1176). */

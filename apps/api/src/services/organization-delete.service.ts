@@ -25,6 +25,7 @@ import { StripeService } from "./stripe.service.js";
 import { BLOCKING_SUBSCRIPTION_STATUSES } from "./billing.service.js";
 import { wideTableReconcilerService } from "./wide-table-reconciler.service.js";
 import { ApiError } from "./http.service.js";
+import { OrgClientCache } from "./ai-providers/org-client-cache.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import {
   apiEndpointConfigs,
@@ -43,6 +44,7 @@ import {
   fieldMappings,
   fileUploads,
   jobs,
+  organizationAiCredentials,
   organizationAiModels,
   organizationToolpacks,
   organizationUsers,
@@ -273,6 +275,14 @@ export class OrganizationDeleteService {
       await tx
         .delete(organizationAiModels)
         .where(eq(organizationAiModels.organizationId, organizationId));
+      // #1181: after the selections that reference them (FK order). Their
+      // cached clients go too; dropping one early is harmless if the
+      // transaction rolls back (it is rebuilt on next use).
+      const purgedCredentials = await tx
+        .delete(organizationAiCredentials)
+        .where(eq(organizationAiCredentials.organizationId, organizationId))
+        .returning({ id: organizationAiCredentials.id });
+      for (const { id } of purgedCredentials) OrgClientCache.evict(id);
       await tx
         .delete(fileUploads)
         .where(eq(fileUploads.organizationId, organizationId));

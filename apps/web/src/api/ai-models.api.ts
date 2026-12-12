@@ -13,12 +13,16 @@ import type { QueryOptions } from "./types";
 const URL = "/api/organization/ai-models";
 
 /**
- * What a save refreshes (#1179): the settings themselves. A caller passes it
+ * What a save refreshes (#1179): the settings themselves and the provider
+ * accounts that list them. A caller passes it
  * as the call's `invalidate` (`mutate(body, { invalidate: aiModelSaveKeys()
  * })`), so the refresh still runs if the user leaves mid-save (#970).
  */
 export const aiModelSaveKeys = (): QueryKey[] => [
   queryKeys.aiModels.root,
+  // Each provider account lists the features on it (#1181), so moving a
+  // feature changes the account list too: Remove reads it.
+  queryKeys.aiCredentials.root,
   // A save records `ai_model.update` entries in the activity log.
   queryKeys.auditLog.root,
 ];

@@ -1548,7 +1548,9 @@ export class PortalService {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const err = (chunk as any).error;
           logger.error({ portalId, error: err }, "AI stream error chunk");
-          sse.sendError(AiService.toAiCallError("agent", err).message);
+          sse.sendError(
+            AiService.toAiCallError("agent", err, attribution).message
+          );
           return;
         } else if (chunk.type === "finish") {
           if (ctx.currentText) {
@@ -1571,7 +1573,9 @@ export class PortalService {
       if (!turn.signal.aborted) {
         // The stream itself threw (a network failure, a provider error).
         logger.error({ portalId, error }, "AI stream error");
-        sse.sendError(AiService.toAiCallError("agent", error).message);
+        sse.sendError(
+          AiService.toAiCallError("agent", error, attribution).message
+        );
         return;
       }
     }

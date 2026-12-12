@@ -28,11 +28,12 @@ describe("sdk.aiModels (#1179)", () => {
     expect(queryKeys.aiModels.get().slice(0, root.length)).toEqual(root);
   });
 
-  it("a save refreshes the settings query and the activity log (case 56)", () => {
+  it("a save refreshes the settings query, the provider accounts and the activity log (case 56)", () => {
     // The key a caller passes as the call's `invalidate` prefix-matches the
-    // settings read.
+    // settings read. The accounts list the features on them (#1181).
     expect(aiModelSaveKeys()).toEqual([
       queryKeys.aiModels.root,
+      queryKeys.aiCredentials.root,
       queryKeys.auditLog.root,
     ]);
     const [key] = aiModelSaveKeys() as unknown[][];

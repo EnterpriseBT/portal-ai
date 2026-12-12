@@ -340,12 +340,59 @@ describe("buildAnalyticsTools()", () => {
 
   it("registers the visualize_d3 cost resolver at 80 units/call (#499)", async () => {
     setupStationMocks(["visualize"]);
+    const { AiModelSelectionService } =
+      await import("../../services/ai-model-selection.service.js");
+    const spy = jest
+      .spyOn(AiModelSelectionService, "accountFor")
+      .mockResolvedValue("platform");
     await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
     const { COST_RESOLVERS } =
       await import("../../services/cost-gate.service.js");
     await expect(
-      Promise.resolve(COST_RESOLVERS["visualize_d3"]?.({}))
+      Promise.resolve(
+        COST_RESOLVERS["visualize_d3"]?.({}, { organizationId: "org-other" })
+      )
     ).resolves.toBe(80);
+    // The registry is process-wide: the resolver asks about the calling org,
+    // not the org whose tools registered it.
+    expect(spy).toHaveBeenCalledWith("org-other", "chart_codegen");
+    spy.mockRestore();
+  });
+
+  it("charges visualize_d3 1 unit while chart codegen runs on the org's account (#1181)", async () => {
+    setupStationMocks(["visualize"]);
+    const { AiModelSelectionService } =
+      await import("../../services/ai-model-selection.service.js");
+    const spy = jest
+      .spyOn(AiModelSelectionService, "accountFor")
+      .mockResolvedValue("org");
+    await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
+    const { COST_RESOLVERS } =
+      await import("../../services/cost-gate.service.js");
+    await expect(
+      Promise.resolve(
+        COST_RESOLVERS["visualize_d3"]?.({}, { organizationId: ORG_ID })
+      )
+    ).resolves.toBe(1);
+    spy.mockRestore();
+  });
+
+  it("charges visualize_d3 the full 80 units when the account can't be read (#1181)", async () => {
+    setupStationMocks(["visualize"]);
+    const { AiModelSelectionService } =
+      await import("../../services/ai-model-selection.service.js");
+    const spy = jest
+      .spyOn(AiModelSelectionService, "accountFor")
+      .mockRejectedValue(new Error("db down"));
+    await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
+    const { COST_RESOLVERS } =
+      await import("../../services/cost-gate.service.js");
+    await expect(
+      Promise.resolve(
+        COST_RESOLVERS["visualize_d3"]?.({}, { organizationId: ORG_ID })
+      )
+    ).resolves.toBe(80);
+    spy.mockRestore();
   });
 
   // -----------------------------------------------------------------------

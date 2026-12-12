@@ -13,6 +13,9 @@ export const environment = {
   // Validated by the boot guard in config/deploy-mode.ts; unset ⇒ saas. The
   // mode's union type lives in config/deploy-mode.ts (parseDeployMode).
   DEPLOY_MODE: process.env.DEPLOY_MODE ?? "saas",
+  // What a residency install's own AI account is called (shared with the
+  // web's runtime config). #1181: an org's provider account can't take it.
+  AI_PLATFORM_ACCOUNT_NAME: process.env.AI_PLATFORM_ACCOUNT_NAME,
   // Enterprise SSO (#577) — saas-mode enterprise federation. SSO_ISSUERS: a
   // JSON array of { issuer, audience, alg? }; unset ⇒ derived from AUTH0_DOMAIN
   // + AUTH0_AUDIENCE (the SaaS default). SSO_ENTERPRISE_CONNECTIONS (#916): a
@@ -107,6 +110,11 @@ export const environment = {
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,
   // Encryption key for securing sensitive data at rest (base64-encoded, 32 bytes)
   ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
+  // #1181: the key ring. ENCRYPTION_KEY is the current key at this version
+  // (default 1); older keys stay readable from ENCRYPTION_KEYS_PREVIOUS, JSON
+  // {"<version>": "<base64 key>"}, so ENCRYPTION_KEY can rotate.
+  ENCRYPTION_KEY_VERSION: process.env.ENCRYPTION_KEY_VERSION,
+  ENCRYPTION_KEYS_PREVIOUS: process.env.ENCRYPTION_KEYS_PREVIOUS,
   // ── Toolpack outbound webhook hardening (phase 6)
   // Maximum size of a runtime response body before the call aborts.
   // Schema/metadata cap stays at 256 KB (declared inline in

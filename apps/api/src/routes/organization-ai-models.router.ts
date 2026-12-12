@@ -97,8 +97,11 @@ organizationAiModelsRouter.get(
  *       the install's default, and so does saving the default itself.
  *       All-or-nothing: every feature named is checked before anything is
  *       saved, and the first refusal fails the request. Needs
- *       `ai_model.write`. Each feature whose saved value changes is recorded
- *       in the activity log as `ai_model.update`.
+ *       `ai_model.write`; moving a feature onto or off the organization's
+ *       own provider account also needs `ai_credential.manage`, and each
+ *       feature moved onto one is checked on its key first. Each feature
+ *       whose saved value changes is recorded in the activity log as
+ *       `ai_model.update`.
  *     security:
  *       - bearerAuth: []
  *     requestBody:
@@ -116,17 +119,42 @@ organizationAiModelsRouter.get(
  *               $ref: '#/components/schemas/OrganizationAiModelsGetResponse'
  *       400:
  *         description: >-
- *           A malformed body, including an account other than "platform"
- *           (ORGANIZATION_AI_MODELS_INVALID_PAYLOAD), or a model the install
- *           doesn't offer for the feature (AI_MODEL_NOT_AVAILABLE)
+ *           A malformed body, including an org account without its
+ *           credentialId (ORGANIZATION_AI_MODELS_INVALID_PAYLOAD), or a model
+ *           the install doesn't offer for the feature on that account
+ *           (AI_MODEL_NOT_AVAILABLE)
  *         content:
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       403:
  *         description: >-
- *           The caller lacks ai_model.write (PERMISSION_DENIED), or the plan
- *           doesn't include the model (AI_MODEL_NOT_IN_PLAN)
+ *           The caller lacks ai_model.write, or ai_credential.manage for an
+ *           own-account change (PERMISSION_DENIED); the plan doesn't include
+ *           the model (AI_MODEL_NOT_IN_PLAN) or own accounts
+ *           (AI_CREDENTIAL_NOT_ENTITLED); or the install doesn't allow the
+ *           provider (AI_CREDENTIAL_PROVIDER_NOT_ALLOWED)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: No such provider account in the organization (AI_CREDENTIAL_NOT_FOUND)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: The provider account's key was refused (AI_CREDENTIAL_TEST_FAILED)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       422:
+ *         description: >-
+ *           A feature's model failed its check on the account's key
+ *           (AI_CREDENTIAL_TEST_FAILED); `details.role` names it. Nothing is
+ *           saved.
  *         content:
  *           application/json:
  *             schema:
@@ -159,6 +187,20 @@ organizationAiModelsRouter.patch(
             "Invalid AI model settings payload",
             parsed.error
           )
+        );
+      }
+
+      // #1181: moving a feature onto or off the org's own account also
+      // spends or frees its provider account.
+      if (
+        await AiModelSelectionService.touchesOrgAccount(
+          organizationId,
+          parsed.data.selections
+        )
+      ) {
+        await PermissionService.check(
+          req.application!.metadata,
+          "ai_credential.manage"
         );
       }
 

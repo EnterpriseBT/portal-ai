@@ -1,5 +1,6 @@
 ---
 import {
+  ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE,
   SUBPROCESSORS,
   WEBHOOK_NOT_SUBPROCESSOR_NOTE,
 } from "@portalai/core/content";
@@ -56,7 +57,7 @@ const SECTIONS: Section[] = [
     blocks: [
       "We rely on a small set of subprocessors to run the Service. Each receives only the data needed for its function:",
       { list: SUBPROCESSORS.map(subprocessorLine) },
-      `${WEBHOOK_NOT_SUBPROCESSOR_NOTE} We may also disclose information where required by law or to protect the rights, safety, and security of Portals AI, our users, and the public.`,
+      `${WEBHOOK_NOT_SUBPROCESSOR_NOTE} ${ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE} We may also disclose information where required by law or to protect the rights, safety, and security of Portals AI, our users, and the public.`,
     ],
   },
   {

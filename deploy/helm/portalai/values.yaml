@@ -74,7 +74,8 @@ web:
     attribution: ""
   # What this install calls its own AI account (#1180). Each AI result in the
   # app names the model and the account it ran on; on this install that
-  # account is yours. Empty shows "your organization's install".
+  # account is yours. Empty shows "your organization's install". An
+  # organization's own provider account can't take this name (#1181).
   aiPlatformAccountName: ""
 
 # Per-container hardening applied to both workloads. readOnlyRootFilesystem is
@@ -131,7 +132,10 @@ oidc:
 config: {}
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,
-# OAUTH_STATE_SECRET). Never STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET on a
+# OAUTH_STATE_SECRET). Rotating ENCRYPTION_KEY (#1181): move the old key into
+# ENCRYPTION_KEYS_PREVIOUS as JSON {"<version>": "<base64 key>"} and raise
+# ENCRYPTION_KEY_VERSION (in `config`, default 1), so stored secrets stay
+# readable; a malformed ring refuses boot. Never STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET on a
 # residency install: the API refuses to boot with them, since residency
 # entitlement comes from the marketplace, not the Stripe webhook. Rendered into a chart-managed Secret unless
 # existingSecret is set, in which case the app reads env from that Secret and

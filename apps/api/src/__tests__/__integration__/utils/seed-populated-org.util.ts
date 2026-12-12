@@ -257,6 +257,26 @@ export async function seedPopulatedOrg(
     account: "platform",
   } as never);
 
+  // #1181: a saved provider credential with a role on it, so org delete is
+  // shown to purge both in FK order. The blob is opaque here.
+  const credential = { ...base(now) };
+  await db.insert(schema.organizationAiCredentials).values({
+    ...credential,
+    organizationId: org.id,
+    name: `Key ${suffix}`,
+    provider: "anthropic",
+    secrets: "{}",
+    keyHint: "…abcd",
+  } as never);
+  await db.insert(schema.organizationAiModels).values({
+    ...base(now),
+    organizationId: org.id,
+    role: "chart_codegen",
+    modelId: "claude-sonnet-4-6",
+    account: "org",
+    credentialId: credential.id,
+  } as never);
+
   await db.insert(schema.apiEndpointConfigs).values({
     ...base(now),
     organizationId: org.id,

@@ -28,6 +28,29 @@ jest.unstable_mockModule("../api/sdk", () => ({
         error: null,
       }),
     },
+    // Provider accounts (#1181) — inert stub; behavior is covered by
+    // AiModelsSection.integration.test.tsx.
+    aiCredentials: {
+      list: () => ({ data: undefined, isLoading: false, error: null }),
+      create: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+      replace: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+      remove: () => ({
+        mutateAsync: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
+    },
     auth: { profile: mockProfile, logout: () => ({ logout: jest.fn() }) },
     organizations: {
       current: mockCurrent,

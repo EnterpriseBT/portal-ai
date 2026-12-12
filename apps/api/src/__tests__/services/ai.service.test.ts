@@ -40,6 +40,8 @@ jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   }),
 }));
 
+// #1181: a 401 on the org's account marks its credential rejected.
+const mockMarkRejected = jest.fn();
 // #1179: the wrappers load the org's saved choice; tests set what it returns.
 const mockForCall = jest.fn<
   (
@@ -52,6 +54,7 @@ jest.unstable_mockModule(
   () => ({
     AiModelSelectionService: {
       forCall: mockForCall,
+      markCredentialRejected: mockMarkRejected,
       // The real rule: a caller's selection (null = the default) wins.
       orLoad: async (
         selection: unknown,
@@ -72,6 +75,8 @@ const { ProviderRegistry } =
 const { environment } = await import("../../environment.js");
 const { resolveAiConfig, setAiConfigForTesting } =
   await import("../../config/ai-catalog.config.js");
+const { OrgClientCache } =
+  await import("../../services/ai-providers/org-client-cache.js");
 
 /** The log payloads written under `event`. */
 const logged = (fn: jest.Mock, event: string) =>
@@ -81,12 +86,17 @@ const logged = (fn: jest.Mock, event: string) =>
 
 const SECRET = "sk-ant-api03-SECRET";
 
-const apiError = (statusCode: number, message = "provider said no") =>
+const apiError = (
+  statusCode: number,
+  message = "provider said no",
+  responseBody?: string
+) =>
   new APICallError({
     message,
     url: "https://api.anthropic.com/v1/messages",
     requestBodyValues: {},
     statusCode,
+    responseBody,
     isRetryable: false,
   });
 
@@ -1398,5 +1408,264 @@ describe("Prompt caching (#1226)", () => {
         cacheWrite1hTokens: null,
       });
     });
+  });
+});
+
+describe("the org's own account (#1181)", () => {
+  const credential = {
+    id: "cred-1",
+    version: 3,
+    name: "Acme prod",
+    provider: "anthropic" as const,
+    region: null,
+    resourceName: null,
+    location: null,
+    project: null,
+    secrets: { apiKey: "sk-ant-org-key-0123456789" },
+  };
+  const orgSelection = (over: object = {}) => ({
+    modelId: "claude-opus-4-8",
+    account: "org" as const,
+    credential: { ...credential, status: "active" as const },
+    byoEntitled: true,
+    byoPolicy: { enabled: true, connectionTypes: ["anthropic" as const] },
+    ...over,
+  });
+  let built: jest.SpiedFunction<typeof OrgClientCache.languageModel>;
+  const serveOrgWith = (model: unknown) =>
+    built.mockReturnValue(model as never);
+
+  beforeEach(() => {
+    logInfo.mockReset();
+    logWarn.mockReset();
+    mockMarkRejected.mockReset();
+    built = jest.spyOn(OrgClientCache, "languageModel");
+  });
+  afterEach(() => built.mockRestore());
+
+  it("runs on the org's client, attributed to the org's account", async () => {
+    serveOrgWith(mockTextModel("hi"));
+    const { attribution } = await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    });
+    expect(built).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "claude-opus-4-8" }),
+      credential
+    );
+    expect(attribution).toMatchObject({
+      modelId: "claude-opus-4-8",
+      account: "org",
+      accountName: "Acme prod",
+      credentialId: "cred-1",
+    });
+  });
+
+  it("logs the credential id on ai.usage, and null on the platform's account", async () => {
+    serveOrgWith(mockTextModel("hi"));
+    await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    });
+    AiService.setModelForTesting("agent", mockTextModel("hi"));
+    try {
+      await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        selection: null,
+        prompt: "hello",
+      });
+    } finally {
+      AiService.setModelForTesting("agent", null);
+    }
+    const usage = logged(logInfo, "ai.usage");
+    expect(usage[0].credentialId).toBe("cred-1");
+    expect(usage[1].credentialId).toBeNull();
+    expect(JSON.stringify(usage)).not.toContain(credential.secrets.apiKey);
+  });
+
+  it("fails closed with org_credential_unavailable naming why, never serving the platform", async () => {
+    const cases = [
+      [orgSelection({ credential: null }), "no longer has"],
+      [orgSelection({ byoEntitled: false }), "your plan no longer includes"],
+      [
+        orgSelection({
+          byoPolicy: { enabled: true, connectionTypes: ["bedrock"] },
+        }),
+        "no longer allows that provider",
+      ],
+    ] as const;
+    for (const [sel, says] of cases) {
+      const err = await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        selection: sel,
+        prompt: "hello",
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AiCallError);
+      const call = err as InstanceType<typeof AiCallError>;
+      expect(call.kind).toBe("org_credential_unavailable");
+      expect(call.message).toContain(says);
+    }
+    expect(built).not.toHaveBeenCalled();
+  });
+
+  it("a key this installation can't decrypt fails closed saying so, not as a removed account", async () => {
+    const err = await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection({
+        credential: null,
+        unreadableCredential: { id: "cred-1", provider: "anthropic" as const },
+      }),
+      prompt: "hello",
+    }).catch((e: unknown) => e);
+    const call = err as InstanceType<typeof AiCallError>;
+    expect(call.kind).toBe("org_credential_unavailable");
+    expect(call.message).toBe(
+      "This feature is set to your organization's own AI provider account, but its saved key can't be read. Someone who can manage AI provider accounts can replace the key in Settings → AI models."
+    );
+    expect(built).not.toHaveBeenCalled();
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
+  it("a rejected key fails closed as the provider's refusal, naming it, without marking it again", async () => {
+    const err = await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection({
+        credential: {
+          ...credential,
+          status: "rejected" as const,
+          rejectedReason: "invalid_key" as const,
+        },
+      }),
+      prompt: "hello",
+    }).catch((e: unknown) => e);
+    const call = err as InstanceType<typeof AiCallError>;
+    expect(call.kind).toBe("org_credential_rejected");
+    expect(call.message).toBe(
+      "Your organization's Anthropic account refused the request (the key wasn't accepted). Someone who can manage AI provider accounts can replace the key in Settings → AI models."
+    );
+    expect(built).not.toHaveBeenCalled();
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
+  it("a 401 is org_credential_rejected, names the provider, and marks the credential", async () => {
+    serveOrgWith(mockErrorModel(apiError(401, "bad key")));
+    const err = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(err.kind).toBe("org_credential_rejected");
+    expect(err.message).toContain("Anthropic");
+    expect(err.message).not.toContain("bad key");
+    expect(mockMarkRejected).toHaveBeenCalledWith(
+      "org-1",
+      credential,
+      "invalid_key"
+    );
+  });
+
+  it("a 403 refusing one model is no_model_access and pauses nothing (code review #1)", async () => {
+    serveOrgWith(
+      mockErrorModel(
+        apiError(
+          403,
+          "You don't have access to the model with the specified model ID.",
+          JSON.stringify({
+            message:
+              "You don't have access to the model with the specified model ID.",
+          })
+        )
+      )
+    );
+    const err = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(err.kind).toBe("org_credential_rejected");
+    expect(err.rejection?.reason).toBe("no_model_access");
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
+  it("a 403 that isn't about a model still marks the key rejected", async () => {
+    serveOrgWith(mockErrorModel(apiError(403, "Forbidden")));
+    const err = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(err.rejection?.reason).toBe("invalid_key");
+    expect(mockMarkRejected).toHaveBeenCalledWith(
+      "org-1",
+      credential,
+      "invalid_key"
+    );
+  });
+
+  it("a 402 is org_credential_rejected without marking; a 429 stays unavailable", async () => {
+    serveOrgWith(mockErrorModel(apiError(402, "payment required")));
+    const credit = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(credit.kind).toBe("org_credential_rejected");
+    serveOrgWith(mockErrorModel(apiError(429, "slow down")));
+    const limited = (await AiService.generateText({
+      role: "agent",
+      organizationId: "org-1",
+      selection: orgSelection(),
+      prompt: "hello",
+    }).catch((e: unknown) => e)) as InstanceType<typeof AiCallError>;
+    expect(limited.kind).toBe("unavailable");
+    expect(mockMarkRejected).not.toHaveBeenCalled();
+  });
+
+  it("a failure never retries on the platform's account", async () => {
+    const platform = mockTextModel("platform");
+    AiService.setModelForTesting("agent", null);
+    const registry = jest.spyOn(ProviderRegistry, "languageModel");
+    registry.mockReturnValue(platform as never);
+    serveOrgWith(mockErrorModel(apiError(401, "bad key")));
+    try {
+      await AiService.generateText({
+        role: "agent",
+        organizationId: "org-1",
+        selection: orgSelection(),
+        prompt: "hello",
+      }).catch(() => undefined);
+      expect(registry).not.toHaveBeenCalled();
+      expect(platform.doGenerateCalls).toHaveLength(0);
+    } finally {
+      registry.mockRestore();
+    }
+  });
+
+  it("toAiCallError with an org attribution reads a stream's 401 as rejected", () => {
+    const err = AiService.toAiCallError("agent", apiError(401, "bad key"), {
+      role: "agent",
+      modelId: "claude-opus-4-8",
+      displayName: "Claude Opus 4.8",
+      provider: "anthropic",
+      account: "org",
+      accountName: "Acme prod",
+      credentialId: "cred-1",
+    });
+    expect(err.kind).toBe("org_credential_rejected");
+    expect(AiService.toAiCallError("agent", apiError(401, "x")).kind).toBe(
+      "auth"
+    );
   });
 });

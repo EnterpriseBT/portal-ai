@@ -18,7 +18,7 @@ import {
   AI_CALL_ERROR_MESSAGES,
   AiCallError,
   AiService,
-  type AiPlatformSelection,
+  type AiSelection,
 } from "../services/ai.service.js";
 import { AiModelSelectionService } from "../services/ai-model-selection.service.js";
 import { validateProgram, stripProgramFence } from "./visualize-d3.validate.js";
@@ -147,7 +147,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
       system: string;
       prompt: string;
       abortSignal?: AbortSignal;
-      selection: AiPlatformSelection | null;
+      selection: AiSelection | null;
     }) => {
       const { result, attribution } = await AiService.generateText({
         role: "chart_codegen",

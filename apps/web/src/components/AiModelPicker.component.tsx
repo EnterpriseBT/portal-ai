@@ -27,6 +27,10 @@ export interface AiModelPickerUIProps {
   describedBy?: string;
   /** Lets the section move focus to the picker. */
   inputRef?: React.Ref<{ focus: () => void }>;
+  /** Set while the role is on one of the org's own accounts (#1181): the
+   *  models that account can run, which are then the only options. There's
+   *  no "(default)" there: the default follows the platform's account. */
+  accountModels?: AiModelOption[];
   /** The model picked, or null for the "(default)" one: following it. */
   onChange: (modelId: string | null) => void;
 }
@@ -57,8 +61,46 @@ export const AiModelPickerUI: React.FC<AiModelPickerUIProps> = ({
   unavailableLabel,
   describedBy,
   inputRef,
+  accountModels,
   onChange,
 }) => {
+  if (accountModels) {
+    const known = accountModels.some((o) => o.modelId === value);
+    const options = [
+      ...accountModels.map((o) => ({
+        value: o.modelId,
+        label: withRetirement(o),
+      })),
+      ...(value !== null && !known
+        ? [
+            {
+              value,
+              label: unavailableLabel ?? `${value} (unavailable)`,
+              disabled: true,
+            },
+          ]
+        : []),
+    ];
+    return (
+      <Select
+        label={label}
+        fullWidth
+        value={value ?? ""}
+        options={options}
+        inputRef={inputRef}
+        onChange={(e) => onChange(String(e.target.value))}
+        slotProps={{
+          input: { readOnly },
+          select: {
+            SelectDisplayProps: {
+              ...(readOnly ? { "aria-readonly": true } : {}),
+              ...(describedBy ? { "aria-describedby": describedBy } : {}),
+            },
+          },
+        }}
+      />
+    );
+  }
   const others = choices.filter((o) => o.modelId !== defaultOption.modelId);
   const pinnedToDefault = value === defaultOption.modelId;
   const known = [defaultOption, ...others, ...excluded];

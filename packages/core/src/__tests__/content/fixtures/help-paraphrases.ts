@@ -276,6 +276,26 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     query: "bounced",
     expect: "troubleshooting:an-invitation-shows-bounced-or-marked-as-spam",
   },
+  // #1181: the org's own AI provider accounts.
+  {
+    query: "can we use our own openai key",
+    expect: "faq:can-we-use-our-own-ai-provider-account",
+  },
+  {
+    query: "AI is paused for the portal agent",
+    expect:
+      "troubleshooting:ai-is-paused-for-a-feature-that-runs-on-our-own-provider-account",
+  },
+  {
+    query: "provider account refused the request",
+    expect:
+      "troubleshooting:ai-is-paused-for-a-feature-that-runs-on-our-own-provider-account",
+  },
+  {
+    query: "my api key test failed",
+    expect:
+      "troubleshooting:saving-a-provider-account-says-the-provider-didn-t-accept-the-key",
+  },
   {
     query: "email limit",
     expect:

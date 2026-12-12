@@ -65,6 +65,15 @@ describe("strict request bodies (#745)", () => {
   });
 
   it.each(STRICT_BODIES)("%s refuses an unknown key", (_name, schema) => {
+    // A discriminated union (#1181) fails on its discriminator before it
+    // reads keys, so each variant is checked on its own.
+    const variants = (schema as { options?: unknown }).options;
+    if (Array.isArray(variants)) {
+      for (const variant of variants as z.ZodType[]) {
+        expect(unrecognizedKeys(variant, { __extra: 1 })).toEqual(["__extra"]);
+      }
+      return;
+    }
     expect(unrecognizedKeys(schema, { __extra: 1 })).toEqual(["__extra"]);
   });
 

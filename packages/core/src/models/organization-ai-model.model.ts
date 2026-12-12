@@ -20,6 +20,9 @@ export const OrganizationAiModelSchema = CoreSchema.extend({
   role: AiModelRoleSchema,
   modelId: z.string().min(1),
   account: AiAccountSchema,
+  /** The org credential the role runs on; set exactly when `account` is
+   *  "org" (a database check holds it, #1181). */
+  credentialId: z.string().nullable(),
 });
 export type OrganizationAiModel = z.infer<typeof OrganizationAiModelSchema>;
 

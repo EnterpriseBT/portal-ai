@@ -133,8 +133,9 @@ export const AI_PROVIDER_NAMES: Record<AiConnectionType, string> = {
   "openai-compatible": "OpenAI-compatible endpoint",
 };
 
-/** Whose account paid for a call. `org` arrives with #1181. */
-export const AiAccountSchema = z.enum(["platform"]);
+/** Whose account paid for a call: the platform's, or the org's own provider
+ *  account (#1181). */
+export const AiAccountSchema = z.enum(["platform", "org"]);
 export type AiAccount = z.infer<typeof AiAccountSchema>;
 
 /** Which model served a call, returned by every AI service wrapper. */
@@ -147,6 +148,11 @@ export interface AiAttribution {
   /** The type of the connection that served the call. */
   provider: AiConnectionType;
   account: AiAccount;
+  /** The org account's name when `account` is "org" (#1181). */
+  accountName?: string;
+  /** The org credential that served the call; for logs only, never shown
+   *  or stored with an output. */
+  credentialId?: string;
 }
 
 /** The part of an {@link AiAttribution} users see: which model produced an
@@ -157,6 +163,8 @@ export const AiModelAttributionSchema = z.object({
   modelId: z.string().min(1),
   displayName: z.string().min(1),
   account: AiAccountSchema,
+  /** The org account's name at the time, when `account` is "org" (#1181). */
+  accountName: z.string().min(1).optional(),
 });
 export type AiModelAttribution = z.infer<typeof AiModelAttributionSchema>;
 
@@ -165,5 +173,6 @@ export function toModelAttribution(a: AiAttribution): AiModelAttribution {
     modelId: a.modelId,
     displayName: a.displayName,
     account: a.account,
+    ...(a.accountName !== undefined ? { accountName: a.accountName } : {}),
   };
 }

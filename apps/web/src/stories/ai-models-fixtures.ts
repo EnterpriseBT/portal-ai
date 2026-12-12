@@ -1,6 +1,7 @@
 import type { AiConnectionType } from "@portalai/core/registries";
 
 import type {
+  AiAccountOption,
   AiCredentialRoleChoice,
   AiModelOption,
   AiModelRoleView,
@@ -13,42 +14,65 @@ export const SONNET: AiModelOption = {
   displayName: "Claude Sonnet 4.6",
   retiresOn: null,
   provider: "Anthropic",
+  providerId: "anthropic",
 };
 export const OPUS: AiModelOption = {
   modelId: "claude-opus-4-8",
   displayName: "Claude Opus 4.8",
   retiresOn: null,
   provider: "Anthropic",
+  providerId: "anthropic",
 };
 export const HAIKU: AiModelOption = {
   modelId: "claude-haiku-4-5-20251001",
   displayName: "Claude Haiku 4.5",
   retiresOn: null,
   provider: "Anthropic",
+  providerId: "anthropic",
 };
 export const GPT: AiModelOption = {
   modelId: "gpt-5",
   displayName: "GPT-5",
   retiresOn: null,
   provider: "OpenAI",
+  providerId: "openai",
+};
+/** Offered only on organizations' own accounts (byoOnly, #1181). */
+export const OWN_ONLY: AiModelOption = {
+  modelId: "claude-own-only",
+  displayName: "Claude (own account only)",
+  retiresOn: null,
+  provider: "Anthropic",
+  providerId: "anthropic",
 };
 export const OLD_SONNET: AiModelOption = {
   modelId: "claude-sonnet-4-5",
   displayName: "Claude Sonnet 4.5",
   retiresOn: "2027-03-01",
   provider: "Anthropic",
+  providerId: "anthropic",
 };
 
 const role = (
   view: Omit<
     AiModelRoleView,
-    "selectedModelId" | "effective" | "account" | "accountName" | "fallback"
+    | "selectedModelId"
+    | "selectedCredentialId"
+    | "orgChoices"
+    | "effective"
+    | "account"
+    | "credentialId"
+    | "accountName"
+    | "fallback"
   > &
     Partial<AiModelRoleView>
 ): AiModelRoleView => ({
   selectedModelId: null,
+  selectedCredentialId: null,
+  orgChoices: [],
   effective: view.default,
   account: "platform",
+  credentialId: null,
   accountName: "Portals AI",
   fallback: null,
   ...view,
@@ -182,7 +206,8 @@ export const REJECTED_ACCOUNTS: AiProviderAccountView[] = [
   {
     ...ACCOUNTS[0],
     status: "rejected",
-    rejectedReason: "the key was revoked",
+    rejectedReason:
+      "The provider didn't accept this key. Check that it's correct and still active.",
   },
   ACCOUNTS[1],
 ];
@@ -206,3 +231,43 @@ export const AI_PROVIDERS: { id: AiConnectionType; name: string }[] = [
   { id: "azure", name: "Azure OpenAI" },
   { id: "vertex", name: "Google Vertex AI" },
 ];
+
+/** The org's accounts, as the section matches them to roles (#1181). */
+export const ACCOUNT_OPTIONS: AiAccountOption[] = [
+  { id: "cred-1", name: "Acme Anthropic key", providerId: "anthropic" },
+  { id: "cred-2", name: "Acme OpenAI key", providerId: "openai" },
+];
+
+/** Every role can run Anthropic models on the org's account, and the agent
+ *  GPT-5 too; the agent runs on "Acme Anthropic key" (#1181). */
+export const ORG_ROLES: AiModelRoleView[] = withRole(
+  DEFAULT_ROLES.map((r) => ({
+    ...r,
+    orgChoices: [r.default, ...r.choices, ...r.excluded].filter(
+      (o, i, all) => all.findIndex((x) => x.modelId === o.modelId) === i
+    ),
+  })),
+  "agent",
+  {
+    selectedModelId: SONNET.modelId,
+    selectedCredentialId: "cred-1",
+    account: "org",
+    credentialId: "cred-1",
+    accountName: "Acme Anthropic key",
+    orgChoices: [SONNET, HAIKU, OPUS, OWN_ONLY, GPT],
+  }
+);
+
+/** The agent's account was rejected: AI is paused for it (#1181). */
+export const PAUSED_ROLES: AiModelRoleView[] = withRole(ORG_ROLES, "agent", {
+  fallback: "credential_unavailable",
+  accountProblem: "rejected",
+});
+
+/** The plan no longer includes own accounts: the agent is paused on one,
+ *  and the plan offers no org models (#1181). */
+export const PLAN_PAUSED_ROLES: AiModelRoleView[] = withRole(
+  PAUSED_ROLES,
+  "agent",
+  { accountProblem: "not_entitled", orgChoices: [] }
+);

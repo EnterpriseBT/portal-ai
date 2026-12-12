@@ -21,7 +21,10 @@
 
 import { z } from "zod";
 
-import type { AiModelFallbackReason } from "@portalai/core/contracts";
+import type {
+  AiModelFallbackReason,
+  AiOrgAccountProblem,
+} from "@portalai/core/contracts";
 import type { AllowedModels } from "@portalai/core/models";
 import {
   AI_CONNECTION_TYPES,
@@ -364,6 +367,7 @@ export const PLATFORM_SECRET_VARIABLES: ReadonlySet<string> = new Set([
   "MIGRATE_DATABASE_PASSWORD",
   "REDIS_URL",
   "ENCRYPTION_KEY",
+  "ENCRYPTION_KEYS_PREVIOUS",
   "OAUTH_STATE_SECRET",
   "SYSTEM_ID",
   "STRIPE_SECRET_KEY",
@@ -591,6 +595,28 @@ export function resolveAiConfig(
     parseJsonVar(env, AI_BYO_POLICY_ENV_VAR, AiByoPolicySchema, problems) ??
     DEFAULT_BYO_POLICY;
 
+  // #1181: an org account runs only catalog models on its own provider's
+  // connection, so a type no entry runs on would take keys that can serve
+  // nothing (each save fails its test). Refuse it at boot; warn when every
+  // model left for a type is on its way out. Skipped when the connections or
+  // catalog were refused: the fallback they leave would add false lines.
+  if (byoPolicy.enabled && !connectionsRefused && !catalogRefused) {
+    for (const type of byoPolicy.connectionTypes) {
+      const onType = catalog.filter(
+        (e) => connections.get(e.connection)?.type === type
+      );
+      if (onType.length === 0) {
+        problems.push(
+          `${AI_BYO_POLICY_ENV_VAR} allows "${type}", but no model in the catalog runs on an ${type} connection, so an organization's ${type} account could run nothing. Add a ${type} connection and catalog entries on it (byoOnly: true offers them only on organizations' own accounts), or remove "${type}" from the policy.`
+        );
+      } else if (onType.every((e) => e.deprecated || isRetired(e, now))) {
+        warnings.push(
+          `${AI_BYO_POLICY_ENV_VAR} allows "${type}", but every model on a ${type} connection is deprecated; organizations' ${type} accounts will run nothing once they retire. Add a current model on a ${type} connection.`
+        );
+      }
+    }
+  }
+
   let promptCaching = true;
   try {
     promptCaching = parsePromptCaching(env[AI_PROMPT_CACHING_ENV_VAR]);
@@ -667,6 +693,32 @@ export function entriesForRole(
   );
 }
 
+/** Every live entry an org's own `provider` account can serve, `byoOnly`
+ *  included, in catalog order (#1181): the save-time key test's choices.
+ *  The tier's model list doesn't apply on the org's account. */
+export function orgEntriesForProvider(
+  provider: AiConnectionType,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): AiCatalogEntry[] {
+  return config.catalog.filter(
+    (e) => entryConnection(e, config).type === provider && !isRetired(e, now)
+  );
+}
+
+/** The entries an org's own `provider` account can serve `role` with at
+ *  `now`, `byoOnly` included, in catalog order (#1181). */
+export function orgEntriesForRole(
+  role: AiModelRole,
+  provider: AiConnectionType,
+  now: number = Date.now(),
+  config: AiConfig = getAiConfig()
+): AiCatalogEntry[] {
+  return orgEntriesForProvider(provider, now, config).filter((e) =>
+    e.roles.includes(role)
+  );
+}
+
 const logger = createLogger({ module: "ai-catalog" });
 
 type TierModelWarner = (id: string, role: AiModelRole) => void;
@@ -731,30 +783,58 @@ export interface SelectionServing {
   entry: AiCatalogEntry;
   /** Null when the choice serves, or when there is no choice. */
   fallback: AiModelFallbackReason | null;
+  /** Set on the org's account (#1181) when the role can't run at all: it
+   *  never falls back to the platform's account. `entry` is then what would
+   *  run once the account is usable. */
+  failClosed?: true;
+  /** With `failClosed`: why the account can't serve the role. */
+  accountProblem?: AiOrgAccountProblem;
+}
+
+/** What an org-account choice is checked against (#1181). */
+export interface OrgAccountContext {
+  byoPolicy: AiByoPolicy;
+  /** The plan's `byoModelCredentials`. */
+  byoEntitled: boolean;
+  /** The credential the choice names; null when it is gone. */
+  credential: {
+    id: string;
+    provider: AiConnectionType;
+    status: "active" | "rejected";
+    /** Why it's rejected; `undecryptable` when its saved key can't be
+     *  read here, which no provider refusal caused. */
+    rejectedReason?: string | null;
+  } | null;
 }
 
 /**
  * The entry serving `role` for an org's saved choice under its tier list
  * (#1179). The choice serves when {@link tierEntriesForRole} admits it;
  * otherwise the role's default serves, with the first reason that applies:
- * `not_in_install` (an account other than the platform's, which this install
- * can't route until #1181; no such entry; byoOnly; or not offered for the
- * role), then `retired`, then `not_in_plan`. The resolver and the settings GET both
+ * `not_in_install` (no such entry, byoOnly, or not offered for the role),
+ * then `retired`, then `not_in_plan`. The resolver and the settings GET both
  * use it, so what GET reports is what the next call runs on.
+ *
+ * On the org's own account (#1181) the tier list doesn't apply and byoOnly
+ * entries are allowed; the install's BYO policy, the plan's entitlement, the
+ * entry and a live credential are checked in that order, and any failure
+ * fails closed (`credential_unavailable`). A retired choice serves the role's
+ * default on the same account when that default is the credential's
+ * provider, and fails closed otherwise.
  */
 export function servingForSelection(
   role: AiModelRole,
   selection: { modelId: string; account?: string } | undefined,
   allowed: AllowedModels,
   now: number = Date.now(),
-  config: AiConfig = getAiConfig()
+  config: AiConfig = getAiConfig(),
+  org?: OrgAccountContext
 ): SelectionServing {
   if (!selection) return { entry: roleEntry(role, config), fallback: null };
-  const entries = tierEntriesForRole(role, allowed, now, config);
-  // tierEntriesForRole always starts with the role default.
-  if (selection.account !== undefined && selection.account !== "platform") {
-    return { entry: entries[0], fallback: "not_in_install" };
+  if (selection.account === "org") {
+    return orgServing(role, selection.modelId, now, config, org);
   }
+  const entries = tierEntriesForRole(role, allowed, now, config);
   const chosen = entries.find((e) => e.id === selection.modelId);
   if (chosen) return { entry: chosen, fallback: null };
   // tierEntriesForRole always starts with the role default.
@@ -765,4 +845,43 @@ export function servingForSelection(
   }
   if (isRetired(listed, now)) return { entry, fallback: "retired" };
   return { entry, fallback: "not_in_plan" };
+}
+
+function orgServing(
+  role: AiModelRole,
+  modelId: string,
+  now: number,
+  config: AiConfig,
+  org: OrgAccountContext | undefined
+): SelectionServing {
+  const roleDefault = roleEntry(role, config);
+  const listed = config.catalog.find(
+    (e) => e.id === modelId && e.roles.includes(role)
+  );
+  const closed = (accountProblem: AiOrgAccountProblem): SelectionServing => ({
+    entry: listed ?? roleDefault,
+    fallback: "credential_unavailable",
+    failClosed: true,
+    accountProblem,
+  });
+  const credential = org?.credential;
+  if (!org || !org.byoPolicy.enabled) return closed("not_allowed");
+  if (!org.byoEntitled) return closed("not_entitled");
+  if (!credential) return closed("missing");
+  if (!org.byoPolicy.connectionTypes.includes(credential.provider)) {
+    return closed("not_allowed");
+  }
+  if (!listed || entryConnection(listed, config).type !== credential.provider) {
+    return closed("model_unavailable");
+  }
+  if (credential.status !== "active") {
+    return closed(
+      credential.rejectedReason === "undecryptable" ? "unreadable" : "rejected"
+    );
+  }
+  if (!isRetired(listed, now)) return { entry: listed, fallback: null };
+  if (entryConnection(roleDefault, config).type === credential.provider) {
+    return { entry: roleDefault, fallback: "retired" };
+  }
+  return { ...closed("model_unavailable"), entry: roleDefault };
 }

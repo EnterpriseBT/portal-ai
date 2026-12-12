@@ -56,13 +56,27 @@ describe("AiProviderAccountsUI (#1178)", () => {
     expect(onRemove).toHaveBeenCalledWith("cred-1");
   });
 
-  it("says AI is paused, with the provider's reason, for a rejected key", () => {
+  it("says AI is paused, with the cause's copy (never the provider's text), for a rejected key", () => {
     render(<AiProviderAccountsUI {...props} accounts={REJECTED_ACCOUNTS} />);
     expect(
       screen.getByText(
-        /Anthropic rejected this key: the key was revoked\. AI is paused for Portal agent, Chart builder until you replace it\./
+        /This key can't be used\. The provider didn't accept this key\. Check that it's correct and still active\. AI is paused for Portal agent, Chart builder until you replace it\./
       )
     ).toBeInTheDocument();
+  });
+
+  it("doesn't say AI is paused for a rejected key no feature uses (#1181 adversarial A1)", () => {
+    render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS.map((a) => ({ ...a, usedBy: [] }))}
+      />
+    );
+    expect(
+      screen.getAllByText(/This key can't be used\./).length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/AI is paused/)).toBeNull();
+    expect(screen.queryByText(/its features/)).toBeNull();
   });
 
   it("offers Add, and says when there are none", async () => {
@@ -75,9 +89,9 @@ describe("AiProviderAccountsUI (#1178)", () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
-  it("offers only the upgrade when the plan excludes own accounts", async () => {
+  it("offers only the upgrade when the plan excludes own accounts and none are saved", async () => {
     const { container } = render(
-      <AiProviderAccountsUI {...props} entitled={false} />
+      <AiProviderAccountsUI {...props} accounts={[]} entitled={false} />
     );
     expect(
       screen.getByRole("link", { name: "Upgrade your plan" })
@@ -86,6 +100,52 @@ describe("AiProviderAccountsUI (#1178)", () => {
       screen.queryByRole("button", { name: "Add provider account" })
     ).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByText("No provider accounts yet.")).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("doesn't call unused accounts paused when the plan excludes them", () => {
+    render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS.map((a) => ({ ...a, usedBy: [] }))}
+        entitled={false}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Your plan doesn't include your own provider accounts. You can still remove the ones saved."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("still lists saved accounts with Remove only when the plan excludes them (#1181)", async () => {
+    const onRemove = jest.fn();
+    const { container } = render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS}
+        entitled={false}
+        onRemove={onRemove}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Your plan doesn't include your own provider accounts, so features on them are paused. You can still remove them."
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole("list")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Replace / })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Add provider account" })
+    ).toBeNull();
+    // The key isn't the problem here: no "replace it" advice.
+    expect(screen.queryByText(/until you replace it/)).toBeNull();
+    const [first] = REJECTED_ACCOUNTS;
+    await user.click(
+      screen.getByRole("button", { name: `Remove ${first.name}` })
+    );
+    expect(onRemove).toHaveBeenCalledWith(first.id);
     await expectNoAxeViolations(container);
   });
 });

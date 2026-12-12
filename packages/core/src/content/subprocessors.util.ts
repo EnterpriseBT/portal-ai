@@ -130,5 +130,15 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
 export const WEBHOOK_NOT_SUBPROCESSOR_NOTE =
   "Any custom webhook tool you register sends data to the endpoint you host and control; that endpoint is your responsibility, not a Portals AI subprocessor.";
 
+/**
+ * #1181, the AI model control epic's Decision 10: an AI provider account an
+ * organization connects is processed under the organization's own agreement
+ * with that provider, so it isn't listed as our subprocessor. PENDING LEGAL
+ * REVIEW: unlike a webhook, our servers send the data, which is the part
+ * counsel must confirm before the epic ships.
+ */
+export const ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE =
+  "If your organization connects its own AI provider account, the AI features it chooses send their inputs to that provider under your organization's own agreement with it; that provider is your organization's, not a Portals AI subprocessor.";
+
 export const RESIDENCY_SUBPROCESSOR_NOTE =
   "This list covers the hosted service. A residency deployment, which runs in your own cloud account, uses the providers you configure for it, and its deployment review record lists them.";

@@ -44,6 +44,7 @@ const {
   stationToolpacks,
   organizationToolpacks,
   organizationAiModels,
+  organizationAiCredentials,
   stationInstances,
   wideTableColumns,
   apiEndpointConfigs,
@@ -348,6 +349,8 @@ const BEFORE_AUDIT = [
   stationToolpacks,
   organizationToolpacks,
   organizationAiModels,
+  // #1181: after the selections that reference it.
+  organizationAiCredentials,
   stationInstances,
   portalResults,
   portalMessages,
