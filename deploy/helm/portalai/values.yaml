@@ -74,7 +74,8 @@ web:
     attribution: ""
   # What this install calls its own AI account (#1180). Each AI result in the
   # app names the model and the account it ran on; on this install that
-  # account is yours. Empty shows "your organization's install".
+  # account is yours. Empty shows "your organization's install". An
+  # organization's own provider account can't take this name (#1181).
   aiPlatformAccountName: ""
 
 # Per-container hardening applied to both workloads. readOnlyRootFilesystem is

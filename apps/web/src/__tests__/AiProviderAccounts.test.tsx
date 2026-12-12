@@ -65,6 +65,20 @@ describe("AiProviderAccountsUI (#1178)", () => {
     ).toBeInTheDocument();
   });
 
+  it("doesn't say AI is paused for a rejected key no feature uses (#1181 adversarial A1)", () => {
+    render(
+      <AiProviderAccountsUI
+        {...props}
+        accounts={REJECTED_ACCOUNTS.map((a) => ({ ...a, usedBy: [] }))}
+      />
+    );
+    expect(
+      screen.getAllByText(/This key can't be used\./).length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(/AI is paused/)).toBeNull();
+    expect(screen.queryByText(/its features/)).toBeNull();
+  });
+
   it("offers Add, and says when there are none", async () => {
     const onAdd = jest.fn();
     render(<AiProviderAccountsUI {...props} accounts={[]} onAdd={onAdd} />);

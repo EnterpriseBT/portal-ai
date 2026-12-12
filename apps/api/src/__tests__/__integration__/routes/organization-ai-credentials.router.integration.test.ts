@@ -65,6 +65,7 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { environment } = await import("../../../environment.js");
 
 const TEST_TAG = "AI_CREDENTIALS_ROUTER_TEST";
 const KEY = "sk-ant-api03-TESTKEY-abcdefgh-9876";
@@ -295,6 +296,42 @@ describe("/api/organization/ai-credentials (#1181)", () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_NAME_TAKEN);
     expect(stub.requests).toHaveLength(1);
+  });
+
+  it("refuses the platform account's name, however it's spaced or cased, without calling the provider (409)", async () => {
+    for (const name of ["Portals AI", "  portals   ai "]) {
+      const res = await create({ name });
+      expect(res.status).toBe(409);
+      expect(res.body.code).toBe(ApiCode.AI_CREDENTIAL_NAME_RESERVED);
+      expect(res.body.message).toBe(
+        "\"Portals AI\" is the name of the AI account this service provides, so answers on your organization's account couldn't be told apart from it. Choose another name."
+      );
+    }
+    expect(stub.requests).toHaveLength(0);
+  });
+
+  it("on a residency install, also refuses the install's own account name, or its default with none", async () => {
+    const saved = {
+      name: environment.AI_PLATFORM_ACCOUNT_NAME,
+      mode: environment.DEPLOY_MODE,
+    };
+    try {
+      environment.AI_PLATFORM_ACCOUNT_NAME = "Acme AI";
+      const named = await create({ name: "acme ai" });
+      expect(named.status).toBe(409);
+      expect(named.body.code).toBe(ApiCode.AI_CREDENTIAL_NAME_RESERVED);
+      expect(named.body.message).toContain('"Acme AI"');
+
+      environment.AI_PLATFORM_ACCOUNT_NAME = undefined;
+      environment.DEPLOY_MODE = "residency";
+      const unnamed = await create({ name: "Your organization's install" });
+      expect(unnamed.status).toBe(409);
+      expect(unnamed.body.code).toBe(ApiCode.AI_CREDENTIAL_NAME_RESERVED);
+    } finally {
+      environment.AI_PLATFORM_ACCOUNT_NAME = saved.name;
+      environment.DEPLOY_MODE = saved.mode;
+    }
+    expect(stub.requests).toHaveLength(0);
   });
 
   it("refuses past the per-org limit without calling the provider", async () => {

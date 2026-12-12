@@ -487,6 +487,18 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: 'A provider account can\'t be named "Portals AI"',
+    cause:
+      "Each AI answer is labelled with the account it ran on, and \"Portals AI\" (or, on a self-hosted installation, the name its administrator gave the installation's own AI account) is what answers on the service's own account are labelled. An organization's account with the same name couldn't be told apart: \"…is the name of the AI account this service provides… Choose another name.\"",
+    fix: 'Give the account a name of your own, such as your provider and team ("Anthropic – Data team").',
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "name reserved",
+      "can't name account Portals AI",
+      "name of the AI account this service provides",
+    ],
+  },
+  {
     symptom: "A provider account says its saved key can't be read",
     cause:
       "The stored key can't be decrypted with this installation's keys any more, for example after its encryption keys were changed without keeping the old one: \"The saved key can't be read. Replace it with a new key.\" Features on the account are paused until then, and an AI feature on it says \"its saved key can't be read\".",

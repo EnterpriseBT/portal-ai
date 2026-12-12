@@ -107,6 +107,7 @@ const OPERATOR_SMTP =
 
 /** Read, but sends no customer data to a third party. */
 const INTERNAL: Record<string, string> = {
+  AI_PLATFORM_ACCOUNT_NAME: SELF,
   BUILD_SHA: SELF,
   BUILD_VERSION: SELF,
   CORS_ORIGIN: SELF,

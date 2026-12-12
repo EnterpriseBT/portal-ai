@@ -117,6 +117,7 @@ export enum ApiCode {
   AI_CREDENTIAL_PROVIDER_NOT_ALLOWED = "AI_CREDENTIAL_PROVIDER_NOT_ALLOWED",
   /** Another of the org's credentials has the name. 409. */
   AI_CREDENTIAL_NAME_TAKEN = "AI_CREDENTIAL_NAME_TAKEN",
+  AI_CREDENTIAL_NAME_RESERVED = "AI_CREDENTIAL_NAME_RESERVED",
   /** The org holds the most credentials it can. 409. */
   AI_CREDENTIAL_LIMIT_REACHED = "AI_CREDENTIAL_LIMIT_REACHED",
   /** The provider refused the save-time test; `details.cause` says why. 422. */

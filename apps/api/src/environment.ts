@@ -13,6 +13,9 @@ export const environment = {
   // Validated by the boot guard in config/deploy-mode.ts; unset ⇒ saas. The
   // mode's union type lives in config/deploy-mode.ts (parseDeployMode).
   DEPLOY_MODE: process.env.DEPLOY_MODE ?? "saas",
+  // What a residency install's own AI account is called (shared with the
+  // web's runtime config). #1181: an org's provider account can't take it.
+  AI_PLATFORM_ACCOUNT_NAME: process.env.AI_PLATFORM_ACCOUNT_NAME,
   // Enterprise SSO (#577) — saas-mode enterprise federation. SSO_ISSUERS: a
   // JSON array of { issuer, audience, alg? }; unset ⇒ derived from AUTH0_DOMAIN
   // + AUTH0_AUDIENCE (the SaaS default). SSO_ENTERPRISE_CONNECTIONS (#916): a

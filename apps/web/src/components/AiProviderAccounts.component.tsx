@@ -80,9 +80,11 @@ export const AiProviderAccountsUI: React.FC<AiProviderAccountsUIProps> = ({
                 variant="error"
                 message={`This key can't be used.${
                   a.rejectedReason ? ` ${a.rejectedReason}` : ""
-                } AI is paused for ${
-                  a.usedBy.length > 0 ? a.usedBy.join(", ") : "its features"
-                } until you replace it.`}
+                }${
+                  a.usedBy.length > 0
+                    ? ` AI is paused for ${a.usedBy.join(", ")} until you replace it.`
+                    : ""
+                }`}
               />
             ) : null}
             <Stack direction="row" spacing={1}>

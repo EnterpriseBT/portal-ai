@@ -47,11 +47,33 @@ import {
   OrgClientCache,
   type LoadedCredential,
 } from "./ai-providers/org-client-cache.js";
+import { environment } from "../environment.js";
 import { DbService } from "./db.service.js";
 import { EntitlementService } from "./entitlement.service.js";
 import { ApiError } from "./http.service.js";
 
 const logger = createLogger({ module: "ai-credential" });
+
+/** Lowercased, trimmed, inner whitespace collapsed: how names are compared
+ *  against the reserved ones. */
+const normalizeName = (name: string): string =>
+  name.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * The names an AI result's platform account is shown by (the web's
+ * `aiAccountName`): "Portals AI" on the hosted service, and on a residency
+ * install the name its operator set or, with none, its default. An org's
+ * own account can't take one, or an answer billed to the org would carry
+ * the platform's label (#1181 adversarial A2).
+ */
+export function reservedAccountNames(): string[] {
+  const names = ["Portals AI"];
+  const install = environment.AI_PLATFORM_ACCOUNT_NAME?.trim();
+  if (install) names.push(install);
+  else if (environment.DEPLOY_MODE === "residency")
+    names.push("your organization's install");
+  return names;
+}
 
 /** Postgres's unique-violation code: a name taken by a concurrent save. */
 const UNIQUE_VIOLATION = "23505";
@@ -178,6 +200,16 @@ export class AiCredentialService {
   ): Promise<AiCredential> {
     const repo = DbService.repository.organizationAiCredentials;
     await AiCredentialService.assertMaySave(organizationId, body.provider);
+    const reserved = reservedAccountNames().find(
+      (r) => normalizeName(r) === normalizeName(body.name)
+    );
+    if (reserved) {
+      throw new ApiError(
+        409,
+        ApiCode.AI_CREDENTIAL_NAME_RESERVED,
+        `"${reserved}" is the name of the AI account this service provides, so answers on your organization's account couldn't be told apart from it. Choose another name.`
+      );
+    }
     const assertRoom = async (
       client?: Parameters<typeof repo.countForOrganization>[1]
     ) => {
