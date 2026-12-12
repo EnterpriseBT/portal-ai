@@ -1,7 +1,8 @@
 /**
- * #1182: the Helm README's in-cluster-only AI example is a security claim
- * (no model call leaves the cluster), so it has to boot. This test reads the
- * fenced block the README marks, renders it to env the way `_env.tpl` does
+ * #1182, #1223: the Helm README's self-hosted AI examples (in-cluster only,
+ * and Ollama) are a security claim (no model call leaves the operator's
+ * environment), so each has to boot. This test reads the fenced block each
+ * README marker precedes, renders it to env the way `_env.tpl` does
  * (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`, `AI_MODEL_<ROLE>`), and runs the
  * API's boot validation on it.
  */
@@ -23,7 +24,10 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const README = resolve(here, "../../../../deploy/helm/portalai/README.md");
-const MARKER = "<!-- in-cluster-only example:";
+const EXAMPLES = [
+  { name: "in-cluster only", marker: "<!-- in-cluster-only example:" },
+  { name: "Ollama", marker: "<!-- Ollama example:" },
+];
 
 interface AiValues {
   connections: unknown[];
@@ -33,12 +37,12 @@ interface AiValues {
   promptCaching?: string;
 }
 
-function inClusterExample(): AiValues {
+function readmeExample(marker: string): AiValues {
   const text = readFileSync(README, "utf8");
-  const at = text.indexOf(MARKER);
-  if (at < 0) throw new Error("README has no in-cluster-only example marker");
+  const at = text.indexOf(marker);
+  if (at < 0) throw new Error(`README has no "${marker}" marker`);
   const block = /```yaml\n([\s\S]*?)```/.exec(text.slice(at));
-  if (!block) throw new Error("no yaml block after the in-cluster marker");
+  if (!block) throw new Error(`no yaml block after "${marker}"`);
   return (parse(block[1]) as { ai: AiValues }).ai;
 }
 
@@ -62,13 +66,15 @@ function renderEnv(ai: AiValues): AiConfigEnv {
   return env;
 }
 
-describe("Helm README in-cluster-only AI example", () => {
+describe.each(EXAMPLES)("Helm README $name AI example", ({ marker }) => {
   it("boots: the API's validation accepts it with no problems", () => {
-    expect(() => resolveAiConfig(renderEnv(inClusterExample()))).not.toThrow();
+    expect(() =>
+      resolveAiConfig(renderEnv(readmeExample(marker)))
+    ).not.toThrow();
   });
 
   it("serves every role, and every model it offers, from a Service in the cluster", () => {
-    const { config } = resolveAiConfig(renderEnv(inClusterExample()));
+    const { config } = resolveAiConfig(renderEnv(readmeExample(marker)));
 
     expect(Object.keys(config.roleDefaults).sort()).toEqual(
       [...AI_MODEL_ROLES].sort()
@@ -87,7 +93,7 @@ describe("Helm README in-cluster-only AI example", () => {
   });
 
   it("leaves organizations' own provider accounts off", () => {
-    const { config } = resolveAiConfig(renderEnv(inClusterExample()));
+    const { config } = resolveAiConfig(renderEnv(readmeExample(marker)));
     expect(config.byoPolicy.enabled).toBe(false);
   });
 });

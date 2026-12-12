@@ -106,7 +106,8 @@ same names to the ingress controller inside the cluster.
    ```
 5. **Install** with a values file like this, plus `secrets` holding
    `ENCRYPTION_KEY` and `OAUTH_STATE_SECRET` (`openssl rand -base64 32`
-   each) and `ANTHROPIC_API_KEY`:
+   each), and `ANTHROPIC_API_KEY` unless every AI role runs on your own
+   models (step 7):
    ```yaml
    image:
      api: { repository: portalai-api, tag: "<v>", pullPolicy: Never }
@@ -124,6 +125,30 @@ same names to the ingress controller inside the cluster.
    (realm `portalai`, email verified, a non-temporary password), then open
    `http://portalai.localhost`. The first user becomes the organization's
    owner; later users join it as members.
+7. **Your own models (optional).** To run every AI feature on models you
+   serve, add the [Ollama](#ollama) `ai:` block to the values file and
+   `helm upgrade` with it.
+8. **A plan for the organization.** A new organization starts on the
+   `standard` plan, which limits daily agent turns and has no view filter
+   suggestions. An install has no billing, so give it a plan of its own:
+   port-forward the bundled Postgres
+   (`kubectl -n portalai port-forward svc/portalai-postgresql 5433:5432`) and
+   run the operator CLIs against it, since a `DATABASE_URL` in the shell wins
+   over their own `.env` (the bundled database's default credentials below;
+   use yours if you set `postgresql.auth`):
+   ```bash
+   export DATABASE_URL=postgresql://portalai:portalai@localhost:5433/portalai
+   npx portalai org list --env local
+   npx portalops tier create --env local --slug install --display-name "Install" \
+     --visible-to-org <organization-id> --cta none --yes
+   npx portalai org set-tier <organization-id> install --env local --yes
+   ```
+   That plan has no limits and every built-in tool pack. View filter
+   suggestions (SQL view filters) are a separate switch `tier create` doesn't
+   set yet; turn it on with
+   `kubectl -n portalai exec portalai-postgresql-0 -- psql -U portalai -d portalai -c "update tiers set advanced_view_filters = true where slug = 'install'"`.
+   [Checking that no model call leaves](#checking-that-no-model-call-leaves)
+   shows how to confirm where the AI calls go.
 
 A browser running *inside* the devcontainer (the Playwright MCP) resolves
 `*.localhost` to the container itself. Forward the container's port 80 to the
@@ -268,6 +293,58 @@ server's pods. Also turn off the other vectors you don't want (web search,
 geocoding, basemaps); the security review lists them. The startup log always
 lists the built-in `anthropic` connection alongside yours; with no catalog
 entry on it, nothing calls it.
+
+### Ollama
+
+An [Ollama](https://ollama.com) server is an `openai-compatible` connection.
+Run it wherever suits you: as a Service in the cluster, as below, or on any
+host the cluster can reach (Docker Desktop's cluster reaches a server on its
+own host at `http://host.docker.internal:11434/v1`). The server needs:
+
+- a context of at least the entry's `contextTokens`: start it with
+  `OLLAMA_CONTEXT_LENGTH=65536`, since its default of 4,096 silently cuts an
+  agent turn's prompt;
+- to listen where the pods can reach it. For a server outside the cluster,
+  bind it to the address the cluster reaches it on rather than every
+  interface: Ollama has no authentication, so anyone who can reach its port
+  can run, pull and delete models. If it must listen on all interfaces
+  (`OLLAMA_HOST=0.0.0.0:11434`), firewall the port to the cluster;
+- the model pulled (`ollama pull gpt-oss:20b`). Name an exact tag: the API
+  refuses `:latest`.
+
+Declare `structuredOutput: native`: Ollama enforces the response schema the
+API sends, so every structured result comes back in the shape it expects. With
+`json` the schema isn't sent and the model has to guess the shape from the
+prompt, which a small model sometimes gets wrong.
+
+With the egress policy on, port 11434 needs an `extraEgress` rule to the
+server, e.g. `{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ollama}}}], ports: [{protocol: TCP, port: 11434}]}`.
+
+<!-- Ollama example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
+```yaml
+ai:
+  connections:
+    - id: ollama
+      type: openai-compatible
+      baseURL: http://ollama.ollama.svc.cluster.local:11434/v1
+  catalog:
+    - id: gpt-oss-20b
+      connection: ollama
+      model: gpt-oss:20b
+      displayName: gpt-oss 20B
+      roles: [agent, chart_codegen, spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 65536, reasoning: true }
+  roleDefaults:
+    agent: gpt-oss-20b
+    chart_codegen: gpt-oss-20b
+    spreadsheet_interpret: gpt-oss-20b
+    api_field_classifier: gpt-oss-20b
+    api_transform_suggester: gpt-oss-20b
+    view_filter_suggester: gpt-oss-20b
+```
+
+Set `web.aiPlatformAccountName` to what your organization calls this
+install's AI, since each AI result names the model and the account it ran on.
 
 The chart renders these as JSON env (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`,
 `AI_MODEL_<ROLE>`); the API validates them at boot and refuses to start with
@@ -496,8 +573,9 @@ residency operator most often needs to know about:
   `baseURL` if you set one, or the vendor's API. Azure goes to the
   organization's own resource (`<resourceName>.openai.azure.com`), and
   Bedrock and Vertex to the organization's own region or project. An
-  organization never enters a URL. The agent and chart codegen ask the provider to cache their prompt
-  prefix (up to an hour); `ai.promptCaching: "off"` turns that off.
+  organization never enters a URL. The agent and chart codegen ask the
+  provider to cache their prompt prefix (up to an hour);
+  `ai.promptCaching: "off"` turns that off.
 - **Map basemaps (browser).** The chart defaults `web.basemap.mode` to
   `none`: maps draw their data on a plain background and browsers fetch no
   tiles. Set `custom` with a `styleUrl` to use a tile server you run (its style
@@ -541,6 +619,29 @@ residency operator most often needs to know about:
   has no brotli module. An ingress or CDN in front can add brotli, and should
   keep `Vary: Accept-Encoding` and the cache headers. The `.gz` copies add
   about 1.5 MB to the image.
+
+### Checking that no model call leaves
+
+Every lookup a pod makes goes through the cluster's DNS, so its query log shows
+which model hosts the install contacts. Add `log` to the CoreDNS Corefile
+(beside `errors`), restart CoreDNS, note the time, use each AI feature once,
+then read the log of every CoreDNS replica since that time. One replica's log
+misses the lookups the others answered, and `--tail=-1` keeps all of each
+pod's lines, where `-l` otherwise keeps only the last 10:
+
+```bash
+START=2026-01-01T09:00:00Z   # when you started using the features
+# Empty when no third-party model host was looked up
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START \
+  | grep -Ei 'anthropic|openai\.com|openai\.azure|bedrock|aiplatform'
+# Your model server's lookups, which show the log captured the calls
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START | grep -i ollama
+```
+
+Grep for the host in your `baseURL` (for a server on Docker Desktop's host,
+`host.docker.internal`). The [egress policy](#egress) is not this evidence:
+it limits the ports the pods reach, and still allows 443 to any host, a model
+provider's included.
 
 ## Security review & image verification
 
