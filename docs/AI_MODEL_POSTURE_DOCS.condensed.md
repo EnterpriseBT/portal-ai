@@ -58,8 +58,8 @@ Redraft the note as working legal text and show it on `/security/#subprocessors`
 ## Smoke (manual, against your dev stack)
 
 1. `npm run --workspace @portalai/site dev`, open `/security/#subprocessors`. Anthropic's line names the AI features. The own-account note shows under the list, beside the residency note.
-2. Open `/privacy/`: the own-account note is unchanged.
-3. Copy the README's in-cluster-only `ai:` block into the env it renders (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`, `AI_MODEL_<ROLE>`) in `apps/api/.env`, and restart the API. The boot log names all six roles on the in-cluster model and only the `openai-compatible` connection type, with no `AI_MODEL_CONFIG_INVALID`. Revert `.env` and restart.
+2. Open `/privacy/`. The subprocessor list shows the same Anthropic line, the redrafted own-account note follows the webhook note, and the page is dated December 12, 2026.
+3. Copy the README's in-cluster-only `ai:` block into the env it renders (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`, `AI_MODEL_<ROLE>`) in `apps/api/.env`, and restart the API. The boot log ("AI model roles resolved") puts all six roles on the in-cluster model, with no `AI_MODEL_CONFIG_INVALID`. Its connections are the `openai-compatible` one plus the built-in `anthropic` one, which no role uses. One warning names what the server can't take (prompt-cache markers, chart codegen's reasoning). Revert `.env` and restart.
 4. Read `DEPLOYMENT_SECURITY_REVIEW.md` §1–2 and the SaaS baseline against `backend.yml`. Every model call appears with role, providers, data and switch. The baseline says the platform account is Anthropic only, no notice is owed, and the own-account note is a draft awaiting counsel.
 5. Read the Helm README's AI providers and Egress sections. The in-cluster example, the own-account egress and the install-defaults bullet agree with `values.yaml`.
 

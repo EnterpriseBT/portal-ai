@@ -265,7 +265,9 @@ ai:
 
 With the egress policy on, port 8000 needs an `extraEgress` rule to the
 server's pods. Also turn off the other vectors you don't want (web search,
-geocoding, basemaps); the security review lists them.
+geocoding, basemaps); the security review lists them. The startup log always
+lists the built-in `anthropic` connection alongside yours; with no catalog
+entry on it, nothing calls it.
 
 The chart renders these as JSON env (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`,
 `AI_MODEL_<ROLE>`); the API validates them at boot and refuses to start with
