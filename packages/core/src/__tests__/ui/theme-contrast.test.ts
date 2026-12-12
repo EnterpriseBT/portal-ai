@@ -364,6 +364,15 @@ describe.each(Object.keys(THEME_MAP) as ThemeName[])("%s contrast", (name) => {
     });
   });
 
+  // #1282: initials (and icons) on an avatar with no picture.
+  it("an avatar's initials are readable on its background", () => {
+    const colorDefault = THEME_MAP[name].components?.MuiAvatar?.styleOverrides
+      ?.colorDefault as { backgroundColor: string; color: string };
+    expect(
+      getContrastRatio(colorDefault.color, colorDefault.backgroundColor)
+    ).toBeGreaterThanOrEqual(TEXT);
+  });
+
   it.each(STATUS)(
     "%s.contrastText is readable on its main (filled buttons, chips, alerts)",
     (key) => {

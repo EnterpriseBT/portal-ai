@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  Avatar,
   Menu,
   MenuItem,
   BaseIconButton,
@@ -15,10 +14,12 @@ import {
 import { sdk } from "../api/sdk";
 import { Link } from "@tanstack/react-router";
 import { OrgSwitcher } from "./OrgSwitcher.component";
+import { UserAvatarUI } from "./UserAvatar.component";
 
 export interface HeaderMenuUIProps {
-  image?: string;
   label?: string;
+  /** Stands in for the name's initials when there is no name (#1282). */
+  email?: string;
   children?: React.ReactNode;
 }
 
@@ -29,8 +30,8 @@ const isMenuItem = (target: EventTarget): boolean =>
   target.getAttribute("aria-disabled") !== "true";
 
 export const HeaderMenuUI: React.FC<HeaderMenuUIProps> = ({
-  image,
   label,
+  email,
   children,
 }) => {
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -73,9 +74,7 @@ export const HeaderMenuUI: React.FC<HeaderMenuUIProps> = ({
           {label || "Account"}
         </Typography>
         {/* Decorative: the name is already the button's text. */}
-        <Avatar src={image} alt="" sx={{ width: 32, height: 32 }}>
-          {!image && <Icon name={IconName.Person} />}
-        </Avatar>
+        <UserAvatarUI name={label} email={email} size={32} />
       </BaseIconButton>
       <Menu
         id="account-menu"
@@ -113,7 +112,7 @@ export const HeaderMenu: React.FC = () => {
   };
 
   return (
-    <HeaderMenuUI image={user?.picture} label={user?.name}>
+    <HeaderMenuUI label={user?.name} email={user?.email}>
       {/* OrgSwitcher owns the org display: a plain label for one org, a
           compact dropdown for several. */}
       <OrgSwitcher />

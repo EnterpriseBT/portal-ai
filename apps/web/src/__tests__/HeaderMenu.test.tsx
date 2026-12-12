@@ -25,14 +25,19 @@ jest.mock("../api/sdk", () => ({
 import { HeaderMenuUI } from "../components/HeaderMenu.component";
 
 describe("HeaderMenuUI Component", () => {
-  it("should render image", () => {
-    render(
-      <HeaderMenuUI image="https://example.com/user.jpg" label="John Doe" />
+  // #1282: initials, never a picture, so nothing loads from another host.
+  it("shows the user's initials, with no image", () => {
+    const { container } = render(
+      <HeaderMenuUI label="John Doe" email="john@example.com" />
     );
     // Decorative: the button is already named by the user's name (#797).
-    const avatar = screen.getByRole("presentation", { hidden: true });
-    expect(avatar).toHaveAttribute("src", "https://example.com/user.jpg");
-    expect(avatar).toHaveAttribute("alt", "");
+    const avatar = screen.getByTestId("user-avatar");
+    expect(avatar).toHaveTextContent("JD");
+    expect(avatar).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "John Doe" })
+    ).toBeInTheDocument();
   });
 
   it("should render label", () => {
@@ -110,7 +115,7 @@ describe("HeaderMenuUI Component", () => {
 
     it("has no axe violations", async () => {
       const { container } = render(
-        <HeaderMenuUI image="https://example.com/user.jpg" label="John Doe" />
+        <HeaderMenuUI label="John Doe" email="john@example.com" />
       );
       await expectNoAxeViolations(container);
     });

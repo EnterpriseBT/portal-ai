@@ -7,7 +7,7 @@ import { AuthContext, NormalizedAuth } from "../providers/Auth.provider";
 // mounting a real Auth0/OIDC provider.
 const mockAuth: NormalizedAuth = {
   session: {
-    user: { name: "Test User", picture: "https://example.com/pic.jpg" },
+    user: { name: "Test User", email: "test.user@example.com" },
     isAuthenticated: true,
     isLoading: false,
     error: undefined,

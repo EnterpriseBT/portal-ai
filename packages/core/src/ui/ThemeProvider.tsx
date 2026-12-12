@@ -427,6 +427,17 @@ export function a11yComponents(palette: Palette): ThemeOptions {
       MuiLink: {
         styleOverrides: { root: { "&:focus-visible": ring } },
       },
+      // An avatar with no picture of its own (a user's initials, #1282, or
+      // an icon): MUI's default grey-on-white reads at about 2:1, under the
+      // 4.5:1 text needs. Primary and its contrast text are held at AA.
+      MuiAvatar: {
+        styleOverrides: {
+          colorDefault: {
+            backgroundColor: palette.primary.main,
+            color: palette.primary.contrastText,
+          },
+        },
+      },
       MuiChip: {
         styleOverrides: {
           root: {
