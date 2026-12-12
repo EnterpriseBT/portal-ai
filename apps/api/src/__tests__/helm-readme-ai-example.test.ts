@@ -29,6 +29,8 @@ interface AiValues {
   connections: unknown[];
   catalog: unknown[];
   roleDefaults: Record<string, string>;
+  byoPolicy?: { enabled?: boolean; connectionTypes?: string[] };
+  promptCaching?: string;
 }
 
 function inClusterExample(): AiValues {
@@ -45,6 +47,15 @@ function renderEnv(ai: AiValues): AiConfigEnv {
     AI_CONNECTIONS: JSON.stringify(ai.connections),
     AI_MODEL_CATALOG: JSON.stringify(ai.catalog),
   };
+  // As _env.tpl renders them: AI_BYO_POLICY only when enabled, and
+  // AI_PROMPT_CACHING only when set.
+  if (ai.byoPolicy?.enabled) {
+    env.AI_BYO_POLICY = JSON.stringify({
+      enabled: true,
+      connectionTypes: ai.byoPolicy.connectionTypes ?? [],
+    });
+  }
+  if (ai.promptCaching) env.AI_PROMPT_CACHING = ai.promptCaching;
   for (const [role, id] of Object.entries(ai.roleDefaults)) {
     env[`AI_MODEL_${role.toUpperCase()}`] = id;
   }
