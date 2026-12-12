@@ -13,6 +13,7 @@ import {
 } from "../../services/curated-view-filter-suggest.ai.js";
 import {
   AI_CALL_ERROR_MESSAGES,
+  AiCallError,
   AiService,
 } from "../../services/ai.service.js";
 import {
@@ -128,5 +129,30 @@ describe("createDefaultFilterSqlSuggester (#644)", () => {
     expect((err as FilterSqlSuggestError).message).toBe(
       AI_CALL_ERROR_MESSAGES.provider_error
     );
+  });
+
+  // #1280: model selection runs before the AI service's own catch, so a
+  // failure there arrives unwrapped. The cause is still the classified
+  // AiCallError, which the route shows the user.
+  it("carries an AiCallError as the cause, even for a failure before the model call", async () => {
+    const spy = jest.spyOn(AiService, "generateObject").mockRejectedValue(
+      Object.assign(new Error("selection read timed out"), {
+        name: "TimeoutError",
+      })
+    );
+    try {
+      const err = await createDefaultFilterSqlSuggester()
+        .suggest(input)
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(FilterSqlSuggestError);
+      const cause = (err as FilterSqlSuggestError).cause;
+      expect(cause).toBeInstanceOf(AiCallError);
+      expect((cause as AiCallError).kind).toBe("timeout");
+      expect((cause as AiCallError).message).toBe(
+        AI_CALL_ERROR_MESSAGES.timeout
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
