@@ -52,7 +52,6 @@ export type LoginReturn = (href: string) => void | Promise<unknown>;
 export interface AuthUser {
   name?: string;
   email?: string;
-  picture?: string;
   sub?: string;
   [key: string]: unknown;
 }

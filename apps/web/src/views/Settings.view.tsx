@@ -49,6 +49,7 @@ import {
   settingsTabIndexFromSearch,
 } from "../utils/routes.util";
 import { UpgradeLink } from "../components/UpgradeLink.component";
+import { UserAvatarUI } from "../components/UserAvatar.component";
 import { SettingsTabSwitchContext } from "../utils/settings-tab.context";
 
 /** Present a tier slug as a human label, e.g. "enterprise-acme" → "Enterprise Acme". */
@@ -251,19 +252,11 @@ export const SettingsView = () => {
                       spacing={{ xs: 2, sm: 3 }}
                       alignItems={{ xs: "center", sm: "center" }}
                     >
-                      <Avatar
-                        src={profile.picture}
-                        alt={profile.name}
-                        sx={{
-                          width: { xs: 56, sm: 72 },
-                          height: { xs: 56, sm: 72 },
-                          flexShrink: 0,
-                        }}
-                      >
-                        {!profile.picture && (
-                          <Icon name={IconName.Person} fontSize="large" />
-                        )}
-                      </Avatar>
+                      <UserAvatarUI
+                        name={profile.name}
+                        email={profile.email}
+                        size={{ xs: 56, sm: 72 }}
+                      />
                       <Stack
                         spacing={0.5}
                         sx={{

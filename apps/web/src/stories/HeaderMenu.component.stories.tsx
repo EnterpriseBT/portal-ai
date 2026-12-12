@@ -23,7 +23,7 @@ type MenuUIStory = StoryObj<typeof meta>;
 export const UIWithCustomChildren: MenuUIStory = {
   args: {
     label: "Jane Smith",
-    image: "https://i.pravatar.cc/150?img=5",
+    email: "jane.smith@example.com",
     children: (
       <>
         <MenuItem>
