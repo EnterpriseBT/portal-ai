@@ -213,7 +213,9 @@ ai:
   # provider to cache their prompt prefix (AI_PROMPT_CACHING).
   promptCaching: ""
   # AI_BYO_POLICY: which connection types an organization may bring its own
-  # provider account for. Off by default.
+  # provider account for. Off by default. An own account on any type but
+  # openai-compatible reaches that provider's cloud, so an in-cluster-only
+  # install keeps it off (README → AI providers → In-cluster only).
   byoPolicy:
     enabled: false
     connectionTypes: []

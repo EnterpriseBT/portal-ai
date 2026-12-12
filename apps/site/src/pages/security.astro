@@ -1,6 +1,7 @@
 ---
 import {
   SUBPROCESSORS,
+  ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE,
   RESIDENCY_SUBPROCESSOR_NOTE,
 } from "@portalai/core/content";
 
@@ -76,6 +77,7 @@ const jsonLd = [
     <ul>
       {SUBPROCESSORS.map((s) => <li>{subprocessorLine(s)}</li>)}
     </ul>
+    <p>{ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE}</p>
     <p>{RESIDENCY_SUBPROCESSOR_NOTE}</p>
   </section>
 

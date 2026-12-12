@@ -89,7 +89,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     id: "anthropic",
     name: "Anthropic",
     purpose:
-      "The AI model provider behind portal answers; the prompts and context needed to answer your questions are sent to generate a response.",
+      "The AI model provider behind the Service's AI features: portal answers, charts, reading spreadsheets and API responses, and view filter suggestions. The inputs each feature needs, which can include your records' values, are sent to generate a response.",
     usedWhen: null,
     reachedBy: ["server"],
   },
@@ -133,12 +133,12 @@ export const WEBHOOK_NOT_SUBPROCESSOR_NOTE =
 /**
  * #1181, the AI model control epic's Decision 10: an AI provider account an
  * organization connects is processed under the organization's own agreement
- * with that provider, so it isn't listed as our subprocessor. PENDING LEGAL
- * REVIEW: unlike a webhook, our servers send the data, which is the part
- * counsel must confirm before the epic ships.
+ * with that provider, so it isn't listed as our subprocessor. DRAFT wording
+ * (#1182): unlike a webhook, our servers send the data, on the organization's
+ * instruction; the owner updates this after counsel's review.
  */
 export const ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE =
-  "If your organization connects its own AI provider account, the AI features it chooses send their inputs to that provider under your organization's own agreement with it; that provider is your organization's, not a Portals AI subprocessor.";
+  "If your organization connects its own AI provider account, Portals AI sends the inputs of the AI features your organization moves onto that account to that provider, on your organization's instruction and under your organization's own agreement with it. That provider is your organization's, not a Portals AI subprocessor.";
 
 export const RESIDENCY_SUBPROCESSOR_NOTE =
   "This list covers the hosted service. A residency deployment, which runs in your own cloud account, uses the providers you configure for it, and its deployment review record lists them.";
