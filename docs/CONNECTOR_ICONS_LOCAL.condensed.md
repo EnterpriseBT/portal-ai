@@ -19,7 +19,7 @@
 
 - **Keep `icon_url`, seed it with app-relative paths.** Smallest change, but the column still invites a remote URL back, and a residency operator's own definition rows would reintroduce the call.
 - **Keep the column, stop seeding it, draw by slug.** A dead field in the model and API.
-- **Drop `icon_url` and draw by slug (chosen).** The definition's `slug` already names the connector; the icon is an app asset for that slug, so no stored value can point a browser elsewhere. A clean cut (no production data depends on it): a migration drops the column, the model, swagger and fixtures lose the field, and an unknown slug keeps today's first-letter avatar.
+- **Drop `icon_url` and draw by slug (chosen).** The definition's `slug` already names the connector; the icon is an app asset for that slug, so no stored value can point a browser elsewhere. The model, swagger, seed and fixtures lose the field, and an unknown slug keeps today's first-letter avatar. The column itself goes in two steps (expand/contract, as #1117 then #1118): this PR removes it from the Drizzle table so nothing reads or writes it, and a follow-up's migration drops it once this has shipped. Dropping it here would break the API tasks still running the old code during a deploy, since their selects name the column.
 
 ## Plan — 1 slice
 
@@ -27,7 +27,7 @@
 - `packages/core/src/assets/icons/connector-{sandbox,file-upload,google-sheets,microsoft-excel,rest-api}.svg` (new): the five files, minus their fixed `width`/`height` and their `<title>` (the card's title names the connector, as `bedrock.svg`'s was removed in #1269), plus `CONNECTOR_ICONS.md` beside them.
 - `packages/core/src/ui/ConnectorMark.tsx` (new, lazy like `ProviderMark`), `Icon.tsx` (five `IconName.Connector*` entries), and a `connectorIconName(slug)` export (`IconName | null`).
 - `ConnectorAvatar.component.tsx` (new, pure UI): `<Icon>` in the avatar when the slug has one, else the letter; `ConnectorDefinition.component.tsx` and `ConnectorInstance.component.tsx` render it.
-- `connector-definitions.table.ts`, `connector-definition.model.ts`, `swagger.config.ts`, `seed.service.ts`: the field goes; `npm run db:generate` writes the drop migration (`.sql` + journal + snapshot).
+- `connector-definitions.table.ts`, `connector-definition.model.ts`, `swagger.config.ts`, `seed.service.ts`: the field goes. No migration: the column stays, unread, until the follow-up drops it.
 - Fixtures: delete each `iconUrl: null,` line; diff the test names before and after so no test is lost.
 - `release-notes/unreleased/1277-connector-icons.md` (`kind: fix`).
 
@@ -35,8 +35,8 @@
 
 ## Smoke (manual, against your dev stack)
 
-1. `npm run db:migrate` then `npm run dev`; the API boots and the seed runs with no error. — backend
-2. `psql`: `\d connector_definitions` shows no `icon_url` column. — backend
+1. `npm run dev`; the API boots and the seed runs with no error. — backend
+2. The API's connector-definition responses carry no `iconUrl`. — backend
 3. Connectors page: all five definition cards show their icons, in both themes.
 4. A connector instance card (e.g. Sandbox) shows the same icon.
 5. Browser network panel on both pages: no request to `res.cloudinary.com`, or any host but the app's and the API's.

@@ -1,1 +1,0 @@
-ALTER TABLE "connector_definitions" DROP COLUMN "icon_url";
