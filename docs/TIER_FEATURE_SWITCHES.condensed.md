@@ -21,6 +21,10 @@
 
 The options were one flag per switch (`--advanced-view-filters <true|false>`, `--custom-rbac <true|false>`), or a repeatable `--feature <name>=<bool>`. The choice is **one flag per switch, `<true|false>`**, parsed by the existing `parseBooleanFlag`. It matches `--byo-model-credentials`, reads plainly in a runbook, and can't name a switch that doesn't exist. `--no-x` negation is rejected because commander's negatable booleans can't tell "not given" from `false` on update. With a flag left out, create writes `false` and update leaves the plan unchanged. Custom toolpacks stay always on for a custom tier, as today.
 
+## Decision — catalog tiers (code review)
+
+`tier update` accepted any slug, so a switch set on a catalog tier (`standard`, …) succeeded, was audited, and was silently reverted by the next `tier apply`, which converges `customRbac` / `advancedViewFilters` (and `cta`, `overage`, the AI model fields, the price) from the catalog. `tier update` now refuses a converged field on a catalog slug with `TIER_CATALOG_MANAGED` (exit 2), before the env guard or any connection; the catalog is in-repo, so no row is needed. Fields `tier apply` leaves alone (`description`, `visibleToOrganizationId`) still update.
+
 ## Plan — 1 slice
 
 **Files:**

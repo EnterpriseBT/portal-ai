@@ -60,6 +60,7 @@ const {
   unknownModelWarnings,
   TierPriceInUseError,
   TierPublicNotScopableError,
+  TierCatalogManagedError,
   parseEnumFlag,
 } = await import("../commands/tier.js");
 const { TIER_CATALOG, TIER_CATALOG_BY_SLUG, TierCatalogEntrySchema } =
@@ -1396,6 +1397,46 @@ describe("tier rules checked before the write (#1255)", () => {
     expect(err).toBeInstanceOf(TierPublicNotScopableError);
     expect(exitCodeFor(err)).toBe(2);
     expect(store.updateTier).not.toHaveBeenCalled();
+  });
+
+  // #1279: tier apply converges these fields on a catalog tier, so an update
+  // there would be reverted on the next apply with no warning.
+  it.each([
+    [{ customRbac: true }, "customRbac"],
+    [{ advancedViewFilters: true }, "advancedViewFilters"],
+    [{ byoModelCredentials: true }, "byoModelCredentials"],
+    [{ cta: "contact" as const }, "cta"],
+  ])(
+    "a catalog-managed field on a catalog tier → TIER_CATALOG_MANAGED (2), nothing opened (%j)",
+    async (fields, name) => {
+      const { store, factory } = fakeWriteStore([
+        standardRow({ slug: "standard" }),
+      ]);
+      const err = await tierUpdate(
+        local as never,
+        { slug: "standard", ...fields },
+        { yes: true },
+        { store: factory as never }
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(TierCatalogManagedError);
+      expect((err as Error).message).toContain(name);
+      expect(exitCodeFor(err)).toBe(2);
+      expect(factory).not.toHaveBeenCalled();
+      expect(store.updateTier).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a field the catalog leaves alone still updates a catalog tier", async () => {
+    const { store, factory } = fakeWriteStore([
+      standardRow({ slug: "standard" }),
+    ]);
+    await tierUpdate(
+      local as never,
+      { slug: "standard", description: "Our starter plan." },
+      { yes: true },
+      { store: factory as never }
+    );
+    expect(store.updateTier).toHaveBeenCalledTimes(1);
   });
 
   it("--visible-to-org on a non-public tier goes through", async () => {
