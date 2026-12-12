@@ -24,7 +24,6 @@ export const ConnectorDefinitionSchema = CoreSchema.extend({
   }),
   isActive: z.boolean(),
   version: z.string(),
-  iconUrl: z.string().nullable(),
 });
 
 export type ConnectorDefinition = z.infer<typeof ConnectorDefinitionSchema>;

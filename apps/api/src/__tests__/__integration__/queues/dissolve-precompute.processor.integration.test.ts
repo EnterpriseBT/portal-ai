@@ -230,7 +230,6 @@ describe("dissolve-precompute processor (#472)", () => {
       capabilityFlags: { read: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: t,
       createdBy: "SYSTEM_TEST",
       updated: null,

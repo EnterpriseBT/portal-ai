@@ -75,7 +75,6 @@ describe("EntityTagAssignmentsRepository Integration Tests", () => {
         capabilityFlags: { sync: true },
         isActive: true,
         version: "1.0.0",
-        iconUrl: null,
         created: Date.now(),
         createdBy: "test-system",
         updated: null,

@@ -22,7 +22,6 @@ const baseConnector: ConnectorDefinition = {
   capabilityFlags: { sync: true, read: true, write: true, push: true },
   isActive: true,
   version: "1.2.0",
-  iconUrl: null,
 };
 
 const meta = {
@@ -66,8 +65,9 @@ export const WithIcon: Story = {
   args: {
     connectorDefinition: {
       ...baseConnector,
-      iconUrl:
-        "https://cdn.jsdelivr.net/gh/gilbarbara/logos@main/logos/salesforce.svg",
+      slug: "google-sheets",
+      display: "Google Sheets",
+      category: "File",
     },
     canConnect: true,
   },
@@ -126,8 +126,6 @@ export const AllFields: Story = {
       authType: "Connection String",
       capabilityFlags: { sync: true, read: true, write: true, push: true },
       version: "3.1.4",
-      iconUrl:
-        "https://cdn.jsdelivr.net/gh/gilbarbara/logos@main/logos/postgresql.svg",
     },
   },
 };

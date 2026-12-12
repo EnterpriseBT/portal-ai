@@ -89,7 +89,6 @@ export async function seedPopulatedOrg(
     capabilityFlags: { sync: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
   };
   await db.insert(schema.connectorDefinitions).values(connDef as never);
 

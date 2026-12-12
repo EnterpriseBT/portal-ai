@@ -108,7 +108,6 @@ describe("agent create on an existing key (#825)", () => {
       capabilityFlags: { read: true, write: true, sync: false },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     instanceId = generateId();

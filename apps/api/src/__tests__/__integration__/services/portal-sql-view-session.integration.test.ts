@@ -112,7 +112,6 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
     } as never);
     const instanceId = generateId();
     await typed.insert(schema.connectorInstances).values({

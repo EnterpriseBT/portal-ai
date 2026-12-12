@@ -88,7 +88,6 @@ describe("view_management tools — integration (#645)", () => {
       capabilityFlags: { read: true, write: true, sync: false },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     const instanceId = generateId();
@@ -794,7 +793,6 @@ describe("view_management tools — integration (#645)", () => {
       capabilityFlags: { read: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     const foreignInstance = generateId();

@@ -76,7 +76,6 @@ describe("wide-table search-index sweep (#649)", () => {
         capabilityFlags: { sync: true },
         isActive: true,
         version: "1.0.0",
-        iconUrl: null,
         created: now,
         createdBy: "test",
         updated: null,

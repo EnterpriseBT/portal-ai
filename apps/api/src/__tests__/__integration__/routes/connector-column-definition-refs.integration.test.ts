@@ -114,7 +114,6 @@ describe("REST-API endpoint save: column-definition references (#834)", () => {
       capabilityFlags: { sync: true, read: true },
       isActive: true,
       version: "0.1.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     instanceId = generateId();
@@ -337,7 +336,6 @@ describe("REST-API endpoint save: column-definition references (#834)", () => {
         capabilityFlags: { sync: true },
         isActive: true,
         version: "1.0.0",
-        iconUrl: null,
         ...base("SYSTEM_TEST"),
       } as never);
       const connectorInstanceId = generateId();

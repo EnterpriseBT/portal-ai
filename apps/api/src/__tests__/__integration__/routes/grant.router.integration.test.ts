@@ -142,7 +142,6 @@ describe("POST/GET/DELETE /api/grants (#621)", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base,
     } as never);
     const instId = generateId();

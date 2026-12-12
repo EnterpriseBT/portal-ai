@@ -10,7 +10,7 @@ import type {
   ObjectCapabilities,
 } from "@portalai/core/contracts";
 import type { ConnectorDefinition } from "@portalai/core/models";
-import { Avatar, DetailCard, MetadataList } from "@portalai/core/ui";
+import { DetailCard, MetadataList } from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
 import Chip from "@mui/material/Chip";
 import DeleteIcon from "@mui/icons-material/Delete";
@@ -20,6 +20,7 @@ import { sdk } from "../api/sdk";
 import { ApiError } from "../utils";
 import { RouterLink } from "./RouterLink.component";
 import { TagChipListUI } from "./TagChipList.component";
+import { ConnectorAvatarUI } from "./ConnectorAvatar.component";
 
 export interface ConnectorInstanceDataListProps {
   query: ConnectorInstanceListRequestQuery;
@@ -112,29 +113,7 @@ export const ConnectorInstanceCardUI = ({
   return (
     <DetailCard
       title={ci.name}
-      icon={
-        <Avatar
-          src={cd?.iconUrl ?? undefined}
-          alt={ci.name}
-          sx={{
-            width: 40,
-            height: 40,
-            borderRadius: 1,
-            bgcolor: "white",
-            p: 0.5,
-            // Connector icons come in mixed aspect ratios (square logos for
-            // some connectors, wider PNGs for others). `contain` letterboxes
-            // the image inside the fixed 40×40 frame; `objectPosition` pins
-            // the letterboxed asset to the avatar center so list rows align.
-            "& .MuiAvatar-img": {
-              objectFit: "contain",
-              objectPosition: "center",
-            },
-          }}
-        >
-          {ci.name.charAt(0).toUpperCase()}
-        </Avatar>
-      }
+      icon={<ConnectorAvatarUI slug={cd?.slug} label={ci.name} />}
       titleAction={titleAction}
       href={href}
       linkComponent={RouterLink}

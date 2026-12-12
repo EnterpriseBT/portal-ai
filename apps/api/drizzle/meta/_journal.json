@@ -1072,6 +1072,13 @@
       "when": 1797007640269,
       "tag": "0152_organization-ai-credentials",
       "breakpoints": true
+    },
+    {
+      "idx": 153,
+      "version": "7",
+      "when": 1797050228658,
+      "tag": "0153_drop-connector-icon-url",
+      "breakpoints": true
     }
   ]
 }

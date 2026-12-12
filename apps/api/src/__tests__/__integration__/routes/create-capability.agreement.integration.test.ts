@@ -530,7 +530,6 @@ describe("create capability agrees with the create routes (#708)", () => {
       capabilityFlags: { sync: true, read: true, write: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
 

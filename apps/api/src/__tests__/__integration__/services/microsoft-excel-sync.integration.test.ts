@@ -384,7 +384,6 @@ describe("microsoftExcelAdapter.syncInstance", () => {
       capabilityFlags: { sync: true, read: true, write: false, push: false },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "test",
       updated: null,

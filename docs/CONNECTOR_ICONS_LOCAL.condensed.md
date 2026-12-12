@@ -24,9 +24,9 @@
 ## Plan — 1 slice
 
 **Files**
-- `packages/core/src/assets/icons/connectors/{sandbox,file-upload,google-sheets,microsoft-excel,rest-api}.svg` (new): the five files, minus their fixed `width`/`height` and their `<title>` (the card's title names the connector, as `bedrock.svg`'s was removed in #1269), plus a short `CONNECTOR_ICONS.md` beside them.
+- `packages/core/src/assets/icons/connector-{sandbox,file-upload,google-sheets,microsoft-excel,rest-api}.svg` (new): the five files, minus their fixed `width`/`height` and their `<title>` (the card's title names the connector, as `bedrock.svg`'s was removed in #1269), plus `CONNECTOR_ICONS.md` beside them.
 - `packages/core/src/ui/ConnectorMark.tsx` (new, lazy like `ProviderMark`), `Icon.tsx` (five `IconName.Connector*` entries), and a `connectorIconName(slug)` export (`IconName | null`).
-- `ConnectorDefinition.component.tsx`, `ConnectorInstance.component.tsx`: draw `<Icon>` in the avatar when the slug has one, else the letter.
+- `ConnectorAvatar.component.tsx` (new, pure UI): `<Icon>` in the avatar when the slug has one, else the letter; `ConnectorDefinition.component.tsx` and `ConnectorInstance.component.tsx` render it.
 - `connector-definitions.table.ts`, `connector-definition.model.ts`, `swagger.config.ts`, `seed.service.ts`: the field goes; `npm run db:generate` writes the drop migration (`.sql` + journal + snapshot).
 - Fixtures: delete each `iconUrl: null,` line; diff the test names before and after so no test is lost.
 - `release-notes/unreleased/1277-connector-icons.md` (`kind: fix`).

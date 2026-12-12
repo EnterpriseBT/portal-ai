@@ -113,7 +113,6 @@ describe("PortalSqlService integration tests", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "SYSTEM_TEST",
       updated: null,

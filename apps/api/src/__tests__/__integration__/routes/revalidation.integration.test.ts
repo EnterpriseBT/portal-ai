@@ -81,7 +81,6 @@ function createConnectorDefinition(
     capabilityFlags: { sync: true, read: true, write: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
     created: now,
     createdBy: "SYSTEM_TEST",
     updated: null,
