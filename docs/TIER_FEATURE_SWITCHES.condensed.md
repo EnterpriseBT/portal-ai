@@ -14,7 +14,7 @@
 | Boolean parsing | `tier.ts` `parseBooleanFlag` | `true`/`false`, else commander `InvalidArgumentError` → exit 2 |
 | Flags | `packages/devops-cli/src/bin.ts` `tier create` / `tier update`, `TierWriteFlags`, `writeInput` | `--byo-model-credentials <true\|false>` is the precedent |
 | Audit | `tier.ts` `tierCreate` / `tierUpdate` → `recordAudit` | update logs the written field names, so new fields are audited with no extra code |
-| Entitlements read | `apps/api/src/services/entitlement.service.ts` `resolvePolicy` | reads the tier row per request; no cache to invalidate |
+| Entitlements read | `apps/api/src/services/entitlement.service.ts` `resolvePolicy` | plans cached 60 s per instance; `TierFreshnessService` clears the cache within ~5 s of a `tiers` change (#1252), so a CLI write reaches the app with no extra code |
 | Docs | `packages/devops-cli/COMMANDS.md` (`tier create` / `tier update`); `deploy/helm/portalai/README.md` step 8 | step 8 runs `update tiers set advanced_view_filters = true` |
 
 ## Decision — flag shape

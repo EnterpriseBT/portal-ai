@@ -218,7 +218,7 @@ portalops tier description --env app-dev --slug acme_enterprise \
 portalai org set-tier <orgId> acme_enterprise --env app-dev --yes
 ```
 
-**A custom tier's feature switches (#1279).** A custom tier starts with both off. `--advanced-view-filters true` turns on SQL view filters and their filter suggester; `--custom-rbac true` turns on custom roles and groups. Set them at create time, or later with `tier update` (a flag left out keeps the plan's current value). Each takes `true` or `false`; anything else exits 2 before anything runs. Organizations on the plan see the change on their next request.
+**A custom tier's feature switches (#1279).** A custom tier starts with both off. `--advanced-view-filters true` turns on SQL view filters and their filter suggester; `--custom-rbac true` turns on custom roles and groups. Set them at create time, or later with `tier update` (a flag left out keeps the plan's current value). Each takes `true` or `false`; anything else exits 2 before anything runs. Organizations on the plan see the change within a few seconds: each API instance re-reads its cached plans when the `tiers` table changes (#1252), and within a minute if that check fails.
 
 **A custom tier's AI models (#1177).** A custom tier starts with each role's default model only. To give a deal more choices, list catalog ids per role at create time, or later with `tier update`; `--allowed-models` replaces the whole map:
 
