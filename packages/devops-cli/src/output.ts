@@ -16,6 +16,8 @@ export const EXIT_CODES: Record<string, number> = {
   TIER_SUBSCRIBE_NEEDS_PRICE: 2,
   // #1255: --visible-to-org on a public (marketing-site) tier.
   TIER_PUBLIC_NOT_SCOPABLE: 2,
+  // #1279: tier update setting a field tier apply converges, on a catalog tier.
+  TIER_CATALOG_MANAGED: 2,
   // #1255: a database rule the CLI didn't check first (fromDbError).
   DB_CHECK_VIOLATION: 2,
   DB_FOREIGN_KEY_VIOLATION: 8,

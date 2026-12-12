@@ -62,6 +62,24 @@ describe("tier create/update AI model flags (#1177)", () => {
     }
     expect(mocks.resolveEnvConnection).not.toHaveBeenCalled();
   });
+
+  // #1279: an unknown option also exits 2, so read the parser's own message.
+  it.each([["--advanced-view-filters"], ["--custom-rbac"]])(
+    "%s takes true or false on both commands",
+    async (flag) => {
+      for (const cmd of [
+        ["tier", "create", "--slug", "acme", "--display-name", "Acme"],
+        ["tier", "update", "--slug", "acme"],
+      ]) {
+        err = "";
+        const code = await runCli([...cmd, "--env", "local", flag, "maybe"]);
+        expect(code).toBe(2);
+        expect(err).toContain("must be true or false");
+        expect(err).not.toContain("unknown option");
+      }
+      expect(mocks.resolveEnvConnection).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("runCli — the agent contract", () => {
