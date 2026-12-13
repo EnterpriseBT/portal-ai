@@ -434,6 +434,8 @@ OpenAI-compatible server).
   listed here, in order:
   - **The release that removed the default station (#1114)**, before any
     release that drops `organizations.default_station_id` (#1118).
+  - **v1.7.0, which bundled connector icons into the app (#1277)**, before
+    any release that drops `connector_definitions.icon_url` (#1283).
 - **Hook jobs read their own copy of the env.** A `pre-install` or
   `pre-upgrade` hook runs before Helm creates or updates the release's
   ConfigMap and Secret, so the migrate and upgrade jobs load
