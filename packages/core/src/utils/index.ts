@@ -3,3 +3,4 @@ export * from "./date.factory.js";
 export * from "./toolpack-url-safety.util.js";
 export * from "./probe-hash.util.js";
 export * from "./visual-summary.util.js";
+export * from "./tier-display.util.js";
