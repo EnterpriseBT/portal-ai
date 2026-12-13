@@ -202,6 +202,7 @@ describe("GET /api/public/site-config (#311)", () => {
     );
     expect(Object.keys(priced).sort()).toEqual([
       "advancedViewFilters",
+      "agentTurns",
       "builtinToolpacks",
       "credits",
       "cta",
@@ -210,7 +211,10 @@ describe("GET /api/public/site-config (#311)", () => {
       "description",
       "displayName",
       "displayOrder",
+      "models",
+      "ownProviderAccounts",
       "price",
+      "seats",
       "slug",
     ]);
     expect(priced.price).toEqual(PRICE);

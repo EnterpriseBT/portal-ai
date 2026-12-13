@@ -2,7 +2,9 @@
 import Page from "../layouts/Page.astro";
 import { siteConfig, siteUrl, appUrl } from "../lib/site-context.js";
 import { orderedTiers, formatPrice } from "../lib/site-config.js";
-import { packLabel, planFeatures } from "../lib/pack-label.js";
+import { planFeatures } from "../lib/pack-label.js";
+import { planRows } from "../lib/plan-rows.js";
+import { packIcon, providerMark } from "../lib/site-icons.js";
 import {
   breadcrumbLd,
   softwareApplicationLd,
@@ -26,6 +28,11 @@ const jsonLd = [
   faqPageLd(),
 ];
 
+/** #1183: a contact plan is set per deal, so it names what one can include
+ *  rather than one deal's models. */
+const CONTACT_MODELS_LINE =
+  "Every model we offer for every AI feature, your own AI provider accounts, or, on an install in your own cloud, models you host inside your cluster.";
+
 /** `null` credits mean unlimited, not zero — the distinction is the plan. */
 const credit = (value: number | null) =>
   value === null ? "Unlimited" : value.toLocaleString("en-US");
@@ -39,84 +46,201 @@ const credit = (value: number | null) =>
 >
   <h1>Pricing</h1>
   <p class="muted">
-    Plans differ by how much tool work they include each month and which
-    toolpacks the agent can reach for. Connecting data, building portals, and
-    pinning results are never metered.
+    Plans differ by how much tool work they include each month, which toolpacks
+    the agent can reach for, how many agent turns they allow each day, and which
+    AI models they include. Connecting data, building portals, and pinning
+    results are never metered.
   </p>
 
   <ul class="card-grid">
     {
-      tiers.map((tier) => (
-        <li class="card">
-          <h2>{tier.displayName}</h2>
+      tiers.map((tier) => {
+        const rows = planRows(tier);
+        return (
+          <li class="card">
+            <h2>{tier.displayName}</h2>
 
-          {/* Price copy is driven by `cta`, the single source of truth — a
+            {/* Price copy is driven by `cta`, the single source of truth — a
               null price is not implicitly "contact". `contact` ⇒ "Let's talk";
               `none` ⇒ the free/starter tier. */}
-          {tier.price ? (
-            <p class="price">
-              <span class="price__amount">
-                {formatPrice(tier.price.unitAmount, tier.price.currency)}
-              </span>
-              <span class="muted">/{tier.price.interval}</span>
-            </p>
-          ) : tier.cta === "contact" ? (
-            <p class="price">
-              <span class="price__amount">Let's talk</span>
-            </p>
-          ) : (
-            <p class="price">
-              <span class="price__amount">Free</span>
-            </p>
-          )}
+            {tier.price ? (
+              <p class="price">
+                <span class="price__amount">
+                  {formatPrice(tier.price.unitAmount, tier.price.currency)}
+                </span>
+                <span class="muted">/{tier.price.interval}</span>
+              </p>
+            ) : tier.cta === "contact" ? (
+              <p class="price">
+                <span class="price__amount">Let's talk</span>
+              </p>
+            ) : (
+              <p class="price">
+                <span class="price__amount">Free</span>
+              </p>
+            )}
 
-          {tier.description && <p>{tier.description}</p>}
+            {tier.description && <p>{tier.description}</p>}
 
-          <dl class="allowance">
-            <div>
-              <dt>Standard tool calls</dt>
-              <dd>{credit(tier.credits.metered)} / month</dd>
-            </div>
-            <div>
-              <dt>Heavy tool calls</dt>
-              <dd>{credit(tier.credits.expensive)} / month</dd>
-            </div>
-          </dl>
-
-          <p class="muted">
-            {tier.builtinToolpacks.length > 0
-              ? `Toolpacks: ${tier.builtinToolpacks.map(packLabel).join(", ")}`
-              : "Core workspace only"}
-          </p>
-
-          {planFeatures(tier).length > 0 && (
-            <ul class="features">
-              {planFeatures(tier).map((feature) => (
-                <li>{feature}</li>
+            <dl class="allowance">
+              <div>
+                <dt>Standard tool calls</dt>
+                <dd>{credit(tier.credits.metered)} / month</dd>
+              </div>
+              <div>
+                <dt>Heavy tool calls</dt>
+                <dd>{credit(tier.credits.expensive)} / month</dd>
+              </div>
+              {rows.allowance.map((row) => (
+                <div>
+                  <dt>{row.label}</dt>
+                  <dd>{row.value}</dd>
+                </div>
               ))}
-            </ul>
-          )}
+            </dl>
 
-          <div class="card__spacer" />
+            {/* #1183: a contact plan is set per deal, so its card names what
+              it can include rather than one deal's models. */}
+            {tier.cta === "contact" ? (
+              <p class="muted">
+                {CONTACT_MODELS_LINE}{" "}
+                <a href="/features/#self-hosted">Running in your own cloud</a>
+              </p>
+            ) : (
+              <dl class="models">
+                {rows.agentModels && (
+                  <div>
+                    <dt>{rows.agentModels.label}</dt>
+                    <dd>{rows.agentModels.value}</dd>
+                  </div>
+                )}
+                <div>
+                  <dt>{rows.ownAccount.label}</dt>
+                  <dd>
+                    {rows.ownProviders.length > 0 ? (
+                      <ul class="providers">
+                        {rows.ownProviders.map((p) => (
+                          <li>
+                            <Fragment set:html={providerMark(p.provider)} />
+                            {p.name}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      rows.ownAccount.value
+                    )}
+                  </dd>
+                </div>
+              </dl>
+            )}
 
-          {/* CTA is driven purely by `cta`: `subscribe` ⇒ checkout,
+            {planFeatures(tier).length > 0 && (
+              <ul class="features">
+                {planFeatures(tier).map((feature) => (
+                  <li>{feature}</li>
+                ))}
+              </ul>
+            )}
+
+            {/* #1183: the full lists grow with the catalog, so they live in
+              a dialog the card opens. An Invoker Command opens it as a modal
+              with no script (the site ships none): focus stays inside until
+              it closes, Escape or a click outside closes it, and focus
+              returns to the button. */}
+            <button
+              type="button"
+              class="link-button"
+              commandfor={`plan-${tier.slug}`}
+              command="show-modal"
+            >
+              View plan details
+            </button>
+            <dialog
+              id={`plan-${tier.slug}`}
+              closedby="any"
+              class="plan-dialog"
+              aria-labelledby={`plan-${tier.slug}-title`}
+            >
+              <div class="plan-dialog__header">
+                <h3 id={`plan-${tier.slug}-title`}>
+                  {tier.displayName} plan details
+                </h3>
+                <button
+                  type="button"
+                  class="plan-dialog__close"
+                  commandfor={`plan-${tier.slug}`}
+                  command="close"
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <h4>Toolpacks</h4>
+              {rows.toolpacks.length > 0 ? (
+                <ul class="chips">
+                  {rows.toolpacks.map((pack) => (
+                    <li class="chip">
+                      <Fragment set:html={packIcon(pack.slug)} />
+                      {pack.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="muted">Core workspace only</p>
+              )}
+
+              <h4>AI models</h4>
+              {tier.cta === "contact" ? (
+                <p class="muted">{CONTACT_MODELS_LINE}</p>
+              ) : (
+                <>
+                  <dl class="models">
+                    {rows.allModels.map((row) => (
+                      <div>
+                        <dt>{row.label}</dt>
+                        <dd>{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <h4>{rows.ownAccount.label}</h4>
+                  {rows.ownProviders.length > 0 ? (
+                    <ul class="providers">
+                      {rows.ownProviders.map((p) => (
+                        <li>
+                          <Fragment set:html={providerMark(p.provider)} />
+                          {p.name}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p class="muted">{rows.ownAccount.value}</p>
+                  )}
+                </>
+              )}
+            </dialog>
+
+            <div class="card__spacer" />
+
+            {/* CTA is driven purely by `cta`: `subscribe` ⇒ checkout,
               `contact` ⇒ the contact page, `none` ⇒ the free self-serve entry
               point. Don't infer "contact" from a missing price. */}
-          {tier.cta === "subscribe" ? (
-            <a class="button button--primary" href={appUrl}>
-              Choose {tier.displayName}
-            </a>
-          ) : tier.cta === "contact" ? (
-            <a class="button" href="/contact/">
-              Contact sales
-            </a>
-          ) : (
-            <a class="button button--primary" href={appUrl}>
-              Get started
-            </a>
-          )}
-        </li>
-      ))
+            {tier.cta === "subscribe" ? (
+              <a class="button button--primary" href={appUrl}>
+                Choose {tier.displayName}
+              </a>
+            ) : tier.cta === "contact" ? (
+              <a class="button" href="/contact/">
+                Contact sales
+              </a>
+            ) : (
+              <a class="button button--primary" href={appUrl}>
+                Get started
+              </a>
+            )}
+          </li>
+        );
+      })
     }
   </ul>
 
@@ -161,6 +285,135 @@ const credit = (value: number | null) =>
     .allowance dd {
       margin: 0;
       font-weight: var(--font-weight-medium);
+    }
+
+    /* Model names run long, so each row stacks its label over its value. */
+    .models {
+      margin: 0 0 calc(var(--space-unit) * 2);
+    }
+
+    .models div {
+      padding-block: calc(var(--space-unit) * 0.5);
+      border-block-end: 1px solid var(--color-divider);
+    }
+
+    .models dt {
+      color: var(--color-text-secondary);
+    }
+
+    .models dd {
+      margin: 0;
+      font-weight: var(--font-weight-medium);
+    }
+
+    .providers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--space-unit) * 0.5) calc(var(--space-unit) * 1.5);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .providers li {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--space-unit) * 0.5);
+    }
+
+    /* As the app's SvgIcon draws them: a mark with fills of its own keeps
+       them, and one without (the neutral fallback) takes the text colour. */
+    .providers :global(.mark) {
+      width: 1.1em;
+      height: 1.1em;
+      flex: none;
+      fill: currentColor;
+    }
+
+    .link-button {
+      align-self: flex-start;
+      margin-block-end: calc(var(--space-unit) * 2);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--color-primary-main);
+      font: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+
+    .plan-dialog {
+      width: min(36rem, calc(100% - var(--space-unit) * 4));
+      max-height: 85vh;
+      overflow: auto;
+      /* The header pads the top itself, so it can stay pinned while the
+         lists scroll and the close button is always in reach. */
+      padding: 0 calc(var(--space-unit) * 3) calc(var(--space-unit) * 3);
+      border: 1px solid var(--color-divider);
+      border-radius: var(--radius-base);
+      background: var(--color-background-paper);
+      color: var(--color-text-primary);
+    }
+
+    .plan-dialog::backdrop {
+      background: rgb(0 0 0 / 45%);
+    }
+
+    .plan-dialog__header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: calc(var(--space-unit) * 3) 0 var(--space-unit);
+      background: var(--color-background-paper);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-unit);
+    }
+
+    .plan-dialog__header h3 {
+      margin: 0;
+    }
+
+    .plan-dialog h4 {
+      margin: calc(var(--space-unit) * 2.5) 0 var(--space-unit);
+    }
+
+    .plan-dialog__close {
+      padding: 0 calc(var(--space-unit) * 0.75);
+      border: 1px solid var(--color-divider);
+      border-radius: var(--radius-base);
+      background: none;
+      color: var(--color-text-primary);
+      font-size: 1.25rem;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-unit);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--space-unit) * 0.5);
+      padding: calc(var(--space-unit) * 0.375) calc(var(--space-unit) * 1.25);
+      border: 1px solid var(--color-divider);
+      border-radius: 999px;
+      font-size: 0.875rem;
+    }
+
+    .chip :global(.icon) {
+      width: 1.15em;
+      height: 1.15em;
+      flex: none;
+      fill: currentColor;
     }
   </style>
 </Page>

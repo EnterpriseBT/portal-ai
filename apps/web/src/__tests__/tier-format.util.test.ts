@@ -6,11 +6,9 @@ import {
   formatPeriod,
   formatPerToolCaps,
   formatPrice,
-  entitlementPackNames,
   sortTiersForDisplay,
   collapseContactTiers,
-  formatTierModels,
-  tierProviderNames,
+  tierProviders,
 } from "../utils/tier-format.util";
 
 import type { BillingTier } from "@portalai/core/contracts";
@@ -63,13 +61,6 @@ describe("formatPrice", () => {
       formatPrice({ unitAmount: 4900, currency: "usd", interval: "month" })
     ).toBe("$49 / month");
     expect(formatPrice(null)).toBe("—");
-  });
-});
-
-describe("entitlementPackNames", () => {
-  it("maps known slugs to display names; unknown slug falls through", () => {
-    expect(entitlementPackNames(["data_query"])).toEqual(["Data Query"]);
-    expect(entitlementPackNames(["not_a_pack"])).toEqual(["not_a_pack"]);
   });
 });
 
@@ -148,19 +139,7 @@ describe("collapseContactTiers (#536)", () => {
   });
 });
 
-// ── #498 — formatAgentTurns ───────────────────────────────────────────
-
-describe("formatAgentTurns", () => {
-  it("renders both windows, one-sided values, and Unlimited", async () => {
-    const { formatAgentTurns } = await import("../utils/tier-format.util");
-    expect(formatAgentTurns({ perMin: 5, perDay: 13 })).toBe("5/min · 13/day");
-    expect(formatAgentTurns({ perMin: null, perDay: 13 })).toBe("13/day");
-    expect(formatAgentTurns({ perMin: 5, perDay: null })).toBe("5/min");
-    expect(formatAgentTurns({ perMin: null, perDay: null })).toBe("Unlimited");
-  });
-});
-
-describe("formatTierModels / tierProviderNames (#1180)", () => {
+describe("tierProviders (#1180)", () => {
   const sonnet = {
     modelId: "claude-sonnet-4-6",
     displayName: "Claude Sonnet 4.6",
@@ -177,17 +156,16 @@ describe("formatTierModels / tierProviderNames (#1180)", () => {
     { role: "view_filter_suggester", models: [haiku] },
   ];
 
-  it("names each feature and marks its default", () => {
-    expect(formatTierModels(models)).toEqual([
-      {
-        label: "Portal agent",
-        value: "Claude Sonnet 4.6 (default), Claude Haiku 4.5",
-      },
-      { label: "View filter suggester", value: "Claude Haiku 4.5 (default)" },
-    ]);
-  });
-
-  it("names each provider once", () => {
-    expect(tierProviderNames(models)).toEqual(["Anthropic"]);
+  it("lists each provider once, in first-seen order", () => {
+    expect(tierProviders(models)).toEqual(["anthropic"]);
+    expect(
+      tierProviders([
+        ...models,
+        {
+          role: "chart_codegen",
+          models: [{ ...sonnet, provider: "bedrock" }],
+        },
+      ])
+    ).toEqual(["anthropic", "bedrock"]);
   });
 });

@@ -26,6 +26,21 @@ const tier = (over: Record<string, unknown> = {}) => ({
   customToolpacks: false,
   customRbac: false,
   advancedViewFilters: false,
+  seats: 25,
+  agentTurns: { perMin: 10, perDay: 75 },
+  models: [
+    {
+      role: "agent",
+      models: [
+        {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          provider: "anthropic",
+        },
+      ],
+    },
+  ],
+  ownProviderAccounts: ["anthropic"],
   price: { unitAmount: 2900, currency: "usd", interval: "month" },
   ...over,
 });
@@ -64,23 +79,21 @@ describe("fetchSiteConfig", () => {
     });
   });
 
-  // #615: the prod site deploy can run against an API that predates the
-  // plan-feature flags (both deploys start on the same release), so a tier
-  // without them builds, reading them as false.
-  it("builds against an API that predates the plan-feature flags", async () => {
-    const older: Record<string, unknown> = tier();
-    delete older.customRbac;
-    delete older.advancedViewFilters;
+  // #1183: the prod site builds after the API deploy it describes, so a
+  // payload missing a plan fact is a broken API. The build fails rather than
+  // publishing a pricing card without it.
+  it("fails the build when a tier lacks its agent-turn caps", async () => {
+    const partial: Record<string, unknown> = tier();
+    delete partial.agentTurns;
     const fetchImpl = jest
       .fn<typeof fetch>()
       .mockResolvedValue(
-        jsonResponse({ success: true, payload: payload({ tiers: [older] }) })
+        jsonResponse({ success: true, payload: payload({ tiers: [partial] }) })
       );
 
-    const { config } = await fetchSiteConfig(URL_, fetchImpl);
-
-    expect(config.tiers[0].customRbac).toBe(false);
-    expect(config.tiers[0].advancedViewFilters).toBe(false);
+    await expect(fetchSiteConfig(URL_, fetchImpl)).rejects.toThrow(
+      /PublicSiteConfigResponseSchema/
+    );
   });
 
   // ── case 2 — a non-200 fails the build ─────────────────────────────

@@ -20,6 +20,74 @@
       "customToolpacks": false,
       "customRbac": false,
       "advancedViewFilters": false,
+      "seats": 5,
+      "agentTurns": {
+        "perMin": 5,
+        "perDay": 25
+      },
+      "models": [
+        {
+          "role": "agent",
+          "models": [
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "chart_codegen",
+          "models": [
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "spreadsheet_interpret",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_field_classifier",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_transform_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "view_filter_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        }
+      ],
+      "ownProviderAccounts": [],
       "price": null
     },
     {
@@ -45,6 +113,79 @@
       "customToolpacks": false,
       "customRbac": false,
       "advancedViewFilters": false,
+      "seats": 25,
+      "agentTurns": {
+        "perMin": 10,
+        "perDay": 75
+      },
+      "models": [
+        {
+          "role": "agent",
+          "models": [
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "chart_codegen",
+          "models": [
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "spreadsheet_interpret",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_field_classifier",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_transform_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "view_filter_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        }
+      ],
+      "ownProviderAccounts": ["anthropic"],
       "price": {
         "unitAmount": 0,
         "currency": "usd",
@@ -76,6 +217,84 @@
       "customToolpacks": true,
       "customRbac": false,
       "advancedViewFilters": true,
+      "seats": null,
+      "agentTurns": {
+        "perMin": 20,
+        "perDay": 200
+      },
+      "models": [
+        {
+          "role": "agent",
+          "models": [
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "chart_codegen",
+          "models": [
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "spreadsheet_interpret",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_field_classifier",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_transform_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "view_filter_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        }
+      ],
+      "ownProviderAccounts": ["anthropic"],
       "price": {
         "unitAmount": 0,
         "currency": "usd",
@@ -107,6 +326,134 @@
       "customToolpacks": true,
       "customRbac": true,
       "advancedViewFilters": true,
+      "seats": null,
+      "agentTurns": {
+        "perMin": null,
+        "perDay": null
+      },
+      "models": [
+        {
+          "role": "agent",
+          "models": [
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "chart_codegen",
+          "models": [
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "spreadsheet_interpret",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_field_classifier",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "api_transform_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        },
+        {
+          "role": "view_filter_suggester",
+          "models": [
+            {
+              "modelId": "claude-haiku-4-5-20251001",
+              "displayName": "Claude Haiku 4.5",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-sonnet-4-6",
+              "displayName": "Claude Sonnet 4.6",
+              "provider": "anthropic"
+            },
+            {
+              "modelId": "claude-opus-4-8",
+              "displayName": "Claude Opus 4.8",
+              "provider": "anthropic"
+            }
+          ]
+        }
+      ],
+      "ownProviderAccounts": ["anthropic"],
       "price": null
     }
   ],

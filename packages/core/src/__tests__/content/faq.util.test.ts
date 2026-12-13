@@ -528,3 +528,25 @@ describe("FAQ describes the Tags pack (#1071)", () => {
     );
   });
 });
+
+// ── #1183 — plan models live on Pricing, not in FAQ prose ────────────
+
+describe("Which AI models does my plan include?", () => {
+  const answer = () => {
+    const entry = FAQ_ENTRIES.find(
+      (e) => e.question === "Which AI models does my plan include?"
+    );
+    if (!entry) throw new Error("the plan-models FAQ entry is missing");
+    return entry.answer;
+  };
+
+  // A per-plan model list in prose drifts from the catalog the day a model
+  // changes; the pricing page and Billing are projections of it.
+  it("names no model, pointing to where each plan's models are listed", () => {
+    expect(answer()).not.toMatch(/\b(Sonnet|Opus|Haiku)\b/);
+    expect(answer()).toContain("Pricing page");
+    expect(answer()).toContain("Settings → Billing");
+    expect(answer()).toContain("View plan details");
+    expect(answer()).toContain("Settings → Organization → AI models");
+  });
+});

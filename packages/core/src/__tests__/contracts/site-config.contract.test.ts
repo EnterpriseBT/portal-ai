@@ -23,6 +23,21 @@ const validTier = {
   customToolpacks: true,
   customRbac: false,
   advancedViewFilters: true,
+  seats: 25,
+  agentTurns: { perMin: 20, perDay: 200 },
+  models: [
+    {
+      role: "agent",
+      models: [
+        {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          provider: "anthropic",
+        },
+      ],
+    },
+  ],
+  ownProviderAccounts: ["anthropic"],
   price: { unitAmount: 4900, currency: "usd", interval: "month" },
 };
 
@@ -32,6 +47,58 @@ const validSnapshot = {
 };
 
 describe("PublicSiteConfigResponseSchema (#311)", () => {
+  // #1183: the pricing page is a projection of these. Required, with no
+  // default: the prod site builds after the API deploy it describes, so a
+  // payload without one is a broken API, and the build fails rather than
+  // publishing a card that's missing a plan fact.
+  it.each(["seats", "agentTurns", "models", "ownProviderAccounts"])(
+    "rejects a tier missing %s",
+    (field) => {
+      const tier: Record<string, unknown> = { ...validTier };
+      delete tier[field];
+      expect(PublicSiteTierSchema.safeParse(tier).success).toBe(false);
+    }
+  );
+
+  it("parses a plan that offers no own provider accounts and unlimited seats", () => {
+    const parsed = PublicSiteTierSchema.parse({
+      ...validTier,
+      seats: null,
+      agentTurns: { perMin: null, perDay: null },
+      ownProviderAccounts: [],
+    });
+    expect(parsed.ownProviderAccounts).toEqual([]);
+    expect(parsed.seats).toBeNull();
+  });
+
+  // The app's model picker owns retirement dates; the site shows no dates.
+  it("rejects a model carrying retiresOn", () => {
+    const models = [
+      {
+        role: "agent",
+        models: [{ ...validTier.models[0].models[0], retiresOn: null }],
+      },
+    ];
+    expect(
+      PublicSiteTierSchema.safeParse({ ...validTier, models }).success
+    ).toBe(false);
+  });
+
+  it("rejects an unknown provider or role", () => {
+    expect(
+      PublicSiteTierSchema.safeParse({
+        ...validTier,
+        ownProviderAccounts: ["acme-llm"],
+      }).success
+    ).toBe(false);
+    expect(
+      PublicSiteTierSchema.safeParse({
+        ...validTier,
+        models: [{ role: "nope", models: [] }],
+      }).success
+    ).toBe(false);
+  });
+
   it("parses a full snapshot", () => {
     const parsed = PublicSiteConfigResponseSchema.parse(validSnapshot);
     expect(parsed.tiers[0].slug).toBe("pro");
@@ -40,9 +107,9 @@ describe("PublicSiteConfigResponseSchema (#311)", () => {
     expect(parsed.generatedAt).toBeTruthy();
   });
 
-  // #615: the prod site build can read an API deployed before these fields
-  // existed (both deploys start on the same release event), so an absent
-  // flag reads as false rather than failing the build.
+  // #615: an absent flag reads as false, from when the prod site build raced
+  // the API deploy. Since #1183 it builds after the deploy; the default stays
+  // so an older snapshot still parses.
   it.each(["customRbac", "advancedViewFilters"] as const)(
     "reads a tier missing %s as false",
     (field) => {

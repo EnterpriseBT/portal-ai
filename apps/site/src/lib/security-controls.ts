@@ -231,6 +231,22 @@ export const SECURITY_CONTROLS: readonly SecurityControl[] = [
       { path: "apps/api/Dockerfile", contains: "USER node" },
     ],
   },
+  {
+    id: "own-provider-accounts",
+    title: "AI on your own provider account",
+    claim:
+      "On plans that include it, your organization can run each AI feature on its own AI provider account. Those calls go to that provider under your organization's agreement with it, not ours.",
+    evidence: [
+      {
+        path: "apps/api/src/services/ai-model-selection.service.ts",
+        contains: "byoEntitled && config.byoPolicy.enabled",
+      },
+      {
+        path: "packages/core/src/registries/tier-catalog.ts",
+        contains: "byoModelCredentials: true",
+      },
+    ],
+  },
 ];
 
 /**

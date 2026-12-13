@@ -20,11 +20,12 @@ on:
         description: "Git ref to build. Prod always passes a release tag, never a branch."
         required: true
         type: string
-      follow-latest-release:
+      follow-deployed-release:
         description: >-
-          Build the latest release as of approval instead of build-ref (#959).
-          For prod, whose runs wait on reviewers and could otherwise build a
-          release superseded while they waited; build-ref is the fallback.
+          Build the release tag prod's API is running, re-read after approval,
+          instead of build-ref (#959, #1183). The site's contract is strict both
+          ways, so it must build the same tag as the API it reads; build-ref is
+          only the fallback.
         required: false
         type: boolean
         default: false
@@ -98,11 +99,15 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      # #1183: reads Deploy Prod's runs to find the deployed tag.
+      actions: read
     steps:
       # #959: this job runs only after the environment's reviewers approve,
-      # so the lookup here sees releases published while the run waited.
-      # `gh release view` with no tag is GitHub's "latest" release, which
-      # excludes drafts and prereleases.
+      # so the lookup here sees deploys that finished while the run waited.
+      # #1183: the tag is the one prod's API is running, the head of the
+      # latest successful Deploy Prod run (by update time, so a re-run that
+      # rolls back counts), not the latest release: the site-config contract
+      # is strict both ways, so a site built from another tag fails to parse.
       - name: Resolve the ref to build
         id: ref
         env:
@@ -110,17 +115,19 @@ jobs:
           GIVEN: ${{ inputs.build-ref }}
         run: |
           REF="$GIVEN"
-          if [ "${{ inputs.follow-latest-release }}" = "true" ]; then
-            LATEST=$(gh release view --repo "${{ github.repository }}" --json tagName --jq .tagName) \
-              || { echo "::error::Couldn't read the latest release to build"; exit 1; }
-            if [ -z "$LATEST" ]; then
-              echo "::error::No release to build"
+          if [ "${{ inputs.follow-deployed-release }}" = "true" ]; then
+            DEPLOYED=$(gh run list --repo "${{ github.repository }}" --workflow deploy-prod.yml \
+              --status success --limit 30 --json headBranch,updatedAt \
+              --jq 'sort_by(.updatedAt) | last | .headBranch // ""') \
+              || { echo "::error::Couldn't read the deployed release"; exit 1; }
+            if ! [[ "$DEPLOYED" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::No deployed release tag to build (got '$DEPLOYED')"
               exit 1
             fi
-            if [ "$LATEST" != "$GIVEN" ]; then
-              echo "::notice::$GIVEN was superseded while this run waited; building $LATEST"
+            if [ "$DEPLOYED" != "$GIVEN" ]; then
+              echo "::notice::Prod's API now runs $DEPLOYED (asked for $GIVEN); building $DEPLOYED"
             fi
-            REF="$LATEST"
+            REF="$DEPLOYED"
           fi
           echo "Building from release tag: $REF"
           echo "ref=$REF" >> "$GITHUB_OUTPUT"

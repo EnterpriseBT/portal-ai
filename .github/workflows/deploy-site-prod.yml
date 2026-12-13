@@ -5,10 +5,16 @@ name: Deploy Site (prod)
 # Two things make this different from the dev caller:
 #
 #   1. It NEVER builds from a branch. Prod publishes a released tag, so a
-#      merge to main can't reach the public site by accident. A dispatch,
-#      scheduled or manual run resolves the latest release tag instead, and
-#      re-resolves it after approval (#959), so a run that waited across a
-#      release builds the new one.
+#      merge to main can't reach the public site by accident. Every run
+#      builds the tag prod's API is running (the latest successful Deploy
+#      Prod), and re-resolves it after approval (#959), so a run that waited
+#      across a deploy or a rollback still matches the API.
+#
+# It starts after a successful Deploy Prod (#1183), not on the release
+# event itself: a release used to start this and the API deploy together,
+# so the site could read an API older than the contract it was built
+# against. The site-config contract is strict both ways, so the site and
+# the API must come from the same tag.
 #   2. It runs in the `prod` GitHub Environment, whose required reviewers
 #      are the human gate on a public deploy.
 #
@@ -21,8 +27,9 @@ name: Deploy Site (prod)
 # `prod` environment is applied inside the reusable workflow.
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Deploy Prod"]
+    types: [completed]
   repository_dispatch:
     types: [site-config-changed]
   schedule:
@@ -37,6 +44,13 @@ concurrency:
 jobs:
   # ── Gate: is prod wired up, and what do we build? ─────────────────
   resolve:
+    permissions:
+      contents: read
+      actions: read
+    # Only after a Deploy Prod that succeeded: a failed or cancelled API
+    # deploy must not publish a site built against the previous API. The
+    # other triggers carry no workflow_run payload, so they always pass.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-26.04
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
@@ -50,19 +64,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            REF="${{ github.event.release.tag_name }}"
-          else
-            # Dispatch or manual: publish whatever is currently released.
-            # Explicitly NOT `main` — unreleased work must not go public.
-            REF=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
-          fi
+          # #1183: build the tag prod's API is running, whichever event
+          # started this: the head of the latest successful Deploy Prod run,
+          # by update time so a re-run that rolls back counts. Not the latest
+          # release, which may still be deploying or rolled back, and never
+          # `main`. The contract is strict both ways, so the site must match.
+          REF=$(gh run list --repo "${{ github.repository }}" --workflow deploy-prod.yml \
+            --status success --limit 30 --json headBranch,updatedAt \
+            --jq 'sort_by(.updatedAt) | last | .headBranch // ""' 2>/dev/null || true)
 
-          if [ -z "$REF" ]; then
-            echo "::notice::No release exists yet — nothing to publish to production."
+          if ! [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::notice::No successful Deploy Prod yet — nothing to publish to production."
             echo "ref=" >> "$GITHUB_OUTPUT"
           else
-            echo "Building from release tag: $REF"
+            echo "Building from the deployed release tag: $REF"
             echo "ref=$REF" >> "$GITHUB_OUTPUT"
           fi
 
@@ -80,6 +95,10 @@ jobs:
 
   deploy:
     needs: resolve
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
     if: needs.resolve.outputs.ready == 'true'
     uses: ./.github/workflows/deploy-static-site.yml
     with:
@@ -98,12 +117,9 @@ jobs:
       # deliberately has none of its own (#383, #386).
       cert-stack: portalai-dev-dns-certs
       build-ref: ${{ needs.resolve.outputs.ref }}
-      # #959: every run waits on reviewers and may be approved after a newer
-      # release, so each builds the latest release as of approval, a release
-      # run included (its own tag is at most the latest by then). That also
-      # keeps a prerelease, or a release published without "make latest",
-      # off the public site.
-      follow-latest-release: true
+      # #959, #1183: every run waits on reviewers and may be approved after
+      # another deploy, so it builds the tag prod's API runs as of approval.
+      follow-deployed-release: true
       site-url: https://www.portalsai.io
       site-config-url: ${{ vars.PROD_SITE_CONFIG_URL }}
       app-url: https://app.portalsai.io

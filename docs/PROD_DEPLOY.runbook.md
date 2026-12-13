@@ -81,7 +81,7 @@ Notice: First deploy — creating the ECS service with DesiredCount=0 (ECR is em
 
 ## Activating `www.portalsai.io` (once, #386)
 
-The marketing site rides the same release event, through `deploy-site-prod.yml`. Until the **`PROD_SITE_CONFIG_URL` repository variable** is set, that workflow exits cleanly with a notice and publishes nothing — a deliberate gate so a fixture build can never reach the public site.
+The marketing site follows the release through `deploy-site-prod.yml`, which starts after a successful Deploy Prod (#1183) so it builds against the API it describes. Until the **`PROD_SITE_CONFIG_URL` repository variable** is set, that workflow exits cleanly with a notice and publishes nothing — a deliberate gate so a fixture build can never reach the public site.
 
 **Set that variable last.** It is a switch, not a prerequisite. Setting it early does not accelerate anything: the build's preflight fail-closes on unresolved contacts or empty tiers, so an early switch converts a clean no-op into a failing deploy.
 
@@ -104,7 +104,7 @@ gh variable set PROD_SITE_CONFIG_URL \
 
 ### The rebuild loop
 
-A prod config change republishes the site with no code change: `portalops vars set` on a `siteConfig` key — or `tier apply` — fires a `site-config-changed` repository dispatch, which re-runs `deploy-site-prod` against the latest release tag.
+A prod config change republishes the site with no code change: `portalops vars set` on a `siteConfig` key — or `tier apply` — fires a `site-config-changed` repository dispatch, which re-runs `deploy-site-prod` against the release tag prod's API is running (the latest successful Deploy Prod, #1183).
 
 - [ ] Prove it: `portalops vars set SUPPORT_EMAIL … --env prod --yes --confirm-prod`, then watch for the dispatched run. This needs the prod `github-dispatch-token`, and that path had never executed in **any** environment as of #384 — so prove it in app-dev first if you have not already.
 
@@ -150,7 +150,7 @@ Each omission is asserted by a test in `packages/devops-cli/src/__tests__/deploy
 - **The mail DNS stack.** `portalai-dns-email` is domain-wide — one zone, one set of MX records — and is deployed from the dev pipeline. A prod copy would fight it over the same records.
 - **Contact-address seeding.** `deploy-dev.yml` seeds `qa@` placeholders create-if-absent. #319 leaves prod fail-closed on purpose so a placeholder can never be published on the public site.
 - **A `tag-deploy` job.** Dev stamps a `dev-<timestamp>-<sha>` tag; under a release trigger the release tag already is the marker.
-- **The site stack.** `www.portalsai.io` belongs to `deploy-site-prod.yml`, off the same release event.
+- **The site stack.** `www.portalsai.io` belongs to `deploy-site-prod.yml`, which runs after a successful Deploy Prod.
 - **A `:latest` image tag.** Prod pushes only `prod-<sha>`. A mutable tag makes "what is running right now" unanswerable after the fact.
 
 ## Notes on the certificate

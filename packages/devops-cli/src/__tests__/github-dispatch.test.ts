@@ -71,17 +71,23 @@ describe("fireSiteRebuild", () => {
     });
   });
 
-  // ── case 2 — no token: one-line notice, never a throw ──────────────
+  // ── case 2 — no token: a warning naming the manual step, never a throw
 
-  it("prints a one-line notice and returns cleanly when GITHUB_TOKEN is unset", async () => {
+  // #1183: the prod site has no nightly rebuild, so "the nightly rebuild will
+  // pick this up" was untrue there. The warning names the command to run.
+  it("warns with the manual rebuild command and returns cleanly when GITHUB_TOKEN is unset", async () => {
     delete process.env.GITHUB_TOKEN;
 
     await expect(fireSiteRebuild("tier apply")).resolves.toBeUndefined();
 
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(stderr.join("")).toMatch(/GITHUB_TOKEN/);
-    // The notice must not read as a failure — the write itself succeeded.
-    expect(stderr.join("")).not.toMatch(/error/i);
+    const out = stderr.join("");
+    expect(out).toMatch(/^warning: .*GITHUB_TOKEN/);
+    expect(out).toContain('gh workflow run "Deploy Site (prod)"');
+    expect(out).toContain('"Deploy Site (dev)"');
+    expect(out).not.toMatch(/nightly/i);
+    // The warning must not read as a failure — the write itself succeeded.
+    expect(out).not.toMatch(/error/i);
   });
 
   // ── case 3 — HTTP 4xx is a warning, not an error ───────────────────

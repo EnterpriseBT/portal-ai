@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { TierCtaSchema } from "../models/tier.model.js";
+import {
+  AiConnectionTypeSchema,
+  AiModelRoleSchema,
+} from "../registries/ai-model-roles.js";
 
 /**
  * Public site-config contract (#311) — the wire shape of the anonymous
@@ -12,7 +16,10 @@ import { TierCtaSchema } from "../models/tier.model.js";
  * internals whose shape (#172/#214) must be free to move without breaking
  * a published static site. Schemas are STRICT so leakage of an internal
  * field is a contract-test failure, not a silent addition. New public
- * facts land as additive fields.
+ * facts land as required fields: the prod site builds from the release tag
+ * prod's API is running, after its deploy (#1183), so both sides share one
+ * contract. Strict parsing on the site means a mismatch either way fails
+ * the build, leaving the published site as it was.
  */
 
 /** Stripe-resolved display price (mirrors `BillingTierSchema.price`). */
@@ -22,6 +29,21 @@ export const PublicSitePriceSchema = z.strictObject({
   interval: z.enum(["month", "year"]),
 });
 export type PublicSitePrice = z.infer<typeof PublicSitePriceSchema>;
+
+/** One AI feature's models on a plan (#1183), default first, as the app's
+ *  Billing cards list them (`AiModelSelectionService.tierModels`). No
+ *  retirement dates: the app's model picker owns those. */
+export const PublicSiteRoleModelsSchema = z.strictObject({
+  role: AiModelRoleSchema,
+  models: z.array(
+    z.strictObject({
+      modelId: z.string().min(1),
+      displayName: z.string().min(1),
+      provider: AiConnectionTypeSchema,
+    })
+  ),
+});
+export type PublicSiteRoleModels = z.infer<typeof PublicSiteRoleModelsSchema>;
 
 /** One marketing pricing card. */
 export const PublicSiteTierSchema = z.strictObject({
@@ -45,15 +67,28 @@ export const PublicSiteTierSchema = z.strictObject({
   /** Custom roles and policies (`tiers.custom_rbac`, #622). The pricing page
    *  lists it on the cards that carry it (#615).
    *
-   *  Defaults to false when absent: the prod site deploy starts on the same
-   *  `release: published` as the API deploy and doesn't wait for it, so a
-   *  site build can read an API that predates these fields. Absent reads as
-   *  "not listed", never as a failed build. */
+   *  Defaults to false when absent, from when the prod site build raced the
+   *  API deploy (#615). Since #1183 it builds after the deploy; the default
+   *  stays so an older snapshot still parses. */
   customRbac: z.boolean().default(false),
   /** Advanced (SQL) curated-view filters (`tiers.advanced_view_filters`,
    *  #644). Listed on the cards that carry it (#615). Defaults like
    *  `customRbac`, for the same reason. */
   advancedViewFilters: z.boolean().default(false),
+  /** Seat cap; null = unlimited (`tiers.max_seats`, #584). */
+  seats: z.number().int().positive().nullable(),
+  /** Agent-turn caps (#498, #1227); null = no cap in that window. */
+  agentTurns: z.strictObject({
+    perMin: z.number().int().nonnegative().nullable(),
+    perDay: z.number().int().nonnegative().nullable(),
+  }),
+  /** Per AI feature, the models the plan offers on the platform's account,
+   *  default first (#1180). */
+  models: z.array(PublicSiteRoleModelsSchema),
+  /** The providers an org on this plan may run on its own accounts (#1181):
+   *  the plan's entitlement AND the install's policy, as Settings applies
+   *  it. Empty = not offered. */
+  ownProviderAccounts: z.array(AiConnectionTypeSchema),
   /** null ⇔ the tier has no Stripe price (the bespoke contact card). An
    *  unresolvable non-null price is a 503 upstream, never a null here —
    *  the split rule that keeps a Stripe outage from being published as a

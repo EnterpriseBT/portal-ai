@@ -22,10 +22,11 @@
 
 import type { PublicSiteConfigResponse } from "@portalai/core/contracts";
 import { TierCtaSchema } from "@portalai/core/models";
-import { ALWAYS_ENTITLED_PACKS } from "@portalai/core/registries";
 
 import { DbService } from "./db.service.js";
 import { StripeService } from "./stripe.service.js";
+import { TierService } from "./tier.service.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { createLogger } from "../utils/logger.util.js";
@@ -82,6 +83,10 @@ export class SiteConfigService {
             );
           }
         }
+        // #1183: the plan facts come through the same policy the app
+        // enforces and Billing shows, so the pricing page can't drift from it.
+        const policy = TierService.tierPolicyFromRow(row);
+        const { entitlements } = policy;
         return {
           slug: row.slug,
           displayName: row.displayName,
@@ -92,14 +97,27 @@ export class SiteConfigService {
             metered: row.meteredUnitsPerPeriod,
             expensive: row.expensiveUnitsPerPeriod,
           },
-          // #1050: as TierService resolves it, so the pricing page lists the
-          // always-entitled packs whatever the stored row says.
-          builtinToolpacks: [
-            ...new Set([...row.builtinToolpacks, ...ALWAYS_ENTITLED_PACKS]),
-          ],
-          customToolpacks: row.customToolpacks,
-          customRbac: row.customRbac,
-          advancedViewFilters: row.advancedViewFilters,
+          // #1050: with the always-entitled packs, whatever the row says.
+          builtinToolpacks: entitlements.builtinToolpacks,
+          customToolpacks: entitlements.customToolpacks,
+          customRbac: entitlements.customRbac,
+          advancedViewFilters: entitlements.advancedViewFilters,
+          seats: policy.maxSeats,
+          agentTurns: policy.agentTurns,
+          models: AiModelSelectionService.tierModels(
+            entitlements.allowedModels,
+            now
+          ).map(({ role, models }) => ({
+            role,
+            models: models.map(({ modelId, displayName, provider }) => ({
+              modelId,
+              displayName,
+              provider,
+            })),
+          })),
+          ownProviderAccounts: AiModelSelectionService.ownProviders(
+            entitlements.byoModelCredentials
+          ),
           price,
         };
       })
