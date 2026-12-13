@@ -40,7 +40,8 @@ export const TierCatalogEntrySchema = z.object({
   expensiveRatePerMin: z.number().int().nonnegative().nullable(),
   /** #498: un-charged agent-turn send ceiling (fixed UTC minute/day
    *  windows) — the fourth bound alongside the charge grid; null =
-   *  unlimited. Sized in docs/TIER_PRICING_MODEL.md. */
+   *  unlimited. Sized in docs/TIER_PRICING_MODEL.md; #1227 raised them
+   *  from #498's 3/9 · 5/13 · 10/26. */
   agentTurnsPerMin: z.number().int().nonnegative().nullable(),
   agentTurnsPerDay: z.number().int().nonnegative().nullable(),
   perToolCaps: PerToolCapsSchema.nullable(),
@@ -60,8 +61,9 @@ export const TierCatalogEntrySchema = z.object({
   /** #1177: extra models per role on the platform's account, beyond each
    *  role's default (always allowed). Plain ids: the model catalog is install
    *  config, so the API's tier-catalog-models test holds these against the
-   *  SaaS catalog. Each tier's costliest `agent` model sizes its turn caps
-   *  (docs/TIER_PRICING_MODEL.md). */
+   *  SaaS catalog. A tier's price covers its `agent` model mix
+   *  (docs/TIER_PRICING_MODEL.md §3); a turn is a turn whichever model
+   *  answers. */
   allowedModels: AllowedModelsSchema,
   /** #1177: whether orgs may run models on their own provider accounts. */
   byoModelCredentials: z.boolean(),
@@ -146,8 +148,8 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       meteredRatePerMin: 10,
       expensiveUnitsPerPeriod: 100,
       expensiveRatePerMin: 2,
-      agentTurnsPerMin: 3,
-      agentTurnsPerDay: 9,
+      agentTurnsPerMin: 5,
+      agentTurnsPerDay: 25,
       perToolCaps: null,
       selectable: true,
       builtinToolpacks: [
@@ -188,8 +190,8 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       meteredRatePerMin: 60,
       expensiveUnitsPerPeriod: 2_000,
       expensiveRatePerMin: 10,
-      agentTurnsPerMin: 5,
-      agentTurnsPerDay: 13,
+      agentTurnsPerMin: 10,
+      agentTurnsPerDay: 75,
       perToolCaps: null,
       selectable: true,
       // Every pack except visualize/gis (#495) — those two and custom
@@ -214,7 +216,7 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       customToolpacks: false,
       customRbac: false,
       advancedViewFilters: false,
-      // #1177: a cheaper agent model; caps stay sized at the Sonnet default.
+      // #1177: a cheaper agent model, in Plus's model mix (#1227).
       allowedModels: { agent: [CLAUDE_HAIKU] },
       byoModelCredentials: true,
       cta: "subscribe",
@@ -240,15 +242,16 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       meteredRatePerMin: 120,
       expensiveUnitsPerPeriod: 20_000,
       expensiveRatePerMin: 30,
-      agentTurnsPerMin: 10,
-      agentTurnsPerDay: 26,
+      agentTurnsPerMin: 20,
+      agentTurnsPerDay: 200,
       perToolCaps: null,
       selectable: true,
       builtinToolpacks: [...BuiltinToolpackSlugSchema.options],
       customToolpacks: true,
       customRbac: false,
       advancedViewFilters: true,
-      // #1177: adds Opus for the agent, so Pro's caps are priced at Opus.
+      // #1177: adds Opus for the agent, priced by its share of Pro's model
+      // mix (#1227).
       allowedModels: { agent: [CLAUDE_HAIKU, CLAUDE_OPUS] },
       byoModelCredentials: true,
       cta: "subscribe",

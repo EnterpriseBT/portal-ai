@@ -44,8 +44,8 @@ describe("TIER_CATALOG (#218)", () => {
       expensiveUnitsPerPeriod: 100,
       expensiveRatePerMin: 2,
       // #498: un-charged send ceiling — budgets from TIER_PRICING_MODEL.md.
-      agentTurnsPerMin: 3,
-      agentTurnsPerDay: 9,
+      agentTurnsPerMin: 5,
+      agentTurnsPerDay: 25,
       perToolCaps: null,
       selectable: true,
       // #495: entity_management on the free tier is deliberate — its sync
@@ -75,8 +75,8 @@ describe("TIER_CATALOG (#218)", () => {
       displayName: "Plus",
       meteredUnitsPerPeriod: 3_000,
       expensiveUnitsPerPeriod: 2_000,
-      agentTurnsPerMin: 5,
-      agentTurnsPerDay: 13,
+      agentTurnsPerMin: 10,
+      agentTurnsPerDay: 75,
       selectable: true,
       // #495: every pack except visualize/gis — those two plus custom
       // toolpacks are Pro's exclusives; the rest are own-compute and
@@ -135,8 +135,8 @@ describe("TIER_CATALOG (#218)", () => {
       meteredRatePerMin: 120,
       expensiveUnitsPerPeriod: 20_000,
       expensiveRatePerMin: 30,
-      agentTurnsPerMin: 10,
-      agentTurnsPerDay: 26,
+      agentTurnsPerMin: 20,
+      agentTurnsPerDay: 200,
       perToolCaps: null,
       selectable: true,
       builtinToolpacks: [...BuiltinToolpackSlugSchema.options],
@@ -300,6 +300,30 @@ describe("no self-serve tier has an unlimited allocation (#325)", () => {
       expect(tier.agentTurnsPerDay).not.toBeNull();
     }
   );
+
+  // #1227: the caps were raised on a projection of cost and usage
+  // (docs/TIER_PRICING_MODEL.md §3–§6). Agent turns are never an upsell
+  // lever, so a retune may raise them but never drop below #498's.
+  it.each([
+    ["standard", 3, 9],
+    ["plus", 5, 13],
+    ["pro", 10, 26],
+  ] as [string, number, number][])(
+    "never drops %s's agent-turn caps below #498's",
+    (slug, perMin, perDay) => {
+      const tier = TIER_CATALOG_BY_SLUG.get(slug)!;
+      expect(tier.agentTurnsPerMin!).toBeGreaterThanOrEqual(perMin);
+      expect(tier.agentTurnsPerDay!).toBeGreaterThanOrEqual(perDay);
+    }
+  );
+
+  it("scales the agent-turn caps strictly with tier", () => {
+    const by = (slug: string) => TIER_CATALOG_BY_SLUG.get(slug)!;
+    for (const field of ["agentTurnsPerMin", "agentTurnsPerDay"] as const) {
+      expect(by("standard")[field]!).toBeLessThan(by("plus")[field]!);
+      expect(by("plus")[field]!).toBeLessThan(by("pro")[field]!);
+    }
+  });
 
   it("scales the expensive class strictly with tier", () => {
     // The Portal-paid class (Tavily, Mapbox). Ascending is what makes the
