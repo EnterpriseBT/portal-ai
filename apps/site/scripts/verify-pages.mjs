@@ -93,9 +93,7 @@ for (const page of pages) {
   }
 
   // ── canonical, self-referencing ────────────────────────────────────
-  const canonical = html.match(
-    /<link\s+rel="canonical"\s+href="([^"]*)"/
-  )?.[1];
+  const canonical = html.match(/<link\s+rel="canonical"\s+href="([^"]*)"/)?.[1];
   if (!canonical) {
     fail(`${route}: missing canonical link`);
   } else {
@@ -113,7 +111,8 @@ for (const page of pages) {
 
   // ── exactly one h1 ─────────────────────────────────────────────────
   const h1Count = (html.match(/<h1[\s>]/g) ?? []).length;
-  if (h1Count !== 1) fail(`${route}: expected exactly one <h1>, found ${h1Count}`);
+  if (h1Count !== 1)
+    fail(`${route}: expected exactly one <h1>, found ${h1Count}`);
 
   // ── skip link reaches a focusable main (#798) ─────────────────────
   // A skip link whose target can't take focus leaves focus on <body>, and
@@ -261,6 +260,14 @@ if (!pricing) {
   if (figures < cards) {
     fail(
       `/pricing/: ${cards} cards but only ${figures} price figures — a tier rendered without an amount or a contact card`
+    );
+  }
+  // #1183: every card states its plan's agent-turn caps from the snapshot.
+  const turns = (pricing.html.match(/<dt[^>]*>Agent turns<\/dt>/g) ?? [])
+    .length;
+  if (turns < cards) {
+    fail(
+      `/pricing/: ${cards} cards but only ${turns} agent-turn rows — a tier rendered without its plan facts`
     );
   }
 }
