@@ -143,19 +143,21 @@ const credit = (value: number | null) =>
             )}
 
             {/* #1183: the full lists grow with the catalog, so they live in
-              a dialog the card opens. The popover API opens it with no
-              script (the site ships none); Escape and a click outside close
-              it, and focus returns to the button. */}
+              a dialog the card opens. An Invoker Command opens it as a modal
+              with no script (the site ships none): focus stays inside until
+              it closes, Escape or a click outside closes it, and focus
+              returns to the button. */}
             <button
               type="button"
               class="link-button"
-              popovertarget={`plan-${tier.slug}`}
+              commandfor={`plan-${tier.slug}`}
+              command="show-modal"
             >
               View plan details
             </button>
             <dialog
               id={`plan-${tier.slug}`}
-              popover
+              closedby="any"
               class="plan-dialog"
               aria-labelledby={`plan-${tier.slug}-title`}
             >
@@ -166,8 +168,8 @@ const credit = (value: number | null) =>
                 <button
                   type="button"
                   class="plan-dialog__close"
-                  popovertarget={`plan-${tier.slug}`}
-                  popovertargetaction="hide"
+                  commandfor={`plan-${tier.slug}`}
+                  command="close"
                   aria-label="Close"
                 >
                   ×
@@ -344,7 +346,9 @@ const credit = (value: number | null) =>
       width: min(36rem, calc(100% - var(--space-unit) * 4));
       max-height: 85vh;
       overflow: auto;
-      padding: calc(var(--space-unit) * 3);
+      /* The header pads the top itself, so it can stay pinned while the
+         lists scroll and the close button is always in reach. */
+      padding: 0 calc(var(--space-unit) * 3) calc(var(--space-unit) * 3);
       border: 1px solid var(--color-divider);
       border-radius: var(--radius-base);
       background: var(--color-background-paper);
@@ -356,6 +360,11 @@ const credit = (value: number | null) =>
     }
 
     .plan-dialog__header {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      padding: calc(var(--space-unit) * 3) 0 var(--space-unit);
+      background: var(--color-background-paper);
       display: flex;
       align-items: flex-start;
       justify-content: space-between;

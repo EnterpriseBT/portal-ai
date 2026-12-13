@@ -265,12 +265,19 @@ if (!pricing) {
   // #1183: every card states its plan's agent-turn caps from the snapshot.
   const turns = (pricing.html.match(/<dt[^>]*>Agent turns<\/dt>/g) ?? [])
     .length;
-  // #1183: each card's full lists live in its details dialog.
-  const dialogs = (pricing.html.match(/<dialog\b[^>]*\bpopover\b/g) ?? [])
-    .length;
-  if (dialogs < cards) {
+  // #1183: each card's full lists live in its details dialog, opened as a
+  // MODAL (an Invoker Command, no script) so focus can't wander behind its
+  // backdrop. A popover dialog isn't modal, so it's refused.
+  const dialogs = (pricing.html.match(/<dialog\b/g) ?? []).length;
+  const openers = (pricing.html.match(/\bcommand="show-modal"/g) ?? []).length;
+  if (dialogs < cards || openers < dialogs) {
     fail(
-      `/pricing/: ${cards} cards but only ${dialogs} plan-details dialogs — a card can't show its toolpacks and models`
+      `/pricing/: ${cards} cards, ${dialogs} plan-details dialogs and ${openers} modal openers — every card needs a dialog that opens as a modal`
+    );
+  }
+  if (/<dialog\b[^>]*\bpopover\b/.test(pricing.html)) {
+    fail(
+      '/pricing/: a plan-details dialog is a popover, which isn\'t modal — open it with command="show-modal"'
     );
   }
   // #1183: a contact card names in-cluster models, and links to where that

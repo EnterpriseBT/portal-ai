@@ -61,7 +61,7 @@ Two acceptance criteria changed during review, and the steps below test the ship
 - [ ] Press Escape. The dialog closes and focus returns to that card's **View plan details** button. Open it again and select the close (×) button: it closes the same way.
 - [ ] On the Enterprise card's dialog, AI models show the generic contact line instead of a model list.
 - [ ] Toggle the site theme to dark and reopen a dialog. The chips, icons, logos and backdrop are all legible, and no logo disappears against the dark background. — manual (visual)
-- [ ] View the page source (`curl -s localhost:3002/pricing/ | grep -c '<script'`). The site still ships no script beyond the theme toggle: the dialog opens through `popovertarget`.
+- [ ] View the page source (`curl -s localhost:3002/pricing/ | grep -c '<script'`). The site still ships no script beyond the theme toggle: the dialog opens as a modal through `command="show-modal"`.
 
 ## §4 — Settings → Billing (`http://localhost:3000/settings?tab=billing`)
 

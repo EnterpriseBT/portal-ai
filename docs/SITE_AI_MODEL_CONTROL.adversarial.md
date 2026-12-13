@@ -55,7 +55,7 @@ Steps tagged `— backend` are API, DB, build or CI probes. Steps tagged `— ma
 
 ## §6 — Misuse sequences (the dialogs)
 
-- [ ] Open the Standard dialog on `/pricing/`, then press Tab repeatedly. Focus stays within the open dialog's controls, or closes it as a light-dismiss popover would. It never lands on a control hidden behind the backdrop while the dialog still covers it.
+- [ ] Open the Standard dialog on `/pricing/`, then press Tab repeatedly. Focus stays within the open dialog's controls. It never lands on a control hidden behind the backdrop while the dialog still covers it.
 - [ ] Open one card's dialog, then select another card's **View plan details** through the backdrop (click where it would be). Either nothing happens or the first closes. Two dialogs are never open and stacked at once.
 - [ ] Open a dialog, then use browser Back and Forward. The page stays usable and no dialog is stuck open with a dead close button.
 - [ ] Turn JavaScript off in the browser (or `curl` the page). The cards' headline facts are all present in the HTML, and the dialog content is in the page source. Nothing a buyer needs is behind script. — manual
