@@ -6,7 +6,8 @@
 import { jest } from "@jest/globals";
 import type { BillingTier } from "@portalai/core/contracts";
 
-const { expectNoAxeViolations, render, screen } = await import("./test-utils");
+const { expectNoAxeViolations, render, screen, waitFor, within } =
+  await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { TierCardUI } = await import("../components/TierCard.component");
 import { SUPPORT_MAILTO } from "../utils/contact.util";
@@ -115,31 +116,31 @@ describe("TierCardUI — subscribe", () => {
     expect(subscribe).toBeEnabled();
   });
 
-  it("folds toolpacks and AI models behind a Show link (#1180)", async () => {
+  // #1183: the lists grow with the catalog, so they open in a dialog
+  // rather than expanding the card.
+  it("opens the plan's toolpacks and AI models in a dialog", async () => {
     const user = userEvent.setup();
     const { container } = render(<TierCardUI {...base} tier={subscribeTier} />);
     expect(screen.queryByText(/Data Query/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Portal agent:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
-    const toggle = screen.getByRole("button", {
-      name: "Show toolpacks and AI models",
+    await user.click(screen.getByRole("button", { name: "View plan details" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Pro plan details",
     });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await user.click(toggle);
-
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveAccessibleName("Hide toolpacks and AI models");
-    expect(screen.getByText(/Data Query/)).toBeInTheDocument();
-    expect(screen.getByText(/AI providers:/).parentElement).toHaveTextContent(
-      "AI providers: Anthropic"
-    );
-    expect(screen.getByText(/Portal agent:/).parentElement).toHaveTextContent(
-      "Portal agent: Claude Sonnet 4.6 (default), Claude Haiku 4.5"
-    );
+    expect(
+      within(within(dialog).getByRole("list", { name: "Toolpacks" })).getByText(
+        "Data Query"
+      )
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Claude Sonnet 4.6 (default), Claude Haiku 4.5")
+    ).toBeInTheDocument();
     await expectNoAxeViolations(container);
 
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("#691: hides Subscribe without billing.manage", () => {
@@ -284,8 +285,10 @@ describe("TierCardUI — none (free default)", () => {
     expect(screen.getByText("Free")).toBeInTheDocument();
     // Free default: grid shown, but no action affordance.
     expect(screen.getByText(/Metered tools:/)).toBeInTheDocument();
-    // The only button is the details toggle (#1180); no plan action.
-    expect(screen.getByRole("button")).toHaveAttribute("aria-expanded");
+    // The only button opens the plan's details (#1183); no plan action.
+    expect(screen.getByRole("button")).toHaveAccessibleName(
+      "View plan details"
+    );
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     // No blurb paragraph (description is null).
     expect(screen.queryByText("Tailored to Acme.")).not.toBeInTheDocument();

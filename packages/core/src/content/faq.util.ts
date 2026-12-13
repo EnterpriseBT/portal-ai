@@ -121,7 +121,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "Which AI models does my plan include?",
     answer:
-      "Every plan includes a standard model for each AI feature, and higher plans add more models to choose from; Enterprise plans include every model we offer. Each plan's models are listed on the Pricing page, and on its card in Settings → Billing: open “Show toolpacks and AI models” on the card. A self-hosted installation uses the models its administrator configures. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
+      "Every plan includes a standard model for each AI feature, and higher plans add more models to choose from; Enterprise plans include every model we offer. Each plan's models are listed on the Pricing page and in Settings → Billing: select “View plan details” on a plan's card. A self-hosted installation uses the models its administrator configures. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Plan Entitlement", "Subscription Plan", "Portal"],
     aliases: [

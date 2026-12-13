@@ -1,5 +1,4 @@
-import { BUILTIN_TOOLPACK_BY_SLUG } from "@portalai/core/registries";
-import { formatProviderNames } from "@portalai/core/utils";
+import type { AiConnectionType } from "@portalai/core/registries";
 
 import type { BillingTier } from "@portalai/core/contracts";
 
@@ -87,16 +86,10 @@ export const collapseContactTiers = (tiers: BillingTier[]): BillingTier[] => {
   });
 };
 
-/** Built-in toolpack entitlement slugs → human pack display names. An unknown
- *  slug (a pack shipping in a later deploy) falls through to the raw slug. */
-export const entitlementPackNames = (slugs: string[]): string[] => {
-  const bySlug = BUILTIN_TOOLPACK_BY_SLUG as Record<
-    string,
-    { name: string } | undefined
-  >;
-  return slugs.map((s) => bySlug[s]?.name ?? s);
-};
-
-/** #1180: the providers serving a plan's models, each named once. */
-export const tierProviderNames = (models: BillingTier["models"]): string[] =>
-  formatProviderNames(models.flatMap((r) => r.models.map((m) => m.provider)));
+/** #1180: the providers serving a plan's models, each once, in first-seen
+ *  order; the card draws each with its mark (#1183). */
+export const tierProviders = (
+  models: BillingTier["models"]
+): AiConnectionType[] => [
+  ...new Set(models.flatMap((r) => r.models.map((m) => m.provider))),
+];

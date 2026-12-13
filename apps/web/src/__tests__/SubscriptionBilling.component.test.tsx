@@ -376,9 +376,9 @@ describe("SubscriptionBillingUI — managed", () => {
       .getByRole("heading", { name: "X Enterprise" })
       .closest("[class*='MuiPaper'], [class*='MuiCard']") as HTMLElement;
     expect(card).toBeTruthy();
-    // The only button is the details toggle (#1180); no plan action.
+    // The only button opens the plan's details (#1183); no plan action.
     expect(within(card).getByRole("button")).toHaveAccessibleName(
-      "Show toolpacks"
+      "View plan details"
     );
     expect(within(card).queryByRole("link")).not.toBeInTheDocument();
   });

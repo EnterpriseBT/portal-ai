@@ -546,6 +546,7 @@ describe("Which AI models does my plan include?", () => {
     expect(answer()).not.toMatch(/\b(Sonnet|Opus|Haiku)\b/);
     expect(answer()).toContain("Pricing page");
     expect(answer()).toContain("Settings → Billing");
+    expect(answer()).toContain("View plan details");
     expect(answer()).toContain("Settings → Organization → AI models");
   });
 });
