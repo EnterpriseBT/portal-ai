@@ -154,6 +154,39 @@ describe("sanitizeError — DB-error PII redaction (#540)", () => {
     ).not.toContain(CUSTOMER_VALUE);
   });
 
+  // #1243: pino-http wraps the `err` serializer, so in a request ours receives
+  // pino's standard-serialized copy, which keeps the original on `raw`.
+  it("sanitizes the original error behind pino's standard-serialized copy", () => {
+    const original = Object.assign(new Error("token expired"), {
+      statusCode: 403,
+    });
+    const copy = pino.stdSerializers.err(original);
+    const out = sanitizeError(copy) as Record<string, unknown>;
+    expect(out.type).toBe("Error");
+    expect(out.message).toBe("token expired");
+    expect(out.statusCode).toBe(403);
+    expect(typeof out.stack).toBe("string");
+  });
+
+  it("still reduces a DB error reached through pino's copy", () => {
+    const pg = Object.assign(new Error(`invalid input: "${CUSTOMER_VALUE}"`), {
+      name: "PostgresError",
+      code: "22P02",
+      detail: `Key (email)=(${CUSTOMER_VALUE})`,
+    });
+    const out = sanitizeError(pino.stdSerializers.err(pg));
+    expect((out as Record<string, unknown>).message).toBe(
+      "Database error (22P02)"
+    );
+    expect(JSON.stringify(out)).not.toContain(CUSTOMER_VALUE);
+  });
+
+  it("doesn't unwrap a thrown plain object's own `raw` field", () => {
+    expect(sanitizeError({ raw: new Error(CUSTOMER_VALUE) })).toEqual({
+      type: "object",
+    });
+  });
+
   it("wires into pino under both the `err` and `error` keys", async () => {
     const lines: string[] = [];
     const stream = new Writable({
