@@ -9,6 +9,10 @@ const mockFindOrgById = jest.fn<() => Promise<unknown>>();
 const mockFindColumnDefs = jest.fn<() => Promise<unknown[]>>();
 const mockFindStationToolpacks = jest.fn<() => Promise<unknown[]>>();
 // #1050: the plan's display name, read off the org's tier row.
+// #1232: a view's explicit projection; none (the default) shows every column.
+const mockFindViewProjection = jest
+  .fn<() => Promise<{ fieldMappingId: string }[]>>()
+  .mockResolvedValue([]);
 const mockFindTierBySlug = jest
   .fn<() => Promise<unknown>>()
   .mockResolvedValue({ slug: "standard", displayName: "Standard" });
@@ -21,6 +25,9 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
       columnDefinitions: { findByOrganizationId: mockFindColumnDefs },
       stationToolpacks: { findByStationId: mockFindStationToolpacks },
       tiers: { findBySlug: mockFindTierBySlug },
+      curatedViewFieldMappings: {
+        findByCuratedViewId: mockFindViewProjection,
+      },
     },
   },
 }));
@@ -61,6 +68,8 @@ jest.unstable_mockModule("../../services/portal.service.js", () => ({
 // #648: scopeEntityGroupsToEntities is imported from its own util (not the
 // mocked portal.service), so the tool test exercises the REAL scoping.
 
+// Mocked so importing the tool loads no real cache; the tool reads column
+// names from the granted views, never from the cache directly.
 const mockWideTableStatementCacheGet = jest.fn<
   () => Promise<{
     columns: { columnName: string; normalizedKey: string }[];
@@ -271,12 +280,6 @@ describe("StationContextTool", () => {
         slug: "rest-api",
       },
     ]);
-    mockWideTableStatementCacheGet.mockResolvedValue({
-      columns: [
-        { columnName: "c_id", normalizedKey: "id" },
-        { columnName: "c_address", normalizedKey: "address" },
-      ],
-    });
     mockResolveEntityCapabilities.mockResolvedValue({
       "ent-parcels": { read: true, write: true, push: false },
     });
@@ -430,19 +433,25 @@ describe("StationContextTool", () => {
     expect(result.connectorInstances).toBeUndefined();
   });
 
-  it("attaches wideColumnName per column from the wide-table cache", async () => {
+  it("attaches wideColumnName per column from the granted view's columns", async () => {
     const result = (await exec()) as {
       entities: Array<{
         key: string;
-        columns: Array<{ key: string; wideColumnName: string | null }>;
+        columns: Array<{
+          normalizedKey: string;
+          wideColumnName: string | null;
+        }>;
       }>;
     };
     const parcels = result.entities.find((e) => e.key === "parcels")!;
     expect(parcels.columns).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ key: "id", wideColumnName: "c_id" }),
         expect.objectContaining({
-          key: "address",
+          normalizedKey: "id",
+          wideColumnName: "c_id",
+        }),
+        expect.objectContaining({
+          normalizedKey: "address",
           wideColumnName: "c_address",
         }),
       ])
@@ -453,29 +462,301 @@ describe("StationContextTool", () => {
     const result = (await exec()) as {
       entities: Array<{
         key: string;
-        columns: Array<{ key: string; type: string; srid: number | null }>;
+        columns: Array<{
+          normalizedKey: string;
+          type: string;
+          srid: number | null;
+        }>;
       }>;
     };
     const parcels = result.entities.find((e) => e.key === "parcels")!;
-    const boundary = parcels.columns.find((c) => c.key === "boundary")!;
+    const boundary = parcels.columns.find(
+      (c) => c.normalizedKey === "boundary"
+    )!;
     expect(boundary.type).toBe("geometry");
     expect(boundary.srid).toBe(4326);
-    const address = parcels.columns.find((c) => c.key === "address")!;
+    const address = parcels.columns.find((c) => c.normalizedKey === "address")!;
     expect(address.srid).toBeNull();
   });
 
-  it("falls back to wideColumnName: null when the wide table isn't provisioned", async () => {
-    mockWideTableStatementCacheGet.mockRejectedValueOnce(
-      new Error("table missing")
-    );
-    const result = (await exec({ entityKeys: ["parcels"] })) as {
+  // #1232 smoke walk: a column's `key` is its column definition's key
+  // (`enum`), while its SQL column comes from the field mapping's normalized
+  // key (`c_category`). Looking the name up by `key` returned null whenever the
+  // two differed, and the agent then built `c_enum` itself.
+  it("names the SQL column from the field mapping, not the column definition's key", async () => {
+    const entity = {
+      id: "ent-products",
+      key: "products",
+      label: "Products",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "enum",
+          label: "Enum",
+          type: "enum",
+          columnDefinitionId: "cd-enum",
+          fieldMappingId: "fm-category",
+          sourceField: "category",
+        },
+        {
+          key: "currency",
+          label: "Currency",
+          type: "currency",
+          columnDefinitionId: "cd-currency",
+          fieldMappingId: "fm-price",
+          sourceField: "price",
+        },
+      ],
+    };
+    mockLoadStation.mockResolvedValue({ entities: [entity], entityGroups: [] });
+    mockResolveGrantedViewColumns.mockResolvedValue({
+      set: { canPerformAny: () => true, can: () => true },
+      views: [
+        {
+          view: {
+            id: "view-products",
+            key: "products",
+            label: "Products",
+            connectorEntityId: entity.id,
+          },
+          columns: [
+            {
+              fieldMappingId: "fm-category",
+              columnName: "c_category",
+              normalizedKey: "category",
+            },
+            {
+              fieldMappingId: "fm-price",
+              columnName: "c_price",
+              normalizedKey: "price",
+            },
+          ],
+        },
+      ],
+    });
+    const result = (await exec({ include: ["entities"] })) as {
       entities: Array<{
-        columns: Array<{ wideColumnName: string | null }>;
+        columns: Array<{ key: string; wideColumnName: string | null }>;
       }>;
     };
-    expect(
-      result.entities[0].columns.every((c) => c.wideColumnName === null)
-    ).toBe(true);
+    expect(result.entities[0].columns).toEqual([
+      expect.objectContaining({
+        normalizedKey: "category",
+        wideColumnName: "c_category",
+      }),
+      expect.objectContaining({
+        normalizedKey: "price",
+        wideColumnName: "c_price",
+      }),
+    ]);
+  });
+
+  // Sweep after the #1232 smoke walk: the column definition's `key` (`enum`)
+  // is the name of no input. Record data, view projections and geocode
+  // columns all take the field mapping's `normalizedKey`, so that is the key
+  // given, and the definition's is not.
+  it("gives each column the field mapping's normalizedKey and no definition key", async () => {
+    const result = (await exec()) as {
+      entities: Array<{ columns: Array<Record<string, unknown>> }>;
+    };
+    const columns = result.entities.flatMap((e) => e.columns);
+    expect(columns.length).toBeGreaterThan(0);
+    for (const c of columns) {
+      expect(typeof c.normalizedKey).toBe("string");
+      expect(c).not.toHaveProperty("key");
+    }
+  });
+
+  // #1232 review: an entity with mappings whose wide table hasn't been
+  // reconciled resolves no view columns. Listing nothing left the agent no
+  // key the record tools accept, so a mapped column the view shows is listed
+  // by its normalizedKey with a null wideColumnName; one the view's own
+  // projection leaves out stays unlisted.
+  describe("a mapped column not in the SQL table yet", () => {
+    const entity = {
+      id: "ent-sites",
+      key: "sites",
+      label: "Sites",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "text",
+          normalizedKey: "street_address",
+          label: "Street address",
+          type: "string",
+          columnDefinitionId: "cd-text",
+          fieldMappingId: "fm-address",
+          sourceField: "address",
+        },
+        {
+          key: "geometry",
+          normalizedKey: "location",
+          label: "Location",
+          type: "geometry",
+          columnDefinitionId: "cd-geo",
+          fieldMappingId: "fm-location",
+          sourceField: "location",
+        },
+      ],
+    };
+    const view = {
+      id: "view-sites",
+      key: "sites",
+      label: "Sites",
+      connectorEntityId: entity.id,
+    };
+    type Out = {
+      entities: Array<{
+        columns: Array<{
+          normalizedKey: string;
+          wideColumnName: string | null;
+        }>;
+      }>;
+    };
+
+    beforeEach(() => {
+      mockLoadStation.mockResolvedValue({
+        entities: [entity],
+        entityGroups: [],
+      });
+      mockResolveGrantedViewColumns.mockResolvedValue({
+        set: { canPerformAny: () => true, can: () => true },
+        views: [
+          {
+            view,
+            columns: [
+              {
+                fieldMappingId: "fm-address",
+                columnName: "c_street_address",
+                normalizedKey: "street_address",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it("is listed by its normalizedKey with a null wideColumnName", async () => {
+      const result = (await exec({ include: ["entities"] })) as Out;
+      expect(result.entities[0].columns).toEqual([
+        expect.objectContaining({
+          normalizedKey: "street_address",
+          wideColumnName: "c_street_address",
+        }),
+        expect.objectContaining({
+          normalizedKey: "location",
+          wideColumnName: null,
+        }),
+      ]);
+    });
+
+    it("stays unlisted when the view's projection leaves it out", async () => {
+      mockFindViewProjection.mockResolvedValueOnce([
+        { fieldMappingId: "fm-address" },
+      ]);
+      const result = (await exec({ include: ["entities"] })) as Out;
+      expect(result.entities[0].columns.map((c) => c.normalizedKey)).toEqual([
+        "street_address",
+      ]);
+    });
+  });
+
+  it("names every listed column's SQL column once its table has it", async () => {
+    const result = (await exec()) as {
+      entities: Array<{ columns: Array<{ wideColumnName: string | null }> }>;
+    };
+    const columns = result.entities.flatMap((e) => e.columns);
+    expect(columns.length).toBeGreaterThan(0);
+    expect(columns.every((c) => typeof c.wideColumnName === "string")).toBe(
+      true
+    );
+  });
+
+  // #1232 re-walk: a view keyed `smoke_1232_sites_view` over the entity
+  // `smoke_1232_sites`. Asked for the entity's key, station_context returned
+  // no entity and said nothing, and the agent told the user a geometry
+  // mapping the entity has didn't exist. Either key finds the entity, each
+  // entity says both, and a key that finds nothing is named back.
+  describe("entityKeys when the view key differs from the entity's", () => {
+    const sites = {
+      id: "ent-sites",
+      key: "smoke_sites",
+      label: "Sites",
+      connectorInstanceId: "ci-1",
+      columns: [
+        {
+          key: "geometry",
+          label: "Geometry",
+          type: "geometry",
+          columnDefinitionId: "cd-geom",
+          fieldMappingId: "fm-geom",
+          sourceField: "geometry",
+        },
+      ],
+    };
+    beforeEach(() => {
+      mockLoadStation.mockResolvedValue({
+        entities: [sites],
+        entityGroups: [],
+      });
+      mockResolveGrantedViewColumns.mockResolvedValue({
+        set: { canPerformAny: () => true, can: () => true },
+        views: [
+          {
+            view: {
+              id: "view-sites",
+              key: "smoke_sites_view",
+              label: "Sites view",
+              connectorEntityId: sites.id,
+            },
+            columns: [
+              {
+                fieldMappingId: "fm-geom",
+                columnName: "c_geometry",
+                normalizedKey: "geometry",
+              },
+            ],
+          },
+        ],
+      });
+    });
+
+    it.each([["smoke_sites_view"], ["smoke_sites"]])(
+      "finds the entity by %s, naming both keys",
+      async (asked) => {
+        const result = (await exec({
+          entityKeys: [asked],
+          include: ["entities"],
+        })) as {
+          entities: Array<{ key: string; entityKey: string }>;
+          unmatchedEntityKeys?: string[];
+        };
+        expect(result.entities).toEqual([
+          expect.objectContaining({
+            key: "smoke_sites_view",
+            entityKey: "smoke_sites",
+          }),
+        ]);
+        expect(result.unmatchedEntityKeys).toBeUndefined();
+      }
+    );
+
+    it("names a key that matched nothing, with the keys that exist", async () => {
+      const result = (await exec({
+        entityKeys: ["smoke_sites", "nope"],
+        include: ["entities"],
+      })) as {
+        entities: unknown[];
+        unmatchedEntityKeys?: string[];
+        availableEntityKeys?: string[];
+      };
+      expect(result.entities).toHaveLength(1);
+      expect(result.unmatchedEntityKeys).toEqual(["nope"]);
+      expect(result.availableEntityKeys).toEqual([
+        "smoke_sites_view",
+        "smoke_sites",
+      ]);
+    });
   });
 
   it("narrows the entities array when `entityKeys` is supplied", async () => {
@@ -535,20 +816,31 @@ describe("StationContextTool", () => {
             connectorEntityId: "ent-parcels",
           },
           columns: [
-            { fieldMappingId: "fm-id", columnName: "c_id" },
-            { fieldMappingId: "fm-addr", columnName: "c_address" },
+            {
+              fieldMappingId: "fm-id",
+              columnName: "c_id",
+              normalizedKey: "id",
+            },
+            {
+              fieldMappingId: "fm-addr",
+              columnName: "c_address",
+              normalizedKey: "address",
+            },
           ],
         },
       ],
     });
 
     const result = (await exec({ include: ["entities"] })) as {
-      entities: Array<{ key: string; columns: Array<{ key: string }> }>;
+      entities: Array<{
+        key: string;
+        columns: Array<{ normalizedKey: string }>;
+      }>;
     };
 
     expect(result.entities).toHaveLength(1);
     expect(result.entities[0].key).toBe("parcels");
-    expect(result.entities[0].columns.map((c) => c.key)).toEqual([
+    expect(result.entities[0].columns.map((c) => c.normalizedKey)).toEqual([
       "id",
       "address",
     ]);

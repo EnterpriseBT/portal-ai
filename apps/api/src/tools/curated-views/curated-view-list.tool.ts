@@ -40,7 +40,7 @@ export class CuratedViewListTool extends Tool<typeof InputSchema> {
   slug = "curated_view_list";
   name = "curated_view_list";
   description =
-    "Lists the curated views the user can read, sorted by label, each with its id, key, label, entity, whether it filters rows or selects columns, and what the user may do to it (capabilities). Use this to find a view's id before reading, editing, deleting or sharing it.";
+    "Lists the curated views the user can read, by label, with id, key, label, entity, whether it filters rows or selects columns, and the user's capabilities on it. Use it to find a view's id before reading, editing, deleting or sharing it.";
 
   get schema() {
     return InputSchema;

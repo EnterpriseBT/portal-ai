@@ -5,6 +5,7 @@ import {
   ProbeEndpointDraftRequestBodySchema,
   SuggestTransformRequestBodySchema,
   SuggestTransformResponseSchema,
+  DiscoverColumnsResultSchema,
 } from "../../contracts/api-connector.contract.js";
 
 // ── Suggest-transform request body ───────────────────────────────────
@@ -95,12 +96,29 @@ describe("SuggestTransformRequestBodySchema", () => {
 // ── Suggest-transform response ───────────────────────────────────────
 
 describe("SuggestTransformResponseSchema", () => {
+  // #1179: every suggestion names the model that wrote it.
+  const model = {
+    modelId: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    account: "platform",
+  };
+
   it("accepts a success response with warning: null", () => {
     const result = SuggestTransformResponseSchema.safeParse({
       expression: "data.items",
       warning: null,
+      model,
     });
     expect(result.success).toBe(true);
+  });
+
+  it("requires the model (#1179)", () => {
+    expect(
+      SuggestTransformResponseSchema.safeParse({
+        expression: "data.items",
+        warning: null,
+      }).success
+    ).toBe(false);
   });
 
   it("accepts a success response with a validation-failed warning", () => {
@@ -110,6 +128,7 @@ describe("SuggestTransformResponseSchema", () => {
         kind: "validation-failed",
         message: "the expression returned 0 records",
       },
+      model,
     });
     expect(result.success).toBe(true);
     if (result.success) {
@@ -279,6 +298,34 @@ describe("GraphQL endpoints in the request contracts (#1164)", () => {
     expect(
       PatchApiEndpointRequestBodySchema.safeParse({
         config: { graphql: { query: "query { viewer { id } }" } },
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe("DiscoverColumnsResultSchema (#1180)", () => {
+  const base = {
+    columns: [],
+    source: "live" as const,
+    recordsScanned: 0,
+    degradation: null,
+  };
+
+  it("requires the models the field matcher ran on, which may be none", () => {
+    expect(DiscoverColumnsResultSchema.safeParse(base).success).toBe(false);
+    expect(
+      DiscoverColumnsResultSchema.safeParse({ ...base, models: [] }).success
+    ).toBe(true);
+    expect(
+      DiscoverColumnsResultSchema.safeParse({
+        ...base,
+        models: [
+          {
+            modelId: "claude-haiku-4-5-20251001",
+            displayName: "Claude Haiku 4.5",
+            account: "platform",
+          },
+        ],
       }).success
     ).toBe(true);
   });

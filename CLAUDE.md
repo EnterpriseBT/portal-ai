@@ -26,7 +26,7 @@ This file holds what applies everywhere. A nested `CLAUDE.md` loads only when Cl
 | File | Holds |
 |---|---|
 | [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md) | Form & Dialog Pattern, Toast Pattern, Accessibility Requirements, API Calls & SDK Helpers, Mutation Cache Invalidation, Action Affordances & Permissions, job-lock UI rules, Workflow and Module patterns, Routing, Dialog & Form Test Checklist, release notes notice |
-| [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) | API Database Scripts, Async Job State & Data Locking, Tool Cost Control, Database Schema Workflow, API Style Guide (incl. Include / Join Convention) |
+| [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) | API Database Scripts, Async Job State & Data Locking, Tool Cost Control, Agent Prompt Prefix, Database Schema Workflow, API Style Guide (incl. Include / Join Convention) |
 | [`docs/CI.md`](docs/CI.md) | CI gating: Static Checks, sharded suites, remote caching, the image supply-chain gate |
 | [`docs/ISSUE_PR_WORKFLOW.md`](docs/ISSUE_PR_WORKFLOW.md) | Issue → PR detail: ticket kinds, condensed path, enterprise-scale lens, filing issues, epic branches, agent browser sessions, branch protection |
 | [`packages/core/CLAUDE.md`](packages/core/CLAUDE.md) | Pointers to the rules in the app files that also govern core code |

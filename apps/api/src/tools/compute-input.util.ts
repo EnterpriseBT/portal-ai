@@ -39,16 +39,14 @@ export function withComputeInput<T extends z.ZodRawShape>(shape: T) {
         .string()
         .optional()
         .describe(
-          "A queryHandle returned by sql_query or display_entity_records; " +
-            "the rows it staged are the dataset to compute over. Provide " +
-            "this OR `rows`, never both."
+          "A queryHandle from sql_query or display_entity_records: the " +
+            "rows to compute over. Give this or `rows`, not both."
         ),
       rows: z
         .array(z.record(z.string(), z.unknown()))
         .optional()
         .describe(
-          "Inline rows to compute over, keyed by column name. Use only for " +
-            "small datasets already in hand; otherwise pass a `queryHandle`."
+          "Inline rows keyed by column, for small data already in hand."
         ),
       ...shape,
     })

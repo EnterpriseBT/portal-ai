@@ -234,7 +234,6 @@ describe("station attachments (#674)", () => {
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
     } as never);
     ci1 = await insertInstance();
     ci2 = await insertInstance();

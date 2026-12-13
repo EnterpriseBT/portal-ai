@@ -1,4 +1,7 @@
 import { pgTable, text, jsonb, pgEnum } from "drizzle-orm/pg-core";
+
+import type { AiModelAttribution } from "@portalai/core/registries";
+
 import { baseColumns } from "./base.columns.js";
 import { portals } from "./portals.table.js";
 import { organizations } from "./organizations.table.js";
@@ -25,4 +28,7 @@ export const portalMessages = pgTable("portal_messages", {
     .references(() => organizations.id),
   role: portalMessageRoleEnum("role").notNull(),
   blocks: jsonb("blocks").$type<Record<string, unknown>[]>().notNull(),
+  /** #1179: the model that wrote an assistant turn; null on user turns and
+   *  on turns stored before attribution. */
+  model: jsonb("model").$type<AiModelAttribution | null>(),
 });

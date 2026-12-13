@@ -72,7 +72,7 @@ export function buildClassifierPrompt(args: {
     "## Catalog",
     catalogSection,
     "",
-    "Return JSON that validates `ClassifierResponseSchema`: { classifications: [{ sourceHeader, columnDefinitionId, confidence, rationale? }] }.",
+    "Return JSON that validates `ClassifierResponseSchema`: { classifications: [{ sourceHeader, columnDefinitionId, confidence, rationale }] } (rationale may be null).",
   ].join("\n");
 }
 

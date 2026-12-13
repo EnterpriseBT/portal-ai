@@ -202,7 +202,6 @@ describe("Child rows and creates authorization (#685)", () => {
       capabilityFlags: { sync: true, read: true, write: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     currentSub = OWNER_SUB;

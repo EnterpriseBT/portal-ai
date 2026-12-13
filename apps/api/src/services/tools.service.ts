@@ -13,6 +13,7 @@ import { AnalyticsService } from "./analytics.service.js";
 import { DbService } from "./db.service.js";
 import { TierService } from "./tier.service.js";
 import { EntitlementService } from "./entitlement.service.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import {
   registerCostResolver,
   wrapWithCostGate,
@@ -700,7 +701,20 @@ export class ToolService {
     if (enabledPacks.has("visualize")) {
       // #499: charge the measured cost ratio, not the class default of 1 —
       // idempotent registration, same shape as the geocoding resolvers below.
-      registerCostResolver("visualize_d3", () => VISUALIZE_D3_UNITS_PER_CALL);
+      // #1181: while chart codegen runs on the org's own provider account the
+      // org pays the model, so the call costs the flat 1 unit. The calling
+      // org comes from the resolver's context (the registry is process-wide);
+      // an unreadable account charges the platform's rate.
+      registerCostResolver(
+        "visualize_d3",
+        async (_input, { organizationId }) => {
+          const account = await AiModelSelectionService.accountFor(
+            organizationId,
+            "chart_codegen"
+          ).catch(() => "platform" as const);
+          return account === "org" ? 1 : VISUALIZE_D3_UNITS_PER_CALL;
+        }
+      );
       tools.visualize_d3 = new VisualizeD3Tool().build(
         stationId,
         organizationId,

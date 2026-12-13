@@ -228,6 +228,13 @@ describe("Billing router", () => {
       const scoped = tiers.find((t) => t.slug === SCOPED_SLUG)!;
       expect(scoped.cta).toBe("contact");
       expect(scoped.price).toBeNull();
+
+      // #1180: each plan says what each AI feature can run on.
+      const { BillingTiersGetResponseSchema } =
+        await import("@portalai/core/contracts");
+      expect(
+        BillingTiersGetResponseSchema.safeParse(res.body.payload).success
+      ).toBe(true);
     });
 
     it("null-degrades the price (cta stays subscribe) when the Stripe read fails", async () => {

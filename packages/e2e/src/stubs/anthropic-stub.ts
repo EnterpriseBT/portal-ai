@@ -57,6 +57,8 @@ function answerFor(schema: unknown, body: Json): Json | null {
         sourceHeader,
         columnDefinitionId: null,
         confidence: 0,
+        // Required by the portable schema (#1176): no rationale is null.
+        rationale: null,
       })),
     };
   }

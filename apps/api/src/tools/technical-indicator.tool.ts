@@ -37,18 +37,16 @@ const InputSchema = withComputeInput({
   params: z
     .record(z.string(), z.unknown())
     .optional()
-    .describe(
-      "Optional indicator parameters (e.g. period, stdDev, signalPeriod, conversionPeriod, basePeriod, spanPeriod, displacement, step, max)"
-    ),
+    .describe("Indicator parameters, e.g. period, stdDev, signalPeriod"),
 });
 
 export class TechnicalIndicatorTool extends Tool<typeof InputSchema> {
   slug = "technical_indicator";
   name = "Technical Indicator";
   description =
-    "Compute a technical indicator (SMA, EMA, RSI, MACD, Bollinger Bands, ATR, OBV, " +
-    "Stochastic, ADX, VWAP, Williams %R, CCI, ROC, PSAR, Ichimoku Cloud, Donchian Channels) on a time series you provide. Pass a `queryHandle` from sql_query (or inline `rows`) plus the date/value columns. " +
-    "A per-row series: a small input returns `{ dates, values }` inline; a large query handle is folded in a single ordered pass into a new query handle (returned as a `data-table` you can chart or query further) — so it scales to any row count without flooding context.";
+    "Compute a technical indicator on a time series (a `queryHandle` from sql_query, or inline `rows`). " +
+    "A small input returns `{ dates, values }` inline; a large handle is folded in one ordered pass into a new query handle, " +
+    "returned as a `data-table` you can chart or query further.";
 
   get schema() {
     return InputSchema;

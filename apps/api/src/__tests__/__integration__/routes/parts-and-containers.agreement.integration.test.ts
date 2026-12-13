@@ -263,7 +263,6 @@ describe("objects and parts (#829)", () => {
       capabilityFlags: { sync: true, read: true, write: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base(SYSTEM),
     } as never);
     colDefId = generateId();

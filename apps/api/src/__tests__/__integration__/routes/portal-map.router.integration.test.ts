@@ -116,7 +116,6 @@ describe("Portal map tile route (#316)", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: t,
       createdBy: "SYSTEM_TEST",
       updated: null,

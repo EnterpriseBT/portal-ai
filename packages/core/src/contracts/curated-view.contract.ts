@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 
 import { descriptionField, nameField } from "./text-limits.contract.js";
 
@@ -267,6 +268,8 @@ export const CuratedViewFilterSqlSuggestResponsePayloadSchema = z.object({
   filterSql: z.string(),
   /** Set when the first suggestion failed validation and was revised. */
   warning: z.string().nullable(),
+  /** #1179: the model that wrote the suggestion. */
+  model: AiModelAttributionSchema,
 });
 
 export type CuratedViewFilterSqlSuggestResponsePayload = z.infer<

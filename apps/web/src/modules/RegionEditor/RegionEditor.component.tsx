@@ -78,6 +78,8 @@ export interface RegionEditorUIProps extends ReviewBindingEditorProps {
   onRefetchWorkbook?: () => void;
 
   overallConfidence?: number;
+  /** #1180: passed to the review step as its `attribution`. */
+  reviewAttribution?: React.ReactNode;
   onJumpToRegion: (regionId: string) => void;
   onEditBinding?: (regionId: string, sourceLocator: string) => void;
   onCommit: () => void;
@@ -131,6 +133,7 @@ export const RegionEditorUI: React.FC<RegionEditorUIProps> = ({
   isInterpreting,
   onRefetchWorkbook,
   overallConfidence,
+  reviewAttribution,
   onJumpToRegion,
   onEditBinding,
   onCommit,
@@ -189,6 +192,7 @@ export const RegionEditorUI: React.FC<RegionEditorUIProps> = ({
           <ReviewStepUI
             regions={regions}
             overallConfidence={overallConfidence}
+            attribution={reviewAttribution}
             onJumpToRegion={onJumpToRegion}
             onEditBinding={onEditBinding}
             onCommit={onCommit}

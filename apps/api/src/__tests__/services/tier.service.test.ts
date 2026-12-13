@@ -5,15 +5,35 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 const mockFindBySlug =
   jest.fn<(slug: string) => Promise<Record<string, unknown> | undefined>>();
 
+const mockFingerprint =
+  jest.fn<(opts: { statementTimeoutMs: number }) => Promise<string | null>>();
+
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
-      tiers: { findBySlug: mockFindBySlug },
+      tiers: { findBySlug: mockFindBySlug, changeFingerprint: mockFingerprint },
     },
   },
 }));
 
+// #1252: the freshness probe also clears the site-config cache.
+jest.unstable_mockModule("../../services/site-config.service.js", () => ({
+  SiteConfigService: { clearCache: jest.fn() },
+}));
+
+const mockWarn = jest.fn();
+jest.unstable_mockModule("../../utils/logger.util.js", () => ({
+  createLogger: () => ({
+    warn: mockWarn,
+    info: jest.fn(),
+    error: jest.fn(),
+    debug: jest.fn(),
+  }),
+}));
+
 const { TierService } = await import("../../services/tier.service.js");
+const { TierFreshnessService } =
+  await import("../../services/tier-freshness.service.js");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
 
@@ -41,10 +61,13 @@ const standardRow = {
   selectable: true,
   builtinToolpacks: ["data_query", "web_search"],
   customToolpacks: true,
+  allowedModels: {},
+  byoModelCredentials: false,
 };
 
 beforeEach(() => {
   mockFindBySlug.mockReset();
+  mockWarn.mockReset();
   TierService.invalidate(); // static cache persists across cases
 });
 
@@ -78,6 +101,8 @@ describe("TierService.tierPolicyFromRow", () => {
         "tag_management",
       ],
       customToolpacks: true,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
 
     // A tier whose stored list is empty (or predates the pack) still gets
@@ -90,6 +115,8 @@ describe("TierService.tierPolicyFromRow", () => {
     expect(restrictive.entitlements).toEqual({
       builtinToolpacks: ["help", "member_management", "tag_management"],
       customToolpacks: false,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
   });
 
@@ -104,6 +131,85 @@ describe("TierService.tierPolicyFromRow", () => {
       "member_management",
       "tag_management",
     ]);
+  });
+});
+
+describe("tierPolicyFromRow model entitlements (#1177)", () => {
+  it("maps allowedModels and byoModelCredentials into policy.entitlements", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: { agent: ["claude-opus-4-8"] },
+      byoModelCredentials: true,
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-opus-4-8"],
+    });
+    expect(p.entitlements.byoModelCredentials).toBe(true);
+    expect(mockWarn).not.toHaveBeenCalled();
+  });
+
+  it("a malformed stored map fails closed to defaults only, with a warn", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: { assistant: "claude-opus-4-8" },
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({});
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard" }),
+      expect.stringContaining("allowedModels")
+    );
+  });
+});
+
+describe("tierPolicyFromRow keeps the roles it can read (#1177 review)", () => {
+  it("drops an unknown role key and keeps the known roles' models", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: {
+        agent: ["claude-opus-4-8"],
+        retired_role: ["claude-opus-4-8"],
+      },
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-opus-4-8"],
+    });
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard", roles: ["retired_role"] }),
+      expect.any(String)
+    );
+  });
+
+  it("drops a __proto__ key with the warning, keeping the other roles (#1177 adversarial)", () => {
+    // The pg driver's JSON.parse makes "__proto__" an own key; the schema
+    // used to accept it silently as an empty map.
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: JSON.parse(
+        '{"__proto__":["claude-opus-4-8"],"agent":["claude-haiku-4-5-20251001"]}'
+      ),
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({
+      agent: ["claude-haiku-4-5-20251001"],
+    });
+    expect(
+      Object.prototype.hasOwnProperty.call(
+        p.entitlements.allowedModels,
+        "__proto__"
+      )
+    ).toBe(false);
+    expect(mockWarn).toHaveBeenCalledWith(
+      expect.objectContaining({ slug: "standard", roles: ["__proto__"] }),
+      expect.any(String)
+    );
+  });
+
+  it("a non-object value maps to defaults only", () => {
+    const p = TierService.tierPolicyFromRow({
+      ...standardRow,
+      allowedModels: ["claude-opus-4-8"],
+    } as never);
+    expect(p.entitlements.allowedModels).toEqual({});
+    expect(mockWarn).toHaveBeenCalled();
   });
 });
 
@@ -138,6 +244,8 @@ describe("TierService.resolveTier", () => {
         "tag_management",
       ],
       customToolpacks: true,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
     expect(second.entitlements).toEqual(first.entitlements);
   });
@@ -251,5 +359,75 @@ describe("tierPolicyFromRow agentTurns (#498)", () => {
       agentTurnsPerDay: null,
     } as never);
     expect(unlimited.agentTurns).toEqual({ perMin: null, perDay: null });
+  });
+});
+
+describe("a tier write reaches the cache through the freshness probe (#1252)", () => {
+  beforeEach(() => {
+    TierFreshnessService.resetForTests();
+    mockFingerprint.mockReset();
+  });
+
+  it("serves the cached policy until a probe sees a change, then re-reads inside the TTL (case 17)", async () => {
+    const acme = {
+      ...standardRow,
+      id: "t9",
+      slug: "acme",
+      allowedModels: { agent: ["claude-opus-4-8"] },
+    };
+    mockFindBySlug.mockResolvedValue(acme);
+    mockFingerprint.mockResolvedValueOnce("v1");
+    await TierFreshnessService.probe(); // baseline
+
+    const before = await TierService.resolveTier({ tier: "acme" });
+    expect(before.entitlements.allowedModels.agent).toEqual([
+      "claude-opus-4-8",
+    ]);
+
+    // The operator shrinks the list; the cache still serves the old policy.
+    mockFindBySlug.mockResolvedValue({ ...acme, allowedModels: {} });
+    expect(
+      (await TierService.resolveTier({ tier: "acme" })).entitlements
+        .allowedModels.agent
+    ).toEqual(["claude-opus-4-8"]);
+    expect(mockFindBySlug).toHaveBeenCalledTimes(1);
+
+    // The next probe sees the write and clears; the next read is fresh.
+    mockFingerprint.mockResolvedValueOnce("v2");
+    expect(await TierFreshnessService.probe()).toBe(true);
+    const after = await TierService.resolveTier({ tier: "acme" });
+    expect(mockFindBySlug).toHaveBeenCalledTimes(2);
+    expect(after.entitlements.allowedModels.agent ?? []).toEqual([]);
+  });
+
+  it("an org moved to another plan resolves that plan at once, no probe needed (case 18)", async () => {
+    mockFindBySlug.mockImplementation(async (slug) =>
+      slug === "plus"
+        ? { ...standardRow, id: "t2", slug: "plus", displayName: "Plus" }
+        : standardRow
+    );
+    expect((await TierService.resolveTier({ tier: "standard" })).tier).toBe(
+      "standard"
+    );
+    expect((await TierService.resolveTier({ tier: "plus" })).tier).toBe("plus");
+    expect(mockFingerprint).not.toHaveBeenCalled();
+  });
+});
+
+describe("a load that began before invalidate isn't cached after it (#1252 review)", () => {
+  it("the next resolveTier reads the row again", async () => {
+    let release!: (row: Record<string, unknown>) => void;
+    mockFindBySlug.mockReturnValueOnce(
+      new Promise((r) => {
+        release = r;
+      })
+    );
+    const inFlight = TierService.resolveTier({ tier: "standard" });
+    TierService.invalidate(); // the probe clears while the old row is in flight
+    release(standardRow);
+    await inFlight;
+    mockFindBySlug.mockResolvedValueOnce(standardRow);
+    await TierService.resolveTier({ tier: "standard" });
+    expect(mockFindBySlug).toHaveBeenCalledTimes(2);
   });
 });

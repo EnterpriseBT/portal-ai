@@ -1,3 +1,4 @@
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
 import { DbService } from "./db.service.js";
 import { TierService } from "./tier.service.js";
 import { incrementFixedWindow } from "../utils/rate-limit.util.js";
@@ -64,7 +65,18 @@ export class AgentTurnCeilingService {
         }
       }
 
-      if (perDay !== null) {
+      // #1181: on the org's own provider account the org pays for the
+      // agent's turns, so the daily cap (a platform-spend bound) doesn't
+      // apply; the minute cap (abuse) still does. An unreadable account keeps
+      // both caps.
+      const agentOnOrgAccount =
+        perDay !== null &&
+        (await AiModelSelectionService.accountFor(
+          organizationId,
+          "agent"
+        ).catch(() => "platform" as const)) === "org";
+
+      if (perDay !== null && !agentOnOrgAccount) {
         const count = await incrementFixedWindow(
           `agent-turns:${organizationId}:day`,
           DAY_MS,

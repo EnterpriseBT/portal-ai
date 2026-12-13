@@ -9,58 +9,48 @@ import { resolveRecordStream } from "./record-source.js";
 const InputSchema = withComputeInput({
   dateColumn: z.string().describe("Date column (a key in the rows)"),
   valueColumn: z.string().describe("Numeric value column (a key in the rows)"),
-  horizon: z
-    .number()
-    .int()
-    .positive()
-    .describe("Number of future periods to forecast."),
+  horizon: z.number().int().positive().describe("Future periods to forecast."),
   seasonalPeriod: z
     .number()
     .int()
     .min(2)
     .optional()
     .describe(
-      "Seasonal cycle length (e.g. 12 for monthly with yearly seasonality, 7 for daily-with-weekly). Required for additive/multiplicative seasonality."
+      "Seasonal cycle length (12 for monthly with yearly seasonality, 7 for daily with weekly). Required with seasonality."
     ),
   seasonality: z
     .enum(["none", "additive", "multiplicative"])
     .optional()
-    .describe(
-      "Seasonal component. Default 'none'. 'multiplicative' requires positive observations."
-    ),
+    .describe("Default 'none'. 'multiplicative' needs positive values."),
   trend: z
     .enum(["none", "additive"])
     .optional()
-    .describe("Trend component. Default 'additive'."),
+    .describe("Default 'additive'."),
   alpha: z
     .number()
     .gt(0)
     .lt(1)
     .optional()
-    .describe("Level smoothing parameter (default 0.5)."),
+    .describe("Level smoothing (default 0.5)."),
   beta: z
     .number()
     .gt(0)
     .lt(1)
     .optional()
-    .describe(
-      "Trend smoothing parameter (default 0.1). Ignored when trend is 'none'."
-    ),
+    .describe("Trend smoothing (default 0.1)."),
   gamma: z
     .number()
     .gt(0)
     .lt(1)
     .optional()
-    .describe(
-      "Seasonal smoothing parameter (default 0.1). Ignored when seasonality is 'none'."
-    ),
+    .describe("Seasonal smoothing (default 0.1)."),
   confidence: z
     .number()
     .gt(0)
     .lt(1)
     .optional()
     .describe(
-      "Confidence level for the prediction intervals (default 0.95). Uses a Gaussian-residual approximation: half-width = z · σ̂ · √h, where σ̂ is the in-sample residual stddev and h is the forecast step."
+      "Prediction-interval level (default 0.95), from Gaussian residuals widening with the square root of the step."
     ),
 });
 
@@ -68,9 +58,8 @@ export class ForecastTool extends Tool<typeof InputSchema> {
   slug = "forecast";
   name = "Forecast";
   description =
-    "Holt-Winters exponential smoothing forecast over a dataset you provide. Pass a `queryHandle` from sql_query (or inline `rows`) plus the date/value columns. " +
-    "Returns multi-step point forecasts, prediction intervals, and MAPE. Folds over the source in a single ordered pass, so it scales to an unbounded query handle (any row count). " +
-    "Smoothing parameters are not auto-optimized — defaults are 0.5 / 0.1 / 0.1.";
+    "Holt-Winters exponential smoothing forecast over a `queryHandle` from sql_query (or inline `rows`): multi-step point forecasts, prediction intervals and MAPE. " +
+    "It streams in one ordered pass, so any row count works. Smoothing parameters aren't auto-optimized.";
 
   get schema() {
     return InputSchema;

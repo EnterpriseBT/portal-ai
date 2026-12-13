@@ -206,6 +206,8 @@ describe("PermissionService.loadSet — data-driven engine (#598 slice 3, case 9
       "org.delete": true,
       "org.write": true,
       "org.audit.read": true,
+      "ai_model.write": true,
+      "ai_credential.manage": true,
       "member.role.assign": true,
       "member.invite": true,
       "member.remove": true,
@@ -221,6 +223,8 @@ describe("PermissionService.loadSet — data-driven engine (#598 slice 3, case 9
       // #907: renaming is class `write org`, which a member doesn't hold.
       "org.write": false,
       "org.audit.read": false,
+      "ai_model.write": false,
+      "ai_credential.manage": false,
       "member.role.assign": false,
       "member.invite": false,
       "member.remove": false,

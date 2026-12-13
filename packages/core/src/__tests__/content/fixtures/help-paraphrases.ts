@@ -8,6 +8,76 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1180: choosing a feature's AI model in Settings.
+  {
+    query: "change ai model",
+    expect: "faq:how-do-i-choose-the-ai-model-a-feature-uses",
+  },
+  {
+    query: "how do i switch the assistant to opus",
+    expect: "faq:how-do-i-choose-the-ai-model-a-feature-uses",
+  },
+  {
+    query: "using the default model",
+    expect:
+      "troubleshooting:settings-says-a-feature-is-using-the-default-model",
+  },
+  {
+    query: "my model choice went back to default",
+    expect:
+      "troubleshooting:settings-says-a-feature-is-using-the-default-model",
+  },
+  {
+    query: "can't change model",
+    expect: "troubleshooting:i-can-t-change-the-ai-models",
+  },
+  {
+    query: "ai model picker is read only",
+    expect: "troubleshooting:i-can-t-change-the-ai-models",
+  },
+  {
+    query: "what is an ai model",
+    expect: "glossary:ai-model",
+  },
+  // #1177: which AI models a plan includes.
+  {
+    query: "what ai models are on the pro plan",
+    expect: "faq:which-ai-models-does-my-plan-include",
+  },
+  {
+    query: "can i use opus",
+    expect: "faq:which-ai-models-does-my-plan-include",
+  },
+  // #1244: a cancelled answer.
+  {
+    query: "cancelled answer",
+    expect: "troubleshooting:an-answer-in-a-portal-says-it-was-cancelled",
+  },
+  {
+    query: "i cancelled but the records still changed",
+    expect: "troubleshooting:an-answer-in-a-portal-says-it-was-cancelled",
+  },
+  // #1172: the AI service's fixed error messages.
+  {
+    query: "the ai took too long to respond",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-model-took-too-long-or-is-busy",
+  },
+  {
+    query: "assistant says the ai service is busy",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-model-took-too-long-or-is-busy",
+  },
+  {
+    query: "ai service isn't set up correctly",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-ai-service-isn-t-set-up-correctly",
+  },
+  {
+    query: "suggest transform returned an error",
+    expect:
+      "troubleshooting:an-ai-feature-says-the-ai-service-returned-an-error-or-an-unusable-response",
+  },
   // #1131: a chart or map whose code failed to download.
   {
     query: "my map couldn't load in the portal",
@@ -205,6 +275,26 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
   {
     query: "bounced",
     expect: "troubleshooting:an-invitation-shows-bounced-or-marked-as-spam",
+  },
+  // #1181: the org's own AI provider accounts.
+  {
+    query: "can we use our own openai key",
+    expect: "faq:can-we-use-our-own-ai-provider-account",
+  },
+  {
+    query: "AI is paused for the portal agent",
+    expect:
+      "troubleshooting:ai-is-paused-for-a-feature-that-runs-on-our-own-provider-account",
+  },
+  {
+    query: "provider account refused the request",
+    expect:
+      "troubleshooting:ai-is-paused-for-a-feature-that-runs-on-our-own-provider-account",
+  },
+  {
+    query: "my api key test failed",
+    expect:
+      "troubleshooting:saving-a-provider-account-says-the-provider-didn-t-accept-the-key",
   },
   {
     query: "email limit",

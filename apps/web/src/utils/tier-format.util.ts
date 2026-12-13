@@ -1,4 +1,8 @@
-import { BUILTIN_TOOLPACK_BY_SLUG } from "@portalai/core/registries";
+import {
+  AI_MODEL_ROLE_INFO,
+  AI_PROVIDER_NAMES,
+  BUILTIN_TOOLPACK_BY_SLUG,
+} from "@portalai/core/registries";
 
 import type { BillingTier } from "@portalai/core/contracts";
 
@@ -110,3 +114,25 @@ export const entitlementPackNames = (slugs: string[]): string[] => {
   >;
   return slugs.map((s) => bySlug[s]?.name ?? s);
 };
+
+/**
+ * #1180: one line per AI feature for a plan card, its default marked, so a
+ * card says what an upgrade adds: "Portal agent: Claude Sonnet 4.6
+ * (default), Claude Haiku 4.5".
+ */
+export const formatTierModels = (
+  models: BillingTier["models"]
+): { label: string; value: string }[] =>
+  models.map(({ role, models: offered }) => ({
+    label: AI_MODEL_ROLE_INFO[role].name,
+    value: offered
+      .map((m, i) => (i === 0 ? `${m.displayName} (default)` : m.displayName))
+      .join(", "),
+  }));
+
+/** #1180: the providers serving a plan's models, each named once. */
+export const tierProviderNames = (models: BillingTier["models"]): string[] => [
+  ...new Set(
+    models.flatMap((r) => r.models.map((m) => AI_PROVIDER_NAMES[m.provider]))
+  ),
+];

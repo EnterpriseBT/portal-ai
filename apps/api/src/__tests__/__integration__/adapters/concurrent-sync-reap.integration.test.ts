@@ -157,7 +157,6 @@ describe("concurrent sync passes must not reap each other's records (#460)", () 
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "test",
       updated: null,

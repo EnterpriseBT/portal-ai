@@ -7,6 +7,7 @@ import { withCapabilities } from "./capabilities.contract.js";
 import { withShareableCapabilities } from "./capabilities.contract.js";
 
 import { PortalSchema } from "../models/portal.model.js";
+import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 import {
   PortalResultSchema,
   PortalResultTypeSchema,
@@ -73,6 +74,9 @@ export const PortalMessageResponseSchema = z.object({
   role: z.enum(["user", "assistant"]),
   blocks: z.array(PortalMessageBlockSchema),
   created: z.number(),
+  /** #1180: the model that wrote an assistant turn and the account it ran
+   *  on, as stored (#1179). Absent or null before attribution. */
+  model: AiModelAttributionSchema.nullable().optional(),
 });
 
 export type PortalMessageResponse = z.infer<typeof PortalMessageResponseSchema>;
@@ -553,6 +557,9 @@ export const DoneEventSchema = z.object({
   type: z.literal("done"),
   portalId: z.string(),
   messageId: z.string(),
+  /** #1180: the model stored with the message, so a live turn shows its
+   *  label without a reload; null when the turn made no model call. */
+  model: AiModelAttributionSchema.nullable(),
 });
 
 export type DoneEvent = z.infer<typeof DoneEventSchema>;
@@ -564,6 +571,22 @@ export const StreamErrorEventSchema = z.object({
 
 export type StreamErrorEvent = z.infer<typeof StreamErrorEventSchema>;
 
+/**
+ * #1244: the turn was cancelled on the server and its partial answer saved
+ * (`messageId`). Sent instead of `done`.
+ */
+export const TurnCancelledEventSchema = z.object({
+  type: z.literal("turn_cancelled"),
+  portalId: z.string(),
+  messageId: z.string(),
+  /** #1180: as on `done`: the model the turn ran on, null when it was
+   *  cancelled before one ran, so the live message is labelled as the
+   *  saved one is. */
+  model: AiModelAttributionSchema.nullable(),
+});
+
+export type TurnCancelledEvent = z.infer<typeof TurnCancelledEventSchema>;
+
 export const PortalSSEEventSchema = z.discriminatedUnion("type", [
   DeltaEventSchema,
   ToolCallEventSchema,
@@ -571,6 +594,7 @@ export const PortalSSEEventSchema = z.discriminatedUnion("type", [
   ToolResultEventSchema,
   DoneEventSchema,
   StreamErrorEventSchema,
+  TurnCancelledEventSchema,
 ]);
 
 export type PortalSSEEvent = z.infer<typeof PortalSSEEventSchema>;
@@ -595,3 +619,36 @@ export const MutationToolResultSchema = z
   .passthrough();
 
 export type MutationToolResult = z.infer<typeof MutationToolResultSchema>;
+
+// ── Turn cancel (#1244) ───────────────────────────────────────────────
+
+/**
+ * #1244: the block a cancelled turn's saved answer ends with. It follows the
+ * blocks that completed before the cancel; it isn't pinnable.
+ */
+export const TURN_CANCELLED_BLOCK_TYPE = "turn-cancelled" as const;
+
+export const TurnCancelledBlockContentSchema = z.object({
+  /** Epoch ms the turn stopped. */
+  cancelledAt: z.number(),
+  /** The user id that sent the cancel. */
+  cancelledBy: z.string(),
+});
+
+export type TurnCancelledBlockContent = z.infer<
+  typeof TurnCancelledBlockContentSchema
+>;
+
+/** `POST /api/portals/:id/turn/cancel` takes no fields. */
+export const PortalTurnCancelBodySchema = z.object({}).strict();
+
+export type PortalTurnCancelBody = z.infer<typeof PortalTurnCancelBodySchema>;
+
+export const PortalTurnCancelResponsePayloadSchema = z.object({
+  /** The user message whose turn is being cancelled. */
+  messageId: z.string(),
+});
+
+export type PortalTurnCancelResponsePayload = z.infer<
+  typeof PortalTurnCancelResponsePayloadSchema
+>;

@@ -26,7 +26,7 @@ export class CuratedViewGetTool extends Tool<typeof InputSchema> {
   slug = "curated_view_get";
   name = "curated_view_get";
   description =
-    "Reads one curated view: its key, label, description, entity, projected columns (each with its key; none means all columns), its row filter (only when the user can edit the view), what the user may do to it, and, when the user can share it, who it is shared with.";
+    "Reads one curated view: key, label, description, entity, projected columns (none means all), its row filter (only if the user can edit it), the user's capabilities, and who it is shared with (only if the user can share it).";
 
   get schema() {
     return InputSchema;

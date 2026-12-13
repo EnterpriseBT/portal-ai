@@ -1,5 +1,8 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import type { ModelMessage } from "ai";
+
+import type { StationContext } from "../../prompts/system.prompt.js";
 
 // ---------------------------------------------------------------------------
 // Mocks — must be registered before any dynamic imports
@@ -189,20 +192,64 @@ jest.unstable_mockModule("../../services/tools.service.js", () => ({
   },
 }));
 
-// AiService
-const mockStreamText = jest.fn<() => unknown>();
-
-jest.unstable_mockModule("ai", () => ({
-  streamText: mockStreamText,
-  stepCountIs: jest.fn(() => ({})),
+// #1244: the cancel flag the turn reads before each step.
+const mockCancelRequestedBy = jest
+  .fn<(portalId: string, messageId: string) => Promise<string | null>>()
+  .mockResolvedValue(null);
+jest.unstable_mockModule("../../services/portal-turn-guard.service.js", () => ({
+  PortalTurnGuardService: { cancelRequestedBy: mockCancelRequestedBy },
+  TURN_SUPERSEDED_REASON: "superseded",
 }));
+
+// AiService (#1172): the agent loop calls AiService.stream, the boundary
+// PortalService owns. Each case scripts the stream's `fullStream` chunks
+// through `mockStreamText`, which receives the options the loop passed. The
+// wrapper itself (model, timeouts, usage logs, error cleaning) is tested in
+// ai.service.test.ts against the real SDK, and the loop against the real
+// SDK in portal-narration-step / portal-tool-error contract tests.
+const mockStreamText = jest.fn<(opts?: unknown) => unknown>();
+const AGENT_ATTRIBUTION = {
+  role: "agent",
+  modelId: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
+  provider: "anthropic",
+  account: "platform",
+};
+/** #1179: what a stored assistant reply names as its model. */
+const AGENT_MODEL = {
+  modelId: "claude-sonnet-4-6",
+  displayName: "Claude Sonnet 4.6",
+  account: "platform",
+};
+const AI_FIXED_COPY = "The AI service returned an error. Try again.";
+const mockAiStream = jest.fn((opts: Record<string, unknown>) => {
+  const {
+    role: _role,
+    organizationId: _org,
+    selection: _selection,
+    ...streamOpts
+  } = opts;
+  return { result: mockStreamText(streamOpts), attribution: AGENT_ATTRIBUTION };
+});
+const mockToAiCallError = jest.fn((_role: string, _err: unknown) => ({
+  message: AI_FIXED_COPY,
+}));
+
+// #1179: streamResponse loads the org's saved agent model and passes it in.
+const mockForCall = jest.fn<
+  (organizationId: string | undefined, role: string) => Promise<unknown>
+>(async () => undefined);
+jest.unstable_mockModule(
+  "../../services/ai-model-selection.service.js",
+  () => ({
+    AiModelSelectionService: { forCall: mockForCall },
+  })
+);
 
 jest.unstable_mockModule("../../services/ai.service.js", () => ({
   AiService: {
-    DEFAULT_MODEL: "claude-sonnet-4-6",
-    providers: {
-      anthropic: jest.fn(() => "mock-model"),
-    },
+    stream: mockAiStream,
+    toAiCallError: mockToAiCallError,
   },
 }));
 
@@ -229,12 +276,20 @@ const {
   resolveDisplayBlock,
   endsOnSelfContainedBlocks,
   narrationStepPrep,
+  stepReminderMessage,
   renderedBlockReminder,
   changeCardReminder,
   NEXT_TOOL_REMINDER,
-  EARLIER_TURN_PREFIX,
+  EARLIER_RESULTS_REMINDER,
+  TURN_TIME_LIMIT_TEXT,
+  TOOL_SETTLE_TIMEOUT_MS,
 } = await import("../../services/portal.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
+const { buildSystemPrompt } = await import("../../prompts/system.prompt.js");
+const { wrapWithModelOutputCap } =
+  await import("../../services/model-output.util.js");
+type ModelOutputTool =
+  import("../../services/model-output.util.js").ModelOutputTool;
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -283,6 +338,7 @@ const ENTITIES = [
     columns: [
       {
         key: "id",
+        normalizedKey: "id",
         label: "ID",
         type: "string",
         columnDefinitionId: "cd-1",
@@ -291,6 +347,7 @@ const ENTITIES = [
       },
       {
         key: "revenue",
+        normalizedKey: "revenue",
         label: "Revenue",
         type: "number",
         columnDefinitionId: "cd-2",
@@ -307,6 +364,7 @@ const ENTITIES = [
     columns: [
       {
         key: "customer_id",
+        normalizedKey: "customer_id",
         label: "Customer ID",
         type: "string",
         columnDefinitionId: "cd-3",
@@ -372,6 +430,13 @@ function makeSse() {
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
+
+/** The system prompt the model receives, as one string: since #1232 the
+ *  portal sends it as two system messages (stable, then variable). */
+function systemText(system: unknown): string {
+  if (typeof system === "string") return system;
+  return (system as { content: string }[]).map((m) => m.content).join("\n");
+}
 
 describe("PortalService", () => {
   beforeEach(() => {
@@ -1245,6 +1310,77 @@ describe("PortalService", () => {
       expect(mockFindByPortal).toHaveBeenCalledWith(PORTAL_ID);
     });
 
+    // #1226: the settled history is what the next turn resends unchanged,
+    // the model messages built before the full-results window.
+    describe("settledMessageCount (#1226)", () => {
+      const user = (id: string, text: string) => ({
+        id,
+        role: "user",
+        blocks: [{ type: "text", content: text }],
+      });
+      const toolTurn = (id: string) => ({
+        id,
+        role: "assistant",
+        blocks: [
+          {
+            type: "tool-call",
+            toolCallId: `tc-${id}`,
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: `tc-${id}`,
+            toolName: "sql_query",
+            content: { columns: ["n"], rowCount: 1 },
+          },
+          { type: "text", content: "Done." },
+        ],
+      });
+      const textTurn = (id: string) => ({
+        id,
+        role: "assistant",
+        blocks: [{ type: "text", content: "ok" }],
+      });
+
+      it("is 0 while every assistant turn is in the full-results window", async () => {
+        mockFindById_portal.mockResolvedValue(PORTAL);
+        mockFindByPortal.mockResolvedValue([
+          user("u1", "Q1"),
+          toolTurn("a1"),
+          user("u2", "Q2"),
+          textTurn("a2"),
+          user("u3", "Q3"),
+        ]);
+        const result = await PortalService.getPortal(PORTAL_ID);
+        expect(result.settledMessageCount).toBe(0);
+      });
+
+      it("counts the model messages built before the window", async () => {
+        mockFindById_portal.mockResolvedValue(PORTAL);
+        mockFindByPortal.mockResolvedValue([
+          user("u1", "Q1"),
+          toolTurn("a1"),
+          user("u2", "Q2"),
+          textTurn("a2"),
+          user("u3", "Q3"),
+          textTurn("a3"),
+          user("u4", "Q4"),
+        ]);
+        const result = await PortalService.getPortal(PORTAL_ID);
+        // u1, then a1 as assistant[call] + tool[result] + assistant[text], u2.
+        expect(result.settledMessageCount).toBe(5);
+        expect(result.coreMessages.slice(0, 5).map((m) => m.role)).toEqual([
+          "user",
+          "assistant",
+          "tool",
+          "assistant",
+          "user",
+        ]);
+        expect(result.coreMessages.length).toBeGreaterThan(5);
+      });
+    });
+
     // #1049 smoke walk: the model sent invalid JSON for a tool's input, the
     // SDK stored it as the raw string, and replaying that string made every
     // later turn fail ("tool_use.input: Input should be an object").
@@ -1431,34 +1567,26 @@ describe("PortalService", () => {
       expect(Buffer.byteLength(output.value, "utf8")).toBeLessThan(1_000);
     });
 
-    // #1071 (adversarial walk): the model read a previous turn's tag_list /
-    // tag_target_list results as this turn's. Every replayed result says it
-    // is from an earlier turn.
-    it("marks a replayed JSON result as from an earlier turn", async () => {
-      const result = { tags: [{ id: "t1", name: "Finance Ops" }], total: 1 };
-      const messages = [
-        {
-          id: "u1",
-          role: "user",
-          blocks: [{ type: "text", content: "tags?" }],
-        },
+    // #1226 (adversarial walk): a replayed result is exactly what its live
+    // step sent (the cap wrap's toModelOutput), so the next turn reads that
+    // history from the prompt cache. #1071's "from an earlier turn" is said by
+    // position instead (EARLIER_RESULTS_REMINDER, the system prompt).
+    const liveOutput = async (output: unknown) => {
+      const tool: ModelOutputTool = {};
+      wrapWithModelOutputCap({ t: tool });
+      return tool.toModelOutput!({ toolCallId: "tc", input: {}, output });
+    };
+    const replayedOutput = async (toolName: string, content: unknown) => {
+      mockFindById_portal.mockResolvedValue(PORTAL);
+      mockFindByPortal.mockResolvedValue([
+        { id: "u1", role: "user", blocks: [{ type: "text", content: "q" }] },
         {
           id: "a1",
           role: "assistant",
           blocks: [
-            {
-              type: "tool-call",
-              toolCallId: "tc-tags",
-              toolName: "tag_list",
-              input: {},
-            },
-            {
-              type: "tool-result",
-              toolCallId: "tc-tags",
-              toolName: "tag_list",
-              content: result,
-            },
-            { type: "text", content: "One tag." },
+            { type: "tool-call", toolCallId: "tc", toolName, input: {} },
+            { type: "tool-result", toolCallId: "tc", toolName, content },
+            { type: "text", content: "Done." },
           ],
         },
         {
@@ -1466,58 +1594,43 @@ describe("PortalService", () => {
           role: "user",
           blocks: [{ type: "text", content: "again" }],
         },
-      ];
-      mockFindById_portal.mockResolvedValue(PORTAL);
-      mockFindByPortal.mockResolvedValue(messages);
-
+      ]);
       const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
       const toolMsg = coreMessages.find((m) => m.role === "tool") as {
         content: Array<{ output: unknown }>;
       };
+      return toolMsg.content[0].output;
+    };
 
-      expect(toolMsg.content[0].output).toEqual({
+    it("replays a JSON result exactly as the live step sent it", async () => {
+      const result = { tags: [{ id: "t1", name: "Finance Ops" }], total: 1 };
+      expect(await replayedOutput("tag_list", result)).toEqual(
+        await liveOutput(result)
+      );
+      expect(await replayedOutput("tag_list", result)).toEqual({
         type: "json",
-        value: { fromEarlierTurn: true, result },
+        value: result,
       });
     });
 
-    it("prefixes a replayed text result as from an earlier turn", async () => {
-      const messages = [
-        {
-          id: "u1",
-          role: "user",
-          blocks: [{ type: "text", content: "time?" }],
-        },
-        {
-          id: "a1",
-          role: "assistant",
-          blocks: [
-            {
-              type: "tool-call",
-              toolCallId: "tc-t",
-              toolName: "current_time",
-              input: {},
-            },
-            {
-              type: "tool-result",
-              toolCallId: "tc-t",
-              toolName: "current_time",
-              content: "2026-11-24T06:00:00Z",
-            },
-          ],
-        },
-      ];
-      mockFindById_portal.mockResolvedValue(PORTAL);
-      mockFindByPortal.mockResolvedValue(messages);
-
-      const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
-      const toolMsg = coreMessages.find((m) => m.role === "tool") as {
-        content: Array<{ output: unknown }>;
-      };
-
-      expect(toolMsg.content[0].output).toEqual({
+    it("replays a text result exactly as the live step sent it", async () => {
+      const result = "2026-11-24T06:00:00Z";
+      expect(await replayedOutput("current_time", result)).toEqual(
+        await liveOutput(result)
+      );
+      expect(await replayedOutput("current_time", result)).toEqual({
         type: "text",
-        value: `${EARLIER_TURN_PREFIX} 2026-11-24T06:00:00Z`,
+        value: result,
+      });
+    });
+
+    it("replays a capped result exactly as the live step sent it", async () => {
+      const result = { blob: "x".repeat(200_000) };
+      const replayed = await replayedOutput("custom_tool", result);
+      expect(replayed).toEqual(await liveOutput(result));
+      expect(replayed).toMatchObject({
+        type: "json",
+        value: { truncated: true },
       });
     });
 
@@ -1629,6 +1742,104 @@ describe("PortalService", () => {
       mockCreate_message.mockResolvedValue({ id: "msg-assistant" });
     });
 
+    it("runs the turn on the agent role for the org and logs its attribution (#1172)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      const opts = mockAiStream.mock.calls.at(-1)![0];
+      expect(opts).toMatchObject({ role: "agent", organizationId: ORG_ID });
+      // The AI service owns the model, retries and timeout.
+      expect(opts).not.toHaveProperty("model");
+      expect(opts).not.toHaveProperty("maxRetries");
+      expect(opts).not.toHaveProperty("timeout");
+    });
+
+    it("sends fixed copy, never the provider's text, on an error chunk (#1172)", async () => {
+      const providerError = new Error("overloaded sk-ant-api03-SECRET");
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "error", error: providerError }]),
+      });
+      const sse = { ...makeSse(), sendError: jest.fn() };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      // #1181: with the turn's attribution, so an org account reads as its own.
+      expect(mockToAiCallError).toHaveBeenCalledWith(
+        "agent",
+        providerError,
+        expect.objectContaining({ account: "platform" })
+      );
+      expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
+      expect(JSON.stringify(sse.sendError.mock.calls)).not.toContain("SECRET");
+    });
+
+    it("sends fixed copy when the stream throws (#1172)", async () => {
+      const thrown = new Error("socket hang up sk-ant-api03-SECRET");
+      mockStreamText.mockReturnValue({
+        fullStream: {
+          [Symbol.asyncIterator]: () => ({
+            next: async () => {
+              throw thrown;
+            },
+          }),
+        },
+      });
+      const sse = { ...makeSse(), sendError: jest.fn() };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      // #1181: with the turn's attribution, so an org account reads as its own.
+      expect(mockToAiCallError).toHaveBeenCalledWith(
+        "agent",
+        thrown,
+        expect.objectContaining({ account: "platform" })
+      );
+      expect(sse.sendError).toHaveBeenCalledWith(AI_FIXED_COPY);
+    });
+
+    it("doesn't blame the AI service when handling a chunk fails (#1172)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "text-delta", text: "Hi" }]),
+      });
+      const sse = {
+        send: jest.fn(() => {
+          throw new Error("write after end");
+        }),
+        end: jest.fn(),
+        sendError: jest.fn(),
+      };
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: sse as any,
+      });
+      expect(mockToAiCallError).not.toHaveBeenCalled();
+      expect(sse.sendError).toHaveBeenCalledWith(
+        "Something went wrong while answering. Try again."
+      );
+    });
+
     it("streams delta events and sends done on completion", async () => {
       const chunks = [
         { type: "text-delta", text: "Hello " },
@@ -1659,6 +1870,12 @@ describe("PortalService", () => {
         type: "done",
         portalId: PORTAL_ID,
         messageId: "msg-assistant",
+        // #1180: the turn's stored model, so the live label needs no reload.
+        model: expect.objectContaining({
+          modelId: expect.any(String),
+          displayName: expect.any(String),
+          account: "platform",
+        }),
       });
     });
 
@@ -2228,7 +2445,7 @@ describe("PortalService", () => {
 
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2245,12 +2462,110 @@ describe("PortalService", () => {
       expect(capturedSystem).not.toContain("Cross-Entity Relationships");
     });
 
+    it("passes the settled history count to the agent stream (#1226)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      const sse = makeSse();
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        settledMessageCount: 4,
+        sse: sse as any,
+      });
+      expect(mockAiStream).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", settledMessages: 4 })
+      );
+    });
+
+    it("passes the org's saved agent model to the agent stream (#1179 case 34)", async () => {
+      const saved = {
+        modelId: "claude-opus-4-8",
+        allowedModels: { agent: ["claude-opus-4-8"] },
+      };
+      mockForCall.mockResolvedValueOnce(saved);
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      expect(mockForCall).toHaveBeenCalledWith(ORG_ID, "agent");
+      expect(mockAiStream).toHaveBeenCalledWith(
+        expect.objectContaining({ role: "agent", selection: saved })
+      );
+    });
+
+    // #1232: the stable part first, cache-marked by the AI service, then the
+    // station's and caller's context.
+    it("sends the system prompt as two system messages, stable then variable (#1232)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext,
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      const { stable, variable } = buildSystemPrompt(stationContext);
+      expect(mockAiStream.mock.calls.at(-1)![0].system).toEqual([
+        { role: "system", content: stable },
+        { role: "system", content: variable },
+      ]);
+    });
+
+    it("sends two users of one station the same first system message (#1232)", async () => {
+      mockStreamText.mockReturnValue({
+        fullStream: makeStream([{ type: "finish" }]),
+      });
+      const systemFor = async (caller: StationContext["caller"]) => {
+        await PortalService.streamResponse({
+          portalId: PORTAL_ID,
+          messages: [],
+          stationContext: { ...stationContext, caller },
+          organizationId: ORG_ID,
+          userId: caller!.userId,
+          sse: makeSse() as any,
+        });
+        return mockAiStream.mock.calls.at(-1)![0].system as {
+          content: string;
+        }[];
+      };
+      const ada = await systemFor({
+        userId: "user-001",
+        name: "Ada Lovelace",
+        email: "ada@example.com",
+        roles: ["owner"],
+        roleSlugs: ["owner"],
+      });
+      const bo = await systemFor({
+        userId: "user-002",
+        name: "Bo Diddley",
+        email: "bo@example.com",
+        roles: ["member"],
+        roleSlugs: ["member"],
+      });
+      expect(ada[0]).toEqual(bo[0]);
+      expect(ada[1]).not.toEqual(bo[1]);
+    });
+
     // ── system prompt: with entity groups ────────────────────────────────────
 
     it("system prompt includes Cross-Entity Relationships when entityGroups is non-empty", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2270,7 +2585,7 @@ describe("PortalService", () => {
     it("system prompt Entity Group section names the group count + points at station_context (#97)", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2297,7 +2612,7 @@ describe("PortalService", () => {
     it("system prompt lists entities as a roster + points at station_context (#97)", async () => {
       let capturedSystem: string | undefined;
       (mockStreamText as any).mockImplementation((opts: any) => {
-        capturedSystem = opts.system;
+        capturedSystem = systemText(opts.system);
         return { fullStream: makeStream([{ type: "finish" }]) };
       });
 
@@ -2345,7 +2660,8 @@ describe("PortalService", () => {
         "user-001",
         PORTAL_ID
       );
-      expect(capturedTools).toBe(tools);
+      // #1244: the same tools, each run recorded (`trackToolRuns`).
+      expect(capturedTools).toEqual(tools);
     });
 
     it("passes the always-available help tool through to streamText (#367)", async () => {
@@ -3049,7 +3365,15 @@ describe("PortalService.replayTurn (#504)", () => {
         },
       ],
       ["delta", { type: "delta", content: "Let me know if you want changes." }],
-      ["done", { type: "done", portalId: PORTAL, messageId: "msg-asst-9" }],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-9",
+          model: null,
+        },
+      ],
     ]);
   });
 
@@ -3072,7 +3396,54 @@ describe("PortalService.replayTurn (#504)", () => {
 
     // Only the terminal done — a scalar result produces no tool_result.
     expect((sse.send as any).mock.calls).toEqual([
-      ["done", { type: "done", portalId: PORTAL, messageId: "msg-asst-10" }],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-10",
+          model: null,
+        },
+      ],
+    ]);
+  });
+
+  it("names the stored model on the replayed done, and null for an unreadable one (#1180)", () => {
+    const model = {
+      modelId: "claude-sonnet-4-6",
+      displayName: "Claude Sonnet 4.6",
+      account: "platform",
+    };
+    const sse = makeSse();
+    PortalService.replayTurn(
+      sse as any,
+      { id: "msg-asst-11", role: "assistant", blocks: [], model } as any,
+      PORTAL
+    );
+    PortalService.replayTurn(
+      sse as any,
+      {
+        id: "msg-asst-12",
+        role: "assistant",
+        blocks: [],
+        model: { modelId: 7 },
+      } as any,
+      PORTAL
+    );
+    expect((sse.send as any).mock.calls).toEqual([
+      [
+        "done",
+        { type: "done", portalId: PORTAL, messageId: "msg-asst-11", model },
+      ],
+      [
+        "done",
+        {
+          type: "done",
+          portalId: PORTAL,
+          messageId: "msg-asst-12",
+          model: null,
+        },
+      ],
     ]);
   });
 });
@@ -3082,11 +3453,12 @@ describe("PortalService.replayTurn (#504)", () => {
 // ---------------------------------------------------------------------------
 
 describe("narrationStepPrep (#1102)", () => {
-  const SYSTEM = "base prompt";
-  const prep = narrationStepPrep(SYSTEM);
+  const prep = narrationStepPrep();
+  const MESSAGES: ModelMessage[] = [{ role: "user", content: "go" }];
   type Result = { toolName: string; output: unknown };
   const after = (toolResults: Result[], toolCalls?: { toolName: string }[]) =>
     prep({
+      messages: MESSAGES,
       steps: [
         {
           toolCalls:
@@ -3095,9 +3467,14 @@ describe("narrationStepPrep (#1102)", () => {
         },
       ],
     });
+  // #1226 code review: the reminders follow the step's messages as one more
+  // user message, so the system prompt and the history before them stay
+  // byte-identical across steps and keep their cache.
   const withReminders = (...parts: string[]) => ({
-    system: [SYSTEM, ...parts].join("\n\n"),
+    messages: [...MESSAGES, stepReminderMessage(parts)],
   });
+  const textOf = (r: { messages: ModelMessage[] }) =>
+    JSON.stringify(r.messages.at(-1));
   const TABLE: Result = {
     toolName: "sql_query",
     output: { rows: [{ id: 1 }] },
@@ -3237,7 +3614,7 @@ describe("narrationStepPrep (#1102)", () => {
         NEXT_TOOL_REMINDER
       )
     );
-    expect(r.system).not.toContain("`cluster`");
+    expect(textOf(r)).not.toContain("`cluster`");
   });
 
   it("leaves a failed call in the same step to be relayed", () => {
@@ -3252,7 +3629,7 @@ describe("narrationStepPrep (#1102)", () => {
         NEXT_TOOL_REMINDER
       )
     );
-    expect(r.system).toMatch(/including any that failed/);
+    expect(textOf(r)).toMatch(/including any that failed/);
   });
 
   // The #1102 smoke walk: "Let me peek at the data…" after a scalar result,
@@ -3276,10 +3653,119 @@ describe("narrationStepPrep (#1102)", () => {
   // The #1102 rerun: "Let me look up both the pending invitations…" came in
   // the turn's first step, so the reminder applies from step 0.
   it("gives the first step, and a step after text only, the next-tool reminder", () => {
-    expect(prep({ steps: [] })).toEqual(withReminders(NEXT_TOOL_REMINDER));
-    expect(prep({ steps: [{ toolCalls: [], toolResults: [] }] })).toEqual(
+    expect(prep({ messages: MESSAGES, steps: [] })).toEqual(
       withReminders(NEXT_TOOL_REMINDER)
     );
+    expect(
+      prep({ messages: MESSAGES, steps: [{ toolCalls: [], toolResults: [] }] })
+    ).toEqual(withReminders(NEXT_TOOL_REMINDER));
+  });
+
+  it("wraps the reminders in one user text part, marked as the app's", () => {
+    expect(stepReminderMessage(["one", "two"])).toEqual({
+      role: "user",
+      content: [
+        {
+          type: "text",
+          text: "<system-reminder>\none\n\ntwo\n</system-reminder>",
+        },
+      ],
+    });
+  });
+
+  // #1071 / #1226: a replayed result no longer carries its own "earlier turn"
+  // mark, so a step whose history holds one says it after the history.
+  describe("earlier turns' tool results", () => {
+    const HISTORY: ModelMessage[] = [
+      { role: "user", content: "tags?" },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "tag_list",
+            input: {},
+          },
+        ],
+      },
+      {
+        role: "tool",
+        content: [
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "tag_list",
+            output: { type: "json", value: { total: 1 } },
+          },
+        ],
+      },
+      { role: "assistant", content: [{ type: "text", text: "One tag." }] },
+      { role: "user", content: "again" },
+    ];
+    const reminderText = (messages: ModelMessage[]) => {
+      const sent = prep({ messages, steps: [] }).messages;
+      const last = sent[sent.length - 1] as {
+        content: Array<{ text: string }>;
+      };
+      return last.content[0].text;
+    };
+
+    it("adds the earlier-results reminder first when history holds a tool result", () => {
+      expect(prep({ messages: HISTORY, steps: [] })).toEqual({
+        messages: [
+          ...HISTORY,
+          stepReminderMessage([EARLIER_RESULTS_REMINDER, NEXT_TOOL_REMINDER]),
+        ],
+      });
+    });
+
+    it("keeps it on later steps of the turn, after this turn's own results", () => {
+      const thisTurn: ModelMessage[] = [
+        ...HISTORY,
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool-call",
+              toolCallId: "tc2",
+              toolName: "tag_list",
+              input: {},
+            },
+          ],
+        },
+        {
+          role: "tool",
+          content: [
+            {
+              type: "tool-result",
+              toolCallId: "tc2",
+              toolName: "tag_list",
+              output: { type: "json", value: { total: 2 } },
+            },
+          ],
+        },
+      ];
+      expect(reminderText(thisTurn)).toContain(EARLIER_RESULTS_REMINDER);
+    });
+
+    it("leaves it out when only this turn has tool results", () => {
+      const thisTurnOnly: ModelMessage[] = [
+        { role: "user", content: "tags?" },
+        ...HISTORY.slice(1, 3),
+      ];
+      expect(reminderText(thisTurnOnly)).not.toContain(
+        EARLIER_RESULTS_REMINDER
+      );
+      expect(reminderText(MESSAGES)).not.toContain(EARLIER_RESULTS_REMINDER);
+    });
+
+    it("says the results are from earlier turns and to call the tool again", () => {
+      expect(EARLIER_RESULTS_REMINDER).toMatch(
+        /before the user's latest message come from earlier turns/
+      );
+      expect(EARLIER_RESULTS_REMINDER).toMatch(/call the tool in this turn/);
+    });
   });
 });
 
@@ -3348,5 +3834,543 @@ describe("NEXT_TOOL_REMINDER (#1102)", () => {
     expect(NEXT_TOOL_REMINDER).toMatch(
       /Keep any explanation for your reply after your last tool call/
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #1244: a cancelled turn
+// ---------------------------------------------------------------------------
+
+describe("streamResponse when the turn is cancelled (#1244)", () => {
+  const stationContext = {
+    stationId: STATION_ID,
+    stationName: "Sales Station",
+    organizationTimezone: "UTC",
+    entities: ENTITIES,
+    entityGroups: [],
+    effectiveToolPacks: ["data_query"],
+    unentitledToolPacks: [],
+    attachments: {
+      views: { attached: 1, readable: 1 },
+      connectors: { attached: 1, readable: 1 },
+    },
+  };
+
+  beforeEach(() => {
+    mockBuildAnalyticsTools.mockResolvedValue({});
+    mockFindById_portal.mockResolvedValue(PORTAL);
+    mockCreate_message.mockReset();
+    mockCreate_message.mockResolvedValue({ id: "msg-cancelled" });
+    mockCancelRequestedBy.mockReset();
+    mockCancelRequestedBy.mockResolvedValue(null);
+    mockAiStream.mockClear();
+    mockStreamText.mockReset();
+  });
+
+  const run = (
+    sse: ReturnType<typeof makeSse> & { sendError?: unknown },
+    extra: Record<string, unknown> = {}
+  ) =>
+    PortalService.streamResponse({
+      portalId: PORTAL_ID,
+      messages: [{ role: "user", content: "chart it" }],
+      stationContext,
+      organizationId: ORG_ID,
+      userId: "user-001",
+      pendingUserMessageId: "msg-user-1",
+      sse: sse as any,
+      ...extra,
+    });
+
+  /** A stream that yields `before`, then waits for `controller.abort()`
+   *  (fired by `onReach`) and ends with the SDK's abort part. */
+  function streamAbortedAfter(
+    before: Record<string, unknown>[],
+    abort: () => void
+  ) {
+    return {
+      fullStream: (async function* () {
+        for (const chunk of before) yield chunk;
+        abort();
+        yield { type: "abort" };
+      })(),
+    };
+  }
+
+  const savedBlocks = () =>
+    (
+      (mockCreate_message.mock.calls as unknown[][]).at(-1)![0] as {
+        blocks: Record<string, unknown>[];
+      }
+    ).blocks;
+  const savedModel = () =>
+    (
+      (mockCreate_message.mock.calls as unknown[][]).at(-1)![0] as {
+        model?: unknown;
+      }
+    ).model;
+
+  it("stores the model on a finished, a stopped and a cancelled turn (#1179 case 35)", async () => {
+    // Finished.
+    mockStreamText.mockReturnValue({
+      fullStream: makeStream([
+        { type: "text-delta", text: "Done" },
+        { type: "finish" },
+      ]),
+    });
+    await run(makeSse());
+    expect(savedModel()).toEqual(AGENT_MODEL);
+
+    // Stopped by the turn time limit.
+    const limit = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        limit.abort(new DOMException("Turn ran too long", "TimeoutError"))
+      )
+    );
+    await run(
+      { ...makeSse(), sendError: jest.fn() },
+      {
+        abortSignal: limit.signal,
+      }
+    );
+    expect(savedBlocks().at(-1)!.content).toBe(TURN_TIME_LIMIT_TEXT);
+    expect(savedModel()).toEqual(AGENT_MODEL);
+
+    // Cancelled mid-turn.
+    const cancel = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        cancel.abort("cancelled")
+      )
+    );
+    await run(makeSse(), {
+      abortSignal: cancel.signal,
+      cancelledBy: () => "user-007",
+    });
+    expect(savedBlocks().at(-1)!.type).toBe("turn-cancelled");
+    expect(savedModel()).toEqual(AGENT_MODEL);
+  });
+
+  it("stores no model for a turn cancelled before the model ran (#1179)", async () => {
+    mockCancelRequestedBy.mockResolvedValue("user-007");
+    await run(makeSse(), { abortSignal: new AbortController().signal });
+    expect(mockAiStream).not.toHaveBeenCalled();
+    expect(savedModel()).toBeNull();
+  });
+
+  it("passes an abort signal to the AI service", async () => {
+    mockStreamText.mockReturnValue({
+      fullStream: makeStream([{ type: "finish" }]),
+    });
+    await run(makeSse(), { abortSignal: new AbortController().signal });
+    const opts = mockAiStream.mock.calls.at(-1)![0] as {
+      abortSignal?: AbortSignal;
+    };
+    expect(opts.abortSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("saves what completed plus a turn-cancelled block, sends turn_cancelled and no done", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter(
+        [
+          { type: "text-delta", text: "Checking the carriers" },
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            output: { rows: [] },
+          },
+          // Requested, never run: stripped like on a finished turn.
+          {
+            type: "tool-call",
+            toolCallId: "tc2",
+            toolName: "entity_record_delete",
+            input: {},
+          },
+        ],
+        () => controller.abort("cancelled")
+      )
+    );
+    const sse = makeSse();
+
+    await run(sse, {
+      abortSignal: controller.signal,
+      cancelledBy: () => "user-007",
+    });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "turn-cancelled",
+    ]);
+    expect(blocks[0].content).toBe("Checking the carriers");
+    expect(blocks.at(-1)!.content).toEqual({
+      cancelledAt: 1742860800000,
+      cancelledBy: "user-007",
+    });
+    const events = (sse.send as jest.Mock).mock.calls.map((c) => c[0]);
+    expect(events).toContain("turn_cancelled");
+    expect(events).not.toContain("done");
+    expect(sse.send).toHaveBeenCalledWith("turn_cancelled", {
+      type: "turn_cancelled",
+      portalId: PORTAL_ID,
+      messageId: "msg-cancelled",
+      // #1180: the model the turn ran on, as `done` carries it.
+      model: expect.objectContaining({
+        modelId: expect.any(String),
+        displayName: expect.any(String),
+        account: "platform",
+      }),
+    });
+  });
+
+  it("treats an error raised after the abort as the cancel, not a failure", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue({
+      fullStream: (async function* () {
+        yield { type: "text-delta", text: "Partial" };
+        controller.abort("cancelled");
+        throw new DOMException("This operation was aborted", "AbortError");
+      })(),
+    });
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, {
+      abortSignal: controller.signal,
+      cancelledBy: () => "user-007",
+    });
+
+    expect(sse.sendError).not.toHaveBeenCalled();
+    expect(savedBlocks().map((b) => b.type)).toEqual([
+      "text",
+      "turn-cancelled",
+    ]);
+  });
+
+  it("settles a cancel sent before the turn started without calling the model", async () => {
+    mockCancelRequestedBy.mockResolvedValue("user-007");
+    const sse = makeSse();
+
+    await run(sse, { abortSignal: new AbortController().signal });
+
+    expect(mockCancelRequestedBy).toHaveBeenCalledWith(PORTAL_ID, "msg-user-1");
+    expect(mockAiStream).not.toHaveBeenCalled();
+    expect(savedBlocks()).toEqual([
+      {
+        type: "turn-cancelled",
+        content: { cancelledAt: 1742860800000, cancelledBy: "user-007" },
+      },
+    ]);
+    expect(sse.send).toHaveBeenCalledWith(
+      "turn_cancelled",
+      expect.objectContaining({ type: "turn_cancelled" })
+    );
+  });
+
+  it("stops between steps when the cancel flag appears", async () => {
+    mockStreamText.mockImplementation((opts) => {
+      const { prepareStep, abortSignal } = opts as {
+        prepareStep: (o: unknown) => Promise<unknown>;
+        abortSignal: AbortSignal;
+      };
+      return {
+        fullStream: (async function* () {
+          yield { type: "text-delta", text: "Step one" };
+          // The SDK runs prepareStep before the next model call.
+          mockCancelRequestedBy.mockResolvedValue("user-007");
+          await prepareStep({ steps: [], messages: [] });
+          if (abortSignal.aborted) {
+            yield { type: "abort" };
+            return;
+          }
+          yield { type: "text-delta", text: "Step two" };
+        })(),
+      };
+    });
+    const sse = makeSse();
+
+    await run(sse, { abortSignal: new AbortController().signal });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual(["text", "turn-cancelled"]);
+    expect(blocks[0].content).toBe("Step one");
+    expect(blocks[1].content).toMatchObject({ cancelledBy: "user-007" });
+  });
+
+  it("saves what a turn past its time limit completed, with a line saying so, and sends done", async () => {
+    // #1244 code review: saving nothing left the question unanswered, so a
+    // reopen ran the whole turn, and its writes, again.
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter(
+        [
+          { type: "text-delta", text: "Still going" },
+          {
+            type: "tool-call",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            input: { sql: "select 1" },
+          },
+          {
+            type: "tool-result",
+            toolCallId: "tc1",
+            toolName: "sql_query",
+            output: { rows: [] },
+          },
+        ],
+        () =>
+          controller.abort(
+            new DOMException("Turn ran too long", "TimeoutError")
+          )
+      )
+    );
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, { abortSignal: controller.signal });
+
+    const blocks = savedBlocks();
+    expect(blocks.map((b) => b.type)).toEqual([
+      "text",
+      "tool-call",
+      "tool-result",
+      "text",
+    ]);
+    expect(blocks.at(-1)!.content).toBe(TURN_TIME_LIMIT_TEXT);
+    expect(sse.sendError).not.toHaveBeenCalled();
+    expect(sse.send).toHaveBeenCalledWith("done", {
+      type: "done",
+      portalId: PORTAL_ID,
+      messageId: "msg-cancelled",
+      // #1180: the turn's stored model, so the live label needs no reload.
+      model: expect.objectContaining({
+        modelId: expect.any(String),
+        displayName: expect.any(String),
+        account: "platform",
+      }),
+    });
+  });
+
+  it("saves nothing when another connection took the turn over", async () => {
+    const controller = new AbortController();
+    mockStreamText.mockReturnValue(
+      streamAbortedAfter([{ type: "text-delta", text: "Partial" }], () =>
+        controller.abort("superseded")
+      )
+    );
+    const sse = { ...makeSse(), sendError: jest.fn() };
+
+    await run(sse, { abortSignal: controller.signal });
+
+    expect(mockCreate_message).not.toHaveBeenCalled();
+    expect(sse.sendError).toHaveBeenCalledWith(
+      "This message is still being answered — reopen the portal to see the reply."
+    );
+  });
+
+  describe("a tool still running when the turn stops", () => {
+    /** Starts `entity_record_update` as the SDK would, then aborts before
+     *  its result chunk, which an aborted stream never emits. */
+    const stopDuringWrite = (controller: AbortController) =>
+      mockStreamText.mockImplementation((opts) => {
+        const { tools } = opts as {
+          tools: Record<
+            string,
+            { execute: (i: unknown, o: unknown) => unknown }
+          >;
+        };
+        return {
+          fullStream: (async function* () {
+            yield {
+              type: "tool-call",
+              toolCallId: "tc-w",
+              toolName: "entity_record_update",
+              input: { id: "r1" },
+            };
+            void tools.entity_record_update.execute(
+              { id: "r1" },
+              { toolCallId: "tc-w" }
+            );
+            controller.abort("cancelled");
+            yield { type: "abort" };
+          })(),
+        };
+      });
+
+    it("saves the write it finished, so the answer shows it ran", async () => {
+      let finish: (v: unknown) => void = () => {};
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: () => new Promise((resolve) => (finish = resolve)),
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+      const sse = makeSse();
+
+      const done = run(sse, {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+      // The tool commits after the abort, as one ignoring its signal does.
+      await new Promise((r) => setTimeout(r, 5));
+      finish({ updated: 1 });
+      await done;
+
+      const blocks = savedBlocks();
+      expect(blocks.map((b) => b.type)).toEqual([
+        "tool-call",
+        "tool-result",
+        "turn-cancelled",
+      ]);
+      expect(blocks[1]).toMatchObject({
+        toolCallId: "tc-w",
+        toolName: "entity_record_update",
+      });
+      const events = (sse.send as jest.Mock).mock.calls.map((c) => c[0]);
+      expect(events.indexOf("tool_call_end")).toBeLessThan(
+        events.indexOf("turn_cancelled")
+      );
+    });
+
+    it("saves a tool that threw as its typed error", async () => {
+      mockBuildAnalyticsTools.mockResolvedValue({
+        entity_record_update: {
+          execute: async () => {
+            throw new Error("db down");
+          },
+        },
+      });
+      const controller = new AbortController();
+      stopDuringWrite(controller);
+
+      await run(makeSse(), {
+        abortSignal: controller.signal,
+        cancelledBy: () => "user-007",
+      });
+
+      expect(savedBlocks()[1]).toMatchObject({
+        type: "tool-result",
+        toolCallId: "tc-w",
+        content: { error: { code: "TOOL_EXECUTION_FAILED" } },
+      });
+    });
+
+    it("saves the call as outcome unknown when the tool outlasts the wait", async () => {
+      jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+      try {
+        mockBuildAnalyticsTools.mockResolvedValue({
+          entity_record_update: { execute: () => new Promise(() => {}) },
+        });
+        const controller = new AbortController();
+        stopDuringWrite(controller);
+
+        const done = run(makeSse(), {
+          abortSignal: controller.signal,
+          cancelledBy: () => "user-007",
+        });
+        await jest.advanceTimersByTimeAsync(TOOL_SETTLE_TIMEOUT_MS);
+        await done;
+
+        expect(savedBlocks().map((b) => b.type)).toEqual([
+          "tool-call",
+          "tool-result",
+          "turn-cancelled",
+        ]);
+        expect(savedBlocks()[1]).toMatchObject({
+          content: { error: { code: "TOOL_OUTCOME_UNKNOWN" } },
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+});
+
+describe("a cancelled answer in history and replay (#1244)", () => {
+  const cancelledRow = {
+    id: "msg-asst-c",
+    role: "assistant",
+    blocks: [
+      { type: "text", content: "Checking the carriers" },
+      {
+        type: "turn-cancelled",
+        content: { cancelledAt: 1, cancelledBy: "user-007" },
+      },
+    ],
+  };
+
+  it("tells the model the answer was cancelled before it finished", async () => {
+    mockFindById_portal.mockResolvedValue(PORTAL);
+    mockFindByPortal.mockResolvedValue([
+      {
+        id: "msg-u-1",
+        role: "user",
+        blocks: [{ type: "text", content: "Chart it" }],
+      },
+      { ...cancelledRow, blocks: [cancelledRow.blocks[1]] },
+      {
+        id: "msg-u-2",
+        role: "user",
+        blocks: [{ type: "text", content: "Hello" }],
+      },
+    ]);
+
+    const { coreMessages } = await PortalService.getPortal(PORTAL_ID);
+
+    // Roles alternate: the cancelled answer still answers its question.
+    expect(coreMessages.map((m) => m.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(JSON.stringify(coreMessages[1].content)).toContain(
+      "The user cancelled this answer before it finished."
+    );
+  });
+
+  it("replays a cancelled answer ending in turn_cancelled, not done", () => {
+    const sse = makeSse();
+
+    PortalService.replayTurn(sse as any, cancelledRow as any, PORTAL_ID);
+
+    expect((sse.send as jest.Mock).mock.calls).toEqual([
+      ["delta", { type: "delta", content: "Checking the carriers" }],
+      [
+        "turn_cancelled",
+        {
+          type: "turn_cancelled",
+          portalId: PORTAL_ID,
+          messageId: "msg-asst-c",
+          model: null,
+        },
+      ],
+    ]);
+  });
+
+  it("replays a cancelled answer with the model it ran on (#1180)", () => {
+    const sse = makeSse();
+
+    PortalService.replayTurn(
+      sse as any,
+      { ...cancelledRow, model: AGENT_MODEL } as any,
+      PORTAL_ID
+    );
+
+    expect(sse.send).toHaveBeenLastCalledWith("turn_cancelled", {
+      type: "turn_cancelled",
+      portalId: PORTAL_ID,
+      messageId: "msg-asst-c",
+      model: AGENT_MODEL,
+    });
   });
 });

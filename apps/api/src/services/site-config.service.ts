@@ -43,6 +43,9 @@ interface SnapshotCacheEntry {
 
 export class SiteConfigService {
   private static cache: SnapshotCacheEntry | null = null;
+  /** Bumped by every clear (#1252 review): a load that began before a clear
+   *  isn't stored after it. */
+  private static generation = 0;
 
   /**
    * The atomic snapshot: `{ tiers, generatedAt }`. Throws
@@ -57,6 +60,7 @@ export class SiteConfigService {
       return cached.snapshot;
     }
 
+    const generation = SiteConfigService.generation;
     const rows = await DbService.repository.tiers.findPublic();
 
     const tiers = await Promise.all(
@@ -105,15 +109,19 @@ export class SiteConfigService {
       tiers,
       generatedAt: new Date(now).toISOString(),
     };
-    SiteConfigService.cache = {
-      snapshot,
-      expires: now + SITE_CONFIG_CACHE_TTL_MS,
-    };
+    if (generation === SiteConfigService.generation) {
+      SiteConfigService.cache = {
+        snapshot,
+        expires: now + SITE_CONFIG_CACHE_TTL_MS,
+      };
+    }
     return snapshot;
   }
 
-  /** Test seam. */
+  /** Drop the snapshot. Production code relies on it: the tier freshness
+   *  probe calls it when the `tiers` table changes (#1252). Tests use it too. */
   static clearCache(): void {
+    SiteConfigService.generation += 1;
     SiteConfigService.cache = null;
   }
 }

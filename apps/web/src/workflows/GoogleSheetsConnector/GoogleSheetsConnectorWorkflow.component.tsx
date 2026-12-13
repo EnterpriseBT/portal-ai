@@ -60,6 +60,7 @@ import type {
   LoadSliceFn,
   Workbook,
 } from "../../modules/RegionEditor";
+import { modelAttributionLabels } from "../../utils/model-attribution.util";
 
 // ---------------------------------------------------------------------------
 // Container
@@ -163,6 +164,7 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
           regions: planRegionsToDrafts(plan, workbook),
           plan,
           overallConfidence: overallConfidenceFromPlan(plan),
+          models: res.models,
         };
       },
       [interpretMutate]
@@ -437,6 +439,10 @@ export const GoogleSheetsConnectorWorkflow: React.FC<
             <GoogleSheetsReviewStep
               regions={regionsWithResolvedLabels}
               overallConfidence={workflow.overallConfidence}
+              attribution={modelAttributionLabels(
+                workflow.interpretModels,
+                "Suggested by"
+              )}
               onJumpToRegion={workflow.onJumpToRegion}
               onEditBinding={(regionId) => workflow.onJumpToRegion(regionId)}
               onUpdateBinding={workflow.onUpdateBinding}

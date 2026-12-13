@@ -1,3 +1,5 @@
+import { aiCredentials } from "./ai-credentials.api";
+import { aiModels } from "./ai-models.api";
 import { auditLog } from "./audit-log.api";
 import { auth } from "./auth.api";
 import { billing } from "./billing.api";
@@ -44,6 +46,8 @@ export { queryKeys } from "./keys";
  * which outgrew the compiler's serialization limit (TS7056).
  */
 export interface Sdk {
+  readonly aiCredentials: typeof aiCredentials;
+  readonly aiModels: typeof aiModels;
   readonly auditLog: typeof auditLog;
   readonly auth: typeof auth;
   readonly billing: typeof billing;
@@ -84,6 +88,8 @@ export interface Sdk {
 }
 
 export const sdk: Sdk = {
+  aiCredentials,
+  aiModels,
   auditLog,
   auth,
   billing,

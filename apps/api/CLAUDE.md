@@ -56,6 +56,10 @@ Tool spend is **server-enforced**, never prompt-enforced (a cost gate the agent 
 - **Where state lives.** The durable per-org usage balance + Settings display are #172 (`usage` table, `UsageService`). The gate *charges* it (`UsageService.tryCharge`, an atomic conditional UPSERT — quota) and a Redis fixed-window counter (rate). Denials return a **typed tool result** (`TOOL_USAGE_RATE_LIMITED` / `TOOL_USAGE_QUOTA_EXCEEDED`), never a throw, so the agent relays them. Infra errors **fail open**. See `docs/TOOL_COST_GATE.spec.md` (#169).
 - **A guard test asserts every tool (built-in and custom) is wrapped** — a new tool-construction path that bypasses the gate fails CI.
 
+## Agent Prompt Prefix (#1232)
+
+Every agent turn sends the tool block and the system prompt, cached for 1h, so their size is the cold-turn cost (`docs/TIER_PRICING_MODEL.md` §3). The system prompt is two messages from `buildSystemPrompt`: **`stable` takes no station, org or user data**, so one cached copy serves every station with the same toolpacks, and anything per station, caller or org goes in `variable`. A size guard in `tools.service.test.ts` ("agent prompt prefix budget") fails when a built-in tool's description plus input schema, or either prompt part, grows past its character budget in `__tests__/services/agent-prefix.budgets.ts` (its size plus 10%, rounded up to 50). A new tool gets a budget there; raising one says why in the commit. `npm run measure:agent-prefix` reports the same parts in tokens (it needs `ANTHROPIC_API_KEY`). A rule about how to call a tool lives in that tool's description or schema, once; the prompt keeps routing and policy.
+
 ## Database Schema Workflow (Dual-Schema)
 
 This project enforces a dual-schema approach — Zod models in `@portalai/core` and Drizzle tables in the API. Compile-time type assertions prevent drift.

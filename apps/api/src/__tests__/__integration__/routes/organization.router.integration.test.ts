@@ -205,6 +205,8 @@ describe("Organization Router", () => {
         "org.delete": true,
         "org.write": true,
         "org.audit.read": true,
+        "ai_model.write": true,
+        "ai_credential.manage": true,
         "member.role.assign": true,
         "member.invite": true,
         "member.remove": true,

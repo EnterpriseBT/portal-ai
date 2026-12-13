@@ -29,18 +29,20 @@ const InputSchema = z
     description: descriptionField().nullable().optional(),
     filter: FilterExpressionSchema.nullable()
       .optional()
-      .describe("A structured row filter (a FilterGroup over column keys)"),
+      .describe(
+        "A structured row filter (a FilterGroup over columns by `normalizedKey`)"
+      ),
     filterSql: filterSqlField()
       .nullable()
       .optional()
       .describe(
-        "An advanced SQL row filter over column keys, instead of `filter`. Needs a plan with advanced view filters"
+        "An advanced SQL row filter over columns by `normalizedKey`, instead of `filter`. Needs a plan with advanced view filters"
       ),
     columns: z
       .array(z.string().min(1))
       .optional()
       .describe(
-        "The column keys the view shows, in order; omit for all columns"
+        "The columns the view shows, by `normalizedKey` from `station_context`, in order; omit for all columns"
       ),
   })
   .strict()
@@ -54,7 +56,7 @@ export class CuratedViewCreateTool extends Tool<typeof InputSchema> {
   slug = "curated_view_create";
   name = "curated_view_create";
   description =
-    "Creates a curated view over one connector entity: a unique key, a label, optionally the columns it shows (by column key) and a row filter (a structured filter or an advanced SQL filter, not both). To query it in this session, attach it with curated_view_attach. The user must be allowed to create views and read the entity. The chat shows the result as a change card.";
+    "Creates a curated view over one connector entity: a unique key, a label, optionally its columns (by `normalizedKey`) and a row filter (structured or advanced SQL, not both). Attach it with curated_view_attach to query it in this session. The user must be allowed to create views and read the entity.";
 
   get schema() {
     return InputSchema;

@@ -65,3 +65,6 @@ credentials.md
 # Sharded integration run report (#857); a turbo output, never committed
 jest-integration-report.json
 jest-unit-report.json
+
+# #1232: measure:agent-prefix dump (dev-only)
+apps/api/.agent-prefix.json

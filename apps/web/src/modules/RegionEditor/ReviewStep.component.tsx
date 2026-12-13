@@ -38,6 +38,9 @@ import type { FormErrors } from "../../utils/form-validation.util";
 export interface ReviewStepUIProps {
   regions: RegionDraft[];
   overallConfidence?: number;
+  /** #1180: the lines naming the models that read the sheet, under the
+   *  review heading. The caller builds them; the module stays router-free. */
+  attribution?: React.ReactNode;
   onJumpToRegion: (regionId: string) => void;
   /**
    * A chip's click when the binding editor isn't wired (no
@@ -260,6 +263,7 @@ function syntheticDerivedNormalizedKey(
 export const ReviewStepUI: React.FC<ReviewStepUIProps> = ({
   regions,
   overallConfidence,
+  attribution,
   onJumpToRegion,
   onEditBinding,
   onCommit,
@@ -580,6 +584,8 @@ export const ReviewStepUI: React.FC<ReviewStepUIProps> = ({
           </Button>
         </Stack>
       </Stack>
+
+      {attribution ? <Stack spacing={0.5}>{attribution}</Stack> : null}
 
       {(hasBlockers || effectiveCommitDisabledReason) && (
         <Alert severity="error">

@@ -31,6 +31,8 @@ export interface PageSectionProps {
    *  row share one height (the shorter one's content stays at the top). */
   fillHeight?: boolean;
   className?: string;
+  /** #1180: the section's id, so a link's `#fragment` can reach it. */
+  id?: string;
   [key: `data-${string}`]: string;
 }
 

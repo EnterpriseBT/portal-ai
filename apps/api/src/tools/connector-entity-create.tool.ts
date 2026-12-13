@@ -29,7 +29,7 @@ const ItemSchema = z.object({
       /^[a-z][a-z0-9_]*$/,
       "Key must start with a lowercase letter and use only lowercase letters, digits and underscores"
     )
-    .describe("Unique key for the entity (used as AlaSQL table name)"),
+    .describe("Unique key; the entity's SQL table name"),
   label: nameField("Label").describe("Human-readable label"),
 });
 
@@ -55,7 +55,7 @@ export class ConnectorEntityCreateTool extends Tool<typeof InputSchema> {
   slug = "connector_entity_create";
   name = "Connector Entity Create Tool";
   description =
-    "Creates one or more connector entities under attached connector instances. Accepts 1–100 items. An existing key is refused; use `connector_entity_update` to change an entity. Needs write permission on the connector instance; read alone is refused.";
+    "Creates connector entities (1–100) under attached connector instances. An existing key is refused; use `connector_entity_update`. Needs write permission on the connector instance; read alone is refused.";
 
   get schema() {
     return InputSchema;

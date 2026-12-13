@@ -92,7 +92,6 @@ describe("GET /api/connector-entities/:id/records — cursors (#433)", () => {
       capabilityFlags: { sync: true, write: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "test",
       updated: null,

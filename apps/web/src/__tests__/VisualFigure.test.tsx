@@ -15,6 +15,19 @@ const base = {
 };
 
 describe("VisualFigureUI", () => {
+  it("shows the model label under the summary (#1180)", () => {
+    render(
+      <VisualFigureUI {...base} attribution={<span>Written by Claude</span>}>
+        <div>chart body</div>
+      </VisualFigureUI>
+    );
+    const summary = screen.getByText("Revenue peaks in February.");
+    const label = screen.getByText("Written by Claude");
+    expect(
+      summary.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it("is a figure named by its title and described by its visible summary", () => {
     render(
       <VisualFigureUI {...base} title="Revenue">

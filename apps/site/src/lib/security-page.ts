@@ -6,7 +6,8 @@
 
 export const DATA_AND_AI_PARAGRAPHS: readonly string[] = [
   "The content you connect to Portals AI is not used to train AI models, ours or anyone else's.",
-  "To answer a portal question, we send Anthropic, our AI model provider, the prompt and the context needed to answer it. Anthropic processes it under its commercial API terms, which exclude training on that data, and retains it under its standard API data-retention policy.",
+  "For each AI feature (portal answers, charts, reading spreadsheets and API responses, and view filter suggestions), we send Anthropic, our AI model provider, the inputs that feature needs. Anthropic processes them under its commercial API terms, which exclude training on that data, and retains them under its standard API data-retention policy.",
+  "On plans that include it, your organization can run AI features on its own AI provider account instead. Those features' inputs then go to that provider under your organization's own agreement with it.",
   "A custom webhook tool you register sends data only to the endpoint you host and control.",
   "How long we keep your data, and how to have it deleted, is set out in our privacy policy.",
 ];

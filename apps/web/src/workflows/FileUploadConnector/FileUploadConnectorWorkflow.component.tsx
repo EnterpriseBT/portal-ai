@@ -63,6 +63,7 @@ import type { SearchResult } from "../../api/types";
 import type { FileUploadProgress } from "./utils/file-upload-workflow.util";
 import { ApiError } from "../../utils/api.util";
 import type { ServerError } from "../../utils/api.util";
+import { modelAttributionLabels } from "../../utils/model-attribution.util";
 
 /**
  * Derive the ConnectorInstance name from the first uploaded file. Strips the
@@ -156,6 +157,8 @@ export interface FileUploadConnectorWorkflowUIProps {
 
   // Review step
   overallConfidence?: number;
+  /** #1180: the lines naming the models that read the file. */
+  reviewAttribution?: React.ReactNode;
   onJumpToRegion: (regionId: string) => void;
   onEditBinding: (regionId: string, sourceLocator: string) => void;
   onUpdateBinding?: (
@@ -238,6 +241,7 @@ export const FileUploadConnectorWorkflowUI: React.FC<
   onInterpret,
   onSkipToReview,
   overallConfidence,
+  reviewAttribution,
   onJumpToRegion,
   onEditBinding,
   onUpdateBinding,
@@ -333,6 +337,7 @@ export const FileUploadConnectorWorkflowUI: React.FC<
             <FileUploadReviewStepUI
               regions={regions}
               overallConfidence={overallConfidence}
+              attribution={reviewAttribution}
               onJumpToRegion={onJumpToRegion}
               onEditBinding={onEditBinding}
               onUpdateBinding={onUpdateBinding}
@@ -552,6 +557,7 @@ export const FileUploadConnectorWorkflow: React.FC<
         regions: planRegionsToDrafts(plan, workbook),
         plan,
         overallConfidence: overallConfidenceFromPlan(plan),
+        models: res.models,
       };
     },
     [interpretMutate]
@@ -720,6 +726,10 @@ export const FileUploadConnectorWorkflow: React.FC<
       }}
       onSkipToReview={workflow.plan ? workflow.onSkipToReview : undefined}
       overallConfidence={workflow.overallConfidence}
+      reviewAttribution={modelAttributionLabels(
+        workflow.interpretModels,
+        "Suggested by"
+      )}
       onJumpToRegion={workflow.onJumpToRegion}
       onEditBinding={(regionId, _sourceLocator) => {
         // Fallback path — only fires when the popover isn't wired (any of

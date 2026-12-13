@@ -106,7 +106,8 @@ same names to the ingress controller inside the cluster.
    ```
 5. **Install** with a values file like this, plus `secrets` holding
    `ENCRYPTION_KEY` and `OAUTH_STATE_SECRET` (`openssl rand -base64 32`
-   each) and `ANTHROPIC_API_KEY`:
+   each), and `ANTHROPIC_API_KEY` unless every AI role runs on your own
+   models (step 7):
    ```yaml
    image:
      api: { repository: portalai-api, tag: "<v>", pullPolicy: Never }
@@ -124,6 +125,30 @@ same names to the ingress controller inside the cluster.
    (realm `portalai`, email verified, a non-temporary password), then open
    `http://portalai.localhost`. The first user becomes the organization's
    owner; later users join it as members.
+7. **Your own models (optional).** To run every AI feature on models you
+   serve, add the [Ollama](#ollama) `ai:` block to the values file and
+   `helm upgrade` with it.
+8. **A plan for the organization.** A new organization starts on the
+   `standard` plan, which limits daily agent turns and has no view filter
+   suggestions. An install has no billing, so give it a plan of its own:
+   port-forward the bundled Postgres
+   (`kubectl -n portalai port-forward svc/portalai-postgresql 5433:5432`) and
+   run the operator CLIs against it, since a `DATABASE_URL` in the shell wins
+   over their own `.env` (the bundled database's default credentials below;
+   use yours if you set `postgresql.auth`):
+   ```bash
+   export DATABASE_URL=postgresql://portalai:portalai@localhost:5433/portalai
+   npx portalai org list --env local
+   npx portalops tier create --env local --slug install --display-name "Install" \
+     --visible-to-org <organization-id> --cta none \
+     --advanced-view-filters true --custom-rbac true --yes
+   npx portalai org set-tier <organization-id> install --env local --yes
+   ```
+   That plan has no limits and every built-in tool pack, plus SQL view filters
+   with their suggester and custom roles. Leave either switch out (or pass
+   `false`) to keep it off; `tier update --slug install` changes them later.
+   [Checking that no model call leaves](#checking-that-no-model-call-leaves)
+   shows how to confirm where the AI calls go.
 
 A browser running *inside* the devcontainer (the Playwright MCP) resolves
 `*.localhost` to the container itself. Forward the container's port 80 to the
@@ -138,8 +163,8 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `imagePullSecrets` | `[]` | Pull secrets for a private registry. |
 | `deployMode` | `saas` | `saas` \| `residency`. Sets `DEPLOY_MODE` (API auth validator) and the web `config.js`. A residency install sets `residency` explicitly; the API then refuses to boot without `oidc.issuer`/`.audience` or with central Stripe credentials (`apps/api/src/config/deploy-mode.ts`). |
 | `oidc.issuer` / `.audience` / `.clientId` | `""` | Customer OIDC identity (residency). Reaches the API validator and the web `config.js`. |
-| `config` | `{}` | Non-secret env → ConfigMap. `SYSTEM_ID` is the install's system principal (see *The system principal is write-once* below): set it once at install, a UUID recommended, or leave it out for `SYSTEM`. Others, e.g. `AUTH0_DOMAIN`, `PUBLIC_API_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGIN`. `WEB_APP_URL` (invite links) and `PUBLIC_API_BASE_URL` (where webhook toolpack runtimes call back) default from `ingress.host`. Without the chart's ingress, set them here. A missing `WEB_APP_URL` refuses invitations; a missing `PUBLIC_API_BASE_URL` only stops webhook tools that stream data in, or return results too large to send inline (`WEBHOOK_CALLBACK_UNCONFIGURED`), so an install without custom webhook toolpacks can leave it. The install notes and a startup warning name either one. |
-| `secrets` | `{}` | Secret env → Secret (e.g. `ENCRYPTION_KEY`, `ANTHROPIC_API_KEY`, `OAUTH_STATE_SECRET`). Never `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` on a residency install: the API refuses to boot with them. |
+| `config` | `{}` | Non-secret env → ConfigMap. `SYSTEM_ID` is the install's system principal (see *The system principal is write-once* below): set it once at install, a UUID recommended, or leave it out for `SYSTEM`. Others, e.g. `AUTH0_DOMAIN`, `PUBLIC_API_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGIN`. `WEB_APP_URL` (invite links) and `PUBLIC_API_BASE_URL` (where webhook toolpack runtimes call back) default from `ingress.host`. Without the chart's ingress, set them here. A missing `WEB_APP_URL` refuses invitations; a missing `PUBLIC_API_BASE_URL` only stops webhook tools that stream data in, or return results too large to send inline (`WEBHOOK_CALLBACK_UNCONFIGURED`), so an install without custom webhook toolpacks can leave it. The install notes and a startup warning name either one. `AI_MODEL_<ROLE>` (`AI_MODEL_AGENT`, `AI_MODEL_CHART_CODEGEN`, `AI_MODEL_SPREADSHEET_INTERPRET`, `AI_MODEL_API_FIELD_CLASSIFIER`, `AI_MODEL_API_TRANSFORM_SUGGESTER`, `AI_MODEL_VIEW_FILTER_SUGGESTER`) overrides one AI role's default model with another catalog id (`ai.roleDefaults` sets the same keys; a key in `config` wins); an empty value, or one not in the catalog or not listing the role, refuses boot with `AI_MODEL_CONFIG_INVALID`, and the boot log names the model each role resolved to. `AI_PROMPT_CACHING` (`on` by default, or `off`) controls whether the agent and chart codegen ask the provider to cache their prompt prefix; `off` keeps no prefix at the provider and costs more per turn, and any other value refuses boot. |
+| `secrets` | `{}` | Secret env → Secret (e.g. `ENCRYPTION_KEY`, `ANTHROPIC_API_KEY`, `OAUTH_STATE_SECRET`). To rotate `ENCRYPTION_KEY` (#1181), put the old key in `ENCRYPTION_KEYS_PREVIOUS` as JSON `{"<version>": "<base64 key>"}` and raise `ENCRYPTION_KEY_VERSION` in `config` (default 1): stored secrets stay readable, new ones use the new key, and a malformed ring refuses boot. Never `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` on a residency install: the API refuses to boot with them. |
 | `existingSecret` | `""` | Use a pre-created Secret instead of rendering one from `secrets`. |
 | `email.provider` | `""` | Invitation email (#1184): `""`/`off` sends none (invitations are shared by copying their link), `smtp` sends through your relay, `ses` through Amazon SES with the pod's AWS credentials. |
 | `email.from` | `""` | The From address, required with a provider. |
@@ -151,10 +176,16 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `email.smtp.tlsRejectUnauthorized` | `true` | Leave on. `false` accepts any certificate, for a local test relay only. |
 | `email.ses.region` / `email.ses.configurationSet` | `""` | SES's region (default: the pod's) and the configuration set bounce events are published from. |
 | `email.ses.eventsTopicArn` | `""` | The SNS topic SES publishes bounces and complaints to. Set, the API accepts `POST /api/webhooks/ses` from that topic only; unset, the route 404s. |
+| `ai.connections` | `[]` | `AI_CONNECTIONS` (#1176): where each AI provider is reached and how it authenticates, one object per connection with an `id` and a `type` (`anthropic`, `bedrock`, `azure`, `vertex`, `openai`, `openai-compatible`). A connection never holds a secret: it names the env var that does (`apiKeyEnv`, set in `secrets`), or uses the pod's cloud identity. See [AI providers](#ai-providers). |
+| `ai.catalog` | `[]` | `AI_MODEL_CATALOG`: the models the install offers, each one pinned model on one connection with its roles and capabilities. Empty keeps the built-in Anthropic catalog; set, it replaces it. |
+| `ai.roleDefaults` | `{}` | Role → catalog id, rendered as `AI_MODEL_<ROLE>`. With your own catalog, name all six roles unless the catalog keeps the built-in ids. |
+| `ai.promptCaching` | `""` | `AI_PROMPT_CACHING`: `""` or `on` caches the agent's and chart codegen's prompt prefix at the provider; `off` doesn't. |
+| `ai.byoPolicy.enabled` / `.connectionTypes` | `false` / `[]` | `AI_BYO_POLICY`: which connection types an organization may bring its own provider account for. Off by default; enabled needs at least one type, and each type needs a catalog entry on a connection of that type (`byoOnly: true` offers it only on organizations' own accounts): the API refuses to start on a type no model runs on, and warns when every model left for a type is deprecated. |
 | `api.replicaCount` / `web.replicaCount` | `1` | Replicas. |
 | `web.basemap.mode` | `none` | Map basemap for every map, whatever its own spec names: `none` (data on a plain background, no tile traffic), `custom` (your tile server) or `default` (CARTO + OpenStreetMap, third-party egress). See *Egress*. |
 | `web.basemap.styleUrl` / `.styleUrlDark` | `""` | With `custom`: a MapLibre style JSON URL or a raster XYZ template (`https://…/{z}/{x}/{y}.png`); `styleUrl` is required, `styleUrlDark` optional (used in the dark theme). Must be `http(s)`. A template supports `{z}`, `{x}` and `{y}` only; a Leaflet-style `{s}` subdomain isn't expanded, so name one host. |
 | `web.basemap.attribution` | `""` | Attribution shown for an XYZ template; a style JSON carries its own. |
+| `web.aiPlatformAccountName` | `""` | What the app calls this install's AI account. Each AI result names the model that produced it and the account it ran on, and Settings → Organization → AI models shows the same name. Empty shows "your organization's install". At most 120 characters. An organization's own provider account can't be given this name (or "Portals AI"), so answers it pays for stay distinguishable. |
 | `api.resources` / `web.resources` | see values | Resource requests/limits. |
 | `postgresql.enabled` | `true` | Bundle PostgreSQL (PostGIS image). `false` → use `postgresql.external`. |
 | `postgresql.image.*` | `imresamu/postgis:17-3.5` | Bundled DB image (PostGIS, arm64 + amd64). |
@@ -185,6 +216,197 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `bundledIssuer.host` | `""` | The issuer's public hostname (no port), served by the chart's ingress. Browsers and the API pods must both resolve it. |
 | `bundledIssuer.realm` / `.clientId` / `.audience` | `portalai` / `portalai-web` / `portalai-api` | Realm, SPA client and the access token `aud` the API validates. |
 | `bundledIssuer.admin.username` / `.password` | `admin` / `""` | Keycloak's bootstrap admin. The password is generated on first install and kept in the `<release>-portalai-keycloak` Secret unless set. |
+
+## AI providers
+
+Every AI feature runs on a **model role** (`agent`, `chart_codegen`,
+`spreadsheet_interpret`, `api_field_classifier`, `api_transform_suggester`,
+`view_filter_suggester`). Leave `ai.*` empty and every role runs on the
+built-in Anthropic catalog with `ANTHROPIC_API_KEY`, as before #1176. To run
+them on models you choose, declare **connections** and a **catalog**, and name
+each role's default:
+
+```yaml
+ai:
+  connections:
+    # An OpenAI-compatible server in the cluster (vLLM, Ollama). apiKeyEnv is
+    # optional; give it when the server checks a key.
+    - id: vllm
+      type: openai-compatible
+      baseURL: http://vllm.ai.svc.cluster.local:8000/v1
+    # Bedrock with the pod's identity: no keys in the chart.
+    - id: bedrock
+      type: bedrock
+      region: us-east-1
+  catalog:
+    - id: gpt-oss-120b
+      connection: vllm
+      model: openai/gpt-oss-120b          # the name vLLM serves it under
+      displayName: gpt-oss 120B
+      roles: [agent, chart_codegen]
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 131072, reasoning: true }
+    - id: claude-haiku-4-5-bedrock
+      connection: bedrock
+      model: us.anthropic.claude-haiku-4-5-20251001-v1:0
+      displayName: Claude Haiku 4.5 (Bedrock)
+      roles: [spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 200000, reasoning: false }
+  roleDefaults:
+    agent: gpt-oss-120b
+    chart_codegen: gpt-oss-120b
+    spreadsheet_interpret: claude-haiku-4-5-bedrock
+    api_field_classifier: claude-haiku-4-5-bedrock
+    api_transform_suggester: claude-haiku-4-5-bedrock
+    view_filter_suggester: claude-haiku-4-5-bedrock
+```
+
+**In-cluster only.** To keep every model call inside the cluster, put all six
+roles on a server you run and declare no other connection. Leave
+`ai.byoPolicy` off (its default), or allow only `openai-compatible`: an
+organization's own account on any other type reaches that provider's cloud:
+
+<!-- in-cluster-only example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
+```yaml
+ai:
+  connections:
+    - id: vllm
+      type: openai-compatible
+      baseURL: http://vllm.ai.svc.cluster.local:8000/v1
+  catalog:
+    - id: gpt-oss-120b
+      connection: vllm
+      model: openai/gpt-oss-120b
+      displayName: gpt-oss 120B
+      roles: [agent, chart_codegen, spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
+      capabilities: { tools: true, streaming: true, structuredOutput: json, contextTokens: 131072, reasoning: true }
+  roleDefaults:
+    agent: gpt-oss-120b
+    chart_codegen: gpt-oss-120b
+    spreadsheet_interpret: gpt-oss-120b
+    api_field_classifier: gpt-oss-120b
+    api_transform_suggester: gpt-oss-120b
+    view_filter_suggester: gpt-oss-120b
+```
+
+With the egress policy on, port 8000 needs an `extraEgress` rule to the
+server's pods. Also turn off the other vectors you don't want (web search,
+geocoding, basemaps); the security review lists them. The startup log always
+lists the built-in `anthropic` connection alongside yours; with no catalog
+entry on it, nothing calls it.
+
+### Ollama
+
+An [Ollama](https://ollama.com) server is an `openai-compatible` connection.
+Run it wherever suits you: as a Service in the cluster, as below, or on any
+host the cluster can reach (Docker Desktop's cluster reaches a server on its
+own host at `http://host.docker.internal:11434/v1`). The server needs:
+
+- a context of at least the entry's `contextTokens`: start it with
+  `OLLAMA_CONTEXT_LENGTH=65536`, since its default of 4,096 silently cuts an
+  agent turn's prompt;
+- to listen where the pods can reach it. For a server outside the cluster,
+  bind it to the address the cluster reaches it on rather than every
+  interface: Ollama has no authentication, so anyone who can reach its port
+  can run, pull and delete models. If it must listen on all interfaces
+  (`OLLAMA_HOST=0.0.0.0:11434`), firewall the port to the cluster;
+- the model pulled (`ollama pull gpt-oss:20b`). Name an exact tag: the API
+  refuses `:latest`.
+
+Declare `structuredOutput: native`: Ollama enforces the response schema the
+API sends, so every structured result comes back in the shape it expects. With
+`json` the schema isn't sent and the model has to guess the shape from the
+prompt, which a small model sometimes gets wrong.
+
+With the egress policy on, port 11434 needs an `extraEgress` rule to the
+server, e.g. `{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ollama}}}], ports: [{protocol: TCP, port: 11434}]}`.
+
+<!-- Ollama example: apps/api/src/__tests__/helm-readme-ai-example.test.ts boots it -->
+```yaml
+ai:
+  connections:
+    - id: ollama
+      type: openai-compatible
+      baseURL: http://ollama.ollama.svc.cluster.local:11434/v1
+  catalog:
+    - id: gpt-oss-20b
+      connection: ollama
+      model: gpt-oss:20b
+      displayName: gpt-oss 20B
+      roles: [agent, chart_codegen, spreadsheet_interpret, api_field_classifier, api_transform_suggester, view_filter_suggester]
+      capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 65536, reasoning: true }
+  roleDefaults:
+    agent: gpt-oss-20b
+    chart_codegen: gpt-oss-20b
+    spreadsheet_interpret: gpt-oss-20b
+    api_field_classifier: gpt-oss-20b
+    api_transform_suggester: gpt-oss-20b
+    view_filter_suggester: gpt-oss-20b
+```
+
+Set `web.aiPlatformAccountName` to what your organization calls this
+install's AI, since each AI result names the model and the account it ran on.
+
+The chart renders these as JSON env (`AI_CONNECTIONS`, `AI_MODEL_CATALOG`,
+`AI_MODEL_<ROLE>`); the API validates them at boot and refuses to start with
+`AI_MODEL_CONFIG_INVALID` and a list of every problem. The boot log names each
+role's model and each connection's type, and warns about any setting a model's
+provider can't take (for example, prompt-cache markers on an
+OpenAI-compatible server).
+
+- **Connection settings.** `anthropic`: `apiKeyEnv` (default
+  `ANTHROPIC_API_KEY`), optional `baseURL`. `bedrock`: `region`, and
+  `accessKeyIdEnv` / `secretAccessKeyEnv` (optional `sessionTokenEnv`) only
+  if the pod has no AWS identity. `azure`: `apiKeyEnv` and `resourceName` or
+  `baseURL` (not both), optional `apiVersion`; the catalog `model` is your
+  deployment name. `vertex`: `project`, `location`, and `credentialsJsonEnv`
+  naming a variable that holds a service-account key's JSON (not a file
+  path), or nothing for the pod's Application Default Credentials (workload
+  identity on GKE). `openai`: `apiKeyEnv`, optional `baseURL` and
+  `organization`. `openai-compatible`: `baseURL`, optional `apiKeyEnv`. Put
+  each named key in `secrets` (or `existingSecret`); a named variable that's
+  unset refuses boot, and so does one holding the platform's own secrets
+  (`DATABASE_URL`, `REDIS_URL`, `ENCRYPTION_KEY`, `AUTH0_*`, `STRIPE_*`…),
+  which would otherwise go to the provider as its key. An `anthropic` or
+  `openai` connection without `baseURL` goes to that vendor's API:
+  `ANTHROPIC_BASE_URL` applies only to the built-in connection, and
+  `OPENAI_BASE_URL` to none.
+- **Bedrock identity.** On EKS, give the API's service account an IAM role
+  (IRSA) allowed `bedrock:InvokeModel` and
+  `bedrock:InvokeModelWithResponseStream` on the inference profiles you list.
+  The API uses the default AWS credential chain, so an instance role or
+  `AWS_*` env also works.
+- **Capabilities are yours to vouch for.** A role refuses a model below its
+  floor: the agent needs `tools`, `streaming` and at least 65,536 context
+  tokens; chart codegen at least 16,384; the other four need
+  `structuredOutput` (`native` for a JSON-schema API, `json` for an
+  `openai-compatible` server that only does JSON mode). The API can't check
+  that a server actually does what you declare, so declare what you've tested.
+- **Start a self-hosted server with the context you declare.** An
+  `openai-compatible` server keeps its own context limit and silently cuts a
+  longer prompt, so a model can answer without ever seeing the question. An
+  agent turn's prompt is over 30,000 tokens before any conversation. Start
+  the server with at least the entry's `contextTokens`: `--max-model-len` on
+  vLLM, `OLLAMA_CONTEXT_LENGTH` on Ollama (whose default is 4,096).
+- **Pinning is yours.** An id names one model for good, since tiers and
+  organizations' choices refer to it: a new version is a new entry, and an old
+  one retires with `deprecated: { retiresOn: YYYY-MM-DD }`. The API refuses a
+  recognisable moving alias (`…-latest`, an undated OpenAI family name, a
+  Bedrock Claude id without its regional profile prefix such as `us.`), but it
+  can't tell what an in-cluster server's model name points at: keep that name
+  fixed to one set of weights.
+- **Your endpoints bypass the URL guard.** Organization-entered URLs
+  (toolpacks, REST sources) go through a guard that refuses private addresses
+  and ports other than 80 and 443. A connection's `baseURL` is yours, not an
+  organization's, so the API calls it directly, in-cluster address and port
+  included. Only an operator can set one.
+- **Organizations use each role's default.** On the hosted service, a plan
+  can let an organization choose other catalog models for a role. Plans on
+  an install are managed by our operator tooling, which an install doesn't
+  run, so every organization on an install uses each role's default model.
+  Choose those defaults with `AI_MODEL_<ROLE>`. The exception is
+  `ai.byoPolicy`: with it on, an organization whose plan allows its own
+  provider accounts can move a role onto its own account, running a catalog
+  model offered on that account's connection type.
 
 ## Notes & caveats
 
@@ -329,9 +551,31 @@ deployment security review (`docs/DEPLOYMENT_SECURITY_REVIEW.md` §1), which
 lists every server-side and browser-side call with its switch. The ones a
 residency operator most often needs to know about:
 
-- **LLM.** Every model call goes to `ANTHROPIC_BASE_URL` when it is set (a
-  proxy or self-hosted gateway), and to Anthropic directly when it isn't. Some
-  callers send record or sample values; the review lists which.
+- **LLM.** With `ai.catalog` empty, every model call goes to Anthropic
+  directly, or to `ANTHROPIC_BASE_URL` when it is set (a proxy or gateway).
+  With a catalog, each role's calls go to the connection its model is on (see
+  [AI providers](#ai-providers)), and only there:
+
+  | Connection type | Host the API calls |
+  |---|---|
+  | `anthropic` | `api.anthropic.com`, or its `baseURL` |
+  | `bedrock` | `bedrock-runtime.<region>.amazonaws.com`, plus STS when the pod's identity is IRSA |
+  | `azure` | `<resourceName>.openai.azure.com`, or its `baseURL` |
+  | `vertex` | `<location>-aiplatform.googleapis.com` (`aiplatform.googleapis.com` for `global`), plus `oauth2.googleapis.com` for a key's token |
+  | `openai` | `api.openai.com`, or its `baseURL` |
+  | `openai-compatible` | its `baseURL`, usually a Service in the cluster |
+
+  All are HTTPS on 443 except a `baseURL` you give another port: an in-cluster
+  vLLM on 8000 or Ollama on 11434 needs an `extraEgress` rule when the egress
+  policy is on. Some roles send record or sample values; the review lists
+  which. With `ai.byoPolicy` on, an organization's own account sends the
+  roles it moves on its own key, through your connection of that type: its
+  `baseURL` if you set one, or the vendor's API. Azure goes to the
+  organization's own resource (`<resourceName>.openai.azure.com`), and
+  Bedrock and Vertex to the organization's own region or project. An
+  organization never enters a URL. The agent and chart codegen ask the
+  provider to cache their prompt prefix (up to an hour);
+  `ai.promptCaching: "off"` turns that off.
 - **Map basemaps (browser).** The chart defaults `web.basemap.mode` to
   `none`: maps draw their data on a plain background and browsers fetch no
   tiles. Set `custom` with a `styleUrl` to use a tile server you run (its style
@@ -346,7 +590,7 @@ residency operator most often needs to know about:
   - DNS in `dnsNamespace` and at `dnsIpBlocks` (NodeLocal DNSCache);
   - Postgres, Redis, object storage and the bundled issuer: the bundled pods by selector, or the external services' ports read from `postgresql.external.port`, `redis.external.url` and `objectStorage.external.endpoint`.
 
-  Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. Give each entry its `ports`: Kubernetes reads a rule with none as every port to its destinations, so an entry like `{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}` undoes the restriction. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
+  Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an in-cluster model server on 8000, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. Give each entry its `ports`: Kubernetes reads a rule with none as every port to its destinations, so an entry like `{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}` undoes the restriction. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
 
   The policy is an ordinary release resource, so the `pre-install` migrate Job (external DB) and the `pre-upgrade` upgrade Job run before Helm applies it: under the previous release's policy, or none on a first install. To change an external service's port, upgrade twice: first add the new port to `extraEgress`, then change the port.
 - **Running the web image without this chart.** The image's own default is
@@ -375,6 +619,29 @@ residency operator most often needs to know about:
   has no brotli module. An ingress or CDN in front can add brotli, and should
   keep `Vary: Accept-Encoding` and the cache headers. The `.gz` copies add
   about 1.5 MB to the image.
+
+### Checking that no model call leaves
+
+Every lookup a pod makes goes through the cluster's DNS, so its query log shows
+which model hosts the install contacts. Add `log` to the CoreDNS Corefile
+(beside `errors`), restart CoreDNS, note the time, use each AI feature once,
+then read the log of every CoreDNS replica since that time. One replica's log
+misses the lookups the others answered, and `--tail=-1` keeps all of each
+pod's lines, where `-l` otherwise keeps only the last 10:
+
+```bash
+START=2026-01-01T09:00:00Z   # when you started using the features
+# Empty when no third-party model host was looked up
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START \
+  | grep -Ei 'anthropic|openai\.com|openai\.azure|bedrock|aiplatform'
+# Your model server's lookups, which show the log captured the calls
+kubectl -n kube-system logs -l k8s-app=kube-dns --prefix --tail=-1 --since-time=$START | grep -i ollama
+```
+
+Grep for the host in your `baseURL` (for a server on Docker Desktop's host,
+`host.docker.internal`). The [egress policy](#egress) is not this evidence:
+it limits the ports the pods reach, and still allows 443 to any host, a model
+provider's included.
 
 ## Security review & image verification
 

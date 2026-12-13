@@ -9,6 +9,7 @@ const BASEMAP_DEFAULTS = {
   BASEMAP_STYLE_URL: "",
   BASEMAP_STYLE_URL_DARK: "",
   BASEMAP_ATTRIBUTION: "",
+  AI_PLATFORM_ACCOUNT_NAME: "",
 };
 
 /**
@@ -68,6 +69,13 @@ describe("renderConfigJs", () => {
     expect(js.trim()).toMatch(/^window\.__RUNTIME_CONFIG__ = \{.*\};$/s);
     // Round-trips through JSON.parse — i.e. it is valid, serializable JS.
     expect(() => parseConfig(js)).not.toThrow();
+  });
+
+  it("passes the platform AI account's name through (#1180)", () => {
+    const config = parseConfig(
+      renderConfigJs({ AI_PLATFORM_ACCOUNT_NAME: "Acme IT" })
+    );
+    expect(config.AI_PLATFORM_ACCOUNT_NAME).toBe("Acme IT");
   });
 
   describe("basemap keys (#910)", () => {

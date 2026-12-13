@@ -11,6 +11,7 @@ import {
   CreatePortalBodySchema,
   InitialMessageOutcomeSchema,
   SendMessageBodySchema,
+  PortalTurnCancelResponsePayloadSchema,
   FieldMappingUpdateRequestBodySchema,
   CreateApiEndpointRequestBodySchema,
   DeleteApiEndpointResponsePayloadSchema,
@@ -42,6 +43,12 @@ import {
   OrganizationDeleteRequestSchema,
   OrganizationDeleteResponseSchema,
   OrganizationUpdateRequestSchema,
+  OrganizationAiModelsGetResponsePayloadSchema,
+  OrganizationAiModelsPatchRequestBodySchema,
+  AiCredentialCreateBodySchema,
+  AiCredentialReplaceBodySchema,
+  AiCredentialResponsePayloadSchema,
+  AiCredentialsListResponsePayloadSchema,
   OrganizationUpdateResponseSchema,
   MemberRolesSetRequestSchema,
   MemberRolesSetResponseSchema,
@@ -445,6 +452,11 @@ const orgSwitcherSchemas: Record<string, unknown> = {
 const portalMessageSchemas: Record<string, unknown> = {
   CreatePortalBody: z.toJSONSchema(CreatePortalBodySchema, JSON_SCHEMA_OPTS),
   SendMessageBody: z.toJSONSchema(SendMessageBodySchema, JSON_SCHEMA_OPTS),
+  // #1244: POST /api/portals/:id/turn/cancel's 202 payload.
+  PortalTurnCancelResponsePayload: z.toJSONSchema(
+    PortalTurnCancelResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
   InitialMessageOutcome: z.toJSONSchema(
     InitialMessageOutcomeSchema,
     JSON_SCHEMA_OPTS
@@ -463,6 +475,32 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   OrganizationDeleteResponse: z.toJSONSchema(
     OrganizationDeleteResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1179: GET / PATCH /api/organization/ai-models (PATCH answers the GET shape).
+  OrganizationAiModelsGetResponse: z.toJSONSchema(
+    OrganizationAiModelsGetResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  OrganizationAiModelsPatchRequest: z.toJSONSchema(
+    OrganizationAiModelsPatchRequestBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1181: the org's own AI provider accounts.
+  AiCredentialsListResponse: z.toJSONSchema(
+    AiCredentialsListResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialResponse: z.toJSONSchema(
+    AiCredentialResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialCreateRequest: z.toJSONSchema(
+    AiCredentialCreateBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  AiCredentialReplaceRequest: z.toJSONSchema(
+    AiCredentialReplaceBodySchema,
     JSON_SCHEMA_OPTS
   ),
   // #907: PATCH /api/organization/:id.
@@ -1252,11 +1290,6 @@ const options: swaggerJsdoc.Options = {
               type: "string",
               description: "Semantic version of the connector definition",
               example: "1.0.0",
-            },
-            iconUrl: {
-              type: ["string", "null"],
-              description: "URL to the connector icon",
-              example: "https://example.com/icons/postgres.svg",
             },
             created: {
               type: "number",

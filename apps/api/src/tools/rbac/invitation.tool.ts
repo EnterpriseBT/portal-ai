@@ -59,7 +59,7 @@ export class MemberInviteTool extends Tool<typeof InviteInput> {
   slug = "member_invite";
   name = "member_invite";
   description =
-    "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them unless sendEmail is false (pass that only when the user asks not to email them), and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
+    "Invites someone by email with a system role (admin or member). When the server can send email, the invitation is emailed to them unless sendEmail is false, and the result's emailDelivery.status says whether it was (sent, failed, rate_limited, or not_requested when email is off). The user also sees the invitation as a block with a button that generates a link to share; the result never contains a link. Refuses an existing member, an already-pending invitation (show it with invitation_show instead) and a full seat count. Needs member.invite.";
 
   get schema() {
     return InviteInput;
@@ -143,7 +143,7 @@ export class InvitationRevokeTool extends Tool<typeof InvitationIdInput> {
   slug = "invitation_revoke";
   name = "invitation_revoke";
   description =
-    "Revokes a pending invitation so its link stops working. Needs member.invite. The chat shows the result as a change card.";
+    "Revokes a pending invitation so its link stops working. Needs member.invite.";
 
   get schema() {
     return InvitationIdInput;

@@ -1,5 +1,7 @@
 import type { Worker } from "bullmq";
 
+import { AI_MODEL_ROLES } from "@portalai/core/registries";
+
 import { app } from "./app.js";
 import { environment } from "./environment.js";
 import { connectDatabase, closeDatabase } from "./db/index.js";
@@ -26,6 +28,7 @@ import {
   STALE_UPLOAD_SWEEP_INTERVAL_MS,
 } from "./services/file-upload-session.service.js";
 import { JobReconciliationService } from "./services/job-reconciliation.service.js";
+import { TierFreshnessService } from "./services/tier-freshness.service.js";
 import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.service.js";
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
@@ -33,6 +36,8 @@ import { SsoConfig } from "./config/sso.config.js";
 import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
 import { createSmtpTransporter } from "./services/transports/smtp.transport.js";
+import { initAiConfig, roleEntry } from "./config/ai-catalog.config.js";
+import { ProviderRegistry } from "./services/ai-providers/provider-registry.js";
 import {
   assertDeployModeConsistency,
   deployMode,
@@ -40,6 +45,7 @@ import {
 } from "./config/deploy-mode.js";
 import { publicUrlWarnings } from "./utils/public-url.util.js";
 import { requireSystemId } from "./utils/system.util.js";
+import { assertKeyRing } from "./utils/crypto.util.js";
 
 // Created in start() after the boot guards (#956 review): a BullMQ worker
 // starts pulling jobs as soon as it's constructed, so one built at module load
@@ -92,6 +98,47 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.DEPLOY_MODE_CONFIG_INVALID },
       "Deploy-mode config is inconsistent — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // #1181: a malformed key ring refuses boot rather than failing on the first
+  // secret read (a wrong version would leave every stored secret unreadable).
+  try {
+    assertKeyRing();
+  } catch (err) {
+    logger.fatal({ err }, "Encryption key ring is invalid — refusing to start");
+    process.exit(1);
+  }
+
+  // AI model config (#1172, #1176): connections, catalog, role defaults,
+  // BYO policy and caching are checked together; any problem refuses to boot
+  // rather than failing on the first model call.
+  try {
+    const { config, warnings } = initAiConfig(process.env);
+    for (const warning of [
+      ...warnings,
+      ...ProviderRegistry.dropWarnings(config),
+    ]) {
+      logger.warn(warning);
+    }
+    logger.info(
+      {
+        aiModels: Object.fromEntries(
+          AI_MODEL_ROLES.map((role) => [role, roleEntry(role, config).id])
+        ),
+        connections: Object.fromEntries(
+          [...config.connections.values()].map((c) => [c.id, c.type])
+        ),
+        catalog: config.catalog.length,
+        promptCaching: config.promptCaching ? "on" : "off",
+      },
+      "AI model roles resolved"
+    );
+  } catch (err) {
+    logger.fatal(
+      { err, code: ApiCode.AI_MODEL_CONFIG_INVALID },
+      "AI model config is invalid — refusing to start"
     );
     process.exit(1);
   }
@@ -275,6 +322,11 @@ async function start() {
     });
   }, environment.JOB_STRANDED_SWEEP_INTERVAL_MS).unref();
 
+  // #1252: a tier write from outside the API (portalops, psql, the seed)
+  // reaches this instance's tier caches within one probe interval. Never
+  // blocks boot; a failing probe falls back to the caches' 60 s TTL.
+  TierFreshnessService.start();
+
   return server;
 }
 
@@ -286,6 +338,8 @@ const serverPromise = start().catch((err) => {
 // Graceful shutdown
 async function shutdown() {
   const server = await serverPromise;
+  // Let a probe in progress finish before the pool closes.
+  await TierFreshnessService.stop();
   await gracefulShutdown({
     server: server || undefined,
     closeWorker: async () => {

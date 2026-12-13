@@ -44,6 +44,8 @@ export type PermissionAction =
   | "billing.manage"
   | "org.delete"
   | "org.write"
+  | "ai_model.write"
+  | "ai_credential.manage"
   | "org.audit.read"
   | "member.role.assign"
   | "member.invite"

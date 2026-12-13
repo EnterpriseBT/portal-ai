@@ -11,7 +11,7 @@ import {
 const InputSchema = withComputeInput({
   returnColumn: z
     .string()
-    .describe("Column with per-period returns, decimal (a key in the rows)."),
+    .describe("Per-period returns as decimals (a key in the rows)."),
   confidence: z
     .number()
     .gt(0)
@@ -21,18 +21,15 @@ const InputSchema = withComputeInput({
   method: z
     .enum(["historical", "parametric"])
     .optional()
-    .describe(
-      "Estimation method (default 'historical'). Parametric assumes normal returns."
-    ),
+    .describe("Default 'historical'; 'parametric' assumes normal returns."),
 });
 
 export class VarCvarTool extends Tool<typeof InputSchema> {
   slug = "var_cvar";
   name = "VaR / CVaR";
   description =
-    "Compute Value-at-Risk and Conditional VaR (Expected Shortfall) at a " +
-    "confidence level, over a returns series you provide. Pass a `queryHandle` from sql_query (or inline `rows`) plus the return column. Historical method sorts returns and reads the tail; " +
-    "parametric assumes normal returns. Both return positive loss magnitudes.";
+    "Value-at-Risk and Conditional VaR (Expected Shortfall) over a returns series (a `queryHandle` from sql_query, or inline `rows`). " +
+    "Both are returned as positive loss magnitudes.";
 
   get schema() {
     return InputSchema;

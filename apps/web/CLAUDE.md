@@ -243,7 +243,7 @@ A view whose sections are linked to **from elsewhere** makes those sections addr
 | | Settings (#284) | Help (#365) |
 |---|---|---|
 | Direction | **Read-once** — seeds the tab at mount; clicking a tab does not rewrite the URL | **Two-way** — the URL *is* the state; clicks rewrite it, the back button works |
-| Why | One inbound link (`UpgradeLink` → billing); nothing links *out of* a Settings tab | Help is linked to from the app, and #367's assistant cites specific entries |
+| Why | Inbound links only: `UpgradeLink` → billing, and each AI result's model label → `AI_MODELS_SETTINGS_HREF` (`?tab=organization#ai-models`, #1180), whose section scrolls into view once loaded. A bare `#ai-models` also opens the Organization tab (`settingsTabIndexFromLocation`). Nothing links *out of* a Settings tab | Help is linked to from the app, and #367's assistant cites specific entries |
 
 For a new addressable view, follow the Help shape (`utils/routes.util.ts` → `HelpTab` + `HELP_TAB_INDEX` + `normalizeHelpSearch`):
 

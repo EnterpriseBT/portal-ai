@@ -23,7 +23,7 @@ export class TagDeleteTool extends Tool<typeof InputSchema> {
   slug = "tag_delete";
   name = "tag_delete";
   description =
-    "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag. The chat shows the result as a change card.";
+    "Deletes a tag and removes it from every object that carries it. The result counts, per object type, the objects it came off that the user can read. The user must be allowed to delete that tag.";
 
   get schema() {
     return InputSchema;

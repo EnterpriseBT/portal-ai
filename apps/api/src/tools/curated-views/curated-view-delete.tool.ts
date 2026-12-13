@@ -22,7 +22,7 @@ export class CuratedViewDeleteTool extends Tool<typeof InputSchema> {
   slug = "curated_view_delete";
   name = "curated_view_delete";
   description =
-    "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view. The chat shows the result as a change card.";
+    "Deletes a curated view. It is detached from every station and its shares are removed; the result counts what was removed. The user must be allowed to delete the view.";
 
   get schema() {
     return InputSchema;

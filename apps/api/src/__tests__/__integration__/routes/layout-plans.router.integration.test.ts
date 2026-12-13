@@ -44,7 +44,20 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 
 // Mock LayoutPlanInterpretService.analyze to return a fixed plan so interpret
 // tests don't touch an LLM.
-const mockAnalyze = jest.fn<(...args: unknown[]) => Promise<LayoutPlan>>();
+const mockAnalyze =
+  jest.fn<
+    (...args: unknown[]) => Promise<{ plan: LayoutPlan; models: unknown[] }>
+  >();
+/** #1179: the models an interpret ran on, as the stubbed analysis reports. */
+const INTERPRET_MODELS = [
+  {
+    modelId: "claude-haiku-4-5-20251001",
+    displayName: "Claude Haiku 4.5",
+    account: "platform" as const,
+  },
+];
+const analysis = (plan: LayoutPlan) => ({ plan, models: INTERPRET_MODELS });
+
 jest.unstable_mockModule(
   "../../../services/layout-plan-interpret.service.js",
   () => ({
@@ -116,6 +129,8 @@ jest.unstable_mockModule("../../../services/s3.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { AiCallError, AI_CALL_ERROR_MESSAGES } =
+  await import("../../../services/ai.service.js");
 // Dynamic import so this lands AFTER `jest.unstable_mockModule` has
 // registered the redis / S3 / auth0 / interpret mocks above. A static
 // import would resolve before any mocks register, which leaves the
@@ -150,7 +165,6 @@ function makeConnectorDefinition(id = generateId(), slug = "google-sheets") {
     capabilityFlags: { read: true, write: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
     created: now,
     createdBy: "SYSTEM_TEST",
     updated: null,
@@ -488,7 +502,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       const uploadSessionId = await seedUploadSession(
         db as Db,
@@ -506,6 +520,8 @@ describe("Layout Plans Draft Router", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.payload.plan.planVersion).toBe("1.0.0");
       expect(res.body.payload.plan.regions).toHaveLength(1);
+      // #1179: the models the interpret ran on.
+      expect(res.body.payload.models).toEqual(INTERPRET_MODELS);
 
       // No ConnectorInstance or layout plan row should have been created.
       const instances = await (db as Db).select().from(connectorInstances);
@@ -552,6 +568,32 @@ describe("Layout Plans Draft Router", () => {
       expect(res.status).toBe(400);
       expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INTERPRET_FAILED);
       expect(res.body.message).toMatch(/^UNKNOWN_SHEET: .*"Nope"/);
+    });
+
+    // #1176 (adversarial F2): a failed model call keeps its fixed copy, so
+    // the user learns whether to retry or contact an administrator.
+    it("answers a failed model call with 502 and the AI service's fixed copy", async () => {
+      mockAnalyze.mockRejectedValue(
+        new AiCallError("spreadsheet_interpret", "auth", {
+          cause: new Error("Incorrect API key provided: sk-SECRET"),
+        })
+      );
+      const uploadSessionId = await seedUploadSession(
+        db as Db,
+        organizationId,
+        makeWorkbook(),
+        userId
+      );
+
+      const res = await request(app)
+        .post("/api/layout-plans/interpret")
+        .set("Authorization", "Bearer test-token")
+        .send({ uploadSessionId, regionHints: [] });
+
+      expect(res.status).toBe(502);
+      expect(res.body.code).toBe(ApiCode.LAYOUT_PLAN_INTERPRET_FAILED);
+      expect(res.body.message).toBe(AI_CALL_ERROR_MESSAGES.auth);
+      expect(JSON.stringify(res.body)).not.toContain("sk-SECRET");
     });
 
     it("answers any other interpret failure with a generic 500", async () => {
@@ -1685,7 +1727,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       const ciId = await seedPendingConnectorInstance(
         db as Db,
@@ -1762,7 +1804,7 @@ describe("Layout Plans Draft Router", () => {
         organizationId,
         "name"
       );
-      mockAnalyze.mockResolvedValue(makePlan(emailId, nameId));
+      mockAnalyze.mockResolvedValue(analysis(makePlan(emailId, nameId)));
 
       // Seed a microsoft-excel-shaped instance: cache key uses the
       // microsoft-excel slug so only the right dispatcher branch finds

@@ -37,6 +37,8 @@ const policy = {
     customToolpacks: true,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   maxSeats: null,
 };

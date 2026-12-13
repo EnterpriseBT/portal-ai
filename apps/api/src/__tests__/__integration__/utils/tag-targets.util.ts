@@ -37,7 +37,6 @@ export async function seedTagTargets(
     capabilityFlags: { sync: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
   };
   await db.insert(schema.connectorDefinitions).values(connDef as never);
   const instance = {

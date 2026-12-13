@@ -16,6 +16,8 @@
  * the model, and returns the parsed result.
  */
 
+import type { AiModelAttribution } from "@portalai/core/registries";
+
 /** Input to a single suggest call. */
 export interface JsonataSuggesterInput {
   /** Pre-truncated sample. The suggester does not re-truncate. */
@@ -29,6 +31,9 @@ export interface JsonataSuggesterInput {
    * model can correct course.
    */
   previousAttempt?: { expression: string; error: string };
+  /** The org the call serves (#1172): rides the AI usage log, and is what
+   *  per-org model selection resolves against. */
+  organizationId?: string;
 }
 
 /** Output of a single suggest call. */
@@ -37,6 +42,8 @@ export interface JsonataSuggesterOutput {
    *  against the full (untruncated) sample before returning to the
    *  client. */
   expression: string;
+  /** The model that wrote it (#1179). */
+  model: AiModelAttribution;
 }
 
 /**

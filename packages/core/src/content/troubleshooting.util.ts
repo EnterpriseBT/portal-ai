@@ -169,13 +169,40 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom: "My message wasn't sent: the portal is still answering",
     cause:
       "A portal answers one question at a time. While the assistant is still replying to the portal's last question (in another tab, for instance), a new message to that portal is refused so the two answers don't get mixed up.",
-    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If a reply seems stuck, open the portal: it shows the reply or says it's still being answered, and after a few minutes you can send again either way.",
+    fix: "Wait for the reply to finish, then send again. Your message stays where you typed it. If you don't need the reply, press Cancel in the portal: the answer stops and you can send again. Clearing the conversation stops the answer first, even one started in another tab.",
     related: [{ surface: "glossary", title: "Portal" }],
     aliases: [
       "still answering",
       "portal is busy",
       "can't send a message",
       "message refused",
+      "can't clear the conversation",
+    ],
+  },
+  {
+    symptom: "An answer in a portal says it was cancelled",
+    cause:
+      "Someone with permission to edit the portal pressed Cancel while the assistant was answering. The assistant stops at once and keeps what it had already done.",
+    fix: "Anything shown above the notice ran before the cancel and stays, including records it changed. Jobs it started keep running: cancel one from its progress card. To get a full answer, ask the question again.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "cancelled answer",
+      "portal cancel didn't undo",
+      "stopped answer",
+      "cancel didn't undo changes",
+    ],
+  },
+  {
+    symptom: "A portal answer says it ran past its 15-minute time limit",
+    cause:
+      "An answer can run for up to 15 minutes. One that takes longer stops on its own and keeps what it had already done.",
+    fix: "Anything shown above the notice ran before it stopped and stays, including records it changed. Ask for what's left as a narrower question, or split a large request into smaller ones.",
+    related: [{ surface: "glossary", title: "Portal" }],
+    aliases: [
+      "answer stopped",
+      "answer timed out",
+      "portal answer time limit",
+      "15-minute limit",
     ],
   },
   {
@@ -343,6 +370,235 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "reload the page to try again",
       "chart failed to load",
       "map failed to load",
+    ],
+  },
+  {
+    symptom: "Settings says a feature is using the default model",
+    cause:
+      "A model your organization chose for a feature isn't available to it right now, so the feature runs on its default model instead. Settings → Organization → AI models says why beside the choice: your plan changed and no longer includes the model, the model was retired, or this installation doesn't offer it.",
+    fix: "Nothing is lost: the saved choice is kept and is used again as soon as the model is available, for example after an upgrade. To settle it now, pick another model or the one marked (default), and save.",
+    aliases: [
+      "using the default model",
+      "model went back to default",
+      "model choice went back",
+      "default model instead",
+      "your plan changed",
+      "model retired",
+      "model unavailable",
+    ],
+  },
+  {
+    symptom: "I can't change the AI models",
+    cause:
+      "Changing which model each feature uses needs permission to change the organization's AI models. Without it, Settings → Organization → AI models shows the choices, but the pickers are read-only.",
+    fix: "Ask someone who can manage access in your organization to grant the permission to change its AI models.",
+    aliases: [
+      "can't change model",
+      "cannot change ai model",
+      "model picker read only",
+      "ai models read only",
+      "model picker disabled",
+    ],
+  },
+  {
+    symptom: "AI is paused for a feature that runs on our own provider account",
+    cause:
+      'A feature set to your organization\'s own AI provider account runs only on that account: if the account can\'t be used, the feature stops rather than running on Portals AI\'s account, and Settings → Organization → AI models says why on the feature. "Your organization\'s Anthropic account refused the request" (or another provider\'s) means the provider turned the key down, for example because it was revoked or the account ran out of credit; the account is then marked rejected until its key is replaced. "Your plan no longer includes your own provider accounts" means the plan changed. "This installation no longer allows that provider" means its administrator turned the provider off. "An AI provider account your organization no longer has" means the account was removed, and "can\'t run this feature\'s model" means the model isn\'t one the account\'s provider offers.',
+    fix: "In Settings → Organization → AI models, replace the account's key under Provider accounts, or move the feature to another account or back to Portals AI's account and save. After a plan change, move the feature back to Portals AI's account; the account stays listed so you can remove it. Both need permission to manage the organization's AI provider accounts. Nothing else changes: the other features keep running on their own accounts.",
+    related: [
+      { surface: "faq", title: "Can we use our own AI provider account?" },
+      { surface: "glossary", title: "Provider Account" },
+    ],
+    aliases: [
+      "ai is paused",
+      "provider account refused the request",
+      "can't be used right now",
+      "plan no longer includes your own provider accounts",
+      "installation no longer allows that provider",
+      "own provider account",
+      "own api key not working",
+      "byo key",
+      "key rejected",
+      "provider account rejected",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says the provider didn't accept the key",
+    cause:
+      "Every key is tested with the provider before it's saved, and the test failed: \"The provider didn't accept this key. Check that it's correct and still active.\" The provider turned the key down, usually because it was mistyped, was copied only in part, has been revoked, or belongs to another provider. Nothing was saved.",
+    fix: "Copy the key again from the provider's console, check the provider chosen matches it, and save again. For Amazon Bedrock, check both the access key ID and the secret access key; for Google Vertex AI, choose the service account's JSON key file.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "didn't accept this key",
+      "invalid api key",
+      "key not accepted",
+      "key test failed",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says it can't use the models this installation offers",
+    cause:
+      "The key works, but the test call to the provider's models was refused: \"This account can't use the models this installation offers for the provider.\" The account hasn't been given access to them; Amazon Bedrock and Google Vertex AI, for example, need each model enabled in the account and region.",
+    fix: "Enable access to the provider's models in its console (for Bedrock, model access in the region you entered; for Vertex AI, the models in the location you entered), then save the key again.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: ["no model access", "model access denied", "enable model access"],
+  },
+  {
+    symptom:
+      "Saving a provider account says it's out of credit or over its quota",
+    cause:
+      'The provider refused the test call because the account has no credit left or has hit a spending or usage limit: "The provider account is out of credit or over its quota."',
+    fix: "Add credit or raise the limit in the provider's billing settings, then save the key again. A saved account that runs out later pauses the features on it until it's topped up and its key is saved again.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "out of credit",
+      "over its quota",
+      "quota exceeded",
+      "billing limit",
+    ],
+  },
+  {
+    symptom:
+      "Saving a provider account says the provider is limiting requests or can't be reached",
+    cause:
+      '"The provider is limiting requests from this account" means the provider rate-limited the test call; "We couldn\'t reach the provider" means the test call didn\'t get an answer. Neither says anything is wrong with the key, but nothing was saved.',
+    fix: "Wait a minute and save again. If the provider keeps limiting requests, check the account's rate limits in its console.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "limiting requests",
+      "couldn't reach the provider",
+      "provider unreachable",
+      "rate limited",
+    ],
+  },
+  {
+    symptom:
+      "Moving a feature to a provider account says the model can't do what the feature needs",
+    cause:
+      "Each feature needs some abilities from its model, such as calling tools or reading long inputs. The model picked for it on that account was tested and doesn't have them: \"This model can't do what the feature needs.\" Nothing was changed.",
+    fix: "Pick another of that account's models for the feature, or keep the feature on its current account.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "model can't do what the feature needs",
+      "capability",
+      "model not capable",
+    ],
+  },
+  {
+    symptom: 'A provider account can\'t be named "Portals AI"',
+    cause:
+      "Each AI answer is labelled with the account it ran on, and \"Portals AI\" (or, on a self-hosted installation, the name its administrator gave the installation's own AI account) is what answers on the service's own account are labelled. An organization's account with the same name couldn't be told apart: \"…is the name of the AI account this service provides… Choose another name.\"",
+    fix: 'Give the account a name of your own, such as your provider and team ("Anthropic – Data team").',
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "name reserved",
+      "can't name account Portals AI",
+      "name of the AI account this service provides",
+    ],
+  },
+  {
+    symptom: "A provider account says its saved key can't be read",
+    cause:
+      "The stored key can't be decrypted with this installation's keys any more, for example after its encryption keys were changed without keeping the old one: \"The saved key can't be read. Replace it with a new key.\" Features on the account are paused until then, and an AI feature on it says \"its saved key can't be read\".",
+    fix: "Replace the account's key in Settings → Organization → AI models. On a self-hosted installation, ask its administrator to keep the previous encryption key configured when changing keys.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "key can't be read",
+      "saved key can't be read",
+      "undecryptable",
+      "decrypt key",
+    ],
+  },
+  {
+    symptom: "I can't remove a provider account",
+    cause:
+      "An account a feature runs on can't be removed, since the feature would have nothing to run on: \"AI features run on this provider account. Move them to another account first.\" Removing an account also needs permission to manage the organization's AI provider accounts; without it, Provider accounts doesn't show at all.",
+    fix: "Move each feature the account lists to another account, or back to Portals AI's account, and save; then remove it. Without the permission, ask someone who can manage access in your organization to grant it.",
+    related: [{ surface: "glossary", title: "Provider Account" }],
+    aliases: [
+      "remove provider account",
+      "remove api key",
+      "provider accounts missing",
+    ],
+  },
+  {
+    symptom: "An AI feature says the model took too long or is busy",
+    cause:
+      'The assistant, chart building, spreadsheet reading and the connector and view suggestions each call an AI model. "The AI model took too long to respond" means the call ran past its time limit; "The AI service is busy right now" means the model provider was overloaded or rate-limited the request. Neither is caused by your data, and nothing was saved from the failed call.',
+    fix: "Wait a moment and try again. If it keeps happening, try a shorter request (a smaller sample, fewer columns, a simpler chart), and report it with the time it happened if it persists.",
+    aliases: [
+      "ai took too long",
+      "model took too long to respond",
+      "ai service is busy",
+      "ai timeout",
+      "ai overloaded",
+      "try again in a moment",
+    ],
+  },
+  {
+    symptom: "An AI feature says the AI service isn't set up correctly",
+    cause:
+      "The AI model provider refused the platform's credentials, or doesn't offer it the model it's configured to use, so no AI feature can run until that's fixed. It's a configuration problem on the platform's side, not something in your account or data.",
+    fix: "Report it, with the time it happened. On a self-hosted installation, the people who run it should check the AI provider key, address and model the installation is configured with, and that the provider gives it access to that model. Features that don't use AI keep working meanwhile.",
+    aliases: [
+      "ai service isn't set up correctly",
+      "ai not configured",
+      "ai credentials refused",
+      "ai model not available",
+      "ai authentication error",
+      "contact your administrator ai",
+    ],
+  },
+  {
+    symptom:
+      "An AI feature says the AI service returned an error or an unusable response",
+    cause:
+      '"The AI service returned an error" means the model provider rejected or failed the request. "The AI model returned a response that couldn\'t be used" means the model answered, but not in the form the feature needs (for example a transform or filter it couldn\'t read). Neither leaves anything half-saved.',
+    fix: "Try again: the next answer is often usable. For a transform or view filter suggestion, rewording your description or writing the expression by hand also works. If the same request fails every time, report it with the time it happened.",
+    aliases: [
+      "ai returned an error",
+      "ai service error",
+      "response couldn't be used",
+      "suggest transform failed",
+      "suggest filter failed",
+      "suggestion failed",
+    ],
+  },
+  {
+    symptom: "The assistant says an entity has no column with that name",
+    cause:
+      "The assistant reads and edits records by each column's exact name on the entity, and refuses a name the entity doesn't have rather than guessing. A column can also be missing from what the assistant sees when the station's view of that entity leaves it out.",
+    fix: "Ask the assistant which columns the entity has, or open the entity to see them, and use one of those names. If the data needs a column the entity doesn't have, add a field mapping for it first. Adding one needs permission to edit the entity. If the column exists but the assistant can't see it, add it to the view attached to the station.",
+    related: [
+      { surface: "faq", title: "What are field mappings?" },
+      { surface: "glossary", title: "Field Mapping" },
+    ],
+    aliases: [
+      "no column named",
+      "unknown column",
+      "column doesn't exist",
+      "assistant can't find column",
+      "record field refused",
+      "nothing was written",
+    ],
+  },
+  {
+    symptom: "The assistant won't geocode into a column",
+    cause:
+      "Bulk geocoding writes map points into a geometry column. The assistant refuses a column the entity doesn't have, or one that isn't a geometry column, before anything is charged or started.",
+    fix: "Choose one of the entity's geometry columns as the target. If the entity has none, the assistant can add one when you agree, or you can add a field mapping with a geometry column definition yourself. Adding one needs permission to edit the entity.",
+    related: [
+      { surface: "glossary", title: "Geocoding" },
+      { surface: "glossary", title: "Geometry" },
+    ],
+    aliases: [
+      "geocode refused",
+      "no geometry column",
+      "isn't a geometry column",
+      "can't geocode addresses",
+      "bulk geocode failed",
     ],
   },
   {

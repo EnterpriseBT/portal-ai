@@ -74,6 +74,13 @@ describe("withPageRoutes", () => {
     }
   });
 
+  it("sends AI Model to the AI models section itself (#1180)", () => {
+    const entry = withPageRoutes(GLOSSARY_ENTRIES).find(
+      (e) => e.term === "AI Model"
+    );
+    expect(entry?.pageRoute).toBe("/settings?tab=organization#ai-models");
+  });
+
   it("leaves unmapped terms without a pageRoute", () => {
     const unmapped = withPageRoutes(GLOSSARY_ENTRIES).filter(
       (e) => !(e.term in GLOSSARY_PAGE_ROUTES)

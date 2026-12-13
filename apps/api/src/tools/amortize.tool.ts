@@ -9,26 +9,24 @@ const InputSchema = z.object({
   annualRate: z
     .number()
     .nonnegative()
-    .describe("Annual interest rate (e.g. 0.06 for 6%)"),
+    .describe("Annual rate as a decimal (0.06 = 6%)"),
   periods: z
     .number()
     .int()
     .positive()
     .describe(
-      "Number of payment periods at the compounding frequency (e.g. 360 monthly periods for a 30-year mortgage)"
+      "Payment periods at `compounding` (360 for a 30-year monthly mortgage)"
     ),
   compounding: z
     .enum(["weekly", "biweekly", "monthly", "quarterly", "annual"])
     .optional()
-    .describe(
-      "Payment frequency. Default 'monthly'. Affects the periodic rate and the schedule cadence."
-    ),
+    .describe("Payment frequency (default 'monthly')."),
   extraPayment: z
     .number()
     .nonnegative()
     .optional()
     .describe(
-      "Optional fixed extra principal payment applied each period. Default 0. Schedule may terminate before `periods` if principal pays off."
+      "Extra principal paid each period (default 0); the schedule may end early."
     ),
 });
 
@@ -36,8 +34,7 @@ export class AmortizeTool extends Tool<typeof InputSchema> {
   slug = "amortize";
   name = "Amortize";
   description =
-    "Generate a loan amortization schedule with payment, principal, interest, and balance per period. " +
-    "Supports weekly, biweekly, monthly, quarterly, or annual compounding and optional extra principal payments.";
+    "Loan amortization schedule: payment, principal, interest and balance per period, with optional extra principal.";
 
   get schema() {
     return InputSchema;

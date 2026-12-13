@@ -91,6 +91,12 @@ const BLOCK = {
 };
 
 describe("member_management invitation tools (#847)", () => {
+  it("member_invite's description sends an already-pending invite to invitation_show (#1232)", () => {
+    expect(new MemberInviteTool().description).toMatch(
+      /already-pending invitation \(show it with invitation_show instead\)/
+    );
+  });
+
   beforeEach(() => {
     jest.clearAllMocks();
   });

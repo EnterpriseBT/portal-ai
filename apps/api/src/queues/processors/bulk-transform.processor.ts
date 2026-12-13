@@ -124,7 +124,9 @@ export const bulkTransformProcessor: TypedJobProcessor<
   await CostGateService.commitCharge({
     organizationId,
     costClass: ALL_TOOL_CAPABILITIES.transform_entity_records.costHint,
-    units: await resolveCallCost("transform_entity_records", undefined),
+    units: await resolveCallCost("transform_entity_records", undefined, {
+      organizationId,
+    }),
     actor: { userId },
     // #179 ledger context. `job:<jobId>` is stable across processor
     // retries, so a retried success can never double-ledger. portalId

@@ -8,7 +8,7 @@
  *  - Reconstructing full ModelMessage[] history for multi-turn continuity
  */
 
-import { streamText, stepCountIs, type ModelMessage } from "ai";
+import { stepCountIs, type ModelMessage, type UserModelMessage } from "ai";
 
 import type {
   DeltaEvent,
@@ -16,6 +16,8 @@ import type {
   ToolCallEndEvent,
   ToolResultEvent,
   DoneEvent,
+  TurnCancelledEvent,
+  TurnCancelledBlockContent,
   PinnedBlockEntry,
   InitialMessageOutcome,
 } from "@portalai/core/contracts";
@@ -24,11 +26,22 @@ import {
   InvitationBlockContentSchema,
   MUTATION_ITEM_CAP,
   MutationToolResultSchema,
+  TURN_CANCELLED_BLOCK_TYPE,
 } from "@portalai/core/contracts";
-import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
+import {
+  ALL_TOOL_CAPABILITIES,
+  AiModelAttributionSchema,
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
+import { AiModelSelectionService } from "./ai-model-selection.service.js";
+import {
+  PortalTurnGuardService,
+  TURN_SUPERSEDED_REASON,
+} from "./portal-turn-guard.service.js";
 import { geocodingTools } from "../utils/geocoding-tools.util.js";
 import { AnalyticsService } from "./analytics.service.js";
 import type { EntitySchema } from "./analytics.service.js";
@@ -99,6 +112,80 @@ function storableBlocks<T>(blocks: T[], portalId: string): T[] {
 /** Redis Pub/Sub channel prefix for portal-level events (#85 Phase 2). */
 export const PORTAL_EVENTS_CHANNEL_PREFIX = "portal:events:";
 
+/**
+ * #1244: the abort reason a cancelled turn's signal carries. Any other
+ * reason (the turn's time limit, a `TimeoutError`) ends the turn as a
+ * failure, not a cancel.
+ */
+export const TURN_CANCELLED_REASON = "cancelled";
+
+/**
+ * #1244: what a turn that ran past its time limit saves after the steps it
+ * completed. Plain text, so it renders, replays and reads in history as is.
+ */
+export const TURN_TIME_LIMIT_TEXT =
+  "This answer stopped because it ran past its 15-minute time limit. Anything shown above ran before it stopped.";
+
+/**
+ * #1244: how long a stopped turn waits for tools still running (most ignore
+ * the abort signal and finish their write) before it saves. Inside the web's
+ * 15 s wait for a cancel to settle.
+ */
+export const TOOL_SETTLE_TIMEOUT_MS = 10_000;
+
+/** #1244: what a tool run ended with, recorded for a turn that stops. */
+type ToolRunOutcome =
+  | { ok: true; output: unknown }
+  | { ok: false; error: unknown };
+
+/**
+ * #1244: wrap each tool's `execute` to record its run by tool-call id. The
+ * SDK stops emitting chunks the moment a turn is aborted, but a tool that
+ * was running still finishes (most ignore the signal): without the record a
+ * write that landed was dropped from the saved answer as an orphan call.
+ */
+export function trackToolRuns<T extends Record<string, unknown>>(
+  tools: T
+): { tools: T; runs: Map<string, Promise<ToolRunOutcome>> } {
+  const runs = new Map<string, Promise<ToolRunOutcome>>();
+  const wrapped = Object.fromEntries(
+    Object.entries(tools).map(([name, tool]) => {
+      const execute = (tool as { execute?: unknown } | null)?.execute;
+      if (typeof execute !== "function") return [name, tool];
+      return [
+        name,
+        {
+          ...(tool as object),
+          execute: (input: unknown, options: { toolCallId?: string }) => {
+            const run = Promise.resolve(
+              (execute as (i: unknown, o: unknown) => unknown).call(
+                tool,
+                input,
+                options
+              )
+            );
+            if (typeof options?.toolCallId === "string") {
+              runs.set(
+                options.toolCallId,
+                run.then(
+                  (output) => ({ ok: true as const, output }),
+                  (error: unknown) => ({ ok: false as const, error })
+                )
+              );
+            }
+            return run;
+          },
+        },
+      ];
+    })
+  );
+  return { tools: wrapped as T, runs };
+}
+
+/** #1244: what the model reads in place of a cancelled answer's notice. */
+export const TURN_CANCELLED_HISTORY_TEXT =
+  "(The user cancelled this answer before it finished.)";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -117,6 +204,9 @@ export interface PortalWithMessages {
   messages: PortalMessageSelect[];
   /** Full Vercel AI SDK ModelMessage[] reconstructed from persisted blocks. */
   coreMessages: ModelMessage[];
+  /** #1226: how many leading `coreMessages` the next turn resends unchanged
+   *  (those built before the full-results window), for the cache marker. */
+  readonly settledMessageCount: number;
   /** Present when `include` contains `"pinnedResults"`. */
   pinnedBlocks?: PinnedBlockEntry[];
 }
@@ -188,12 +278,12 @@ export function endsOnSelfContainedBlocks({
 }
 
 /**
- * The reminder added to the system prompt for the step after a result that
+ * The reminder sent with the step after a result that
  * rendered a block (#1102). Walks saw the agent list the invitations or rows
  * it had just shown; Response Style alone didn't hold, so the rule is
  * repeated at the one step where a recap happens. It names the tools whose
- * results rendered (the system prompt sits before the messages, so "the
- * result above" would point nowhere), keeps the answer to a question the
+ * results rendered (naming them doesn't depend on where the reminder sits),
+ * keeps the answer to a question the
  * block holds ("Q3 revenue was $1.24M."), and, when the step ran other
  * tools, leaves their results to be explained or relayed as usual.
  */
@@ -255,8 +345,8 @@ export function changeCardReminder(
  * preambles between calls ("Let me peek at the data…", "Now charting
  * them:") after scalar results and rendered blocks alike, and in a turn's
  * first step ("Let me look up both the pending invitations…"), with
- * Response Style in the prompt; this repeats the rule at the end of the
- * system prompt on every step. Explanation isn't forbidden, only moved after
+ * Response Style in the prompt; this repeats the rule with every step's
+ * reminders. Explanation isn't forbidden, only moved after
  * the last call, and a step with no tool call (a clarifying question) is
  * untouched by it.
  */
@@ -266,24 +356,100 @@ export const NEXT_TOOL_REMINDER =
   "explanation for your reply after your last tool call.";
 
 /**
+ * The reminder for every step of a turn whose history holds tool results from
+ * earlier turns (#1071, moved by #1226). Replayed results used to carry the
+ * mark themselves (`{ fromEarlierTurn: true, result }`), which made each one
+ * differ from what its live step sent, so the turn after any tool call
+ * rewrote that history at the cache-write price instead of reading it.
+ * History now replays results byte for byte, and the mark is positional:
+ * this reminder, sent after the history, and the system prompt's rule.
+ */
+export const EARLIER_RESULTS_REMINDER =
+  "Tool results before the user's latest message come from earlier turns. " +
+  "They were true when that turn ran, not necessarily now. To list, check " +
+  "or act on something again, call the tool in this turn; never say a call " +
+  "was made this turn unless you made it in this turn.";
+
+/** Whether a step's history holds a tool result from an earlier turn: a tool
+ *  message before the user's latest message. */
+function hasEarlierToolResults(messages: readonly ModelMessage[]): boolean {
+  let latestUser = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === "user") {
+      latestUser = i;
+      break;
+    }
+  }
+  return messages
+    .slice(0, Math.max(latestUser, 0))
+    .some((m) => m.role === "tool");
+}
+
+/**
+ * One step's reminders as the message sent after the step's history (#1226).
+ * It goes last so the system prompt and every message before it stay
+ * byte-identical from step to step, and keep their cache, while the
+ * reminders change. The tag tells the model the text is the app's, not the
+ * user's. It is sent for that step only and never stored.
+ */
+export function stepReminderMessage(
+  reminders: readonly string[]
+): UserModelMessage {
+  return {
+    role: "user",
+    content: [
+      {
+        type: "text",
+        text: `<system-reminder>\n${reminders.join("\n\n")}\n</system-reminder>`,
+      },
+    ],
+  };
+}
+
+/**
  * The `prepareStep` for a portal turn (#1102): when results of the previous
  * step rendered display blocks (built-in or a custom tool's payload, both
- * via `resolveDisplayBlock`), that step's system prompt gains
- * {@link renderedBlockReminder} naming those tools. The turn carries on, so
- * a table can still be charted. Every step, the first included, gets
- * {@link NEXT_TOOL_REMINDER}.
+ * via `resolveDisplayBlock`), that step gains {@link renderedBlockReminder}
+ * naming those tools. The turn carries on, so a table can still be charted.
+ * Every step, the first included, gets {@link NEXT_TOOL_REMINDER}. The
+ * reminders follow the step's messages ({@link stepReminderMessage}).
  */
-export function narrationStepPrep(system: string) {
+/**
+ * #1244: run `beforeStep` ahead of each step's own preparation, so a cancel
+ * flag set while a step ran stops the turn before its next model call.
+ */
+export function cancellableStepPrep<A, R>(
+  prep: (args: A) => R,
+  beforeStep: () => Promise<void>
+): (args: A) => Promise<R> {
+  return async (args: A) => {
+    await beforeStep();
+    return prep(args);
+  };
+}
+
+export function narrationStepPrep() {
   return ({
     steps,
+    messages,
   }: {
     steps: ReadonlyArray<{
       toolCalls?: ReadonlyArray<{ toolName: string }>;
       toolResults: ReadonlyArray<{ toolName: string; output: unknown }>;
     }>;
-  }): { system?: string } => {
+    messages: ModelMessage[];
+  }): { messages: ModelMessage[] } => {
+    const earlier = hasEarlierToolResults(messages);
+    const withReminders = (reminders: string[]) => ({
+      messages: [
+        ...messages,
+        stepReminderMessage(
+          earlier ? [EARLIER_RESULTS_REMINDER, ...reminders] : reminders
+        ),
+      ],
+    });
     const last = steps[steps.length - 1];
-    if (!last) return { system: `${system}\n\n${NEXT_TOOL_REMINDER}` };
+    if (!last) return withReminders([NEXT_TOOL_REMINDER]);
     // A failed call has no result, so count calls, not results.
     const calls = last.toolCalls?.length ?? last.toolResults.length;
     // Arrays included: resolveDisplayBlock renders a bare row array as a
@@ -317,7 +483,7 @@ export function narrationStepPrep(system: string) {
       reminders.push(changeCardReminder(cards, hadPlainResults));
     }
     reminders.push(NEXT_TOOL_REMINDER);
-    return { system: [system, ...reminders].join("\n\n") };
+    return withReminders(reminders);
   };
 }
 
@@ -347,6 +513,11 @@ export function asToolInput(value: unknown): Record<string, unknown> {
 }
 
 /** Handle a text-delta chunk: accumulate text and send SSE. */
+/** Sent when the turn fails in our own handling rather than in the model
+ *  call (#1172); fixed copy, like the AI service's. */
+export const PORTAL_TURN_FAILED_MESSAGE =
+  "Something went wrong while answering. Try again.";
+
 function handleTextDelta(ctx: StreamContext, text: string): void {
   ctx.currentText += text;
   const event: DeltaEvent = { type: "delta", content: text };
@@ -710,6 +881,75 @@ export function resolveDisplayBlock(
 // Service
 // ---------------------------------------------------------------------------
 
+/**
+ * #1244: give the calls a stopped turn left without a result the outcome
+ * their tool reached. A run that finished gets its result (or its error) as
+ * if the SDK had emitted it; one still running after
+ * {@link TOOL_SETTLE_TIMEOUT_MS} is saved as {@link ApiCode.TOOL_OUTCOME_UNKNOWN}.
+ * A call whose tool never started stays an orphan and is dropped on save.
+ */
+async function settleToolRuns(
+  ctx: StreamContext,
+  runs: Map<string, Promise<ToolRunOutcome>>,
+  timeoutMs: number = TOOL_SETTLE_TIMEOUT_MS
+): Promise<void> {
+  const answered = new Set(
+    ctx.assistantBlocks
+      .filter((b) => b.type === "tool-result")
+      .map((b) => b.toolCallId)
+  );
+  const pending = ctx.assistantBlocks.filter(
+    (b) =>
+      b.type === "tool-call" &&
+      typeof b.toolCallId === "string" &&
+      !answered.has(b.toolCallId) &&
+      runs.has(b.toolCallId)
+  );
+  if (pending.length === 0) return;
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), timeoutMs);
+  });
+  try {
+    for (const call of pending) {
+      const toolCallId = call.toolCallId as string;
+      const toolName = call.toolName as string;
+      const outcome = await Promise.race([runs.get(toolCallId)!, timedOut]);
+      if (outcome === "timeout") {
+        ctx.assistantBlocks.push({
+          type: "tool-result",
+          toolCallId,
+          toolName,
+          content: {
+            error: {
+              code: ApiCode.TOOL_OUTCOME_UNKNOWN,
+              message:
+                "The answer stopped while this tool was still running, so its outcome isn't known. It may still have finished.",
+            },
+          },
+        });
+        const endEvent: ToolCallEndEvent = {
+          type: "tool_call_end",
+          toolCallId,
+          toolName,
+        };
+        ctx.sse.send("tool_call_end", endEvent);
+      } else if (outcome.ok) {
+        handleToolResult(ctx, {
+          toolCallId,
+          toolName,
+          output: outcome.output,
+        });
+      } else {
+        handleToolError(ctx, { toolCallId, toolName, error: outcome.error });
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class PortalService {
   // -------------------------------------------------------------------------
   // createPortal
@@ -878,13 +1118,16 @@ export class PortalService {
     );
     // #726 (review): the model messages are built on access only. The UI's
     // GET reads portal + messages and never pays for the projection.
-    let coreMessages: ModelMessage[] | undefined;
+    let replay: ReconstructedMessages | undefined;
 
     const result: PortalWithMessages = {
       portal,
       messages,
       get coreMessages() {
-        return (coreMessages ??= reconstructModelMessages(messages));
+        return (replay ??= reconstructModelMessages(messages)).messages;
+      },
+      get settledMessageCount() {
+        return (replay ??= reconstructModelMessages(messages)).settledCount;
       },
     };
 
@@ -1039,6 +1282,8 @@ export class PortalService {
       organizationId: portal.organizationId,
       role: "assistant",
       blocks: storableBlocks(blocks, portalId),
+      // #1179: a job's report, not a model's reply.
+      model: null,
       created: now,
       createdBy: authorId,
       updated: null,
@@ -1158,35 +1403,116 @@ export class PortalService {
     stationContext,
     organizationId,
     userId,
+    settledMessageCount = 0,
     sse,
+    abortSignal,
+    cancelledBy,
+    pendingUserMessageId,
   }: {
     portalId: string;
     messages: ModelMessage[];
     stationContext: StationContext;
     organizationId: string;
     userId: string;
+    /** #1226: leading `messages` the next turn resends unchanged; 0 places
+     *  no history cache marker. */
+    settledMessageCount?: number;
     sse: SseUtil;
+    /** #1244: aborts the turn. Reason {@link TURN_CANCELLED_REASON} saves it
+     *  as cancelled; any other reason ends it as a failure. */
+    abortSignal?: AbortSignal;
+    /** #1244: who cancelled, read when the turn is cancelled. */
+    cancelledBy?: () => string | undefined;
+    /** #1244: the user row this turn answers, whose cancel flag it checks
+     *  before it starts and before each step. */
+    pendingUserMessageId?: string;
   }): Promise<void> {
-    const systemPrompt = buildSystemPrompt(stationContext);
+    // #1232: two system messages. The AI service cache-marks the first,
+    // which holds no station or user data, so every user of every station
+    // with these packs shares its cache entry.
+    const { stable, variable } = buildSystemPrompt(stationContext);
 
-    const analyticsTools = await ToolService.buildAnalyticsTools(
+    // #1244: the turn's own controller, so a cancel seen at a step boundary
+    // can stop it too. It follows the caller's signal, reason included.
+    const turn = new AbortController();
+    if (abortSignal) {
+      if (abortSignal.aborted) turn.abort(abortSignal.reason);
+      else
+        abortSignal.addEventListener(
+          "abort",
+          () => turn.abort(abortSignal.reason),
+          { once: true }
+        );
+    }
+    let flaggedBy: string | undefined;
+    const cancelFlag = async (): Promise<string | null> =>
+      pendingUserMessageId
+        ? PortalTurnGuardService.cancelRequestedBy(
+            portalId,
+            pendingUserMessageId
+          )
+        : null;
+    const whoCancelled = (): string => flaggedBy ?? cancelledBy?.() ?? userId;
+
+    // A cancel that arrived before the turn started: settle it unanswered.
+    const early = await cancelFlag();
+    if (early) {
+      flaggedBy = early;
+      await PortalService.saveCancelledTurn({
+        portalId,
+        userId,
+        sse,
+        blocks: [],
+        cancelledBy: whoCancelled(),
+        model: null,
+      });
+      return;
+    }
+
+    // #1244: runs are recorded so a stopped turn can save what they did.
+    // #1179: AiService.stream stays synchronous, so the org's saved agent
+    // model is loaded here (fail-open to the default) and passed in.
+    const [builtTools, selection] = await Promise.all([
+      ToolService.buildAnalyticsTools(
+        organizationId,
+        stationContext.stationId,
+        userId,
+        portalId
+      ),
+      AiModelSelectionService.forCall(organizationId, "agent"),
+    ]);
+    const { tools: analyticsTools, runs: toolRuns } = trackToolRuns(builtTools);
+
+    // The agent runs on the `agent` model role (#1172): the AI service picks
+    // the model, timeouts and retries, and logs the turn's usage. The stream
+    // is lazy in AI SDK v6 — it returns immediately and errors surface
+    // during fullStream iteration or as "error" chunks.
+    const { result, attribution } = AiService.stream({
+      role: "agent",
       organizationId,
-      stationContext.stationId,
-      userId,
-      portalId
-    );
-
-    // streamText() is lazy in AI SDK v6 — it returns immediately and
-    // errors surface during fullStream iteration or as "error" chunks.
-    const result = streamText({
-      model: AiService.providers.anthropic(AiService.DEFAULT_MODEL),
-      system: systemPrompt,
+      selection,
+      system: [
+        { role: "system", content: stable },
+        { role: "system", content: variable },
+      ],
       messages,
       tools: analyticsTools,
       stopWhen: [stepCountIs(10), endsOnSelfContainedBlocks],
-      prepareStep: narrationStepPrep(systemPrompt),
-      maxRetries: 3,
+      prepareStep: cancellableStepPrep(narrationStepPrep(), async () => {
+        // #1244: a cancel this instance missed on the channel stops the
+        // turn before its next model call.
+        const by = await cancelFlag();
+        if (by && !turn.signal.aborted) {
+          flaggedBy = by;
+          turn.abort(TURN_CANCELLED_REASON);
+        }
+      }),
+      settledMessages: settledMessageCount,
+      abortSignal: turn.signal,
     });
+    logger.info({ portalId, ...attribution }, "Agent turn started");
+    // #1179: the stored reply names the model that wrote it.
+    const model = toModelAttribution(attribution);
 
     // Accumulate assistant content blocks (full ModelMessage[] parts)
     const ctx: StreamContext = {
@@ -1196,8 +1522,12 @@ export class PortalService {
       invalidToolCalls: new Map(),
     };
 
+    // Set while one of our own handlers runs, so a failure there isn't
+    // reported as the AI service's (#1172).
+    let handling = false;
     try {
       for await (const chunk of result.fullStream) {
+        handling = true;
         if (chunk.type === "text-delta") {
           handleTextDelta(ctx, chunk.text);
         } else if (chunk.type === "tool-call") {
@@ -1206,17 +1536,21 @@ export class PortalService {
           handleToolResult(ctx, chunk);
         } else if (chunk.type === "tool-error") {
           handleToolError(ctx, chunk);
+        } else if (chunk.type === "abort") {
+          // #1244: the SDK's end-of-stream for an aborted turn.
+          break;
         } else if (chunk.type === "error") {
+          if (turn.signal.aborted) break;
           // AI SDK v6 emits error chunks instead of always throwing.
-          // Surface the error to the client and abort the stream.
+          // Surface the error to the client and abort the stream. The
+          // client gets the AI service's fixed copy, never the provider's
+          // text (#1172).
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const err = (chunk as any).error;
-          const message =
-            err instanceof Error
-              ? err.message
-              : String(err ?? "Unknown AI error");
           logger.error({ portalId, error: err }, "AI stream error chunk");
-          sse.sendError(message);
+          sse.sendError(
+            AiService.toAiCallError("agent", err, attribution).message
+          );
           return;
         } else if (chunk.type === "finish") {
           if (ctx.currentText) {
@@ -1227,39 +1561,129 @@ export class PortalService {
             ctx.currentText = "";
           }
         }
+        handling = false;
       }
     } catch (error) {
-      // Thrown errors (e.g. network failures, validation) also land here.
-      const message =
-        error instanceof Error
-          ? error.message
-          : "An error occurred during streaming";
-      logger.error({ portalId, error }, "AI stream error");
-      sse.sendError(message);
-      return;
+      if (handling) {
+        logger.error({ portalId, error }, "Portal stream handler failed");
+        sse.sendError(PORTAL_TURN_FAILED_MESSAGE);
+        return;
+      }
+      // #1244: an abort can surface as a throw; it's settled below.
+      if (!turn.signal.aborted) {
+        // The stream itself threw (a network failure, a provider error).
+        logger.error({ portalId, error }, "AI stream error");
+        sse.sendError(
+          AiService.toAiCallError("agent", error, attribution).message
+        );
+        return;
+      }
     }
 
     // Final flush in case stream ended without a finish event
     if (ctx.currentText) {
       ctx.assistantBlocks.push({ type: "text", content: ctx.currentText });
+      ctx.currentText = "";
     }
 
+    // #1244: an aborted turn keeps what completed, tools still running
+    // included, so the saved row answers the question and a reopen doesn't
+    // run the turn (and its writes) again. A cancel ends in its notice; the
+    // time limit in a line saying so. A turn another connection took over
+    // saves nothing: that connection answers it.
+    if (turn.signal.aborted) {
+      const reason: unknown = turn.signal.reason;
+      if (reason === TURN_SUPERSEDED_REASON) {
+        logger.warn({ portalId }, "Agent turn superseded");
+        sse.sendError(
+          "This message is still being answered — reopen the portal to see the reply."
+        );
+        return;
+      }
+      await settleToolRuns(ctx, toolRuns);
+      if (reason === TURN_CANCELLED_REASON) {
+        await PortalService.saveCancelledTurn({
+          portalId,
+          userId,
+          sse,
+          blocks: ctx.assistantBlocks,
+          cancelledBy: whoCancelled(),
+          model,
+        });
+        return;
+      }
+      logger.warn({ portalId, reason }, "Agent turn aborted");
+      const stopped = await PortalService.persistAssistantTurn({
+        portalId,
+        userId,
+        model,
+        blocks: [
+          ...ctx.assistantBlocks,
+          { type: "text", content: TURN_TIME_LIMIT_TEXT },
+        ],
+      });
+      const doneEvent: DoneEvent = {
+        type: "done",
+        portalId,
+        messageId: stopped.id,
+        model,
+      };
+      sse.send("done", doneEvent);
+      return;
+    }
+
+    const savedMessage = await PortalService.persistAssistantTurn({
+      portalId,
+      userId,
+      model,
+      blocks: ctx.assistantBlocks,
+    });
+
+    const doneEvent: DoneEvent = {
+      type: "done",
+      portalId,
+      messageId: savedMessage.id,
+      model,
+    };
+    sse.send("done", doneEvent);
+
+    logger.info(
+      { portalId, messageId: savedMessage.id },
+      "Portal stream complete"
+    );
+  }
+
+  /**
+   * Save an assistant turn's blocks: orphaned tool-calls dropped, NULs
+   * stripped, and dissolve coverage precomputed for its map blocks (#542).
+   */
+  private static async persistAssistantTurn({
+    portalId,
+    userId,
+    blocks,
+    model,
+  }: {
+    portalId: string;
+    userId: string;
+    blocks: StreamContext["assistantBlocks"];
+    /** #1179: the model behind the turn; null when none ran. */
+    model: AiModelAttribution | null;
+  }): Promise<PortalMessageSelect> {
     // Strip orphaned tool-call blocks that have no matching tool-result.
-    // This can happen when the step limit (stopWhen) is reached after the
-    // model emits tool-call chunks but before the SDK executes those tools.
+    // This can happen when the step limit (stopWhen) is reached, or the turn
+    // is stopped (#1244), after the model emits tool-call chunks but before
+    // the SDK executes those tools. A stopped turn's tool that did start has
+    // a result by now (`settleToolRuns`).
     const resultIds = new Set(
-      ctx.assistantBlocks
-        .filter((b) => b.type === "tool-result")
-        .map((b) => b.toolCallId)
+      blocks.filter((b) => b.type === "tool-result").map((b) => b.toolCallId)
     );
     const assistantBlocks = storableBlocks(
-      ctx.assistantBlocks.filter(
+      blocks.filter(
         (b) => b.type !== "tool-call" || resultIds.has(b.toolCallId)
       ),
       portalId
     );
 
-    // Persist the assistant message
     const repo = DbService.repository;
     const portal = await repo.portals.findById(portalId);
     if (!portal) {
@@ -1273,6 +1697,7 @@ export class PortalService {
       organizationId: portal.organizationId,
       role: "assistant",
       blocks: assistantBlocks,
+      model,
       created: now,
       // #685: the turn runs as the caller; its reply is theirs.
       createdBy: userId,
@@ -1294,17 +1719,52 @@ export class PortalService {
         })
       )
     );
+    return savedMessage;
+  }
 
-    const doneEvent: DoneEvent = {
-      type: "done",
+  /**
+   * #1244: settle a cancelled turn. Saves what completed (text so far, the
+   * tool calls that ran and their results, so writes that landed stay
+   * visible) followed by a `turn-cancelled` block, then sends
+   * `turn_cancelled` in place of `done`. The saved row answers the user's
+   * question, so a reconnect replays it rather than re-running the turn.
+   */
+  private static async saveCancelledTurn({
+    portalId,
+    userId,
+    sse,
+    blocks,
+    cancelledBy,
+    model,
+  }: {
+    portalId: string;
+    userId: string;
+    sse: SseUtil;
+    blocks: StreamContext["assistantBlocks"];
+    cancelledBy: string;
+    /** #1179: null when the turn was cancelled before a model ran. */
+    model: AiModelAttribution | null;
+  }): Promise<void> {
+    const content: TurnCancelledBlockContent = {
+      cancelledAt: SystemUtilities.utc.now().getTime(),
+      cancelledBy,
+    };
+    const savedMessage = await PortalService.persistAssistantTurn({
+      portalId,
+      userId,
+      blocks: [...blocks, { type: TURN_CANCELLED_BLOCK_TYPE, content }],
+      model,
+    });
+    const event: TurnCancelledEvent = {
+      type: "turn_cancelled",
       portalId,
       messageId: savedMessage.id,
+      model,
     };
-    sse.send("done", doneEvent);
-
+    sse.send("turn_cancelled", event);
     logger.info(
-      { portalId, messageId: savedMessage.id },
-      "Portal stream complete"
+      { portalId, messageId: savedMessage.id, cancelledBy },
+      "Agent turn cancelled"
     );
   }
 
@@ -1340,8 +1800,15 @@ export class PortalService {
     // carries no data; the client refetches the portal on `done` and its
     // persisted widgets read live.
     const assistantMessage = stripStoredMessage(storedMessage);
+    let cancelled = false;
     for (const block of assistantMessage.blocks) {
       const type = block.type as string | undefined;
+
+      // #1244: a cancelled answer ends as it did live, in turn_cancelled.
+      if (type === TURN_CANCELLED_BLOCK_TYPE) {
+        cancelled = true;
+        continue;
+      }
 
       if (type === "text" && typeof block.content === "string") {
         const event: DeltaEvent = { type: "delta", content: block.content };
@@ -1366,12 +1833,26 @@ export class PortalService {
       }
     }
 
-    const doneEvent: DoneEvent = {
-      type: "done",
-      portalId,
-      messageId: assistantMessage.id,
-    };
-    sse.send("done", doneEvent);
+    if (cancelled) {
+      const event: TurnCancelledEvent = {
+        type: "turn_cancelled",
+        portalId,
+        messageId: assistantMessage.id,
+        model:
+          AiModelAttributionSchema.safeParse(storedMessage.model).data ?? null,
+      };
+      sse.send("turn_cancelled", event);
+    } else {
+      const doneEvent: DoneEvent = {
+        type: "done",
+        portalId,
+        messageId: assistantMessage.id,
+        // #1180: the replayed turn's stored model, as the live turn sent it.
+        model:
+          AiModelAttributionSchema.safeParse(storedMessage.model).data ?? null,
+      };
+      sse.send("done", doneEvent);
+    }
 
     logger.info(
       { portalId, messageId: assistantMessage.id },
@@ -1402,30 +1883,18 @@ function storedSummary(toolName: string, content: unknown): string | null {
     : null;
 }
 
-/** Prefixes a replayed text result (see {@link replayResult}). */
-export const EARLIER_TURN_PREFIX = "[From an earlier turn]";
-
 /**
  * #726: a recent turn's tool result as the model reads it on replay — the same
  * projection the live step sent (`toModelOutput`), so the model's account of
  * a result doesn't change between turns. A row result is its stored summary.
  *
- * #1071 (adversarial walk): every replayed result is from an earlier turn,
- * and it says so. Unmarked, the model took a previous turn's `tag_list` and
- * `tag_target_list` results for this turn's ("Already done this turn"),
- * naming a station deleted since and a pack removed since. A row summary
- * already reads "[Previous … result: …]"; anything else is wrapped as
- * `{ fromEarlierTurn: true, result }`, or prefixed when it's text, and the
- * prompt says what the mark means.
+ * #1226: byte for byte what the live step sent, so the next turn reads that
+ * history from the prompt cache instead of rewriting it. That it is from an
+ * earlier turn (#1071) is said by its position, before the user's latest
+ * message: {@link EARLIER_RESULTS_REMINDER} and the system prompt's rule.
  */
 function replayResult(toolName: string, content: unknown): unknown {
-  const summary = storedSummary(toolName, content);
-  if (summary) return summary;
-  const view = toModelView(content);
-  if (view === undefined) return view;
-  return typeof view === "string"
-    ? `${EARLIER_TURN_PREFIX} ${view}`
-    : { fromEarlierTurn: true, result: view };
+  return storedSummary(toolName, content) ?? toModelView(content);
 }
 
 /**
@@ -1450,9 +1919,16 @@ function summarizeToolResult(toolName: string, content: unknown): string {
  * most recent {@link RECENT_TURNS_FULL_RESULTS} assistant messages are
  * replaced with a short summary string.
  */
+interface ReconstructedMessages {
+  messages: ModelMessage[];
+  /** #1226: model messages built from rows before the full-results cutoff.
+   *  They're already summarized, so the next turn resends them unchanged. */
+  settledCount: number;
+}
+
 function reconstructModelMessages(
   messages: PortalMessageSelect[]
-): ModelMessage[] {
+): ReconstructedMessages {
   // Determine the cutoff: only assistant messages within the last N keep
   // full tool-result payloads.
   const assistantIndices: number[] = [];
@@ -1465,8 +1941,10 @@ function reconstructModelMessages(
       : -1;
 
   const coreMessages: ModelMessage[] = [];
+  let settledCount = 0;
 
   for (let i = 0; i < messages.length; i++) {
+    if (i === cutoff) settledCount = coreMessages.length;
     const msg = messages[i];
     const blocks = (msg.blocks ?? []) as Record<string, unknown>[];
     const truncateResults = i < cutoff;
@@ -1525,7 +2003,12 @@ function reconstructModelMessages(
     };
 
     for (const block of blocks) {
-      if (block.type === "text") {
+      if (block.type === TURN_CANCELLED_BLOCK_TYPE) {
+        // #1244: the model reads a cancelled answer as incomplete, and the
+        // history keeps alternating even when nothing completed.
+        if (pendingResults.length > 0) flushStep();
+        currentParts.push({ type: "text", text: TURN_CANCELLED_HISTORY_TEXT });
+      } else if (block.type === "text") {
         const text = String(block.content ?? "");
         if (!text) continue;
 
@@ -1561,10 +2044,12 @@ function reconstructModelMessages(
           ? summarizeToolResult(toolName, block.content)
           : replayResult(toolName, block.content);
 
+        // The SDK's default model output (`defaultModelOutput`), so a replay
+        // matches the live step: text for a string, else JSON, null for none.
         const output =
           typeof raw === "string"
             ? { type: "text" as const, value: raw }
-            : { type: "json" as const, value: raw };
+            : { type: "json" as const, value: raw ?? null };
 
         pendingResults.push({
           type: "tool-result",
@@ -1586,7 +2071,7 @@ function reconstructModelMessages(
     }
   }
 
-  return coreMessages;
+  return { messages: coreMessages, settledCount };
 }
 
 /**

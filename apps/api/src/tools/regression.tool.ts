@@ -13,13 +13,13 @@ const InputSchema = withComputeInput({
     .string()
     .optional()
     .describe(
-      "Independent-variable column name (a key in the rows). Required when `xColumns` is omitted. Required for `type: polynomial`."
+      "Independent-variable column. Required for polynomial; otherwise this or `xColumns`."
     ),
   xColumns: z
     .array(z.string())
     .optional()
     .describe(
-      "List of independent-variable columns for multivariate linear regression. Use this OR `x`, not both. Rejected for `type: polynomial`."
+      "Independent-variable columns for multivariate linear regression. Not for polynomial."
     ),
   y: z.string().describe("Dependent variable column (a key in the rows)"),
   type: z.enum(["linear", "polynomial"]).describe("Regression type"),
@@ -29,25 +29,22 @@ const InputSchema = withComputeInput({
     .min(2)
     .max(10)
     .optional()
-    .describe("Polynomial degree (default 2). Ignored when type is 'linear'."),
+    .describe("Polynomial degree (default 2)."),
   confidence: z
     .number()
     .gt(0)
     .lt(1)
     .optional()
-    .describe("Confidence level for the coefficient intervals (default 0.95)."),
+    .describe("Coefficient-interval level (default 0.95)."),
 });
 
 export class RegressionTool extends Tool<typeof InputSchema> {
   slug = "regression";
   name = "Regression";
   description =
-    "Perform linear, multivariate-linear, or polynomial regression over a dataset you provide. " +
-    "Pass a `queryHandle` from sql_query (or inline `rows`) plus the column names. " +
-    "Returns coefficients, a parallel `direction` array (increasing/decreasing/flat per " +
-    "coefficient), R-squared, residuals, standard errors, t-statistics, p-values, and " +
-    "confidence intervals on each coefficient. Report a trend's direction from the " +
-    "`direction` field — do not infer it from the coefficient's sign yourself.";
+    "Linear, multivariate-linear or polynomial regression over a `queryHandle` from sql_query (or inline `rows`). " +
+    "Returns coefficients with a parallel `direction` array (increasing, decreasing or flat), R-squared, residuals, standard errors, t-statistics, p-values and confidence intervals. " +
+    "Report a trend's direction from `direction`, not from a coefficient's sign.";
 
   get schema() {
     return InputSchema;

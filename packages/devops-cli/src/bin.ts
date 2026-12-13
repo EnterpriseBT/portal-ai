@@ -58,6 +58,8 @@ import {
   tierCreate,
   tierUpdate,
   tierDescription,
+  parseAllowedModelsFlag,
+  parseBooleanFlag,
   parseEnumFlag,
   parseNonBlankFlag,
   type TierApplyResult,
@@ -71,6 +73,7 @@ import { jobsRedispatch, jobsStatus } from "./commands/jobs.js";
 import { cacheStatus } from "./commands/cache.js";
 import { serviceScale } from "./commands/service.js";
 import { exitCodeFor, fromDbError, jsonError, printBanner } from "./output.js";
+import type { AllowedModels } from "@portalai/core/models";
 
 interface GlobalOpts {
   env: string;
@@ -421,6 +424,10 @@ export function buildProgram(): Command {
     stripePriceId?: string;
     visibleToOrg?: string;
     description?: string;
+    allowedModels?: AllowedModels;
+    byoModelCredentials?: boolean;
+    advancedViewFilters?: boolean;
+    customRbac?: boolean;
   };
   const writeInput = (o: TierWriteFlags) => ({
     slug: o.slug as string,
@@ -430,6 +437,10 @@ export function buildProgram(): Command {
     stripePriceId: o.stripePriceId,
     visibleToOrganizationId: o.visibleToOrg,
     description: o.description,
+    allowedModels: o.allowedModels,
+    byoModelCredentials: o.byoModelCredentials,
+    advancedViewFilters: o.advancedViewFilters,
+    customRbac: o.customRbac,
   });
 
   common(
@@ -460,6 +471,26 @@ export function buildProgram(): Command {
         "for a subscribe custom tier",
         parseNonBlankFlag
       )
+      .option(
+        "--allowed-models <json>",
+        'AI models per role beyond each default, e.g. {"agent":["model-id"]}',
+        parseAllowedModelsFlag
+      )
+      .option(
+        "--byo-model-credentials <true|false>",
+        "let the org use its own AI provider accounts",
+        parseBooleanFlag
+      )
+      .option(
+        "--advanced-view-filters <true|false>",
+        "SQL view filters and their suggester",
+        parseBooleanFlag
+      )
+      .option(
+        "--custom-rbac <true|false>",
+        "custom roles and groups",
+        parseBooleanFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierCreate(def, writeInput(o), flags(o)))
   );
@@ -483,6 +514,26 @@ export function buildProgram(): Command {
         parseEnumFlag(OverageSchema)
       )
       .option("--stripe-price-id <id>", "Stripe price id", parseNonBlankFlag)
+      .option(
+        "--allowed-models <json>",
+        'AI models per role beyond each default, e.g. {"agent":["model-id"]}',
+        parseAllowedModelsFlag
+      )
+      .option(
+        "--byo-model-credentials <true|false>",
+        "let the org use its own AI provider accounts",
+        parseBooleanFlag
+      )
+      .option(
+        "--advanced-view-filters <true|false>",
+        "SQL view filters and their suggester",
+        parseBooleanFlag
+      )
+      .option(
+        "--custom-rbac <true|false>",
+        "custom roles and groups",
+        parseBooleanFlag
+      )
   ).action(async (o: TierWriteFlags) =>
     execute(o, (def) => tierUpdate(def, writeInput(o), flags(o)))
   );

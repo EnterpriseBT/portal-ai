@@ -18,6 +18,9 @@ export interface VisualFigureUIProps {
   data?: React.ReactNode;
   /** Kept as the widget's own test id ("d3-widget" / "map-widget"). */
   testId: string;
+  /** #1180: the line naming the model that wrote the visual, under its
+   *  summary (`ModelAttributionLabel`). */
+  attribution?: React.ReactNode;
 }
 
 /**
@@ -33,6 +36,7 @@ export const VisualFigureUI: React.FC<VisualFigureUIProps> = ({
   children,
   data,
   testId,
+  attribution,
 }) => {
   const summaryId = useId();
   const regionId = useId();
@@ -58,6 +62,7 @@ export const VisualFigureUI: React.FC<VisualFigureUIProps> = ({
       >
         {summary}
       </Typography>
+      {attribution}
       {/* The data toggle sits above the visual (#796 adversarial F3): a chart
           resizes as it renders, and a toggle below it moved under the
           pointer. */}

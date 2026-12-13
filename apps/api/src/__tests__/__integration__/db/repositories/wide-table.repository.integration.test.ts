@@ -80,7 +80,6 @@ describe("WideTableRepository integration tests", () => {
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "test-system",
       updated: null,

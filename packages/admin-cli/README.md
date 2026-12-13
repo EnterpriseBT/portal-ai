@@ -45,7 +45,7 @@ portalai user list --env app-dev --org <orgId>
 
 # Manage
 portalai org create --name "Acme" --owner-email ben@portalsai.io --env app-dev --yes
-portalai org set-tier <orgId> standard --env app-dev --yes       # visible in the app ≤60s (tier cache)
+portalai org set-tier <orgId> standard --env app-dev --yes       # visible in the app on the next request
 portalai member add <orgId> teammate@portalsai.io --env app-dev --yes
 portalai org delete <orgId> --env app-dev --yes                  # full deletion, as Settings does (#1088)
 

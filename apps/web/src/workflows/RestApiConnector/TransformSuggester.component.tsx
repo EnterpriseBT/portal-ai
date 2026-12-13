@@ -44,6 +44,8 @@ export interface TransformSuggesterUIProps {
   disabledReason?: string;
   /** Mutation error projected through `toServerError`; renders a FormAlert when set. */
   serverError?: ServerError | null;
+  /** #1180: the line naming the model behind the current suggestion. */
+  attribution?: React.ReactNode;
 }
 
 export const TransformSuggesterUI: React.FC<TransformSuggesterUIProps> = ({
@@ -54,6 +56,7 @@ export const TransformSuggesterUI: React.FC<TransformSuggesterUIProps> = ({
   disabled,
   disabledReason,
   serverError,
+  attribution,
 }) => {
   const buttonDisabled = disabled || isSuggesting;
   const button = (
@@ -102,6 +105,8 @@ export const TransformSuggesterUI: React.FC<TransformSuggesterUIProps> = ({
           button
         )}
       </Stack>
+
+      {attribution}
 
       <FormAlert serverError={serverError ?? null} />
     </Stack>

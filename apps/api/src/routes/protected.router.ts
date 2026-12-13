@@ -5,6 +5,8 @@ import { environment } from "../environment.js";
 import { requireOrgWritable } from "../middleware/require-org-writable.middleware.js";
 import { connectorConfigRouter } from "./connector-config.router.js";
 import { profileRouter } from "./profile.router.js";
+import { organizationAiModelsRouter } from "./organization-ai-models.router.js";
+import { organizationAiCredentialsRouter } from "./organization-ai-credentials.router.js";
 import { organizationRouter } from "./organization.router.js";
 import { billingRouter } from "./billing.router.js";
 import { grantRouter } from "./grant.router.js";
@@ -75,6 +77,12 @@ protectedRouter.use(requireOrgWritable);
 // Mount routers
 protectedRouter.use("/connector-config", connectorConfigRouter);
 protectedRouter.use("/profile", profileRouter);
+// #1179: before /organization, whose /:id routes would read "ai-models" as an id.
+protectedRouter.use("/organization/ai-models", organizationAiModelsRouter);
+protectedRouter.use(
+  "/organization/ai-credentials",
+  organizationAiCredentialsRouter
+);
 protectedRouter.use("/organization", organizationRouter);
 protectedRouter.use("/billing", billingRouter);
 protectedRouter.use("/grants", grantRouter);

@@ -31,15 +31,13 @@ const InputSchema = z.object({
     .max(200)
     .optional()
     .describe(
-      'A few topic words for what the question is about, separated by spaces (e.g. "upload spreadsheet csv"). Ranked with the question, at lower weight.'
+      'A few topic words, space-separated (e.g. "upload spreadsheet csv"), ranked with the question at lower weight.'
     ),
   entryIds: z
     .array(z.string().regex(ENTRY_ID))
     .max(5)
     .optional()
-    .describe(
-      "Up to 5 entry ids (`<surface>:<slug>`) from a previous result's `candidates`, to fetch those entries."
-    ),
+    .describe("Up to 5 entry ids from a previous result's `candidates`."),
 });
 
 /** How much one result may carry, whatever the size of the help content. */
@@ -68,16 +66,9 @@ export class PlatformHelpTool extends Tool<typeof InputSchema> {
   slug = "platform_help";
   name = "Platform Help";
   description =
-    "Answer a general question about **Portals AI itself** — what portals, " +
-    "stations, connectors, entities, tool packs, or pinned results are, how " +
-    "to do things in the product, and what to do when something goes wrong " +
-    "— from the help content. Pass the user's `question`, and your reading " +
-    "of it as `keywords` (a few topic words). The result is shown to the user as a help block " +
-    "quoting the best entries with links into Help; its `candidates` are " +
-    "further entries you can fetch with `entryIds`. **This is not a " +
-    "data-query tool**, and it knows nothing about the user's organization: " +
-    "use the data tools for their data, and `station_context` for why " +
-    "answers here come back empty.";
+    "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong) from the help content. " +
+    "Pass the user's `question` and a few topic words as `keywords`. The user sees a help block quoting the best entries; fetch further `candidates` with `entryIds`. " +
+    "**Not a data-query tool**: it knows nothing about the user's organization. Use the data tools for their data, and `station_context` for why answers come back empty.";
 
   get schema() {
     return InputSchema;

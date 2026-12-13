@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { StepConfig } from "@portalai/core/ui";
 import type { LayoutPlan } from "@portalai/core/contracts";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 import type {
   CellBounds,
@@ -82,6 +83,8 @@ export interface FileUploadWorkflowCallbacks {
     regions: RegionDraft[];
     plan: LayoutPlan;
     overallConfidence: number;
+    /** #1180: the interpret response's `models`; none when omitted. */
+    models?: AiModelAttribution[];
   }>;
   runCommit: SpreadsheetWorkflowCallbacks["runCommit"];
   onCommitSuccess?: (connectorInstanceId: string) => void;
@@ -341,6 +344,7 @@ export function useFileUploadWorkflow(
     commitProgress: core.commitProgress,
     plan: core.plan,
     overallConfidence: core.overallConfidence,
+    interpretModels: core.interpretModels,
     // File-upload stage
     files: stage.files,
     uploadPhase: stage.uploadPhase,

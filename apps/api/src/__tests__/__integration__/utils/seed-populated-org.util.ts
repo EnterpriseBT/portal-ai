@@ -89,7 +89,6 @@ export async function seedPopulatedOrg(
     capabilityFlags: { sync: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
   };
   await db.insert(schema.connectorDefinitions).values(connDef as never);
 
@@ -246,6 +245,35 @@ export async function seedPopulatedOrg(
     signingSecret: "secret",
     tools: [],
     schemaFetchedAt: now,
+  } as never);
+
+  // #1179: a saved model choice, so org delete is shown to purge it.
+  await db.insert(schema.organizationAiModels).values({
+    ...base(now),
+    organizationId: org.id,
+    role: "agent",
+    modelId: "claude-sonnet-4-6",
+    account: "platform",
+  } as never);
+
+  // #1181: a saved provider credential with a role on it, so org delete is
+  // shown to purge both in FK order. The blob is opaque here.
+  const credential = { ...base(now) };
+  await db.insert(schema.organizationAiCredentials).values({
+    ...credential,
+    organizationId: org.id,
+    name: `Key ${suffix}`,
+    provider: "anthropic",
+    secrets: "{}",
+    keyHint: "…abcd",
+  } as never);
+  await db.insert(schema.organizationAiModels).values({
+    ...base(now),
+    organizationId: org.id,
+    role: "chart_codegen",
+    modelId: "claude-sonnet-4-6",
+    account: "org",
+    credentialId: credential.id,
   } as never);
 
   await db.insert(schema.apiEndpointConfigs).values({

@@ -61,6 +61,12 @@ export const SETTINGS_TAB_INDEX: Record<SettingsTab, number> = {
   [SettingsTab.Access]: 5,
 };
 
+/** The anchor of Settings → Organization → AI models (#1180). */
+export const AI_MODELS_SECTION_ID = "ai-models";
+
+/** Where each AI result's model label links: the AI models section. */
+export const AI_MODELS_SETTINGS_HREF = `/settings?tab=${SettingsTab.Organization}#${AI_MODELS_SECTION_ID}`;
+
 /**
  * Resolve a `?tab=` value from a location search string to a tab index.
  * Anything absent or unrecognized falls back to the first tab.
@@ -69,6 +75,23 @@ export function settingsTabIndexFromSearch(search: string): number {
   const tab = new URLSearchParams(search).get("tab");
   if (!tab) return 0;
   return SETTINGS_TAB_INDEX[tab as SettingsTab] ?? 0;
+}
+
+/**
+ * The tab a Settings address opens on: `?tab=` when it names one, else the
+ * Organization tab for a link to the AI models section (#1180).
+ */
+export function settingsTabIndexFromLocation(
+  search: string,
+  hash: string
+): number {
+  if (
+    !new URLSearchParams(search).get("tab") &&
+    hash === `#${AI_MODELS_SECTION_ID}`
+  ) {
+    return SETTINGS_TAB_INDEX[SettingsTab.Organization];
+  }
+  return settingsTabIndexFromSearch(search);
 }
 
 // ── Help tabs (#365) ─────────────────────────────────────────────────

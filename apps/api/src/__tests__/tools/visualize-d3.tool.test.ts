@@ -1,9 +1,26 @@
-import { describe, it, expect, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  it,
+  expect,
+  jest,
+} from "@jest/globals";
 
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiService,
+} from "../../services/ai.service.js";
+import { AiModelSelectionService } from "../../services/ai-model-selection.service.js";
 import { VisualizeD3Tool } from "../../tools/visualize-d3.tool.js";
 import type { VisualizeD3Deps } from "../../tools/visualize-d3.tool.js";
+import {
+  mockModelFromGenerateText,
+  mockTextModel,
+} from "../helpers/ai-mock-model.util.js";
 
-// The tool composes resolveSqlDelivery (#164) + AiService.generateCode (#269).
+// The tool composes resolveSqlDelivery (#164) + codegen on the chart_codegen
+// model role (#269, #1172).
 // Both are injected via build()'s deps seam so the test drives the branches
 // without a live SQL run or model call.
 
@@ -44,9 +61,33 @@ const SUMMARY = "Revenue by month; it peaks in February.";
 
 type CodegenArgs = { system: string; prompt: string };
 
-function buildTool(
-  deps: VisualizeD3Deps
-): (args: ExecArgs) => Promise<Record<string, unknown>> {
+/** The tool's deps plus a fake codegen model: `generateCode` serves the
+ *  chart_codegen role (#1172: the AI service's one test hook) and sees the
+ *  call's system prompt and user prompt. */
+type TestDeps = VisualizeD3Deps & {
+  generateCode?: (a: CodegenArgs) => Promise<string>;
+};
+
+// #1179: the AI wrappers load the org's saved model; these cases use the
+// default, so the load reads no database.
+beforeEach(() => {
+  jest.spyOn(AiModelSelectionService, "forCall").mockResolvedValue(undefined);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+  AiService.clearModelsForTesting();
+});
+
+function buildTool({
+  generateCode,
+  ...deps
+}: TestDeps): (args: ExecArgs) => Promise<Record<string, unknown>> {
+  if (generateCode) {
+    AiService.setModelForTesting(
+      "chart_codegen",
+      mockModelFromGenerateText(generateCode)
+    );
+  }
   const built = new VisualizeD3Tool().build(
     "station-1",
     "org-1",
@@ -62,6 +103,28 @@ function buildTool(
 }
 
 describe("VisualizeD3Tool.execute (#269)", () => {
+  it("passes the turn's abort signal to codegen, so an aborted turn stops it (#1172)", async () => {
+    const model = mockTextModel(PROGRAM);
+    AiService.setModelForTesting("chart_codegen", model);
+    const built = new VisualizeD3Tool().build("station-1", "org-1", "user-1", {
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    }) as unknown as {
+      execute: (
+        a: unknown,
+        o: { abortSignal: AbortSignal }
+      ) => Promise<unknown>;
+    };
+    const turn = new AbortController();
+    await built.execute(
+      { summary: SUMMARY, sql: "SELECT ...", instruction: "bar chart" },
+      { abortSignal: turn.signal }
+    );
+    const signal = model.doGenerateCalls[0].abortSignal!;
+    expect(signal.aborted).toBe(false);
+    turn.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
   it("inline delivery + valid program → d3 block with inline rows; codegen sees schema+sample, not the full rows", async () => {
     const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
       async () => PROGRAM
@@ -182,6 +245,31 @@ describe("VisualizeD3Tool.execute (#269)", () => {
     expect((out.error as { code: string }).code).toBe(
       "VISUALIZE_D3_CODEGEN_FAILED"
     );
+    // #1172: the agent gets fixed copy, never the provider's text.
+    expect((out.error as { message: string }).message).toBe(
+      AI_CALL_ERROR_MESSAGES.provider_error
+    );
+  });
+
+  it("runs codegen on the chart_codegen role, with the codegen system prompt and the org (#1172)", async () => {
+    const spy = jest.spyOn(AiService, "generateText");
+    const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
+      async () => PROGRAM
+    );
+    const exec = buildTool({
+      generateCode,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    await exec({ sql: "s", instruction: "bar chart" });
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        role: "chart_codegen",
+        organizationId: "org-1",
+      })
+    );
+    expect(generateCode.mock.calls[0][0].system.length).toBeGreaterThan(0);
+    expect(generateCode.mock.calls[0][0].prompt).toMatch(/bar chart/);
+    spy.mockRestore();
   });
 
   it("empty instruction is rejected by the schema before any SQL/codegen", async () => {
@@ -194,6 +282,61 @@ describe("VisualizeD3Tool.execute (#269)", () => {
     await expect(exec({ sql: "s", instruction: "" })).rejects.toThrow();
     expect(resolveSqlDelivery).not.toHaveBeenCalled();
     expect(generateCode).not.toHaveBeenCalled();
+  });
+});
+
+// #1179 case 39: the block names the model that wrote its program.
+describe("VisualizeD3Tool.execute — model attribution (#1179)", () => {
+  const OPUS = {
+    modelId: "claude-opus-4-8",
+    displayName: "Claude Opus 4.8",
+    account: "platform",
+  };
+
+  it.each([
+    ["inline", inlineDelivery],
+    ["handle", handleDelivery],
+  ])("a %s d3 block carries the codegen model", async (_label, delivery) => {
+    const exec = buildTool({
+      generateCode: (async () => PROGRAM) as never,
+      resolveSqlDelivery: (async () => delivery) as never,
+    });
+    const out = await exec({
+      sql: "SELECT month, revenue FROM sales",
+      instruction: "bar chart",
+    });
+    expect(out.type).toBe("d3");
+    expect(out.model).toEqual(OPUS);
+  });
+
+  it("loads the org's model choice once for every codegen attempt", async () => {
+    const forCall = jest.spyOn(AiModelSelectionService, "forCall");
+    forCall.mockClear();
+    const generateCode = jest
+      .fn<(a: CodegenArgs) => Promise<string>>()
+      .mockResolvedValueOnce("this is not javascript )(")
+      .mockResolvedValueOnce(PROGRAM);
+    const exec = buildTool({
+      generateCode: generateCode as never,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    await exec({ sql: "s", instruction: "i" });
+    expect(generateCode).toHaveBeenCalledTimes(2);
+    expect(forCall).toHaveBeenCalledTimes(1);
+    expect(forCall).toHaveBeenCalledWith("org-1", "chart_codegen");
+  });
+
+  it("the data-table fallback carries no model", async () => {
+    const exec = buildTool({
+      generateCode: (async () => "not javascript )(") as never,
+      resolveSqlDelivery: (async () => inlineDelivery) as never,
+    });
+    const out = await exec({
+      sql: "SELECT month, revenue FROM sales",
+      instruction: "bar chart",
+    });
+    expect(out.type).not.toBe("d3");
+    expect(out).not.toHaveProperty("model");
   });
 });
 

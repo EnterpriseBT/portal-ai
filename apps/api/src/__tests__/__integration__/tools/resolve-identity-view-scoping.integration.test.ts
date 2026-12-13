@@ -212,7 +212,6 @@ describe("resolve_identity resolves through the caller's curated views (#658)", 
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base("SYSTEM_TEST"),
     } as never);
     const instId = generateId();

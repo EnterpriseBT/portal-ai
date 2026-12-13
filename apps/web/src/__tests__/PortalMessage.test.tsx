@@ -522,6 +522,36 @@ describe("PortalMessageUI", () => {
       ).not.toBeInTheDocument();
     });
 
+    // #1244: a cancelled answer ends in its notice, which is never a result.
+    it("renders a cancelled answer's notice after what ran, with no pin", () => {
+      const message = makeMessage({
+        role: "assistant",
+        blocks: [
+          { type: "text", content: "Checking the carriers" },
+          {
+            type: "turn-cancelled",
+            content: { cancelledAt: 1742860800000, cancelledBy: "user-1" },
+          },
+        ],
+      });
+      render(
+        <PortalMessageUI
+          canPin
+          message={message}
+          pinnedBlocks={new Map()}
+          onPin={jest.fn(async () => {})}
+          onUnpin={jest.fn()}
+        />
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "You cancelled this answer."
+      );
+      // Only the text block offers a pin.
+      expect(
+        screen.getAllByRole("button", { name: /pin result/i })
+      ).toHaveLength(1);
+    });
+
     // #270/#312: a persisted d3 block is rendered with its discriminated
     // blockRef so the widget can refresh itself through the message addresser.
     it("threads blockRef { messageId, blockIndex } to a persisted d3 block", () => {
@@ -919,5 +949,45 @@ describe("PortalMessage container — unpin", () => {
     mockRemove.mockResolvedValue(undefined);
     action?.onClick();
     await waitFor(() => expect(mockRemove).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("PortalMessage container — model label (#1180)", () => {
+  const renderWith = (message: PortalMessageResponse) =>
+    render(
+      <ToastContext.Provider value={mockToast}>
+        <PortalMessage
+          message={message}
+          portalId="portal-1"
+          pinnedBlocks={new Map()}
+          onPinChange={jest.fn()}
+        />
+      </ToastContext.Provider>
+    );
+
+  it("names the model that wrote the turn, linking to the AI models settings", async () => {
+    const { container } = renderWith(
+      makeMessage({
+        model: {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          account: "platform",
+        },
+      })
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Claude Sonnet 4.6 · Portals AI. Open AI model settings",
+      })
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("shows no label on a turn from before attribution", () => {
+    renderWith(makeMessage({ model: null }));
+    renderWith(makeMessage({ id: "msg-2" }));
+    expect(
+      screen.queryByRole("link", { name: /Open AI model settings/ })
+    ).toBeNull();
   });
 });

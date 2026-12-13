@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AI_MODEL_ROLES } from "../registries/ai-model-roles.js";
 import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
 
 /**
@@ -56,6 +57,21 @@ export const PerToolCapsSchema = z.record(
 export type PerToolCaps = z.infer<typeof PerToolCapsSchema>;
 
 /**
+ * AI models a tier lets each role use on the platform's account (#1177),
+ * beyond the role's default, which every tier allows without listing it. A
+ * role left out gets its default only. Ids are catalog ids from the install's
+ * AI catalog (`apps/api/src/config/ai-catalog.config.ts`); like
+ * `builtinToolpacks` they are data, so an id the install doesn't hold is
+ * ignored (with a warn), never an error. Org-account selections aren't
+ * governed by these lists: `byoModelCredentials` gates them (#1181).
+ */
+export const AllowedModelsSchema = z.partialRecord(
+  z.enum(AI_MODEL_ROLES),
+  z.array(z.string().min(1))
+);
+export type AllowedModels = z.infer<typeof AllowedModelsSchema>;
+
+/**
  * Toolpack availability per tier (#214) — the tier contract's second axis
  * (availability, alongside #172's allocation numbers).
  *
@@ -74,6 +90,11 @@ export const TierEntitlementsSchema = z.object({
   customRbac: z.boolean(),
   /** #644: advanced (SQL) curated-view row filters. Fail-closed. */
   advancedViewFilters: z.boolean(),
+  /** #1177: extra models per role on the platform's account. */
+  allowedModels: AllowedModelsSchema,
+  /** #1177: whether orgs may run models on their own provider accounts
+   *  (enforced by #1181). Fail-closed. */
+  byoModelCredentials: z.boolean(),
 });
 export type TierEntitlements = z.infer<typeof TierEntitlementsSchema>;
 
@@ -149,6 +170,12 @@ export const TierSchema = CoreSchema.extend({
   customRbac: z.boolean(),
   /** #644: advanced (SQL) curated-view row filters entitlement. */
   advancedViewFilters: z.boolean(),
+  /** #1177: extra models per role on the platform's account. jsonb column
+   *  `allowed_models`, fail-closed default `{}` (defaults only). */
+  allowedModels: AllowedModelsSchema,
+  /** #1177: own provider accounts entitlement (#1181 enforces). DB column
+   *  `byo_model_credentials`, fail-closed default false. */
+  byoModelCredentials: z.boolean(),
   /** Card call-to-action (#241). `text` column, CHECK-constrained to the
    *  {@link TierCtaSchema} set; narrowed to the enum on the billing contract
    *  (kept `string` here so the dual-schema `IsAssignable` guard holds — the

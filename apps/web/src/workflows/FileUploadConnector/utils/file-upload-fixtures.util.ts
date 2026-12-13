@@ -16,6 +16,7 @@ import {
   DEMO_WORKBOOK,
   PROPOSED_REGIONS,
 } from "../../../modules/RegionEditor/stories/utils/region-editor-fixtures.util";
+import type { AiModelAttribution } from "@portalai/core/registries";
 
 // Mirrors the API's `UPLOAD_ALLOWED_EXTENSIONS` default
 // (apps/api/src/environment.ts); offering more only earns a parse refusal.
@@ -65,6 +66,8 @@ export interface FileUploadWorkflowState {
   selectedRegionId: string | null;
   activeSheetId: string | null;
   overallConfidence?: number;
+  /** #1180: each model the last interpret ran on; none when absent. */
+  interpretModels?: AiModelAttribution[];
   serverError: ServerError | null;
   isInterpreting: boolean;
   isCommitting: boolean;

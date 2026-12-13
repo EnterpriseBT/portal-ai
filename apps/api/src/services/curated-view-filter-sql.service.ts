@@ -12,6 +12,7 @@ import type {
   CuratedViewFilterSqlSuggestResponsePayload,
 } from "@portalai/core/contracts";
 
+import { AI_CALL_ERROR_MESSAGES, AiCallError } from "./ai.service.js";
 import { ApiError } from "./http.service.js";
 import { EntitlementService } from "./entitlement.service.js";
 import { PortalSqlService } from "./portal-sql.service.js";
@@ -19,7 +20,7 @@ import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js"
 import {
   FilterSqlSuggestError,
   getFilterSqlSuggester,
-} from "./curated-view-filter-suggest.haiku.js";
+} from "./curated-view-filter-suggest.ai.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { resolveColumns } from "../utils/resolve-columns.util.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
@@ -128,19 +129,30 @@ export class CuratedViewFilterSqlService {
       error: string;
     }) => {
       try {
-        return (
-          await suggester.suggest({
-            prompt: params.prompt,
-            columns,
-            currentSql: params.currentSql,
-            previousAttempt,
-          })
-        ).filterSql;
+        return await suggester.suggest({
+          organizationId: params.organizationId,
+          prompt: params.prompt,
+          columns,
+          currentSql: params.currentSql,
+          previousAttempt,
+        });
       } catch (err) {
         // The provider's own error text stays in the log (a 502's message
-        // reaches the client); the reason here is the user's to read.
+        // reaches the client). The user reads the AI service's fixed copy
+        // for what went wrong (#1280), as the JSONata suggester does: a
+        // timeout, an unusable answer, the org's own account refusing. An
+        // answer our schema check refused has no AiCallError: unusable.
         if (err instanceof FilterSqlSuggestError) {
-          throw failed("the suggestion service didn't respond");
+          const reason =
+            err.cause instanceof AiCallError
+              ? err.cause.message
+              : AI_CALL_ERROR_MESSAGES.invalid_output;
+          throw new ApiError(
+            502,
+            ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED,
+            `Couldn't suggest a filter. ${reason} You can still write the filter by hand.`,
+            { reason: err.reason }
+          );
         }
         throw err;
       }
@@ -165,13 +177,17 @@ export class CuratedViewFilterSqlService {
     };
 
     const first = await ask();
-    const firstError = await check(first);
-    if (firstError === null) return { filterSql: first, warning: null };
-    const revised = await ask({ filterSql: first, error: firstError });
-    const revisedError = await check(revised);
+    const firstError = await check(first.filterSql);
+    if (firstError === null) return { ...first, warning: null };
+    const revised = await ask({
+      filterSql: first.filterSql,
+      error: firstError,
+    });
+    const revisedError = await check(revised.filterSql);
     if (revisedError !== null) throw failed(revisedError);
+    // The model that wrote the filter returned is the revision's.
     return {
-      filterSql: revised,
+      ...revised,
       warning: `The first suggestion was refused (${firstError}); this is a corrected one.`,
     };
   }

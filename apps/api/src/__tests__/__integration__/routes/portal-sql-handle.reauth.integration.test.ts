@@ -155,7 +155,6 @@ describe("GET /api/portal-sql/handle/:id re-authorizes (#1038)", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
     } as never);
     const instanceId = generateId();
     await db.insert(schema.connectorInstances).values({

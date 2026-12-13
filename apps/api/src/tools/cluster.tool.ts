@@ -21,7 +21,7 @@ const InputSchema = withComputeInput({
     .boolean()
     .optional()
     .describe(
-      "Z-score each column before clustering. Centroids are returned in original units. Default false."
+      "Z-score each column first; centroids come back in original units (default false)."
     ),
   seed: z
     .number()
@@ -40,8 +40,8 @@ export class ClusterTool extends Tool<typeof InputSchema> {
   slug = "cluster";
   name = "Cluster";
   description =
-    "Perform k-means clustering on specified numeric columns over a dataset you provide. Pass a `queryHandle` from sql_query (or inline `rows`) plus the `columns` and `k`. " +
-    "Small datasets get the exact in-memory fit (with per-row cluster assignments); a large query handle folds online via mini-batch k-means — exact-within-tolerance at any N — returning the fitted `centroids` + cluster `sizes` (the O(N) per-row assignments are omitted at scale).";
+    "k-means clustering on numeric `columns` over a `queryHandle` from sql_query (or inline `rows`). " +
+    "Small data gets an exact fit with per-row assignments; a large handle uses mini-batch k-means and returns `centroids` and cluster `sizes` without per-row assignments.";
 
   get schema() {
     return InputSchema;

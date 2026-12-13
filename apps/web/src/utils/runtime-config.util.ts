@@ -29,6 +29,9 @@ export interface RuntimeConfig {
   oidcIssuer: string;
   oidcClientId: string;
   oidcAudience: string;
+  /** #1180: what a residency install calls its own AI account, shown on each
+   *  AI result. "" ⇒ the default name (`aiAccountName`). */
+  aiPlatformAccountName: string;
 }
 
 /** Auth0 provider settings — build-time `VITE_AUTH0_*` (SaaS/dev authority). */
@@ -60,7 +63,7 @@ const str = (value: unknown): string =>
 
 /**
  * Map the raw runtime-config object to the typed shape. Pure over its source so
- * it is directly testable; only the five known keys are read, so any extra key
+ * it is directly testable; only the known keys are read, so any extra key
  * (including a stray secret) is dropped.
  */
 export function readRuntimeConfig(
@@ -73,6 +76,7 @@ export function readRuntimeConfig(
     oidcIssuer: str(raw.OIDC_ISSUER),
     oidcClientId: str(raw.OIDC_CLIENT_ID),
     oidcAudience: str(raw.OIDC_AUDIENCE),
+    aiPlatformAccountName: str(raw.AI_PLATFORM_ACCOUNT_NAME).trim(),
   };
 }
 

@@ -60,7 +60,7 @@ Mutation, in one transaction with the org row locked. Pass at least one field (e
 - The local operator audit line records `{ orgId, requested, changed }`: the fields asked for and the ones that moved.
 
 ### `portalai org set-tier <id> <tierSlug> --env <env> --yes [--allow-stripe-desync] [--json]`
-Mutation. Tier slug must exist live → else 8. Audits old→new; the app sees it within ≤60s (tier cache).
+Mutation. Tier slug must exist live → else 8. Audits old→new; the app sees it on the next request (the tier cache is keyed by tier, not org, so a switch is never stale; #1252).
 **Stripe guard (#259):** if the org has a **live Stripe subscription** (`stripe_subscription_id` set), the subscription drives the tier (webhook-authoritative), so a manual set-tier would desync the DB from Stripe — the command **refuses with `ADMIN_CONFLICT` (exit 9)** and names the subscription. Change/cancel the plan in Stripe or the billing portal instead, or pass **`--allow-stripe-desync`** to override consciously. (Inspect the linkage with `org get <id> --json`.)
 `--json`: `{ "id", "tier", "previousTier" }`
 

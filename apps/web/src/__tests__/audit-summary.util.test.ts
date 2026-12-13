@@ -79,3 +79,50 @@ describe("auditActionSummary — default station (#935)", () => {
     expect(auditActionSummary(entry({ from: null, to: null }))).toBeNull();
   });
 });
+
+describe("auditActionSummary — AI models (#1179)", () => {
+  const entry = (metadata: Record<string, unknown> | null) => ({
+    action: "ai_model.update" as const,
+    metadata,
+  });
+  const platform = (modelId: string) => ({ modelId, account: "platform" });
+
+  it("names the feature and both models", () => {
+    expect(
+      auditActionSummary(
+        entry({
+          role: "agent",
+          from: null,
+          to: platform("claude-opus-4-8"),
+        })
+      )
+    ).toBe("Portal agent changed from the default to Claude Opus 4.8");
+    expect(
+      auditActionSummary(
+        entry({
+          role: "chart_codegen",
+          from: platform("claude-sonnet-4-6"),
+          to: null,
+        })
+      )
+    ).toBe("Chart builder changed from Claude Sonnet 4.6 to the default");
+  });
+
+  it("shows the id of a model this build doesn't name", () => {
+    expect(
+      auditActionSummary(
+        entry({ role: "agent", from: null, to: platform("acme-llm-2") })
+      )
+    ).toBe("Portal agent changed from the default to acme-llm-2");
+  });
+
+  it("returns null for malformed metadata", () => {
+    expect(auditActionSummary(entry(null))).toBeNull();
+    expect(
+      auditActionSummary(entry({ role: "pilot", from: null, to: null }))
+    ).toBeNull();
+    expect(
+      auditActionSummary(entry({ role: "agent", from: 3, to: null }))
+    ).toBeNull();
+  });
+});

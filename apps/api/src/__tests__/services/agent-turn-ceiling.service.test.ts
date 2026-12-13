@@ -34,6 +34,16 @@ jest.unstable_mockModule("../../utils/rate-limit.util.js", () => ({
   incrementFixedWindow: mockIncrementFixedWindow,
 }));
 
+// #1181: the agent role's account decides whether the daily cap applies.
+const mockAccountFor =
+  jest.fn<(org: string, role: string) => Promise<"platform" | "org">>();
+jest.unstable_mockModule(
+  "../../services/ai-model-selection.service.js",
+  () => ({
+    AiModelSelectionService: { accountFor: mockAccountFor },
+  })
+);
+
 const mockWarn = jest.fn();
 jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   createLogger: () => ({
@@ -59,6 +69,7 @@ beforeEach(() => {
   mockFindById.mockReset().mockResolvedValue({ id: ORG, tier: "standard" });
   mockIncrementFixedWindow.mockReset();
   mockWarn.mockReset();
+  mockAccountFor.mockReset().mockResolvedValue("platform");
 });
 
 it("allows under both limits, incrementing minute then day windows", async () => {
@@ -167,4 +178,36 @@ it("refusalMessage asks the caller to slow down on the minute window", () => {
       retryAfterSeconds: 30,
     })
   ).toBe("You're sending messages too quickly. Try again in a moment.");
+});
+
+// ── #1181: the agent on the org's own provider account ───────────────
+
+it("skips the daily cap when the agent runs on the org's account, keeping the minute cap", async () => {
+  mockResolveTier.mockResolvedValue(policy(3, 9));
+  mockAccountFor.mockResolvedValue("org");
+  mockIncrementFixedWindow.mockResolvedValueOnce(1);
+
+  const admission = await AgentTurnCeilingService.checkAdmission(ORG);
+  expect(admission).toEqual({ allowed: true });
+  expect(mockAccountFor).toHaveBeenCalledWith(ORG, "agent");
+  const keys = mockIncrementFixedWindow.mock.calls.map((c) => c[0]);
+  expect(keys).toEqual([`agent-turns:${ORG}:min`]);
+});
+
+it("still denies on the minute window when the agent runs on the org's account", async () => {
+  mockResolveTier.mockResolvedValue(policy(3, 9));
+  mockAccountFor.mockResolvedValue("org");
+  mockIncrementFixedWindow.mockResolvedValueOnce(4); // > 3
+
+  const admission = await AgentTurnCeilingService.checkAdmission(ORG);
+  expect(admission).toMatchObject({ allowed: false, window: "minute" });
+});
+
+it("keeps the daily cap when the account can't be read", async () => {
+  mockResolveTier.mockResolvedValue(policy(3, 9));
+  mockAccountFor.mockRejectedValue(new Error("db down"));
+  mockIncrementFixedWindow.mockResolvedValueOnce(1).mockResolvedValueOnce(10);
+
+  const admission = await AgentTurnCeilingService.checkAdmission(ORG);
+  expect(admission).toMatchObject({ allowed: false, window: "day", limit: 9 });
 });

@@ -167,7 +167,6 @@ async function instance(db: Db, fx: TenancyFixture, createdBy: string) {
     capabilityFlags: { sync: true, read: true, write: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
     ...base(SYSTEM),
   } as never);
   const id = generateId();

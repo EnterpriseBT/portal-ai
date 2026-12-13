@@ -10,9 +10,12 @@ import {
   Box,
   Stack,
   Button,
+  GatedButton,
+  GatedIconButton,
   IconButton,
   IconName,
   Icon,
+  pendingGate,
 } from "@portalai/core/ui";
 import { IconButton as MuiIconButton, TextField, Tooltip } from "@mui/material";
 import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
@@ -48,6 +51,9 @@ export interface ChatWindowUIProps {
    *  Defaults to `disabled` (#690 split it from a job lock, which also
    *  disables input but leaves nothing to cancel). */
   isStreaming?: boolean;
+  /** #1244: a requested cancel is waiting for the turn to stop. Cancel
+   *  reads "Cancelling…" and stays focusable but unavailable. */
+  isCancelling?: boolean;
   /** #690: why input is locked (a running bulk job). Shown under the input
    *  and as Submit's tooltip, so the disabled composer says why. */
   lockedReason?: string | null;
@@ -74,6 +80,7 @@ export const ChatWindowUI = forwardRef<ChatWindowHandle, ChatWindowUIProps>(
       onExit,
       disabled,
       isStreaming = disabled,
+      isCancelling = false,
       lockedReason = null,
       canReset = true,
       children,
@@ -346,13 +353,14 @@ export const ChatWindowUI = forwardRef<ChatWindowHandle, ChatWindowUIProps>(
                   />
                 </Tooltip>
                 <Box sx={{ flex: 1 }} />
-                <Tooltip title="Cancel">
+                <Tooltip title={isCancelling ? "" : "Cancel"}>
                   <span>
-                    <IconButton
+                    <GatedIconButton
                       icon={IconName.Close}
                       color="secondary"
                       onClick={onCancel}
                       disabled={!isStreaming}
+                      gate={pendingGate(isCancelling, "Cancelling…")}
                       aria-label="Cancel"
                     />
                   </span>
@@ -388,15 +396,16 @@ export const ChatWindowUI = forwardRef<ChatWindowHandle, ChatWindowUIProps>(
                   Exit
                 </Button>
                 <Box sx={{ flex: 1 }} />
-                <Button
+                <GatedButton
                   variant="outlined"
                   color="secondary"
                   onClick={onCancel}
                   disabled={!isStreaming}
+                  gate={pendingGate(isCancelling, "Cancelling…")}
                   startIcon={<Icon name={IconName.Close} />}
                 >
-                  Cancel
-                </Button>
+                  {isCancelling ? "Cancelling…" : "Cancel"}
+                </GatedButton>
                 {canReset && (
                   <Button variant="outlined" onClick={onReset}>
                     Reset

@@ -72,6 +72,11 @@ web:
     styleUrlDark: ""
     # Attribution shown for an XYZ template (a style JSON carries its own).
     attribution: ""
+  # What this install calls its own AI account (#1180). Each AI result in the
+  # app names the model and the account it ran on; on this install that
+  # account is yours. Empty shows "your organization's install". An
+  # organization's own provider account can't take this name (#1181).
+  aiPlatformAccountName: ""
 
 # Per-container hardening applied to both workloads. readOnlyRootFilesystem is
 # off because the api writes transient files; tightened with #571.
@@ -106,10 +111,31 @@ oidc:
 # invitations (#889); a missing PUBLIC_API_BASE_URL only stops webhook tools that
 # stream data in, or return results too large to send inline (#891). An empty
 # value counts as unset. The install notes say which is missing.
+#
+# AI model roles (#1172): each AI feature runs on a role with a built-in default
+# model. Override one with AI_MODEL_<ROLE> set to a catalog id (or use
+# ai.roleDefaults below; a key here wins); a value that is empty, or names a
+# model not in the catalog or not listing the role, refuses boot
+# (AI_MODEL_CONFIG_INVALID).
+#   AI_MODEL_AGENT: claude-sonnet-4-6
+#   AI_MODEL_CHART_CODEGEN: claude-opus-4-8
+#   AI_MODEL_SPREADSHEET_INTERPRET: claude-haiku-4-5-20251001
+#   AI_MODEL_API_FIELD_CLASSIFIER: claude-haiku-4-5-20251001
+#   AI_MODEL_API_TRANSFORM_SUGGESTER: claude-haiku-4-5-20251001
+#   AI_MODEL_VIEW_FILTER_SUGGESTER: claude-haiku-4-5-20251001
+#
+# Prompt caching (#1226): the agent and chart codegen ask the provider to cache
+# their stable prompt prefix (up to 1 hour). Set "off" for an install that
+# must keep no prompt prefix at the provider; turns then cost more. Any value
+# other than "on" / "off" refuses boot (AI_MODEL_CONFIG_INVALID).
+#   AI_PROMPT_CACHING: "off"
 config: {}
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,
-# OAUTH_STATE_SECRET). Never STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET on a
+# OAUTH_STATE_SECRET). Rotating ENCRYPTION_KEY (#1181): move the old key into
+# ENCRYPTION_KEYS_PREVIOUS as JSON {"<version>": "<base64 key>"} and raise
+# ENCRYPTION_KEY_VERSION (in `config`, default 1), so stored secrets stay
+# readable; a malformed ring refuses boot. Never STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET on a
 # residency install: the API refuses to boot with them, since residency
 # entitlement comes from the marketplace, not the Stripe webhook. Rendered into a chart-managed Secret unless
 # existingSecret is set, in which case the app reads env from that Secret and
@@ -154,6 +180,45 @@ email:
     # The SNS topic SES publishes bounces to; set it to accept
     # POST /api/webhooks/ses from that topic only.
     eventsTopicArn: ""
+
+# AI providers (#1176). Empty by default: the API runs every AI feature on its
+# built-in Anthropic catalog (ANTHROPIC_API_KEY in `secrets`). Set `catalog`
+# to run them on models you choose: Anthropic, Amazon Bedrock, Azure OpenAI,
+# Google Vertex AI, OpenAI, or an OpenAI-compatible server in your cluster
+# (vLLM, Ollama). A set catalog replaces the built-in one. Each connection
+# names the env var holding its key (put the key in `secrets`), or, for
+# Bedrock and Vertex, uses the pod's cloud identity. The API validates all of
+# this at boot and refuses to start with a list of every problem
+# (AI_MODEL_CONFIG_INVALID). See the README's "AI providers".
+ai:
+  # AI_CONNECTIONS: where each provider is reached and how it authenticates.
+  #   - { id: vllm, type: openai-compatible, baseURL: http://vllm.ai.svc:8000/v1 }
+  #   - { id: bedrock, type: bedrock, region: us-east-1 }
+  connections: []
+  # AI_MODEL_CATALOG: one pinned model on one connection per entry, the roles
+  # it may serve and the capabilities you vouch for. An id names one model
+  # for good: a new version is a new entry.
+  #   - id: gpt-oss-120b
+  #     connection: vllm
+  #     model: openai/gpt-oss-120b
+  #     displayName: gpt-oss 120B
+  #     roles: [agent, chart_codegen]
+  #     capabilities: { tools: true, streaming: true, structuredOutput: native, contextTokens: 131072, reasoning: true }
+  catalog: []
+  # Role → catalog id, rendered as AI_MODEL_<ROLE>. With your own catalog,
+  # name all six roles unless it keeps the built-in ids.
+  #   agent: gpt-oss-120b
+  roleDefaults: {}
+  # "" (on), "on" or "off": whether the agent and chart codegen ask the
+  # provider to cache their prompt prefix (AI_PROMPT_CACHING).
+  promptCaching: ""
+  # AI_BYO_POLICY: which connection types an organization may bring its own
+  # provider account for. Off by default. An own account on any type but
+  # openai-compatible reaches that provider's cloud, so an in-cluster-only
+  # install keeps it off (README → AI providers → In-cluster only).
+  byoPolicy:
+    enabled: false
+    connectionTypes: []
 
 # ── Data dependencies ────────────────────────────────────────────────────
 # Each is bundled by default and disable-able to an external managed endpoint.
@@ -313,7 +378,8 @@ ingress:
 # checklist). When on, they may reach TCP 443/80 anywhere, DNS, and Postgres,
 # Redis, object storage and the bundled issuer (bundled pods by selector, or the
 # external services' configured ports). Anything else on another port (an AI
-# proxy via ANTHROPIC_BASE_URL, an OIDC issuer, an object store on a custom
+# proxy via ANTHROPIC_BASE_URL, an in-cluster model server such as vLLM on
+# 8000 in ai.connections, an OIDC issuer, an object store on a custom
 # port the endpoint URL doesn't name) goes in extraEgress, as NetworkPolicy
 # egress rules, verbatim. Give each rule its ports: a rule with no ports
 # allows every port to its destinations, which undoes the restriction.

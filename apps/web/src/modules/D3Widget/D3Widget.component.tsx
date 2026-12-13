@@ -16,6 +16,7 @@ import { StoredResultNoticeUI } from "../../components/StoredResultNotice.compon
 import { buildSandboxTheme } from "./utils/sandbox-theme.util";
 import { VisualFigureUI } from "../../components/VisualFigure.component";
 import { VisualDataTable } from "../../components/VisualDataTable.component";
+import { ModelAttributionLabel } from "../../components/ModelAttributionLabel.component";
 import { toSummaryInput } from "../../utils/visual-summary-input.util";
 import type { BlockRef } from "@portalai/core";
 
@@ -52,6 +53,8 @@ export interface D3WidgetUIProps {
   /** The data alternative (#796), behind "Show data". The container builds
    *  it; it's offered in every state, a failed render included. */
   data?: React.ReactNode;
+  /** #1180: "Written by <model> · <account>", under the summary. */
+  attribution?: React.ReactNode;
   params?: Record<string, unknown>;
   theme: D3SandboxTheme;
   batches: ProgressiveBatch[];
@@ -99,6 +102,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   title,
   summary,
   data,
+  attribution,
   params,
   theme,
   batches,
@@ -213,6 +217,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
       summary={summary}
       header={header}
       data={data}
+      attribution={attribution}
       testId="d3-widget"
     >
       {note}
@@ -430,6 +435,9 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
 
   return (
     <D3WidgetUI
+      attribution={
+        <ModelAttributionLabel model={parsedContent.model} verb="Written by" />
+      }
       program={parsedContent.program}
       title={parsedContent.title}
       summary={summary}

@@ -35,7 +35,7 @@ export class TagTargetListTool extends Tool<typeof InputSchema> {
   slug = "tag_target_list";
   name = "tag_target_list";
   description =
-    "Lists objects of one type the user can read, sorted by name, each with its type, id and name: entities, stations, pins (pinned results), connector_instances (connectors) or curated_views. Use it to find an object's id before adding or removing tags on it. search matches the name (for views and entities, the label or key).";
+    "Lists objects of one type the user can read, by name, with type, id and name. Use it to find an object's id before adding or removing tags on it.";
 
   get schema() {
     return InputSchema;

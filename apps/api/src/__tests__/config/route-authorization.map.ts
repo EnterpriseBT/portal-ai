@@ -120,6 +120,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "SeatService member.remove + last-owner guard",
     locks: { none: "membership; no job reads or writes it" },
   },
+  "DELETE /api/organization/ai-credentials/{id}": {
+    kind: "authorized",
+    by: "caller's org + ai_credential.manage; org-scoped load, else 404 (#1181)",
+    locks: { none: "org settings, no job scope (#1181)" },
+  },
   "DELETE /api/organization/{id}": {
     kind: "authorized",
     by: "caller's org + org.delete",
@@ -144,7 +149,7 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
   },
   "DELETE /api/portals/{id}/messages": {
     kind: "authorized",
-    by: "PortalAccessService.load write (#685)",
+    by: "PortalAccessService.load write (#685); refuses while a turn runs (#1244)",
     locks: { none: "portal messages; no scoped job writes them" },
   },
   "DELETE /api/roles/{id}": {
@@ -392,6 +397,14 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org + resource.read job (404); metadata/result redacted unless creator or job control (#692)",
   },
+  "GET /api/organization/ai-credentials": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata + class ai_credential.manage (#1181)",
+  },
+  "GET /api/organization/ai-models": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata; any member reads its AI model settings (#1179)",
+  },
   "GET /api/organization/audit-log": {
     kind: "authorized",
     by: "org-scoped findPage + org.audit.read capability",
@@ -597,6 +610,21 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "loadReadableMapping (org + entity readable, else 404) + write on its entity (#829: mappings are parts of the entity)",
     locks: { target: "fieldMapping" },
+  },
+  "POST /api/organization/ai-credentials": {
+    kind: "authorized",
+    by: "caller's org + ai_credential.manage + tier byoModelCredentials + BYO policy (#1181)",
+    locks: { none: "org settings, no job scope (#1181)" },
+  },
+  "PUT /api/organization/ai-credentials/{id}": {
+    kind: "authorized",
+    by: "caller's org + ai_credential.manage; org-scoped load, else 404 (#1181)",
+    locks: { none: "org settings, no job scope (#1181)" },
+  },
+  "PATCH /api/organization/ai-models": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata + class ai_model.write (#1179)",
+    locks: { none: "org AI model settings; no job reads or writes them" },
   },
   "PATCH /api/organization/{id}": {
     kind: "authorized",
@@ -872,6 +900,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "station readable by the caller + owned create resource.write portal (#685)",
     locks: { none: "portals; no scoped job writes them" },
+  },
+  "POST /api/portals/{id}/turn/cancel": {
+    kind: "authorized",
+    by: "PortalAccessService.load write (#685, #1244)",
+    locks: { none: "signals the running turn; writes no entity data" },
   },
   "POST /api/portals/{id}/messages": {
     kind: "authorized",

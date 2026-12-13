@@ -8,7 +8,7 @@ Machine-oriented reference: enough to operate the CLI without trial and error. H
 |---|---|
 | 0 | success |
 | 1 | unclassified error |
-| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; a blank `--stripe-price-id`; `TIER_PUBLIC_NOT_SCOPABLE`, `--visible-to-org` on a public tier (#1255); `DB_CHECK_VIOLATION`, a database check or not-null rule the CLI didn't catch first (#1255); `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
+| 2 | usage error (missing/unknown flags or arguments; an unlisted `--cta` / `--overage`; a blank `--stripe-price-id`; `TIER_PUBLIC_NOT_SCOPABLE`, `--visible-to-org` on a public tier (#1255); `TIER_CATALOG_MANAGED`, `tier update` setting a catalog-owned field on a catalog tier (#1279); `DB_CHECK_VIOLATION`, a database check or not-null rule the CLI didn't catch first (#1255); `TIER_SUBSCRIBE_NEEDS_PRICE`, a `tier create`/`update` that would leave a `subscribe` card with no price, #1251) |
 | 3 | `ENV_NOT_CONFIGURED` — unknown env, unknown catalog key, or missing local config |
 | 4 | `ENV_NOT_AUTHORIZED` — AWS credentials absent/expired or IAM-denied |
 | 5 | `ENV_CONFIRMATION_REQUIRED` — missing `--yes` and/or `--confirm-prod` |
@@ -170,6 +170,8 @@ Mutation. Puts every live `pending` / `active` / `stalled` row whose BullMQ entr
 
 ## tier
 
+A tier write (`tier apply`, `create`, `update`, `description`) reaches every running API instance within about 5 s: each instance checks the `tiers` table every 5 s and drops its cached plans when anything changed, whoever wrote it (#1252). If that check fails, a change shows within the 60 s cache window instead.
+
 ### `portalops tier apply --env <env> [--dry-run] [--yes] [--confirm-prod] [--json]`
 Mutation (`--dry-run` is read-only — no `--yes` needed). Converges the environment's `tiers` rows to the in-repo declarative catalog (`packages/core/src/registries/tier-catalog.ts`, #218): upserts **declared slugs only**, converging every policy field plus the env-local `stripe_price_id` resolved from each entry's Stripe `lookup_key` (read-only `prices.list` — apply never creates or mutates Stripe objects). Rows the catalog doesn't name (ad-hoc enterprise deals) are never touched; they're listed once as `unmanaged`. Validate-all-then-write: a declared lookup key with no price in the env's Stripe account aborts before any DB write. Audits per changed slug.
 `--json`: `{ "dryRun": bool, "changes": [{ "slug", "action": "insert|update|noop", "fields": { "<field>": { "from", "to" } }, "stripePriceId" }], "unmanaged": [string] }`
@@ -189,11 +191,11 @@ DATABASE_URL=postgresql://… STRIPE_SECRET_KEY=rk_test_… portalops tier apply
 - **Price change:** Stripe prices are immutable — create the NEW price carrying the lookup key with `-d "transfer_lookup_key=true"`, then `tier apply` to re-point the row. Existing subscriptions stay on the old price (Stripe semantics); new checkouts get the new one. Post-rotation, check in-flight subscriptions on the old price (`stripe subscriptions list --price <old-price-id>`) — the webhook warn-and-keeps orgs whose subscription price is no longer mapped (never a downgrade), so migrate or let them renew per your pricing policy.
 - **Retire a tier from sale:** set `selectable: false` in the catalog + apply. Apply never deletes rows; removing an entry entirely just orphans the row as `unmanaged`.
 
-### `portalops tier create --env <env> --slug <slug> --display-name <name> [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
+### `portalops tier create --env <env> --slug <slug> --display-name <name> [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] [--allowed-models <json>] [--byo-model-credentials <true|false>] [--advanced-view-filters <true|false>] [--custom-rbac <true|false>] --yes [--confirm-prod] [--json]`
 Mutation. Creates a **per-client custom tier** row directly (outside the catalog — `tier apply` never touches it, #241). Defaults are the enterprise posture: `--cta contact`, unlimited allocations (all `null`), all built-in toolpacks + custom toolpacks allowed, monthly period, `overage hard-deny`, listed (`selectable`). `--visible-to-org <orgId>` scopes the tier so it appears **only** in that org's Settings → Subscription & Billing (omit = public to all orgs). Conflict (**exit 9**) if the slug already exists. `--cta` takes `subscribe | contact | none` and `--overage` takes `hard-deny | soft-alert`; any other value is a usage error (**exit 2**) before anything runs (#1251). Audited. A `--stripe-price-id` another live tier holds is a conflict (`TIER_PRICE_IN_USE`, **exit 9**), refused before anything is written (#1255).
 
-### `portalops tier update --env <env> --slug <slug> [--display-name <name>] [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] --yes [--confirm-prod] [--json]`
-Mutation. Updates **only the fields provided** on an existing tier. Not-found (**exit 8**) if the slug is absent. `--cta` / `--overage` take the same values as `tier create`; anything else exits 2 (#1251). A `--stripe-price-id` another live tier holds is a conflict (`TIER_PRICE_IN_USE`, exit 9), and `--visible-to-org` on a public tier exits 2 (`TIER_PUBLIC_NOT_SCOPABLE`), both before anything is written (#1255). Audited.
+### `portalops tier update --env <env> --slug <slug> [--display-name <name>] [--cta <kind>] [--visible-to-org <orgId>] [--description <text>] [--overage <mode>] [--stripe-price-id <id>] [--allowed-models <json>] [--byo-model-credentials <true|false>] [--advanced-view-filters <true|false>] [--custom-rbac <true|false>] --yes [--confirm-prod] [--json]`
+Mutation. Updates **only the fields provided** on an existing tier. Not-found (**exit 8**) if the slug is absent. On a catalog tier (`standard`, `plus`, `pro`, `enterprise`), a field `tier apply` converges (display name, CTA, overage, Stripe price, AI models, the feature switches) is refused before anything connects (`TIER_CATALOG_MANAGED`, exit 2), since the next apply would set it back; change the catalog instead, or make a custom tier. `--description` and `--visible-to-org` stay allowed there (#1279). `--cta` / `--overage` take the same values as `tier create`; anything else exits 2 (#1251). A `--stripe-price-id` another live tier holds is a conflict (`TIER_PRICE_IN_USE`, exit 9), and `--visible-to-org` on a public tier exits 2 (`TIER_PUBLIC_NOT_SCOPABLE`), both before anything is written (#1255). Audited.
 
 ### `portalops tier description --env <env> --slug <slug> (--set <text> | --clear) --yes [--confirm-prod] [--json]`
 Mutation. Sets or clears a tier's operator-authored **blurb** — the copy shown on its billing card. `description` is deliberately **excluded from `tier apply` convergence**, so a subsequent apply never reverts it. Not-found (**exit 8**) if the slug is absent. Audited.
@@ -215,6 +217,18 @@ portalops tier description --env app-dev --slug acme_enterprise \
 # 3. Switch the client's org onto the tier (customer app data — portalai).
 portalai org set-tier <orgId> acme_enterprise --env app-dev --yes
 ```
+
+**A custom tier's feature switches (#1279).** A custom tier starts with both off. `--advanced-view-filters true` turns on SQL view filters and their filter suggester; `--custom-rbac true` turns on custom roles and groups. Set them at create time, or later with `tier update` (a flag left out keeps the plan's current value). Each takes `true` or `false`; anything else exits 2 before anything runs. Organizations on the plan see the change within a few seconds: each API instance re-reads its cached plans when the `tiers` table changes (#1252), and within a minute if that check fails.
+
+**A custom tier's AI models (#1177).** A custom tier starts with each role's default model only. To give a deal more choices, list catalog ids per role at create time, or later with `tier update`; `--allowed-models` replaces the whole map:
+
+```
+portalops tier update --env <env> --slug acme_enterprise \
+  --allowed-models '{"agent":["claude-haiku-4-5-20251001","claude-opus-4-8"]}' \
+  --byo-model-credentials true --yes
+```
+
+An id the env's AI catalog doesn't hold is ignored (with a warning in the API log), and each role's default is always allowed. So that a typo doesn't pass silently, `tier create` / `tier update` print `warning: …` on stderr, before the env guard or any write, once for each id outside the built-in catalog (`BUILTIN_AI_MODELS` in core), and add a `warnings` list to the result; the id is still stored and the exit stays 0 (#1253). The check sees only the built-in list: an env with `AI_MODEL_CATALOG` set serves its own catalog instead, so there an id it adds draws a warning it doesn't need, and a built-in id it omits draws none. A residency (Helm) install doesn't use `portalops`: its organizations get each role's default, which its operator sets with `AI_MODEL_<ROLE>` (see `deploy/helm/portalai/README.md`).
 
 The card renders a **"Contact support"** CTA while the org is only *viewing* the tier as an upgrade, and its full policy once the org is *on* it (#241). Switching an org's tier is `portalai org set-tier` — not a portalops command (see `packages/admin-cli/COMMANDS.md`).
 

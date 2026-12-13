@@ -16,6 +16,15 @@ describe("PageSection Component", () => {
       expect(screen.getByText("Section body")).toBeInTheDocument();
     });
 
+    it("puts an id on the section, as a link target (#1180)", () => {
+      const { container } = render(
+        <PageSection title="AI models" id="ai-models">
+          <div>Content</div>
+        </PageSection>
+      );
+      expect(container.querySelector("#ai-models")).not.toBeNull();
+    });
+
     it("should render the title as h2", () => {
       render(
         <PageSection title="Connectors">

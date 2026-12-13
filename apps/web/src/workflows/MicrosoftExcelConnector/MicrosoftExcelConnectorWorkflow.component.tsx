@@ -59,6 +59,7 @@ import type {
   LoadSliceFn,
   Workbook,
 } from "../../modules/RegionEditor";
+import { modelAttributionLabels } from "../../utils/model-attribution.util";
 
 const MICROSOFT_SCOPES_DESCRIPTION =
   "Authorize Portals AI to read your Microsoft 365 Excel files in OneDrive. We only ever request read access — no writes, no deletions.";
@@ -164,6 +165,7 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
           regions: planRegionsToDrafts(plan, workbook),
           plan,
           overallConfidence: overallConfidenceFromPlan(plan),
+          models: res.models,
         };
       },
       [interpretMutate]
@@ -440,6 +442,10 @@ export const MicrosoftExcelConnectorWorkflow: React.FC<
             <MicrosoftExcelReviewStep
               regions={regionsWithResolvedLabels}
               overallConfidence={workflow.overallConfidence}
+              attribution={modelAttributionLabels(
+                workflow.interpretModels,
+                "Suggested by"
+              )}
               onJumpToRegion={workflow.onJumpToRegion}
               onEditBinding={(regionId) => workflow.onJumpToRegion(regionId)}
               onUpdateBinding={workflow.onUpdateBinding}

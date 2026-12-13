@@ -66,6 +66,27 @@ describe("EndpointColumnReviewUI — state rendering", () => {
     expect(screen.getByText(/scanned 12 records/i)).toBeInTheDocument();
   });
 
+  it("names the models that matched the fields under the scan count (#1180)", async () => {
+    const { container } = render(
+      <EndpointColumnReviewUI
+        {...makeProps({
+          state: {
+            kind: "success",
+            degradation: null,
+            recordsScanned: 3,
+            attribution: (
+              <span>Suggested by Claude Haiku 4.5 · Portals AI</span>
+            ),
+          },
+        })}
+      />
+    );
+    expect(
+      screen.getByText("Suggested by Claude Haiku 4.5 · Portals AI")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
   it("renders the error state with a FormAlert", () => {
     render(
       <EndpointColumnReviewUI

@@ -151,7 +151,6 @@ describe("JobLockService (#769)", () => {
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       ...base(),
     } as never);
     I1 = await instance(orgId, defId);

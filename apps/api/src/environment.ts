@@ -13,6 +13,9 @@ export const environment = {
   // Validated by the boot guard in config/deploy-mode.ts; unset ⇒ saas. The
   // mode's union type lives in config/deploy-mode.ts (parseDeployMode).
   DEPLOY_MODE: process.env.DEPLOY_MODE ?? "saas",
+  // What a residency install's own AI account is called (shared with the
+  // web's runtime config). #1181: an org's provider account can't take it.
+  AI_PLATFORM_ACCOUNT_NAME: process.env.AI_PLATFORM_ACCOUNT_NAME,
   // Enterprise SSO (#577) — saas-mode enterprise federation. SSO_ISSUERS: a
   // JSON array of { issuer, audience, alg? }; unset ⇒ derived from AUTH0_DOMAIN
   // + AUTH0_AUDIENCE (the SaaS default). SSO_ENTERPRISE_CONNECTIONS (#916): a
@@ -83,20 +86,35 @@ export const environment = {
   // self-hosted gateway seam for off-AWS / residency installs. Unset ("") ⇒
   // the SDK default (https://api.anthropic.com/v1); behavior unchanged.
   ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL || "",
-  // Per-stage model overrides for `interpret()`. Default to Haiku 4.5 — both
-  // stages are narrow, schema-constrained sub-tasks (header→column-definition
-  // match, axis-label→axis-name propose) that Haiku handles in ~1 s each vs.
-  // ~4 s on Sonnet. Env overrides let us roll back to Sonnet without a deploy
-  // if quality regresses on real traffic. Point to any Anthropic model id.
-  INTERPRET_CLASSIFIER_MODEL:
-    process.env.INTERPRET_CLASSIFIER_MODEL || "claude-haiku-4-5-20251001",
-  INTERPRET_AXIS_NAME_MODEL:
-    process.env.INTERPRET_AXIS_NAME_MODEL || "claude-haiku-4-5-20251001",
+  // AI model catalog (#1176, config/ai-catalog.config.ts): JSON arrays /
+  // objects; unset, empty or "none" ⇒ the built-in default. Connection
+  // secrets are read from the env var each connection names, never inlined.
+  AI_CONNECTIONS: process.env.AI_CONNECTIONS,
+  AI_MODEL_CATALOG: process.env.AI_MODEL_CATALOG,
+  AI_BYO_POLICY: process.env.AI_BYO_POLICY,
+  // AI model role overrides (#1172): one per role, naming a catalog id.
+  // Read raw, with no default, so an
+  // empty value reaches the boot guard and refuses to start instead of
+  // quietly falling back. Unset ⇒ the role's default model.
+  AI_MODEL_AGENT: process.env.AI_MODEL_AGENT,
+  AI_MODEL_CHART_CODEGEN: process.env.AI_MODEL_CHART_CODEGEN,
+  AI_MODEL_SPREADSHEET_INTERPRET: process.env.AI_MODEL_SPREADSHEET_INTERPRET,
+  AI_MODEL_API_FIELD_CLASSIFIER: process.env.AI_MODEL_API_FIELD_CLASSIFIER,
+  AI_MODEL_API_TRANSFORM_SUGGESTER:
+    process.env.AI_MODEL_API_TRANSFORM_SUGGESTER,
+  AI_MODEL_VIEW_FILTER_SUGGESTER: process.env.AI_MODEL_VIEW_FILTER_SUGGESTER,
+  // #1226: "off" stops every role asking the provider to cache prompts.
+  AI_PROMPT_CACHING: process.env.AI_PROMPT_CACHING,
   // Tavily configuration
   TAVILY_API_KEY: process.env.TAVILY_API_KEY,
   GEOCODING_API_KEY: process.env.GEOCODING_API_KEY,
   // Encryption key for securing sensitive data at rest (base64-encoded, 32 bytes)
   ENCRYPTION_KEY: process.env.ENCRYPTION_KEY,
+  // #1181: the key ring. ENCRYPTION_KEY is the current key at this version
+  // (default 1); older keys stay readable from ENCRYPTION_KEYS_PREVIOUS, JSON
+  // {"<version>": "<base64 key>"}, so ENCRYPTION_KEY can rotate.
+  ENCRYPTION_KEY_VERSION: process.env.ENCRYPTION_KEY_VERSION,
+  ENCRYPTION_KEYS_PREVIOUS: process.env.ENCRYPTION_KEYS_PREVIOUS,
   // ── Toolpack outbound webhook hardening (phase 6)
   // Maximum size of a runtime response body before the call aborts.
   // Schema/metadata cap stays at 256 KB (declared inline in

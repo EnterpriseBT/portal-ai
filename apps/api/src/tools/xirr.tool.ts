@@ -8,26 +8,15 @@ const InputSchema = z.object({
   cashFlows: z
     .array(
       z.object({
-        date: z
-          .string()
-          .describe(
-            "ISO date string (YYYY-MM-DD or any format Date can parse)."
-          ),
-        amount: z
-          .number()
-          .describe(
-            "Cash flow amount. Must include at least one positive and one negative value."
-          ),
+        date: z.string().describe("Date, YYYY-MM-DD."),
+        amount: z.number().describe("Amount."),
       })
     )
     .min(2)
     .describe(
-      "Cash flows with explicit dates. Must contain at least one positive and one negative amount."
+      "Dated cash flows, with at least one positive and one negative amount."
     ),
-  guess: z
-    .number()
-    .optional()
-    .describe("Initial-guess rate for Newton-Raphson (default 0.1)."),
+  guess: z.number().optional().describe("Solver starting rate (default 0.1)."),
 });
 
 export class XirrTool extends Tool<typeof InputSchema> {

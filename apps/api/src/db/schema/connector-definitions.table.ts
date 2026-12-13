@@ -32,7 +32,6 @@ export const connectorDefinitions = pgTable(
       .notNull(),
     isActive: boolean("is_active").notNull(),
     version: text("version").notNull(),
-    iconUrl: text("icon_url"),
   },
   (table) => [
     uniqueIndex("connector_definitions_slug_unique")

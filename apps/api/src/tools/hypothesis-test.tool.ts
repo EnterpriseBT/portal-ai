@@ -20,38 +20,31 @@ const InputSchema = z.object({
       "mann_whitney",
       "chi_squared",
     ])
-    .describe(
-      "Which test to run. Each test reads a different combination of the inputs below."
-    ),
+    .describe("The test to run."),
   queryHandle: z
     .string()
     .optional()
     .describe(
-      "A queryHandle from sql_query whose rows hold the sample columns. " +
-        "Required for t- and Mann-Whitney tests; omit for chi_squared."
+      "A queryHandle from sql_query holding the sample columns. Not for chi_squared."
     ),
   rows: z
     .array(z.record(z.string(), z.unknown()))
     .optional()
-    .describe(
-      "Inline rows holding the sample columns (alternative to queryHandle)."
-    ),
+    .describe("Inline rows instead of queryHandle."),
   columnA: z
     .string()
     .optional()
-    .describe(
-      "First numeric column. Used by t_test_one_sample (the sample), t_test_two_sample / t_test_paired / mann_whitney (sample 1)."
-    ),
+    .describe("First numeric column: the sample, or sample 1."),
   columnB: z
     .string()
     .optional()
     .describe(
-      "Second numeric column. Used by t_test_two_sample / t_test_paired / mann_whitney (sample 2)."
+      "Second numeric column (sample 2) for two-sample, paired and Mann-Whitney tests."
     ),
   mu: z
     .number()
     .optional()
-    .describe("Hypothesized population mean for t_test_one_sample. Default 0."),
+    .describe("Hypothesized mean for t_test_one_sample (default 0)."),
   observed: z
     .array(z.number().nonnegative())
     .optional()
@@ -60,7 +53,7 @@ const InputSchema = z.object({
     .array(z.number().positive())
     .optional()
     .describe(
-      "Expected counts for chi_squared. Same length as observed; each must be > 0."
+      "Expected counts for chi_squared: same length as observed, each > 0."
     ),
   df: z
     .number()
@@ -68,7 +61,7 @@ const InputSchema = z.object({
     .positive()
     .optional()
     .describe(
-      "Degrees of freedom for chi_squared. Default observed.length - 1; override for r×c independence tests (df = (r-1)(c-1))."
+      "Degrees of freedom for chi_squared (default observed.length - 1; (r-1)(c-1) for an r×c table)."
     ),
 });
 
@@ -84,11 +77,9 @@ export class HypothesisTestTool extends Tool<typeof InputSchema> {
   slug = "hypothesis_test";
   name = "Hypothesis Test";
   description =
-    "Run a hypothesis test (one-sample / two-sample / paired t-test, Mann-Whitney U, or chi-squared) " +
-    "and return the statistic and a two-tailed p-value. For column-based tests, pass a `queryHandle` " +
-    "from sql_query (or inline `rows`) plus the sample columns; chi_squared takes `observed`/`expected` " +
-    "directly with no data source. Mann-Whitney p-values use the normal approximation and degrade for " +
-    "small samples (n < 10) with heavy ties. The two-sample t-test assumes equal variance (Student's t, not Welch's).";
+    "Run a hypothesis test (one-sample, two-sample or paired t-test, Mann-Whitney U, or chi-squared) and return the statistic and a two-tailed p-value. " +
+    "Column tests read a `queryHandle` from sql_query (or inline `rows`); chi_squared takes `observed` and `expected` directly. " +
+    "Mann-Whitney uses the normal approximation, weak for small samples (n < 10) with heavy ties. The two-sample t-test assumes equal variance (Student's, not Welch's).";
 
   get schema() {
     return InputSchema;

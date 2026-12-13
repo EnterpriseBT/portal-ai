@@ -35,10 +35,12 @@ const InputSchema = z.object({
   sql: z
     .string()
     .describe(
-      "SQL selecting the rows to map. Select the raw geometry column (aliased `geom`) when the result may be large so it can render as vector tiles; do not add a LIMIT — result size is handled automatically."
+      "SQL selecting the rows to map. Alias the raw geometry column `geom` when the result may be large, so it renders as vector tiles."
     ),
+  // #1232: the colour rules are in the tool description; this keeps the
+  // spec's structure and its non-obvious defaults.
   spec: MapSpecSchema.describe(
-    'The declarative map spec: an optional basemap, 1–8 layers (each a `kind` plus a `source` that is either {geometryColumn} or {latColumn,lngColumn}), optional per-layer `style` (literals or MapLibre expressions; `colorBy` drives a legend — set `colorBy.scale` to `"categorical"`, `"step"`, or `"interpolate"`, where `"interpolate"` is a smooth continuous gradient for a numeric column, absent ⇒ inferred; a lines layer ignores `opacity`, so its colour keeps its contrast), and an optional `popup.template`. Zoomed out, dense layers summarize automatically (polygons/points as grid bins, lines as a raw importance-ranked network); set `aggregation.treatment` on a layer to `"bins"` or `"none"` to override that per-kind default.'
+    'An optional basemap and 1–8 layers, each a `kind` plus a `source` ({geometryColumn} or {latColumn,lngColumn}), with optional `style` and `popup.template`. `colorBy.scale` is `"categorical"`, `"step"` or `"interpolate"` (a smooth gradient); absent, it is inferred. A lines layer ignores `opacity`. Zoomed out, polygons and points draw as grid bins and lines as a raw, importance-ranked network; a layer\'s `aggregation.treatment` (`"bins"` or `"none"`) overrides that per-kind default.'
   ),
   title: z
     .string()
@@ -48,7 +50,7 @@ const InputSchema = z.object({
     .trim()
     .min(1, "Summary is required")
     .describe(
-      "One to three sentences for someone who can't see the map: what it shows and the main takeaway. Name the measures and the notable values; don't describe colours."
+      "One to three sentences for someone who can't see the map: what it shows and its main takeaway, with the notable values, not the colours."
     ),
 });
 
@@ -114,7 +116,7 @@ export class VisualizeMapTool extends Tool<typeof InputSchema> {
   slug = "visualize_map";
   name = "Visualize (Map)";
   description =
-    'Render an interactive map from a SQL query and a declarative MapSpec. Bind layers to result columns (a `geometry` column, or a lat/lng pair); Colour features with `colorBy`: the style fields `color` and `outlineColor` are refused. Other style values (radius, width, opacity) take literals or MapLibre expressions. Categorical and banded `colorBy` colours come from the theme: the first eight categories get distinct colours and the rest share one; a gradient (`scale: "interpolate"`) uses the theme\'s sequential ramp. `palette` and `stops` colours are ignored. Large results render as vector tiles automatically, small ones inline — do not add a LIMIT.';
+    "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT.";
 
   get schema() {
     return InputSchema;

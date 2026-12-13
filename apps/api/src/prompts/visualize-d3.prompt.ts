@@ -1,7 +1,7 @@
 /**
  * Codegen prompt for the `visualize_d3` tool's dedicated model sub-call (#269).
  *
- * The sub-call (AiService.generateCode on claude-opus-4-8) turns a
+ * The sub-call (the `chart_codegen` model role, Opus 4.8 by default; #1172) turns a
  * natural-language visualization intent + the query's data shape into a D3
  * render program. The system prompt below is the agent-facing contract for
  * that program; `buildCodegenPrompt` assembles the per-call user message.

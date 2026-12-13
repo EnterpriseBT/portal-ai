@@ -891,6 +891,10 @@ export class WideTableRepository {
    * record + wide state commit together — zero orphan window. The unbounded
    * **reap** uses `markDeletedFromRecordsBestEffort` below instead, to avoid a
    * giant transaction.
+   *
+   * An entity whose wide table doesn't exist yet (its best-effort
+   * `ensureTable` failed) has no rows to mark, so this is a no-op rather than
+   * a `relation does not exist` that rolls back the record delete (#1232).
    */
   async markDeletedByEntityRecordIds(
     connectorEntityId: string,
@@ -899,6 +903,7 @@ export class WideTableRepository {
     client: DbClient = db
   ): Promise<void> {
     if (ids.length === 0) return;
+    if (!(await this.tableExists(connectorEntityId, client))) return;
     const tableName = `"${this.tableName(connectorEntityId)}"`;
     for (let i = 0; i < ids.length; i += WIDE_TABLE_CHUNK_SIZE) {
       const chunk = ids.slice(i, i + WIDE_TABLE_CHUNK_SIZE);

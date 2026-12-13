@@ -30,6 +30,23 @@ const props = () => ({
 });
 
 describe("FilterSqlEditorUI (#644)", () => {
+  it("shows the suggestion's model line under the filter (#1180)", async () => {
+    const p = props();
+    const { container } = render(
+      <FilterSqlEditorUI
+        {...p}
+        suggest={{
+          ...p.suggest,
+          attribution: <span>Suggested by Claude Haiku 4.5 · Portals AI</span>,
+        }}
+      />
+    );
+    expect(
+      screen.getByText("Suggested by Claude Haiku 4.5 · Portals AI")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
   it("renders a required SQL field and the column keys", () => {
     render(<FilterSqlEditorUI {...props()} />);
     expect(screen.getByRole("textbox", { name: /sql filter/i })).toBeRequired();

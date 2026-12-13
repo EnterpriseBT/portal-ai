@@ -9,6 +9,7 @@ import {
   assertWriteCapability,
 } from "../utils/resolve-capabilities.util.js";
 import { Repository } from "../db/repositories/base.repository.js";
+import { EntityRecordCountCache } from "../services/entity-record-count.cache.js";
 import { toolFailure } from "./tool-error.util.js";
 
 const ItemSchema = z.object({
@@ -30,7 +31,7 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
   slug = "entity_record_delete";
   name = "Entity Record Delete Tool";
   description =
-    "Soft-deletes one or more entity records. Accepts 1–100 items. Needs write permission on the record's entity, whoever created the record.";
+    "Deletes entity records (1–100). Needs write permission on the record's entity, whoever created the record.";
 
   get schema() {
     return InputSchema;
@@ -108,13 +109,33 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
           // ── Phase 2: Execute ───────────────────────────────────────
           const allIds = items.map((item) => item.entityRecordId);
 
+          // One stamp for the records and their wide rows, as the
+          // entity-wide mark inherits `er.deleted`.
+          const deletedAt = Date.now();
           await Repository.transaction(async (tx) => {
             await DbService.repository.entityRecords.softDeleteMany(
               allIds,
               userId,
-              tx
+              tx,
+              deletedAt
             );
+            // #450, as the REST delete does: mark each entity's wide rows
+            // deleted in the same transaction, or the record stays in every
+            // query, chart and map (#1232 walk).
+            for (const [connectorEntityId, groupItems] of groups) {
+              await DbService.repository.wideTable.markDeletedByEntityRecordIds(
+                connectorEntityId,
+                groupItems.map((item) => item.entityRecordId),
+                deletedAt,
+                tx
+              );
+            }
           });
+          // After the commit: a count read between an in-transaction bump and
+          // the commit would cache the old total under the new version.
+          for (const connectorEntityId of groups.keys()) {
+            await EntityRecordCountCache.invalidate(connectorEntityId);
+          }
 
           return {
             success: true,

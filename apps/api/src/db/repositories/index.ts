@@ -35,6 +35,8 @@ export * from "./portal-messages.repository.js";
 export * from "./portal-results.repository.js";
 export * from "./station-toolpacks.repository.js";
 export * from "./organization-toolpacks.repository.js";
+export * from "./organization-ai-models.repository.js";
+export * from "./organization-ai-credentials.repository.js";
 export * from "./connector-instance-layout-plans.repository.js";
 export * from "./file-uploads.repository.js";
 export * from "./wide-table-columns.repository.js";

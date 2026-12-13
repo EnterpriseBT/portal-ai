@@ -34,11 +34,7 @@ const ItemSchema = z.object({
         "normalizedKey must NOT start with `c_` — the system reserves that prefix for the physical wide-table column name and adds it automatically. Use the base name (e.g. `diameter_avg_km`).",
     })
     .optional()
-    .describe(
-      "Base snake_case key for this entity-column pair. **Do NOT prefix " +
-        "with `c_`** — the system adds it when building the wide-table " +
-        "column name (`c_<normalizedKey>`)."
-    ),
+    .describe("Base snake_case key. **No `c_` prefix**: the system adds it."),
   required: z
     .boolean()
     .optional()
@@ -74,7 +70,7 @@ export class FieldMappingUpdateTool extends Tool<typeof InputSchema> {
   slug = "field_mapping_update";
   name = "Field Mapping Update Tool";
   description =
-    "Updates one or more field mappings' source field, primary key flag, normalizedKey, required, defaultValue, format, or enumValues. A normalizedKey a curated view's filter uses can't be renamed — the call fails with the reason; edit the view's filter first. Accepts 1–100 items. Needs write permission on the mapping's entity, whoever created the mapping.";
+    "Updates field mappings (1–100). A normalizedKey a curated view's filter uses can't be renamed: edit the filter first. Needs write permission on the mapping's entity, whoever created the mapping.";
 
   get schema() {
     return InputSchema;

@@ -119,6 +119,61 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     relatedGlossaryTerms: ["Subscription Plan"],
   },
   {
+    question: "Which AI models does my plan include?",
+    answer:
+      "On our hosted service, every plan includes the standard model for each AI feature: Claude Sonnet 4.6 for the portal assistant, Claude Opus 4.8 for the chart builder, and Claude Haiku 4.5 for connector and view setup. Higher plans include more models for the assistant: Plus adds Claude Haiku 4.5, a faster and lighter model, and Pro also adds Claude Opus 4.8, the most capable. Enterprise plans include every model we offer, for every feature. A self-hosted installation uses the models its administrator configures. Each plan card in Settings → Billing lists its models for every feature: open “Show toolpacks and AI models” on the card. To choose which of your models each feature uses, go to Settings → Organization → AI models.",
+    category: FAQCategory.GettingStarted,
+    relatedGlossaryTerms: ["Plan Entitlement", "Subscription Plan", "Portal"],
+    aliases: [
+      "ai models",
+      "which model",
+      "opus",
+      "sonnet",
+      "haiku",
+      "claude",
+      "model choice",
+      "llm",
+    ],
+  },
+  {
+    question: "How do I choose the AI model a feature uses?",
+    answer:
+      "Open Settings → Organization → AI models. Each AI feature (the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions) has a picker of the models your plan includes, with what the feature sends to the model and which account it runs on. Pick a model and save. The model marked (default) is the feature's standard one: picking it makes the feature follow the default, so it changes if the standard does. Changing these needs permission to change the organization's AI models; without it you can see the settings but not change them. Every AI result is labelled with the model that produced it, and the label links back to these settings.",
+    category: FAQCategory.GettingStarted,
+    relatedGlossaryTerms: ["AI Model", "Plan Entitlement"],
+    aliases: [
+      "change ai model",
+      "switch model",
+      "choose model",
+      "pick a model",
+      "select model",
+      "model settings",
+      "model picker",
+      "use default",
+      "switch to opus",
+      "switch to haiku",
+    ],
+  },
+  {
+    question: "Can we use our own AI provider account?",
+    answer:
+      "Yes, on the Plus plan and above. In Settings → Organization → AI models, add your organization's account under Provider accounts. On our hosted service that's an Anthropic account; a self-hosted installation can also allow OpenAI, Amazon Bedrock, Azure OpenAI or Google Vertex AI accounts, as its administrator sets up. The key is tested with the provider before it's saved, stored encrypted, and never shown again. Saving it changes nothing until you choose which features run on it; each feature then runs on its model through your account, and its usage is billed by your provider. A feature on your account never falls back to ours: if the provider refuses the key, that feature pauses until you replace the key or move the feature. While the portal assistant runs on your account it has no daily turn limit, and charts it builds on your account use 1 unit each. Managing provider accounts needs permission to manage the organization's AI provider accounts.",
+    category: FAQCategory.GettingStarted,
+    relatedGlossaryTerms: ["Provider Account", "AI Model", "Plan Entitlement"],
+    aliases: [
+      "own api key",
+      "bring your own key",
+      "byok",
+      "byo key",
+      "our own anthropic account",
+      "our own openai key",
+      "use our bedrock",
+      "azure openai",
+      "vertex ai",
+      "provider accounts",
+    ],
+  },
+  {
     question: "Why is a toolpack marked “Inactive on your plan”?",
     answer:
       "Your organization's plan determines which toolpacks are available. Custom toolpacks registered while they were included stay saved when a plan stops including them — nothing is deleted — but their tools aren't offered in portal sessions, and new registrations and adding them to a station are blocked until you're on a plan that includes them again. Built-in toolpacks can also vary by plan. Everything reactivates automatically on upgrade; station setups are preserved exactly as you left them.",
@@ -296,6 +351,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     answer:
       "Open Settings → Organization and scroll to the Danger zone. Only someone with permission to delete the organization can delete it, and the action is permanent: all organization data — stations, portals, connectors, records, and uploads — is destroyed, and every member loses access. You'll be asked to type the organization's name exactly to confirm, and you'll be signed out once the deletion completes. If a background job is still running, wait for it to finish (or cancel it) first.",
     category: FAQCategory.Organization,
+    aliases: ["delete my account", "close my account", "delete workspace"],
   },
 
   {

@@ -107,7 +107,6 @@ describe("#599 slice 1 — default-view cutover backfill (0113)", () => {
       capabilityFlags: {},
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
     };
     await client.insert(schema.connectorDefinitions).values(def as never);
 

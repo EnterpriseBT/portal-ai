@@ -58,6 +58,8 @@ function makePolicy(
     customToolpacks: false,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   tier = "standard"
 ) {
@@ -108,6 +110,8 @@ describe("EntitlementService.splitBuiltinPacks (#284)", () => {
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
 
@@ -158,11 +162,45 @@ describe("EntitlementService.customRbacEntitled (#622)", () => {
           customToolpacks: false,
           customRbac: true,
           advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "enterprise"
       )
     );
     expect(await EntitlementService.customRbacEntitled(ORG_ID)).toBe(true);
+  });
+});
+
+// ── byoModelCredentialsEntitled (#1181) ───────────────────────────────
+
+describe("EntitlementService.byoModelCredentialsEntitled (#1181)", () => {
+  it("reflects the tier's byoModelCredentials boolean, and throws when the policy can't resolve", async () => {
+    expect(await EntitlementService.byoModelCredentialsEntitled(ORG_ID)).toBe(
+      false
+    );
+
+    mockResolveTier.mockResolvedValue(
+      makePolicy(
+        {
+          builtinToolpacks: [],
+          customToolpacks: false,
+          customRbac: false,
+          advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: true,
+        },
+        "plus"
+      )
+    );
+    expect(await EntitlementService.byoModelCredentialsEntitled(ORG_ID)).toBe(
+      true
+    );
+
+    mockResolveTier.mockRejectedValue(new Error("tier unreadable"));
+    await expect(
+      EntitlementService.byoModelCredentialsEntitled(ORG_ID)
+    ).rejects.toThrow();
   });
 });
 
@@ -184,6 +222,8 @@ describe("EntitlementService.customPacksEntitlement (#1063)", () => {
           customToolpacks: true,
           customRbac: false,
           advancedViewFilters: false,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "pro"
       )
@@ -217,6 +257,8 @@ describe("EntitlementService.advancedViewFiltersEntitled (#644)", () => {
           customToolpacks: true,
           customRbac: false,
           advancedViewFilters: true,
+          allowedModels: {},
+          byoModelCredentials: false,
         },
         "pro"
       )
@@ -287,6 +329,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -324,6 +368,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -352,6 +398,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -376,6 +424,8 @@ describe("EntitlementService.resolveStationPacks (#306)", () => {
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([customRow("otp-1", 1)]);
@@ -426,6 +476,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
   });
@@ -468,6 +520,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -527,6 +581,8 @@ describe("EntitlementService.resolveStationPacks — otherPlanPacks (#848)", () 
         customToolpacks: true,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       })
     );
     mockFindByStationId_packs.mockResolvedValue([
@@ -591,6 +647,8 @@ describe("EntitlementService — excludedCustomPacks (#1045)", () => {
       customToolpacks,
       customRbac: false,
       advancedViewFilters: false,
+      allowedModels: {},
+      byoModelCredentials: false,
     });
 
   beforeEach(() => {
@@ -670,5 +728,62 @@ describe("EntitlementService — excludedCustomPacks (#1045)", () => {
     );
     expect(packs.excludedCustomPacks).toEqual([]);
     expect(mockFindNamesByIds_customPacks).not.toHaveBeenCalled();
+  });
+});
+
+// ── #1177: AI model entitlements ──────────────────────────────────────
+
+describe("EntitlementService model entitlements (#1177)", () => {
+  const OPUS = "claude-opus-4-8";
+  const SONNET = "claude-sonnet-4-6";
+  const withModels = (allowedModels: object, tier: string) =>
+    makePolicy(
+      {
+        builtinToolpacks: [],
+        customToolpacks: false,
+        customRbac: false,
+        advancedViewFilters: false,
+        allowedModels,
+        byoModelCredentials: false,
+      } as never,
+      tier
+    );
+
+  it("modelChoices follows the org's tier: the default plus what it lists", async () => {
+    mockResolveTier.mockResolvedValue(withModels({ agent: [OPUS] }, "pro"));
+    const choices = await EntitlementService.modelChoices(ORG_ID, "agent");
+    expect(choices.map((e) => e.id)).toEqual([SONNET, OPUS]);
+  });
+
+  it("the role default is entitled on a tier that lists nothing", async () => {
+    mockResolveTier.mockResolvedValue(withModels({}, "standard"));
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", SONNET)
+    ).resolves.toBe(true);
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(false);
+  });
+
+  it("Opus for the agent is entitled on pro's list and not on plus's", async () => {
+    mockResolveTier.mockResolvedValueOnce(
+      withModels({ agent: ["claude-haiku-4-5-20251001", OPUS] }, "pro")
+    );
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(true);
+    mockResolveTier.mockResolvedValueOnce(
+      withModels({ agent: ["claude-haiku-4-5-20251001"] }, "plus")
+    );
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", OPUS)
+    ).resolves.toBe(false);
+  });
+
+  it("fails closed: an unresolvable policy throws", async () => {
+    mockResolveTier.mockRejectedValue(new Error("tier table unreachable"));
+    await expect(
+      EntitlementService.modelEntitled(ORG_ID, "agent", SONNET)
+    ).rejects.toThrow("tier table unreachable");
   });
 });

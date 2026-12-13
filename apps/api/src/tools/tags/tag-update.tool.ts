@@ -34,7 +34,7 @@ export class TagUpdateTool extends Tool<typeof InputSchema> {
   slug = "tag_update";
   name = "tag_update";
   description =
-    "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag. The chat shows the result as a change card.";
+    "Changes a tag's name, color or description (at least one). The user must be allowed to edit that tag.";
 
   get schema() {
     return InputSchema;

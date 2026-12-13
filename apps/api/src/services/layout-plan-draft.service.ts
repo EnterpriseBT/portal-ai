@@ -97,14 +97,13 @@ export class LayoutPlanDraftService {
   ): Promise<LayoutPlanInterpretDraftResponsePayload> {
     const workbook = await resolveWorkbookFromBody(body, organizationId);
     try {
-      const plan = await LayoutPlanInterpretService.analyze(
+      return await LayoutPlanInterpretService.analyze(
         workbook,
         body.regionHints ?? [],
         organizationId,
         userId,
         permissions
       );
-      return { plan };
     } catch (err) {
       throw interpretFailure(err);
     }

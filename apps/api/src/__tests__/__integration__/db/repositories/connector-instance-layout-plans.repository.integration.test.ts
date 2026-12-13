@@ -107,7 +107,6 @@ describe("ConnectorInstanceLayoutPlansRepository", () => {
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: Date.now(),
       createdBy: "SYSTEM_TEST",
       updated: null,

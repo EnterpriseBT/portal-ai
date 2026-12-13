@@ -50,6 +50,10 @@ export enum ApiCode {
    *  credentials). Logged at fatal; the process exits non-zero. No HTTP
    *  surface — the app refuses to start. */
   DEPLOY_MODE_CONFIG_INVALID = "DEPLOY_MODE_CONFIG_INVALID",
+  /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
+   *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
+   *  exits non-zero. No HTTP surface. */
+  AI_MODEL_CONFIG_INVALID = "AI_MODEL_CONFIG_INVALID",
   /** Boot refused: the email settings are invalid, or the SMTP relay can't be
    *  reached or refuses the credentials (#1184). Logged at fatal. */
   EMAIL_CONFIG_INVALID = "EMAIL_CONFIG_INVALID",
@@ -91,6 +95,39 @@ export enum ApiCode {
   ORGANIZATION_CONFIRMATION_MISMATCH = "ORGANIZATION_CONFIRMATION_MISMATCH",
   /** DELETE cascade failed server-side (transaction rolled back). 500. */
   ORGANIZATION_DELETE_FAILED = "ORGANIZATION_DELETE_FAILED",
+  /** #1179: the AI model settings PATCH body failed its schema. 400. */
+  ORGANIZATION_AI_MODELS_INVALID_PAYLOAD = "ORGANIZATION_AI_MODELS_INVALID_PAYLOAD",
+  ORGANIZATION_AI_MODELS_UPDATE_FAILED = "ORGANIZATION_AI_MODELS_UPDATE_FAILED",
+
+  // AI model settings (#1179)
+  /** A selection names a model this install doesn't offer for the feature:
+   *  unknown, own-account only, not offered for the role, or retired. 400. */
+  AI_MODEL_NOT_AVAILABLE = "AI_MODEL_NOT_AVAILABLE",
+  /** A selection names a model the org's plan doesn't include. 403. */
+  AI_MODEL_NOT_IN_PLAN = "AI_MODEL_NOT_IN_PLAN",
+
+  // Org AI provider credentials (#1181)
+  /** A credential body failed its schema, or a key file can't be read. 400. */
+  AI_CREDENTIAL_INVALID_PAYLOAD = "AI_CREDENTIAL_INVALID_PAYLOAD",
+  /** No such credential in the caller's org. 404. */
+  AI_CREDENTIAL_NOT_FOUND = "AI_CREDENTIAL_NOT_FOUND",
+  /** The org's plan doesn't include its own provider accounts. 403. */
+  AI_CREDENTIAL_NOT_ENTITLED = "AI_CREDENTIAL_NOT_ENTITLED",
+  /** The install doesn't allow the org's own account for the provider. 403. */
+  AI_CREDENTIAL_PROVIDER_NOT_ALLOWED = "AI_CREDENTIAL_PROVIDER_NOT_ALLOWED",
+  /** Another of the org's credentials has the name. 409. */
+  AI_CREDENTIAL_NAME_TAKEN = "AI_CREDENTIAL_NAME_TAKEN",
+  AI_CREDENTIAL_NAME_RESERVED = "AI_CREDENTIAL_NAME_RESERVED",
+  /** The org holds the most credentials it can. 409. */
+  AI_CREDENTIAL_LIMIT_REACHED = "AI_CREDENTIAL_LIMIT_REACHED",
+  /** The provider refused the save-time test; `details.cause` says why. 422. */
+  AI_CREDENTIAL_TEST_FAILED = "AI_CREDENTIAL_TEST_FAILED",
+  /** AI features run on the credential; `details.roles` names them. 409. */
+  AI_CREDENTIAL_IN_USE = "AI_CREDENTIAL_IN_USE",
+  /** The credential changed while the request was testing it. 409. */
+  AI_CREDENTIAL_CHANGED = "AI_CREDENTIAL_CHANGED",
+  /** Saving or deleting a credential failed server-side. 500. */
+  AI_CREDENTIAL_WRITE_FAILED = "AI_CREDENTIAL_WRITE_FAILED",
 
   // Authorization / RBAC (#576)
   /** #711: only the owner may assign or remove the owner/admin roles. A rule
@@ -436,6 +473,10 @@ export enum ApiCode {
   PORTAL_STREAM_FAILED = "PORTAL_STREAM_FAILED",
   /** #1139: a message sent while the portal's newest turn is still generating. */
   PORTAL_TURN_IN_PROGRESS = "PORTAL_TURN_IN_PROGRESS",
+  /** #1244: a cancel sent when the portal has no answer being generated. */
+  PORTAL_TURN_NOT_RUNNING = "PORTAL_TURN_NOT_RUNNING",
+  /** #1244: the cancel couldn't be recorded (Redis unavailable). */
+  PORTAL_TURN_CANCEL_UNAVAILABLE = "PORTAL_TURN_CANCEL_UNAVAILABLE",
 
   // Toolpacks
   TOOLPACK_NOT_FOUND = "TOOLPACK_NOT_FOUND",
@@ -981,9 +1022,17 @@ export enum ApiCode {
   /** #846: the AI SDK refused a tool call's input against the tool's schema
    *  before it ran; the message is the schema's reason. */
   TOOL_INPUT_INVALID = "TOOL_INPUT_INVALID",
+  /** A tool named a column its entity doesn't have, or one of the wrong
+   *  kind. The message lists the entity's column keys, so the agent uses a
+   *  real one rather than guessing again (#1232). Typed tool result. */
+  TOOL_COLUMN_INVALID = "TOOL_COLUMN_INVALID",
   /** #846: a tool threw instead of returning a result. The thrown text is
    *  logged, never stored (it can carry DB detail, #687). */
   TOOL_EXECUTION_FAILED = "TOOL_EXECUTION_FAILED",
+  /** #1244: the turn stopped (cancelled or out of time) while this tool was
+   *  still running, and it didn't finish in time to be saved. Stored in
+   *  place of its result, so history keeps the call. */
+  TOOL_OUTCOME_UNKNOWN = "TOOL_OUTCOME_UNKNOWN",
 
   // Tool usage ledger (#179)
   /** Malformed itemized-usage query (unknown sortBy / bad pagination). 400. */
@@ -1053,6 +1102,9 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "That visualization widget wasn't found, or isn't available to your organization.",
   [ApiCode.PORTAL_TURN_IN_PROGRESS]:
     "Wait for the current reply to finish, then send again.",
+  [ApiCode.PORTAL_TURN_NOT_RUNNING]:
+    "The answer has already finished; reload the portal to see it.",
+  [ApiCode.PORTAL_TURN_CANCEL_UNAVAILABLE]: "Try cancelling again in a moment.",
   [ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE]:
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:

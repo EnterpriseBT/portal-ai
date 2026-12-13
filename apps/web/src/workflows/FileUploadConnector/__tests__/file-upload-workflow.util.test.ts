@@ -305,6 +305,41 @@ describe("useFileUploadWorkflow — onInterpret", () => {
     expect(result.current.serverError).toBeNull();
   });
 
+  test("keeps the interpret's models for the review label (#1180)", async () => {
+    const model = {
+      modelId: "claude-haiku-4-5-20251001",
+      displayName: "Claude Haiku 4.5",
+      account: "platform" as const,
+    };
+    const callbacks = makeCallbacks({
+      runInterpret: jest
+        .fn<FileUploadWorkflowCallbacks["runInterpret"]>()
+        .mockResolvedValue({
+          regions: POST_INTERPRET_REGIONS,
+          plan: STUB_PLAN,
+          overallConfidence: 0.86,
+          models: [model],
+        }),
+    });
+    const { result } = renderHook(() => useFileUploadWorkflow(callbacks));
+    expect(result.current.interpretModels).toEqual([]);
+    act(() => result.current.addFiles([SAMPLE_FILE]));
+    await act(async () => {
+      await result.current.startParse();
+    });
+    act(() =>
+      result.current.onRegionDraft({
+        sheetId: DEMO_WORKBOOK.sheets[0].id,
+        bounds: { startRow: 0, endRow: 4, startCol: 0, endCol: 2 },
+      })
+    );
+    await act(async () => {
+      await result.current.onInterpret();
+    });
+
+    expect(result.current.interpretModels).toEqual([model]);
+  });
+
   test("sets serverError on failure and stays at step 1", async () => {
     const runInterpret = jest
       .fn<FileUploadWorkflowCallbacks["runInterpret"]>()

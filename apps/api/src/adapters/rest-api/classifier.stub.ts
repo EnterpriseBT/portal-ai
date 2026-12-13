@@ -11,6 +11,8 @@
  *     on every call so the adapter's degradation path can be
  *     exercised.
  */
+import type { AiModelAttribution } from "@portalai/core/registries";
+
 import {
   ClassifierError,
   type ApiColumnClassification,
@@ -19,11 +21,12 @@ import {
 } from "./classifier.types.js";
 
 export function createStubClassifier(
-  response: ApiColumnClassification[]
+  response: ApiColumnClassification[],
+  models: AiModelAttribution[] = []
 ): ColumnDefinitionClassifier {
   return {
     async classify() {
-      return response;
+      return { classifications: response, models };
     },
   };
 }

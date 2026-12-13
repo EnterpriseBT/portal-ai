@@ -38,6 +38,7 @@ describe("readRuntimeConfig (#607)", () => {
       oidcIssuer: "",
       oidcClientId: "",
       oidcAudience: "",
+      aiPlatformAccountName: "",
     });
   });
 
@@ -48,6 +49,7 @@ describe("readRuntimeConfig (#607)", () => {
       oidcIssuer: "https://id.customer.example",
       oidcClientId: "portalai-web",
       oidcAudience: "https://api.customer.example",
+      aiPlatformAccountName: "",
     });
   });
 
@@ -58,6 +60,16 @@ describe("readRuntimeConfig (#607)", () => {
     });
     expect(cfg.authProvider).toBe("auth0");
     expect(cfg.deployMode).toBe("saas");
+  });
+
+  it("#1180 — reads the platform AI account's name, trimmed", () => {
+    expect(
+      readRuntimeConfig({ AI_PLATFORM_ACCOUNT_NAME: "  Acme IT " })
+        .aiPlatformAccountName
+    ).toBe("Acme IT");
+    expect(
+      readRuntimeConfig({ AI_PLATFORM_ACCOUNT_NAME: 42 }).aiPlatformAccountName
+    ).toBe("");
   });
 
   it("case 6 — a stray secret key is ignored (no-secret)", () => {

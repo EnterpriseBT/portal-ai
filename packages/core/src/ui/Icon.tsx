@@ -114,7 +114,45 @@ export enum IconName {
   Portal = "portal",
   Add = "add",
   ArrowDropDown = "arrow_drop_down",
+  // #1269: the AI providers' official marks (sources and terms:
+  // assets/icons/PROVIDER_LOGOS.md)
+  Anthropic = "anthropic",
+  OpenAI = "openai",
+  Bedrock = "bedrock",
+  Azure = "azure",
+  Vertex = "vertex",
+  // #1277: the built-in connectors' icons, by connector slug
+  // (`connectorIconName`)
+  ConnectorSandbox = "connector_sandbox",
+  ConnectorFileUpload = "connector_file_upload",
+  ConnectorGoogleSheets = "connector_google_sheets",
+  ConnectorMicrosoftExcel = "connector_microsoft_excel",
+  ConnectorRestApi = "connector_rest_api",
 }
+
+const CONNECTOR_ICONS: Readonly<Record<string, IconName>> = {
+  sandbox: IconName.ConnectorSandbox,
+  "file-upload": IconName.ConnectorFileUpload,
+  "google-sheets": IconName.ConnectorGoogleSheets,
+  "microsoft-excel": IconName.ConnectorMicrosoftExcel,
+  "rest-api": IconName.ConnectorRestApi,
+};
+
+/** The icon for a connector definition's slug; null for one with none. */
+export function connectorIconName(slug: string): IconName | null {
+  return Object.prototype.hasOwnProperty.call(CONNECTOR_ICONS, slug)
+    ? CONNECTOR_ICONS[slug]
+    : null;
+}
+
+/**
+ * The AI providers' official marks (#1269) live in one module loaded on
+ * first use: they appear on a few Settings screens, and bundling them into
+ * every page's `Icon` broke the web bundle budget.
+ */
+const ProviderMark = React.lazy(() => import("./ProviderMark.js"));
+/** The built-in connectors' icons (#1277), loaded the same way. */
+const ConnectorMark = React.lazy(() => import("./ConnectorMark.js"));
 
 export interface IconProps extends Omit<MuiSvgIconProps, "children"> {
   /**
@@ -249,6 +287,35 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
             <PortalIcon />
           </MuiSvgIcon>
         );
+      // #1269: a brand file keeps its own viewBox and fills the 24-unit
+      // box, so it sizes like every other icon without editing the artwork.
+      // The box renders at once, so a list doesn't shift while a mark loads.
+      case IconName.Anthropic:
+      case IconName.OpenAI:
+      case IconName.Bedrock:
+      case IconName.Azure:
+      case IconName.Vertex: {
+        return (
+          <MuiSvgIcon ref={ref} {...props}>
+            <React.Suspense fallback={null}>
+              <ProviderMark provider={name} />
+            </React.Suspense>
+          </MuiSvgIcon>
+        );
+      }
+      case IconName.ConnectorSandbox:
+      case IconName.ConnectorFileUpload:
+      case IconName.ConnectorGoogleSheets:
+      case IconName.ConnectorMicrosoftExcel:
+      case IconName.ConnectorRestApi: {
+        return (
+          <MuiSvgIcon ref={ref} {...props}>
+            <React.Suspense fallback={null}>
+              <ConnectorMark connector={name} />
+            </React.Suspense>
+          </MuiSvgIcon>
+        );
+      }
       default:
         // If no name is provided or the name doesn't match, render children as a custom icon
         throw new Error(

@@ -461,8 +461,6 @@ export class SeedService {
             push: false,
           },
           version: "1.0.0",
-          iconUrl:
-            "https://res.cloudinary.com/dvloutv7e/image/upload/v1779930435/sandbox_r8gufh.svg",
         })
         .parse(),
       new FileUploadConnectorDefinitionModelFactory()
@@ -481,8 +479,6 @@ export class SeedService {
             push: false,
           },
           version: "1.0.0",
-          iconUrl:
-            "https://res.cloudinary.com/dvloutv7e/image/upload/v1779930297/file-upload_oabjwh.svg",
         })
         .parse(),
       // Phase C flipped this on once the workflow shell + interpret/commit
@@ -504,8 +500,6 @@ export class SeedService {
             push: false,
           },
           version: "1.0.0",
-          iconUrl:
-            "https://res.cloudinary.com/dvloutv7e/image/upload/v1779930747/google-sheets_cqsxxx.svg",
         })
         .parse(),
       // Phase C flipped this on once the workflow shell + interpret/commit
@@ -527,8 +521,6 @@ export class SeedService {
             push: false,
           },
           version: "1.0.0",
-          iconUrl:
-            "https://res.cloudinary.com/dvloutv7e/image/upload/v1779930737/microsoft-excel_spvnfl.svg",
         })
         .parse(),
       new RestApiConnectorDefinitionModelFactory()
@@ -552,8 +544,6 @@ export class SeedService {
             push: false,
           },
           version: "0.1.0",
-          iconUrl:
-            "https://res.cloudinary.com/dvloutv7e/image/upload/v1779930297/rest-api_bzitc8.svg",
         })
         .parse(),
     ];

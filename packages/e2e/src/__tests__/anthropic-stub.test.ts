@@ -75,11 +75,17 @@ describe("anthropic stub", () => {
     const out = await textJson(res);
     expect(LlmBridge.ClassifierResponseSchema.parse(out)).toEqual({
       classifications: [
-        { sourceHeader: "name", columnDefinitionId: null, confidence: 0 },
+        {
+          sourceHeader: "name",
+          columnDefinitionId: null,
+          confidence: 0,
+          rationale: null,
+        },
         {
           sourceHeader: 'unit "price"',
           columnDefinitionId: null,
           confidence: 0,
+          rationale: null,
         },
       ],
     });

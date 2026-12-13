@@ -8,6 +8,7 @@ import {
   TierPeriodSchema,
   OverageSchema,
   TierModelFactory,
+  AllowedModelsSchema,
 } from "../../models/tier.model.js";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -28,6 +29,8 @@ const validPolicy = {
     customToolpacks: true,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   maxSeats: null,
 };
@@ -53,6 +56,8 @@ const validRowFields = {
   customToolpacks: true,
   customRbac: false,
   advancedViewFilters: false,
+  allowedModels: {},
+  byoModelCredentials: false,
   cta: "none",
   // #311: marketing-site fields.
   public: false,
@@ -255,6 +260,8 @@ describe("TierEntitlementsSchema (#214)", () => {
         customToolpacks: false,
         customRbac: false,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       }).success
     ).toBe(true);
     expect(
@@ -263,6 +270,8 @@ describe("TierEntitlementsSchema (#214)", () => {
         customToolpacks: true,
         customRbac: true,
         advancedViewFilters: false,
+        allowedModels: { agent: ["claude-opus-4-8"] },
+        byoModelCredentials: true,
       }).success
     ).toBe(true);
   });
@@ -278,6 +287,45 @@ describe("TierEntitlementsSchema (#214)", () => {
       TierEntitlementsSchema.safeParse({ builtinToolpacks: [] }).success
     ).toBe(false);
   });
+});
+
+describe("AllowedModelsSchema (#1177)", () => {
+  it("accepts {} and a partial per-role map", () => {
+    expect(AllowedModelsSchema.safeParse({}).success).toBe(true);
+    expect(
+      AllowedModelsSchema.safeParse({
+        agent: ["claude-haiku-4-5-20251001", "claude-opus-4-8"],
+        chart_codegen: [],
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects a key that isn't a model role", () => {
+    expect(
+      AllowedModelsSchema.safeParse({ assistant: ["claude-opus-4-8"] }).success
+    ).toBe(false);
+  });
+
+  it("rejects an empty id and a non-array value", () => {
+    expect(AllowedModelsSchema.safeParse({ agent: [""] }).success).toBe(false);
+    expect(
+      AllowedModelsSchema.safeParse({ agent: "claude-opus-4-8" }).success
+    ).toBe(false);
+  });
+
+  it.each(["allowedModels", "byoModelCredentials"] as const)(
+    "the entitlements and the row both require `%s`",
+    (field) => {
+      const { [field]: _e, ...entitlements } = validPolicy.entitlements;
+      expect(TierEntitlementsSchema.safeParse(entitlements).success).toBe(
+        false
+      );
+      const { [field]: _r, ...rest } = validRowFields;
+      expect(
+        new TierModelFactory().create("SYSTEM").update(rest).validate().success
+      ).toBe(false);
+    }
+  );
 });
 
 describe("TierPolicySchema.entitlements (#214)", () => {
@@ -333,6 +381,8 @@ describe("TierEntitlementsSchema (#622 customRbac)", () => {
         customToolpacks: false,
         customRbac: true,
         advancedViewFilters: false,
+        allowedModels: {},
+        byoModelCredentials: false,
       }).success
     ).toBe(true);
     // Missing customRbac is rejected (fail-closed contract, no implicit default).

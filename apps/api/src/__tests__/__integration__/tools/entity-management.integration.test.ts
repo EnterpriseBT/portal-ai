@@ -52,7 +52,6 @@ function createConnectorDefinition(
     capabilityFlags: { sync: true, read: true, write: true },
     isActive: true,
     version: "1.0.0",
-    iconUrl: null,
     created: now,
     createdBy: "SYSTEM_TEST",
     updated: null,
@@ -297,7 +296,7 @@ describe("Entity management tool integration", () => {
       const result = (await tool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Jane" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Jane" } },
           ],
         },
         toolOpts
@@ -336,7 +335,7 @@ describe("Entity management tool integration", () => {
       const result = (await tool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "X" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "X" } },
           ],
         },
         toolOpts
@@ -375,7 +374,7 @@ describe("Entity management tool integration", () => {
       const result = (await tool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "X" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "X" } },
           ],
         },
         toolOpts
@@ -400,7 +399,7 @@ describe("Entity management tool integration", () => {
       const created = (await createTool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Alice" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Alice" } },
           ],
         },
         toolOpts
@@ -418,7 +417,7 @@ describe("Entity management tool integration", () => {
             {
               connectorEntityId: s.connectorEntityId,
               entityRecordId: recordId,
-              data: { Name: "Bob" },
+              data: { name: "Bob" },
             },
           ],
         },
@@ -431,7 +430,7 @@ describe("Entity management tool integration", () => {
         .select()
         .from(entityRecords)
         .where(eq(entityRecords.id, recordId));
-      expect(rows[0].data).toEqual({ Name: "Bob" });
+      expect(rows[0].data).toEqual({ name: "Bob" });
       const { entityRecordsRepo: erRepoForUpdate } =
         await import("../../../db/repositories/entity-records.repository.js");
       const hydratedAfter = await erRepoForUpdate.findHydratedById(
@@ -477,7 +476,7 @@ describe("Entity management tool integration", () => {
           items: [
             {
               connectorEntityId: s.connectorEntityId,
-              data: { Name: "Alice", Email: "alice@example.com" },
+              data: { name: "Alice", email: "alice@example.com" },
             },
           ],
         },
@@ -496,7 +495,7 @@ describe("Entity management tool integration", () => {
             {
               connectorEntityId: s.connectorEntityId,
               entityRecordId: recordId,
-              data: { Name: "Bob" },
+              data: { name: "Bob" },
             },
           ],
         },
@@ -510,7 +509,7 @@ describe("Entity management tool integration", () => {
         .from(entityRecords)
         .where(eq(entityRecords.id, recordId));
       // Raw `data` blob must contain both original Email and updated Name
-      expect(rows[0].data).toEqual({ Name: "Bob", Email: "alice@example.com" });
+      expect(rows[0].data).toEqual({ name: "Bob", email: "alice@example.com" });
       // Normalized data must retain both fields — email must not be null
       const { entityRecordsRepo: erRepoForMerge } =
         await import("../../../db/repositories/entity-records.repository.js");
@@ -535,7 +534,7 @@ describe("Entity management tool integration", () => {
       const created = (await createTool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Alice" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Alice" } },
           ],
         },
         toolOpts
@@ -558,7 +557,7 @@ describe("Entity management tool integration", () => {
             {
               connectorEntityId: otherEntity.id,
               entityRecordId: (created.items as any[])[0].entityId as string,
-              data: { Name: "X" },
+              data: { name: "X" },
             },
           ],
         },
@@ -583,7 +582,7 @@ describe("Entity management tool integration", () => {
       const created = (await createTool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Alice" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Alice" } },
           ],
         },
         toolOpts
@@ -637,7 +636,7 @@ describe("Entity management tool integration", () => {
       await createTool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Alice" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Alice" } },
           ],
         },
         toolOpts
@@ -715,7 +714,7 @@ describe("Entity management tool integration", () => {
       await createTool.execute!(
         {
           items: [
-            { connectorEntityId: s.connectorEntityId, data: { Name: "Alice" } },
+            { connectorEntityId: s.connectorEntityId, data: { name: "Alice" } },
           ],
         },
         toolOpts

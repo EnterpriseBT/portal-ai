@@ -10,6 +10,8 @@ import {
   type PortalGetResponsePayload,
   type PortalCreateResponsePayload,
   PortalGetRequestQuerySchema,
+  PortalTurnCancelBodySchema,
+  type PortalTurnCancelResponsePayload,
 } from "@portalai/core/contracts";
 import { createLogger } from "../utils/logger.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
@@ -533,6 +535,12 @@ portalRouter.get(
  *                       type: string
  *                     deletedMessages:
  *                       type: number
+ *       409:
+ *         description: A turn is running or about to start, or its state could not be read (PORTAL_TURN_IN_PROGRESS, #1244); cancel it and wait for it to settle first. Nothing is deleted.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       429:
  *         description: The tier's un-charged agent-turn send ceiling is exhausted (AGENT_TURN_LIMITED); Retry-After carries the window reset. Nothing is written or charged.
  *         content:
@@ -564,6 +572,21 @@ portalRouter.delete(
       // #685: resetting the conversation writes to the portal.
       await PortalAccessService.load(req.application!.metadata, id, "write");
 
+      // #1244: a running turn saves its answer when it ends, even when
+      // cancelled, so clearing now would leave that answer behind in the
+      // cleared conversation. That includes a message just posted whose
+      // stream hasn't taken the turn yet (its send claim). The web cancels
+      // and waits first.
+      if (await PortalTurnGuardService.isTurnClaimed(id)) {
+        return next(
+          new ApiError(
+            409,
+            ApiCode.PORTAL_TURN_IN_PROGRESS,
+            "This portal is still answering. Cancel the answer, then clear the conversation."
+          )
+        );
+      }
+
       const deletedMessages = await PortalService.resetPortal(id);
 
       logger.info({ portalId: id, deletedMessages }, "Portal reset");
@@ -578,6 +601,154 @@ portalRouter.delete(
               500,
               ApiCode.PORTAL_NOT_FOUND,
               "Failed to reset portal"
+            )
+      );
+    }
+  }
+);
+
+// ── POST /api/portals/:id/turn/cancel ─────────────────────────────────────
+
+/**
+ * @openapi
+ * /api/portals/{id}/turn/cancel:
+ *   post:
+ *     tags: [Portals]
+ *     summary: Cancel the running answer
+ *     description: >
+ *       Stops the turn answering the portal's newest message, on whichever
+ *       instance runs it (#1244). The turn ends at its next step, keeping what
+ *       already completed, and its stream ends with `turn_cancelled`. Needs
+ *       write on the portal, as running a turn does. Idempotent: a repeat
+ *       answers 202 again.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema: { type: string }
+ *     requestBody:
+ *       required: false
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             additionalProperties: false
+ *     responses:
+ *       202:
+ *         description: The cancel is recorded and announced; the turn stops at its next step
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 payload:
+ *                   $ref: '#/components/schemas/PortalTurnCancelResponsePayload'
+ *       400:
+ *         description: The body carries a key (PORTAL_INVALID_PAYLOAD)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       403:
+ *         description: The caller can read the portal but not change it (PERMISSION_DENIED)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: Portal not found, or not readable by the caller (PORTAL_NOT_FOUND)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: The newest message is already answered, or nothing is answering it (PORTAL_TURN_NOT_RUNNING)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       503:
+ *         description: The cancel couldn't be recorded (PORTAL_TURN_CANCEL_UNAVAILABLE); nothing was signalled
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalRouter.post(
+  "/:id/turn/cancel",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { id } = req.params;
+      const caller = req.application!.metadata;
+
+      const parsed = PortalTurnCancelBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.PORTAL_INVALID_PAYLOAD,
+            "Invalid cancel payload",
+            parsed.error
+          )
+        );
+      }
+
+      // Readable by the caller (else 404) and writable (else 403): the same
+      // permission running a turn needs.
+      await PortalAccessService.load(caller, id, "write");
+
+      // Nothing to cancel unless the newest row is unanswered and something
+      // holds its turn (#1244 code review: a flag recorded for a row with
+      // nothing running cancelled its next run on sight).
+      const newest = await DbService.repository.portalMessages.findNewest(id);
+      if (
+        newest?.role !== "user" ||
+        !(await PortalTurnGuardService.isTurnClaimed(id))
+      ) {
+        return next(
+          new ApiError(
+            409,
+            ApiCode.PORTAL_TURN_NOT_RUNNING,
+            "There's no answer being generated to cancel."
+          )
+        );
+      }
+
+      try {
+        await PortalTurnGuardService.requestCancel(
+          id,
+          newest.id,
+          caller.userId
+        );
+      } catch (err) {
+        logger.warn({ err, portalId: id }, "Turn cancel couldn't be recorded");
+        return next(
+          new ApiError(
+            503,
+            ApiCode.PORTAL_TURN_CANCEL_UNAVAILABLE,
+            "The answer couldn't be cancelled right now. Try again in a moment."
+          )
+        );
+      }
+
+      logger.info(
+        { portalId: id, messageId: newest.id, userId: caller.userId },
+        "Turn cancel requested"
+      );
+      const payload: PortalTurnCancelResponsePayload = { messageId: newest.id };
+      return HttpService.success(res, payload, 202);
+    } catch (error) {
+      logger.error({ error }, "Failed to cancel portal turn");
+      return next(
+        error instanceof ApiError
+          ? error
+          : new ApiError(
+              500,
+              ApiCode.PORTAL_NOT_FOUND,
+              "Failed to cancel the answer"
             )
       );
     }

@@ -49,8 +49,10 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
-const { __setFilterSqlSuggesterForTesting, FilterSqlSuggestError } =
-  await import("../../../services/curated-view-filter-suggest.haiku.js");
+const { AiService, AI_CALL_ERROR_MESSAGES } =
+  await import("../../../services/ai.service.js");
+const { mockModelFromGenerateObject } =
+  await import("../../helpers/ai-mock-model.util.js");
 const { SystemUtilities } = await import("../../../utils/system.util.js");
 const { CuratedViewService } =
   await import("../../../services/curated-view.service.js");
@@ -104,7 +106,6 @@ describe("curated-view.router integration", () => {
       capabilityFlags: { read: true, write: true, sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "SYSTEM_TEST",
       updated: null,
@@ -253,7 +254,7 @@ describe("curated-view.router integration", () => {
   });
 
   afterEach(async () => {
-    __setFilterSqlSuggesterForTesting(null);
+    AiService.clearModelsForTesting();
     try {
       await reconciler.dropTable(entityId, db);
     } catch {
@@ -2281,18 +2282,20 @@ describe("curated-view.router integration", () => {
       .post("/api/curated-views/filter-sql/suggest")
       .send({ connectorEntityId: entityId, ...body });
 
-  /** Stub the model: each call returns the next of `answers`. */
+  /** Stub the model (#1172: the view_filter_suggester role): each call
+   *  answers the next of `answers`. Returns the prompt each call received. */
   function stubSuggester(answers: Array<string | Error>) {
-    const calls: Array<Record<string, unknown>> = [];
-    __setFilterSqlSuggesterForTesting({
-      async suggest(input) {
-        calls.push(input as never);
+    const prompts: string[] = [];
+    AiService.setModelForTesting(
+      "view_filter_suggester",
+      mockModelFromGenerateObject(async ({ prompt }) => {
+        prompts.push(prompt);
         const next = answers.shift();
         if (next instanceof Error) throw next;
-        return { filterSql: next ?? "" };
-      },
-    });
-    return calls;
+        return { object: { filterSql: next ?? "" } };
+      })
+    );
+    return prompts;
   }
 
   it("#644: preview returns the rows a draft filter selects, with no total", async () => {
@@ -2367,19 +2370,22 @@ describe("curated-view.router integration", () => {
     const calls = stubSuggester(["age > 30"]);
     const res = await suggest({ prompt: "people over thirty" });
     expect(res.status).toBe(200);
-    expect(res.body.payload).toEqual({ filterSql: "age > 30", warning: null });
+    expect(res.body.payload).toEqual({
+      filterSql: "age > 30",
+      warning: null,
+      // #1179: the model that wrote it.
+      model: {
+        modelId: "claude-haiku-4-5-20251001",
+        displayName: "Claude Haiku 4.5",
+        account: "platform",
+      },
+    });
 
-    const columns = calls[0]!.columns as Array<Record<string, unknown>>;
-    expect(columns).toEqual(
-      expect.arrayContaining([
-        { key: "age", type: "number" },
-        { key: "tags", type: "json", jsonKeys: ["color", "size"] },
-      ])
-    );
+    expect(calls[0]).toContain("- age: number");
+    expect(calls[0]).toContain("- tags: json (top-level keys: color, size)");
     // No record value reaches the model.
-    const sent = JSON.stringify(calls[0]);
     for (const value of ["red", "a@b.co", "x@y.co", "42"]) {
-      expect(sent).not.toContain(value);
+      expect(calls[0]).not.toContain(value);
     }
   });
 
@@ -2390,10 +2396,8 @@ describe("curated-view.router integration", () => {
     expect(res.status).toBe(200);
     expect(res.body.payload.filterSql).toBe("age > 30");
     expect(res.body.payload.warning).toMatch(/unknown column: salary/);
-    expect(calls[1]!.previousAttempt).toEqual({
-      filterSql: "salary > 1",
-      error: "unknown column: salary",
-    });
+    expect(calls[1]).toContain("salary > 1");
+    expect(calls[1]).toContain("Reason: unknown column: salary");
   });
 
   it("#644: suggest answers 502 when the revision fails too, or the model does", async () => {
@@ -2403,12 +2407,42 @@ describe("curated-view.router integration", () => {
     expect(twice.status).toBe(502);
     expect(twice.body.code).toBe(ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED);
 
-    stubSuggester([
-      new FilterSqlSuggestError("network-error", "upstream 529 secret-ish"),
-    ]);
+    stubSuggester([new Error("upstream 529 secret-ish")]);
     const down = await suggest({ prompt: "people over thirty" });
     expect(down.status).toBe(502);
     expect(down.body.message).not.toContain("upstream 529");
+  });
+
+  // #1280: the reason reaches the user as the AI service's fixed copy, not
+  // one "didn't respond" for every failure.
+  it("#1280: a model failure says what went wrong, in the AI service's own words", async () => {
+    await entitleSqlFilters(true);
+
+    AiService.setModelForTesting(
+      "view_filter_suggester",
+      mockModelFromGenerateObject(async () => ({ object: { nope: 1 } }))
+    );
+    const unusable = await suggest({ prompt: "people over thirty" });
+    expect(unusable.status).toBe(502);
+    expect(unusable.body.code).toBe(ApiCode.CURATED_VIEW_FILTER_SUGGEST_FAILED);
+    expect(unusable.body.message).toContain(
+      AI_CALL_ERROR_MESSAGES.invalid_output
+    );
+    expect(unusable.body.message).not.toContain("didn't respond");
+    expect(unusable.body.message).toContain("write the filter by hand");
+
+    const slow = Object.assign(new Error("deadline"), { name: "TimeoutError" });
+    stubSuggester([slow]);
+    const timedOut = await suggest({ prompt: "people over thirty" });
+    expect(timedOut.status).toBe(502);
+    expect(timedOut.body.message).toContain(AI_CALL_ERROR_MESSAGES.timeout);
+
+    stubSuggester([new Error("upstream secret-ish")]);
+    const failed = await suggest({ prompt: "people over thirty" });
+    expect(failed.body.message).toContain(
+      AI_CALL_ERROR_MESSAGES.provider_error
+    );
+    expect(failed.body.message).not.toContain("secret-ish");
   });
 });
 

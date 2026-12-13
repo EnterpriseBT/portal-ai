@@ -2,6 +2,11 @@ import { z } from "zod";
 import { tool } from "ai";
 
 import {
+  toModelAttribution,
+  type AiModelAttribution,
+} from "@portalai/core/registries";
+
+import {
   NAME_MAX_LENGTH,
   descriptionField,
   tooLongMessage,
@@ -9,7 +14,13 @@ import {
 
 import { Tool } from "../types/tools.js";
 import { resolveSqlDelivery as defaultResolveSqlDelivery } from "./result-sink.js";
-import { AiService } from "../services/ai.service.js";
+import {
+  AI_CALL_ERROR_MESSAGES,
+  AiCallError,
+  AiService,
+  type AiSelection,
+} from "../services/ai.service.js";
+import { AiModelSelectionService } from "../services/ai-model-selection.service.js";
 import { validateProgram, stripProgramFence } from "./visualize-d3.validate.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
@@ -39,7 +50,7 @@ const InputSchema = z.object({
     .trim()
     .min(1, "Summary is required")
     .describe(
-      "One to three sentences for someone who can't see the chart: what it shows and the main takeaway. Name the measures and the notable values; don't describe colours."
+      "One to three sentences for someone who can't see the chart: what it shows and its main takeaway, with the notable values, not the colours."
     ),
 });
 
@@ -51,7 +62,6 @@ const MAX_CODEGEN_RETRIES = 2;
 /** Injectable dependencies (test seam; mirrors the DI style used elsewhere). */
 export interface VisualizeD3Deps {
   resolveSqlDelivery?: typeof defaultResolveSqlDelivery;
-  generateCode?: typeof AiService.generateCode;
 }
 
 interface DerivedShape {
@@ -102,7 +112,7 @@ function deriveShape(
  * which is what makes the tier ceilings meaningful. Registered as a cost
  * resolver at tool build (tools.service.ts). Retries within one call are NOT
  * charged extra (charge is per successful call; total failures charge 0 —
- * bill-on-success); `generateCode` logs actual token usage so the next
+ * bill-on-success); each codegen call logs its token usage as `ai.usage` (#1172), so the next
  * pricing-model re-run can replace this modeled ratio with measurement.
  */
 export const VISUALIZE_D3_UNITS_PER_CALL = 80;
@@ -111,7 +121,9 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
   slug = "visualize_d3";
   name = "Visualize (D3)";
   description =
-    "Render an interactive D3 visualization from a SQL query. Describe the chart you want (type, encodings, emphasis) in `instruction`; the render program is generated for you. Charts use the theme's accessible palette and label their series; you don't choose colours. Do not add a LIMIT — result size is handled automatically (large results stream to the widget via a handle). Each call charges 80 usage units from the organization's expensive allocation — the heaviest single charge in the catalog; prefer one well-specified call over iterating.";
+    "Render an interactive D3 visualization from a SQL query. Describe the chart (type, encodings, emphasis) in `instruction`; the program is generated for you. " +
+    "Charts use the theme's accessible palette and label their series: you don't choose colours. Do not add a LIMIT: result size is handled automatically. " +
+    "Each call charges 80 usage units from the expensive allocation, the heaviest single charge, so prefer one well-specified call over iterating.";
 
   get schema() {
     return InputSchema;
@@ -125,13 +137,30 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
   ) {
     const resolveSqlDelivery =
       deps.resolveSqlDelivery ?? defaultResolveSqlDelivery;
-    const generateCode =
-      deps.generateCode ?? AiService.generateCode.bind(AiService);
+    // Codegen runs on the chart_codegen model role (#1172): Opus 4.8 at
+    // high reasoning effort by default, which VISUALIZE_D3_UNITS_PER_CALL
+    // was sized from.
+    // The turn's abort signal rides along, so an aborted turn stops a
+    // codegen call instead of leaving it running (and billed).
+    // #1179: the block names the model that wrote its program.
+    const generateCode = async (args: {
+      system: string;
+      prompt: string;
+      abortSignal?: AbortSignal;
+      selection: AiSelection | null;
+    }) => {
+      const { result, attribution } = await AiService.generateText({
+        role: "chart_codegen",
+        organizationId,
+        ...args,
+      });
+      return { text: result.text, model: toModelAttribution(attribution) };
+    };
 
     return tool({
       description: this.description,
       inputSchema: this.schema,
-      execute: async (input) => {
+      execute: async (input, options) => {
         const { sql, instruction, title, summary } = this.validate(input);
 
         const delivery = await resolveSqlDelivery(
@@ -149,11 +178,21 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
         // too; a degraded chart is still a query-backed table.
         const pipeline = { sql, stationId, organizationId };
 
+        // #1179: the org's model choice, read once for every attempt, so a
+        // retry runs on the same model.
+        const selection =
+          (await AiModelSelectionService.forCall(
+            organizationId,
+            "chart_codegen"
+          )) ?? null;
         let lastError: string | undefined;
         for (let attempt = 0; attempt <= MAX_CODEGEN_RETRIES; attempt++) {
           let program: string;
+          let model: AiModelAttribution;
           try {
-            const raw = await generateCode({
+            const generated = await generateCode({
+              abortSignal: options?.abortSignal,
+              selection,
               system: VISUALIZE_D3_CODEGEN_SYSTEM,
               prompt: buildCodegenPrompt({
                 instruction,
@@ -164,15 +203,20 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
             });
             // #281: the model sometimes fences its output in ```…```; strip it
             // before validation/minting or the sandbox throws at runtime.
-            program = stripProgramFence(raw);
+            program = stripProgramFence(generated.text);
+            model = generated.model;
           } catch (err) {
             // Provider/infra error — retrying won't help; relay a typed
-            // result the agent surfaces (never throw out of execute).
+            // result the agent surfaces (never throw out of execute). The
+            // message is the AI service's fixed copy, never the provider's
+            // text (#1172).
             return {
               error: {
                 code: "VISUALIZE_D3_CODEGEN_FAILED",
                 message:
-                  err instanceof Error ? err.message : "codegen model error",
+                  err instanceof AiCallError
+                    ? err.message
+                    : AI_CALL_ERROR_MESSAGES.provider_error,
               },
             };
           }
@@ -186,6 +230,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
                 ...titleField,
                 ...summaryField,
                 pipeline,
+                model,
                 ...delivery.envelope,
               };
             }
@@ -195,6 +240,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
               ...titleField,
               ...summaryField,
               pipeline,
+              model,
               rows: rows ?? [],
             };
           }

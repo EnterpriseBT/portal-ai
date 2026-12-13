@@ -7,7 +7,7 @@
  * "Pro" as a contact-us card.
  */
 
-import { jest, it, expect, beforeEach } from "@jest/globals";
+import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -197,4 +197,22 @@ it("serves no contact block", async () => {
   const snapshot = await SiteConfigService.getSiteConfig();
 
   expect((snapshot as { contact?: unknown }).contact).toBeUndefined();
+});
+
+describe("a load that began before a clear isn't cached after it (#1252 review)", () => {
+  it("the next read loads again", async () => {
+    let release!: (rows: Record<string, unknown>[]) => void;
+    mockFindPublic.mockReturnValueOnce(
+      new Promise((r) => {
+        release = r;
+      })
+    );
+    const inFlight = SiteConfigService.getSiteConfig();
+    SiteConfigService.clearCache(); // the freshness probe clears mid-load
+    release([publicRow()]);
+    await inFlight;
+    mockFindPublic.mockResolvedValueOnce([publicRow()]);
+    await SiteConfigService.getSiteConfig();
+    expect(mockFindPublic).toHaveBeenCalledTimes(2);
+  });
 });

@@ -97,7 +97,6 @@ describe("EntityRecords keyset seeking (#433)", () => {
       capabilityFlags: { sync: true },
       isActive: true,
       version: "1.0.0",
-      iconUrl: null,
       created: now,
       createdBy: "test",
       updated: null,

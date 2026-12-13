@@ -189,6 +189,10 @@ describe("Portal authorization (#685)", () => {
         "DELETE /:id/messages",
         () => request(app).delete(`/api/portals/${id}/messages`),
       ],
+      [
+        "POST /:id/turn/cancel",
+        () => request(app).post(`/api/portals/${id}/turn/cancel`).send({}),
+      ],
       ["DELETE /:id", () => request(app).delete(`/api/portals/${id}`)],
     ] as const;
 
@@ -280,6 +284,43 @@ describe("Portal authorization (#685)", () => {
     expect(await messageCount(memberPortal)).toBe(1);
   });
 
+  // #1244: cancelling a turn needs what running one does, write.
+  it("#1244: a read grant can't cancel another's turn (403); its author can (202)", async () => {
+    const { getRedisClient } = await import("../../../utils/redis.util.js");
+    const memberPortal = await portal(fx.orgId, fx.memberId, "Member's");
+    await grantPortal(db, fx.orgId, fx.ownerId, ["read"]);
+    const flags = async () =>
+      getRedisClient().keys(`portal-turn-cancel:${memberPortal}:*`);
+    // A turn is running for the pending message: a cancel only lands on a
+    // turn something holds (#1244 code review).
+    const [pending] = await db
+      .select({ id: portalMessages.id })
+      .from(portalMessages)
+      .where(eq(portalMessages.portalId, memberPortal));
+    const lockKey = `portal-turn:${memberPortal}:${pending.id}`;
+    await getRedisClient().set(lockKey, "tok", "PX", 60_000);
+
+    try {
+      currentSub = OWNER_SUB;
+      const refused = await request(app)
+        .post(`/api/portals/${memberPortal}/turn/cancel`)
+        .send({});
+      expect(refused.status).toBe(403);
+      expect(refused.body.code).toBe(ApiCode.PERMISSION_DENIED);
+      expect(await flags()).toEqual([]);
+
+      currentSub = MEMBER_SUB;
+      const accepted = await request(app)
+        .post(`/api/portals/${memberPortal}/turn/cancel`)
+        .send({});
+      expect(accepted.status).toBe(202);
+      expect(await flags()).toHaveLength(1);
+    } finally {
+      const keys = await flags();
+      await getRedisClient().del(lockKey, ...keys);
+    }
+  });
+
   it("#1127: an instance grant reaches that one portal only", async () => {
     const granted = await portal(fx.orgId, fx.memberId, "Granted");
     const other = await portal(fx.orgId, fx.memberId, "Other");
@@ -355,6 +396,11 @@ describe("Portal authorization (#685)", () => {
           .send({ message: "hi" })
       ).status
     ).toBe(200);
+    // The send holds the portal until its stream takes the turn; with no
+    // stream here, release it as the stream would, or the reset waits on a
+    // turn about to start (#1244).
+    const { getRedisClient } = await import("../../../utils/redis.util.js");
+    await getRedisClient().del(`portal-send:${id}`);
     expect(
       (await request(app).delete(`/api/portals/${id}/messages`)).status
     ).toBe(200);

@@ -338,16 +338,36 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Plan Entitlement",
     category: GlossaryCategory.Analytics,
     definition:
-      "Which tool packs your subscription plan includes. A station can be *configured* with a pack that your plan doesn't include — usually because the plan changed after the station was set up — and that pack goes **inactive** rather than being removed: it stays attached, is marked \"Inactive on your plan\" wherever it appears, and its tools are simply absent from portal sessions. The assistant is told the difference, so it will say a capability isn't included in your plan instead of reporting it as missing from the product. Nothing is deleted by a downgrade, and nothing needs re-attaching after an upgrade — the pack becomes live again in the next portal session.",
+      'Which tool packs and AI models your subscription plan includes. Every plan includes each AI feature\'s standard model, and higher plans include more models on our hosted service (see "Which AI models does my plan include?" in the FAQ). For tool packs, a station can be *configured* with a pack that your plan doesn\'t include — usually because the plan changed after the station was set up — and that pack goes **inactive** rather than being removed: it stays attached, is marked "Inactive on your plan" wherever it appears, and its tools are simply absent from portal sessions. The assistant is told the difference, so it will say a capability isn\'t included in your plan instead of reporting it as missing from the product. Nothing is deleted by a downgrade, and nothing needs re-attaching after an upgrade — the pack becomes live again in the next portal session.',
     example:
       "A station shows a dashed, greyed-out `gis` chip badged \"Inactive on your plan\". Asked to map records there, the assistant says mapping isn't included in the current plan and links to Settings → Subscription & Billing. Upgrading makes the same station's pack live again with no edit.",
     relatedTerms: ["Tool Pack", "Station", "Portal"],
   },
   {
+    term: "AI Model",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "The model a Portals AI feature runs on: the portal assistant, the chart builder, spreadsheet reading, and the connector and view suggestions each call one. Your plan sets which models each feature may use, and Settings → Organization → AI models shows and changes them. Each AI result is labelled with the model that produced it and the account it ran on, and the label links to those settings.",
+    example:
+      'A chart reads "Written by Claude Opus 4.8 · Portals AI" under its summary. Opening the label shows the chart builder\'s model in Settings, where it can be changed or set back to the model marked (default).',
+    relatedTerms: ["Plan Entitlement", "Portal"],
+    aliases: ["ai model", "llm", "model", "claude"],
+  },
+  {
+    term: "Provider Account",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "Your organization's own account with an AI model provider, saved in Settings → Organization → AI models on plans that include it: an Anthropic account on our hosted service, and on a self-hosted installation also OpenAI, Amazon Bedrock, Azure OpenAI or Google Vertex AI, as its administrator allows. Each AI feature runs either on Portals AI's account or on one of your provider accounts, chosen per feature; on yours, the provider bills you for its usage. Keys are tested before they're saved, stored encrypted and shown only masked. A feature on your account never runs on ours instead: if the provider refuses the key, the feature pauses until the key is replaced or the feature moves.",
+    example:
+      'An organization saves "Acme Anthropic key" and moves the portal assistant onto it. Its answers are labelled "Claude Sonnet 4.6 · Acme Anthropic key", and the other features keep running on Portals AI\'s account.',
+    relatedTerms: ["AI Model", "Plan Entitlement"],
+    aliases: ["provider account", "own api key", "byok", "bring your own key"],
+  },
+  {
     term: "Custom Toolpack",
     category: GlossaryCategory.Analytics,
     definition:
-      "A user-registered toolpack backed by your organization's webhook endpoints. Define a schema endpoint (lists the tools and their input schemas), a runtime endpoint (the assistant POSTs `{tool, input}` here per call), and an optional metadata endpoint (docs and examples). Once registered, attach the pack to any station the same way you enable a built-in pack. Custom toolpacks are most useful for *analytical* operations specific to your domain — a risk-scoring algorithm, an LTV model, a domain-specific anomaly detector. For raw data storage and lookup, prefer connectors: connectors materialize data into entity records that the data-query toolpack can already SELECT against, without burning context window on per-record lookups. Every outbound call is HMAC-signed with a per-toolpack secret so your server can cryptographically verify the request came from us — see the **Signing Secret** entry for the wire format.",
+      "A user-registered toolpack backed by your organization's webhook endpoints. Define a schema endpoint (lists the tools and their input schemas), a runtime endpoint (the assistant POSTs `{tool, input}` here per call), and an optional metadata endpoint (docs and examples). Once registered, attach the pack to any station the same way you enable a built-in pack. Custom toolpacks are most useful for *analytical* operations specific to your domain — a credit-risk algorithm, an LTV model, a domain-specific anomaly detector. For raw data storage and lookup, prefer connectors: connectors materialize data into entity records that the data-query toolpack can already SELECT against, without burning context window on per-record lookups. Every outbound call is HMAC-signed with a per-toolpack secret so your server can cryptographically verify the request came from us — see the **Signing Secret** entry for the wire format.",
     example:
       'Register a "customer_intel" pack with a `score_churn_risk` tool that calls your in-house ML service. Attach it to your retention station and the assistant can compute risk scores mid-session — something a SQL query alone can\'t do.',
     relatedTerms: ["Tool", "Tool Pack", "Station", "Portal", "Signing Secret"],

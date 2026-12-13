@@ -32,7 +32,7 @@
  * than handing the sentinel string out as a "secret."
  */
 
-import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 
 import { organizationToolpacks } from "../schema/index.js";
 import type {
@@ -273,7 +273,9 @@ export class OrganizationToolpacksRepository extends Repository<
 
   /**
    * Look up multiple toolpacks by id, optionally constrained to an org.
-   * Soft-deleted rows are filtered out.
+   * Soft-deleted rows are filtered out. Ordered by `created`, then `id`
+   * (#1226): the packs' tools are part of the agent's cached prompt prefix,
+   * so they must load in the same order every turn.
    */
   async findManyByIds(
     ids: string[],
@@ -293,7 +295,11 @@ export class OrganizationToolpacksRepository extends Repository<
     const rows = (await (client as typeof db)
       .select()
       .from(organizationToolpacks)
-      .where(and(...conditions))) as OrganizationToolpackSelect[];
+      .where(and(...conditions))
+      .orderBy(
+        asc(organizationToolpacks.created),
+        asc(organizationToolpacks.id)
+      )) as OrganizationToolpackSelect[];
     return decryptRows(rows);
   }
 

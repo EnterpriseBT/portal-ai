@@ -1,6 +1,7 @@
 ---
 import {
   SUBPROCESSORS,
+  ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE,
   RESIDENCY_SUBPROCESSOR_NOTE,
 } from "@portalai/core/content";
 
@@ -19,8 +20,8 @@ import { subprocessorLine } from "../lib/subprocessor-line.js";
 // it out. The subprocessor list is the shared one privacy renders too.
 
 /** Effective/last-updated date, rendered from a single constant (#506). */
-const EFFECTIVE_DATE_ISO = "2026-10-22";
-const EFFECTIVE_DATE_LABEL = "October 22, 2026";
+const EFFECTIVE_DATE_ISO = "2026-12-12";
+const EFFECTIVE_DATE_LABEL = "December 12, 2026";
 
 const jsonLd = [
   breadcrumbLd(siteUrl, [
@@ -76,6 +77,7 @@ const jsonLd = [
     <ul>
       {SUBPROCESSORS.map((s) => <li>{subprocessorLine(s)}</li>)}
     </ul>
+    <p>{ORG_PROVIDER_NOT_SUBPROCESSOR_NOTE}</p>
     <p>{RESIDENCY_SUBPROCESSOR_NOTE}</p>
   </section>
 

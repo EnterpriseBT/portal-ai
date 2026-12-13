@@ -14,6 +14,8 @@ import {
   type BulkFailuresTableBlockContent,
 } from "./BulkFailuresTableBlock.component";
 import { MessageTimestamp } from "./MessageTimestamp.component";
+import { ModelAttributionLabel } from "./ModelAttributionLabel.component";
+import { TurnCancelledBlockUI } from "./TurnCancelledBlock.component";
 import { PinResultDialog } from "./PinResultDialog.component";
 
 /**
@@ -34,6 +36,14 @@ export function renderWebBlock(
       <BulkJobProgressBlock content={block.content as BulkJobProgressContent} />
     );
   }
+  // #1244: the notice that ends a cancelled answer.
+  if (block.type === TURN_CANCELLED_BLOCK_TYPE) {
+    return (
+      <TurnCancelledBlockUI
+        content={block.content as TurnCancelledBlockContent}
+      />
+    );
+  }
   if (block.type === "bulk-failures-table") {
     return (
       <BulkFailuresTableBlock
@@ -46,8 +56,12 @@ export function renderWebBlock(
 import type {
   PortalMessageResponse,
   PortalMessageBlock,
+  TurnCancelledBlockContent,
 } from "@portalai/core/contracts";
-import { PINNABLE_BLOCK_TYPES } from "@portalai/core/contracts";
+import {
+  PINNABLE_BLOCK_TYPES,
+  TURN_CANCELLED_BLOCK_TYPE,
+} from "@portalai/core/contracts";
 import type { PortalResultType } from "@portalai/core/models";
 
 import { useQueryClient } from "@tanstack/react-query";
@@ -105,6 +119,7 @@ function isDisplayableBlock(block: PortalMessageBlock): boolean {
 const WEB_BLOCK_TYPES = new Set<string>([
   "bulk-job-progress",
   "bulk-failures-table",
+  TURN_CANCELLED_BLOCK_TYPE,
 ]);
 
 /**
@@ -123,6 +138,9 @@ export function shouldRenderViaWeb(block: PortalMessageBlock): boolean {
 
 export interface PortalMessageUIProps {
   message: PortalMessageResponse;
+  /** #1180: the line naming the model that wrote an assistant turn, rendered
+   *  under its blocks (`ModelAttributionLabel`). */
+  attribution?: React.ReactNode;
   pinnedBlocks: Map<string, string>;
   /** #690: the caller may create pins (`canOnResource("pin", "create")`, the
    *  create route's own check, #708). Without it no Pin result is offered; Unpin on
@@ -151,6 +169,7 @@ export interface PortalMessageUIProps {
 
 export const PortalMessageUI: React.FC<PortalMessageUIProps> = ({
   message,
+  attribution,
   local = false,
   pinnedBlocks,
   canPin,
@@ -316,6 +335,7 @@ export const PortalMessageUI: React.FC<PortalMessageUIProps> = ({
         );
       })}
 
+      {attribution}
       <MessageTimestamp created={message.created} align="left" />
 
       <PinResultDialog
@@ -392,6 +412,7 @@ export const PortalMessage: React.FC<PortalMessageProps> = ({
   return (
     <PortalMessageUI
       message={message}
+      attribution={<ModelAttributionLabel model={message.model} />}
       local={local}
       pinnedBlocks={pinnedBlocks}
       canPin={canOnResource("pin", "create")}

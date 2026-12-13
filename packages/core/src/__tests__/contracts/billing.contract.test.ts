@@ -28,6 +28,8 @@ const policy = {
     customToolpacks: true,
     customRbac: false,
     advancedViewFilters: false,
+    allowedModels: {},
+    byoModelCredentials: false,
   },
   maxSeats: null,
 };
@@ -40,6 +42,25 @@ const subscribeTier = {
   description: "Everything in Standard, plus more.",
   cta: "subscribe",
   price: { unitAmount: 4900, currency: "usd", interval: "month" },
+  models: [
+    {
+      role: "agent",
+      models: [
+        {
+          modelId: "claude-sonnet-4-6",
+          displayName: "Claude Sonnet 4.6",
+          retiresOn: null,
+          provider: "anthropic",
+        },
+        {
+          modelId: "claude-haiku-4-5-20251001",
+          displayName: "Claude Haiku 4.5",
+          retiresOn: null,
+          provider: "anthropic",
+        },
+      ],
+    },
+  ],
 };
 
 // ── Tests ────────────────────────────────────────────────────────────
@@ -62,6 +83,7 @@ describe("BillingTierSchema (#241)", () => {
       description: null,
       cta: "contact",
       price: null,
+      models: [],
     };
     expect(BillingTierSchema.safeParse(contact).success).toBe(true);
   });
@@ -69,6 +91,17 @@ describe("BillingTierSchema (#241)", () => {
   it("rejects a tier missing the embedded policy", () => {
     const { policy: _policy, ...bad } = subscribeTier;
     expect(BillingTierSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("requires each feature's models, naming a known feature (#1180)", () => {
+    const { models: _models, ...missing } = subscribeTier;
+    expect(BillingTierSchema.safeParse(missing).success).toBe(false);
+    expect(
+      BillingTierSchema.safeParse({
+        ...subscribeTier,
+        models: [{ role: "not_a_feature", models: [] }],
+      }).success
+    ).toBe(false);
   });
 
   it("rejects an unknown cta", () => {
@@ -105,6 +138,7 @@ describe("BillingTiersGetResponseSchema", () => {
           description: null,
           cta: "none",
           price: null,
+          models: [],
         },
       ],
     };
