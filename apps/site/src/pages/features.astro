@@ -5,8 +5,8 @@ import { siteUrl } from "../lib/site-context.js";
 import { breadcrumbLd, definedTermSetLd, faqPageLd } from "../lib/jsonld.js";
 
 /**
- * Six pillars, in the order a new user meets them (#360, sharing added in #615,
- * self-hosted deployment in #961). Benefit-led copy —
+ * The pillars, in the order a new user meets them (#360, sharing added in #615,
+ * self-hosted deployment in #961, AI model choice in #1183). Benefit-led copy —
  * this page sells the product, it is not a glossary. (The in-app vocabulary
  * lives in `@portalai/core/content`; it powers the DefinedTermSet JSON-LD below
  * for SEO, but is deliberately not enumerated in the visible copy.)
@@ -58,6 +58,17 @@ const PILLARS: Array<{
     ],
   },
   {
+    id: "ai-models",
+    heading: "Choose the model behind each AI feature",
+    lede: "Each AI feature runs on a model from your plan's list, and you decide which. Pick a faster model where speed matters and a more capable one where the work is harder.",
+    points: [
+      "Each AI feature (portal answers, charts, reading spreadsheets and APIs, view filter suggestions) runs on the model you choose from your plan's list.",
+      "AI results show which model produced them.",
+      "On plans that include it, run features on your own AI provider account, under your own agreement with the provider.",
+      "Each plan's models are listed on the pricing page.",
+    ],
+  },
+  {
     id: "self-hosted",
     heading: "Run it in your own cloud",
     lede: "Enterprise teams can run Portals AI on their own Kubernetes cluster, so the data, the database and the people who can reach them all stay inside their own environment.",
@@ -66,6 +77,7 @@ const PILLARS: Array<{
       "Runs on your managed PostgreSQL, Redis and S3-compatible storage, or bundled ones for a quick evaluation.",
       "Sign-in goes through your own identity provider.",
       "Images are signed and vulnerability-scanned, and upgrades apply database changes as part of the install.",
+      "Its AI features can run on models you host in your own cluster, so no model call leaves your environment.",
     ],
   },
   {

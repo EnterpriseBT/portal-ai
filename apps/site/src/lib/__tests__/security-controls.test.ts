@@ -112,6 +112,27 @@ describe("DATA_AND_AI_PARAGRAPHS", () => {
   it("says customer content does not train models", () => {
     expect(DATA_AND_AI_PARAGRAPHS.join(" ")).toMatch(/not used to train/i);
   });
+
+  // #1183: own provider accounts shipped in #1181; the page says where those
+  // calls go, and a control backs it with code.
+  it("says where AI calls go on an organization's own provider account", () => {
+    expect(DATA_AND_AI_PARAGRAPHS.join(" ")).toMatch(
+      /own AI provider account instead\. Those features' inputs then go to that provider under your organization's own agreement with it/
+    );
+  });
+});
+
+describe("the own-provider-account control (#1183)", () => {
+  it("is listed, backed by the entitlement and the install policy", () => {
+    const control = SECURITY_CONTROLS.find(
+      (c) => c.id === "own-provider-accounts"
+    );
+    expect(control?.title).toBe("AI on your own provider account");
+    expect(control?.evidence.map((e) => e.path)).toEqual([
+      "apps/api/src/services/ai-model-selection.service.ts",
+      "packages/core/src/registries/tier-catalog.ts",
+    ]);
+  });
 });
 
 describe("the legal pages agree with /security/", () => {
