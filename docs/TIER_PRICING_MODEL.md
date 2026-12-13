@@ -2,7 +2,9 @@
 
 The durable cost/margin model behind the production tier catalog (`packages/core/src/registries/tier-catalog.ts`) — what each tier costs Portals to serve, and the thresholds its price and allocations must clear. Born in #495; **re-run before any repricing** (§7). Decided dollar amounts appear here only as dated snapshots — **Stripe live is the pricing record of truth** (`plus_monthly` / `pro_monthly` lookup keys), never this file or the repo.
 
-Status of this revision (2026-09-02): §1–§3 populated from fetched sources and live prod reads; §5 pending the analysis pass; §6 baseline recorded (price amounts recovered from the baked marketing page — direct Stripe confirmation blocked by #496 and the absent live inspection key). All `TODO(source)` markers are resolved: the Stripe baseline is operator-confirmed (§6), and Auth0 is a bounded $0 assumption (§2) pending a dashboard check (billing is not API-readable). §5's analysis can proceed once thresholds are confirmed.
+Status of this revision (2026-12-13, #1227): the **projection pass**. Prices and caps are set from a best-estimate projection of usage (§3's #1227 inputs) against G1–G4 (§4), because prod has no usage history yet (`ai.usage` is logged from v1.7.0). The inputs are best estimates pending investor review; replace them with measurements in a §7 re-run once prod has traffic. §2 re-verified against prod 2026-12-13.
+
+Earlier revision (2026-09-02): §1–§3 populated from fetched sources and live prod reads; §5 pending the analysis pass; §6 baseline recorded (price amounts recovered from the baked marketing page — direct Stripe confirmation blocked by #496 and the absent live inspection key). All `TODO(source)` markers are resolved: the Stripe baseline is operator-confirmed (§6), and Auth0 is a bounded $0 assumption (§2) pending a dashboard check (billing is not API-readable). §5's analysis can proceed once thresholds are confirmed.
 
 ## 1. Vendor rate table
 
@@ -60,6 +62,8 @@ Region us-east-1, on-demand, 730 h/mo. Sizes pinned by `deploy-prod.yml` paramet
 | **Total fixed** | | | **≈ $165/mo** |
 
 Rate sources: aws.amazon.com/fargate/pricing, /elasticloadbalancing/pricing, /route53/pricing; AWS Price List CSVs (AmazonRDS, AmazonEC2 NAT rows effective 2026-08-01, AmazonCloudFront); ElastiCache/S3 page-backing JSONs. All fetched 2026-09-02. Auth0 (prod tenant `portalsai.us.auth0.com`): **$0/mo assumed** — MAU is single-digit (2 orgs), far inside Auth0's free-plan 25K-MAU ceiling, and the plan is not readable via the Management API (billing is dashboard-only; the CLI session here covers only the dev tenant). Even a paid Essentials plan would add ~$35/mo — bounded either way. Confirm in the Auth0 dashboard Billing page at the next §7 re-run.
+
+**Re-verified 2026-12-13 (#1227):** `describe-stacks` on `portalai-prod-{backend,database,cache}` reads Cpu 1024 / Memory 4096 / DesiredCount 2, db.t4g.micro / 20 GB / MultiAZ false, cache.t4g.micro / ReplicationEnabled true: unchanged, so the AWS total stays ≈ $165/mo. Non-AWS fixed spend: Auth0 **$0** (free plan, single-digit MAU; still dashboard-only to confirm), domain registration **≈ $2/mo** (estimate), GitHub **$0** while the repo is public (Actions minutes become a line if it goes private). Usage-billed vendors (Anthropic, Tavily, geocoding) have no fixed fee and sit in §3's variable cost. **Fixed total for G4: ≈ $167/mo.**
 
 How to read the actual per-env split, and the budget and anomaly alerts on this spend: `docs/AWS_CLI_OPS.md` → "Cost alerting and allocation".
 
@@ -123,7 +127,7 @@ Turn costs at §1's rates, modelled on the cold row above (a 2-step turn: the fi
 - **Cold** is now the first turn on a toolpack set in the deployment in an hour, not the first on a station: one org's turn warms the prefix for every station on the same set, its own and other orgs'. The stable part carries no tenant data (#1232's guard).
 - A station-cold turn costs about what a warm turn does, so the share of cold turns `f` now counts toolpack sets going cold, not stations.
 
-**Per-model turn cost (#1177, 2026-12-09).** A tier's agent turn cap is sized at the costliest agent model it allows. Until a walk logs Opus and Haiku agent turns in `ai.usage`, their turn costs scale the Sonnet rows above by rate and tokenizer:
+**Per-model turn cost (#1177, 2026-12-09).** #1177 sized a tier's agent turn cap at the costliest agent model it allows; since #1227 each tier is priced on its model mix instead (below). Until a walk logs Opus and Haiku agent turns in `ai.usage`, their turn costs scale the Sonnet rows above by rate and tokenizer:
 
 | Agent model | Scale vs Sonnet | Cold turn | Warm basis |
 |---|---|---|---|
@@ -131,7 +135,30 @@ Turn costs at §1's rates, modelled on the cold row above (a 2-step turn: the fi
 | Haiku 4.5 (Plus, Pro) | 1/3 (rates; same tokenizer) | $0.069 | $0.010 |
 | Opus 4.8 (Pro) | 5/3 × 1.3 ≈ 2.17 (rates × tokenizer) | **$0.446** | $0.065 |
 
-Scenario parameters (2026-09-02 pass — **all estimates**; the ledger is pre-traction, so "expected" is a stated assumption about a plausibly-active org of each tier's kind, not a measurement):
+**#1227 projection inputs (2026-12-13, best estimates pending investor review).** Prod has no usage history to measure (`ai.usage` starts with v1.7.0), so every number here is a stated assumption. Each is one line to change, and a §7 re-run replaces it with a measurement.
+
+- **Cold share** `f = 0.2`: a session of about five turns starts cold at today's traffic. Since #1232 the cache is shared across the deployment, so `f` falls as traffic grows; 0.2 is the conservative end.
+- **Turn cost** `turnCost(model) = f × cold + (1 − f) × warm` with §3's per-model table: Sonnet **$0.0652**, Haiku **$0.0218**, Opus **$0.1412**.
+- **Agent model mix** (platform-account turns): standard 100% Sonnet; plus 80% Sonnet, 20% Haiku; pro 70% Sonnet, 15% Haiku, 15% Opus. Blended turn: standard **$0.0652**, plus **$0.0565**, pro **$0.0701**.
+- **Bring-your-own turns** (an org's own provider account, #1181) cost the platform nothing and skip the daily cap. They are left out of the cost as margin upside, not priced as a discount.
+- **Profiles** (agent turns per org a month) and the share of a tier's orgs on each:
+
+  | Profile | Share | standard | plus | pro |
+  |---|---|---|---|---|
+  | Typical | 75% | 100 | 300 | 800 |
+  | Heavy | 20% | 400 | 1,200 | 3,000 |
+  | At cap (daily cap × 22 working days) | 5% | 550 | 1,650 | 4,400 |
+
+- **Gated tools:** typical $0.35 / $1.00 / $5.00 a month (the 2026-09-02 expected values); heavy and at-cap three times that.
+- **Resulting cost per org a month:**
+
+  | Tier | Typical | Heavy | At cap | **Mix cost** (75/20/5) |
+  |---|---|---|---|---|
+  | standard | $6.87 | $27.13 | $36.91 | **$12.42** |
+  | plus | $17.96 | $70.82 | $96.26 | **$32.44** |
+  | pro | $61.07 | $225.27 | $323.40 | **$107.03** |
+
+Scenario parameters (2026-09-02 pass, **superseded by the #1227 inputs above** — **all estimates**; the ledger is pre-traction, so "expected" is a stated assumption about a plausibly-active org of each tier's kind, not a measurement):
 
 | Parameter (per org / mo) | standard | plus | pro | heavy multiplier |
 |---|---|---|---|---|
@@ -140,6 +167,24 @@ Scenario parameters (2026-09-02 pass — **all estimates**; the ledger is pre-tr
 | Expected turn cost basis | $0.035 | $0.035 | $0.035 | heavy turns costed at $0.08 |
 
 ## 4. Formulas & thresholds
+
+**Gates since #1227 (2026-12-13).** Raising the caps significantly makes T2's all-cold ceiling unpassable at any sane price (that case needs an adversary rotating toolpack sets so no turn hits a warm cache). G1–G4 price for profit across a tier's orgs and still bound what one org can cost:
+
+```
+netRevenue(price) = 0.971 × price − 0.30                          (Stripe fee)
+mixCost(tier)     = Σ_profile share × (turns × blendedTurn + tools)  (§3 #1227)
+atCapCost(tier)   = cap × 22 × blendedTurn + 3 × tools
+```
+
+- **G1** margin across the mix: `(netRevenue − mixCost) / netRevenue ≥ 0.70` per paid tier. 70% rather than 80%: classic-SaaS margins are rare for products whose core loop is model calls.
+- **G2** bounded per-org cost: `atCapCost ≤ 2 × price` per paid tier, at `f = 0.2`. The minute cap and the per-org day window bound the adversarial all-cold case.
+- **G3** free-tier acquisition budget: `mixCost(standard) ≤ $13/org/mo`.
+- **G4** break-even: `Σ_paid (netRevenue − mixCost) ≥ fixed (§2) + N_standard × mixCost(standard)`.
+- **Price rule:** each paid price is the smallest whole-dollar amount ending in 9 that passes G1 (G2 has room at that price).
+- T4 (custom-deal floor) stands as below.
+
+T1–T3 below are the 2026-09-02 gates, kept as the record of the earlier passes.
+
 
 ```
 variableCost(tier, scenario) = turns × turnCost                        (LLM, unmetered)
@@ -157,7 +202,21 @@ Thresholds (**confirmed by the operator 2026-09-02**, as proposed in the spec):
 - **T4** custom-deal floor: no org-scoped custom tier is quoted below `variableCost(negotiated allocations, heavy) + a stated fixed-cost share`.
 - Break-even line (fixed costs): `payingOrgs × avg(netRevenue − expectedCost) ≥ $165/mo` (§2).
 
-## 5. Per-tier results (2026-09-02 pass)
+## 5. Per-tier results
+
+> **#1227 projection (2026-12-13), the current prices.** Caps 25 / 75 / 200 a day and 5 / 10 / 20 a minute; inputs from §3's #1227 block.
+>
+> | Tier | Price | netRevenue | Mix cost | **G1** margin (≥ 70%) | At-cap cost | **G2** (≤ 2× price) | G3 (≤ $13) |
+> |---|---|---|---|---|---|---|---|
+> | standard | free | — | $12.42 | — | $36.91 | — | **pass** |
+> | plus | **$119** | $115.25 | $32.44 | **71.8% pass** (floor $112) | $96.26 | **0.81× pass** | — |
+> | pro | **$369** | $358.00 | $107.03 | **70.1% pass** (floor $368) | $323.40 | **0.88× pass** | — |
+> | enterprise | contact | — | per deal (T4) | — | unlimited | — | — |
+>
+> **G4:** a Plus org contributes $82.81 a month and a Pro org $250.97. Fixed cost ($167) plus ten free orgs ($124) needs about **3.5 Plus-equivalents** (or 1.2 Pro). Pro sits on its G1 floor: any input that raises its mix cost (a larger heavy share, more Opus) moves its price first.
+
+### Earlier passes (2026-09-02 → 2026-12-09)
+
 
 Computed at the **proposed** prices and allocations in §6 (netRevenue: $29 → $27.86; $99 → $95.83). Three structural findings frame the table:
 
@@ -225,6 +284,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
   - **Per-seat pricing** — out of scope here (#198 RBAC), but noted as the durable fix: LLM cost scales with users, and org-flat pricing cannot track it forever.
 - **Agent prompt caching (#1226, 2026-12-07):** caps and prices **unchanged; revisit in a separate ticket** with §5's #1226 re-run as its input. That ticket weighs the turn caps and the prices against T1–T3. #1232 (2026-12-07) shrank the prefix from 38,035 to 32,633 tokens and shared its system prompt across stations: a cold turn is now ≈ $0.206 and a station-cold one ≈ $0.025 (§3).
 - **Tier AI models (#1177, 2026-12-09):** model choice is a tier entitlement (`allowedModels`). Each role's default is on every tier; `plus` adds Haiku for the agent, `pro` adds Haiku and Opus, `enterprise` lists every SaaS model on every role. Caps **unchanged**: a turn is a turn whichever model answers, and caps stay generous. Pro at Opus fails T1/T2 at $99 (§5's #1177 re-run); #1227 prices it, or the release trims Pro's list.
+- **Re-price on projected cost (#1227, 2026-12-13):** caps **5/25 · 10/75 · 20/200** a minute/day (standard · plus · pro; enterprise unlimited), raised because the daily cap is the limit users hit most. Prices **Plus $119** (from $29) and **Pro $369** (from $99), set by §4's price rule on §3's #1227 projection against G1–G4, which replace T1–T3. The model mix prices each tier (no longer the costliest model), a turn is a turn whichever model answers, and bring-your-own turns are margin upside. Current subscribers move to the new price at their next renewal (`proration_behavior=none`); this reverses the 2026-09-02 grandfather posture. **The projection's inputs are best estimates pending investor review.** Stripe execution per env: recorded below as each env is done.
 - **T4 custom-deal floor:** quote ≥ heavy-scenario variable cost at the negotiated allocations **+ $20/mo fixed share**, computed from this model at deal time.
 - **`rbac_management` pack entitlement (2026-09-23, #629):** the new RBAC-admin toolpack is **baseline on every tier** (added to `standard` + `plus`; `pro`/`enterprise` include it via the all-packs spread). Margin-neutral — every tool is `free`-class and touches no vendor cost. It is not gated by tier *availability* because member-role assignment and object sharing (two of its tools) are not custom-RBAC features and must work on every tier, mirroring the app UI; the custom-RBAC-authoring tools (policy/role/group) self-gate on the separate **`customRbac` entitlement** (enterprise-only today) at the service layer, returning a surfaced `TOOL_PERMISSION_DENIED` on tiers without it. So pack availability ≠ operation entitlement here — deliberately.
 
@@ -233,8 +293,15 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
 Re-run before any repricing, on a vendor rate change, or quarterly while usage is growing:
 
 1. **Vendor rates (§1):** re-fetch the four pricing pages; re-check the role defaults in `AI_ROLE_SETTINGS` (`config/ai-models.config.ts`) and any `AI_MODEL_<ROLE>` prod sets — a model change moves the turn cost silently.
-   **Tier models (#1177):** list each tier's `allowedModels` (`tier-catalog.ts`) and price the costliest `agent` model per tier (§3's per-model table; re-check each model's tokenizer). A model joins a tier's list only after it's priced here: a new catalog model reaches no tier until a catalog PR lists it and `tier apply` runs. Where `ai.usage` holds agent turns on a non-default model (role `agent`, its `modelId`), replace the scaled estimate with the measured cost.
+   **Tier models (#1177, #1227):** list each tier's `allowedModels` (`tier-catalog.ts`) and price each tier's `agent` model mix (§3's #1227 block; #1177 priced the costliest model) (§3's per-model table; re-check each model's tokenizer). A model joins a tier's list only after it's priced here: a new catalog model reaches no tier until a catalog PR lists it and `tier apply` runs. Where `ai.usage` holds agent turns on a non-default model (role `agent`, its `modelId`), replace the scaled estimate with the measured cost.
 2. **Fixed costs (§2):** `aws login --remote`, then `aws cloudformation describe-stacks --stack-name portalai-prod-{backend,database,cache}` for live sizes; re-price via the cited AWS sources.
 3. **Usage (§3):** re-run the two ledger queries against prod (`portalops db psql --env prod`, read-only) and re-snapshot; pull actual Anthropic/Tavily/Mapbox spend from their consoles as the ground-truth cross-check of the turn-cost estimate. Re-measure the agent's prefix with `npm run measure:agent-prefix` (`apps/api`) and re-model §3's #1232 turn costs from it.
+   **Agent turns (#1227):** measure `f`, turns per org and the model mix from `ai.usage` with a Logs Insights query on `/ecs/portalai-api-prod` over the last 30 days, then replace §3's #1227 inputs with what it shows:
+   ```
+   filter event = "ai.usage" and role = "agent" and account = "platform"
+   | stats count(*) as turns, sum(cacheWrite1hTokens > 20000) as cold,
+           count_distinct(organizationId) as orgs by modelId
+   ```
+   A cold turn writes the whole prefix (`cacheWrite1hTokens` ≈ 32K since #1232); a station-cold turn writes only the variable system prompt (under 20K); a warm turn writes no 1h tokens. Per-org turn counts (`stats count(*) by organizationId`) give the profile shares.
 4. **Stripe baseline (§6):** read-only inspection key; current prices + subscription counts per price.
 5. Recompute §5 against the standing thresholds; a failed threshold moves price or allocation (catalog PR + `portalops tier apply --env prod --yes --confirm-prod` + Billing-Portal allow-list + vendor caps — full rollout order in `docs/TIER_PRICING_MARGIN.spec.md` §Rollout, which outlives this note as PR history if swept).
