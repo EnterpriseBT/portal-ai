@@ -177,7 +177,7 @@ atCapCost(tier)   = cap × 22 × blendedTurn + 3 × tools
 ```
 
 - **G1** margin across the mix: `(netRevenue − mixCost) / netRevenue ≥ 0.70` per paid tier. 70% rather than 80%: classic-SaaS margins are rare for products whose core loop is model calls.
-- **G2** bounded per-org cost: `atCapCost ≤ 2 × price` per paid tier, at `f = 0.2`. The minute cap and the per-org day window bound the adversarial all-cold case.
+- **G2** bounded per-org cost: `atCapCost ≤ 2 × price` per paid tier, at `f = 0.2`. G2 does **not** bound the adversarial case: an org that rotates toolpack sets so every turn misses the cache, on its costliest model, at its daily cap, costs far more (Pro on Opus: 200 × 30 × $0.446 ≈ **$2,676/mo**, about 7× its price; under #498's 26-a-day cap it was ≈ $350). That exposure is accepted (#1227 code review, 2026-12-13) rather than priced: it takes deliberate cache-busting, and the caps stay generous. It is watched instead: §7's per-org query surfaces an org whose platform-account agent cost runs far above its price, and abuse is handled case by case.
 - **G3** free-tier acquisition budget: `mixCost(standard) ≤ $13/org/mo`.
 - **G4** break-even: `Σ_paid (netRevenue − mixCost) ≥ fixed (§2) + N_standard × mixCost(standard)`.
 - **Price rule:** each paid price is the smallest whole-dollar amount ending in 9 that passes G1 (G2 has room at that price).
@@ -293,7 +293,7 @@ T1's "pass" is exactly as strong as the expected-turn assumption (130/400) — t
     3. Create the live prices: `stripe prices create --live --product <Plus product> --unit-amount 11900 --currency usd -d "recurring[interval]=month" --lookup-key plus_monthly --transfer-lookup-key true`, and the same for Pro at 36900 with `pro_monthly`.
     4. If step 2 found a portal configuration listing products, add the two new prices to it.
     5. `npx portalops tier apply --env prod --dry-run` (expect: the three caps and two price ids, nothing else), then `--yes --confirm-prod`. Run it straight after step 3, so Billing never shows a moved key with an old price id.
-    6. Move each active live subscription: `stripe subscriptions update <sub> --live -d "items[0][id]=<item>" -d "items[0][price]=<new price>" -d proration_behavior=none`; read it back (price and unchanged period end).
+    6. No live subscriptions exist as of 2026-12-13. If any exists at release, email the subscriber the new price first and move it only at the first renewal at least 30 days after that notice (a subscription schedule), not with an immediate update. Otherwise skip to step 7. Move each active live subscription: `stripe subscriptions update <sub> --live -d "items[0][id]=<item>" -d "items[0][price]=<new price>" -d proration_behavior=none`; read it back (price and unchanged period end).
     7. Check Settings → Billing on prod: 5/25, 10/75 and 20/200 turns, $119 and $369.
     8. Rebuild the marketing site so its pricing page reads the new amounts from `GET /api/public/site-config`.
     9. Record the live price ids and subscriptions moved here.
@@ -314,6 +314,7 @@ Re-run before any repricing, on a vendor rate change, or quarterly while usage i
    | stats count(*) as turns, sum(cacheWrite1hTokens > 20000) as cold,
            count_distinct(organizationId) as orgs by modelId
    ```
+   **Per-org cost watch (#1227):** the same filter, `stats count(*) as turns, sum(cacheWrite1hTokens > 20000) as cold by organizationId, modelId`, priced at §3's per-model rates, flags any org whose platform-account agent cost runs above its tier price. That is the abuse signal G2 leaves to monitoring.
    A cold turn writes the whole prefix (`cacheWrite1hTokens` ≈ 32K since #1232); a station-cold turn writes only the variable system prompt (under 20K); a warm turn writes no 1h tokens. Per-org turn counts (`stats count(*) by organizationId`) give the profile shares.
 4. **Stripe baseline (§6):** read-only inspection key; current prices + subscription counts per price.
 5. Recompute §5 against the standing thresholds; a failed threshold moves price or allocation (catalog PR + `portalops tier apply --env prod --yes --confirm-prod` + Billing-Portal allow-list + vendor caps — full rollout order in `docs/TIER_PRICING_MARGIN.spec.md` §Rollout, which outlives this note as PR history if swept).
