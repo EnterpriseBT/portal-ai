@@ -58,7 +58,10 @@
 	},
 	"overrides": {
 		"@types/react": "^19.0.0",
-		"@types/react-dom": "^19.0.0"
+		"@types/react-dom": "^19.0.0",
+		"exceljs": {
+			"unzipper": "^0.12.5"
+		}
 	},
 	"lint-staged": {
 		"{apps,packages}/*/{src,scripts}/**/*.{ts,tsx,json,css,scss,astro}": "prettier --write"

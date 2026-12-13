@@ -50,6 +50,8 @@ Remediate vulnerabilities that the gate reports (fixable, in either image) withi
 
 A fixable Critical/High blocks the deploy on arrival, so the practical floor is "fixed before the next deploy." Unfixed (no upstream patch) vulnerabilities are tracked but do not block; re-evaluate them when a fix ships.
 
+When the fixable package is a transitive dependency that a direct dependency pins below the fix, and that direct dependency has no release that lifts it, force the fixed version with a root `package.json` `overrides` entry scoped to the parent, for example `"exceljs": { "unzipper": "^0.12.5" }` (#1289). The API image installs from the root `package.json` and lockfile, so the override reaches it. After adding one, delete the parent's and the package's entries from `package-lock.json` and run `npm install` (npm keeps a locked version that no longer satisfies a new override), then run the tests that exercise the parent's code path. Remove the override once the parent's own range includes the fix.
+
 **nginx advisories** (the weekly check above, not the gate) use nginx.org's own ratings rather than CVSS:
 - **major:** **7 days**.
 - **medium / low / minor:** **30 days**. nginx rates memory-safety bugs such as buffer overflows *medium*, so these aren't left to best effort.
