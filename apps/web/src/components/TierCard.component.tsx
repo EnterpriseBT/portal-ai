@@ -14,17 +14,19 @@ import {
   Typography,
   type ActionGate,
 } from "@portalai/core/ui";
+import {
+  formatAgentTurns,
+  formatRoleModels,
+  formatSeats,
+} from "@portalai/core/utils";
 
 import { SUPPORT_MAILTO } from "../utils/contact.util";
 import {
-  formatAgentTurns,
   formatAllocation,
   formatOverage,
   formatPeriod,
   formatPerToolCaps,
   formatPrice,
-  formatSeats,
-  formatTierModels,
   entitlementPackNames,
   tierProviderNames,
 } from "../utils/tier-format.util";
@@ -112,7 +114,7 @@ export const TierCardUI: React.FC<TierCardUIProps> = ({
   ];
   const caps = formatPerToolCaps(policy.perToolCaps);
   const packNames = entitlementPackNames(policy.entitlements.builtinToolpacks);
-  const modelRows = formatTierModels(tier.models);
+  const modelRows = formatRoleModels(tier.models);
   const providers = tierProviderNames(tier.models);
   const detailsSubject = modelRows.length
     ? "toolpacks and AI models"

@@ -9,7 +9,6 @@ import {
   entitlementPackNames,
   sortTiersForDisplay,
   collapseContactTiers,
-  formatTierModels,
   tierProviderNames,
 } from "../utils/tier-format.util";
 
@@ -148,19 +147,7 @@ describe("collapseContactTiers (#536)", () => {
   });
 });
 
-// ── #498 — formatAgentTurns ───────────────────────────────────────────
-
-describe("formatAgentTurns", () => {
-  it("renders both windows, one-sided values, and Unlimited", async () => {
-    const { formatAgentTurns } = await import("../utils/tier-format.util");
-    expect(formatAgentTurns({ perMin: 5, perDay: 13 })).toBe("5/min · 13/day");
-    expect(formatAgentTurns({ perMin: null, perDay: 13 })).toBe("13/day");
-    expect(formatAgentTurns({ perMin: 5, perDay: null })).toBe("5/min");
-    expect(formatAgentTurns({ perMin: null, perDay: null })).toBe("Unlimited");
-  });
-});
-
-describe("formatTierModels / tierProviderNames (#1180)", () => {
+describe("tierProviderNames (#1180)", () => {
   const sonnet = {
     modelId: "claude-sonnet-4-6",
     displayName: "Claude Sonnet 4.6",
@@ -176,16 +163,6 @@ describe("formatTierModels / tierProviderNames (#1180)", () => {
     { role: "agent", models: [sonnet, haiku] },
     { role: "view_filter_suggester", models: [haiku] },
   ];
-
-  it("names each feature and marks its default", () => {
-    expect(formatTierModels(models)).toEqual([
-      {
-        label: "Portal agent",
-        value: "Claude Sonnet 4.6 (default), Claude Haiku 4.5",
-      },
-      { label: "View filter suggester", value: "Claude Haiku 4.5 (default)" },
-    ]);
-  });
 
   it("names each provider once", () => {
     expect(tierProviderNames(models)).toEqual(["Anthropic"]);

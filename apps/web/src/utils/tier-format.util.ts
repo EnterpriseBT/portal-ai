@@ -1,15 +1,13 @@
-import {
-  AI_MODEL_ROLE_INFO,
-  AI_PROVIDER_NAMES,
-  BUILTIN_TOOLPACK_BY_SLUG,
-} from "@portalai/core/registries";
+import { BUILTIN_TOOLPACK_BY_SLUG } from "@portalai/core/registries";
+import { formatProviderNames } from "@portalai/core/utils";
 
 import type { BillingTier } from "@portalai/core/contracts";
 
 /**
  * Pure, presentational formatters for the billing tier cards (#241). Every
  * policy dimension the contract carries gets a human string here so the card
- * component stays declarative. `null` (unlimited) is rendered "Unlimited"
+ * component stays declarative. Seats, agent turns and models are worded by
+ * `@portalai/core/utils` (#1183), shared with the marketing site. `null` (unlimited) is rendered "Unlimited"
  * throughout.
  */
 
@@ -47,22 +45,6 @@ export const formatPeriod = (period: TierPolicy["period"]): string =>
 /** Human overage behavior. */
 export const formatOverage = (overage: TierPolicy["overage"]): string =>
   overage === "hard-deny" ? "Stops at the limit" : "Alerts, keeps going";
-
-/** #498: the un-charged agent-turn send ceiling — "5/min · 13/day",
- *  one-sided when only one window is set, "Unlimited" when neither is. */
-export const formatAgentTurns = (t: TierPolicy["agentTurns"]): string => {
-  const parts = [
-    t.perMin !== null ? `${nf.format(t.perMin)}/min` : null,
-    t.perDay !== null ? `${nf.format(t.perDay)}/day` : null,
-  ].filter((p): p is string => p !== null);
-  return parts.length > 0 ? parts.join(" · ") : "Unlimited";
-};
-
-/** #584: org seat cap — "Up to 5 seats" / "1 seat" / "Unlimited" (null). */
-export const formatSeats = (maxSeats: TierPolicy["maxSeats"]): string =>
-  maxSeats === null
-    ? "Unlimited"
-    : `Up to ${nf.format(maxSeats)} seat${maxSeats === 1 ? "" : "s"}`;
 
 /** Per-tool caps as display rows (empty when none). */
 export const formatPerToolCaps = (caps: TierPolicy["perToolCaps"]): string[] =>
@@ -115,24 +97,6 @@ export const entitlementPackNames = (slugs: string[]): string[] => {
   return slugs.map((s) => bySlug[s]?.name ?? s);
 };
 
-/**
- * #1180: one line per AI feature for a plan card, its default marked, so a
- * card says what an upgrade adds: "Portal agent: Claude Sonnet 4.6
- * (default), Claude Haiku 4.5".
- */
-export const formatTierModels = (
-  models: BillingTier["models"]
-): { label: string; value: string }[] =>
-  models.map(({ role, models: offered }) => ({
-    label: AI_MODEL_ROLE_INFO[role].name,
-    value: offered
-      .map((m, i) => (i === 0 ? `${m.displayName} (default)` : m.displayName))
-      .join(", "),
-  }));
-
 /** #1180: the providers serving a plan's models, each named once. */
-export const tierProviderNames = (models: BillingTier["models"]): string[] => [
-  ...new Set(
-    models.flatMap((r) => r.models.map((m) => AI_PROVIDER_NAMES[m.provider]))
-  ),
-];
+export const tierProviderNames = (models: BillingTier["models"]): string[] =>
+  formatProviderNames(models.flatMap((r) => r.models.map((m) => m.provider)));

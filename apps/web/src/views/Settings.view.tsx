@@ -18,6 +18,7 @@ import {
   PageHeader,
   PageSection,
 } from "@portalai/core/ui";
+import { formatSeats } from "@portalai/core/utils";
 import { Chip } from "@mui/material";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
@@ -43,7 +44,6 @@ import {
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { decideActionGate } from "../utils/action-gate.util";
 import { formatUsageValue } from "../utils/usage-format.util";
-import { formatSeats } from "../utils/tier-format.util";
 import {
   SETTINGS_TAB_INDEX,
   SettingsTab,
