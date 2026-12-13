@@ -42,8 +42,10 @@ describe("providerMark", () => {
   );
 
   it("draws an OpenAI-compatible endpoint, which has no mark, as a neutral icon", () => {
-    expect(providerMark("openai-compatible")).toMatch(
-      /^<svg viewBox="0 0 24 24"/
-    );
+    const svg = providerMark("openai-compatible");
+    expect(svg).toMatch(/^<svg viewBox="0 0 24 24"/);
+    // Sized like the other marks: an SVG with only a viewBox stretches to
+    // its container's width.
+    expect(svg).toContain('class="mark"');
   });
 });

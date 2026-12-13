@@ -316,10 +316,13 @@ const credit = (value: number | null) =>
       gap: calc(var(--space-unit) * 0.5);
     }
 
+    /* As the app's SvgIcon draws them: a mark with fills of its own keeps
+       them, and one without (the neutral fallback) takes the text colour. */
     .providers :global(.mark) {
       width: 1.1em;
       height: 1.1em;
       flex: none;
+      fill: currentColor;
     }
 
     .link-button {

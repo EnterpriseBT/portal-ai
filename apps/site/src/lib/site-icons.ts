@@ -51,9 +51,10 @@ const kebab = (name: string): string =>
   name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** One MUI icon as inline SVG: its module's `jsx("path", {d: …})` calls,
- *  re-emitted as elements on MUI's 24-unit box. */
-function muiIcon(name: string): string {
-  return memo(`mui:${name}`, () => {
+ *  re-emitted as elements on MUI's 24-unit box. `className` is what the
+ *  page sizes it by: an SVG with only a viewBox fills its container. */
+function muiIcon(name: string, className: "icon" | "mark" = "icon"): string {
+  return memo(`mui:${name}:${className}`, () => {
     const source = fs.readFileSync(
       require.resolve(`@mui/icons-material/${name}`),
       "utf8"
@@ -70,7 +71,7 @@ function muiIcon(name: string): string {
       throw new Error(`site-icons: no shapes found in MUI icon ${name}`);
     }
     return (
-      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="icon">' +
+      `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" class="${className}">` +
       elements.join("") +
       "</svg>"
     );
@@ -88,7 +89,8 @@ export function packIcon(packSlug: string): string {
 /** A provider's official mark, sized by the page's CSS. */
 export function providerMark(provider: AiConnectionType): string {
   const file = PROVIDER_MARK_FILES[provider];
-  if (!file) return muiIcon("Hub");
+  // Sized as a mark, beside the other providers' marks.
+  if (!file) return muiIcon("Hub", "mark");
   return memo(`mark:${provider}`, () => {
     const dir = path.join(
       path.dirname(require.resolve("@portalai/core")),
