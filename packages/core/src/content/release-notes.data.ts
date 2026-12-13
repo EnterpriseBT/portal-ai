@@ -8,6 +8,27 @@ import type { ReleaseNoteRecord } from "./release-notes.util.js";
 
 export const RELEASE_NOTES: readonly ReleaseNoteRecord[] = [
   {
+    version: "1.7.0",
+    date: "2026-12-13",
+    features: [
+      "Choose the AI model each feature uses in Settings, and see which model produced each AI result. Each plan card in Billing now lists the AI models it includes.",
+      "Organizations on Plus and above can run AI features on their own Anthropic account, chosen feature by feature in Settings. Self-hosted installations can also allow OpenAI, Amazon Bedrock, Azure OpenAI or Google Vertex AI accounts.",
+    ],
+    updates: [
+      "A change our team makes to your plan now takes effect within a few seconds.",
+      "AI provider accounts now show each provider's official logo.",
+    ],
+    fixes: [
+      "When an AI feature can't reach its model, you now see a clear message saying what happened instead of the provider's raw error.",
+      "Records the assistant deletes in a portal no longer keep appearing in queries, charts and maps. Records it deleted earlier are removed from them too.",
+      "In portals, the assistant uses each column's exact name instead of guessing it, so charts, maps and queries no longer fail on the first try. Editing records or geocoding a column it doesn't have is refused up front, rather than silently skipped or failed partway.",
+      "Cancelling an answer in a portal now stops it: the assistant stops working, keeps what it had already done, and marks the answer as cancelled. Reset now stops a running answer, even one started in another tab, before clearing, and says so if it can't clear.",
+      "Connector icons are now part of the app, so showing them no longer contacts an outside image service.",
+      "When a view filter suggestion fails, the message now says what went wrong, such as the AI model taking too long or answering in a form that couldn't be used, instead of always saying the service didn't respond.",
+      "Your avatar now shows your initials for every sign-in method, so the app no longer loads a profile picture from an outside service.",
+    ],
+  },
+  {
     version: "1.6.0",
     date: "2026-12-08",
     features: [
