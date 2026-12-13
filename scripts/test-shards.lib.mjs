@@ -133,7 +133,18 @@ export const SUITES = {
     maxShards: 6,
     fallbackShards: 3,
     fileCeilingSeconds: 120,
-    ceilingAllowlist: [],
+    ceilingAllowlist: [
+      {
+        file: "src/__tests__/HelpView.test.tsx",
+        reason:
+          "#1292: the Help view renders every tab's content on mount; remove when it renders only the active tab",
+      },
+      {
+        file: "src/__tests__/HelpRoute.test.tsx",
+        reason:
+          "#1292: the Help view renders every tab's content on mount; remove when it renders only the active tab",
+      },
+    ],
     shardVar: "WEB_UNIT_SHARD",
     turboFile: "apps/web/turbo.json",
     turboTask: "test:unit",
