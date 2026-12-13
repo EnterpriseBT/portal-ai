@@ -102,7 +102,10 @@ const credit = (value: number | null) =>
             {/* #1183: a contact plan is set per deal, so its card names what
               it can include rather than one deal's models. */}
             {tier.cta === "contact" ? (
-              <p class="muted">{CONTACT_MODELS_LINE}</p>
+              <p class="muted">
+                {CONTACT_MODELS_LINE}{" "}
+                <a href="/features/#self-hosted">Running in your own cloud</a>
+              </p>
             ) : (
               <dl class="models">
                 {rows.agentModels && (

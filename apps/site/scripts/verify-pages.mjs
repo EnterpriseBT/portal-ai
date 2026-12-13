@@ -273,6 +273,16 @@ if (!pricing) {
       `/pricing/: ${cards} cards but only ${dialogs} plan-details dialogs — a card can't show its toolpacks and models`
     );
   }
+  // #1183: a contact card names in-cluster models, and links to where that
+  // is explained. Its target must exist on the features page.
+  if (
+    pricing.html.includes("models you host") &&
+    !/<a\b[^>]*href="\/features\/#self-hosted"/.test(pricing.html)
+  ) {
+    fail(
+      "/pricing/: the contact card mentions in-cluster models but doesn't link to /features/#self-hosted"
+    );
+  }
   if (turns < cards) {
     fail(
       `/pricing/: ${cards} cards but only ${turns} agent-turn rows — a tier rendered without its plan facts`
