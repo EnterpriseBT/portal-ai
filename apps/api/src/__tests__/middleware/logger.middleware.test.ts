@@ -111,6 +111,71 @@ describe("request URL redaction (#728)", () => {
     expect(out).not.toContain("BODY.SECRET");
   });
 
+  // #1243: pino-http wraps the `err` serializer, so a request-scoped `err`
+  // used to reach the log as `{"type":"object"}`.
+  function errOf(out: string, msg: string): Record<string, unknown> {
+    const line = out
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { msg?: string; err?: unknown })
+      .find((l) => l.msg === msg);
+    expect(line).toBeDefined();
+    return line!.err as Record<string, unknown>;
+  }
+
+  it("request-scoped logs keep an error's type, message, status and stack", async () => {
+    const out = await captured("/api/things", 200, (req) =>
+      req.log.warn(
+        {
+          err: Object.assign(new Error("The security token is expired"), {
+            statusCode: 403,
+          }),
+        },
+        "AI model call failed"
+      )
+    );
+    const err = errOf(out, "AI model call failed");
+    expect(err.type).toBe("Error");
+    expect(err.message).toBe("The security token is expired");
+    expect(err.statusCode).toBe(403);
+    expect(typeof err.stack).toBe("string");
+  });
+
+  it("createLogger inside a request keeps the error too", async () => {
+    const { createLogger } = await import("../../utils/logger.util.js");
+    const { requestContext } =
+      await import("../../utils/request-context.util.js");
+    const out = await captured("/api/things", 200, (req) =>
+      requestContext.run({ log: req.log }, () =>
+        createLogger({ module: "ai" }).warn(
+          { err: new Error("wrong key") },
+          "module error"
+        )
+      )
+    );
+    expect(errOf(out, "module error").message).toBe("wrong key");
+  });
+
+  it("request-scoped logs still reduce a DB error and drop its detail", async () => {
+    const out = await captured("/api/things", 200, (req) =>
+      req.log.error(
+        {
+          err: Object.assign(
+            new Error('invalid input syntax: "pii@example.com"'),
+            {
+              name: "PostgresError",
+              code: "22P02",
+              detail: "Key (email)=(pii@example.com)",
+            }
+          ),
+        },
+        "db error"
+      )
+    );
+    expect(errOf(out, "db error").message).toBe("Database error (22P02)");
+    expect(out).not.toContain("pii@example.com");
+  });
+
   it("guard: every req.url / originalUrl in the API source is wrapped in redactUrl()", async () => {
     const { readdirSync, readFileSync, statSync } = await import("node:fs");
     const { join, dirname } = await import("node:path");

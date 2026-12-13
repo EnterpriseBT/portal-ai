@@ -33,7 +33,24 @@ const SAFE_SCALAR_ERR_KEYS = [
 
 const MAX_CAUSE_DEPTH = 5;
 
-export function sanitizeError(err: unknown, depth = 0): unknown {
+/**
+ * #1243: in a request, pino-http wraps the `err` serializer, so this one
+ * receives pino's standard-serialized copy, a plain object holding every
+ * enumerable field of the error. The copy keeps the original on `raw`, a
+ * getter on its prototype, and that original is what gets sanitized. An own
+ * `raw` field means a thrown plain object, which stays opaque.
+ */
+function unwrapPinoSerializedError(err: unknown): unknown {
+  if (err instanceof Error || err === null || typeof err !== "object") {
+    return err;
+  }
+  if (Object.prototype.hasOwnProperty.call(err, "raw")) return err;
+  const raw = (err as { raw?: unknown }).raw;
+  return raw instanceof Error ? raw : err;
+}
+
+export function sanitizeError(input: unknown, depth = 0): unknown {
+  const err = depth === 0 ? unwrapPinoSerializedError(input) : input;
   if (!(err instanceof Error)) {
     // A thrown non-Error may be a raw row object or a string carrying customer
     // data — emit only its JS type, never its content.
