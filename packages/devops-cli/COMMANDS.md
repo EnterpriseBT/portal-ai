@@ -72,11 +72,11 @@ They are marked `siteConfig` in the catalog: a successful `vars set` (or a `vars
 |---|---|---|
 | `portalops` | `vars set`/`vars apply` of a `siteConfig` key, or a non-dry-run `tier apply` that changed ≥1 row | your shell `GITHUB_TOKEN` |
 | API | a Stripe `price.created`/`price.updated`/`price.deleted` webhook (first delivery only) | `GITHUB_DISPATCH_TOKEN` |
-| Schedule | nightly, unconditionally — the safety net | the workflow's own token |
+| Schedule | daily for dev, monthly for prod (which also rebuilds after every Deploy Prod, #1183) | the workflow's own token |
 
-The `portalops` dispatch **never blocks the write**: the value is already committed when it fires, so an unset `GITHUB_TOKEN` or a GitHub outage prints one stderr notice and still exits 0. Double-firing (a Stripe price change followed by a `tier apply`) is expected and harmless — rebuilds are idempotent and the workflow's concurrency group serializes them.
+The `portalops` dispatch **never blocks the write**: the value is already committed when it fires, so an unset `GITHUB_TOKEN` or a GitHub outage prints one stderr warning naming the manual `gh workflow run "Deploy Site (prod)"` and still exits 0. Double-firing (a Stripe price change followed by a `tier apply`) is expected and harmless — rebuilds are idempotent and the workflow's concurrency group serializes them.
 
-`GITHUB_DISPATCH_TOKEN` is a **secret** catalog entry (`github-dispatch-token`): a fine-grained PAT scoped to this repo with Contents: read + repository dispatch. It is the API's identity, deliberately separate from your operator token. Set it with `portalops vars set GITHUB_DISPATCH_TOKEN <pat> --env <env> --yes`; leaving it unset makes the API-side dispatch a no-op and leaves the nightly schedule as the freshness guarantee.
+`GITHUB_DISPATCH_TOKEN` is a **secret** catalog entry (`github-dispatch-token`): a fine-grained PAT scoped to this repo with Contents: read + repository dispatch. It is the API's identity, deliberately separate from your operator token. Set it with `portalops vars set GITHUB_DISPATCH_TOKEN <pat> --env <env> --yes`; leaving it unset makes the API-side dispatch a no-op, leaving the schedule (daily for dev, monthly for prod) as the freshness backstop.
 
 ### Operator-CLI invitation config (#1184)
 

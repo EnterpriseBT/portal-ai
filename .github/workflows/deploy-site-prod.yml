@@ -5,10 +5,14 @@ name: Deploy Site (prod)
 # Two things make this different from the dev caller:
 #
 #   1. It NEVER builds from a branch. Prod publishes a released tag, so a
-#      merge to main can't reach the public site by accident. A dispatch,
-#      scheduled or manual run resolves the latest release tag instead, and
-#      re-resolves it after approval (#959), so a run that waited across a
-#      release builds the new one.
+#      merge to main can't reach the public site by accident. Every run
+#      resolves the latest release tag, and re-resolves it after approval
+#      (#959), so a run that waited across a release builds the new one.
+#
+# It builds after a successful Deploy Prod (#1183), not on the release
+# event itself: a release used to start this and the API deploy together,
+# so the site could read an API older than the contract it was built
+# against. Building after the deploy means the payload always matches.
 #   2. It runs in the `prod` GitHub Environment, whose required reviewers
 #      are the human gate on a public deploy.
 #
@@ -21,8 +25,9 @@ name: Deploy Site (prod)
 # `prod` environment is applied inside the reusable workflow.
 
 on:
-  release:
-    types: [published]
+  workflow_run:
+    workflows: ["Deploy Prod"]
+    types: [completed]
   repository_dispatch:
     types: [site-config-changed]
   schedule:
@@ -37,6 +42,10 @@ concurrency:
 jobs:
   # ── Gate: is prod wired up, and what do we build? ─────────────────
   resolve:
+    # Only after a Deploy Prod that succeeded: a failed or cancelled API
+    # deploy must not publish a site built against the previous API. The
+    # other triggers carry no workflow_run payload, so they always pass.
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-26.04
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
@@ -50,13 +59,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            REF="${{ github.event.release.tag_name }}"
-          else
-            # Dispatch or manual: publish whatever is currently released.
-            # Explicitly NOT `main` — unreleased work must not go public.
-            REF=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
-          fi
+          # Publish whatever is currently released, whichever event started
+          # this. Explicitly NOT `main`: unreleased work must not go public.
+          REF=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
 
           if [ -z "$REF" ]; then
             echo "::notice::No release exists yet — nothing to publish to production."

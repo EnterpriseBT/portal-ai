@@ -1,7 +1,7 @@
 /**
  * Site-rebuild dispatch (#311) — the operator-side arm of the rebuild triad
- * (the API's Stripe `price.*` webhook and the nightly schedule are the other
- * two).
+ * (the API's Stripe `price.*` webhook and the site workflows' schedules are
+ * the other two: daily for dev, monthly for prod).
  *
  * Fired after an operator changes a fact the public marketing site has baked
  * into static HTML: a `vars set` of a `siteConfig` catalog key, or a
@@ -11,8 +11,9 @@
  * committed to SSM/Secrets Manager or Postgres. A missing token or a GitHub
  * outage is a notice on stderr and a clean return — exiting non-zero here
  * would tell the operator (or an agent branching on the exit code) that a
- * write which actually succeeded had failed. The nightly rebuild is the
- * safety net for anything this misses.
+ * write which actually succeeded had failed. Every miss warns with the
+ * manual command (#1183): prod's site rebuilds on its own only after a
+ * deploy or monthly, so a missed dispatch can sit unpublished for weeks.
  *
  * Auth is the OPERATOR's shell `GITHUB_TOKEN` — the same credential `gh`
  * uses — not a managed catalog secret. The API's server-side dispatch has
@@ -25,6 +26,12 @@ const DISPATCH_EVENT_TYPE = "site-config-changed";
 /** The repo whose Actions host the site deploy workflows. */
 const DISPATCH_REPO =
   process.env.GITHUB_DISPATCH_REPO || "EnterpriseBT/portal-ai";
+
+/** What to run when the dispatch didn't happen (#1183). */
+const MANUAL_REBUILD =
+  'Run: gh workflow run "Deploy Site (prod)" (or "Deploy Site (dev)") to ' +
+  "publish this change; prod's site otherwise waits for the next deploy or " +
+  "the monthly rebuild.";
 
 const notice = (message: string): void => {
   process.stderr.write(`${message}\n`);
@@ -39,9 +46,11 @@ const notice = (message: string): void => {
 export async function fireSiteRebuild(reason: string): Promise<void> {
   const token = process.env.GITHUB_TOKEN;
   if (!token) {
+    // #1183: a warning, naming the manual step. The prod site rebuilds only
+    // after a deploy or monthly, so without it the change could sit unpublished.
     notice(
-      "note: site rebuild not requested (GITHUB_TOKEN unset). " +
-        "The nightly scheduled rebuild will pick this change up."
+      "warning: site rebuild not requested (GITHUB_TOKEN unset). " +
+        MANUAL_REBUILD
     );
     return;
   }
@@ -68,8 +77,8 @@ export async function fireSiteRebuild(reason: string): Promise<void> {
       const body = await response.text().catch(() => "");
       notice(
         `warning: site rebuild not requested — GitHub returned ${response.status}` +
-          `${body ? ` (${body.trim()})` : ""}. The change is saved; the ` +
-          "nightly rebuild will publish it."
+          `${body ? ` (${body.trim()})` : ""}. The change is saved; ` +
+          MANUAL_REBUILD
       );
       return;
     }
@@ -79,7 +88,7 @@ export async function fireSiteRebuild(reason: string): Promise<void> {
     notice(
       "warning: site rebuild could not be requested — " +
         `${error instanceof Error ? error.message : String(error)}. ` +
-        "The change is saved; the nightly rebuild will publish it."
+        `The change is saved; ${MANUAL_REBUILD}`
     );
   }
 }

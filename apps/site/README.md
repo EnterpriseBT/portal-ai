@@ -64,13 +64,15 @@ it. Three independent triggers, none load-bearing on its own:
 
 | Trigger | Fires on | Source |
 |---|---|---|
-| `push` to `main` | changes to this package, shared content, or the site stack | `deploy-site-dev.yml` |
+| `workflow_run` | a successful **Deploy Dev** (dev) or **Deploy Prod** (prod, #1183), so the site reads the API it was just deployed with | `deploy-site-dev.yml` / `deploy-site-prod.yml` |
 | `repository_dispatch` | a Stripe `price.*` webhook, `vars set` of a `siteConfig` key, or a `tier apply` with changes | `RebuildDispatchService` (API) / `fireSiteRebuild` (portalops) |
-| `schedule` | nightly, 09:00 UTC, unconditionally | `deploy-site-dev.yml` |
+| `schedule` | dev daily at 09:00 UTC; prod on the 1st of the month | `deploy-site-dev.yml` / `deploy-site-prod.yml` |
 
-**Staleness contract: ≤ 24 hours, always.** Dispatches are best-effort — they
-never block the write that triggered them — so the nightly run is what turns
-"probably fresh" into a bound.
+**Staleness contract: ≤ 24 hours on dev.** Dispatches are best-effort — they
+never block the write that triggered them — so the daily run is what turns
+"probably fresh" into a bound. Prod's schedule is monthly, so a missed prod
+dispatch waits for the next deploy: `portalops` warns with the manual
+`gh workflow run "Deploy Site (prod)"` when it can't dispatch.
 
 ## Authoring pages
 
@@ -137,9 +139,9 @@ uploaded yet), then HTML/XML/TXT with `must-revalidate` and `--delete` (so a
 price change can't sit in a browser cache). Then a full CloudFront
 invalidation.
 
-**Production never builds from a branch.** A release event builds its tag; a
-dispatch or manual run resolves the latest release tag. A merge to `main`
-cannot reach the public site. Prod deploys are also gated behind the `prod`
+**Production never builds from a branch.** Every run (after a successful
+Deploy Prod, a dispatch, the schedule or a manual run) resolves the latest
+release tag. A merge to `main` cannot reach the public site. Prod deploys are also gated behind the `prod`
 GitHub Environment's required reviewers.
 
 ### Not yet done
