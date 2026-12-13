@@ -1491,9 +1491,18 @@ describe("prod site build ref is resolved after approval (#959)", () => {
   const read = (file: string): string =>
     fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8");
 
-  it("the reusable workflow takes follow-latest-release, default false", () => {
+  // #1183: the site-config contract is strict both ways, so the site builds
+  // the tag prod's API runs: the head of the latest successful Deploy Prod,
+  // by update time so a rollback re-run counts. Not the latest release.
+  const DEPLOYED_LOOKUP =
+    'gh run list --repo "${{ github.repository }}" --workflow deploy-prod.yml';
+  const LATEST_SUCCESS =
+    "--status success --limit 30 --json headBranch,updatedAt";
+  const BY_UPDATE = "--jq 'sort_by(.updatedAt) | last | .headBranch // \"\"'";
+
+  it("the reusable workflow takes follow-deployed-release, default false", () => {
     const body = read("deploy-static-site.yml");
-    const start = body.indexOf("      follow-latest-release:");
+    const start = body.indexOf("      follow-deployed-release:");
     expect(start).toBeGreaterThan(-1);
     // Up to the next input key at the same indent, so another input's
     // default can't satisfy the check.
@@ -1502,9 +1511,10 @@ describe("prod site build ref is resolved after approval (#959)", () => {
     const input = next === -1 ? rest : rest.slice(0, next);
     expect(input).toMatch(/type: boolean/);
     expect(input).toMatch(/default: false/);
+    expect(body).not.toContain("follow-latest-release");
   });
 
-  it("resolves the ref in the gated job, before the checkout", () => {
+  it("resolves the deployed tag in the gated job, before the checkout", () => {
     const body = read("deploy-static-site.yml");
     const gate = body.indexOf("environment: ${{ inputs.gh-environment }}");
     const resolve = body.indexOf("name: Resolve the ref to build");
@@ -1514,8 +1524,28 @@ describe("prod site build ref is resolved after approval (#959)", () => {
     expect(checkout).toBeGreaterThan(resolve);
     const step = body.slice(resolve, checkout);
     expect(step).toContain("id: ref");
-    expect(step).toContain("inputs.follow-latest-release");
-    expect(step).toContain("gh release view");
+    expect(step).toContain("inputs.follow-deployed-release");
+    expect(step).toContain(DEPLOYED_LOOKUP);
+    expect(step).toContain(LATEST_SUCCESS);
+    expect(step).toContain(BY_UPDATE);
+    expect(step).not.toContain("gh release view");
+  });
+
+  it("refuses a deployed ref that isn't a release tag", () => {
+    for (const file of ["deploy-static-site.yml", "deploy-site-prod.yml"]) {
+      expect(read(file)).toContain(
+        "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$"
+      );
+    }
+  });
+
+  it("the jobs that read Deploy Prod's runs may read actions", () => {
+    const reusable = read("deploy-static-site.yml");
+    const deploy = reusable.slice(reusable.indexOf("    permissions:"));
+    expect(deploy.slice(0, 200)).toMatch(/actions: read/);
+    const caller = read("deploy-site-prod.yml");
+    const jobs = caller.slice(caller.indexOf("\njobs:"));
+    expect(jobs.match(/actions: read/g)?.length).toBe(2);
   });
 
   it("checks out and reports the resolved ref, not the input", () => {
@@ -1528,25 +1558,30 @@ describe("prod site build ref is resolved after approval (#959)", () => {
     expect(body).not.toContain("ref: ${{ inputs.build-ref }}");
   });
 
-  // A release run too (#959 review): one approved after an even newer
-  // release would otherwise build its own, now-stale tag; and a prerelease or
-  // a release published without "make latest" would reach the public site.
-  it("the prod caller follows the latest release on every run", () => {
-    expect(read("deploy-site-prod.yml")).toContain(
-      "follow-latest-release: true"
-    );
+  // Every run, a release-triggered one too (#959 review, #1183): a run
+  // approved after another deploy, or after a rollback, builds what prod's
+  // API runs by then, and a prerelease never reaches the public site.
+  it("the prod caller builds the deployed release on every run", () => {
+    const body = read("deploy-site-prod.yml");
+    expect(body).toContain("follow-deployed-release: true");
+    const resolve = body.slice(body.indexOf("name: Resolve the ref to build"));
+    expect(resolve).toContain(DEPLOYED_LOOKUP);
+    expect(resolve).toContain(BY_UPDATE);
+    expect(body).not.toContain("gh release view");
   });
 
-  it("reports the commit actually built, and an unreadable latest fails with its own error", () => {
+  it("reports the commit actually built, and an unreadable deploy fails with its own error", () => {
     const body = read("deploy-static-site.yml");
     expect(body).toContain("($(git rev-parse HEAD))");
     expect(body).toContain(
-      `|| { echo "::error::Couldn't read the latest release to build"; exit 1; }`
+      `|| { echo "::error::Couldn't read the deployed release"; exit 1; }`
     );
   });
 
   it("the dev caller builds main as given", () => {
-    expect(read("deploy-site-dev.yml")).not.toContain("follow-latest-release");
+    expect(read("deploy-site-dev.yml")).not.toContain(
+      "follow-deployed-release"
+    );
   });
 });
 
