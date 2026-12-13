@@ -319,13 +319,16 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           <HelpSearchBar value={searchQuery} onChange={setSearchQuery} />
         )}
 
-        <TabPanel {...getTabPanelProps(TAB_GETTING_STARTED)}>
+        <TabPanel
+          {...getTabPanelProps(TAB_GETTING_STARTED)}
+          keepMounted={false}
+        >
           <PageSection title="Getting Started" variant="divider">
             <GettingStarted steps={steps} onNavigate={onNavigate} />
           </PageSection>
         </TabPanel>
 
-        <TabPanel {...getTabPanelProps(TAB_GLOSSARY)}>
+        <TabPanel {...getTabPanelProps(TAB_GLOSSARY)} keepMounted={false}>
           <PageSection title="Glossary" variant="divider">
             <Stack spacing={2}>
               <Stack
@@ -370,7 +373,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           </PageSection>
         </TabPanel>
 
-        <TabPanel {...getTabPanelProps(TAB_FAQ)}>
+        <TabPanel {...getTabPanelProps(TAB_FAQ)} keepMounted={false}>
           <PageSection title="Frequently Asked Questions" variant="divider">
             <Stack spacing={2}>
               <Stack
@@ -423,7 +426,10 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           </PageSection>
         </TabPanel>
 
-        <TabPanel {...getTabPanelProps(TAB_TROUBLESHOOTING)}>
+        <TabPanel
+          {...getTabPanelProps(TAB_TROUBLESHOOTING)}
+          keepMounted={false}
+        >
           <PageSection title="Troubleshooting" variant="divider">
             {filteredTroubleshooting.length === 0 ? (
               <Box
@@ -446,7 +452,10 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           </PageSection>
         </TabPanel>
 
-        <TabPanel {...getTabPanelProps(TAB_VERSION_HISTORY)}>
+        <TabPanel
+          {...getTabPanelProps(TAB_VERSION_HISTORY)}
+          keepMounted={false}
+        >
           <PageSection title="Version history" variant="divider">
             <VersionHistoryUI
               records={releaseNotes}

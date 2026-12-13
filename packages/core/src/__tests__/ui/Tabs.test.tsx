@@ -120,6 +120,63 @@ describe("Tabs Components", () => {
 
       expect(screen.getByTestId("custom-panel")).toBeInTheDocument();
     });
+
+    // #1292: a long tabbed view renders only the open tab's content.
+    describe("keepMounted={false}", () => {
+      function TwoTabs() {
+        const { tabsProps, getTabProps, getTabPanelProps } = useTabs(0);
+        return (
+          <>
+            <Tabs {...tabsProps} aria-label="Sections">
+              <Tab label="First" {...getTabProps(0)} />
+              <Tab label="Second" {...getTabProps(1)} />
+            </Tabs>
+            <TabPanel {...getTabPanelProps(0)} keepMounted={false}>
+              First Content
+            </TabPanel>
+            <TabPanel {...getTabPanelProps(1)} keepMounted={false}>
+              Second Content
+            </TabPanel>
+          </>
+        );
+      }
+
+      it("renders an inactive panel's element but not its content", () => {
+        render(<TwoTabs />);
+
+        expect(screen.getByText("First Content")).toBeVisible();
+        expect(screen.queryByText("Second Content")).not.toBeInTheDocument();
+        const inactive = document.getElementById("tabpanel-1");
+        expect(inactive).toHaveAttribute("role", "tabpanel");
+        expect(inactive).toHaveAttribute("aria-labelledby", "tab-1");
+        expect(inactive).toHaveAttribute("hidden");
+        expect(inactive).toBeEmptyDOMElement();
+      });
+
+      it("mounts a panel's content when its tab opens, and unmounts the one left", () => {
+        render(<TwoTabs />);
+
+        fireEvent.click(screen.getByRole("tab", { name: "Second" }));
+
+        expect(screen.getByText("Second Content")).toBeVisible();
+        expect(screen.queryByText("First Content")).not.toBeInTheDocument();
+      });
+
+      it("keeps hidden content mounted by default", () => {
+        render(
+          <TabPanel value={0} index={1}>
+            Kept
+          </TabPanel>
+        );
+
+        expect(screen.getByText("Kept")).not.toBeVisible();
+      });
+
+      it("has no axe violations", async () => {
+        const { container } = render(<TwoTabs />);
+        await expectNoAxeViolations(container);
+      });
+    });
   });
 
   describe("Ref Forwarding", () => {
