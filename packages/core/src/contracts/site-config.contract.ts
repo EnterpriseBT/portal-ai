@@ -16,8 +16,10 @@ import {
  * internals whose shape (#172/#214) must be free to move without breaking
  * a published static site. Schemas are STRICT so leakage of an internal
  * field is a contract-test failure, not a silent addition. New public
- * facts land as required fields: the prod site builds after the API deploy
- * it describes (#1183), so it never reads an API older than its contract.
+ * facts land as required fields: the prod site builds from the release tag
+ * prod's API is running, after its deploy (#1183), so both sides share one
+ * contract. Strict parsing on the site means a mismatch either way fails
+ * the build, leaving the published site as it was.
  */
 
 /** Stripe-resolved display price (mirrors `BillingTierSchema.price`). */

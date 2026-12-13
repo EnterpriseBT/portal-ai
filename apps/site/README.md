@@ -140,8 +140,11 @@ price change can't sit in a browser cache). Then a full CloudFront
 invalidation.
 
 **Production never builds from a branch.** Every run (after a successful
-Deploy Prod, a dispatch, the schedule or a manual run) resolves the latest
-release tag. A merge to `main` cannot reach the public site. Prod deploys are also gated behind the `prod`
+Deploy Prod, a dispatch, the schedule or a manual run) builds the release tag
+prod's API is running: the latest successful Deploy Prod, re-read after
+approval, so a rollback re-run counts. The site-config contract is strict
+both ways, so the site and the API must come from the same tag. A merge to
+`main` cannot reach the public site. Prod deploys are also gated behind the `prod`
 GitHub Environment's required reviewers.
 
 ### Not yet done

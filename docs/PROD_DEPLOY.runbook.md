@@ -104,7 +104,7 @@ gh variable set PROD_SITE_CONFIG_URL \
 
 ### The rebuild loop
 
-A prod config change republishes the site with no code change: `portalops vars set` on a `siteConfig` key — or `tier apply` — fires a `site-config-changed` repository dispatch, which re-runs `deploy-site-prod` against the latest release tag.
+A prod config change republishes the site with no code change: `portalops vars set` on a `siteConfig` key — or `tier apply` — fires a `site-config-changed` repository dispatch, which re-runs `deploy-site-prod` against the release tag prod's API is running (the latest successful Deploy Prod, #1183).
 
 - [ ] Prove it: `portalops vars set SUPPORT_EMAIL … --env prod --yes --confirm-prod`, then watch for the dispatched run. This needs the prod `github-dispatch-token`, and that path had never executed in **any** environment as of #384 — so prove it in app-dev first if you have not already.
 
