@@ -144,17 +144,21 @@ const loadedCredential = (
   rejectedReason: row.rejectedReason,
 });
 
-/** The providers an org may run on its own accounts: none without the
- *  plan's entitlement or with the install's policy off (#1181). */
-const orgProviders = (
-  config: AiConfig,
-  byoEntitled: boolean
-): AiConnectionType[] =>
-  byoEntitled && config.byoPolicy.enabled
-    ? [...config.byoPolicy.connectionTypes]
-    : [];
-
 export class AiModelSelectionService {
+  /**
+   * The providers an org may run on its own accounts: none without the
+   * plan's entitlement or with the install's policy off (#1181). Settings,
+   * credential use and the public pricing page (#1183) all ask here.
+   */
+  static ownProviders(
+    byoEntitled: boolean,
+    config: AiConfig = getAiConfig()
+  ): AiConnectionType[] {
+    return byoEntitled && config.byoPolicy.enabled
+      ? [...config.byoPolicy.connectionTypes]
+      : [];
+  }
+
   /**
    * The models a plan lets each AI feature use on this install (#1180), for
    * the plan cards: per feature, its default and then what the plan adds,
@@ -353,7 +357,7 @@ export class AiModelSelectionService {
     const now = Date.now();
     const config = getAiConfig();
     const { catalog } = config;
-    const providers = orgProviders(config, byoEntitled);
+    const providers = AiModelSelectionService.ownProviders(byoEntitled, config);
 
     const roles = AI_MODEL_ROLES.map((role): OrganizationAiModelRole => {
       const row = rows.find((r) => r.role === role);
@@ -616,7 +620,11 @@ export class AiModelSelectionService {
         { role }
       );
     }
-    if (!orgProviders(config, byoEntitled).includes(credential.provider)) {
+    if (
+      !AiModelSelectionService.ownProviders(byoEntitled, config).includes(
+        credential.provider
+      )
+    ) {
       throw new ApiError(
         403,
         ApiCode.AI_CREDENTIAL_PROVIDER_NOT_ALLOWED,

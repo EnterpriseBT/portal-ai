@@ -7,7 +7,14 @@
  * "Pro" as a contact-us card.
  */
 
-import { jest, describe, it, expect, beforeEach } from "@jest/globals";
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeEach,
+  afterEach,
+} from "@jest/globals";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -33,6 +40,10 @@ jest.unstable_mockModule("../../services/stripe.service.js", () => ({
 
 const { SiteConfigService } =
   await import("../../services/site-config.service.js");
+const { AiModelSelectionService } =
+  await import("../../services/ai-model-selection.service.js");
+const { resolveAiConfig, setAiConfigForTesting } =
+  await import("../../config/ai-catalog.config.js");
 const { ApiError } = await import("../../services/http.service.js");
 const { ApiCode } = await import("../../constants/api-codes.constants.js");
 
@@ -52,6 +63,11 @@ const publicRow = (over: Record<string, unknown> = {}) => ({
   customToolpacks: false,
   customRbac: false,
   advancedViewFilters: false,
+  maxSeats: 1,
+  agentTurnsPerMin: 5,
+  agentTurnsPerDay: 25,
+  allowedModels: {},
+  byoModelCredentials: false,
   stripePriceId: null,
   visibleToOrganizationId: null,
   ...over,
@@ -60,10 +76,20 @@ const publicRow = (over: Record<string, unknown> = {}) => ({
 const PRICE = { unitAmount: 4900, currency: "usd", interval: "month" as const };
 
 beforeEach(() => {
+  setAiConfigForTesting(
+    resolveAiConfig({
+      AI_BYO_POLICY: JSON.stringify({
+        enabled: true,
+        connectionTypes: ["anthropic"],
+      }),
+    }).config
+  );
   SiteConfigService.clearCache();
   mockFindPublic.mockReset();
   mockGetPrice.mockReset();
 });
+
+afterEach(() => setAiConfigForTesting(undefined));
 
 // ── case 1 — the happy snapshot ──────────────────────────────────────
 
@@ -81,6 +107,11 @@ it("assembles { tiers, generatedAt } from public rows", async () => {
       customToolpacks: true,
       customRbac: true,
       advancedViewFilters: true,
+      maxSeats: 25,
+      agentTurnsPerMin: 20,
+      agentTurnsPerDay: 200,
+      allowedModels: { agent: ["claude-haiku-4-5-20251001"] },
+      byoModelCredentials: true,
       stripePriceId: "price_pro",
       description: "For teams.",
     }),
@@ -92,7 +123,8 @@ it("assembles { tiers, generatedAt } from public rows", async () => {
   expect(typeof snapshot.generatedAt).toBe("string");
   expect(snapshot.tiers).toHaveLength(2);
   const pro = snapshot.tiers[1];
-  expect(pro).toEqual({
+  const { models: _models, ...proRest } = pro;
+  expect(proRest).toEqual({
     slug: "pro",
     displayName: "Pro",
     description: "For teams.",
@@ -110,6 +142,9 @@ it("assembles { tiers, generatedAt } from public rows", async () => {
     customToolpacks: true,
     customRbac: true,
     advancedViewFilters: true,
+    seats: 25,
+    agentTurns: { perMin: 20, perDay: 200 },
+    ownProviderAccounts: ["anthropic"],
     price: PRICE,
   });
   // #615: the flags come from the row, not a default.
@@ -214,5 +249,70 @@ describe("a load that began before a clear isn't cached after it (#1252 review)"
     mockFindPublic.mockResolvedValueOnce([publicRow()]);
     await SiteConfigService.getSiteConfig();
     expect(mockFindPublic).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ── #1183 — the plan facts the pricing page shows ────────────────────
+
+describe("plan facts (#1183)", () => {
+  it("lists each feature's models as Billing does, without retirement dates", async () => {
+    mockFindPublic.mockResolvedValue([
+      publicRow({ allowedModels: { agent: ["claude-haiku-4-5-20251001"] } }),
+    ]);
+    const [tier] = (await SiteConfigService.getSiteConfig()).tiers;
+    const billing = AiModelSelectionService.tierModels({
+      agent: ["claude-haiku-4-5-20251001"],
+    });
+    expect(tier.models).toEqual(
+      billing.map(({ role, models }) => ({
+        role,
+        models: models.map(({ modelId, displayName, provider }) => ({
+          modelId,
+          displayName,
+          provider,
+        })),
+      }))
+    );
+    expect(tier.models[0].models.map((m) => m.displayName)).toEqual([
+      "Claude Sonnet 4.6",
+      "Claude Haiku 4.5",
+    ]);
+  });
+
+  it("reads seats and agent turns from the row, null as unlimited", async () => {
+    mockFindPublic.mockResolvedValue([
+      publicRow({
+        maxSeats: null,
+        agentTurnsPerMin: null,
+        agentTurnsPerDay: 75,
+      }),
+    ]);
+    const [tier] = (await SiteConfigService.getSiteConfig()).tiers;
+    expect(tier.seats).toBeNull();
+    expect(tier.agentTurns).toEqual({ perMin: null, perDay: 75 });
+  });
+
+  it("offers no own provider accounts without the plan's entitlement", async () => {
+    mockFindPublic.mockResolvedValue([
+      publicRow({ byoModelCredentials: false }),
+    ]);
+    const [tier] = (await SiteConfigService.getSiteConfig()).tiers;
+    expect(tier.ownProviderAccounts).toEqual([]);
+  });
+
+  it("offers none when the install's policy is off, whatever the plan", async () => {
+    setAiConfigForTesting(
+      resolveAiConfig({
+        AI_BYO_POLICY: JSON.stringify({
+          enabled: false,
+          connectionTypes: ["anthropic"],
+        }),
+      }).config
+    );
+    mockFindPublic.mockResolvedValue([
+      publicRow({ byoModelCredentials: true }),
+    ]);
+    const [tier] = (await SiteConfigService.getSiteConfig()).tiers;
+    expect(tier.ownProviderAccounts).toEqual([]);
   });
 });

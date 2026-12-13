@@ -446,6 +446,28 @@ describe("describe", () => {
   });
 });
 
+describe("ownProviders: who may use their own account (#1181, #1183)", () => {
+  it("is the install's providers when the plan includes it", () => {
+    expect(AiModelSelectionService.ownProviders(true)).toEqual(["anthropic"]);
+  });
+
+  it("is empty when the plan doesn't include it", () => {
+    expect(AiModelSelectionService.ownProviders(false)).toEqual([]);
+  });
+
+  it("is empty when the install's policy is off, whatever the plan", () => {
+    setAiConfigForTesting(
+      resolveAiConfig({
+        AI_BYO_POLICY: JSON.stringify({
+          enabled: false,
+          connectionTypes: ["anthropic"],
+        }),
+      }).config
+    );
+    expect(AiModelSelectionService.ownProviders(true)).toEqual([]);
+  });
+});
+
 describe("tierModels: what a plan card lists (#1180)", () => {
   it("gives every feature its default first, then what the plan adds", () => {
     const models = AiModelSelectionService.tierModels({
