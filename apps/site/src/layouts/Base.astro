@@ -9,6 +9,7 @@
  */
 import "../styles/tokens.css";
 import "../styles/global.css";
+import { serializeJsonLd } from "../lib/json-ld";
 import { themeHeadScript } from "../lib/theme-toggle";
 
 export interface Props {
@@ -83,7 +84,7 @@ const ogImage = new URL("/og-default.png", Astro.site).href;
         <script
           is:inline
           type="application/ld+json"
-          set:html={JSON.stringify(item)}
+          set:html={serializeJsonLd(item)}
         />
       ))
     }
