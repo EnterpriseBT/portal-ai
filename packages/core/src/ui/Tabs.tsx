@@ -13,6 +13,14 @@ export interface TabPanelProps {
   index: number;
   value: number;
   className?: string;
+  /**
+   * Render the panel's content while it's hidden (default `true`), so state
+   * held inside it survives a tab switch. `false` renders only the active
+   * panel's content (#1292): a long tabbed view then mounts one tab, not all
+   * of them. The panel element itself always renders, since its tab's
+   * `aria-controls` points at it.
+   */
+  keepMounted?: boolean;
   [key: `data-${string}`]: string;
 }
 
@@ -102,7 +110,7 @@ export const Tab = React.forwardRef<HTMLDivElement, TabProps>(
 );
 
 export const TabPanel = React.forwardRef<HTMLDivElement, TabPanelProps>(
-  ({ children, value, index, ...props }, ref) => {
+  ({ children, value, index, keepMounted = true, ...props }, ref) => {
     const active = value === index;
     return (
       <Box
@@ -113,7 +121,7 @@ export const TabPanel = React.forwardRef<HTMLDivElement, TabPanelProps>(
         aria-labelledby={`tab-${index}`}
         {...props}
       >
-        <Box padding={2}>{children}</Box>
+        {(active || keepMounted) && <Box padding={2}>{children}</Box>}
       </Box>
     );
   }

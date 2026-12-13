@@ -565,6 +565,18 @@ describe("HelpView container", () => {
     // Header.
     expect(screen.getByRole("heading", { name: "Help" })).toBeInTheDocument();
   });
+
+  // #1292: only the open tab's content renders, so a mount doesn't build
+  // every glossary, FAQ and troubleshooting entry.
+  it("renders only the open tab's content", async () => {
+    const { GLOSSARY_ENTRIES } = await import("@portalai/core/content");
+    render(<HelpView />);
+    expect(screen.getByText("Connect a data source")).toBeInTheDocument();
+    expect(
+      screen.queryByText(GLOSSARY_ENTRIES[0].term, { exact: true })
+    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("tabpanel", { hidden: true })).toHaveLength(5);
+  });
 });
 
 // ── 5.1c — Entry anchors (#365) ─────────────────────────────────────
