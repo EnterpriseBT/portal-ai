@@ -265,6 +265,14 @@ if (!pricing) {
   // #1183: every card states its plan's agent-turn caps from the snapshot.
   const turns = (pricing.html.match(/<dt[^>]*>Agent turns<\/dt>/g) ?? [])
     .length;
+  // #1183: each card's full lists live in its details dialog.
+  const dialogs = (pricing.html.match(/<dialog\b[^>]*\bpopover\b/g) ?? [])
+    .length;
+  if (dialogs < cards) {
+    fail(
+      `/pricing/: ${cards} cards but only ${dialogs} plan-details dialogs — a card can't show its toolpacks and models`
+    );
+  }
   if (turns < cards) {
     fail(
       `/pricing/: ${cards} cards but only ${turns} agent-turn rows — a tier rendered without its plan facts`

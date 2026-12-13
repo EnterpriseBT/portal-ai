@@ -9,11 +9,17 @@
 
 import type { PublicSiteTier } from "@portalai/core/contracts";
 import {
+  AI_PROVIDER_NAMES,
+  type AiConnectionType,
+} from "@portalai/core/registries";
+import {
   formatAgentTurns,
   formatProviderNames,
   formatRoleModels,
   formatSeats,
 } from "@portalai/core/utils";
+
+import { packLabel } from "./pack-label.js";
 
 export interface PlanRow {
   label: string;
@@ -27,14 +33,22 @@ export interface PlanRows {
   agentModels: PlanRow | null;
   /** Which providers the plan lets an org use its own account with. */
   ownAccount: PlanRow;
-  /** One row per AI feature, for the "Show models" disclosure. */
+  /** The same providers by id, so each can show its mark. */
+  ownProviders: { provider: AiConnectionType; name: string }[];
+  /** One row per AI feature, for the plan's details dialog. */
   allModels: PlanRow[];
+  /** The plan's toolpacks, in its order, for the details dialog. */
+  toolpacks: { slug: string; label: string }[];
 }
 
 export function planRows(
   tier: Pick<
     PublicSiteTier,
-    "seats" | "agentTurns" | "models" | "ownProviderAccounts"
+    | "seats"
+    | "agentTurns"
+    | "models"
+    | "ownProviderAccounts"
+    | "builtinToolpacks"
   >
 ): PlanRows {
   const allModels = formatRoleModels(tier.models);
@@ -53,6 +67,14 @@ export function planRows(
       label: "Your own AI provider account",
       value: providers.length > 0 ? providers.join(", ") : "Not included",
     },
+    ownProviders: [...new Set(tier.ownProviderAccounts)].map((provider) => ({
+      provider,
+      name: AI_PROVIDER_NAMES[provider],
+    })),
     allModels,
+    toolpacks: tier.builtinToolpacks.map((slug) => ({
+      slug,
+      label: packLabel(slug),
+    })),
   };
 }

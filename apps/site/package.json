@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.0",
+    "@mui/icons-material": "^7.3.7",
     "@portalai/core": "*",
     "astro": "^7.4.3",
     "cookie": "^2.0.1",

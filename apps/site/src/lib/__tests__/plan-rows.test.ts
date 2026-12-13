@@ -57,6 +57,22 @@ describe("planRows", () => {
     expect(rows[0].value).toContain("Claude Opus 4.8");
   });
 
+  it("lists each toolpack by its registry name, in the plan's order", () => {
+    const plus = bySlug("plus");
+    const packs = planRows(plus).toolpacks;
+    expect(packs.map((p) => p.slug)).toEqual(plus.builtinToolpacks);
+    expect(packs.find((p) => p.slug === "rbac_management")?.label).toBe(
+      "Access & Roles"
+    );
+  });
+
+  it("keeps the own-account providers' ids so each can show its mark", () => {
+    expect(planRows(bySlug("plus")).ownProviders).toEqual([
+      { provider: "anthropic", name: "Anthropic" },
+    ]);
+    expect(planRows(bySlug("standard")).ownProviders).toEqual([]);
+  });
+
   it("has no agent row for a plan listing no agent models", () => {
     const tier = { ...bySlug("standard"), models: [] };
     expect(planRows(tier).agentModels).toBeNull();

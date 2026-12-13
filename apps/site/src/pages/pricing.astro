@@ -2,8 +2,9 @@
 import Page from "../layouts/Page.astro";
 import { siteConfig, siteUrl, appUrl } from "../lib/site-context.js";
 import { orderedTiers, formatPrice } from "../lib/site-config.js";
-import { packLabel, planFeatures } from "../lib/pack-label.js";
+import { planFeatures } from "../lib/pack-label.js";
 import { planRows } from "../lib/plan-rows.js";
+import { packIcon, providerMark } from "../lib/site-icons.js";
 import {
   breadcrumbLd,
   softwareApplicationLd,
@@ -26,6 +27,11 @@ const jsonLd = [
   softwareApplicationLd(siteUrl, siteConfig),
   faqPageLd(),
 ];
+
+/** #1183: a contact plan is set per deal, so it names what one can include
+ *  rather than one deal's models. */
+const CONTACT_MODELS_LINE =
+  "Every model we offer for every AI feature, your own AI provider accounts, or, on an install in your own cloud, models you host inside your cluster.";
 
 /** `null` credits mean unlimited, not zero — the distinction is the plan. */
 const credit = (value: number | null) =>
@@ -96,45 +102,34 @@ const credit = (value: number | null) =>
             {/* #1183: a contact plan is set per deal, so its card names what
               it can include rather than one deal's models. */}
             {tier.cta === "contact" ? (
-              <p class="muted">
-                Every model we offer for every AI feature, your own AI provider
-                accounts, or, on an install in your own cloud, models you host
-                inside your cluster.{" "}
-                <a href="/features/#self-hosted">Running in your own cloud</a>
-              </p>
+              <p class="muted">{CONTACT_MODELS_LINE}</p>
             ) : (
-              <>
-                <dl class="models">
-                  {rows.agentModels && (
-                    <div>
-                      <dt>{rows.agentModels?.label}</dt>
-                      <dd>{rows.agentModels?.value}</dd>
-                    </div>
-                  )}
+              <dl class="models">
+                {rows.agentModels && (
                   <div>
-                    <dt>{rows.ownAccount.label}</dt>
-                    <dd>{rows.ownAccount.value}</dd>
+                    <dt>{rows.agentModels.label}</dt>
+                    <dd>{rows.agentModels.value}</dd>
                   </div>
-                </dl>
-                <details class="all-models">
-                  <summary>Show models for every AI feature</summary>
-                  <dl class="models">
-                    {rows.allModels.map((row) => (
-                      <div>
-                        <dt>{row.label}</dt>
-                        <dd>{row.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </details>
-              </>
+                )}
+                <div>
+                  <dt>{rows.ownAccount.label}</dt>
+                  <dd>
+                    {rows.ownProviders.length > 0 ? (
+                      <ul class="providers">
+                        {rows.ownProviders.map((p) => (
+                          <li>
+                            <Fragment set:html={providerMark(p.provider)} />
+                            {p.name}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      rows.ownAccount.value
+                    )}
+                  </dd>
+                </div>
+              </dl>
             )}
-
-            <p class="muted">
-              {tier.builtinToolpacks.length > 0
-                ? `Toolpacks: ${tier.builtinToolpacks.map(packLabel).join(", ")}`
-                : "Core workspace only"}
-            </p>
 
             {planFeatures(tier).length > 0 && (
               <ul class="features">
@@ -143,6 +138,82 @@ const credit = (value: number | null) =>
                 ))}
               </ul>
             )}
+
+            {/* #1183: the full lists grow with the catalog, so they live in
+              a dialog the card opens. The popover API opens it with no
+              script (the site ships none); Escape and a click outside close
+              it, and focus returns to the button. */}
+            <button
+              type="button"
+              class="link-button"
+              popovertarget={`plan-${tier.slug}`}
+            >
+              View plan details
+            </button>
+            <dialog
+              id={`plan-${tier.slug}`}
+              popover
+              class="plan-dialog"
+              aria-labelledby={`plan-${tier.slug}-title`}
+            >
+              <div class="plan-dialog__header">
+                <h3 id={`plan-${tier.slug}-title`}>
+                  {tier.displayName} plan details
+                </h3>
+                <button
+                  type="button"
+                  class="plan-dialog__close"
+                  popovertarget={`plan-${tier.slug}`}
+                  popovertargetaction="hide"
+                  aria-label="Close"
+                >
+                  ×
+                </button>
+              </div>
+
+              <h4>Toolpacks</h4>
+              {rows.toolpacks.length > 0 ? (
+                <ul class="chips">
+                  {rows.toolpacks.map((pack) => (
+                    <li class="chip">
+                      <Fragment set:html={packIcon(pack.slug)} />
+                      {pack.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p class="muted">Core workspace only</p>
+              )}
+
+              <h4>AI models</h4>
+              {tier.cta === "contact" ? (
+                <p class="muted">{CONTACT_MODELS_LINE}</p>
+              ) : (
+                <>
+                  <dl class="models">
+                    {rows.allModels.map((row) => (
+                      <div>
+                        <dt>{row.label}</dt>
+                        <dd>{row.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <h4>{rows.ownAccount.label}</h4>
+                  {rows.ownProviders.length > 0 ? (
+                    <ul class="providers">
+                      {rows.ownProviders.map((p) => (
+                        <li>
+                          <Fragment set:html={providerMark(p.provider)} />
+                          {p.name}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p class="muted">{rows.ownAccount.value}</p>
+                  )}
+                </>
+              )}
+            </dialog>
 
             <div class="card__spacer" />
 
@@ -230,13 +301,104 @@ const credit = (value: number | null) =>
       font-weight: var(--font-weight-medium);
     }
 
-    .all-models {
-      margin-block-end: calc(var(--space-unit) * 2);
+    .providers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: calc(var(--space-unit) * 0.5) calc(var(--space-unit) * 1.5);
+      margin: 0;
+      padding: 0;
+      list-style: none;
     }
 
-    .all-models summary {
+    .providers li {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--space-unit) * 0.5);
+    }
+
+    .providers :global(.mark) {
+      width: 1.1em;
+      height: 1.1em;
+      flex: none;
+    }
+
+    .link-button {
+      align-self: flex-start;
+      margin-block-end: calc(var(--space-unit) * 2);
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--color-primary-main);
+      font: inherit;
+      text-decoration: underline;
       cursor: pointer;
-      margin-block-end: var(--space-unit);
+    }
+
+    .plan-dialog {
+      width: min(36rem, calc(100% - var(--space-unit) * 4));
+      max-height: 85vh;
+      overflow: auto;
+      padding: calc(var(--space-unit) * 3);
+      border: 1px solid var(--color-divider);
+      border-radius: var(--radius-base);
+      background: var(--color-background-paper);
+      color: var(--color-text-primary);
+    }
+
+    .plan-dialog::backdrop {
+      background: rgb(0 0 0 / 45%);
+    }
+
+    .plan-dialog__header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--space-unit);
+    }
+
+    .plan-dialog__header h3 {
+      margin: 0;
+    }
+
+    .plan-dialog h4 {
+      margin: calc(var(--space-unit) * 2.5) 0 var(--space-unit);
+    }
+
+    .plan-dialog__close {
+      padding: 0 calc(var(--space-unit) * 0.75);
+      border: 1px solid var(--color-divider);
+      border-radius: var(--radius-base);
+      background: none;
+      color: var(--color-text-primary);
+      font-size: 1.25rem;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-unit);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: calc(var(--space-unit) * 0.5);
+      padding: calc(var(--space-unit) * 0.375) calc(var(--space-unit) * 1.25);
+      border: 1px solid var(--color-divider);
+      border-radius: 999px;
+      font-size: 0.875rem;
+    }
+
+    .chip :global(.icon) {
+      width: 1.15em;
+      height: 1.15em;
+      flex: none;
+      fill: currentColor;
     }
   </style>
 </Page>
