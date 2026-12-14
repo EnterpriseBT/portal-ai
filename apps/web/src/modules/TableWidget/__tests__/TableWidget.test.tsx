@@ -538,11 +538,12 @@ describe("TableWidget paging a handle (#1267)", () => {
     expect(lastParams()).toEqual({ offset: 100, limit: 100 });
   });
 
-  // #1267 adversarial walk: a cursor page refused for a reason the pager
-  // doesn't know (the view's sort column removed mid-walk) says so, in the
-  // server's words, and offers Retry.
-  it("says when a cursor page fails, and offers Retry", () => {
-    serve({
+  // #1267 adversarial walk: a cursor page refused for good (the view's sort
+  // column removed mid-walk) showed the page before under the failed page's
+  // range, with a Retry that could never succeed. The pager now stays on the
+  // page it shows, says why, and offers no Retry; Next asks again.
+  it("stays on the page shown when a page is refused, without Retry", () => {
+    const { refetch } = serve({
       "cursor:c2": {
         code: "PORTAL_SQL_FORBIDDEN",
         status: 400,
@@ -553,10 +554,14 @@ describe("TableWidget paging a handle (#1267)", () => {
     next();
     next();
     expect(lastParams()).toEqual({ cursor: "c2", limit: 100 });
+    expect(screen.getByText("row 100")).toBeInTheDocument();
+    expect(screen.getByText("101–200 of 250")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "unknown column: c_name"
     );
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    next();
+    expect(refetch).toHaveBeenCalled();
   });
 
   it("starts again at page one when the page size changes", async () => {
@@ -602,7 +607,7 @@ describe("TableWidget paging a handle (#1267)", () => {
     }
   );
 
-  it("keeps the rows and offers Retry for a 422 that isn't lost access", () => {
+  it("keeps the rows, says why and offers no Retry for a 422 that isn't lost access", () => {
     serve({
       "offset:100": {
         code: "PORTAL_SQL_SOMETHING_ELSE",
@@ -613,7 +618,9 @@ describe("TableWidget paging a handle (#1267)", () => {
     render(<TableWidget content={HANDLE} />);
     next();
     expect(screen.getByText("row 0")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(screen.getByText("1–100 of 250")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Not this time.");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
   // #1267 review: a fresh run can be shorter than the page the reader was on.
@@ -633,13 +640,18 @@ describe("TableWidget paging a handle (#1267)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("offers Retry for a page that failed otherwise", () => {
+  it.each([
+    ["INTERNAL", 500],
+    ["API_RATE_LIMITED", 429],
+    ["NETWORK_ERROR", 0],
+  ])("offers Retry for a page that may load next time (%s)", (code, status) => {
     const { refetch } = serve({
-      "offset:100": { code: "INTERNAL", status: 500, message: "Boom" },
+      "offset:100": { code, status, message: "Boom" },
     });
     render(<TableWidget content={HANDLE} />);
     next();
     expect(screen.getByText("row 0")).toBeInTheDocument();
+    expect(screen.getByText("1–100 of 250")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(refetch).toHaveBeenCalled();
   });

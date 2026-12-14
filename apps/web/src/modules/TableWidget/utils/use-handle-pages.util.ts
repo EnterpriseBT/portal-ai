@@ -19,8 +19,12 @@ export type HandlePageFailure =
   /** Lost access: the table drops its rows and gives the server's reason
    *  (#1038), e.g. that a pin's definer can no longer read the data. */
   | { kind: "access"; message: string }
-  /** Anything else: the same page may be retried. */
-  | { kind: "retryable"; message: string };
+  /** A server error, a rate limit or a dropped connection: the same page
+   *  may load next time, so the table offers Retry. */
+  | { kind: "retryable"; message: string }
+  /** Any other refusal: asking again won't help, so there's no Retry (Next
+   *  still asks again). */
+  | { kind: "refused"; message: string };
 
 export interface HandlePages {
   /** The rows on screen: the page asked for, or the last one that arrived
@@ -61,10 +65,11 @@ function classify(error: ApiError): HandlePageFailure {
       message: serverErrorMessage(error, "You can no longer read this result."),
     };
   }
-  return {
-    kind: "retryable",
-    message: serverErrorMessage(error, "This page didn't load."),
-  };
+  const message = serverErrorMessage(error, "This page didn't load.");
+  // Status 0 is a dropped connection or a timeout.
+  const mayPass =
+    error.status === 0 || error.status === 429 || error.status >= 500;
+  return { kind: mayPass ? "retryable" : "refused", message };
 }
 
 /**
@@ -80,6 +85,9 @@ export function useHandlePages(handleId: string | null): HandlePages {
   const [rowsPerPage, setRowsPerPage] = useState(HANDLE_PAGE_SIZE);
   const [cursors, setCursors] = useState<Record<number, string>>({});
   const [shown, setShown] = useState<HandleSnapshotPayload | null>(null);
+  // The page the rows on screen belong to: while a page fails, the pager
+  // shows this one, so its range matches its rows.
+  const [shownPage, setShownPage] = useState(0);
 
   const saved = shown?.total;
   const offset = page * rowsPerPage;
@@ -103,6 +111,7 @@ export function useHandlePages(handleId: string | null): HandlePages {
   const arrived = query.isPlaceholderData ? undefined : query.data;
   if (arrived && arrived !== shown) {
     setShown(arrived);
+    setShownPage(page);
     const next = arrived.nextCursor;
     if (next && cursors[page + 1] !== next) {
       setCursors({ ...cursors, [page + 1]: next });
@@ -119,6 +128,7 @@ export function useHandlePages(handleId: string | null): HandlePages {
     setHandledError(query.error);
     setCursors({});
     setPage(0);
+    setShownPage(0);
   }
 
   const failure =
@@ -133,15 +143,26 @@ export function useHandlePages(handleId: string | null): HandlePages {
       shown.offset + shown.rows.length >= shown.total
     : false;
 
+  // A failed page leaves the page before it on screen; the pager says so.
+  const failedPage =
+    failure?.kind === "retryable" || failure?.kind === "refused";
   const paging: DataTableBlockPaging = {
     total,
-    page,
+    page: failedPage && shown ? shownPage : page,
     rowsPerPage,
-    onPageChange: setPage,
+    onPageChange: (next) => {
+      // Asking for the page that failed again tries it again.
+      if (failedPage && next === page) {
+        void query.refetch();
+        return;
+      }
+      setPage(next);
+    },
     onRowsPerPageChange: (next) => {
       setRowsPerPage(next);
       setCursors({});
       setPage(0);
+      setShownPage(0);
     },
     loading: query.isFetching,
     totalIsLowerBound: truncated && shown?.matchedCountExact !== true,

@@ -27,7 +27,7 @@ This spec pins the contract for [#1267](https://github.com/EnterpriseBT/portal-a
 8. **Failures (from the PRD):**
    - an expired handle is renewed through the widget's existing refresh, and paging resumes at the same offset or cursor;
    - lost access ends the table: rows never outlive the reader's access (#1038). A portal table's page answers the expired-handle 404 for a stale reference, its renewal is refused, and it shows "This result is no longer available to you."; a page refused outright (403, `PERMISSION_DENIED`, `PORTAL_RESULT_*`) drops the rows and gives the server's reason, so a pin manager still reads whose access ended. Amended after the smoke walk and its review;
-   - a failed page keeps its rows and offers Retry.
+   - a failed page keeps the rows on screen, and the pager stays on their page. A server error, rate limit or dropped connection offers Retry; any other refusal says why without Retry, and Next asks again (amended after the adversarial walk, where a removed sort column left a Retry that could never succeed).
 
 ## Scope
 
@@ -252,7 +252,8 @@ New `ApiCode`s: `PORTAL_SQL_INVALID_QUERY`, `PORTAL_SQL_HANDLE_CURSOR_INVALID`, 
     |---|---|
     | `READ_HANDLE_EXPIRED` | The widget's refresh runs, then the same page is requested again. The line "Rows now come from a fresh run." is shown under the table. |
     | `403`, `404` or `422` `PORTAL_RESULT_*` | The rows stay. `serverErrorMessage` is shown in a `StatusMessage` error, and Next is disabled. |
-    | Anything else | The rows stay. An error `StatusMessage` is shown with a **Retry** button for that page. |
+    | 5xx, 429 or no response (status 0) | The rows stay, and the pager stays on their page. An error `StatusMessage` is shown with a **Retry** button for the failed page. |
+    | Any other refusal | The same, without Retry: asking again won't help. Next asks again. |
 - **D3Widget:** once rendering completes with `truncated`, it shows `PartialDataNotice` (`surface: "chart"`, `shown = rowCount`). The transient "Rendering X of Y" stays.
 - **MapWidget:** the inline cap caption (`:265-271`, `:819-826`) becomes `PartialDataNotice` (`surface: "map"`). The tile notices are unchanged.
 - **VisualDataTable:** the caption from `dataCapNote` becomes `PartialDataNotice` (`surface: "data"`). `data-cap-note.util.ts` and its test are deleted.
@@ -307,8 +308,8 @@ Run from each package with `npm run test:unit` / `npm run test:integration`, nev
   - rows-per-page change resets to page 0;
   - the not-continuable notice on the last saved page;
   - expired → refresh → same page with the fresh-run line;
-  - a lost-access refusal drops the rows and shows the server's reason; another 422 keeps the rows and offers Retry;
-  - error + Retry;
+  - a lost-access refusal drops the rows and shows the server's reason; another 4xx keeps the rows, stays on their page and offers no Retry;
+  - error + Retry for 5xx/429/status 0, error alone otherwise, the pager on the page shown;
   - axe (≈ 10).
 - `D3Widget.test.tsx` and `MapWidget.test.tsx`: the notice when truncated, and none otherwise (≈ 4).
 - `VisualDataTable.test.tsx`: the notice replaces the caption (≈ 2).
@@ -325,7 +326,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration`, nev
 - [ ] Every table, chart, map and Show data view that shows fewer rows than its result has states the shown count and the true total ("at least" when inexact), and announces it. No view of a truncated result lacks it.
 - [ ] A table result over 100,000 rows with a plain ORDER BY and a `_record_id`/`id` column pages from row 1 to the last row, with nothing repeated or skipped, including when rows are inserted between pages.
 - [ ] A result that can't continue pages its saved copy, and its last page says the rest can't be paged here.
-- [ ] An expired handle resumes at the same page. Lost access ends the table, with "This result is no longer available to you." or the server's reason (#1038). A failed page offers Retry.
+- [ ] An expired handle resumes at the same page. Lost access ends the table, with "This result is no longer available to you." or the server's reason (#1038). A failed page keeps the page shown; Retry is offered where retrying can help.
 - [ ] Paging past the cap is limited per user (429 `PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED`) and is never metered.
 - [ ] On a later turn the agent reads "the first N of M rows (capped…)" for a capped result, and the four tool descriptions tell it to compute figures in SQL.
 - [ ] No envelope, contract or UI mentions `sampled`, and the FAQ and glossary no longer claim every row is shown.

@@ -223,7 +223,7 @@ The sentence and the component every surface will use. Nothing renders them yet.
    - the not-continuable notice on the last saved page;
    - expired → refresh → the same page, with the fresh-run line;
    - a lost-access refusal drops the rows and shows the server's reason; another 422 stays retryable (amended after the smoke walk, #1038);
-   - error + Retry;
+   - error + Retry for 5xx/429/status 0, error alone otherwise, the pager on the page shown (amended after the adversarial walk);
    - axe in each state.
 
    Run them; they fail.
