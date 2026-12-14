@@ -44,6 +44,15 @@ export interface DataTableBlockPaging {
   onRowsPerPageChange: (rowsPerPage: number) => void;
   /** A page is loading: the table reports `aria-busy`. */
   loading?: boolean;
+  /** #1267: `total` is a lower bound; the label reads "of at least N". */
+  totalIsLowerBound?: boolean;
+  /** #1267: pages from this index on are reached only by Next (they lie past
+   *  the saved rows), so Last is hidden when the final page is among them.
+   *  Absent ⇒ every page can be jumped to. */
+  sequentialFrom?: number;
+  /** #1267: whether a next page exists, overriding the count (false at the
+   *  end of a result whose total is a lower bound). */
+  hasNext?: boolean;
 }
 
 export interface DataTableBlockProps {
@@ -120,10 +129,25 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
     setPage(0);
   };
 
+  const lastPage = paging
+    ? Math.max(Math.ceil(paging.total / paging.rowsPerPage) - 1, 0)
+    : 0;
+  // A lower-bound total may be passed by the pages Next reaches.
+  const pagingCount = paging
+    ? Math.max(
+        paging.total,
+        (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
+      )
+    : 0;
+  const showLast =
+    paging != null &&
+    (paging.sequentialFrom === undefined || lastPage < paging.sequentialFrom);
+  const lowerBound = paging?.totalIsLowerBound ? "at least " : "";
+
   const pagination = (
     <TablePagination
       component="div"
-      count={paging ? paging.total : sortedRows.length}
+      count={paging ? pagingCount : sortedRows.length}
       page={paging ? paging.page : page}
       onPageChange={handleChangePage}
       rowsPerPage={paging ? paging.rowsPerPage : rowsPerPage}
@@ -132,12 +156,17 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
       // A server-paged result can run to 100,000 rows: its ends are a click
       // away, not a thousand (#796).
       showFirstButton={paging != null}
-      showLastButton={paging != null}
+      showLastButton={showLast}
+      slotProps={
+        paging?.hasNext !== undefined
+          ? { actions: { nextButton: { disabled: !paging.hasNext } } }
+          : undefined
+      }
       // A server total runs to six figures; group its digits.
       labelDisplayedRows={
         paging
-          ? ({ from, to, count }) =>
-              `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${count.toLocaleString("en-US")}`
+          ? ({ from, to }) =>
+              `${from.toLocaleString("en-US")}–${to.toLocaleString("en-US")} of ${lowerBound}${paging.total.toLocaleString("en-US")}`
           : undefined
       }
       data-testid="table-pagination"

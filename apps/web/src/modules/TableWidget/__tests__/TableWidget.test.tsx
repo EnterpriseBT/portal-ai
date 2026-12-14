@@ -33,13 +33,29 @@ const rows = [
   { name: "Cedar Flat", acres: 388 },
 ];
 
+/** A whole page of a handle, as the route answers it (#1267). */
+const pageOf = (over: Record<string, unknown> = {}) => ({
+  rows,
+  total: rows.length,
+  offset: 0,
+  limit: 100,
+  range: { from: 1, to: rows.length },
+  truncated: false,
+  continuable: false,
+  nextCursor: null,
+  ...over,
+});
+const SMALL_PAGE = pageOf();
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockUseWidgetRefresh.mockReturnValue({ ...REFRESH_IDLE });
   mockHandleSnapshot.mockReturnValue({
-    data: { rows },
-    isLoading: false,
+    data: SMALL_PAGE,
+    isPlaceholderData: false,
+    isFetching: false,
     error: null,
+    refetch: jest.fn(),
   });
 });
 
@@ -110,26 +126,81 @@ describe("TableWidgetUI", () => {
     expect(screen.queryByRole("button", { name: "Refresh table" })).toBeNull();
   });
 
-  it("renders the row-cap notice when fewer rows arrived than matched", () => {
+  // #1267: the table pages every row it can; it says when it can't.
+  const PAGING = {
+    total: 1_234_567,
+    page: 0,
+    rowsPerPage: 100,
+    onPageChange: jest.fn(),
+    onRowsPerPageChange: jest.fn(),
+  };
+
+  it("pages on the server, with the notice's line reserved", () => {
+    render(<TableWidgetUI columns={["name"]} rows={rows} paging={PAGING} />);
+    expect(screen.getByText("1–100 of 1,234,567")).toBeInTheDocument();
+    expect(
+      screen.getByTestId("table-widget-partial-notice")
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("table-search")).toBeNull();
+  });
+
+  it("says when the table can't page past its saved rows", async () => {
+    const note =
+      "Showing the first 100,000 of 1,234,567 rows. The rest can't be paged here.";
+    const { container } = render(
+      <TableWidgetUI
+        columns={["name"]}
+        rows={rows}
+        paging={PAGING}
+        partialNote={note}
+      />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(note);
+    await expectNoAxeViolations(container);
+  });
+
+  it("shows a page error with Retry, keeping the rows", async () => {
+    const onRetryPage = jest.fn();
+    const { container } = render(
+      <TableWidgetUI
+        columns={["name"]}
+        rows={rows}
+        paging={PAGING}
+        pageError="This page didn't load."
+        onRetryPage={onRetryPage}
+      />
+    );
+    expect(screen.getByText("North Ridge")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This page didn't load."
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryPage).toHaveBeenCalled();
+    await expectNoAxeViolations(container);
+  });
+
+  it("offers no Retry when the page can't be tried again", () => {
     render(
       <TableWidgetUI
         columns={["name"]}
         rows={rows}
-        rowCount={50_000}
-        matchedCount={50_000}
-        matchedCountExact
+        paging={PAGING}
+        pageError="You don't have permission to read this."
       />
     );
-    const notice = screen.getByTestId("query-result-row-cap-notice");
-    expect(notice).toHaveTextContent(/Showing the first 2 of 50,000 rows/);
-    // The three load-bearing clauses from #277 survive the move.
-    expect(notice).toHaveTextContent(/sort and search only cover/);
-    expect(notice).toHaveTextContent(/ask for it in the query/);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 
-  it("renders no row-cap notice when every row is present", () => {
-    render(<TableWidgetUI columns={["name"]} rows={rows} rowCount={2} />);
-    expect(screen.queryByTestId("query-result-row-cap-notice")).toBeNull();
+  it("says the rows now come from a fresh run", () => {
+    render(<TableWidgetUI columns={["name"]} rows={rows} renewed />);
+    expect(screen.getByTestId("table-widget-renewed")).toHaveTextContent(
+      "Rows now come from a fresh run."
+    );
+  });
+
+  it("searches and sorts in hand without paging", () => {
+    render(<TableWidgetUI columns={["name"]} rows={rows} />);
+    expect(screen.queryByTestId("table-widget-partial-notice")).toBeNull();
   });
 
   it("renders the codegen-fallback message when present", () => {
@@ -336,5 +407,211 @@ describe("TableWidget", () => {
       <TableWidget content={{ type: "data-table", columns: ["name"], rows }} />
     );
     expect(screen.queryByRole("button", { name: "Refresh table" })).toBeNull();
+  });
+});
+
+// ── Paging a handle (#1267) ─────────────────────────────────────────
+
+describe("TableWidget paging a handle (#1267)", () => {
+  const HANDLE = {
+    type: "data-table",
+    queryHandle: "qh-big",
+    rowCount: 201,
+    schema: [],
+    samplePeek: [],
+    truncated: true,
+    sql: "SELECT * FROM t",
+  };
+  const rowsFrom = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ name: `row ${from + i}` }));
+  // 200 saved rows of a 250-row result, then two pages by cursor.
+  const page = (
+    offset: number,
+    count: number,
+    over: Record<string, unknown> = {}
+  ) =>
+    pageOf({
+      rows: rowsFrom(offset, count),
+      total: 200,
+      offset,
+      range: { from: offset + 1, to: offset + count },
+      truncated: true,
+      matchedCount: 250,
+      matchedCountExact: true,
+      continuable: true,
+      ...over,
+    });
+  const PAGES: Record<string, ReturnType<typeof pageOf>> = {
+    "offset:0": page(0, 100),
+    "offset:100": page(100, 100, { nextCursor: "c2" }),
+    "cursor:c2": page(200, 25, { nextCursor: "c2b" }),
+    "cursor:c2b": page(225, 25),
+    "offset:0:25": page(0, 25, { limit: 25 }),
+  };
+  type Params = { offset?: number; cursor?: string; limit: number };
+  const keyOf = (p: Params) =>
+    p.cursor !== undefined
+      ? `cursor:${p.cursor}`
+      : `offset:${p.offset}${p.limit === 100 ? "" : `:${p.limit}`}`;
+
+  function serve(
+    failures: Record<
+      string,
+      { code: string; status: number; message: string }
+    > = {}
+  ) {
+    const refetch = jest.fn();
+    const results = new Map<string, unknown>();
+    mockHandleSnapshot.mockImplementation((...args: unknown[]) => {
+      const key = keyOf(args[1] as Params);
+      if (!results.has(key)) {
+        const error = failures[key];
+        results.set(
+          key,
+          error
+            ? {
+                data: undefined,
+                isPlaceholderData: false,
+                isFetching: false,
+                error,
+                refetch,
+              }
+            : {
+                data: PAGES[key],
+                isPlaceholderData: false,
+                isFetching: false,
+                error: null,
+                refetch,
+              }
+        );
+      }
+      return results.get(key);
+    });
+    return { refetch };
+  }
+  const lastParams = () =>
+    mockHandleSnapshot.mock.calls[mockHandleSnapshot.mock.calls.length - 1]![1];
+  const next = () =>
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+  const previous = () =>
+    fireEvent.click(screen.getByRole("button", { name: /previous page/i }));
+
+  it("pages the saved rows by offset, then the rest by cursor, to the last row", async () => {
+    serve();
+    const { container } = render(<TableWidget content={HANDLE} />);
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+    expect(screen.getByText("1–100 of 250")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+
+    next();
+    expect(lastParams()).toEqual({ offset: 100, limit: 100 });
+    expect(screen.getByText("row 100")).toBeInTheDocument();
+
+    next();
+    expect(lastParams()).toEqual({ cursor: "c2", limit: 100 });
+    expect(screen.getByText("row 200")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /next page/i })).toBeEnabled();
+  });
+
+  it("goes back past the saved rows with the cursor it kept", () => {
+    serve();
+    PAGES["cursor:c2"] = page(200, 25, { nextCursor: "c2b", limit: 100 });
+    render(<TableWidget content={HANDLE} />);
+    next();
+    next();
+    expect(screen.getByText("row 200")).toBeInTheDocument();
+    previous();
+    expect(lastParams()).toEqual({ offset: 100, limit: 100 });
+    next();
+    expect(lastParams()).toEqual({ cursor: "c2", limit: 100 });
+  });
+
+  it("hides Last, whose page lies past the saved rows", () => {
+    serve();
+    render(<TableWidget content={HANDLE} />);
+    expect(screen.queryByRole("button", { name: /last page/i })).toBeNull();
+  });
+
+  it("starts again at page one when the page size changes", async () => {
+    serve();
+    render(<TableWidget content={HANDLE} />);
+    next();
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(await screen.findByRole("option", { name: "25" }));
+    expect(lastParams()).toEqual({ offset: 0, limit: 25 });
+  });
+
+  it("says when the rest can't be paged", () => {
+    PAGES["offset:0"] = page(0, 100, { continuable: false });
+    serve();
+    render(<TableWidget content={HANDLE} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Showing the first 200 of 250 rows. The rest can't be paged here."
+    );
+    PAGES["offset:0"] = page(0, 100);
+  });
+
+  it("keeps the rows and stops paging when access is lost", async () => {
+    serve({
+      "offset:100": {
+        code: "PERMISSION_DENIED",
+        status: 403,
+        message: "You don't have permission to read this view.",
+      },
+    });
+    const { container } = render(<TableWidget content={HANDLE} />);
+    next();
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You don't have permission to read this view."
+    );
+    expect(screen.getByRole("button", { name: /next page/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("offers Retry for a page that failed otherwise", () => {
+    const { refetch } = serve({
+      "offset:100": { code: "INTERNAL", status: 500, message: "Boom" },
+    });
+    render(<TableWidget content={HANDLE} />);
+    next();
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("runs an expired table again once, and says so", async () => {
+    const refresh = jest.fn();
+    mockUseWidgetRefresh.mockReturnValue({
+      ...REFRESH_IDLE,
+      allowed: true,
+      refresh,
+      fresh: {
+        kind: "handle",
+        queryHandle: "qh-big",
+        rowCount: 201,
+        truncated: true,
+        schema: [],
+        samplePeek: [],
+        sql: "SELECT * FROM t",
+      },
+    });
+    serve({
+      "offset:100": {
+        code: "READ_HANDLE_EXPIRED",
+        status: 404,
+        message: "expired",
+      },
+    });
+    render(
+      <TableWidget
+        content={HANDLE}
+        blockRef={{ kind: "message", messageId: "m1", blockIndex: 0 }}
+      />
+    );
+    next();
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("table-widget-renewed")).toBeInTheDocument();
   });
 });

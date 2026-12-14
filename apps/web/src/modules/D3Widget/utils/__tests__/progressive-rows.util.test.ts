@@ -35,6 +35,10 @@ const page = (
   total,
   offset,
   limit: D3_SNAPSHOT_PAGE_SIZE,
+  range: null,
+  truncated: false,
+  continuable: false,
+  nextCursor: null,
 });
 
 /** Serves pages from a fixed total, keyed by the requested offset. */

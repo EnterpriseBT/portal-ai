@@ -5,7 +5,10 @@ import {
 } from "../utils/api.util";
 import { queryKeys } from "./keys";
 import type { QueryOptions } from "./types";
-import type { WidgetRefreshResponse } from "@portalai/core/contracts";
+import type {
+  QueryHandleSnapshotResponse,
+  WidgetRefreshResponse,
+} from "@portalai/core/contracts";
 
 /**
  * Frontend SDK for the portal-sql query-handle endpoints (#85 Phase 3).
@@ -15,11 +18,25 @@ import type { WidgetRefreshResponse } from "@portalai/core/contracts";
  * `visualize_tree` for result sets exceeding `INLINE_ROWS_THRESHOLD`.
  */
 
-export interface HandleSnapshotPayload {
-  rows: Array<Record<string, unknown>>;
-  total: number;
-  offset: number;
-  limit: number;
+/** One page of a handle (#1267): its rows, the saved count (`total`), and
+ *  whether and how to page past the saved rows. */
+export type HandleSnapshotPayload = QueryHandleSnapshotResponse;
+
+/** A page by `offset` within the saved rows, or by the previous page's
+ *  `nextCursor` past them (#1267). */
+export interface HandleSnapshotParams {
+  offset?: number;
+  limit?: number;
+  cursor?: string;
+}
+
+function handleSnapshotUrl(handleId: string, params: HandleSnapshotParams) {
+  const query = new URLSearchParams({
+    limit: String(params.limit ?? 5_000),
+  });
+  if (params.cursor !== undefined) query.set("cursor", params.cursor);
+  else query.set("offset", String(params.offset ?? 0));
+  return `/api/portal-sql/handle/${encodeURIComponent(handleId)}?${query}`;
 }
 
 export const portalSql = {
@@ -30,14 +47,12 @@ export const portalSql = {
    */
   handleSnapshot: (
     handleId: string,
-    params: { offset?: number; limit?: number } = {},
+    params: HandleSnapshotParams = {},
     options?: QueryOptions<HandleSnapshotPayload>
   ) =>
     useAuthQuery<HandleSnapshotPayload>(
       queryKeys.portalSql.handleSnapshot(handleId, params),
-      `/api/portal-sql/handle/${encodeURIComponent(handleId)}?offset=${
-        params.offset ?? 0
-      }&limit=${params.limit ?? 5_000}`,
+      handleSnapshotUrl(handleId, params),
       undefined,
       options
     ),

@@ -340,6 +340,10 @@ describe("D3Widget", () => {
       total: 1_250,
       offset,
       limit: 1_000,
+      range: null,
+      truncated: false,
+      continuable: false,
+      nextCursor: null,
     }));
     const content: D3BlockContent = {
       program: PROGRAM,
@@ -768,6 +772,10 @@ describe("D3Widget data alternative (#796)", () => {
       total: 0,
       offset: 0,
       limit: 1000,
+      range: null,
+      truncated: false,
+      continuable: false,
+      nextCursor: null,
     });
     render(
       <D3Widget

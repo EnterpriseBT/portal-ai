@@ -254,7 +254,7 @@ export const queryKeys = {
     root: ["portalSql"] as const,
     handleSnapshot: (
       handleId: string,
-      params?: { offset?: number; limit?: number }
+      params?: { offset?: number; limit?: number; cursor?: string }
     ) =>
       [
         ...queryKeys.portalSql.root,

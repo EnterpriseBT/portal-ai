@@ -65,7 +65,16 @@ const handleContent: D3BlockContent = {
 beforeEach(() => {
   mockInView = true;
   pageMutate.mockReset();
-  pageMutate.mockResolvedValue({ rows: [], total: 0, offset: 0, limit: 1000 });
+  pageMutate.mockResolvedValue({
+    rows: [],
+    total: 0,
+    offset: 0,
+    limit: 1000,
+    range: null,
+    truncated: false,
+    continuable: false,
+    nextCursor: null,
+  });
   refreshMutate.mockReset();
 });
 

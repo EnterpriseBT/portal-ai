@@ -1,25 +1,28 @@
-import React, { useMemo } from "react";
-import { Alert, Box, CircularProgress, Typography } from "@mui/material";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Box, Button, CircularProgress, Typography } from "@mui/material";
 
-import { DataTableBlock, WidgetFreshnessBar } from "@portalai/core";
+import {
+  DataTableBlock,
+  PartialDataNotice,
+  StatusMessage,
+  WidgetFreshnessBar,
+} from "@portalai/core";
 import {
   DataTableBlockContentSchema,
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
-import {
-  HANDLE_ROW_CAP,
-  TABLE_DISPLAY_ROW_LIMIT,
-} from "@portalai/core/constants";
+import { partialDataNote } from "@portalai/core/utils";
 
-import { sdk } from "../../api/sdk";
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
 import { StoredResultNoticeUI } from "../../components/StoredResultNotice.component";
+import {
+  HANDLE_PAGE_SIZE,
+  useHandlePages,
+} from "./utils/use-handle-pages.util";
 
 import type { BlockRef } from "@portalai/core";
+import type { DataTableBlockPaging } from "@portalai/core/ui";
 import type { DataTableBlockContent } from "@portalai/core/contracts";
-
-/** Snapshot page size for a handle-backed table — matches the prior QRDB. */
-const SNAPSHOT_LIMIT = 5_000;
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
 
@@ -46,6 +49,18 @@ export interface TableWidgetUIProps {
   /** The last refresh failed or was rate-limited (#349). */
   degraded?: boolean;
   onRefresh?: () => void;
+  /** #1267: a handle table pages on the server, through every row it can.
+   *  Absent ⇒ every row is in hand, and the table searches and sorts them. */
+  paging?: DataTableBlockPaging;
+  /** #1267: `partialDataNote` for a table that can't page past its saved
+   *  rows. Its line is reserved whenever the table pages. */
+  partialNote?: string;
+  /** #1267: the page asked for didn't load; the rows shown stay. */
+  pageError?: string | null;
+  /** #1267: offered with `pageError` when the same page may be tried again. */
+  onRetryPage?: () => void;
+  /** #1267: the saved rows expired and the pages now come from a fresh run. */
+  renewed?: boolean;
 }
 
 export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
@@ -65,6 +80,11 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
   notRefreshable = false,
   degraded = false,
   onRefresh,
+  paging,
+  partialNote,
+  pageError = null,
+  onRetryPage,
+  renewed = false,
 }) => {
   // #340: display the TRUE matched total (falling back to rowCount for
   // pre-#340 blocks). "N+" only when it's a lower bound, not exact.
@@ -101,7 +121,7 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
   }
 
   if (loading) {
-    const willCap = matched > TABLE_DISPLAY_ROW_LIMIT;
+    const willCap = matched > HANDLE_PAGE_SIZE;
     return (
       <>
         {header}
@@ -114,22 +134,13 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
             {/* Name what will actually render — this promised the full total
                 and then listed a capped subset (#277). */}
             {willCap
-              ? `Loading the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString()} of ${rowCountLabel} rows…`
+              ? `Loading the first ${HANDLE_PAGE_SIZE.toLocaleString()} of ${rowCountLabel} rows…`
               : `Loading ${rowCountLabel} rows…`}
           </Typography>
         </Box>
       </>
     );
   }
-
-  /**
-   * Capped when fewer rows arrived than were staged. Derived from the rows
-   * ACTUALLY received rather than compared against `TABLE_DISPLAY_ROW_LIMIT`:
-   * the limit is also enforced server-side, and a message computed from an
-   * assumed constant would silently become wrong if either side changed.
-   */
-  const shownCount = rows.length;
-  const isCapped = shownCount > 0 && shownCount < matched;
 
   return (
     <>
@@ -144,36 +155,45 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
           {message}
         </Typography>
       ) : null}
-      {isCapped ? (
-        <Alert
-          severity="info"
-          data-testid="query-result-row-cap-notice"
-          sx={{ mb: 1 }}
-        >
-          {/* Three load-bearing clauses (#277): the analysis was NOT capped;
-              the table's own sort/search ARE (the top-N trap — ranking a
-              truncated set yields a confidently wrong answer); and what to
-              do instead. Each is asserted by its own test. */}
-          <strong>
-            Showing the first {shownCount.toLocaleString()} of {rowCountLabel}{" "}
-            rows.
-          </strong>{" "}
-          {matched > HANDLE_ROW_CAP
-            ? `Analysis ran on the first ${HANDLE_ROW_CAP.toLocaleString()}`
-            : `All ${rowCountLabel} were analysed`}{" "}
-          — but this table&apos;s sort and search only cover the{" "}
-          {shownCount.toLocaleString()} shown, so they won&apos;t find or rank
-          rows beyond them. To rank or filter across everything, ask for it in
-          the query (e.g. &ldquo;top 20 by diameter&rdquo; or &ldquo;asteroids
-          over 1&nbsp;km&rdquo;).
-        </Alert>
+      {paging ? (
+        <PartialDataNotice
+          message={partialNote}
+          data-testid="table-widget-partial-notice"
+        />
       ) : null}
       {/*
         DataTableBlock DIRECTLY — never through ContentBlockRenderer. The
         renderer registry maps `data-table` to this very widget, so re-entering
         it (as the retired QueryResultDataBlock did) is infinite recursion.
       */}
-      <DataTableBlock label="Query results" columns={columns} rows={rows} />
+      <DataTableBlock
+        label="Query results"
+        columns={columns}
+        rows={rows}
+        paging={paging}
+      />
+      {pageError ? (
+        <Box
+          data-testid="table-widget-page-error"
+          sx={{ display: "flex", alignItems: "center", gap: 1 }}
+        >
+          <StatusMessage variant="error" message={pageError} />
+          {onRetryPage ? (
+            <Button type="button" size="small" onClick={onRetryPage}>
+              Retry
+            </Button>
+          ) : null}
+        </Box>
+      ) : null}
+      {renewed ? (
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          data-testid="table-widget-renewed"
+        >
+          Rows now come from a fresh run.
+        </Typography>
+      ) : null}
     </>
   );
 };
@@ -243,34 +263,71 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       ? null
       : baseHandle;
 
-  // Hooks can't be conditional, so the query is always constructed and gated
-  // by `enabled` — an inline table never issues a request.
-  const snapshot = sdk.portalSql.handleSnapshot(
-    effectiveHandle ?? "",
-    { offset: 0, limit: SNAPSHOT_LIMIT },
-    { enabled: effectiveHandle != null }
-  );
+  // #1267: a handle table pages on the server (the hook is idle without one).
+  const pages = useHandlePages(effectiveHandle);
+  const response = pages.response;
+  // Every row already arrived on the first page: let the table search and
+  // sort them in hand.
+  const allInHand =
+    response != null &&
+    !response.truncated &&
+    response.total <= pages.paging.rowsPerPage &&
+    pages.paging.page === 0;
+
+  // #1267: an expired handle is run again once, and paging resumes where it
+  // was (the cursors outlive the handle: they're bound to its query).
+  const [renewedFor, setRenewedFor] = useState<string | null>(null);
+  const expired = pages.failure?.kind === "expired";
+  const canRenew = refreshAllowed && !notRefreshable;
+  if (
+    expired &&
+    canRenew &&
+    !isRefreshing &&
+    effectiveHandle != null &&
+    renewedFor !== effectiveHandle
+  ) {
+    setRenewedFor(effectiveHandle);
+  }
+  const refreshRef = useRef(refresh);
+  useEffect(() => {
+    refreshRef.current = refresh;
+  });
+  useEffect(() => {
+    if (renewedFor != null) refreshRef.current();
+  }, [renewedFor]);
 
   const inlineRows =
     freshInlineRows ??
     (fresh || persisted ? null : (parsedContent.rows ?? null));
-  const rows = inlineRows ?? snapshot.data?.rows ?? [];
+  const rows = inlineRows ?? pages.rows;
 
   const columns =
     parsedContent.columns ??
     (rows.length > 0 ? Object.keys(rows[0] as Record<string, unknown>) : []);
 
-  const error = (() => {
-    if (refreshError) return refreshError.message;
-    if (!snapshot.error) return null;
-    const code = (snapshot.error as { code?: string }).code;
-    if (code === "READ_HANDLE_EXPIRED") {
-      return "This table's data has expired from cache. Re-run the original query to refresh.";
+  const failureMessage = (() => {
+    const failure = pages.failure;
+    if (!failure || effectiveHandle == null) return null;
+    if (failure.kind === "expired") {
+      return canRenew
+        ? null
+        : "This table's data has expired from cache. Re-run the original query to refresh.";
     }
-    return snapshot.error instanceof Error
-      ? snapshot.error.message
-      : "Unknown error";
+    return failure.message;
   })();
+  const error = refreshError ? refreshError.message : failureMessage;
+
+  const partialNote =
+    response && response.truncated && !response.continuable
+      ? partialDataNote({
+          shown: response.total,
+          matchedCount: response.matchedCount,
+          matchedCountExact: response.matchedCountExact,
+          truncated: true,
+          unit: "rows",
+          surface: "table",
+        })
+      : undefined;
 
   const hasData = rows.length > 0;
 
@@ -302,7 +359,9 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       }
       title={parsedContent.title}
       message={parsedContent.message}
-      loading={awaitingRead || (effectiveHandle != null && snapshot.isLoading)}
+      loading={
+        awaitingRead || (effectiveHandle != null && pages.initialLoading)
+      }
       // A refresh failure with rows still on screen is reported by the cue,
       // not by replacing the table (#349).
       error={hasData ? null : error}
@@ -312,6 +371,17 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       notRefreshable={notRefreshable}
       degraded={refreshError != null && hasData}
       onRefresh={refresh}
+      paging={
+        inlineRows == null && effectiveHandle != null && !allInHand
+          ? pages.paging
+          : undefined
+      }
+      partialNote={partialNote}
+      pageError={hasData && inlineRows == null ? failureMessage : null}
+      onRetryPage={
+        pages.failure?.kind === "retryable" ? pages.retry : undefined
+      }
+      renewed={renewedFor != null && hasData}
     />
   );
 };
