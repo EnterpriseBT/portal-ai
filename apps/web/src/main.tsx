@@ -1,3 +1,5 @@
+// Before anything that may parse a schema: see zod-config.util.ts (#1285).
+import "./utils/zod-config.util";
 import { createRoot } from "react-dom/client";
 
 import { ensureNotificationsRoot } from "./utils/notifications-root.util";
