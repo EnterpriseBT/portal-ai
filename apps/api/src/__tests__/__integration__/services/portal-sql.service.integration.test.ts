@@ -1369,6 +1369,33 @@ describe("PortalSqlService integration tests", () => {
             expect(others).toEqual([...others].sort((x, y) => y - x));
           });
 
+          it("refuses a reader who lost the view after a search was built", async () => {
+            await seedContacts(8, 20);
+            const parentId = await stageHandle(PARENT);
+            const parent = await PortalSqlHandleService.getMeta(parentId);
+            const caller = { organizationId: orgId, userId };
+            await PortalSqlHandleService.authorizeCallerRead(parent, caller);
+            const derived = await PortalSqlHandleService.resolveView(
+              parentId,
+              parent,
+              { search: "u" }
+            );
+            expect(derived.handleId).not.toBe(parentId);
+            expect(derived.meta._viewOf).toBe(parentId);
+
+            const dbTyped = db as ReturnType<typeof drizzle>;
+            await dbTyped.execute(
+              sql`UPDATE ${schema.curatedViews} SET deleted = ${Date.now()} WHERE id = ${contactsViewId}`
+            );
+            singletonStatementCache.clear();
+            // Past the 30 s decision window, every request re-checks the parent.
+            await expect(
+              PortalSqlHandleService.authorizeCallerRead(parent, caller, {
+                now: () => Date.now() + 31_000,
+              })
+            ).rejects.toMatchObject({ code: "READ_HANDLE_EXPIRED" });
+          });
+
           it("refuses a sort by a column the result doesn't have", async () => {
             await seedContacts(2, 20);
             await expect(

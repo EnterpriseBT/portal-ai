@@ -6,11 +6,52 @@ const mockRedisGet = jest
   .mockResolvedValue(null);
 const mockRedisPublish = jest.fn<() => Promise<number>>().mockResolvedValue(1);
 
+// #1305: a parent's view mapping (a hash and a list), as an in-memory fake.
+const viewHashes = new Map<string, Map<string, string>>();
+const viewLists = new Map<string, string[]>();
+const mockPexpire = jest.fn<() => Promise<number>>().mockResolvedValue(1);
+const viewRedis = {
+  hget: async (key: string, field: string) =>
+    viewHashes.get(key)?.get(field) ?? null,
+  hset: async (key: string, field: string, value: string) => {
+    const h = viewHashes.get(key) ?? new Map<string, string>();
+    h.set(field, value);
+    viewHashes.set(key, h);
+    return 1;
+  },
+  hdel: async (key: string, ...fields: string[]) => {
+    fields.forEach((f) => viewHashes.get(key)?.delete(f));
+    return fields.length;
+  },
+  lrem: async (key: string, _count: number, value: string) => {
+    viewLists.set(
+      key,
+      (viewLists.get(key) ?? []).filter((v) => v !== value)
+    );
+    return 1;
+  },
+  lpush: async (key: string, value: string) => {
+    viewLists.set(key, [value, ...(viewLists.get(key) ?? [])]);
+    return 1;
+  },
+  lrange: async (key: string, start: number, stop: number) => {
+    const list = viewLists.get(key) ?? [];
+    return list.slice(start, stop === -1 ? undefined : stop + 1);
+  },
+  ltrim: async (key: string, start: number, stop: number) => {
+    viewLists.set(key, (viewLists.get(key) ?? []).slice(start, stop + 1));
+    return "OK";
+  },
+  pttl: async () => 3_600_000,
+  pexpire: mockPexpire,
+};
+
 jest.unstable_mockModule("../../utils/redis.util.js", () => ({
   getRedisClient: () => ({
     set: mockRedisSet,
     get: mockRedisGet,
     publish: mockRedisPublish,
+    ...viewRedis,
   }),
 }));
 
@@ -1073,5 +1114,170 @@ describe("derived handles: a search or sort over a parent (#1305)", () => {
       });
       expect(page.scope).toBe("saved");
     });
+  });
+});
+
+describe("PortalSqlHandleService.resolveView (#1305)", () => {
+  const PARENT = {
+    queryHandle: "qh-parent",
+    rowCount: 3,
+    matchedCount: 3,
+    matchedCountExact: true,
+    schema: [{ name: "name", type: "text" }],
+    truncated: false,
+    samplePeek: [],
+    sql: "SELECT name FROM t",
+    _stationId: "st-1",
+    _organizationId: "org-1",
+    _userId: "user-1",
+    _order: null,
+    _savedCount: 3,
+  };
+  const VIEW = { search: "acme" };
+
+  // Meta written by `set`, read back by `get`, as Redis would.
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    viewHashes.clear();
+    viewLists.clear();
+    store.clear();
+    mockRedisSet.mockImplementation((async (key: string, value: string) => {
+      store.set(key, value);
+      return "OK";
+    }) as never);
+    mockRedisGet.mockImplementation(
+      async (key: string) => store.get(key) ?? null
+    );
+    mockRunSqlQuery.mockResolvedValue({
+      rows: [{ name: "acme" }],
+      viewSql: "x",
+    });
+  });
+
+  it("is the parent itself with no view, writing nothing", async () => {
+    const out = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      null
+    );
+    expect(out).toEqual({ handleId: "qh-parent", meta: PARENT });
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+    expect(mockRedisSet).not.toHaveBeenCalled();
+  });
+
+  it("builds a view once, then reuses it", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    const first = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      VIEW,
+      { beforeBuild }
+    );
+    const second = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      VIEW,
+      { beforeBuild }
+    );
+    expect(first.handleId).toMatch(/^qh-/);
+    expect(first.handleId).not.toBe("qh-parent");
+    expect(second.handleId).toBe(first.handleId);
+    expect(first.meta).toMatchObject({ _viewOf: "qh-parent" });
+    expect(mockRunSqlQuery).toHaveBeenCalledTimes(1);
+    expect(beforeBuild).toHaveBeenCalledTimes(1);
+    expect(mockPexpire).toHaveBeenCalledWith(
+      "portal-sql:handle:qh-parent:views",
+      3_600_000
+    );
+  });
+
+  it("builds once for two requests at the same time", async () => {
+    const [a, b] = await Promise.all([
+      PortalSqlHandleService.resolveView("qh-parent", PARENT, VIEW),
+      PortalSqlHandleService.resolveView("qh-parent", PARENT, VIEW),
+    ]);
+    expect(a.handleId).toBe(b.handleId);
+    expect(mockRunSqlQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't build when the bucket refuses", async () => {
+    const refused = new Error("429");
+    await expect(
+      PortalSqlHandleService.resolveView("qh-parent", PARENT, VIEW, {
+        beforeBuild: async () => {
+          throw refused;
+        },
+      })
+    ).rejects.toBe(refused);
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+  });
+
+  it("keeps the 20 newest views, and rebuilds one that was dropped", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 21; i++) {
+      ids.push(
+        (
+          await PortalSqlHandleService.resolveView("qh-parent", PARENT, {
+            search: `t${i}`,
+          })
+        ).handleId
+      );
+    }
+    expect(viewHashes.get("portal-sql:handle:qh-parent:views")?.size).toBe(20);
+    expect(
+      viewLists.get("portal-sql:handle:qh-parent:views:order")
+    ).toHaveLength(20);
+    mockRunSqlQuery.mockClear();
+    // The oldest was dropped: asking again builds it anew.
+    const again = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      {
+        search: "t0",
+      }
+    );
+    expect(again.handleId).not.toBe(ids[0]);
+    expect(mockRunSqlQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("rebuilds a view whose derived handle expired", async () => {
+    const first = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      VIEW
+    );
+    store.delete(`portal-sql:handle:${first.handleId}:meta`);
+    const second = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      VIEW
+    );
+    expect(second.handleId).not.toBe(first.handleId);
+    expect(mockRunSqlQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("searches the saved copy of a parent with no query", async () => {
+    store.set(
+      "portal-sql:handle:qh-rows:batches:0",
+      JSON.stringify([{ name: "acme" }, { name: "beta" }])
+    );
+    const parent = { ...PARENT, sql: null, _savedCount: 2, rowCount: 2 };
+    store.set("portal-sql:handle:qh-rows:meta", JSON.stringify(parent));
+    const out = await PortalSqlHandleService.resolveView(
+      "qh-rows",
+      parent,
+      VIEW
+    );
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+    expect(out.meta).toMatchObject({ rowCount: 1, _viewOf: "qh-rows" });
+  });
+
+  it("refuses a sort by a column a saved copy doesn't have", async () => {
+    const parent = { ...PARENT, sql: null };
+    await expect(
+      PortalSqlHandleService.resolveView("qh-rows", parent, {
+        sort: { column: "nope", direction: "asc" },
+      })
+    ).rejects.toMatchObject({ code: ApiCode.PORTAL_SQL_INVALID_QUERY });
   });
 });

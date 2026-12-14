@@ -39,7 +39,11 @@ import {
   PortalSqlService,
   type PortalSqlParams,
 } from "./portal-sql.service.js";
-import { applyViewToRows, type HandleView } from "./portal-sql-view.util.js";
+import {
+  applyViewToRows,
+  viewKey,
+  type HandleView,
+} from "./portal-sql-view.util.js";
 import {
   applyTransformFold,
   type TransformDescriptor,
@@ -129,6 +133,25 @@ function metaKey(handleId: string): string {
 function batchKey(handleId: string, batchIndex: number): string {
   return `${HANDLE_PREFIX}${handleId}:batches:${batchIndex}`;
 }
+/** #1305: a parent's derived handles, by view key. */
+function viewsKey(handleId: string): string {
+  return `${HANDLE_PREFIX}${handleId}:views`;
+}
+/** #1305: a parent's view keys, newest first, for eviction. */
+function viewsOrderKey(handleId: string): string {
+  return `${HANDLE_PREFIX}${handleId}:views:order`;
+}
+
+/** #1305: a parent keeps its most recent derived handles; older ones are
+ *  dropped from its mapping and left to expire on their own TTL. */
+export const MAX_VIEWS_PER_HANDLE = 20;
+
+/** #1305: builds in flight on this instance, so concurrent requests for one
+ *  (parent, view) share a build. */
+const viewBuilds = new Map<
+  string,
+  Promise<{ handleId: string; meta: StoredHandleMeta }>
+>();
 
 /**
  * The user a SQL-backed handle re-executes as (#599). A handle with a
@@ -286,6 +309,16 @@ export class PortalSqlHandleService {
     parent: StoredHandleMeta,
     view: HandleView
   ): Promise<{ envelope: QueryHandleEnvelope }> {
+    if (
+      view.sort &&
+      !parent.schema.some((column) => column.name === view.sort!.column)
+    ) {
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_INVALID_QUERY,
+        `Can't sort by ${view.sort.column}: it isn't a column of this result.`
+      );
+    }
     const handleId = `qh-${randomUUID()}`;
     const saved = this.savedCount(parent);
     const rows: Array<Record<string, unknown>> = [];
@@ -842,6 +875,91 @@ export class PortalSqlHandleService {
     });
     if ("sample" in result) return {};
     return (result.rows[0] as Record<string, unknown> | undefined) ?? {};
+  }
+
+  /**
+   * #1305: the handle that serves `view` over `parentId`: the parent itself
+   * for no view, else a derived handle, reused while its mapping and meta
+   * last, or built. A parent with a query re-runs it wrapped, as its own user
+   * (the reader, or a pin's definer); one without searches its saved copy.
+   * `beforeBuild` runs once before a build (the route charges the bucket).
+   * The caller authorizes the parent first; the derived id never leaves the
+   * server.
+   */
+  static async resolveView(
+    parentId: string,
+    parent: StoredHandleMeta,
+    view: HandleView | null,
+    hooks: { beforeBuild?: () => Promise<void> } = {}
+  ): Promise<{ handleId: string; meta: StoredHandleMeta }> {
+    if (!view) return { handleId: parentId, meta: parent };
+    const key = viewKey(view);
+    const redis = getRedisClient();
+    const mapped = await redis.hget(viewsKey(parentId), key);
+    if (mapped) {
+      const raw = await redis.get(metaKey(mapped));
+      if (raw) {
+        return { handleId: mapped, meta: JSON.parse(raw) as StoredHandleMeta };
+      }
+    }
+
+    const flightKey = `${parentId}:${key}`;
+    const inFlight = viewBuilds.get(flightKey);
+    if (inFlight) return inFlight;
+    const build = (async () => {
+      await hooks.beforeBuild?.();
+      const { envelope } =
+        parent.sql !== null && parent._transform === undefined
+          ? await this.produce({
+              stationId: parent._stationId,
+              organizationId: parent._organizationId,
+              userId: requireHandleUser(parent),
+              sql: parent.sql,
+              ...(parent._portalResultId
+                ? { portalResultId: parent._portalResultId }
+                : {}),
+              view: {
+                view,
+                parentOrder: parent._order ?? null,
+                parentContinuable: this.isContinuable(parent),
+              },
+              viewOf: parentId,
+            })
+          : await this.produceViewFromSaved(parentId, parent, view);
+      const handleId = envelope.queryHandle;
+      await this.recordView(parentId, key, handleId);
+      return { handleId, meta: await this.getMeta(handleId) };
+    })();
+    viewBuilds.set(flightKey, build);
+    try {
+      return await build;
+    } finally {
+      viewBuilds.delete(flightKey);
+    }
+  }
+
+  /** Map a view to its derived handle on the parent, keeping the newest
+   *  `MAX_VIEWS_PER_HANDLE`, for as long as the parent lives. */
+  private static async recordView(
+    parentId: string,
+    key: string,
+    handleId: string
+  ): Promise<void> {
+    const redis = getRedisClient();
+    const views = viewsKey(parentId);
+    const order = viewsOrderKey(parentId);
+    await redis.hset(views, key, handleId);
+    await redis.lrem(order, 0, key);
+    await redis.lpush(order, key);
+    const evicted = await redis.lrange(order, MAX_VIEWS_PER_HANDLE, -1);
+    if (evicted.length > 0) {
+      await redis.ltrim(order, 0, MAX_VIEWS_PER_HANDLE - 1);
+      await redis.hdel(views, ...evicted);
+    }
+    const ttl = await redis.pttl(metaKey(parentId));
+    const ms = ttl > 0 ? ttl : READ_HANDLE_TTL_MS;
+    await redis.pexpire(views, ms);
+    await redis.pexpire(order, ms);
   }
 
   /** Read the stored meta (envelope + station/org), or throw

@@ -11,12 +11,30 @@ const mockAuthorizeCallerRead = jest.fn<() => Promise<void>>();
 const mockPageRerunsQuery = jest
   .fn<(...args: unknown[]) => boolean>()
   .mockReturnValue(false);
+// #1305: with no view, the parent itself; a view runs `beforeBuild` once and
+// serves the derived handle.
+type ResolveView = (
+  id: string,
+  meta: unknown,
+  view: unknown,
+  hooks?: { beforeBuild?: () => Promise<void> }
+) => Promise<{ handleId: string; meta: unknown }>;
+const passThrough: ResolveView = async (id, meta, view, hooks) => {
+  if (!view) return { handleId: id, meta };
+  await hooks?.beforeBuild?.();
+  return {
+    handleId: "qh-derived",
+    meta: { ...(meta as object), derived: true },
+  };
+};
+const mockResolveView = jest.fn<ResolveView>(passThrough);
 jest.unstable_mockModule("../../services/portal-sql-handle.service.js", () => ({
   PortalSqlHandleService: {
     getPage: mockGetSnapshot,
     getMeta: mockGetMeta,
     authorizeCallerRead: mockAuthorizeCallerRead,
     pageRerunsQuery: mockPageRerunsQuery,
+    resolveView: mockResolveView,
   },
 }));
 
@@ -74,6 +92,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockPageRerunsQuery.mockReturnValue(false);
   mockIncrementRateWindow.mockResolvedValue(1);
+  mockResolveView.mockImplementation(passThrough);
   // The caller's own handle (same org and user) unless a test says otherwise.
   mockGetMeta.mockResolvedValue({
     _organizationId: "org-001",
@@ -344,5 +363,143 @@ describe("GET /api/portal-sql/handle/:handleId — authorization (#685)", () => 
   it("no longer exports an SSE stream router", async () => {
     const mod = await import("../../routes/portal-sql-handle.router.js");
     expect("portalSqlHandleSseRouter" in mod).toBe(false);
+  });
+});
+
+describe("GET /api/portal-sql/handle/:handleId — search and sort (#1305)", () => {
+  const PAGE = {
+    rows: [],
+    total: 0,
+    offset: 0,
+    limit: 100,
+    range: null,
+    truncated: false,
+    continuable: false,
+    nextCursor: null,
+  };
+
+  it("serves the derived handle's page for a search and sort", async () => {
+    mockGetSnapshot.mockResolvedValueOnce(PAGE);
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?offset=0&limit=100&search=acme&sortBy=name&sortDir=desc"
+    );
+    expect(res.status).toBe(200);
+    expect(mockResolveView).toHaveBeenCalledWith(
+      "qh-abc",
+      expect.objectContaining({ _userId: "user-001" }),
+      { search: "acme", sort: { column: "name", direction: "desc" } },
+      expect.any(Object)
+    );
+    expect(mockGetSnapshot).toHaveBeenCalledWith(
+      "qh-derived",
+      expect.objectContaining({ derived: true }),
+      expect.objectContaining({ offset: 0, limit: 100 })
+    );
+  });
+
+  it("authorizes the parent before building anything", async () => {
+    mockGetSnapshot.mockResolvedValueOnce(PAGE);
+    const order: string[] = [];
+    mockAuthorizeCallerRead.mockImplementationOnce(async () => {
+      order.push("authorize");
+    });
+    mockResolveView.mockImplementationOnce(async (id, meta) => {
+      order.push("resolve");
+      return { handleId: id, meta };
+    });
+    await request(app).get("/api/portal-sql/handle/qh-abc?search=acme");
+    expect(order).toEqual(["authorize", "resolve"]);
+  });
+
+  it("reads a pin's view as the pin, after the pin check", async () => {
+    mockGetSnapshot.mockResolvedValueOnce(PAGE);
+    mockAuthorizePinHandle.mockResolvedValueOnce(undefined);
+    mockGetMeta.mockResolvedValueOnce({
+      _organizationId: "org-001",
+      _userId: "definer-9",
+      _portalResultId: "pin-1",
+    });
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-pin?sortBy=name"
+    );
+    expect(res.status).toBe(200);
+    expect(mockAuthorizePinHandle).toHaveBeenCalledWith(
+      { portalResultId: "pin-1", userId: "definer-9" },
+      expect.anything()
+    );
+    expect(mockResolveView).toHaveBeenCalledWith(
+      "qh-pin",
+      expect.objectContaining({ _portalResultId: "pin-1" }),
+      { sort: { column: "name", direction: "asc" } },
+      expect.any(Object)
+    );
+  });
+
+  it("refuses another user's handle with a search, without building", async () => {
+    mockGetMeta.mockResolvedValueOnce({
+      _organizationId: "org-001",
+      _userId: "someone-else",
+    });
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?search=acme"
+    );
+    expect(res.status).toBe(404);
+    expect(res.body.code).toBe(ApiCode.READ_HANDLE_EXPIRED);
+    expect(mockResolveView).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["sortDir without sortBy", "sortDir=asc"],
+    ["a search over 200 characters", `search=${"a".repeat(201)}`],
+  ])("refuses %s with 400, without building", async (_label, query) => {
+    const res = await request(app).get(
+      `/api/portal-sql/handle/qh-abc?${query}`
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(ApiCode.PORTAL_SQL_INVALID_QUERY);
+    expect(mockResolveView).not.toHaveBeenCalled();
+  });
+
+  it("passes an unknown sort column's refusal through", async () => {
+    mockResolveView.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_INVALID_QUERY,
+        "Can't sort by nope: it isn't a column of this result."
+      )
+    );
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?sortBy=nope"
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain("Can't sort by nope");
+    expect(mockGetSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("charges the bucket once for a build", async () => {
+    mockGetSnapshot.mockResolvedValueOnce(PAGE);
+    await request(app).get("/api/portal-sql/handle/qh-abc?search=acme");
+    expect(mockIncrementRateWindow).toHaveBeenCalledTimes(1);
+    expect(mockIncrementRateWindow.mock.calls[0]?.[0]).toContain(
+      "handle-pages"
+    );
+  });
+
+  it("refuses a build over the limit with 429, without serving a page", async () => {
+    mockIncrementRateWindow.mockResolvedValueOnce(10_000);
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?search=acme"
+    );
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe(ApiCode.PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED);
+    expect(mockGetSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("never returns the derived handle's id", async () => {
+    mockGetSnapshot.mockResolvedValueOnce(PAGE);
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?search=acme"
+    );
+    expect(JSON.stringify(res.body)).not.toContain("qh-derived");
   });
 });
