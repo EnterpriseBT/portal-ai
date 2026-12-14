@@ -526,10 +526,37 @@ describe("TableWidget paging a handle (#1267)", () => {
     expect(lastParams()).toEqual({ cursor: "c2", limit: 100 });
   });
 
-  it("hides Last, whose page lies past the saved rows", () => {
+  it("offers the last saved page, not Last, whose page lies past them", () => {
     serve();
     render(<TableWidget content={HANDLE} />);
-    expect(screen.queryByRole("button", { name: /last page/i })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Go to last page" })
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Go to last saved page" })
+    );
+    expect(lastParams()).toEqual({ offset: 100, limit: 100 });
+  });
+
+  // #1267 adversarial walk: a cursor page refused for a reason the pager
+  // doesn't know (the view's sort column removed mid-walk) says so, in the
+  // server's words, and offers Retry.
+  it("says when a cursor page fails, and offers Retry", () => {
+    serve({
+      "cursor:c2": {
+        code: "PORTAL_SQL_FORBIDDEN",
+        status: 400,
+        message: "unknown column: c_name",
+      },
+    });
+    render(<TableWidget content={HANDLE} />);
+    next();
+    next();
+    expect(lastParams()).toEqual({ cursor: "c2", limit: 100 });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "unknown column: c_name"
+    );
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 
   it("starts again at page one when the page size changes", async () => {
