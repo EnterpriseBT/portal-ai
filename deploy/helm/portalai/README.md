@@ -586,7 +586,8 @@ residency operator most often needs to know about:
   and tiles must allow CORS from the app's origin), or `default` to use CARTO
   and OpenStreetMap, which then receive each viewer's IP and map viewport. The
   setting applies to every map, including a map whose spec names its own
-  basemap URL. If a `custom` basemap fails (its style errors or hasn't loaded
+  basemap URL (under `default`, a spec may pick another style only on the
+  CARTO and OpenStreetMap hosts). If a `custom` basemap fails (its style errors or hasn't loaded
   within 10 seconds, or its tiles fail before any loads), maps still render
   their data and show "Basemap unavailable".
 - **What browsers may load (Content-Security-Policy, #1285).** The web image

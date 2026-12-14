@@ -17,7 +17,13 @@ import { QueryHandleEnvelopeFieldsSchema } from "./portal-sql.contract.js";
 
 // ── Basemap ──────────────────────────────────────────────────────────
 
-/** A named key-free basemap, or a custom style URL. */
+/**
+ * A named key-free basemap, or a style URL. The install's basemap mode decides
+ * what loads (#910): under `custom` or `none` the spec's choice is ignored, and
+ * under `default` a `{url}` is honoured only on the default basemap's own
+ * origins (CARTO, OpenStreetMap), the only ones the web app's
+ * Content-Security-Policy allows (#1285); any other falls back to CARTO.
+ */
 export const MapBasemapSchema = z.union([
   z.enum(["carto-light", "carto-dark", "osm"]),
   z.object({ url: z.string().url() }),
