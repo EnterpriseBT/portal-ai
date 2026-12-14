@@ -67,6 +67,62 @@ export const QueryHandleEnvelopeSchema = QueryHandleEnvelopeFieldsSchema;
 
 export type QueryHandleEnvelope = z.infer<typeof QueryHandleEnvelopeSchema>;
 
+/** The most rows one page of a handle may ask for. */
+export const QUERY_HANDLE_PAGE_MAX_LIMIT = 5_000;
+
+/**
+ * `GET /api/portal-sql/handle/:handleId` query (#1267). A page is addressed
+ * by `offset` within the saved copy, or by the `cursor` a previous page
+ * returned for rows past it; never both.
+ */
+export const QueryHandleSnapshotQuerySchema = z
+  .object({
+    offset: z.coerce.number().int().nonnegative().optional(),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(QUERY_HANDLE_PAGE_MAX_LIMIT)
+      .default(1_000),
+    cursor: z.string().min(1).max(4_096).optional(),
+  })
+  .refine((q) => !(q.offset !== undefined && q.cursor !== undefined), {
+    message: "Pass offset or cursor, not both",
+    path: ["cursor"],
+  });
+export type QueryHandleSnapshotQuery = z.infer<
+  typeof QueryHandleSnapshotQuerySchema
+>;
+
+/** One page of a handle (#1267). */
+export const QueryHandleSnapshotResponseSchema = z.object({
+  rows: z.array(z.record(z.string(), z.unknown())),
+  /** Rows in the saved copy. */
+  total: z.number().int().nonnegative(),
+  /** The 0-based position of the page's first row in the whole result. */
+  offset: z.number().int().nonnegative(),
+  limit: z.number().int().positive(),
+  /** The page's rows as 1-based positions; null when the page is empty. */
+  range: z
+    .object({
+      from: z.number().int().positive(),
+      to: z.number().int().positive(),
+    })
+    .nullable(),
+  /** The result has more rows than the saved copy. */
+  truncated: z.boolean(),
+  matchedCount: z.number().int().nonnegative().optional(),
+  matchedCountExact: z.boolean().optional(),
+  /** Rows past the saved copy can be paged, by `nextCursor`. */
+  continuable: z.boolean(),
+  /** Opaque: pass it as `cursor` for the page after this one, when that page
+   *  lies past the saved copy. Null when there's no such page. */
+  nextCursor: z.string().nullable(),
+});
+export type QueryHandleSnapshotResponse = z.infer<
+  typeof QueryHandleSnapshotResponseSchema
+>;
+
 /**
  * Response shape of the widget-refresh endpoint (#270). Mirrors the server's
  * `SqlDelivery`: inline rows when the re-executed result is small, or a fresh

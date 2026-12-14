@@ -4,15 +4,32 @@ import express, { Request, Response, NextFunction } from "express";
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
-const mockGetSnapshot = jest.fn<() => Promise<unknown>>();
+// The page read (#1267: getPage, which reads the snapshot and continues past it).
+const mockGetSnapshot = jest.fn<(...args: unknown[]) => Promise<unknown>>();
 const mockGetMeta = jest.fn<() => Promise<unknown>>();
 const mockAuthorizeCallerRead = jest.fn<() => Promise<void>>();
+const mockPageRerunsQuery = jest
+  .fn<(...args: unknown[]) => boolean>()
+  .mockReturnValue(false);
 jest.unstable_mockModule("../../services/portal-sql-handle.service.js", () => ({
   PortalSqlHandleService: {
-    getSnapshot: mockGetSnapshot,
+    getPage: mockGetSnapshot,
     getMeta: mockGetMeta,
     authorizeCallerRead: mockAuthorizeCallerRead,
+    pageRerunsQuery: mockPageRerunsQuery,
   },
+}));
+
+// #1267: the per-user window the handle-pages bucket counts in.
+const mockIncrementRateWindow = jest
+  .fn<(...args: unknown[]) => Promise<number>>()
+  .mockResolvedValue(1);
+jest.unstable_mockModule("../../utils/rate-limit.util.js", () => ({
+  RATE_WINDOW_MS: 60_000,
+  REDIS_OP_TIMEOUT_MS: 500,
+  incrementRateWindow: mockIncrementRateWindow,
+  secondsUntilWindowEnd: () => 30,
+  incrementFixedWindow: jest.fn(),
 }));
 
 const mockAuthorizePinHandle = jest.fn<() => Promise<void>>();
@@ -30,6 +47,7 @@ jest.unstable_mockModule("../../middleware/metadata.middleware.js", () => ({
     req.application = {
       metadata: { organizationId: "org-001", userId: "user-001" },
     } as never;
+    req.auth = { payload: { sub: "auth0|user-001" } } as never;
     next();
   },
 }));
@@ -54,6 +72,8 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPageRerunsQuery.mockReturnValue(false);
+  mockIncrementRateWindow.mockResolvedValue(1);
   // The caller's own handle (same org and user) unless a test says otherwise.
   mockGetMeta.mockResolvedValue({
     _organizationId: "org-001",
@@ -82,13 +102,14 @@ describe("GET /api/portal-sql/handle/:handleId — snapshot", () => {
       offset: 0,
       limit: 100,
     });
-    expect(mockGetSnapshot).toHaveBeenCalledWith("qh-abc", {
-      offset: 0,
-      limit: 100,
-    });
+    expect(mockGetSnapshot).toHaveBeenCalledWith(
+      "qh-abc",
+      expect.objectContaining({ _organizationId: "org-001" }),
+      { offset: 0, limit: 100 }
+    );
   });
 
-  it("defaults offset to 0 and limit to 1000 when query params omitted", async () => {
+  it("defaults the limit to 1000 when query params are omitted", async () => {
     mockGetSnapshot.mockResolvedValueOnce({
       rows: [],
       total: 0,
@@ -96,8 +117,7 @@ describe("GET /api/portal-sql/handle/:handleId — snapshot", () => {
       limit: 1_000,
     });
     await request(app).get("/api/portal-sql/handle/qh-abc");
-    expect(mockGetSnapshot).toHaveBeenCalledWith("qh-abc", {
-      offset: 0,
+    expect(mockGetSnapshot).toHaveBeenCalledWith("qh-abc", expect.anything(), {
       limit: 1_000,
     });
   });
@@ -114,15 +134,79 @@ describe("GET /api/portal-sql/handle/:handleId — snapshot", () => {
     expect(res.body.code).toBe(ApiCode.READ_HANDLE_EXPIRED);
   });
 
-  it("rejects negative offset", async () => {
+  it.each([
+    ["a negative offset", "offset=-5"],
+    ["a limit over 5,000", "limit=5001"],
+    ["a zero limit", "limit=0"],
+    ["offset with a cursor", "offset=0&cursor=abc"],
+  ])("refuses %s as an invalid query (#1267)", async (_label, query) => {
     const res = await request(app).get(
-      "/api/portal-sql/handle/qh-abc?offset=-5"
+      `/api/portal-sql/handle/qh-abc?${query}`
     );
-    // Negative integer fails the /^\d+$/ guard → falls back to 0, so
-    // this passes through. The negative-offset rejection only fires
-    // when an explicit numeric < 0 lands — which the regex prevents.
-    // Asserting that we still respond cleanly is the win here.
-    expect([200, 400]).toContain(res.status);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe(ApiCode.PORTAL_SQL_INVALID_QUERY);
+    expect(mockGetMeta).not.toHaveBeenCalled();
+  });
+
+  it("passes a cursor through to the page read (#1267)", async () => {
+    mockGetSnapshot.mockResolvedValueOnce({ rows: [] });
+    await request(app).get(
+      "/api/portal-sql/handle/qh-abc?cursor=abc&limit=100"
+    );
+    expect(mockGetSnapshot).toHaveBeenCalledWith("qh-abc", expect.anything(), {
+      cursor: "abc",
+      limit: 100,
+    });
+  });
+});
+
+// #1267: a page that re-runs the query counts in its own per-user bucket,
+// after the read is authorized; a page of saved rows counts in none.
+describe("GET /api/portal-sql/handle/:handleId — page rate limit (#1267)", () => {
+  it("doesn't count a page of saved rows", async () => {
+    mockGetSnapshot.mockResolvedValueOnce({ rows: [] });
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?offset=0"
+    );
+    expect(res.status).toBe(200);
+    expect(mockIncrementRateWindow).not.toHaveBeenCalled();
+  });
+
+  it("counts a page that re-runs the query in the handle-pages bucket", async () => {
+    mockPageRerunsQuery.mockReturnValue(true);
+    mockGetSnapshot.mockResolvedValueOnce({ rows: [] });
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?cursor=abc"
+    );
+    expect(res.status).toBe(200);
+    expect(mockIncrementRateWindow).toHaveBeenCalledWith(
+      "authed-handle-pages:auth0|user-001",
+      expect.any(Number)
+    );
+  });
+
+  it("refuses a page over the limit with 429, without re-running the query", async () => {
+    mockPageRerunsQuery.mockReturnValue(true);
+    mockIncrementRateWindow.mockResolvedValue(1_000_000);
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?cursor=abc"
+    );
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe(ApiCode.PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED);
+    expect(mockGetSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("checks access before counting the page", async () => {
+    mockPageRerunsQuery.mockReturnValue(true);
+    mockGetMeta.mockResolvedValueOnce({
+      _organizationId: "org-002",
+      _userId: "user-001",
+    });
+    const res = await request(app).get(
+      "/api/portal-sql/handle/qh-abc?cursor=abc"
+    );
+    expect(res.status).toBe(404);
+    expect(mockIncrementRateWindow).not.toHaveBeenCalled();
   });
 });
 

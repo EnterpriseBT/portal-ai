@@ -1,4 +1,5 @@
 import {
+  QueryHandleSnapshotQuerySchema,
   QueryHandleEnvelopeFieldsSchema,
   QueryHandleEnvelopeSchema,
   WidgetRefreshResponseSchema,
@@ -144,5 +145,31 @@ describe("WidgetRefreshResponseSchema (#270)", () => {
     expect(
       WidgetRefreshResponseSchema.safeParse({ kind: "bogus", rows: [] }).success
     ).toBe(false);
+  });
+});
+
+describe("QueryHandleSnapshotQuerySchema (#1267)", () => {
+  it("coerces the query's strings and defaults the limit", () => {
+    expect(QueryHandleSnapshotQuerySchema.parse({ offset: "200" })).toEqual({
+      offset: 200,
+      limit: 1_000,
+    });
+  });
+
+  it("takes a cursor alone", () => {
+    expect(
+      QueryHandleSnapshotQuerySchema.parse({ cursor: "abc", limit: "100" })
+    ).toEqual({ cursor: "abc", limit: 100 });
+  });
+
+  it.each([
+    ["offset with a cursor", { offset: "0", cursor: "abc" }],
+    ["a limit over 5,000", { limit: "5001" }],
+    ["a zero limit", { limit: "0" }],
+    ["a negative offset", { offset: "-1" }],
+    ["a fractional offset", { offset: "1.5" }],
+    ["an over-long cursor", { cursor: "a".repeat(4_097) }],
+  ])("refuses %s", (_label, query) => {
+    expect(QueryHandleSnapshotQuerySchema.safeParse(query).success).toBe(false);
   });
 });

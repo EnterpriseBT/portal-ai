@@ -464,7 +464,7 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
   },
   "GET /api/portal-sql/handle/{handleId}": {
     kind: "authorized",
-    by: "handle meta org === caller org, and _userId === caller when present (404) (#685); a pin's handle: resource.read pin + live definer (#640)",
+    by: "handle meta org === caller org, and _userId === caller when present (404) (#685); a pin's handle: resource.read pin + live definer (#640); a page past the saved rows re-runs as the handle's user, in the handle-pages bucket (#1267)",
   },
   "GET /api/portals": {
     kind: "authorized",

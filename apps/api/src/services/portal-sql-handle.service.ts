@@ -24,7 +24,10 @@ import { READ_HANDLE_TTL_MS, HANDLE_ROW_CAP } from "@portalai/core/constants";
 // The canonical envelope type lives in `@portalai/core/contracts` (#340 added
 // `matchedCount`/`matchedCountExact` there); import + re-export it so this
 // module and its importers share the single source of truth, not a local copy.
-import type { QueryHandleEnvelope } from "@portalai/core/contracts";
+import type {
+  QueryHandleEnvelope,
+  QueryHandleSnapshotResponse,
+} from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -39,6 +42,11 @@ import {
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { capSamplePeek } from "./portal-sql-response.util.js";
 import {
+  decodeHandleCursor,
+  encodeHandleCursor,
+  handleOrderFingerprint,
+  keysetAfterSql,
+  orderBySql,
   quoteIdent,
   sqlLiteral,
   type HandleOrder,
@@ -95,6 +103,9 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
    *  the saved copy. `null`: the query's order can't be continued. Absent on
    *  handles staged without a query, or before #1267. */
   _order?: HandleOrder | null;
+  /** #1267: rows in the saved copy (`rowCount` is a lower bound of the
+   *  whole result when truncated, one past the cap). Absent before #1267. */
+  _savedCount?: number;
 }
 
 function metaKey(handleId: string): string {
@@ -454,6 +465,7 @@ export class PortalSqlHandleService {
       ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
       ...(order !== undefined ? { _order: order } : {}),
+      _savedCount: rowsRaw.length,
     };
     await redis.set(
       metaKey(handleId),
@@ -528,6 +540,187 @@ export class PortalSqlHandleService {
     }
 
     return { rows: out, total: envelope.rowCount, offset, limit };
+  }
+
+  /** Rows in a handle's saved copy. */
+  static savedCount(meta: StoredHandleMeta): number {
+    if (meta._savedCount !== undefined) return meta._savedCount;
+    return meta.truncated
+      ? Math.min(meta.rowCount, HANDLE_ROW_CAP)
+      : meta.rowCount;
+  }
+
+  /** Whether rows past the saved copy can be paged (#1267): the result was
+   *  cut at the cap, its query can re-run, and it was staged in a total
+   *  order. */
+  static isContinuable(meta: StoredHandleMeta): boolean {
+    return (
+      meta.truncated &&
+      meta.sql !== null &&
+      meta._transform === undefined &&
+      meta._order != null
+    );
+  }
+
+  /** Whether serving this page re-runs the handle's query (#1267): a cursor
+   *  page, or an offset page that runs past the saved copy. The route rate
+   *  limits exactly these. */
+  static pageRerunsQuery(
+    meta: StoredHandleMeta,
+    req: { offset?: number; cursor?: string; limit: number }
+  ): boolean {
+    if (req.cursor !== undefined) return true;
+    return (
+      this.isContinuable(meta) &&
+      (req.offset ?? 0) + req.limit > this.savedCount(meta)
+    );
+  }
+
+  /**
+   * One page of a handle (#1267). Within the saved copy a page is read by
+   * `offset`; past it, rows are continued from the result by keyset, as the
+   * handle's user (the reader, or a pin's definer), in the order it was
+   * staged. A page that reaches the saved copy's end carries `nextCursor`
+   * when more rows follow. The caller authorizes the read first.
+   */
+  static async getPage(
+    handleId: string,
+    meta: StoredHandleMeta,
+    req: { offset?: number; cursor?: string; limit: number }
+  ): Promise<QueryHandleSnapshotResponse> {
+    const saved = this.savedCount(meta);
+    const continuable = this.isContinuable(meta);
+    const order = continuable ? (meta._order as HandleOrder) : null;
+    const fingerprint =
+      order && meta.sql !== null
+        ? handleOrderFingerprint(meta.sql, order)
+        : null;
+    const limit = req.limit;
+
+    let offset: number;
+    let rows: Array<Record<string, unknown>>;
+    let more: boolean;
+
+    if (req.cursor !== undefined) {
+      if (!order || !fingerprint) {
+        throw new ApiError(
+          400,
+          ApiCode.PORTAL_SQL_HANDLE_CURSOR_INVALID,
+          "This result can't be paged past its saved rows."
+        );
+      }
+      const cursor = decodeHandleCursor(req.cursor, order, fingerprint);
+      offset = cursor.position + 1;
+      ({ rows, more } = await this.continueAfter(
+        meta,
+        order,
+        cursor.after,
+        limit
+      ));
+    } else {
+      offset = req.offset ?? 0;
+      if (offset > saved) {
+        throw new ApiError(
+          400,
+          ApiCode.PORTAL_SQL_INVALID_QUERY,
+          "offset is past the saved rows; page on with nextCursor"
+        );
+      }
+      const snapshot = await this.getSnapshot(handleId, {
+        offset,
+        limit: Math.min(limit, Math.max(saved - offset, 0)),
+      });
+      rows = snapshot.rows.slice(0, Math.max(saved - offset, 0));
+      more = false;
+      const need = limit - rows.length;
+      if (order && offset + rows.length === saved) {
+        // The page reaches the saved copy's end; a truncated result has more.
+        more = true;
+        if (need > 0) {
+          const seed =
+            rows.length > 0
+              ? rows[rows.length - 1]
+              : saved > 0
+                ? (
+                    await this.getSnapshot(handleId, {
+                      offset: saved - 1,
+                      limit: 1,
+                    })
+                  ).rows[0]
+                : undefined;
+          if (seed) {
+            const next = await this.continueAfter(
+              meta,
+              order,
+              keyValues(seed, order),
+              need
+            );
+            rows = [...rows, ...next.rows];
+            more = next.more;
+          }
+        }
+      }
+    }
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      order && fingerprint && more && last && offset + rows.length >= saved
+        ? encodeHandleCursor({
+            fingerprint,
+            position: offset + rows.length - 1,
+            after: keyValues(last, order),
+          })
+        : null;
+
+    return {
+      rows,
+      total: saved,
+      offset,
+      limit,
+      range:
+        rows.length > 0 ? { from: offset + 1, to: offset + rows.length } : null,
+      truncated: meta.truncated,
+      ...(meta.matchedCount !== undefined
+        ? { matchedCount: meta.matchedCount }
+        : {}),
+      ...(meta.matchedCountExact !== undefined
+        ? { matchedCountExact: meta.matchedCountExact }
+        : {}),
+      continuable,
+      nextCursor,
+    };
+  }
+
+  /** Up to `limit` rows after `after` in the handle's order, re-running its
+   *  query as the handle's user; `more` when another row follows. */
+  private static async continueAfter(
+    meta: StoredHandleMeta,
+    order: HandleOrder,
+    after: unknown[],
+    limit: number
+  ): Promise<{ rows: Array<Record<string, unknown>>; more: boolean }> {
+    const sql =
+      `SELECT * FROM (${fenceSql(meta.sql as string)}) "_cur"` +
+      ` WHERE ${keysetAfterSql(order, after as Array<string | number | boolean | null>)}` +
+      ` ORDER BY ${orderBySql(order)} LIMIT ${limit + 1}`;
+    const result = await PortalSqlService.runSqlQuery({
+      sql,
+      stationId: meta._stationId,
+      organizationId: meta._organizationId,
+      userId: requireHandleUser(meta),
+      rowCap: limit + 1,
+      cellCap: Number.MAX_SAFE_INTEGER,
+      payloadCap: Number.MAX_SAFE_INTEGER,
+    });
+    if ("sample" in result) {
+      throw new ApiError(
+        413,
+        ApiCode.REQUEST_PAYLOAD_TOO_LARGE,
+        "This page is too large; ask for fewer rows"
+      );
+    }
+    const rows = result.rows;
+    return { rows: rows.slice(0, limit), more: rows.length > limit };
   }
 
   /**
@@ -784,6 +977,20 @@ export class PortalSqlHandleService {
 }
 
 // ── Cursor keyset helpers (#129) ────────────────────────────────────
+
+/** A row's values for the handle's order keys, then its tiebreaker. Dates
+ *  become ISO strings; a value a cursor can't carry fails in the encoder. */
+function keyValues(
+  row: Record<string, unknown>,
+  order: HandleOrder
+): Array<string | number | boolean | null> {
+  return [...order.keys.map((k) => k.column), order.tiebreaker].map((c) => {
+    const v = row[c];
+    if (v === undefined || v === null) return null;
+    if (v instanceof Date) return v.toISOString();
+    return v as string | number | boolean;
+  });
+}
 
 /** The unique keyset tiebreaker in a result: the entity view's synthetic
  *  `_record_id` (the common case), else a projected `id`. `null` when neither

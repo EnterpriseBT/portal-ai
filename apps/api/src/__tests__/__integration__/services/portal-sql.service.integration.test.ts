@@ -39,6 +39,8 @@ import {
   openSqlSession,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
+import { PortalSqlHandleService } from "../../../services/portal-sql-handle.service.js";
+import { getRedisClient } from "../../../utils/redis.util.js";
 import { environment } from "../../../environment.js";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -1005,6 +1007,179 @@ describe("PortalSqlService integration tests", () => {
           expect(rowsOf(res).length).toBeGreaterThan(0);
         }
       );
+
+      // #1267: page a handle across its saved copy's end and on to the last
+      // row. The saved copy is staged as `produce` stages it, at a cap of 5,
+      // into real Redis; pages past it re-run against Postgres.
+      describe("paging past the saved copy", () => {
+        const SAVED = 5;
+
+        async function stageHandle(query: string): Promise<string> {
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: SAVED,
+          });
+          const order = (res as Ordered).appliedOrder;
+          expect(order).not.toBeNull();
+          const rows = rowsOf(res);
+          expect(rows).toHaveLength(SAVED);
+          const handleId = `qh-${generateId()}`;
+          const redis = getRedisClient();
+          const meta = {
+            queryHandle: handleId,
+            rowCount: SAVED + 1,
+            schema: [],
+            truncated: true,
+            samplePeek: [],
+            sql: query,
+            _stationId: stationId,
+            _organizationId: orgId,
+            _userId: userId,
+            _order: order,
+            _savedCount: SAVED,
+          };
+          await redis.set(
+            `portal-sql:handle:${handleId}:meta`,
+            JSON.stringify(meta),
+            "EX",
+            600
+          );
+          await redis.set(
+            `portal-sql:handle:${handleId}:batches:0`,
+            JSON.stringify(rows),
+            "EX",
+            600
+          );
+          return handleId;
+        }
+
+        async function page(
+          handleId: string,
+          req: { offset?: number; cursor?: string; limit: number }
+        ) {
+          const meta = await PortalSqlHandleService.getMeta(handleId);
+          return PortalSqlHandleService.getPage(handleId, meta, req);
+        }
+
+        /** Every row's id, in the order the whole result sorts. */
+        async function wholeResult(query: string): Promise<string[]> {
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: 1_000,
+          });
+          return rowsOf(res).map((r) => String(r._record_id));
+        }
+
+        async function walk(handleId: string, limit: number) {
+          const ids: string[] = [];
+          let res = await page(handleId, { offset: 0, limit });
+          ids.push(...res.rows.map((r) => String(r._record_id)));
+          while (res.rows.length > 0 && !res.nextCursor) {
+            if (res.offset + res.rows.length >= SAVED) break;
+            res = await page(handleId, {
+              offset: res.offset + res.rows.length,
+              limit,
+            });
+            ids.push(...res.rows.map((r) => String(r._record_id)));
+          }
+          while (res.nextCursor) {
+            res = await page(handleId, { cursor: res.nextCursor, limit });
+            ids.push(...res.rows.map((r) => String(r._record_id)));
+          }
+          return ids;
+        }
+
+        async function setAges(ages: Array<number | null>): Promise<void> {
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          const ids = (await dbTyped.execute(
+            sql.raw(
+              `SELECT "entity_record_id" AS id FROM "er__${contactsEntityId}" ORDER BY "source_id"`
+            )
+          )) as unknown as Array<{ id: string }>;
+          for (let i = 0; i < ids.length; i++) {
+            const age = ages[i % ages.length];
+            await dbTyped.execute(
+              sql`UPDATE ${sql.raw(`"er__${contactsEntityId}"`)} SET "c_age" = ${age} WHERE "entity_record_id" = ${ids[i]!.id}`
+            );
+          }
+        }
+
+        it.each([
+          [`ORDER BY "c_age"`, 3],
+          [`ORDER BY "c_age" DESC`, 4],
+          [`ORDER BY "c_age" ASC NULLS FIRST`, 2],
+          [`ORDER BY "c_age" DESC NULLS LAST`, 5],
+          [`ORDER BY 2 DESC, "c_email"`, 3],
+          [``, 4],
+        ])(
+          "%s: every row exactly once, in the whole result's order",
+          async (orderBy, limit) => {
+            await seedContacts(13, 20);
+            // Ties and nulls on both sides of the saved copy's end.
+            await setAges([30, null, 31, 30, 32, null, 31]);
+            const query = `SELECT "_record_id", "c_age", "c_email" FROM contacts ${orderBy}`;
+            const handleId = await stageHandle(query);
+            expect(await walk(handleId, limit)).toEqual(
+              await wholeResult(query)
+            );
+          }
+        );
+
+        it("shows rows inserted ahead of the cursor, never repeats a row", async () => {
+          await seedContacts(10, 20); // ages 20..29
+          const query = `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age"`;
+          const handleId = await stageHandle(query);
+          const first = await page(handleId, { offset: 0, limit: 7 });
+          expect(first.rows.map((r) => Number(r.c_age))).toEqual([
+            20, 21, 22, 23, 24, 25, 26,
+          ]);
+          // Between pages: one row behind the cursor, one ahead.
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          for (const [age, src] of [
+            [21, "late-behind"],
+            [28, "late-ahead"],
+          ] as const) {
+            const id = generateId();
+            await insertEntityRecord(contactsEntityId, id, src);
+            await dbTyped.execute(
+              sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email", "c_age") VALUES (${id}, ${orgId}, ${Date.now()}, true, ${src}, ${`${src}@x.co`}, ${age})`
+            );
+          }
+          const rest = await page(handleId, {
+            cursor: first.nextCursor!,
+            limit: 10,
+          });
+          const ages = rest.rows.map((r) => Number(r.c_age));
+          expect(ages).toEqual([27, 28, 28, 29]);
+          expect(rest.nextCursor).toBeNull();
+          const seen = [...first.rows, ...rest.rows].map((r) => r._record_id);
+          expect(new Set(seen).size).toBe(seen.length);
+        });
+
+        it("refuses the next page once the reader loses the view", async () => {
+          await seedContacts(8, 20);
+          const query = `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age"`;
+          const handleId = await stageHandle(query);
+          const first = await page(handleId, { offset: 0, limit: SAVED });
+          expect(first.nextCursor).toEqual(expect.any(String));
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          await dbTyped.execute(
+            sql`UPDATE ${schema.curatedViews} SET deleted = ${Date.now()} WHERE id = ${contactsViewId}`
+          );
+          singletonStatementCache.clear();
+          await expect(
+            page(handleId, { cursor: first.nextCursor!, limit: SAVED })
+          ).rejects.toBeDefined();
+        });
+      });
 
       it("leaves the response unchanged without stableOrder", async () => {
         await seedContacts(3);
