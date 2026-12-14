@@ -7,7 +7,7 @@ Pins the contract for server-side search and column sort over a query handle, so
 1. **A search or sort is a derived handle.** The first request for a (search, sort) pair stages a new handle from the parent's SQL, wrapped with the search's `WHERE` and the sort's `ORDER BY`. It runs as the parent's `_userId` (the reader, or a pin's definer). Pages after that are #1267's pages over the derived handle, unchanged.
 2. **The wrapper is built inside `runSqlQuery`'s session**, after the zero-row describe that #1267 already runs. That gives it the result's real column names and type OIDs, so the search covers the right columns and the sort column is checked against the result itself. It runs under the same views, reader role and read-only transaction as the parent query, so it can read nothing the parent couldn't.
 3. **The derived handle's order is built, not parsed.** The sort column with explicit NULLS, then `_record_id`. It continues past 100,000 rows only when the parent could (`isContinuable`) and the sort column's type is in `SCALAR_KEY_TYPES`.
-4. **Search is case-insensitive and per column.** It is `"c"::text ILIKE '%term%' ESCAPE '\'`, OR'd over the result's scalar columns except names starting with `_`. The term enters SQL only as `sqlLiteral('%' + escapeLike(term) + '%')`.
+4. **Search is case-insensitive and per column.** It is `"c"::text ILIKE '%term%'`, OR'd over the result's scalar columns except names starting with `_`. The term enters SQL only as `sqlLiteral('%' + escapeLike(term) + '%')`.
 5. **Clicking a column replaces the query's own order.** The sort cycles ascending → descending → off, and off is the query's own order (the parent handle). A search without a sort keeps the parent's `_order` when it has one.
 6. **The count** is the exact `count(*)` of the derived query, or "at least N" when that count times out. There is no "about N" (the issue was amended).
 7. **A handle with no SQL, or a transform,** is searched and sorted in process over its saved copy, and the result is staged as a derived handle. The response says `scope: "saved"`, and the notice says the rest isn't included.
@@ -76,7 +76,8 @@ export function applyViewToRows(
 ```
 
 **`searchPredicateSql`**
-- It returns `(<c1> OR <c2> …)`, where each term is `quoteIdent(c)::text ILIKE <lit> ESCAPE '\'` over the columns that pass `isSearchableColumn`: the name doesn't start with `_`, and the type is in `SCALAR_KEY_TYPES`.
+- It returns `(<c1> OR <c2> …)`, where each term is `quoteIdent(c)::text ILIKE <lit>` over the columns that pass `isSearchable`: the name doesn't start with `_`, and the type is in `SCALAR_KEY_TYPES`.
+- No `ESCAPE` clause (amended in slice 2): it parses as a call to `pg_catalog.like_escape`, which the SQL validator refuses when a cursor page re-runs the derived query. A backslash is `LIKE`'s default escape character, so `escapeLike`'s output means the same.
 - `<lit>` is `sqlLiteral('%' + escapeLike(term) + '%')`. `escapeLike` is imported from `utils/filter-sql.util.ts`.
 - With no searchable column it returns `FALSE`.
 
@@ -113,6 +114,7 @@ view?: { view: HandleView; parentOrder: HandleOrder | null; parentContinuable: b
 - With `view` set, the describe (`SELECT * FROM (…) _d LIMIT 0`) always runs, whether or not `needsImplicitLimit` holds.
 - `executedSql` becomes `buildViewSql(...).sql + " LIMIT " + (rowCap + 1)`, and `appliedOrder` is that call's `order`.
 - `computeExactTotal` counts `SELECT count(*) FROM (<view sql>) _c`.
+- The result also returns `viewSql`, the wrapped query. A derived handle stores it as its `sql`, so a page past its saved copy re-runs the search and sort, and its cursors fingerprint it.
 - A wrapper error (the sort column check) throws before any statement runs.
 
 ### API — `PortalSqlHandleService` (`apps/api/src/services/portal-sql-handle.service.ts`)

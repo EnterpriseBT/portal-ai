@@ -73,8 +73,11 @@ function isSearchable(column: ResultColumn): boolean {
 
 /**
  * Rows containing `term` in some searchable column, case-insensitively:
- * `"c"::text ILIKE '%term%' ESCAPE '\'` per column, OR'd. `FALSE` when no
- * column can be searched.
+ * `"c"::text ILIKE '%term%'` per column, OR'd. `FALSE` when no column can be
+ * searched. The term is LIKE-escaped with backslashes, LIKE's default escape
+ * character; an explicit `ESCAPE` clause would parse as a call to
+ * `pg_catalog.like_escape`, which the SQL validator refuses when a page past
+ * the saved copy re-runs this query.
  */
 export function searchPredicateSql(
   term: string,
@@ -83,7 +86,7 @@ export function searchPredicateSql(
   const literal = sqlLiteral(`%${escapeLike(term)}%`);
   const terms = columns
     .filter(isSearchable)
-    .map((c) => `${quoteIdent(c.name)}::text ILIKE ${literal} ESCAPE '\\'`);
+    .map((c) => `${quoteIdent(c.name)}::text ILIKE ${literal}`);
   return terms.length === 0 ? "FALSE" : `(${terms.join(" OR ")})`;
 }
 

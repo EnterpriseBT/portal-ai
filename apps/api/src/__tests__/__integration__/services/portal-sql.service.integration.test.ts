@@ -1205,6 +1205,182 @@ describe("PortalSqlService integration tests", () => {
           expect(new Set(seen).size).toBe(seen.length);
         });
 
+        // #1305: a search or sort is the parent's query re-run wrapped, staged
+        // as a derived handle and paged like any other.
+        describe("a search or sort over the whole result (#1305)", () => {
+          type ViewParam = {
+            search?: string;
+            sort?: { column: string; direction: "asc" | "desc" };
+          };
+
+          async function stageView(
+            parentQuery: string,
+            view: ViewParam,
+            parent: { order: Ordered["appliedOrder"]; continuable: boolean }
+          ) {
+            const res = await portalSql.runSqlQuery({
+              userId,
+              sql: parentQuery,
+              stationId,
+              organizationId: orgId,
+              stableOrder: true,
+              computeExactTotal: true,
+              rowCap: SAVED,
+              view: {
+                view,
+                parentOrder: (parent.order ?? null) as never,
+                parentContinuable: parent.continuable,
+              },
+            });
+            const out = res as Ordered & {
+              viewSql?: string;
+              exactTotal?: number | null;
+              totalCount?: number;
+            };
+            const rows = rowsOf(res);
+            const handleId = `qh-${generateId()}`;
+            const redis = getRedisClient();
+            const meta = {
+              queryHandle: handleId,
+              rowCount: out.totalCount ?? rows.length,
+              matchedCount: out.exactTotal,
+              matchedCountExact: true,
+              schema: [],
+              truncated: (out.totalCount ?? 0) > SAVED,
+              samplePeek: [],
+              sql: out.viewSql,
+              _stationId: stationId,
+              _organizationId: orgId,
+              _userId: userId,
+              _order: out.appliedOrder ?? null,
+              _savedCount: rows.length,
+            };
+            await redis.set(
+              `portal-sql:handle:${handleId}:meta`,
+              JSON.stringify(meta),
+              "EX",
+              600
+            );
+            await redis.set(
+              `portal-sql:handle:${handleId}:batches:0`,
+              JSON.stringify(rows.slice(0, SAVED)),
+              "EX",
+              600
+            );
+            return { handleId, out, rows };
+          }
+
+          /** Every row of the whole result, as Postgres orders it. */
+          async function allRows(query: string) {
+            const res = await portalSql.runSqlQuery({
+              userId,
+              sql: query,
+              stationId,
+              organizationId: orgId,
+              rowCap: 1_000,
+            });
+            return rowsOf(res);
+          }
+
+          const PARENT = `SELECT "_record_id", "c_age", "c_email" FROM contacts ORDER BY "c_age"`;
+          const parentOrder = {
+            keys: [{ column: "c_age", direction: "asc", nulls: "last" }],
+            tiebreaker: "_record_id",
+          };
+
+          it("a search pages every matching row once, across the saved copy, with the true count", async () => {
+            await seedContacts(30, 20); // u0..u29, ages 20..49
+            const { handleId, out } = await stageView(
+              PARENT,
+              { search: "1" },
+              { order: parentOrder as never, continuable: true }
+            );
+            const expected = (await allRows(`${PARENT}, "_record_id"`))
+              .filter(
+                (r) =>
+                  String(r.c_email).includes("1") ||
+                  String(r.c_age).includes("1")
+              )
+              .map((r) => String(r._record_id));
+            expect(expected.length).toBeGreaterThan(SAVED);
+            expect(out.exactTotal).toBe(expected.length);
+            expect(out.appliedOrder).toEqual(parentOrder);
+            expect(await walk(handleId, 3)).toEqual(expected);
+          });
+
+          it("a sort pages every row once, ties and nulls included, past the saved copy", async () => {
+            await seedContacts(13, 20);
+            await setAges([30, null, 31, 30, 32, null, 31]);
+            const { handleId, out } = await stageView(
+              `SELECT "_record_id", "c_age", "c_email" FROM contacts ORDER BY "c_email"`,
+              { sort: { column: "c_age", direction: "desc" } },
+              { order: null, continuable: true }
+            );
+            expect(out.appliedOrder).toEqual({
+              keys: [{ column: "c_age", direction: "desc", nulls: "first" }],
+              tiebreaker: "_record_id",
+            });
+            const expected = await wholeResult(
+              `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" DESC NULLS FIRST, "_record_id"`
+            );
+            expect(await walk(handleId, 4)).toEqual(expected);
+          });
+
+          it("a search holding %, _ and a quote matches literally", async () => {
+            await seedContacts(6, 20);
+            const dbTyped = db as ReturnType<typeof drizzle>;
+            const rows = (await dbTyped.execute(
+              sql.raw(
+                `SELECT "entity_record_id" AS id FROM "er__${contactsEntityId}" ORDER BY "source_id"`
+              )
+            )) as unknown as Array<{ id: string }>;
+            const emails = ["a%b", "axxb", "a_c", "abc", "o'brien", "obrien"];
+            for (let i = 0; i < rows.length; i++) {
+              await dbTyped.execute(
+                sql`UPDATE ${sql.raw(`"er__${contactsEntityId}"`)} SET "c_email" = ${emails[i]} WHERE "entity_record_id" = ${rows[i]!.id}`
+              );
+            }
+            const matches = async (search: string) => {
+              const { rows: found } = await stageView(
+                PARENT,
+                { search },
+                { order: parentOrder as never, continuable: true }
+              );
+              return found.map((r) => r.c_email);
+            };
+            expect(await matches("a%b")).toEqual(["a%b"]);
+            expect(await matches("a_c")).toEqual(["a_c"]);
+            expect(await matches("O'BRIEN")).toEqual(["o'brien"]);
+            expect(await matches("'); DROP TABLE contacts;--")).toEqual([]);
+            expect(await allRows(PARENT)).toHaveLength(6);
+          });
+
+          it("a join is searched and sorted over the whole result, without paging past the saved copy", async () => {
+            await seedContacts(4, 20); // ages 20..23
+            const join = `SELECT a."c_age", b."c_age" AS other FROM contacts a JOIN contacts b ON b."c_age" >= a."c_age"`;
+            const { out, rows } = await stageView(
+              join,
+              { sort: { column: "other", direction: "desc" } },
+              { order: null, continuable: false }
+            );
+            expect(out.appliedOrder).toBeNull();
+            expect(out.exactTotal).toBe(10); // 4 + 3 + 2 + 1 pairs
+            const others = rows.map((r) => Number(r.other));
+            expect(others).toEqual([...others].sort((x, y) => y - x));
+          });
+
+          it("refuses a sort by a column the result doesn't have", async () => {
+            await seedContacts(2, 20);
+            await expect(
+              stageView(
+                PARENT,
+                { sort: { column: "nope", direction: "asc" } },
+                { order: parentOrder as never, continuable: true }
+              )
+            ).rejects.toMatchObject({ code: "PORTAL_SQL_INVALID_QUERY" });
+          });
+        });
+
         it("refuses the next page once the reader loses the view", async () => {
           await seedContacts(8, 20);
           const query = `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age"`;

@@ -948,3 +948,130 @@ describe("PortalSqlHandleService.getPage (#1267)", () => {
     expect(JSON.parse(metaCall![1])._savedCount).toBe(2);
   });
 });
+
+describe("derived handles: a search or sort over a parent (#1305)", () => {
+  const storedMeta = () =>
+    mockRedisSet.mock.calls
+      .map((c) => (c as unknown as [string, string])[1])
+      .map((v) => JSON.parse(v) as unknown)
+      .find(
+        (v): v is Record<string, unknown> =>
+          !!v && !Array.isArray(v) && "_organizationId" in (v as object)
+      );
+  const stagedRows = () =>
+    mockRedisSet.mock.calls
+      .map((c) => (c as unknown as [string, string])[1])
+      .map((v) => JSON.parse(v) as unknown)
+      .filter((v): v is Record<string, unknown>[] => Array.isArray(v))
+      .flat();
+
+  const VIEW = {
+    view: { search: "acme" },
+    parentOrder: null,
+    parentContinuable: false,
+  };
+
+  it("re-runs the parent's query with the view, as the parent's user, for its pin", async () => {
+    const viewSql = `SELECT * FROM (\nSELECT id FROM parcels\n) "_v" WHERE x`;
+    mockRunSqlQuery.mockResolvedValueOnce({
+      rows: [{ id: 1 }],
+      appliedOrder: null,
+      viewSql,
+    });
+    await PortalSqlHandleService.produce({
+      stationId: "s",
+      organizationId: "o",
+      userId: "definer-1",
+      sql: "SELECT id FROM parcels",
+      portalResultId: "pin-1",
+      view: VIEW,
+      viewOf: "qh-parent",
+    });
+    expect(mockRunSqlQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "definer-1",
+        sql: "SELECT id FROM parcels",
+        view: VIEW,
+      })
+    );
+    expect(storedMeta()).toMatchObject({
+      _userId: "definer-1",
+      _portalResultId: "pin-1",
+      _viewOf: "qh-parent",
+      _viewScope: "result",
+      // A page past the saved copy re-runs the search, not the parent.
+      sql: viewSql,
+    });
+  });
+
+  describe("a parent with no query to re-run", () => {
+    const parentMeta = (truncated: boolean) => ({
+      queryHandle: "qh-rows",
+      rowCount: 3,
+      matchedCount: truncated ? 250_000 : 3,
+      matchedCountExact: true,
+      schema: [{ name: "name", type: "text" }],
+      truncated,
+      samplePeek: [],
+      sql: null,
+      _stationId: "st-1",
+      _organizationId: "org-1",
+      _userId: "user-1",
+      _savedCount: 3,
+    });
+    const ROWS = [{ name: "beta" }, { name: "Acme" }, { name: "acme co" }];
+
+    function stage(meta: Record<string, unknown>): void {
+      mockRedisGet.mockImplementation(async (key: string) => {
+        if (key.endsWith(":meta")) return JSON.stringify(meta);
+        if (key.endsWith(":batches:0")) return JSON.stringify(ROWS);
+        return null;
+      });
+    }
+
+    it("searches and sorts its saved copy, and says so when that's not all", async () => {
+      const parent = parentMeta(true);
+      stage(parent);
+      const { envelope } = await PortalSqlHandleService.produceViewFromSaved(
+        "qh-rows",
+        parent,
+        { search: "acme", sort: { column: "name", direction: "desc" } }
+      );
+      expect(mockRunSqlQuery).not.toHaveBeenCalled();
+      expect(envelope).toMatchObject({
+        rowCount: 2,
+        matchedCount: 2,
+        matchedCountExact: true,
+        truncated: false,
+        sql: null,
+      });
+      expect(stagedRows()).toEqual([{ name: "acme co" }, { name: "Acme" }]);
+      expect(storedMeta()).toMatchObject({
+        _viewOf: "qh-rows",
+        _viewScope: "saved",
+        _userId: "user-1",
+        _order: null,
+      });
+    });
+
+    it("covers the whole result when the parent wasn't cut", async () => {
+      const parent = parentMeta(false);
+      stage(parent);
+      await PortalSqlHandleService.produceViewFromSaved("qh-rows", parent, {
+        search: "beta",
+      });
+      expect(storedMeta()).toMatchObject({ _viewScope: "result" });
+    });
+
+    it("a page of a saved-copy view says its scope", async () => {
+      const parent = parentMeta(true);
+      stage({ ...parent, _viewOf: "qh-x", _viewScope: "saved" });
+      const meta = await PortalSqlHandleService.getMeta("qh-rows");
+      const page = await PortalSqlHandleService.getPage("qh-rows", meta, {
+        offset: 0,
+        limit: 100,
+      });
+      expect(page.scope).toBe("saved");
+    });
+  });
+});

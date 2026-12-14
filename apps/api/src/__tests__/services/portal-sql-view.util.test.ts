@@ -86,7 +86,7 @@ describe("viewKey (#1305)", () => {
 describe("searchPredicateSql (#1305)", () => {
   it("matches each searchable column as text, case-insensitively", () => {
     expect(searchPredicateSql("acme", COLUMNS)).toBe(
-      `("name"::text ILIKE '%acme%' ESCAPE '\\' OR "amount"::text ILIKE '%acme%' ESCAPE '\\')`
+      `("name"::text ILIKE '%acme%' OR "amount"::text ILIKE '%acme%')`
     );
   });
 
@@ -114,12 +114,12 @@ describe("searchPredicateSql (#1305)", () => {
     ["an injection attempt", "'); DROP TABLE x;--", `'%''); DROP TABLE x;--%'`],
   ])("keeps %s inside one literal", (_label, term, literal) => {
     const sql = searchPredicateSql(term, [{ name: "name", type: TEXT }]);
-    expect(sql).toBe(`("name"::text ILIKE ${literal} ESCAPE '\\')`);
+    expect(sql).toBe(`("name"::text ILIKE ${literal})`);
   });
 
   it("quotes a column name holding a quote", () => {
     expect(searchPredicateSql("x", [{ name: 'a"b', type: TEXT }])).toBe(
-      `("a""b"::text ILIKE '%x%' ESCAPE '\\')`
+      `("a""b"::text ILIKE '%x%')`
     );
   });
 });

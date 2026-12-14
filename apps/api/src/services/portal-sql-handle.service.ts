@@ -24,9 +24,10 @@ import { READ_HANDLE_TTL_MS, HANDLE_ROW_CAP } from "@portalai/core/constants";
 // The canonical envelope type lives in `@portalai/core/contracts` (#340 added
 // `matchedCount`/`matchedCountExact` there); import + re-export it so this
 // module and its importers share the single source of truth, not a local copy.
-import type {
-  QueryHandleEnvelope,
-  QueryHandleSnapshotResponse,
+import {
+  QUERY_HANDLE_PAGE_MAX_LIMIT,
+  type QueryHandleEnvelope,
+  type QueryHandleSnapshotResponse,
 } from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
@@ -34,7 +35,11 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
-import { PortalSqlService } from "./portal-sql.service.js";
+import {
+  PortalSqlService,
+  type PortalSqlParams,
+} from "./portal-sql.service.js";
+import { applyViewToRows, type HandleView } from "./portal-sql-view.util.js";
 import {
   applyTransformFold,
   type TransformDescriptor,
@@ -73,6 +78,10 @@ export interface ProduceOptions {
   /** Override the synchronous `statement_timeout` — set by the job tier
    *  (#130 E1) so a long scan runs off-thread at `SQL_QUERY_JOB_TIMEOUT_MS`. */
   statementTimeoutMs?: number;
+  /** #1305: stage `sql` wrapped with a reader's search and sort, as a
+   *  derived handle of `viewOf` (its parent). */
+  view?: NonNullable<PortalSqlParams["view"]>;
+  viewOf?: string;
 }
 
 export interface SnapshotResult {
@@ -106,6 +115,12 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
   /** #1267: rows in the saved copy (`rowCount` is a lower bound of the
    *  whole result when truncated, one past the cap). Absent before #1267. */
   _savedCount?: number;
+  /** #1305: set on a derived handle: the parent whose result it searches or
+   *  sorts. Its id never leaves the server; reads authorize on the parent. */
+  _viewOf?: string;
+  /** #1305: `"saved"` when the search or sort covered only the parent's
+   *  saved copy (a parent with no query to re-run). */
+  _viewScope?: "result" | "saved";
 }
 
 function metaKey(handleId: string): string {
@@ -181,6 +196,8 @@ export class PortalSqlHandleService {
       computeExactTotal: true,
       // #1267: stage in a total order so pages past the cap can continue.
       stableOrder: true,
+      // #1305: a derived handle stages the reader's search and sort instead.
+      ...(opts.view ? { view: opts.view } : {}),
       ...(opts.statementTimeoutMs != null
         ? { statementTimeoutMs: opts.statementTimeoutMs }
         : {}),
@@ -230,6 +247,9 @@ export class PortalSqlHandleService {
     // #340: `matchedCount` is the true total for display — the same-txn
     // COUNT(*) when it succeeded, else the `rowCount` lower bound.
     const exactTotal = (result as { exactTotal?: number | null }).exactTotal;
+    // #1305: a derived handle keeps the wrapped query, so a page past its
+    // saved copy re-runs the search and sort.
+    const viewSql = (result as { viewSql?: string }).viewSql;
     const envelope: QueryHandleEnvelope = {
       queryHandle: handleId,
       rowCount: totalCount,
@@ -238,7 +258,7 @@ export class PortalSqlHandleService {
       schema,
       truncated: rowsRaw.length < totalCount,
       samplePeek,
-      sql: opts.sql,
+      sql: viewSql ?? opts.sql,
     };
 
     return this.stage(
@@ -250,7 +270,63 @@ export class PortalSqlHandleService {
       opts.userId,
       undefined,
       opts.portalResultId,
-      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null
+      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null,
+      opts.viewOf ? { _viewOf: opts.viewOf, _viewScope: "result" } : undefined
+    );
+  }
+
+  /**
+   * #1305: stage a parent's saved copy searched and sorted, for a parent with
+   * no query to re-run (rows a custom tool staged, or a transform). At most
+   * `HANDLE_ROW_CAP` rows are read; the derived handle holds what matched and
+   * says the search covered only the saved copy when the parent was cut.
+   */
+  static async produceViewFromSaved(
+    parentId: string,
+    parent: StoredHandleMeta,
+    view: HandleView
+  ): Promise<{ envelope: QueryHandleEnvelope }> {
+    const handleId = `qh-${randomUUID()}`;
+    const saved = this.savedCount(parent);
+    const rows: Array<Record<string, unknown>> = [];
+    for (
+      let offset = 0;
+      offset < saved;
+      offset += QUERY_HANDLE_PAGE_MAX_LIMIT
+    ) {
+      const page = await this.getSnapshot(parentId, {
+        offset,
+        limit: QUERY_HANDLE_PAGE_MAX_LIMIT,
+      });
+      rows.push(...page.rows);
+      if (page.rows.length === 0) break;
+    }
+    const matched = applyViewToRows(rows.slice(0, saved), view);
+
+    const envelope: QueryHandleEnvelope = {
+      queryHandle: handleId,
+      rowCount: matched.length,
+      matchedCount: matched.length,
+      matchedCountExact: true,
+      schema: parent.schema,
+      truncated: false,
+      samplePeek: capSamplePeek(matched.slice(0, SAMPLE_PEEK_SIZE)),
+      sql: null,
+    };
+    return this.stage(
+      handleId,
+      matched,
+      envelope,
+      parent._stationId,
+      parent._organizationId,
+      parent._userId,
+      undefined,
+      parent._portalResultId,
+      null,
+      {
+        _viewOf: parentId,
+        _viewScope: parent.truncated ? "saved" : "result",
+      }
     );
   }
 
@@ -453,7 +529,8 @@ export class PortalSqlHandleService {
     userId?: string,
     transform?: TransformDescriptor,
     portalResultId?: string,
-    order?: HandleOrder | null
+    order?: HandleOrder | null,
+    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope">
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -465,6 +542,7 @@ export class PortalSqlHandleService {
       ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
       ...(order !== undefined ? { _order: order } : {}),
+      ...(derived ?? {}),
       _savedCount: rowsRaw.length,
     };
     await redis.set(
@@ -693,6 +771,7 @@ export class PortalSqlHandleService {
         : {}),
       continuable,
       nextCursor,
+      ...(meta._viewScope === "saved" ? { scope: "saved" as const } : {}),
     };
   }
 
