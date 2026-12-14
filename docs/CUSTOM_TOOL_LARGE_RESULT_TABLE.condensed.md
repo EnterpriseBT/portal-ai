@@ -1,8 +1,8 @@
 # Show a custom tool's large result as a table — Condensed design (#1321)
 
-**Issue:** [EnterpriseBT/portal-ai#1321](https://github.com/EnterpriseBT/portal-ai/issues/1321) · Bug · **small / condensed** (discovery + spec + plan + smoke in one doc).
+**Issue:** [EnterpriseBT/portal-ai#1321](https://github.com/EnterpriseBT/portal-ai/issues/1321) · Bug · **small / condensed** (discovery + spec + plan + smoke in one doc). Amended after the first smoke walk: api + web.
 
-**Why.** A custom tool declared `production: { kind: "rows", onLarge: "handle" }` can stage a large result and return `{ resultHandle }`. The handle is staged and readable, but the portal draws no table for it: the stored message holds only a `tool-result` block, while the agent says "the table streams above". So a custom toolpack's large row set can't be seen, and #1305's saved-copy search notice has no screen that reaches it. API only (`apps/api`).
+**Why.** A custom tool declared `production: { kind: "rows", onLarge: "handle" }` can stage a large result and return `{ resultHandle }`. The handle is staged and readable, but the portal draws no table for it: the stored message holds only a `tool-result` block, while the agent says "the table streams above". So a custom toolpack's large row set can't be seen, and #1305's saved-copy search notice has no screen that reaches it. API and web (`apps/api`, `apps/web`).
 
 ## Current shape
 
@@ -13,6 +13,8 @@
 | Built-in handles | `apps/api/src/tools/result-sink.ts:96` (`HandleResult`) | a built-in tool's staged handle is tagged `type: "data-table"`, so it routes without a capability lookup |
 | Custom staged handle | `apps/api/src/tools/webhook.tool.ts:331` (`resolveStagedResult`) | returns `{ queryHandle, rowCount, schema, truncated, samplePeek }` with **no** `type`, so neither branch matches |
 | Contract | `docs/CUSTOM_TOOLPACK_INTEGRATION.md` → `capability` | `scalar` ⇒ `production.kind: "value"`; only a `rows` production with `onLarge: "handle"` earns the write grant that stages a handle |
+| Stored block | `apps/api/src/services/stored-result.util.ts` (`toStoredBlockContent`) | #1038: a table keeps only its re-runnable `pipeline`; one without becomes `{ notKept, columns, rowCount }`. Applied when the message is saved and when it's served |
+| Persisted table | `apps/web/src/modules/TableWidget/TableWidget.component.tsx` (`baseHandle`) | a persisted block never reads a handle it carries; it re-runs its pipeline as the reader |
 
 ## Decision — where the table is decided
 
@@ -21,17 +23,31 @@
 
 **Decision: A.** A staged handle is always a row set: only a `rows` production stages one, and the contract forbids `scalar` there. A table is the one block that can show a handle; a `d3` or `geo` block needs a program the webhook didn't send. B is a larger change for no difference in this case.
 
+## Decision — keeping it after the turn (found walking the smoke)
+
+Tagging alone isn't enough: when the message is saved, #1038's rule reduces a table with no `pipeline` to "This result isn't kept after the conversation", and the page re-reads the saved message when the turn ends. Every built-in table is SQL-backed and has a pipeline; a custom tool's result has nothing to re-run.
+
+- **1. Keep the handle id** on a stored `data-table` block that has no pipeline but has a `queryHandle`. No rows are stored (`samplePeek: []`); the block keeps the id, schema and counts. The table reads the handle until it expires, then says "This result has expired. Ask again to see it."
+- 2. Leave #1038 as is and only stop the agent saying a table is showing.
+- 3. Give custom tools a re-runnable recipe (a toolpack contract change).
+
+**Decision: 1.** The rows stay in the handle, never the message. The handle is org- and user-bound: its reads re-check the org and the user, and a pin's definer, as today (#685, #1038). It expires with its TTL, and the message's `tool-result` already keeps the same id. What it gives up is #1038's re-run as the reader, which can't apply: there's no query to re-check. This touches data access, so security review is required for this PR. A pipeline still wins: a block that has one keeps only its recipe, as before.
+
 ## Plan — one slice
 
 **Files**
 - Edit: `apps/api/src/tools/webhook.tool.ts`: `resolveStagedResult` returns `type: "data-table"` with the envelope.
+- Edit: `apps/api/src/services/stored-result.util.ts`: `toStoredBlockContent` keeps a pipeline-less `data-table` block's `queryHandle`, `schema`, counts and `truncated`, with `samplePeek: []` and `sql: null`, so it parses as `DataTableHandleContentSchema`; `d3` and `geo` are unchanged.
+- Edit: `apps/web/src/modules/TableWidget/TableWidget.component.tsx`: a persisted block with no pipeline reads its stored handle; when that expires it doesn't try a refresh and says "This result has expired. Ask again to see it."
 - Edit: `docs/CUSTOM_TOOLPACK_INTEGRATION.md`: "Return a large result" says the portal shows the staged handle as a table that pages, searches and sorts its saved rows.
 - New: `release-notes/unreleased/1321-custom-tool-large-result-table.md`, `kind: fix`.
 
 **Tests**
 - Edit: `apps/api/src/__tests__/tools/webhook.tool.test.ts`: the resolved envelope carries `type: "data-table"`.
 - Edit: `apps/api/src/__tests__/services/portal.service.test.ts`: `resolveDisplayBlock` for an unknown (custom) tool name and a tagged handle envelope returns a handle `data-table` block with its `queryHandle`.
-- `cd apps/api && npm run test:unit -- --testPathPattern 'webhook.tool|portal.service'`, then `lint` and `type-check`.
+- Edit: `apps/api/src/__tests__/services/stored-result.util.test.ts`: a pipeline-less handle table keeps its id and counts, never its peek rows; a table with a pipeline still keeps only its recipe; a pipeline-less inline table is still not kept; idempotent.
+- Edit: `apps/web/src/modules/TableWidget/__tests__/TableWidget.test.tsx`: a persisted pipeline-less handle block pages its handle; expired, it shows the ask-again message and doesn't refresh; a persisted block with a pipeline still ignores any handle.
+- `cd apps/api && npm run test:unit -- --testPathPattern 'webhook.tool|portal.service|stored-result'`, `cd apps/web && npm run test:unit -- --testPathPattern TableWidget`, then `lint` and `type-check` in both.
 
 ## Smoke (manual, against your dev stack)
 
@@ -39,11 +55,13 @@
 2. In a portal, ask the agent to call the tool → a table appears under its message: "1–100 of 100,000" (or more), with a search box, and the saved-copy notice saying the table covers the first 100,000 rows.
 3. Search `Row 11` → the matches come from the saved rows, with "Search and sort cover the first 100,000 rows of N; the rest isn't included."
 4. Sort a column → rows reorder, and the sorted header reports `aria-sort`.
-5. Reload the portal → the table is still there (the stored message holds the `data-table` block).
-6. Clean up: detach and delete the toolpack, stop the webhook, and restore the org's tier.
+5. When the turn ends, and after a reload, the table is still there, reading the saved rows (the stored block holds the handle id, no rows: check `portal_messages.blocks` in psql).
+6. Delete the handle's Redis keys (`portal-sql:handle:<id>:*`), reload → "This result has expired. Ask again to see it.", with no refresh attempt and no error.
+7. Clean up: detach and delete the toolpack, stop the webhook, and restore the org's tier.
 
 ## Out of scope
 
 - A custom tool's **small inline** row result also draws no table, for the same lookup reason. That would be fixed by B, or by tagging inline rows from a declared `data-table` tool. It's a separate change to the webhook's inline contract, so file it if wanted.
 - Charting a staged handle (`visualize_d3` takes SQL, not a handle).
 - Messages stored before the fix keep their `tool-result`-only block.
+- Pinning such a table: a pin keeps only a recipe, and `PortalResultPinService.materialize` refuses a block with no query to re-run, as today.
