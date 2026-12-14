@@ -354,21 +354,38 @@ describe("DataTableBlock paging mode (#796)", () => {
     expect(screen.getByText("11–20 of at least 150,000")).toBeInTheDocument();
   });
 
-  it("hides Last when the final page lies past the saved rows", () => {
+  // #1267 adversarial walk: past the saved rows pages are reached only by
+  // Next, so the furthest a jump can go is the last saved page. Row 100,001
+  // was otherwise 1,000 Next clicks away.
+  it("jumps to the last saved page when the final page lies past them", async () => {
+    const user = userEvent.setup();
+    const p = paging({ total: 1234, page: 0, sequentialFrom: 50 });
+    const { container } = render(
+      <DataTableBlock label="Data" columns={columns} rows={page} paging={p} />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Go to last page" })
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Go to last saved page" })
+    );
+    expect(p.onPageChange).toHaveBeenCalledWith(49);
+    await expectNoAxeViolations(container);
+  });
+
+  it("disables Last saved page on or past it", () => {
     render(
       <DataTableBlock
         label="Data"
         columns={columns}
         rows={page}
-        paging={paging({ total: 1234, page: 0, sequentialFrom: 50 })}
+        paging={paging({ total: 1234, page: 49, sequentialFrom: 50 })}
       />
     );
     expect(
-      screen.queryByRole("button", { name: /last page/i })
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /first page/i })
-    ).toBeInTheDocument();
+      screen.getByRole("button", { name: "Go to last saved page" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next page/i })).toBeEnabled();
   });
 
   it("keeps Last when every page can be jumped to", () => {

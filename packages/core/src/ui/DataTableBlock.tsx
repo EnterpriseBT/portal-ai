@@ -47,8 +47,9 @@ export interface DataTableBlockPaging {
   /** #1267: `total` is a lower bound; the label reads "of at least N". */
   totalIsLowerBound?: boolean;
   /** #1267: pages from this index on are reached only by Next (they lie past
-   *  the saved rows), so Last is hidden when the final page is among them.
-   *  Absent ⇒ every page can be jumped to. */
+   *  the saved rows). When the final page is among them, Last becomes "Go to
+   *  last saved page" (the page before this index). Absent ⇒ every page can
+   *  be jumped to. */
   sequentialFrom?: number;
   /** #1267: whether a next page exists, overriding the count (false at the
    *  end of a result whose total is a lower bound). */
@@ -139,9 +140,29 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
         (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
       )
     : 0;
-  const showLast =
-    paging != null &&
-    (paging.sequentialFrom === undefined || lastPage < paging.sequentialFrom);
+  // When the final page lies past the saved rows, the furthest a jump can go
+  // is the last saved page; Next goes on from there (#1267).
+  const lastSavedPage =
+    paging?.sequentialFrom !== undefined && lastPage >= paging.sequentialFrom
+      ? Math.max(paging.sequentialFrom - 1, 0)
+      : null;
+  const actionSlots = paging
+    ? {
+        ...(paging.hasNext !== undefined
+          ? { nextButton: { disabled: !paging.hasNext } }
+          : {}),
+        ...(lastSavedPage !== null
+          ? {
+              lastButton: {
+                onClick: () => paging.onPageChange(lastSavedPage),
+                disabled: paging.page >= lastSavedPage,
+                "aria-label": "Go to last saved page",
+                title: "Go to last saved page",
+              },
+            }
+          : {}),
+      }
+    : {};
   const lowerBound = paging?.totalIsLowerBound ? "at least " : "";
 
   const pagination = (
@@ -156,11 +177,9 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
       // A server-paged result can run to 100,000 rows: its ends are a click
       // away, not a thousand (#796).
       showFirstButton={paging != null}
-      showLastButton={showLast}
+      showLastButton={paging != null}
       slotProps={
-        paging?.hasNext !== undefined
-          ? { actions: { nextButton: { disabled: !paging.hasNext } } }
-          : undefined
+        Object.keys(actionSlots).length ? { actions: actionSlots } : undefined
       }
       // A server total runs to six figures; group its digits.
       labelDisplayedRows={
