@@ -105,6 +105,9 @@ RUN apk upgrade --no-cache && apk add --no-cache nodejs \
 
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY apps/web/scripts/render-config.mjs /opt/render-config.mjs
+# The install's Content-Security-Policy (#1285), rendered beside config.js.
+COPY apps/web/scripts/csp-policy.mjs /opt/csp-policy.mjs
+COPY apps/web/scripts/render-csp-headers.mjs /opt/render-csp-headers.mjs
 # Runs before nginx starts (the image's /docker-entrypoint.sh sources every
 # /docker-entrypoint.d/*.sh, as uid 101 here).
 COPY apps/web/scripts/40-render-config.sh /docker-entrypoint.d/40-render-config.sh

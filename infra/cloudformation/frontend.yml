@@ -19,6 +19,25 @@ Parameters:
   HostedZoneId:
     Type: AWS::Route53::HostedZone::Id
     Description: Route 53 hosted zone for DomainName
+  # The web app's Content-Security-Policy (#1285), computed by the deploy
+  # workflow with apps/web/scripts/print-csp.mjs from the same env values the
+  # frontend build uses. Never hand-written here.
+  ContentSecurityPolicy:
+    Type: String
+    Description: The web app's Content-Security-Policy value (print-csp.mjs)
+  CspMode:
+    Type: String
+    Default: enforce
+    AllowedValues: [enforce, report-only]
+    Description: enforce, or report-only (browsers only report violations)
+  ReportingEndpoints:
+    Type: String
+    Default: ""
+    Description: The Reporting-Endpoints header value (print-csp.mjs), or empty
+
+Conditions:
+  CspEnforce: !Equals [!Ref CspMode, enforce]
+  HasReportingEndpoints: !Not [!Equals [!Ref ReportingEndpoints, ""]]
 
 Resources:
   # ── S3 Access Logs Bucket ────────────────────────────────────────────────
@@ -164,12 +183,20 @@ Resources:
     Properties:
       ResponseHeadersPolicyConfig:
         Name: !Sub "portalai-${Environment}-frontend-headers"
-        Comment: "Sets COOP=same-origin-allow-popups so OAuth popup connectors work."
+        Comment: "The app's Content-Security-Policy, and COOP=same-origin-allow-popups so OAuth popup connectors work."
         SecurityHeadersConfig:
           # `Override: true` ensures CloudFront always wins over any
           # header an upstream origin (S3) might emit.
           ContentTypeOptions:
             Override: true
+          # The web app's Content-Security-Policy (#1285), enforced. In
+          # report-only mode it goes out as the custom header below instead,
+          # since this slot only sends the enforcing header.
+          ContentSecurityPolicy: !If
+            - CspEnforce
+            - ContentSecurityPolicy: !Ref ContentSecurityPolicy
+              Override: true
+            - !Ref AWS::NoValue
           # Note: `CrossOriginOpenerPolicy` is not yet a first-class
           # property on `SecurityHeadersConfig` in CloudFormation. Set
           # it via `CustomHeadersConfig` instead — same response-header
@@ -178,6 +205,45 @@ Resources:
           Items:
             - Header: Cross-Origin-Opener-Policy
               Value: same-origin-allow-popups
+              Override: true
+            - !If
+              - CspEnforce
+              - !Ref AWS::NoValue
+              - Header: Content-Security-Policy-Report-Only
+                Value: !Ref ContentSecurityPolicy
+                Override: true
+            # Where browsers send violation reports (the API's
+            # /api/public/csp-report), named by the policy's report-to.
+            - !If
+              - HasReportingEndpoints
+              - Header: Reporting-Endpoints
+                Value: !Ref ReportingEndpoints
+                Override: true
+              - !Ref AWS::NoValue
+
+  # The chart sandbox document (#268, #1285), /assets/chart-sandbox-<hash>.html:
+  # its own policy (CHART_SANDBOX_CSP in apps/web/scripts/csp-policy.mjs),
+  # never the app's, which would block its inline d3 and bootstrap. It may be
+  # framed only by the app.
+  ChartSandboxResponseHeadersPolicy:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: !Sub "portalai-${Environment}-chart-sandbox-headers"
+        Comment: "The chart sandbox's own Content-Security-Policy: no network, framed only by the app, sandboxed even top-level."
+        SecurityHeadersConfig:
+          ContentTypeOptions:
+            Override: true
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts"
+            Override: true
+        # The document is served from the app's origin: the header's sandbox
+        # directive (above) and COOP keep it an opaque origin with no opener
+        # handle even when opened as a top-level window, not just in the frame.
+        CustomHeadersConfig:
+          Items:
+            - Header: Cross-Origin-Opener-Policy
+              Value: same-origin
               Override: true
 
   # ── CloudFront Distribution ──────────────────────────────────────────────
@@ -215,6 +281,16 @@ Resources:
           AllowedMethods: [GET, HEAD, OPTIONS]
           CachedMethods: [GET, HEAD]
           Compress: true
+        CacheBehaviors:
+          # The chart sandbox carries its own policy, not the app's (#1285).
+          - PathPattern: /assets/chart-sandbox-*
+            TargetOriginId: S3Origin
+            ViewerProtocolPolicy: redirect-to-https
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # CachingOptimized (AWS managed)
+            ResponseHeadersPolicyId: !Ref ChartSandboxResponseHeadersPolicy
+            AllowedMethods: [GET, HEAD]
+            CachedMethods: [GET, HEAD]
+            Compress: true
         ViewerCertificate:
           AcmCertificateArn: !Ref CertificateArn
           SslSupportMethod: sni-only

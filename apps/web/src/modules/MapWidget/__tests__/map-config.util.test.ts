@@ -20,10 +20,12 @@ import {
   isTileBoundGeo,
   layerToMapLibre,
   pickMapRows,
+  DEFAULT_BASEMAP_ORIGINS,
   resolveBasemapStyle,
   resolveColorBy,
   sourceIdFor,
 } from "../utils/map-config.util";
+import { DEFAULT_BASEMAP_ORIGINS as CSP_DEFAULT_BASEMAP_ORIGINS } from "../../../../scripts/csp-policy.mjs";
 import type { MapColours, MapLegend } from "../utils/map-config.util";
 import type { InstallBasemap } from "../../../utils/runtime-config.util";
 
@@ -839,13 +841,46 @@ describe("resolveBasemapStyle", () => {
       "dark-matter"
     );
   });
-  it("honours an explicit url and osm verbatim", () => {
-    expect(
-      resolveBasemapStyle({ url: "https://x/y.json" }, "light", DEFAULT)
-    ).toBe("https://x/y.json");
+  it("honours osm verbatim", () => {
     expect(resolveBasemapStyle("osm", "light", DEFAULT)).toMatchObject({
       version: 8,
     });
+  });
+
+  // #1285: the Content-Security-Policy allows only the default basemap's
+  // origins, so a spec's {url} elsewhere would fail in the browser; it falls
+  // back to CARTO for the theme instead.
+  it("honours a {url} on a default basemap origin", () => {
+    const voyager =
+      "https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json";
+    expect(resolveBasemapStyle({ url: voyager }, "dark", DEFAULT)).toBe(
+      voyager
+    );
+    const osmTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+    expect(resolveBasemapStyle({ url: osmTiles }, "light", DEFAULT)).toBe(
+      osmTiles
+    );
+  });
+
+  it.each([
+    ["another host", "https://x.example/y.json"],
+    ["a CARTO look-alike", "https://basemaps.cartocdn.com.evil.example/s.json"],
+    ["plain http on a CARTO host", "http://basemaps.cartocdn.com/s.json"],
+    ["a non-default port", "https://basemaps.cartocdn.com:8443/s.json"],
+    ["not a URL", "not a url"],
+  ])("falls back to CARTO for the theme on %s", (_label, url) => {
+    expect(resolveBasemapStyle({ url }, "light", DEFAULT)).toContain(
+      "positron"
+    );
+    expect(resolveBasemapStyle({ url }, "dark", DEFAULT)).toContain(
+      "dark-matter"
+    );
+  });
+
+  it("allows the same origins as the Content-Security-Policy builder", () => {
+    expect([...DEFAULT_BASEMAP_ORIGINS].sort()).toEqual(
+      [...CSP_DEFAULT_BASEMAP_ORIGINS].sort()
+    );
   });
 });
 
@@ -869,9 +904,13 @@ describe("resolveBasemapStyle — install override (#910)", () => {
     expect(resolveBasemapStyle("carto-dark", "light", def)).toContain(
       "positron"
     );
-    expect(resolveBasemapStyle({ url: "https://x/y.json" }, "dark", def)).toBe(
-      "https://x/y.json"
-    );
+    expect(
+      resolveBasemapStyle(
+        { url: "https://basemaps.cartocdn.com/s.json" },
+        "dark",
+        def
+      )
+    ).toBe("https://basemaps.cartocdn.com/s.json");
   });
 
   const overridden: [string, MapBasemap][] = [

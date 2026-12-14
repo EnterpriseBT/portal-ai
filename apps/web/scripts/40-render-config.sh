@@ -7,3 +7,10 @@ set -eu
 
 node /opt/render-config.mjs > /usr/share/nginx/html/config.js
 echo "render-config: wrote /usr/share/nginx/html/config.js"
+
+# The install's Content-Security-Policy (#1285), as an nginx include outside
+# the web root. A config it can't turn into a policy (e.g. BASEMAP_MODE=custom
+# with no style URL) exits non-zero, and set -e stops the container rather
+# than serving no policy.
+node /opt/render-csp-headers.mjs > /var/cache/nginx/csp-headers.conf
+echo "render-config: wrote /var/cache/nginx/csp-headers.conf"

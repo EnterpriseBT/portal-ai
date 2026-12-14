@@ -12,6 +12,7 @@ import { webhookRouter } from "./routes/webhook.router.js";
 import { webhookHandleRouter } from "./routes/webhook-handle.router.js";
 import { publicSiteRouter } from "./routes/public-site.router.js";
 import { publicSsoRouter } from "./routes/public-sso.router.js";
+import { publicCspReportRouter } from "./routes/public-csp-report.router.js";
 import { swaggerRouter } from "./routes/swagger.router.js";
 import { environment } from "./environment.js";
 import { jsonBodyOnly } from "./middleware/json-body-only.middleware.js";
@@ -75,6 +76,11 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 // Webhook routes must be mounted before express.json() so the webhook's
 // custom JSON parser can capture the raw body for HMAC signature verification.
 app.use("/api/webhooks", webhookRouter);
+
+// Content-Security-Policy reports (#1285): anonymous, and sent as
+// application/csp-report or application/reports+json, so the route parses its
+// own capped body ahead of express.json() and the JSON-only guard below.
+app.use("/api/public", publicCspReportRouter);
 
 app.use(express.json({ limit: environment.REQUEST_JSON_LIMIT_BYTES }));
 app.use(

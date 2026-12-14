@@ -168,6 +168,50 @@ const rejectScenarios = [
     error: /basemap[\s\S]*styleUrl/,
   },
   {
+    name: "unknown CSP mode (#1285)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "web.csp.mode=off",
+    ],
+    error: /csp[\s\S]*mode/,
+  },
+  {
+    name: "a basemap host that isn't an http(s) origin (#1285)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "web.basemap.mode=custom",
+      "--set",
+      "web.basemap.styleUrl=https://tiles.corp.example/light.json",
+      "--set",
+      "web.basemap.hosts[0]=tiles.corp.example",
+    ],
+    error: /basemap[\s\S]*hosts/,
+  },
+  {
+    name: "a wildcard basemap host (#1285)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "web.basemap.mode=custom",
+      "--set",
+      "web.basemap.styleUrl=https://tiles.corp.example/light.json",
+      "--set",
+      "web.basemap.hosts[0]=https://*.corp.example",
+    ],
+    error: /basemap[\s\S]*hosts/,
+  },
+  {
     name: "unknown basemap mode (#910)",
     args: [
       "template",
@@ -768,6 +812,31 @@ const scenarios = [
     ],
   },
   {
+    name: "CSP knobs (#1285)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...CUSTOM_BASEMAP_ARGS,
+      "--set",
+      "web.basemap.hosts[0]=https://tiles.corp.example",
+      "--set",
+      "web.basemap.hosts[1]=https://glyphs.corp.example",
+      "--set",
+      "web.csp.mode=report-only",
+    ],
+    assertions: [
+      [
+        "BASEMAP_HOSTS and CSP_MODE reach the web image's env",
+        (out) =>
+          out.includes(
+            'BASEMAP_HOSTS: "https://tiles.corp.example,https://glyphs.corp.example"'
+          ) && out.includes('CSP_MODE: "report-only"'),
+      ],
+    ],
+  },
+  {
     // #953: an install may carry its own principal, as prod does. Both
     // renders (the API's config and the hooks' copy) must agree, or the
     // migrate hook writes one principal and the API reads another.
@@ -827,7 +896,11 @@ const scenarios = [
       ["non-root workloads", (out) => out.includes("runAsNonRoot: true")],
       [
         "no basemap by default: no third-party tile egress (#910)",
-        (out) => out.includes('BASEMAP_MODE: "none"'),
+        (out) =>
+          out.includes('BASEMAP_MODE: "none"') &&
+          // #1285: the policy enforces by default, with no extra basemap hosts.
+          out.includes('CSP_MODE: "enforce"') &&
+          out.includes('BASEMAP_HOSTS: ""'),
       ],
       ["api image reference", (out) => out.includes('image: "example/api:test"')],
       ["web image reference", (out) => out.includes('image: "example/web:test"')],

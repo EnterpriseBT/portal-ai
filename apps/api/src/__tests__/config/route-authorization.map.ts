@@ -496,6 +496,12 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
       none: "a per-user release-notes mark; no job reads or writes users",
     },
   },
+  "POST /api/public/csp-report": {
+    kind: "exempt",
+    reason:
+      "public: browsers send CSP violation reports without credentials; returns nothing, stores nothing, logs capped fields, 8 KiB body cap, rate-limited per IP (#1285)",
+    locks: { none: "logs only; writes nothing" },
+  },
   "POST /api/public/sso-discovery": {
     kind: "exempt",
     reason:

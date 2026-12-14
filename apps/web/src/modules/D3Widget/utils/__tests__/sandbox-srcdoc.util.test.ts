@@ -1,8 +1,5 @@
-import {
-  SANDBOX_CSP,
-  SANDBOX_SRCDOC,
-  buildSandboxSrcdoc,
-} from "../sandbox-srcdoc.util";
+import { CHART_SANDBOX_CSP } from "../../../../../scripts/csp-policy.mjs";
+import { SANDBOX_CSP, buildSandboxSrcdoc } from "../sandbox-srcdoc.util";
 
 const FIXTURE = {
   d3Source: "window.d3 = { fixture: true };",
@@ -70,9 +67,13 @@ describe("buildSandboxSrcdoc", () => {
   });
 });
 
-describe("SANDBOX_SRCDOC", () => {
-  it("is a prebuilt document carrying the CSP", () => {
-    expect(typeof SANDBOX_SRCDOC).toBe("string");
-    expect(SANDBOX_SRCDOC).toContain(SANDBOX_CSP);
+describe("the served sandbox document (#1285)", () => {
+  it("carries the same policy every surface sends as its header", () => {
+    expect(SANDBOX_CSP).toBe(CHART_SANDBOX_CSP);
+    expect(buildSandboxSrcdoc(FIXTURE)).toContain(SANDBOX_CSP);
+  });
+
+  it("declares its language", () => {
+    expect(buildSandboxSrcdoc(FIXTURE)).toContain('<html lang="en">');
   });
 });

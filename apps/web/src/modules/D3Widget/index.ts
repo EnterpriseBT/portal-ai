@@ -37,11 +37,7 @@ export type {
   SandboxOutMessage,
 } from "./utils/bridge.util";
 
-export {
-  SANDBOX_CSP,
-  SANDBOX_SRCDOC,
-  buildSandboxSrcdoc,
-} from "./utils/sandbox-srcdoc.util";
+export { SANDBOX_CSP, buildSandboxSrcdoc } from "./utils/sandbox-srcdoc.util";
 
 export { buildSandboxTheme } from "./utils/sandbox-theme.util";
 export type { D3SandboxTheme } from "./utils/sandbox-theme.util";

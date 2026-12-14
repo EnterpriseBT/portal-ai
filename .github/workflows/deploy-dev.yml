@@ -191,8 +191,22 @@ jobs:
             --tags Project=portalai Env=dev \
             --no-fail-on-empty-changeset
 
+      # The web app's Content-Security-Policy (#1285), from the same values
+      # the frontend build uses, by the same builder the web image and the dev
+      # server use (apps/web/scripts/print-csp.mjs; it exits 1 on a config it
+      # can't turn into a policy).
       - name: Deploy frontend stack
+        env:
+          CSP_MODE: enforce
+          API_ORIGIN: https://api-dev.portalsai.io
+          AUTH0_DOMAIN: ${{ secrets.DEV_VITE_AUTH0_DOMAIN }}
+          UPLOAD_S3_BUCKET: portalai-dev-uploads
+          UPLOAD_S3_REGION: ${{ env.AWS_REGION }}
+          CSP_GOOGLE: "on"
         run: |
+          CSP_JSON=$(node apps/web/scripts/print-csp.mjs)
+          CSP_VALUE=$(printf '%s' "$CSP_JSON" | jq -r .value)
+          CSP_REPORTING=$(printf '%s' "$CSP_JSON" | jq -r '.reportingEndpoints // ""')
           CERT_ARN=$(aws cloudformation describe-stacks \
             --stack-name portalai-dev-dns-certs \
             --query "Stacks[0].Outputs[?ExportName=='dev-CertificateArn'].OutputValue" \
@@ -204,6 +218,9 @@ jobs:
               Environment=dev \
               CertificateArn="$CERT_ARN" \
               HostedZoneId=${{ secrets.DEV_HOSTED_ZONE_ID }} \
+              ContentSecurityPolicy="$CSP_VALUE" \
+              CspMode="$CSP_MODE" \
+              ReportingEndpoints="$CSP_REPORTING" \
             --tags Project=portalai Env=dev \
             --no-fail-on-empty-changeset
 

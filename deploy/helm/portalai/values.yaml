@@ -72,6 +72,19 @@ web:
     styleUrlDark: ""
     # Attribution shown for an XYZ template (a style JSON carries its own).
     attribution: ""
+    # With custom: every origin the style loads from, when its glyphs, sprites
+    # or tiles live on hosts other than styleUrl's (e.g.
+    # [https://styles.example.com, https://tiles.example.com]). The app's
+    # Content-Security-Policy allows exactly these; empty allows the origins of
+    # styleUrl and styleUrlDark.
+    hosts: []
+  # The web app's Content-Security-Policy (#1285): browsers refuse any script,
+  # image, font, frame or connection to a host it doesn't name. It is built
+  # from this install's config (the OIDC issuer, the upload store, the basemap,
+  # Google only when GOOGLE_OAUTH_CLIENT_ID is set). report-only makes browsers
+  # report violations without blocking, while you check a new install.
+  csp:
+    mode: enforce
   # What this install calls its own AI account (#1180). Each AI result in the
   # app names the model and the account it ran on; on this install that
   # account is yours. Empty shows "your organization's install". An

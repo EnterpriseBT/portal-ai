@@ -699,6 +699,33 @@ const CARTO_LIGHT =
 const CARTO_DARK =
   "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json";
 
+/**
+ * The origins the `default` basemap loads from (#1285): its styles, glyphs,
+ * sprites and tiles. The app's Content-Security-Policy allows exactly these
+ * under `BASEMAP_MODE=default`, so a spec `{url}` elsewhere would be refused
+ * by the browser. A copy of `DEFAULT_BASEMAP_ORIGINS` in
+ * `apps/web/scripts/csp-policy.mjs`, held equal by a test, so the builder
+ * stays out of the app bundle.
+ */
+export const DEFAULT_BASEMAP_ORIGINS: readonly string[] = Object.freeze([
+  "https://basemaps.cartocdn.com",
+  "https://tiles.basemaps.cartocdn.com",
+  "https://tiles-a.basemaps.cartocdn.com",
+  "https://tiles-b.basemaps.cartocdn.com",
+  "https://tiles-c.basemaps.cartocdn.com",
+  "https://tiles-d.basemaps.cartocdn.com",
+  "https://tile.openstreetmap.org",
+]);
+
+/** Whether a spec `{url}` is served from a default basemap origin. */
+function isDefaultBasemapUrl(url: string): boolean {
+  try {
+    return DEFAULT_BASEMAP_ORIGINS.includes(new URL(url).origin);
+  } catch {
+    return false;
+  }
+}
+
 /** OSM raster fallback (no key). A full MapLibre style object. */
 const OSM_STYLE = {
   version: 8,
@@ -772,8 +799,10 @@ function rasterStyle(
  * or `none` basemap (#910) the spec's choice is ignored entirely — a stored pin
  * or an agent-authored `{url}` can't reach a host the operator didn't
  * configure. Under `default`, the CARTO family is keyed to the active MUI
- * theme so the map matches light/dark; an explicit `{url}` or `osm` is
- * honoured verbatim.
+ * theme so the map matches light/dark, and `osm` is honoured. A `{url}` is
+ * honoured only on a default basemap origin (#1285): the Content-Security-
+ * Policy allows no other, so anything else falls back to CARTO for the theme
+ * rather than a map whose basemap the browser refuses.
  */
 export function resolveBasemapStyle(
   basemap: MapBasemap,
@@ -790,7 +819,9 @@ export function resolveBasemapStyle(
         : install.styleUrl;
     return url.includes("{z}") ? rasterStyle(url, install.attribution) : url;
   }
-  if (typeof basemap === "object") return basemap.url;
+  if (typeof basemap === "object" && isDefaultBasemapUrl(basemap.url)) {
+    return basemap.url;
+  }
   if (basemap === "osm") return OSM_STYLE;
   return mode === "dark" ? CARTO_DARK : CARTO_LIGHT;
 }

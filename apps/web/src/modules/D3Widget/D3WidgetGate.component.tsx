@@ -22,9 +22,9 @@ import type { D3BlockContent } from "@portalai/core/contracts";
 import type { BlockRef } from "@portalai/core";
 
 /**
- * Lazy the widget (#1131): its sandbox frame inlines the whole d3 source
- * (`sandbox-srcdoc.util.ts`), so a static import put d3 in the main chunk for
- * every page. It now loads when a `d3` block first comes into view.
+ * Lazy the widget (#1131): it loads when a `d3` block first comes into view.
+ * (The d3 source itself no longer ships in JS at all: the sandbox is its own
+ * served document since #1285.)
  */
 const D3Widget = React.lazy(() =>
   import("./D3Widget.component").then((m) => ({ default: m.D3Widget }))

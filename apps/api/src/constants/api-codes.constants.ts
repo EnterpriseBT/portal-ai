@@ -31,6 +31,12 @@ export enum ApiCode {
   /** #916: the per-IP limit on the anonymous SSO discovery lookup. */
   SSO_DISCOVERY_RATE_LIMITED = "SSO_DISCOVERY_RATE_LIMITED",
 
+  // Content-Security-Policy reports (#1285)
+  /** A CSP report body that is neither a legacy report nor a Reporting API batch. 400. */
+  CSP_REPORT_INVALID = "CSP_REPORT_INVALID",
+  /** The per-IP limit on the anonymous CSP report endpoint. 429. */
+  CSP_REPORT_RATE_LIMITED = "CSP_REPORT_RATE_LIMITED",
+
   // Request lifecycle
   REQUEST_PAYLOAD_TOO_LARGE = "REQUEST_PAYLOAD_TOO_LARGE",
   REQUEST_BODY_INVALID_JSON = "REQUEST_BODY_INVALID_JSON",

@@ -53,7 +53,9 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
     purpose:
       "Cloud hosting and storage, and delivery of invitation and account emails, in the United States (us-east-1) region where the Service runs.",
     usedWhen: null,
-    reachedBy: ["server"],
+    // The browser PUTs uploaded files to the upload bucket through a
+    // presigned URL (#1285).
+    reachedBy: ["server", "browser"],
   },
   {
     id: "auth0",

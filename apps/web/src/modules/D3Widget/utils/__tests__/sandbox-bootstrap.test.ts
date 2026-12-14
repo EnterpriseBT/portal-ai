@@ -22,6 +22,15 @@ describe("sandbox-bootstrap.js source contract", () => {
     expect(source).toContain("ResizeObserver");
   });
 
+  // #1285: the sandbox is a served document, so a page that opens it in a
+  // window could post it a program. It listens only to the frame that embeds
+  // it, and never runs as a top-level document.
+  it("accepts messages only from its embedding parent frame", () => {
+    expect(source).toMatch(
+      /if \(window\.parent === window \|\| event\.source !== window\.parent\) return;/
+    );
+  });
+
   it("communicates only via postMessage", () => {
     expect(source).toContain("postMessage");
   });

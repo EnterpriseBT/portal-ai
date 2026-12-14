@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import CHART_SANDBOX_URL from "virtual:chart-sandbox-url";
+
 import { createSandboxBridge } from "./utils/bridge.util";
 import { rafCoalesce } from "./utils/raf-coalesce.util";
-import { SANDBOX_SRCDOC } from "./utils/sandbox-srcdoc.util";
 import {
   FALLBACK_FRAME_WIDTH,
   resolveFrameSize,
@@ -36,7 +37,7 @@ export interface D3SandboxFrameUIProps {
 
 /**
  * The sandboxed execution surface (#268): an `allow-scripts`-only iframe
- * hosting the shared no-egress srcdoc, wired to its bridge for the life
+ * loading the served no-egress sandbox document (#1285), wired to its bridge for the life
  * of the mount. The program is fixed per mount — a different program
  * warrants a fresh frame (remount), matching the bootstrap's accept-once
  * `init` contract.
@@ -192,7 +193,7 @@ export const D3SandboxFrameUI: React.FC<D3SandboxFrameUIProps> = ({
     <iframe
       ref={iframeRef}
       sandbox="allow-scripts"
-      srcDoc={SANDBOX_SRCDOC}
+      src={CHART_SANDBOX_URL}
       title={`${title?.trim() || "Chart"} (chart)`}
       style={{
         // Painted width when the content is wider than the column (making the
