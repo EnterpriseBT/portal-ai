@@ -10,7 +10,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHART_SANDBOX_CSP } from "../../scripts/csp-policy.mjs";
+import {
+  buildCsp,
+  CHART_SANDBOX_CSP,
+  cspInputFromEnv,
+} from "../../scripts/csp-policy.mjs";
+import { SAMPLE_INSTALLS } from "./browser-egress-hosts";
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (path: string) => readFileSync(join(webRoot, path), "utf8");
@@ -55,5 +60,79 @@ describe("the web image's nginx sends the policy (#1285)", () => {
     for (const file of ["csp-policy.mjs", "render-csp-headers.mjs"]) {
       expect(dockerfile).toContain(`apps/web/scripts/${file} /opt/${file}`);
     }
+  });
+});
+
+describe("CloudFront and the SaaS deploys send the policy (#1285)", () => {
+  const template = read("../../infra/cloudformation/frontend.yml");
+
+  /** The resource block named `name`, up to the next top-level resource. */
+  const resource = (name: string) => {
+    const start = template.indexOf(`\n  ${name}:\n`);
+    expect([name, start > -1]).toEqual([name, true]);
+    const rest = template.slice(start + 1);
+    const next = rest.slice(1).search(/\n {2}[A-Za-z]+:\n/);
+    return next === -1 ? rest : rest.slice(0, next + 1);
+  };
+
+  it("takes the policy, its mode and the reporting endpoint as parameters", () => {
+    expect(template).toMatch(/\n {2}ContentSecurityPolicy:\n {4}Type: String/);
+    expect(template).toMatch(
+      /\n {2}CspMode:\n[\s\S]*?AllowedValues: \[enforce, report-only\]/
+    );
+    expect(template).toMatch(/\n {2}ReportingEndpoints:\n {4}Type: String/);
+  });
+
+  it("sends it on the app: enforced, or report-only, plus Reporting-Endpoints", () => {
+    const policy = resource("FrontendResponseHeadersPolicy");
+    expect(policy).toContain(
+      "ContentSecurityPolicy: !Ref ContentSecurityPolicy"
+    );
+    expect(policy).toContain("Header: Content-Security-Policy-Report-Only");
+    expect(policy).toContain("Header: Reporting-Endpoints");
+    expect(policy).toContain("Header: Cross-Origin-Opener-Policy");
+  });
+
+  it("serves the chart sandbox with its own policy, not the app's", () => {
+    const sandbox = resource("ChartSandboxResponseHeadersPolicy");
+    expect(sandbox).toContain(`ContentSecurityPolicy: "${SANDBOX_HEADER}"`);
+    expect(sandbox).not.toContain("!Ref ContentSecurityPolicy");
+    const distribution = resource("CloudFrontDistribution");
+    expect(distribution).toMatch(
+      /PathPattern: \/assets\/chart-sandbox-\*[\s\S]*?ResponseHeadersPolicyId: !Ref ChartSandboxResponseHeadersPolicy/
+    );
+  });
+
+  it.each(["deploy-dev.yml", "deploy-prod.yml"])(
+    "%s computes the policy with print-csp.mjs and passes it to the frontend stack",
+    (workflow) => {
+      const yml = read(`../../.github/workflows/${workflow}`);
+      const step = yml.slice(
+        yml.indexOf("- name: Deploy frontend stack"),
+        yml.indexOf("- name:", yml.indexOf("- name: Deploy frontend stack") + 1)
+      );
+      expect(step).toContain("node apps/web/scripts/print-csp.mjs");
+      for (const param of [
+        "ContentSecurityPolicy=",
+        "CspMode=",
+        "ReportingEndpoints=",
+      ]) {
+        expect([workflow, param, step.includes(param)]).toEqual([
+          workflow,
+          param,
+          true,
+        ]);
+      }
+      expect(step).toContain(
+        workflow === "deploy-prod.yml"
+          ? "CSP_MODE: report-only"
+          : "CSP_MODE: enforce"
+      );
+    }
+  );
+
+  it("fits CloudFront's 1,783-character Content-Security-Policy limit", () => {
+    const { value } = buildCsp(cspInputFromEnv(SAMPLE_INSTALLS.saas));
+    expect(value.length).toBeLessThanOrEqual(1783);
   });
 });
