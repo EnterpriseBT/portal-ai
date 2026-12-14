@@ -191,7 +191,7 @@ sort?: {
 
 - **Search box:** the same element as client mode (`aria-label="Search <label>"`, `data-testid="table-search"`).
 - **No matches:** with a search showing and `total === 0`, the body shows one row, "No rows match your search.", and the pager is hidden.
-- **Announcing:** after a search or sort change, the block's status line announces "N rows match" (or "At least N rows match"), politely, once the page arrives.
+- **Announcing:** once the first page of a new search or sort arrives, one polite status line says "N rows match" ("1 row matches", "At least N rows match") for a search, "Sorted by <column>, ascending|descending" for a sort alone, and "Showing all N rows" when both are cleared. Paging on doesn't repeat it (amended in slice 4: a sort alone changes no count).
 - Styling stays in the theme. No `sx`.
 
 ### Core — `packages/core/src/utils/partial-data-note.util.ts`

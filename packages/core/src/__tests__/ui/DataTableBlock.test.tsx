@@ -458,3 +458,168 @@ describe("DataTableBlock paging mode (#796)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// #1305: a paged table searches and sorts its whole result on the server.
+describe("DataTableBlock server search and sort (#1305)", () => {
+  const columns = ["id", "name"];
+  const page = [
+    { id: 1, name: "Acme" },
+    { id: 2, name: "Beta" },
+  ];
+  const base = (over: Record<string, unknown> = {}) => ({
+    total: 250,
+    page: 0,
+    rowsPerPage: 100,
+    onPageChange: jest.fn(),
+    onRowsPerPageChange: jest.fn(),
+    ...over,
+  });
+
+  it("searches through the parent and shows the page as given", async () => {
+    const user = userEvent.setup();
+    const onChange = jest.fn();
+    const { container } = render(
+      <DataTableBlock
+        label="Query results"
+        columns={columns}
+        rows={page}
+        paging={base({ search: { value: "", onChange } })}
+      />
+    );
+    const box = screen.getByRole("textbox", { name: "Search Query results" });
+    await user.type(box, "z");
+    expect(onChange).toHaveBeenLastCalledWith("z");
+    // The rows aren't filtered here: the server's page is shown.
+    expect(screen.getByText("Acme")).toBeInTheDocument();
+    expect(screen.getByText("Beta")).toBeInTheDocument();
+    expect(screen.getByTestId("table-pagination")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it("cycles a column's sort ascending, descending, then off", async () => {
+    const user = userEvent.setup();
+    const onChange = jest.fn();
+    const sort = (column: string | null, direction: "asc" | "desc") => ({
+      column,
+      direction,
+      onChange,
+    });
+    const { rerender, container } = render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base({ sort: sort(null, "asc") })}
+      />
+    );
+    const header = () => screen.getByRole("columnheader", { name: /name/ });
+    expect(header()).not.toHaveAttribute("aria-sort");
+    await user.click(screen.getByRole("button", { name: /name/ }));
+    expect(onChange).toHaveBeenLastCalledWith("name", "asc");
+
+    rerender(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base({ sort: sort("name", "asc") })}
+      />
+    );
+    expect(header()).toHaveAttribute("aria-sort", "ascending");
+    await user.click(screen.getByRole("button", { name: /name/ }));
+    expect(onChange).toHaveBeenLastCalledWith("name", "desc");
+
+    rerender(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base({ sort: sort("name", "desc") })}
+      />
+    );
+    expect(header()).toHaveAttribute("aria-sort", "descending");
+    await user.click(screen.getByRole("button", { name: /name/ }));
+    expect(onChange).toHaveBeenLastCalledWith(null, "asc");
+    await expectNoAxeViolations(container);
+  });
+
+  it("says when nothing matches, and hides the pager", async () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={[]}
+        paging={base({
+          total: 0,
+          search: { value: "zzz", onChange: jest.fn() },
+        })}
+      />
+    );
+    expect(screen.getByText("No rows match your search.")).toBeInTheDocument();
+    expect(screen.queryByTestId("table-pagination")).toBeNull();
+    // The search stays, so it can be changed or cleared.
+    expect(screen.getByRole("textbox", { name: "Search Data" })).toHaveValue(
+      "zzz"
+    );
+    await expectNoAxeViolations(container);
+  });
+
+  it("announces the matches once a search's page arrives, once", () => {
+    const search = (value: string) => ({ value, onChange: jest.fn() });
+    const view = (over: Record<string, unknown>) => (
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base(over)}
+      />
+    );
+    const { rerender } = render(view({ search: search("") }));
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("");
+
+    // Loading the search: nothing yet.
+    rerender(view({ search: search("ac"), loading: true }));
+    expect(status).toHaveTextContent("");
+    rerender(view({ search: search("ac"), total: 42 }));
+    expect(status).toHaveTextContent("42 rows match");
+    // Paging on doesn't announce it again.
+    rerender(view({ search: search("ac"), total: 42, page: 1 }));
+    expect(status).toHaveTextContent("42 rows match");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+
+    rerender(
+      view({
+        search: search("a"),
+        total: 120_000,
+        totalIsLowerBound: true,
+      })
+    );
+    expect(status).toHaveTextContent("At least 120,000 rows match");
+    rerender(view({ search: search("acme"), total: 1 }));
+    expect(status).toHaveTextContent("1 row matches");
+  });
+
+  it("announces a sort", () => {
+    const onChange = jest.fn();
+    const { rerender } = render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base({ sort: { column: null, direction: "asc", onChange } })}
+      />
+    );
+    rerender(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={base({ sort: { column: "name", direction: "desc", onChange } })}
+      />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Sorted by name, descending"
+    );
+  });
+});

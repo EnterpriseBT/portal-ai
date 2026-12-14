@@ -104,3 +104,27 @@ describe("partialDataNote (#1267)", () => {
     ).toBe("Showing the first 1,000 of 10,000,000 rows.");
   });
 });
+
+describe("partialDataNote for a search over the saved rows (#1305)", () => {
+  const saved = {
+    shown: 100_000,
+    truncated: true,
+    unit: "rows" as const,
+    scope: "saved" as const,
+  };
+
+  it.each([
+    [{ matchedCount: 1_234_567, matchedCountExact: true }, "of 1,234,567"],
+    [
+      { matchedCount: 100_001, matchedCountExact: false },
+      "of at least 100,001",
+    ],
+    [{}, "of more than 100,000"],
+  ])("says the search covers only the saved rows (%o)", (counts, total) => {
+    for (const surface of ["table", "data"] as const) {
+      expect(partialDataNote({ ...saved, ...counts, surface })).toBe(
+        `Search and sort cover the first 100,000 rows ${total}; the rest isn't included.`
+      );
+    }
+  });
+});
