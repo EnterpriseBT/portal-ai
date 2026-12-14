@@ -56,6 +56,16 @@ export const GOOGLE_ORIGINS = Object.freeze({
 export const CHART_SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'";
 
+/**
+ * The sandbox document's response header (#1285): its own policy, framed only
+ * by the app, and `sandbox allow-scripts`. The document is served from the
+ * app's origin, so the iframe's sandbox attribute alone isn't its isolation:
+ * opened as a top-level window it would run beside the session. The header's
+ * sandbox directive gives it an opaque origin however it is loaded (a <meta>
+ * policy can't carry it). Sent with Cross-Origin-Opener-Policy: same-origin.
+ */
+export const CHART_SANDBOX_HEADER_CSP = `${CHART_SANDBOX_CSP}; frame-ancestors 'self'; sandbox allow-scripts`;
+
 export const DEFAULT_REPORT_PATH = "/api/public/csp-report";
 
 const MODES = ["enforce", "report-only"];

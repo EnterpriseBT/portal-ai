@@ -246,6 +246,10 @@
   }
 
   window.addEventListener("message", function (event) {
+    // Only the frame that embeds this document may drive it (#1285): served
+    // from the app's origin, it could otherwise be opened in a window and
+    // posted a program by whatever opened it.
+    if (window.parent === window || event.source !== window.parent) return;
     var msg = event.data;
     if (!msg || typeof msg !== "object" || msg.v !== VERSION) return;
 

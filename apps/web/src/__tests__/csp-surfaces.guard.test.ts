@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildCsp,
   CHART_SANDBOX_CSP,
+  CHART_SANDBOX_HEADER_CSP,
   cspInputFromEnv,
 } from "../../scripts/csp-policy.mjs";
 import { SAMPLE_INSTALLS } from "./browser-egress-hosts";
@@ -20,7 +21,20 @@ import { SAMPLE_INSTALLS } from "./browser-egress-hosts";
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (path: string) => readFileSync(join(webRoot, path), "utf8");
 
-const SANDBOX_HEADER = `${CHART_SANDBOX_CSP}; frame-ancestors 'self'`;
+const SANDBOX_HEADER = CHART_SANDBOX_HEADER_CSP;
+
+// The sandbox document is served from the app's origin, so its isolation
+// can't rest on the iframe's sandbox attribute alone: opened as a top-level
+// window it would run on the app origin, beside the session (#1285 security
+// review). The header's sandbox directive gives it an opaque origin however
+// it is loaded, and COOP cuts the opener's handle.
+describe("the chart sandbox header", () => {
+  it("is its own policy, framed by the app only, sandboxed with scripts only", () => {
+    expect(SANDBOX_HEADER).toBe(
+      `${CHART_SANDBOX_CSP}; frame-ancestors 'self'; sandbox allow-scripts`
+    );
+  });
+});
 
 /** The body of the nginx `location` block that opens with `opening`. */
 function locationBlock(conf: string, opening: string): string {
@@ -47,7 +61,20 @@ describe("the web image's nginx sends the policy (#1285)", () => {
     expect(sandbox).toContain(
       `add_header Content-Security-Policy "${SANDBOX_HEADER}" always;`
     );
+    expect(sandbox).toContain(
+      'add_header Cross-Origin-Opener-Policy "same-origin" always;'
+    );
     expect(sandbox).not.toContain("csp-headers.conf");
+  });
+
+  it("the Vite dev server sends the sandbox the same header and COOP", () => {
+    const vite = read("vite.config.ts");
+    expect(vite).toContain(
+      'res.setHeader("Content-Security-Policy", CHART_SANDBOX_HEADER_CSP);'
+    );
+    expect(vite).toContain(
+      'res.setHeader("Cross-Origin-Opener-Policy", "same-origin");'
+    );
   });
 
   it("renders the headers before nginx starts, and stops on a bad config", () => {
@@ -96,6 +123,9 @@ describe("CloudFront and the SaaS deploys send the policy (#1285)", () => {
   it("serves the chart sandbox with its own policy, not the app's", () => {
     const sandbox = resource("ChartSandboxResponseHeadersPolicy");
     expect(sandbox).toContain(`ContentSecurityPolicy: "${SANDBOX_HEADER}"`);
+    expect(sandbox).toMatch(
+      /Header: Cross-Origin-Opener-Policy\s+Value: same-origin/
+    );
     expect(sandbox).not.toContain("!Ref ContentSecurityPolicy");
     const distribution = resource("CloudFrontDistribution");
     expect(distribution).toMatch(

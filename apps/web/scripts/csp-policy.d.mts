@@ -35,6 +35,7 @@ export declare const GOOGLE_ORIGINS: {
   readonly frame: readonly string[];
 };
 export declare const CHART_SANDBOX_CSP: string;
+export declare const CHART_SANDBOX_HEADER_CSP: string;
 export declare const DEFAULT_REPORT_PATH: string;
 
 export declare function uploadOriginFor(s3?: {

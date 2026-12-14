@@ -14,7 +14,7 @@ import { ROUTER_OPTIONS } from "./scripts/router-options.mjs";
 import {
   buildCsp,
   cspInputFromEnv,
-  CHART_SANDBOX_CSP,
+  CHART_SANDBOX_HEADER_CSP,
 } from "./scripts/csp-policy.mjs";
 import { inlineScriptHashes, isDocumentRequest } from "./scripts/csp-dev.mjs";
 
@@ -134,10 +134,8 @@ function chartSandbox(): PluginOption {
       server.middlewares.use(CHART_SANDBOX_DEV_PATH, (_req, res) => {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
-        res.setHeader(
-          "Content-Security-Policy",
-          `${CHART_SANDBOX_CSP}; frame-ancestors 'self'`
-        );
+        res.setHeader("Content-Security-Policy", CHART_SANDBOX_HEADER_CSP);
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
         res.end(document());
       });
     },
