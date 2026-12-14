@@ -957,6 +957,38 @@ describe("PortalSqlService integration tests", () => {
         expect("totalCount" in res ? res.totalCount : undefined).toBe(6);
       });
 
+      // #1305: a handle refuses a sort before a build is charged from the
+      // result's real columns: a name it has twice, and none lost to no rows.
+      it("reports the result's column names, a repeated one and none-row ones included", async () => {
+        await seedContacts(2, 30);
+        const dup = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT a."_record_id", b."_record_id", a."c_age" FROM contacts a JOIN contacts b ON a."_record_id" = b."_record_id"`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 5,
+        });
+        expect((dup as { resultColumns?: string[] }).resultColumns).toEqual([
+          "_record_id",
+          "_record_id",
+          "c_age",
+        ]);
+        const none = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id", "c_age" FROM contacts WHERE false`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 5,
+        });
+        expect(rowsOf(none)).toHaveLength(0);
+        expect((none as { resultColumns?: string[] }).resultColumns).toEqual([
+          "_record_id",
+          "c_age",
+        ]);
+      });
+
       it("orders by the tiebreaker alone when the query has no ORDER BY", async () => {
         await seedContacts(6);
         const res = await portalSql.runSqlQuery({

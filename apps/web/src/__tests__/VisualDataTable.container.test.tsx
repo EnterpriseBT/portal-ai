@@ -157,6 +157,55 @@ describe("VisualDataTable (Show data) over a handle (#1305)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("says a later page's own failure after a sort was dropped", async () => {
+    ERRORS[k({ offset: 0, limit: 10, sortBy: "v", sortDir: "asc" })] =
+      new ApiError(
+        "Can't sort by v: it isn't a column of this result.",
+        "PORTAL_SQL_INVALID_QUERY",
+        400
+      );
+    ERRORS[k({ offset: 10, limit: 10 })] = new ApiError(
+      "Too many table page requests. Try again in 15 seconds.",
+      "PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED",
+      429
+    );
+    const { container } = render(
+      <VisualDataTable label="Data for Sales" source={source} />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "v" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't sort by v");
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    // The page's own failure, with Retry, not the old sort's reason.
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Too many table page requests"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetches.get(k({ offset: 10, limit: 10 }))).toHaveBeenCalled();
+    jest.useRealTimers();
+    await expectNoAxeViolations(container);
+  });
+
+  it("replaces the table when access is lost after a sort was dropped", () => {
+    ERRORS[k({ offset: 0, limit: 10, sortBy: "v", sortDir: "asc" })] =
+      new ApiError(
+        "Can't sort by v: it isn't a column of this result.",
+        "PORTAL_SQL_INVALID_QUERY",
+        400
+      );
+    ERRORS[k({ offset: 10, limit: 10 })] = new ApiError(
+      "You don't have permission to read this view.",
+      "PERMISSION_DENIED",
+      403
+    );
+    render(<VisualDataTable label="Data for Sales" source={source} />);
+    fireEvent.click(screen.getByRole("button", { name: "v" }));
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "You don't have permission to read this view."
+    );
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
   it("replaces the table when its first page fails", () => {
     ERRORS[k({ offset: 0, limit: 10 })] = new ApiError(
       "The query timed out.",

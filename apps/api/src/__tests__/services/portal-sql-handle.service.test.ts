@@ -1291,12 +1291,12 @@ describe("PortalSqlHandleService.resolveView (#1305)", () => {
 
   it("refuses a sort by a name the result has twice before charging", async () => {
     const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    // `schema` comes from the first row, which holds a name once; the
+    // result's real columns say it twice.
     const parent = {
       ...PARENT,
-      schema: [
-        { name: "id", type: "text" },
-        { name: "id", type: "text" },
-      ],
+      schema: [{ name: "id", type: "text" }],
+      _columns: ["id", "id"],
     };
     await expect(
       PortalSqlHandleService.resolveView(
@@ -1310,6 +1310,45 @@ describe("PortalSqlHandleService.resolveView (#1305)", () => {
         "Can't sort by id: the result has more than one column by that name.",
     });
     expect(beforeBuild).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sort on a result with no rows before charging", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    const parent = { ...PARENT, schema: [], rowCount: 0, _columns: ["name"] };
+    await expect(
+      PortalSqlHandleService.resolveView(
+        "qh-parent",
+        parent,
+        { sort: { column: "nope", direction: "asc" } },
+        { beforeBuild }
+      )
+    ).rejects.toMatchObject({ code: ApiCode.PORTAL_SQL_INVALID_QUERY });
+    expect(beforeBuild).not.toHaveBeenCalled();
+  });
+
+  it("leaves a handle with no column list to the build's check", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    const parent = { ...PARENT, schema: [], rowCount: 0 };
+    await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      parent,
+      { sort: { column: "name", direction: "asc" } },
+      { beforeBuild }
+    );
+    expect(beforeBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores the result's column names on the handle", async () => {
+    mockRunSqlQuery.mockResolvedValueOnce({
+      rows: [{ id: 2 }],
+      resultColumns: ["id", "id"],
+    });
+    const out = await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      VIEW
+    );
+    expect(out.meta).toMatchObject({ _columns: ["id", "id"] });
   });
 
   it("charges and builds a sort by a column the result has", async () => {

@@ -126,6 +126,11 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
   /** #1305: `"saved"` when the search or sort covered only the parent's
    *  saved copy (a parent with no query to re-run). */
   _viewScope?: "result" | "saved";
+  /** #1305: the result's column names as Postgres sent them (a name it has
+   *  twice included, and present with no rows), for refusing a sort before
+   *  a build is charged. `schema` comes from the first row, so it can't say
+   *  either. Absent on handles staged without a query. */
+  _columns?: string[];
 }
 
 function metaKey(handleId: string): string {
@@ -274,6 +279,8 @@ export class PortalSqlHandleService {
     // #1305: a derived handle keeps the wrapped query, so a page past its
     // saved copy re-runs the search and sort.
     const viewSql = (result as { viewSql?: string }).viewSql;
+    const resultColumns = (result as { resultColumns?: string[] })
+      .resultColumns;
     const envelope: QueryHandleEnvelope = {
       queryHandle: handleId,
       rowCount: totalCount,
@@ -295,7 +302,12 @@ export class PortalSqlHandleService {
       undefined,
       opts.portalResultId,
       (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null,
-      opts.viewOf ? { _viewOf: opts.viewOf, _viewScope: "result" } : undefined
+      {
+        ...(opts.viewOf
+          ? { _viewOf: opts.viewOf, _viewScope: "result" as const }
+          : {}),
+        ...(resultColumns ? { _columns: resultColumns } : {}),
+      }
     );
   }
 
@@ -560,7 +572,7 @@ export class PortalSqlHandleService {
     transform?: TransformDescriptor,
     portalResultId?: string,
     order?: HandleOrder | null,
-    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope">
+    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope" | "_columns">
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -901,12 +913,16 @@ export class PortalSqlHandleService {
     }
 
     // A sort the parent's result refuses is refused here, before the build
-    // is charged: a refused request costs nothing.
-    if (view.sort && parent.schema.length > 0) {
-      assertSortableColumn(
-        parent.schema.map((column) => column.name),
-        view.sort.column
-      );
+    // is charged: a refused request costs nothing. `_columns` is the
+    // result's real column list; a handle staged before it falls back to the
+    // first row's keys when it has any.
+    const names =
+      parent._columns ??
+      (parent.schema.length > 0
+        ? parent.schema.map((column) => column.name)
+        : null);
+    if (view.sort && names) {
+      assertSortableColumn(names, view.sort.column);
     }
 
     const flightKey = `${parentId}:${key}`;

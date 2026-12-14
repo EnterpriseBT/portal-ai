@@ -1823,6 +1823,7 @@ export class PortalSqlServiceImpl {
       exactTotal?: number | null;
       appliedOrder?: HandleOrder | null;
       viewSql?: string;
+      resultColumns?: string[];
     }
   > {
     const caps = {
@@ -1932,9 +1933,16 @@ export class PortalSqlServiceImpl {
               ` ORDER BY ${orderBySql(appliedOrder)} LIMIT ${caps.rowCap + 1}`;
           }
         }
+        // #1305: the result's column names as Postgres sent them, a name
+        // the result has twice included and present with no rows, so a
+        // handle can refuse a sort before a build is charged.
+        let resultColumns: string[] | undefined;
         try {
           const result = await tx.execute(sql.raw(executedSql));
           rows = result as unknown as Record<string, unknown>[];
+          const fields = (result as unknown as { columns?: ResultColumn[] })
+            .columns;
+          if (fields) resultColumns = fields.map((c) => c.name);
         } catch (err) {
           throw translateExecutionError(err);
         }
@@ -1984,12 +1992,16 @@ export class PortalSqlServiceImpl {
             exactTotal?: number | null;
             appliedOrder?: HandleOrder | null;
             viewSql?: string;
+            resultColumns?: string[];
           }
         >({
           ...envelope,
           ...(params.computeExactTotal ? { exactTotal } : {}),
           ...(params.stableOrder || params.view ? { appliedOrder } : {}),
           ...(viewSql !== undefined ? { viewSql } : {}),
+          ...((params.stableOrder || params.view) && resultColumns
+            ? { resultColumns }
+            : {}),
         });
       });
     } catch (err) {
@@ -1998,6 +2010,7 @@ export class PortalSqlServiceImpl {
           exactTotal?: number | null;
           appliedOrder?: HandleOrder | null;
           viewSql?: string;
+          resultColumns?: string[];
         };
       }
       throw err;

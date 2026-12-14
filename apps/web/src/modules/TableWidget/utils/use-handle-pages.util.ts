@@ -237,11 +237,19 @@ export function useHandlePages(
     setSort({ column: null, direction: sort.direction });
   }
 
-  const failure: HandlePageFailure | null = viewRefusal
-    ? { kind: "refused", message: viewRefusal }
-    : query.error && !startsAgain
-      ? classify(query.error)
+  // A page that fails after a dropped sort says why it failed (an access
+  // loss, a busy server); the sort's reason comes back once it loads.
+  const freshError =
+    query.error && !startsAgain && query.error !== handledError
+      ? query.error
       : null;
+  const failure: HandlePageFailure | null = freshError
+    ? classify(freshError)
+    : viewRefusal
+      ? { kind: "refused", message: viewRefusal }
+      : query.error && !startsAgain
+        ? classify(query.error)
+        : null;
 
   const truncated = shown?.truncated ?? false;
   const total = shown ? (shown.matchedCount ?? shown.total) : 0;
