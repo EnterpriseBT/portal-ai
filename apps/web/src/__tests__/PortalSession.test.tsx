@@ -29,6 +29,14 @@ const mockStationError = jest.fn<() => unknown>(() => null);
 // the empty conversation offers product help. undefined = not loaded.
 const mockStationData = jest.fn<() => unknown>(() => undefined);
 
+const HANDLE_SNAPSHOT_RESULT = {
+  data: { rows: [{ x: 1 }, { x: 2 }], total: 2, offset: 0, limit: 5000 },
+  isLoading: false,
+  isFetching: false,
+  error: null,
+  refetch: () => undefined,
+};
+
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     // #498: the container reads the org's tier to decide the upgrade CTA on
@@ -107,11 +115,9 @@ jest.unstable_mockModule("../api/sdk", () => ({
           .mockResolvedValue(undefined),
         isPending: false,
       }),
-      handleSnapshot: () => ({
-        data: { rows: [{ x: 1 }, { x: 2 }], total: 2, offset: 0, limit: 5000 },
-        isLoading: false,
-        error: null,
-      }),
+      // One result object, as React Query returns: the pager (#1267)
+      // adjusts its state when a page's data changes identity.
+      handleSnapshot: () => HANDLE_SNAPSHOT_RESULT,
     },
   },
   queryKeys: {
