@@ -215,7 +215,7 @@ The sentence and the component every surface will use. Nothing renders them yet.
 
 1. **Tests** (spec → Core `DataTableBlock` (≈ 5); Web `TableWidget` (≈ 10)):
    - "of at least";
-   - Last hidden from `sequentialFrom`;
+   - Last becomes "Go to last saved page" from `sequentialFrom` (amended after the adversarial walk);
    - `hasNext=false` disables Next;
    - paging within the saved copy, then via cursor;
    - Previous past the cap from the stored cursor;

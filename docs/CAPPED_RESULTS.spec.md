@@ -22,7 +22,7 @@ This spec pins the contract for [#1267](https://github.com/EnterpriseBT/portal-a
 
    Otherwise the saved copy is all there is: the pager ends there and the notice says the rest can't be paged. This is discovery's recommendation 5. It keeps the analyst's order, and never re-orders a result by its key.
 5. **The cursor is opaque and unsigned.** It holds the last row's key values (limited to string, number, boolean or null), its absolute position and a fingerprint of the handle's SQL and order. Values become SQL literals only through `sqlLiteral`. A tampered cursor can only move the starting point within a result the reader can already read. It re-runs as the handle's user: the reader, or for a pin, its definer after the pin's per-read check.
-6. **Pages past the cap can only be reached by Next.** Previous uses cursors the client kept for pages it visited. Last is hidden whenever the final page lies past the saved copy.
+6. **Pages past the cap can only be reached by Next.** Previous uses cursors the client kept for pages it visited. When the final page lies past the saved copy, Last becomes "Go to last saved page", the page holding row 100,000, and Next goes on from there. Amended after the adversarial walk, where row 100,001 was 1,000 Next clicks away.
 7. **Paging past the cap is free, on every tier, and rate-limited per user.** It gets its own bucket, `handle-pages` (`AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN`, default 120). It is bounded by `STATEMENT_TIMEOUT_MS` and by the shared pool's admission wait. Offset reads within the saved copy aren't counted in it.
 8. **Failures (from the PRD):**
    - an expired handle is renewed through the widget's existing refresh, and paging resumes at the same offset or cursor;
@@ -144,7 +144,7 @@ export interface PartialDataNoticeProps {
 ```ts
   /** #1267: `total` is a lower bound: the label reads "of at least N". */
   totalIsLowerBound?: boolean;
-  /** #1267: pages at or after this index are reached only by Next (a keyset continuation). Last is hidden when the final page lies there. Absent ⇒ every page is jumpable. */
+  /** #1267: pages at or after this index are reached only by Next (a keyset continuation). When the final page lies there, Last jumps to the page before this index ("Go to last saved page"). Absent ⇒ every page is jumpable. */
   sequentialFrom?: number;
   /** #1267: overrides Next's availability (false at the continuation's end). */
   hasNext?: boolean;
@@ -211,7 +211,7 @@ static async getPage(
     after: Array<string | number | boolean | null> /* keys + tiebreaker, length = keys+1 */ }
   ```
 
-  Dates are carried as ISO strings. A bad, mismatched or wrong-length cursor is rejected with `400 PORTAL_SQL_HANDLE_CURSOR_INVALID`.
+  Dates are carried as ISO strings. A bad, mismatched or wrong-length cursor, a null tiebreaker, or a position before the last saved row is rejected with `400 PORTAL_SQL_HANDLE_CURSOR_INVALID` (the last two added after the adversarial walk, where a forged cursor labelled the reader's rows with a false range).
 - **Not continuable:** a `cursor` request is rejected with `400 PORTAL_SQL_HANDLE_CURSOR_INVALID`.
 - `getSnapshot` stays for its internal callers (`streamHandle`, D3 progressive reads). `streamHandle` itself is unchanged.
 
@@ -275,7 +275,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration`, nev
 ### Core (`packages/core`): ≈ 26 cases
 - `__tests__/utils/partial-data-note.util.test.ts`: each surface × exact, inexact and absent totals; undefined when not truncated or when matched ≤ shown; number formatting (≈ 14).
 - `__tests__/ui/PartialDataNotice.test.tsx`: renders the message; the reserved line is present when there's no message; the live region stays mounted and updates; axe (≈ 5).
-- `__tests__/ui/DataTableBlock.test.tsx`: "of at least"; Last hidden from `sequentialFrom`; `hasNext=false` disables Next; axe holds (≈ 5).
+- `__tests__/ui/DataTableBlock.test.tsx`: "of at least"; Last becomes "Go to last saved page" from `sequentialFrom`, disabled on that page; `hasNext=false` disables Next; axe holds (≈ 5).
 - `portal-sql.contract` test: no `sampled`/`sampleSize`; the query schema refuses offset with cursor and a limit over 5,000 (≈ 2).
 
 ### API unit (`apps/api`): ≈ 30 cases
