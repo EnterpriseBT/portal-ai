@@ -991,6 +991,20 @@ describe("PortalSqlService integration tests", () => {
           `SELECT "c_email", "c_age" FROM contacts ORDER BY "c_age"`,
         ],
         ["an aggregate", `SELECT count(*) AS n FROM contacts`],
+        // #1267 review: a join or a union can repeat a row's _record_id.
+        [
+          "a join",
+          `SELECT a."_record_id", b."c_email" AS other FROM contacts a JOIN contacts b ON b."c_age" >= a."c_age" ORDER BY a."c_age"`,
+        ],
+        [
+          "a union",
+          `SELECT "_record_id", "c_age" FROM contacts UNION ALL SELECT "_record_id", "c_age" FROM contacts`,
+        ],
+        // A value a cursor can't carry as it sorted.
+        [
+          "a json key",
+          `SELECT "_record_id", jsonb_build_object('a', "c_age") AS j FROM contacts ORDER BY j`,
+        ],
       ])(
         "records no order for %s and runs the query as written",
         async (_label, query) => {
@@ -1132,6 +1146,33 @@ describe("PortalSqlService integration tests", () => {
             );
           }
         );
+
+        // #1267 review: a timestamp key pages at full precision. Every row
+        // falls in the same millisecond, apart only by microseconds, which a
+        // JS Date would drop: the driver returns timestamps as exact text.
+        it("pages a microsecond timestamp order: every row exactly once", async () => {
+          await seedContacts(13, 20);
+          const query =
+            `SELECT "_record_id", ` +
+            `(TIMESTAMPTZ '2026-01-01 00:00:00.123' + "c_age" * INTERVAL '1 microsecond') AS at ` +
+            `FROM contacts ORDER BY at`;
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: SAVED,
+          });
+          expect((res as Ordered).appliedOrder?.keys).toEqual([
+            { column: "at", direction: "asc", nulls: "last" },
+          ]);
+          const handleId = await stageHandle(query);
+          const ids = await walk(handleId, 3);
+          expect(ids).toHaveLength(13);
+          expect(new Set(ids).size).toBe(13);
+          expect(ids).toEqual(await wholeResult(query));
+        });
 
         it("shows rows inserted ahead of the cursor, never repeats a row", async () => {
           await seedContacts(10, 20); // ages 20..29

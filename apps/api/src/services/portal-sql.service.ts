@@ -85,6 +85,7 @@ import { applyImplicitLimit } from "./portal-sql-limit.util.js";
 import {
   orderBySql,
   resolveHandleOrder,
+  type ResultColumn,
   type HandleOrder,
 } from "./portal-sql-order.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
@@ -1871,12 +1872,15 @@ export class PortalSqlServiceImpl {
         let executedSql = wrappedSql;
         let appliedOrder: HandleOrder | null = null;
         if (params.stableOrder && needsImplicitLimit) {
-          let columns: string[];
+          let columns: ResultColumn[];
           try {
             const described = (await tx.execute(
               sql.raw(`SELECT * FROM (${fenceSql(cleaned)}) _d LIMIT 0`)
-            )) as unknown as { columns?: Array<{ name: string }> };
-            columns = (described.columns ?? []).map((c) => c.name);
+            )) as unknown as { columns?: ResultColumn[] };
+            columns = (described.columns ?? []).map((c) => ({
+              name: c.name,
+              type: c.type,
+            }));
           } catch (err) {
             throw translateExecutionError(err);
           }

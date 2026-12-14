@@ -570,6 +570,23 @@ describe("TableWidget paging a handle (#1267)", () => {
     await expectNoAxeViolations(container);
   });
 
+  // #1267 review: a fresh run can be shorter than the page the reader was on.
+  // The route refuses an offset past the saved rows; start again at page one.
+  it("starts again at page one when the page is past a shorter result", () => {
+    serve({
+      "offset:100": {
+        code: "PORTAL_SQL_INVALID_QUERY",
+        status: 400,
+        message: "offset is past the saved rows",
+      },
+    });
+    render(<TableWidget content={HANDLE} />);
+    next();
+    expect(lastParams()).toEqual({ offset: 0, limit: 100 });
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("offers Retry for a page that failed otherwise", () => {
     const { refetch } = serve({
       "offset:100": { code: "INTERNAL", status: 500, message: "Boom" },

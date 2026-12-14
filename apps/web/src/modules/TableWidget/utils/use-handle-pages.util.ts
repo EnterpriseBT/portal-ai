@@ -36,7 +36,14 @@ export interface HandlePages {
 }
 
 const EXPIRED = "READ_HANDLE_EXPIRED";
-const CURSOR_INVALID = "PORTAL_SQL_HANDLE_CURSOR_INVALID";
+/** Refusals that mean "this page isn't in this result": a cursor from
+ *  another result, or an offset past a fresh run's shorter saved copy. The
+ *  pager starts again at page one rather than retrying a page that can't
+ *  load. */
+const START_AGAIN = new Set([
+  "PORTAL_SQL_HANDLE_CURSOR_INVALID",
+  "PORTAL_SQL_INVALID_QUERY",
+]);
 
 function classify(error: ApiError): HandlePageFailure {
   if (error.code === EXPIRED) return { kind: "expired" };
@@ -99,12 +106,12 @@ export function useHandlePages(handleId: string | null): HandlePages {
     }
   }
 
-  // A cursor from another result can't page this one: start again.
+  // A page this result doesn't have: start again.
   const [handledError, setHandledError] = useState<ApiError | null>(null);
   if (
     query.error &&
     query.error !== handledError &&
-    query.error.code === CURSOR_INVALID
+    START_AGAIN.has(query.error.code)
   ) {
     setHandledError(query.error);
     setCursors({});
@@ -112,7 +119,7 @@ export function useHandlePages(handleId: string | null): HandlePages {
   }
 
   const failure =
-    query.error && query.error.code !== CURSOR_INVALID
+    query.error && !START_AGAIN.has(query.error.code)
       ? classify(query.error)
       : null;
 

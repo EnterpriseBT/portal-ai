@@ -35,8 +35,16 @@ export interface HandleOrderKey {
 
 export interface HandleOrder {
   keys: HandleOrderKey[];
-  /** The unique tiebreaker column, always last, ascending. */
-  tiebreaker: "_record_id" | "id";
+  /** The unique tiebreaker, always last, ascending: an entity view's
+   *  `_record_id`, which is never null and never a user's field (a field key
+   *  can't start with `_`). */
+  tiebreaker: "_record_id";
+}
+
+/** A result column as postgres-js describes it: its name and type oid. */
+export interface ResultColumn {
+  name: string;
+  type: number;
 }
 
 /** A value a cursor carries: a key of the last row it served. */
@@ -80,8 +88,8 @@ function str(node: unknown): string | undefined {
  * The query's top-level ORDER BY as output-column keys.
  * - `[]`: no ORDER BY;
  * - `null`: an item isn't a plain output column or position, an ordered name
- *   is ambiguous in the result, or the query has a top-level LIMIT, OFFSET or
- *   aggregate (no continuation is possible).
+ *   is ambiguous in the result, or the query has a top-level LIMIT or OFFSET
+ *   (no continuation is possible).
  */
 export function resolveOrderKeys(
   sql: string,
@@ -144,25 +152,83 @@ function sortColumn(node: Node | undefined, columns: string[]): string | null {
   return null;
 }
 
+/** Key types whose values a cursor carries exactly and an untyped literal
+ *  compares as they sorted: booleans, numbers, text, uuid, dates and
+ *  timestamps (which the driver returns as exact text, never a JS Date that
+ *  would drop the microseconds). Any other type (json, arrays, geometry,
+ *  intervals, …) has no continuation. */
+const SCALAR_KEY_TYPES = new Set([
+  16, // bool
+  20, // int8
+  21, // int2
+  23, // int4
+  700, // float4
+  701, // float8
+  1700, // numeric
+  19, // name
+  25, // text
+  1042, // bpchar
+  1043, // varchar
+  2950, // uuid
+  1082, // date
+  1114, // timestamp
+  1184, // timestamptz
+]);
+
 /**
- * The total order a handle stages in: the query's own keys then the result's
- * unique tiebreaker (`_record_id`, else `id`, each only when it appears once).
- * `null` when either can't be had, and the query then runs as written.
+ * Whether the query's rows come straight from one relation, so a column read
+ * from it is as unique in the result as in the relation: one FROM item that
+ * is a plain relation, and no set operation or CTE. A join, a subquery, a
+ * function or a union can repeat a row's `_record_id`.
+ */
+function readsOneRelation(select: Node): boolean {
+  if (select.op && select.op !== "SETOP_NONE") return false;
+  if (select.withClause) return false;
+  const from = (select.fromClause as Node[] | undefined) ?? [];
+  return from.length === 1 && from[0]!.RangeVar != null;
+}
+
+/** Whether the output's `_record_id` is the relation's own, not another
+ *  value renamed to it. */
+function recordIdIsTheRelations(select: Node): boolean {
+  const targets = (select.targetList as Node[] | undefined) ?? [];
+  return targets.every((t) => {
+    const target = t.ResTarget as Node | undefined;
+    if (!target) return true;
+    const ref = (target.val as Node | undefined)?.ColumnRef as
+      | { fields?: unknown[] }
+      | undefined;
+    const last = ref?.fields?.[ref.fields.length - 1];
+    const refName = str(last);
+    if (target.name === "_record_id") return refName === "_record_id";
+    return true;
+  });
+}
+
+/**
+ * The total order a handle stages in: the query's own keys then its rows'
+ * `_record_id`. `null` (and the query runs as written) when the rows don't
+ * come straight from one view, `_record_id` isn't in the result exactly once,
+ * or a key isn't a plain output column of a scalar type.
  */
 export function resolveHandleOrder(
   sql: string,
-  columns: string[]
+  columns: ResultColumn[]
 ): HandleOrder | null {
-  const once = (name: string) => columns.filter((c) => c === name).length === 1;
-  const tiebreaker = once("_record_id")
-    ? "_record_id"
-    : once("id")
-      ? "id"
-      : null;
-  if (tiebreaker === null) return null;
-  const keys = resolveOrderKeys(sql, columns);
+  const names = columns.map((c) => c.name);
+  if (names.filter((n) => n === "_record_id").length !== 1) return null;
+  const parsed = parsePortalSql(sql);
+  const select = parsed.statement.SelectStmt as Node | undefined;
+  if (!select || !readsOneRelation(select)) return null;
+  if (!recordIdIsTheRelations(select)) return null;
+
+  const keys = resolveOrderKeys(sql, names);
   if (keys === null) return null;
-  return { keys, tiebreaker };
+  for (const key of keys) {
+    const type = columns.find((c) => c.name === key.column)?.type;
+    if (type === undefined || !SCALAR_KEY_TYPES.has(type)) return null;
+  }
+  return { keys, tiebreaker: "_record_id" };
 }
 
 // ── SQL for the order and the continuation ──────────────────────────
@@ -186,8 +252,8 @@ function strictlyAfter(key: HandleOrderKey, v: CursorValue): string | null {
   return key.nulls === "last" ? `(${cmp} OR ${col} IS NULL)` : cmp;
 }
 
-function equalTo(column: string, v: CursorValue): string {
-  const col = quoteIdent(column);
+function equalTo(key: HandleOrderKey, v: CursorValue): string {
+  const col = quoteIdent(key.column);
   return v === null ? `${col} IS NULL` : `${col} = ${keysetLiteral(v)}`;
 }
 
@@ -213,7 +279,7 @@ export function keysetAfterSql(
     const after = strictlyAfter(key, values[i] ?? null);
     if (after === null) return;
     const parts = [
-      ...keys.slice(0, i).map((k, j) => equalTo(k.column, values[j] ?? null)),
+      ...keys.slice(0, i).map((k, j) => equalTo(k, values[j] ?? null)),
       after,
     ];
     disjuncts.push(parts.length === 1 ? after : `(${parts.join(" AND ")})`);

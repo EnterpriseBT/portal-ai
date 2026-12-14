@@ -7,6 +7,7 @@ import {
   handleOrderFingerprint,
   keysetAfterSql,
   orderBySql,
+  resolveHandleOrder,
   resolveOrderKeys,
   type HandleOrder,
 } from "../../services/portal-sql-order.util.js";
@@ -85,9 +86,106 @@ describe("orderBySql (#1267)", () => {
           { column: "amount", direction: "desc", nulls: "first" },
           { column: "name", direction: "asc", nulls: "last" },
         ],
-        tiebreaker: "id",
+        tiebreaker: "_record_id",
       })
-    ).toBe(`"amount" DESC NULLS FIRST, "name" ASC NULLS LAST, "id" ASC`);
+    ).toBe(
+      `"amount" DESC NULLS FIRST, "name" ASC NULLS LAST, "_record_id" ASC`
+    );
+  });
+});
+
+// Postgres type oids, as postgres-js reports a result's columns.
+const OID = {
+  text: 25,
+  numeric: 1700,
+  int4: 23,
+  timestamptz: 1184,
+  timestamp: 1114,
+  jsonb: 3802,
+  geometry: 99999,
+};
+const typed = (pairs: Array<[string, number]>) =>
+  pairs.map(([name, type]) => ({ name, type }));
+const VIEW = typed([
+  ["_record_id", OID.text],
+  ["name", OID.text],
+  ["amount", OID.numeric],
+  ["created", OID.timestamptz],
+  ["meta", OID.jsonb],
+]);
+
+describe("resolveHandleOrder (#1267 review)", () => {
+  it("totally orders one view's rows by its keys, then _record_id", () => {
+    expect(
+      resolveHandleOrder('SELECT * FROM "v" ORDER BY amount DESC', VIEW)
+    ).toEqual({
+      keys: [{ column: "amount", direction: "desc", nulls: "first" }],
+      tiebreaker: "_record_id",
+    });
+    expect(
+      resolveHandleOrder('SELECT * FROM "v" WHERE amount > 5', VIEW)
+    ).toEqual({ keys: [], tiebreaker: "_record_id" });
+  });
+
+  it("orders by a timestamp key as it is, at full precision", () => {
+    expect(
+      resolveHandleOrder('SELECT * FROM "v" ORDER BY created', VIEW)?.keys
+    ).toEqual([{ column: "created", direction: "asc", nulls: "last" }]);
+  });
+
+  it("has no order on a key a cursor can't carry", () => {
+    expect(
+      resolveHandleOrder('SELECT * FROM "v" ORDER BY meta', VIEW)
+    ).toBeNull();
+    const geo = typed([
+      ["_record_id", OID.text],
+      ["shape", OID.geometry],
+    ]);
+    expect(
+      resolveHandleOrder('SELECT * FROM "v" ORDER BY shape', geo)
+    ).toBeNull();
+  });
+
+  // A bare `id` can be a user's own field, and repeat.
+  it("never takes `id` as the tiebreaker", () => {
+    const ids = typed([
+      ["id", OID.int4],
+      ["name", OID.text],
+    ]);
+    expect(resolveHandleOrder('SELECT * FROM "v"', ids)).toBeNull();
+  });
+
+  // _record_id is unique only in rows read from one view.
+  it.each([
+    [
+      "a join",
+      'SELECT o._record_id, i.name FROM "o" o JOIN "i" i ON i.oid = o._record_id',
+    ],
+    ["a comma join", 'SELECT o._record_id FROM "o" o, "i" i'],
+    ["a set operation", 'SELECT * FROM "v" UNION ALL SELECT * FROM "v"'],
+    ["a CTE", 'WITH c AS (SELECT * FROM "v") SELECT * FROM c'],
+    ["a subquery", 'SELECT * FROM (SELECT * FROM "v") s'],
+    ["a function", "SELECT * FROM generate_series(1, 3) _record_id"],
+    ["a renamed column", 'SELECT name AS _record_id FROM "v"'],
+  ])("has no order over %s", (_label, sql) => {
+    const cols = typed([
+      ["_record_id", OID.text],
+      ["name", OID.text],
+    ]);
+    expect(resolveHandleOrder(sql, cols)).toBeNull();
+  });
+
+  it("keeps _record_id read straight from the one view", () => {
+    const cols = typed([
+      ["_record_id", OID.text],
+      ["name", OID.text],
+    ]);
+    expect(
+      resolveHandleOrder('SELECT v._record_id, name FROM "v" v', cols)
+    ).not.toBeNull();
+    expect(
+      resolveHandleOrder('SELECT _record_id AS _record_id, name FROM "v"', cols)
+    ).not.toBeNull();
   });
 });
 
@@ -114,51 +212,51 @@ describe("keysetAfterSql (#1267)", () => {
   it("asc nulls first, value null: every non-null follows", () => {
     const order: HandleOrder = {
       keys: [{ column: "amount", direction: "asc", nulls: "first" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, [null, 7])).toBe(
-      `("amount" IS NOT NULL OR ("amount" IS NULL AND "id" > '7'))`
+      `("amount" IS NOT NULL OR ("amount" IS NULL AND "_record_id" > '7'))`
     );
   });
 
   it("asc nulls first, value present: greater only", () => {
     const order: HandleOrder = {
       keys: [{ column: "amount", direction: "asc", nulls: "first" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, [5, 7])).toBe(
-      `("amount" > '5' OR ("amount" = '5' AND "id" > '7'))`
+      `("amount" > '5' OR ("amount" = '5' AND "_record_id" > '7'))`
     );
   });
 
   it("desc nulls first, value present: smaller only", () => {
     const order: HandleOrder = {
       keys: [{ column: "amount", direction: "desc", nulls: "first" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, [5, 7])).toBe(
-      `("amount" < '5' OR ("amount" = '5' AND "id" > '7'))`
+      `("amount" < '5' OR ("amount" = '5' AND "_record_id" > '7'))`
     );
   });
 
   it("desc nulls first, value null: every non-null follows", () => {
     const order: HandleOrder = {
       keys: [{ column: "amount", direction: "desc", nulls: "first" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, [null, 7])).toBe(
-      `("amount" IS NOT NULL OR ("amount" IS NULL AND "id" > '7'))`
+      `("amount" IS NOT NULL OR ("amount" IS NULL AND "_record_id" > '7'))`
     );
   });
 
   it("desc nulls last, value present: smaller, or null", () => {
     const order: HandleOrder = {
       keys: [{ column: "amount", direction: "desc", nulls: "last" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, [5, 7])).toBe(
       `(("amount" < '5' OR "amount" IS NULL)` +
-        ` OR ("amount" = '5' AND "id" > '7'))`
+        ` OR ("amount" = '5' AND "_record_id" > '7'))`
     );
   });
 
@@ -168,23 +266,23 @@ describe("keysetAfterSql (#1267)", () => {
         { column: "a", direction: "asc", nulls: "first" },
         { column: "b", direction: "desc", nulls: "first" },
       ],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, ["x", true, 1])).toBe(
       `("a" > 'x'` +
         ` OR ("a" = 'x' AND "b" < 'true')` +
-        ` OR ("a" = 'x' AND "b" = 'true' AND "id" > '1'))`
+        ` OR ("a" = 'x' AND "b" = 'true' AND "_record_id" > '1'))`
     );
   });
 
   it("escapes quotes in values and identifiers", () => {
     const order: HandleOrder = {
       keys: [{ column: 'we"ird', direction: "asc", nulls: "first" }],
-      tiebreaker: "id",
+      tiebreaker: "_record_id",
     };
     expect(keysetAfterSql(order, ["O'Brien", "x'); DROP TABLE t; --"])).toBe(
       `("we""ird" > 'O''Brien'` +
-        ` OR ("we""ird" = 'O''Brien' AND "id" > 'x''); DROP TABLE t; --'))`
+        ` OR ("we""ird" = 'O''Brien' AND "_record_id" > 'x''); DROP TABLE t; --'))`
     );
   });
 
@@ -214,9 +312,7 @@ describe("handle cursor (#1267)", () => {
     expect(fp).toMatch(/^[0-9a-f]{16}$/);
     expect(handleOrderFingerprint(SQL, ORDER)).toBe(fp);
     expect(handleOrderFingerprint(`${SQL} `, ORDER)).not.toBe(fp);
-    expect(
-      handleOrderFingerprint(SQL, { ...ORDER, tiebreaker: "id" })
-    ).not.toBe(fp);
+    expect(handleOrderFingerprint(SQL, { ...ORDER, keys: [] })).not.toBe(fp);
   });
 
   it("round-trips a position and the last row's key values", () => {
