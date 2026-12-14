@@ -146,6 +146,13 @@ for (const page of pages) {
     fail(`${route}: no JSON-LD`);
   }
   for (const [, body] of blocks) {
+    // #1301: a raw "<" inside the block means a value wasn't escaped, and
+    // "</script>" or "<!--" in it would have broken the page's markup.
+    if (body.includes("<")) {
+      fail(
+        `${route}: JSON-LD holds a raw "<" (serialize it with serializeJsonLd)`
+      );
+    }
     try {
       const parsed = JSON.parse(body);
       if (!parsed["@context"] || !parsed["@type"]) {
