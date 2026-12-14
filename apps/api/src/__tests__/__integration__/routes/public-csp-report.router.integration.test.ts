@@ -23,6 +23,10 @@ import { ApiCode } from "../../../constants/api-codes.constants.js";
 // Read before environment.ts loads. 65 reports against a 30/min window
 // guarantee a 429 even if a minute boundary splits the flood.
 process.env.PUBLIC_CSP_REPORT_RATE_LIMIT_PER_MIN = "30";
+// The web app's origin: in SaaS it's cross-origin from the API, and the
+// Reporting API posts reports in CORS mode.
+const APP_ORIGIN = "https://app.csp-report.test";
+process.env.CORS_ORIGIN = APP_ORIGIN;
 
 jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
   jwtCheck: (_req: unknown, res: Response) => res.status(401).end(),
@@ -69,6 +73,30 @@ describe("POST /api/public/csp-report (#1285)", () => {
   it("accepts a legacy report-uri body without a token", async () => {
     const res = await report(JSON.stringify(LEGACY), "application/csp-report");
     expect(res.status).toBe(204);
+  });
+
+  it("answers the app's cross-origin report, its errors included, with CORS headers", async () => {
+    const ok = await report(
+      JSON.stringify(LEGACY),
+      "application/csp-report"
+    ).set("origin", APP_ORIGIN);
+    expect(ok.status).toBe(204);
+    expect(ok.headers["access-control-allow-origin"]).toBe(APP_ORIGIN);
+
+    const bad = await report("{", "application/reports+json").set(
+      "origin",
+      APP_ORIGIN
+    );
+    expect(bad.status).toBe(400);
+    expect(bad.headers["access-control-allow-origin"]).toBe(APP_ORIGIN);
+
+    const preflight = await request(app)
+      .options("/api/public/csp-report")
+      .set("origin", APP_ORIGIN)
+      .set("access-control-request-method", "POST")
+      .set("access-control-request-headers", "content-type");
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(APP_ORIGIN);
   });
 
   it("accepts a Reporting API batch", async () => {

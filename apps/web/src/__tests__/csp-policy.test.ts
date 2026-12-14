@@ -104,6 +104,9 @@ describe("cspInputFromEnv + buildCsp", () => {
     );
     expect(d["connect-src"]).toContain("https://idp.customer.test");
     expect(d["frame-src"]).toContain("https://idp.customer.test");
+    // The renew iframe lands back on the app's own origin (redirect_uri), so
+    // the app document must be frameable by itself, and only by itself.
+    expect(d["frame-ancestors"]).toEqual(["'self'"]);
   });
 
   it("refuses OIDC with no issuer", () => {
@@ -120,6 +123,7 @@ describe("cspInputFromEnv + buildCsp", () => {
       const d = directives(policyFor({ AUTH0_DOMAIN: domain }).value);
       expect(d["connect-src"]).toContain("https://tenant.us.auth0.com");
       expect(d["frame-src"]).toEqual(["'self'"]);
+      expect(d["frame-ancestors"]).toEqual(["'none'"]);
     }
   });
 
@@ -298,19 +302,41 @@ describe("cspInputFromEnv + buildCsp", () => {
 
 describe("uploadOriginFor", () => {
   it("AWS S3 with no endpoint uses the regional virtual-host bucket origin", () => {
-    expect(uploadOriginFor({ bucket: "b", region: "eu-west-1" })).toBe(
-      "https://b.s3.eu-west-1.amazonaws.com"
+    expect(uploadOriginFor({ bucket: "uploads", region: "eu-west-1" })).toBe(
+      "https://uploads.s3.eu-west-1.amazonaws.com"
     );
   });
 
-  it("AWS S3 path-style uses the regional endpoint", () => {
+  // The API passes forcePathStyle to the SDK only with an endpoint
+  // (buildS3ClientConfig), and the chart defaults it to true.
+  it("AWS S3 with no endpoint ignores forcePathStyle, as the API's client does", () => {
     expect(
       uploadOriginFor({
-        bucket: "b",
-        region: "eu-west-1",
+        bucket: "uploads",
+        region: "us-east-1",
         forcePathStyle: true,
       })
-    ).toBe("https://s3.eu-west-1.amazonaws.com");
+    ).toBe("https://uploads.s3.us-east-1.amazonaws.com");
+  });
+
+  // The SDK addresses a bucket that isn't one DNS label path-style.
+  it.each(["uploads.acme.corp", "ab", "Uploads"])(
+    "AWS S3 bucket %s, which can't be a virtual host, uses the regional endpoint",
+    (bucket) => {
+      expect(uploadOriginFor({ bucket, region: "eu-west-1" })).toBe(
+        "https://s3.eu-west-1.amazonaws.com"
+      );
+    }
+  );
+
+  it("an endpoint with a bucket that can't be a virtual host is the endpoint's origin", () => {
+    expect(
+      uploadOriginFor({
+        endpoint: "https://s3.customer.test",
+        bucket: "uploads.acme.corp",
+        forcePathStyle: false,
+      })
+    ).toBe("https://s3.customer.test");
   });
 
   it("a path-style endpoint is the endpoint's origin", () => {

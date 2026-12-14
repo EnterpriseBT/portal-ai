@@ -18,6 +18,7 @@
  * its own body.
  */
 
+import cors from "cors";
 import express, { Router, Response, NextFunction } from "express";
 
 import { ApiError } from "../services/http.service.js";
@@ -52,6 +53,16 @@ const invalid = () =>
   );
 
 export const publicCspReportRouter = Router();
+
+// The route sits ahead of the app-wide cors(), and in SaaS the web app is
+// cross-origin from the API: the Reporting API posts in CORS mode, so a
+// response without Access-Control-Allow-Origin reads to the browser as a
+// failed delivery, which it retries and then backs off from. Same origins as
+// the app-wide policy; this also answers the preflight.
+publicCspReportRouter.use(
+  "/csp-report",
+  cors({ origin: environment.CORS_ORIGIN, methods: ["POST"] })
+);
 
 /**
  * @openapi

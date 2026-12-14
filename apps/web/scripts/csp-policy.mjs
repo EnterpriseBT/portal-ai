@@ -107,15 +107,28 @@ export function uploadOriginFor({
 } = {}) {
   if (present(endpoint)) {
     const origin = originOf(endpoint, "UPLOAD_S3_ENDPOINT");
-    if (forcePathStyle || !present(bucket)) return origin;
+    if (forcePathStyle || !present(bucket) || !isVirtualHostable(bucket)) {
+      return origin;
+    }
     const url = new URL(origin);
     return `${url.protocol}//${bucket.trim()}.${url.host}`;
   }
   if (!present(bucket) || !present(region)) return null;
+  // No endpoint: the API's client ignores forcePathStyle here
+  // (buildS3ClientConfig passes it only with an endpoint).
   const host = `s3.${region.trim()}.amazonaws.com`;
-  return forcePathStyle
-    ? `https://${host}`
-    : `https://${bucket.trim()}.${host}`;
+  return isVirtualHostable(bucket)
+    ? `https://${bucket.trim()}.${host}`
+    : `https://${host}`;
+}
+
+/**
+ * Whether the AWS SDK addresses a bucket as a virtual host: one lowercase DNS
+ * label of 3–63 characters (its endpoint rules' isVirtualHostableS3Bucket,
+ * without subdomains). Any other name, one with dots included, goes path-style.
+ */
+function isVirtualHostable(bucket) {
+  return /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket.trim());
 }
 
 /** Read the policy's per-install inputs from an env-like record. */
@@ -243,7 +256,9 @@ export function buildCsp(input) {
     ["object-src", "'none'"],
     ["base-uri", "'none'"],
     ["form-action", "'self'"],
-    ["frame-ancestors", "'none'"],
+    // An OIDC issuer's silent renew iframe lands back on the app's own origin
+    // (redirect_uri), so the app may frame itself then; otherwise nothing may.
+    ["frame-ancestors", input.identity?.frames ? "'self'" : "'none'"],
   ];
   if (input.reportUri) {
     directives.push(["report-uri", input.reportUri], ["report-to", "csp"]);
