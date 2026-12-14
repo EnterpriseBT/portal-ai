@@ -80,6 +80,21 @@ export function mapPopupRules(
 }
 
 /**
+ * A partial-data notice (#1267): a secondary caption whose line is reserved
+ * while it's empty, so a message arriving never shifts the view below it.
+ */
+export function partialDataNoticeRules(
+  palette: Palette
+): Record<string, Record<string, unknown>> {
+  return {
+    "[data-partial-data-notice]": {
+      minHeight: "1.5rem",
+      color: palette.text.secondary,
+    },
+  };
+}
+
+/**
  * A `HighlightedCode` block (#799), marked `data-code-block`, styled from
  * `palette.code`: its background, its text and each highlight.js token
  * class. The block scrolls, so it's a focusable region, ringed inset (its
@@ -419,6 +434,7 @@ export function a11yComponents(palette: Palette): ThemeOptions {
           ...mapPopupRules(palette),
           ...markdownRules(palette),
           ...codeInputRules(palette),
+          ...partialDataNoticeRules(palette),
         },
       },
       MuiButtonBase: {
