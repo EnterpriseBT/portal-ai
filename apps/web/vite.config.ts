@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { defineConfig, PluginOption } from "vite";
+import { defineConfig, loadEnv, PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
@@ -11,6 +11,12 @@ import {
 } from "./src/utils/build-version.util";
 import { buildSandboxSrcdoc } from "./src/modules/D3Widget/utils/sandbox-srcdoc.util";
 import { ROUTER_OPTIONS } from "./scripts/router-options.mjs";
+import {
+  buildCsp,
+  cspInputFromEnv,
+  CHART_SANDBOX_CSP,
+} from "./scripts/csp-policy.mjs";
+import { inlineScriptHashes, isDocumentRequest } from "./scripts/csp-dev.mjs";
 
 /**
  * Dev-only plugin that serves catalog packages from source.
@@ -128,7 +134,82 @@ function chartSandbox(): PluginOption {
       server.middlewares.use(CHART_SANDBOX_DEV_PATH, (_req, res) => {
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         res.setHeader("Cache-Control", "no-cache");
+        res.setHeader(
+          "Content-Security-Policy",
+          `${CHART_SANDBOX_CSP}; frame-ancestors 'self'`
+        );
         res.end(document());
+      });
+    },
+  };
+}
+
+/**
+ * The web app's Content-Security-Policy on the dev server (#1285), so a
+ * violation shows while developing rather than after deploy. The policy is
+ * csp-policy.mjs's, built from this machine's config: apps/web/.env (the
+ * Auth0 tenant, `CSP_MODE`) and apps/api/.env (the upload store, and
+ * whether Google is configured). The API is same-origin through the proxy
+ * below unless `VITE_API_BASE_URL` names it.
+ *
+ * It goes on HTML documents only, with a sha256 for each inline script Vite
+ * injects (the React-refresh preamble), recomputed per request from the
+ * transformed index.html. `CSP_MODE=report-only` in apps/web/.env relaxes it
+ * to reporting while you chase a violation.
+ */
+function cspDevHeaders(): PluginOption {
+  let env: Record<string, string | undefined> = {};
+
+  return {
+    name: "csp-dev-headers",
+    apply: "serve",
+    configResolved(config) {
+      const web = loadEnv(config.mode, config.envDir || __dirname, "");
+      const api = loadEnv(config.mode, path.resolve(__dirname, "../api"), [
+        "UPLOAD_S3_",
+        "GOOGLE_OAUTH_CLIENT_ID",
+      ]);
+      env = {
+        ...api,
+        CSP_MODE: web.CSP_MODE,
+        AUTH0_DOMAIN: web.VITE_AUTH0_DOMAIN,
+        API_ORIGIN: web.VITE_API_BASE_URL,
+      };
+      // Fail at startup, not on the first page load.
+      cspInputFromEnv(env);
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (
+          !isDocumentRequest({
+            method: req.method,
+            url: req.url,
+            accept: req.headers.accept,
+          })
+        ) {
+          return next();
+        }
+        try {
+          const html = await server.transformIndexHtml(
+            req.url ?? "/",
+            fs.readFileSync(path.resolve(__dirname, "index.html"), "utf8")
+          );
+          const host = req.headers.host;
+          const csp = buildCsp({
+            ...cspInputFromEnv(env),
+            dev: {
+              inlineScriptHashes: inlineScriptHashes(html),
+              hmrOrigins: host ? [`ws://${host}`] : [],
+            },
+          });
+          res.setHeader(csp.name, csp.value);
+          if (csp.reportingEndpoints) {
+            res.setHeader("Reporting-Endpoints", csp.reportingEndpoints);
+          }
+        } catch (error) {
+          return next(error);
+        }
+        next();
       });
     },
   };
@@ -140,6 +221,7 @@ export default defineConfig({
     versionJson(),
     serveCatalogs(),
     chartSandbox(),
+    cspDevHeaders(),
     svgr({
       svgrOptions: {
         exportType: "default",

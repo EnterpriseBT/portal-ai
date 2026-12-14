@@ -38,6 +38,14 @@ The `--profile` must name the `aws login` profile, not this one: the child `aws`
 
 The e2e stack has its own `s3mock` (port 9090, bucket `portalai-uploads-e2e`), which `e2e:stack:up` / `down` start and stop. The two never share a bucket or a port.
 
+## Content-Security-Policy in dev (#1285)
+
+The Vite dev server sends the web app's Content-Security-Policy on every page, the same policy the deployed app gets (`apps/web/scripts/csp-policy.mjs`), built from this machine's config: the Auth0 tenant in `apps/web/.env`, and the upload store (`UPLOAD_S3_*`) and Google (`GOOGLE_OAUTH_CLIENT_ID`) in `apps/api/.env`. So a load from a host the policy doesn't name fails here first, as a `Refused to …` error in the browser console. Fix it by naming the host as a policy input and adding its row to `docs/DEPLOYMENT_SECURITY_REVIEW.md` §1, never with a wildcard.
+
+- **Chasing a violation.** Set `CSP_MODE=report-only` in `apps/web/.env` and restart `npm run dev`: the browser then only reports, and nothing is blocked. Remove the line when you're done.
+- **Reports.** The browser posts each violation to `POST /api/public/csp-report`, which logs one `Content-Security-Policy violation` line in the API's output.
+- **The chart sandbox** is served at `/assets/chart-sandbox-dev.html` with its own policy, not the app's.
+
 ## Email (local mail catcher)
 
 Invitation emails go to **`mailpit-dev`**, a mail catcher that starts with the devcontainer (#1184). Nothing is delivered: open **http://localhost:8025** to read what the API sent. Like `s3mock-dev` it shares the `dev` container's network, so the API reaches its SMTP port at `localhost:1025`, and `dev` publishes the inbox on 8025. Messages are kept in memory and cleared when it restarts. `apps/api/.env.example` carries the settings:
