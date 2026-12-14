@@ -38,6 +38,7 @@ import {
 } from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { capSamplePeek } from "./portal-sql-response.util.js";
+import { quoteIdent, sqlLiteral } from "./portal-sql-order.util.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 const logger = createLogger({ module: "portal-sql-handle" });
@@ -770,26 +771,6 @@ export class PortalSqlHandleService {
 }
 
 // ── Cursor keyset helpers (#129) ────────────────────────────────────
-
-/** Embed a cursor value as a Postgres SQL literal. Values originate from a
- *  prior page's rows (DB values re-embedded — `runSqlQuery` is string-only,
- *  no bind params), so strings are single-quote-escaped; dates → ISO. */
-function sqlLiteral(v: unknown): string {
-  if (v === null || v === undefined) return "NULL";
-  if (typeof v === "number") {
-    if (!Number.isFinite(v)) throw new Error("non-finite cursor value");
-    return String(v);
-  }
-  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
-  if (v instanceof Date) return `'${v.toISOString()}'`;
-  return `'${String(v).replace(/'/g, "''")}'`;
-}
-
-/** Quote a SQL identifier. The column comes from the result schema (a real
- *  query column, validated by membership before use), but quote defensively. */
-function quoteIdent(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
-}
 
 /** The unique keyset tiebreaker in a result: the entity view's synthetic
  *  `_record_id` (the common case), else a projected `id`. `null` when neither

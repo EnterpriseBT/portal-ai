@@ -745,6 +745,9 @@ export enum ApiCode {
   PORTAL_SQL_FORBIDDEN = "PORTAL_SQL_FORBIDDEN",
   /** Postgres' `statement_timeout` fired on a portal sql_query. */
   PORTAL_SQL_TIMEOUT = "PORTAL_SQL_TIMEOUT",
+  /** #1267: a handle page's cursor is malformed, or belongs to another
+   *  result (its query or order), or the handle can't continue. 400. */
+  PORTAL_SQL_HANDLE_CURSOR_INVALID = "PORTAL_SQL_HANDLE_CURSOR_INVALID",
   /** #660: the restricted reader role agent SQL runs under is missing or
    *  over-privileged, so the SQL tools refuse rather than run as the API's
    *  own role. 503. */
