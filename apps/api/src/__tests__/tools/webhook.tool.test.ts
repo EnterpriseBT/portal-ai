@@ -311,6 +311,8 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
 
       const result = (await exec(t, { rows: [{ a: 1 }] })) as any;
 
+      // #1321: tagged so the portal shows it as a table.
+      expect(result.type).toBe("data-table");
       expect(result.queryHandle).toBe("qh-result");
       expect(result.rowCount).toBe(5000);
       expect(result.schema).toEqual([{ name: "x", type: "int4" }]);

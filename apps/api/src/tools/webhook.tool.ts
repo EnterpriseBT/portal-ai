@@ -348,7 +348,11 @@ export class WebhookTool extends Tool {
         "Staged handle belongs to a different organization"
       );
     }
+    // #1321: tagged like a built-in tool's staged handle (result-sink), so the
+    // portal shows it as a table. Only a `rows` production stages a handle,
+    // and a table is the one block a handle can be shown as.
     return {
+      type: "data-table",
       queryHandle: staged,
       rowCount: meta.rowCount,
       schema: meta.schema,

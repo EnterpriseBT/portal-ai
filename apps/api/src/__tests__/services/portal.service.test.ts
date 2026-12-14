@@ -2809,6 +2809,28 @@ describe("resolveDisplayBlock → data-table pipeline (#349)", () => {
     expect(result?.sseResult).toMatchObject({ pipeline: PIPELINE });
   });
 
+  // #1321: a custom tool has no entry in ALL_TOOL_CAPABILITIES; its staged
+  // handle routes by the envelope's tag alone.
+  it("shows a custom tool's staged handle as a handle data-table block", () => {
+    const envelope = {
+      type: "data-table",
+      queryHandle: "qh-custom",
+      rowCount: 100_000,
+      schema: [{ name: "n", type: "int4" }],
+      samplePeek: [{ n: 1 }],
+      truncated: true,
+    };
+    const result = resolveDisplayBlock("org_custom_rows_tool", envelope);
+    expect(result?.block).toEqual({
+      type: "data-table",
+      content: envelope,
+    });
+    expect(result?.sseResult).toEqual(envelope);
+    // Untagged, as before the fix, it made no block.
+    const { type: _type, ...untagged } = envelope;
+    expect(resolveDisplayBlock("org_custom_rows_tool", untagged)).toBeNull();
+  });
+
   it("keeps the pipeline on a handle data-table block alongside the envelope fields", () => {
     const result = resolveDisplayBlock("sql_query", {
       type: "data-table",
