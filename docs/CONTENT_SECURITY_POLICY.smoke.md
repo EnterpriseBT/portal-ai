@@ -20,7 +20,7 @@ document.addEventListener("securitypolicyviolation", (e) =>
   __csp.push(`${e.effectiveDirective} ${e.blockedURI}`));
 ```
 
-Read `window.__csp` after the step. "No violation" means the list is empty and the console shows no `Refused to …` line. A full page load resets the listener, so re-attach it after each navigation, or read the console log.
+Read `window.__csp` after the step. "No violation" means the list is empty and the console shows no `Refused to …` line. A listener attached after a page loads misses violations raised during the load, and a full page load removes it. For a page-load check, read the console's `Refused to …` lines (or install the listener as an init script that runs before the app's own); the listener alone is enough for an action taken after load.
 
 ---
 
@@ -61,8 +61,8 @@ Read `window.__csp` after the step. "No violation" means the list is empty and t
 
 ## §2 — Every page works under enforce (light and dark)
 
-- [ ] Sign in through Auth0 and land on `/dashboard`. Expected: no violation, and the console has no `Refused to` line.
-- [ ] With the listener attached on each page, visit `/dashboard`, `/connectors`, `/stations`, a station detail, `/views`, `/jobs`, `/settings` (each tab), `/help` (each tab) and a portal. Expected: `window.__csp` is empty on every one.
+- [ ] Sign in through Auth0 and land on the Dashboard (`/`). Expected: no violation, and the console has no `Refused to` line.
+- [ ] With the listener attached on each page, visit `/` (Dashboard), `/connectors`, `/stations`, a station detail, `/views`, `/jobs`, `/settings` (each tab), `/help` (each tab) and a portal. Expected: `window.__csp` is empty on every one.
 - [ ] Switch to Brand Dark from the theme toggle, then repeat the page list. Expected: no violation.
 - [ ] Session renewal (Auth0). In the page, delete the `@@auth0spajs@@::…` access-token entry's `body.access_token` from localStorage, keeping the refresh token, then trigger a query (open `/jobs`). Expected: a `POST https://<tenant>/oauth/token` returns 200, the page loads its data, and there is no violation.
 
@@ -76,7 +76,7 @@ Read `window.__csp` after the step. "No violation" means the list is empty and t
 - [ ] In the station's portal, ask: **"Chart the count of records by <a categorical column> as a bar chart."** Name the portal `smoke-1285-chart`.
 - [ ] Expected:
   - the chart draws (bars visible) in light and dark
-  - "Show data" opens the table
+  - "Show data" expands the table inline
   - no violation in the app page
 - [ ] — backend. The chart iframe's `src` is `/assets/chart-sandbox-dev.html` (inspect the iframe), and it carries `sandbox="allow-scripts"` with no `srcdoc`.
 - [ ] — backend. `curl -sI http://localhost:3000/assets/chart-sandbox-dev.html` shows `Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox allow-scripts` and `Cross-Origin-Opener-Policy: same-origin`. It does **not** show the app's policy.
@@ -97,7 +97,7 @@ Read `window.__csp` after the step. "No violation" means the list is empty and t
 
 ## §6 — Probes are blocked and reported
 
-- [ ] On `/dashboard` with the listener attached, inject each of the following:
+- [ ] On the Dashboard (`/`) with the listener attached, inject each of the following:
   - `<img src="https://example.org/p.png">`
   - `<script src="https://example.org/x.js">`
   - an `@font-face` from `https://example.org/f.woff2`
