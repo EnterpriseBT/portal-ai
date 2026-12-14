@@ -56,17 +56,20 @@ const pinDataIdle = (): PinDataState => ({
 });
 let pinData: PinDataState = pinDataIdle();
 
-// #796: the "Show data" table's paged read; tests inspect its calls.
+// #796: the "Show data" table's paged read; tests inspect its calls. One
+// stable result, as React Query's is: the pager keeps what arrives by
+// identity (#1305).
+const SNAPSHOT = {
+  data: { rows: [{ x: 7 }], total: 1, offset: 0, limit: 10 },
+  error: null,
+  isFetching: false,
+};
 const handleSnapshot = jest.fn(
   (
     _handleId: string,
     _params: { offset?: number; limit?: number },
     _options?: { enabled?: boolean }
-  ) => ({
-    data: { rows: [{ x: 7 }], total: 1, offset: 0, limit: 10 },
-    error: null,
-    isFetching: false,
-  })
+  ) => SNAPSHOT
 );
 
 const refreshMutate =

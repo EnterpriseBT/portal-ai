@@ -1,5 +1,11 @@
 import { jest } from "@jest/globals";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+} from "@testing-library/react";
 
 // The container reads rows from the SDK for handle-backed content and drives
 // its freshness from useWidgetRefresh — both mocked so these cases stay at the
@@ -577,7 +583,7 @@ describe("TableWidget paging a handle (#1267)", () => {
     PAGES["offset:0"] = page(0, 100, { continuable: false });
     serve();
     render(<TableWidget content={HANDLE} />);
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(screen.getByTestId("table-widget-partial-notice")).toHaveTextContent(
       "Showing the first 200 of 250 rows. The rest can't be paged here."
     );
     PAGES["offset:0"] = page(0, 100);
@@ -688,5 +694,238 @@ describe("TableWidget paging a handle (#1267)", () => {
     next();
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId("table-widget-renewed")).toBeInTheDocument();
+  });
+});
+
+// #1305: a paged table searches and sorts its whole result on the server.
+describe("TableWidget search and sort (#1305)", () => {
+  const HANDLE = {
+    type: "data-table",
+    queryHandle: "qh-big",
+    rowCount: 201,
+    schema: [],
+    samplePeek: [],
+    truncated: true,
+    sql: "SELECT * FROM t",
+  };
+  const named = (prefix: string, from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      name: `${prefix} ${from + i}`,
+    }));
+  const page = (
+    prefix: string,
+    offset: number,
+    count: number,
+    over: Record<string, unknown> = {}
+  ) =>
+    pageOf({
+      rows: named(prefix, offset, count),
+      total: 200,
+      offset,
+      range: { from: offset + 1, to: offset + count },
+      truncated: true,
+      matchedCount: 250,
+      matchedCountExact: true,
+      continuable: true,
+      ...over,
+    });
+
+  type Params = Record<string, unknown>;
+  // Pages keyed by everything the table asks for.
+  function serve(pages: Record<string, unknown>) {
+    const results = new Map<string, unknown>();
+    const refetch = jest.fn();
+    mockHandleSnapshot.mockImplementation((...args: unknown[]) => {
+      const key = JSON.stringify(args[1]);
+      if (!results.has(key)) {
+        const served = pages[key];
+        const isError =
+          served != null && typeof served === "object" && "code" in served;
+        results.set(key, {
+          data: isError ? undefined : served,
+          isPlaceholderData: false,
+          isFetching: false,
+          error: isError ? served : null,
+          refetch,
+        });
+      }
+      return results.get(key);
+    });
+    return { refetch };
+  }
+  const k = (p: Params) => JSON.stringify(p);
+  const asked = () => mockHandleSnapshot.mock.calls.map((c) => c[1] as Params);
+  const searchBox = () =>
+    screen.getByRole("textbox", { name: "Search Query results" });
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("asks for a search once typing pauses, from page one", async () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 100, limit: 100 })]: page("row", 100, 100),
+      [k({ offset: 0, limit: 100, search: "acme" })]: page("acme", 0, 42, {
+        total: 42,
+        matchedCount: 42,
+        truncated: false,
+        continuable: false,
+      }),
+    });
+    const { container } = render(<TableWidget content={HANDLE} />);
+    fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    expect(screen.getByText("row 100")).toBeInTheDocument();
+
+    for (const value of ["a", "ac", "acm", "acme"]) {
+      fireEvent.change(searchBox(), { target: { value } });
+    }
+    expect(asked().some((p) => "search" in p)).toBe(false);
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    const searches = asked().filter((p) => "search" in p);
+    expect(new Set(searches.map((p) => k(p)))).toEqual(
+      new Set([k({ offset: 0, limit: 100, search: "acme" })])
+    );
+    expect(screen.getByText("acme 0")).toBeInTheDocument();
+    expect(screen.getByText("1–42 of 42")).toBeInTheDocument();
+    // A search that narrows to one page still searches on the server.
+    expect(searchBox()).toHaveValue("acme");
+    jest.useRealTimers();
+    await expectNoAxeViolations(container);
+  });
+
+  it("sorts by a column, then returns to the result's own order", () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 0, limit: 100, sortBy: "name", sortDir: "asc" })]: page(
+        "up",
+        0,
+        100
+      ),
+      [k({ offset: 0, limit: 100, sortBy: "name", sortDir: "desc" })]: page(
+        "down",
+        0,
+        100
+      ),
+    });
+    render(<TableWidget content={HANDLE} />);
+    const header = () => screen.getByRole("button", { name: /name/ });
+    fireEvent.click(header());
+    expect(screen.getByText("up 0")).toBeInTheDocument();
+    fireEvent.click(header());
+    expect(screen.getByText("down 0")).toBeInTheDocument();
+    fireEvent.click(header());
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+    expect(asked().at(-1)).toEqual({ offset: 0, limit: 100 });
+  });
+
+  it("drops the result's cursors for a search, and pages the search by its own", () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 100, limit: 100 })]: page("row", 100, 100, {
+        nextCursor: "c-result",
+      }),
+      [k({ cursor: "c-result", limit: 100 })]: page("row", 200, 50),
+      [k({ offset: 0, limit: 100, search: "a" })]: page("a", 0, 100),
+      [k({ offset: 100, limit: 100, search: "a" })]: page("a", 100, 100, {
+        nextCursor: "c-view",
+      }),
+      [k({ cursor: "c-view", limit: 100, search: "a" })]: page("a", 200, 30),
+    });
+    render(<TableWidget content={HANDLE} />);
+    const next = () =>
+      fireEvent.click(screen.getByRole("button", { name: /next page/i }));
+    next();
+    fireEvent.change(searchBox(), { target: { value: "a" } });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByText("a 0")).toBeInTheDocument();
+    next();
+    next();
+    expect(asked().at(-1)).toEqual({
+      cursor: "c-view",
+      limit: 100,
+      search: "a",
+    });
+    expect(screen.getByText("a 200")).toBeInTheDocument();
+    expect(asked().some((p) => p.cursor === "c-result")).toBe(false);
+  });
+
+  it("gives a refused sort's reason without Retry", () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 0, limit: 100, sortBy: "name", sortDir: "asc" })]: {
+        code: "PORTAL_SQL_INVALID_QUERY",
+        status: 400,
+        message: "Can't sort by name: it isn't a column of this result.",
+      },
+    });
+    render(<TableWidget content={HANDLE} />);
+    fireEvent.click(screen.getByRole("button", { name: /name/ }));
+    expect(screen.getByTestId("table-widget-page-error")).toHaveTextContent(
+      "Can't sort by name"
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("offers Retry when a search's build fails on the server", () => {
+    const { refetch } = serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 0, limit: 100, search: "x" })]: {
+        code: "PORTAL_SQL_QUERY_FAILED",
+        status: 500,
+        message: "Internal server error",
+      },
+    });
+    render(<TableWidget content={HANDLE} />);
+    fireEvent.change(searchBox(), { target: { value: "x" } });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("says when a search covered only the saved rows", () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100, {
+        continuable: false,
+      }),
+      [k({ offset: 0, limit: 100, search: "r" })]: page("r", 0, 100, {
+        total: 150,
+        matchedCount: 150,
+        truncated: false,
+        continuable: false,
+        scope: "saved",
+      }),
+    });
+    render(<TableWidget content={HANDLE} />);
+    fireEvent.change(searchBox(), { target: { value: "r" } });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId("table-widget-partial-notice")).toHaveTextContent(
+      "Search and sort cover the first 200 rows of 250; the rest isn't included."
+    );
+  });
+
+  it("searches a one-page table in the browser, with no request", () => {
+    serve({ [k({ offset: 0, limit: 100 })]: SMALL_PAGE });
+    render(
+      <TableWidget
+        content={{ ...HANDLE, truncated: false, rowCount: rows.length }}
+      />
+    );
+    const before = mockHandleSnapshot.mock.calls.length;
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "zzz-no-match" },
+    });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    const after = asked().slice(before);
+    expect(after.every((p) => !("search" in p))).toBe(true);
   });
 });

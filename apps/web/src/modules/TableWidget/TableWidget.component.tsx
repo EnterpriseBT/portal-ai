@@ -261,14 +261,18 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       : baseHandle;
 
   // #1267: a handle table pages on the server (the hook is idle without one).
-  const pages = useHandlePages(effectiveHandle);
+  const pages = useHandlePages(effectiveHandle, { serverView: true });
   const response = pages.response;
+  // #1305: what the result itself holds, whatever the reader is searching.
+  const base = pages.base ?? response;
   // Every row already arrived on the first page: let the table search and
-  // sort them in hand.
+  // sort them in hand. Judged on the result, so a search that narrows it to
+  // one page keeps searching on the server.
   const allInHand =
-    response != null &&
-    !response.truncated &&
-    response.total <= pages.paging.rowsPerPage &&
+    !pages.viewActive &&
+    base != null &&
+    !base.truncated &&
+    base.total <= pages.paging.rowsPerPage &&
     pages.paging.page === 0;
 
   // #1267: an expired handle is run again once, and paging resumes where it
@@ -318,16 +322,26 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   const error = refreshError ? refreshError.message : failureMessage;
 
   const partialNote =
-    response && response.truncated && !response.continuable
+    pages.scope === "saved" && base
       ? partialDataNote({
-          shown: response.total,
-          matchedCount: response.matchedCount,
-          matchedCountExact: response.matchedCountExact,
+          shown: base.total,
+          matchedCount: base.matchedCount,
+          matchedCountExact: base.matchedCountExact,
           truncated: true,
           unit: "rows",
           surface: "table",
+          scope: "saved",
         })
-      : undefined;
+      : response && response.truncated && !response.continuable
+        ? partialDataNote({
+            shown: response.total,
+            matchedCount: response.matchedCount,
+            matchedCountExact: response.matchedCountExact,
+            truncated: true,
+            unit: "rows",
+            surface: "table",
+          })
+        : undefined;
 
   const hasData = rows.length > 0;
 

@@ -191,13 +191,16 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   const lastPage = paging
     ? Math.max(Math.ceil(paging.total / paging.rowsPerPage) - 1, 0)
     : 0;
-  // A lower-bound total may be passed by the pages Next reaches.
-  const pagingCount = paging
-    ? Math.max(
-        paging.total,
-        (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
-      )
-    : 0;
+  // A lower-bound total may be passed by the pages Next reaches. An exact
+  // one is the count (#1305: a search can match fewer rows than a page).
+  const pagingCount = !paging
+    ? 0
+    : !paging.totalIsLowerBound
+      ? paging.total
+      : Math.max(
+          paging.total,
+          (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
+        );
   // When the final page lies past the saved rows, the furthest a jump can go
   // is the last saved page; Next goes on from there (#1267).
   const lastSavedPage =

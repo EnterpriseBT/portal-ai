@@ -623,3 +623,24 @@ describe("DataTableBlock server search and sort (#1305)", () => {
     );
   });
 });
+
+describe("DataTableBlock paging count (#1305)", () => {
+  it("counts an exact total shorter than a page as it is", () => {
+    render(
+      <DataTableBlock
+        label="Data"
+        columns={["id"]}
+        rows={[{ id: 1 }]}
+        paging={{
+          total: 42,
+          page: 0,
+          rowsPerPage: 100,
+          onPageChange: jest.fn(),
+          onRowsPerPageChange: jest.fn(),
+        }}
+      />
+    );
+    expect(screen.getByText("1–42 of 42")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /next page/i })).toBeDisabled();
+  });
+});

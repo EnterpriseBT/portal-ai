@@ -1,6 +1,5 @@
-import React, { useState } from "react";
+import React from "react";
 import { Box, Button, Typography } from "@mui/material";
-import { keepPreviousData } from "@tanstack/react-query";
 
 import {
   DataTableBlock,
@@ -9,7 +8,7 @@ import {
 } from "@portalai/core/ui";
 import { partialDataNote } from "@portalai/core/utils";
 
-import { sdk } from "../api/sdk";
+import { useHandlePages } from "../modules/TableWidget/utils/use-handle-pages.util";
 import { toServerError } from "../utils/api.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 
@@ -38,7 +37,6 @@ export type VisualDataSource =
     };
 
 const DEFAULT_ROWS_PER_PAGE = 10;
-const READ_HANDLE_EXPIRED = "READ_HANDLE_EXPIRED";
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
 
@@ -117,22 +115,18 @@ export interface VisualDataTableProps {
   onRefresh?: () => void;
 }
 
-/** Reads a handle's staged rows a page at a time, by offset (the snapshot's
- *  batch keys make a deep page cost what the first does). Inline rows need
- *  no request. Key it by handle id so a new delivery starts at page one. */
+/** Reads a handle's rows a page at a time through the table's pager
+ *  (#1267, #1305): the saved rows by offset, past them by cursor, searched
+ *  and sorted over the whole result on the server. Inline rows need no
+ *  request. Key it by handle id so a new delivery starts at page one. */
 export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   label,
   source,
   onRefresh,
 }) => {
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
-  const isHandle = source.kind === "handle";
-
-  const snapshot = sdk.portalSql.handleSnapshot(
-    isHandle ? source.handleId : "",
-    { offset: page * rowsPerPage, limit: rowsPerPage },
-    { enabled: isHandle, placeholderData: keepPreviousData }
+  const pages = useHandlePages(
+    source.kind === "handle" ? source.handleId : null,
+    { serverView: true, pageSize: DEFAULT_ROWS_PER_PAGE }
   );
 
   if (source.kind === "inline") {
@@ -145,38 +139,47 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
     );
   }
 
-  const pageRows = snapshot.data?.rows ?? [];
-  const total = snapshot.data?.total ?? 0;
-  const error = snapshot.error;
-
-  const capNote = partialDataNote({
-    shown: total,
-    matchedCount: source.matchedCount,
-    matchedCountExact: source.matchedCountExact,
-    truncated: source.truncated === true && total > 0,
-    unit: "rows",
-    surface: "data",
-  });
+  const failure = pages.failure;
+  // The result's own counts, whatever the reader is searching.
+  const base = pages.base ?? pages.response;
+  const saved = base?.total ?? 0;
+  const capNote =
+    pages.scope === "saved"
+      ? partialDataNote({
+          shown: saved,
+          matchedCount: base?.matchedCount ?? source.matchedCount,
+          matchedCountExact:
+            base?.matchedCountExact ?? source.matchedCountExact,
+          truncated: true,
+          unit: "rows",
+          surface: "data",
+          scope: "saved",
+        })
+      : // A result that pages past its saved rows is all here.
+        base?.continuable
+        ? undefined
+        : partialDataNote({
+            shown: saved,
+            matchedCount: source.matchedCount,
+            matchedCountExact: source.matchedCountExact,
+            truncated: source.truncated === true && saved > 0,
+            unit: "rows",
+            surface: "data",
+          });
 
   return (
     <VisualDataTableUI
       label={label}
-      columns={source.columns ?? Object.keys(pageRows[0] ?? {})}
-      rows={pageRows}
-      paging={{
-        total,
-        page,
-        rowsPerPage,
-        onPageChange: setPage,
-        onRowsPerPageChange: (next) => {
-          setRowsPerPage(next);
-          setPage(0);
-        },
-        loading: snapshot.isFetching,
-      }}
+      columns={source.columns ?? Object.keys(pages.rows[0] ?? {})}
+      rows={pages.rows}
+      paging={pages.paging}
       capNote={capNote}
-      expired={error?.code === READ_HANDLE_EXPIRED}
-      error={toServerError(error)}
+      expired={failure?.kind === "expired"}
+      error={
+        failure && failure.kind !== "expired"
+          ? toServerError(pages.error)
+          : null
+      }
       onRefresh={onRefresh}
     />
   );
