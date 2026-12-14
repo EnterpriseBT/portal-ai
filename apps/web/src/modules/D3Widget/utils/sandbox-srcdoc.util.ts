@@ -1,7 +1,3 @@
-import d3Source from "d3/dist/d3.min.js?raw";
-
-import bootstrapSource from "./sandbox-bootstrap.js?raw";
-
 /**
  * The sandbox iframe's Content-Security-Policy (#268, spec Key decision 1).
  * `default-src 'none'` closes every network channel (fetch/XHR/WebSocket,
@@ -25,8 +21,12 @@ const escapeInlineScript = (source: string): string =>
   source.replace(/<\/script/gi, "<\\/script");
 
 /**
- * Pure composer — sources are injectable so tests assert against fixtures
- * (the `?raw` imports are stubbed under jest).
+ * Composes the chart sandbox document. Pure, with the sources injected:
+ * vite.config.ts's chartSandbox() plugin calls it with d3's UMD bundle and
+ * `sandbox-bootstrap.js`, and serves the result as its own document (#1285),
+ * so its policy is its own rather than the app's (a srcdoc frame would
+ * inherit the app's Content-Security-Policy and block these inline scripts).
+ * Tests call it with fixtures.
  */
 export function buildSandboxSrcdoc(parts: {
   d3Source: string;
@@ -53,13 +53,3 @@ export function buildSandboxSrcdoc(parts: {
     "</body></html>",
   ].join("");
 }
-
-/**
- * Built once per app load and shared by every widget instance — the
- * srcdoc is static; per-widget program/data/theme arrive over the
- * postMessage bridge (spec Decision 5).
- */
-export const SANDBOX_SRCDOC = buildSandboxSrcdoc({
-  d3Source,
-  bootstrapSource,
-});

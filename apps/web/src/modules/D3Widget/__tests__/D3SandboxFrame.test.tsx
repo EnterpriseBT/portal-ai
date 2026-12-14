@@ -30,7 +30,6 @@ jest.unstable_mockModule("../utils/bridge.util", () => ({
 }));
 
 const { D3SandboxFrameUI } = await import("../D3SandboxFrame.component");
-const { SANDBOX_SRCDOC } = await import("../utils/sandbox-srcdoc.util");
 const { expectNoAxeViolations } = await import("../../../__tests__/test-utils");
 
 // ── Fixtures ─────────────────────────────────────────────────────────
@@ -82,16 +81,16 @@ describe("D3SandboxFrameUI", () => {
     expect(iframe().getAttribute("title")).toBe("Chart (chart)");
   });
 
-  it("declares the srcdoc's language", () => {
-    expect(SANDBOX_SRCDOC).toContain('<html lang="en">');
-  });
-
-  it("renders an iframe sandboxed to exactly allow-scripts with the shared srcdoc", () => {
+  it("loads the served sandbox document, sandboxed to exactly allow-scripts", () => {
+    // #1285: a srcdoc frame inherits the app's Content-Security-Policy, which
+    // would block the sandbox's inline scripts; a served document carries its
+    // own policy instead.
     const { container } = render(<D3SandboxFrameUI {...baseProps} />);
     const iframe = container.querySelector("iframe") as HTMLIFrameElement;
     expect(iframe).not.toBeNull();
     expect(iframe.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(iframe.getAttribute("srcDoc") ?? iframe.srcdoc).toBe(SANDBOX_SRCDOC);
+    expect(iframe.getAttribute("src")).toBe("/assets/chart-sandbox-test.html");
+    expect(iframe.hasAttribute("srcdoc")).toBe(false);
     expect(iframe.getAttribute("title")).toBeTruthy();
   });
 

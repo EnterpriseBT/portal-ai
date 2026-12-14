@@ -9,6 +9,7 @@ import {
   resolveBuildRelease,
   resolveBuildVersion,
 } from "./src/utils/build-version.util";
+import { buildSandboxSrcdoc } from "./src/modules/D3Widget/utils/sandbox-srcdoc.util";
 import { ROUTER_OPTIONS } from "./scripts/router-options.mjs";
 
 /**
@@ -71,34 +72,64 @@ function versionJson(): PluginOption {
 }
 
 /**
- * Serves d3's UMD bundle as raw text for the D3 sandbox srcdoc (#268).
- * The deep import `d3/dist/d3.min.js?raw` can't resolve normally: d3's
- * package `exports` map exposes no subpaths, and aliasing to the file
- * under node_modules feeds Vite's dep optimizer a `?raw` asset, which
- * crashes it and poisons the deps cache. A `\0`-virtual module is
- * resolved before both — and is never optimized — in dev, build, and
- * Storybook alike.
+ * The chart sandbox as its own document (#268, #1285). It inlines d3's UMD
+ * bundle and the sandbox bootstrap, so a `srcdoc` frame would inherit the
+ * app's Content-Security-Policy and have those inline scripts blocked. Served
+ * from a URL instead, it carries its own policy (`CHART_SANDBOX_CSP`, as its
+ * meta tag and, on every surface, its response header) while the frame stays
+ * `sandbox="allow-scripts"`, an opaque origin.
+ *
+ * `virtual:chart-sandbox-url` is the document's URL: an emitted, hashed
+ * `assets/chart-sandbox-<hash>.html` in a build, and a path this plugin
+ * serves (re-read per request, so bootstrap edits show) under `vite`.
  */
-function rawD3Umd(): PluginOption {
-  const SPECIFIER = "d3/dist/d3.min.js?raw";
-  const VIRTUAL_ID = "\0raw-d3-umd";
-  const bundlePath = path.resolve(
+const CHART_SANDBOX_DEV_PATH = "/assets/chart-sandbox-dev.html";
+
+function chartSandbox(): PluginOption {
+  const SPECIFIER = "virtual:chart-sandbox-url";
+  const VIRTUAL_ID = "\0chart-sandbox-url";
+  const d3Path = path.resolve(
     __dirname,
     "../../node_modules/d3/dist/d3.min.js"
   );
+  const bootstrapPath = path.resolve(
+    __dirname,
+    "src/modules/D3Widget/utils/sandbox-bootstrap.js"
+  );
+  const document = () =>
+    buildSandboxSrcdoc({
+      d3Source: fs.readFileSync(d3Path, "utf8"),
+      bootstrapSource: fs.readFileSync(bootstrapPath, "utf8"),
+    });
+  let serving = false;
 
   return {
-    name: "raw-d3-umd",
-    enforce: "pre",
+    name: "chart-sandbox",
+    configResolved(config) {
+      serving = config.command === "serve";
+    },
     resolveId(source) {
       if (source === SPECIFIER) return VIRTUAL_ID;
     },
     load(id) {
-      if (id === VIRTUAL_ID) {
-        return `export default ${JSON.stringify(
-          fs.readFileSync(bundlePath, "utf8")
-        )};`;
+      if (id !== VIRTUAL_ID) return;
+      if (serving) {
+        return `export default ${JSON.stringify(CHART_SANDBOX_DEV_PATH)};`;
       }
+      this.addWatchFile(bootstrapPath);
+      const ref = this.emitFile({
+        type: "asset",
+        name: "chart-sandbox.html",
+        source: document(),
+      });
+      return `export default import.meta.ROLLUP_FILE_URL_${ref};`;
+    },
+    configureServer(server) {
+      server.middlewares.use(CHART_SANDBOX_DEV_PATH, (_req, res) => {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(document());
+      });
     },
   };
 }
@@ -108,7 +139,7 @@ export default defineConfig({
   plugins: [
     versionJson(),
     serveCatalogs(),
-    rawD3Umd(),
+    chartSandbox(),
     svgr({
       svgrOptions: {
         exportType: "default",
