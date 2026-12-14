@@ -12,6 +12,7 @@ const { act, render, screen, fireEvent, expectNoAxeViolations } =
   await import("./test-utils");
 const { VisualDataTable } =
   await import("../components/VisualDataTable.component");
+const { ApiError } = await import("../utils/api.util");
 
 const page = (
   prefix: string,
@@ -47,18 +48,26 @@ const PAGES: Record<string, unknown> = {
   [k({ offset: 0, limit: 10, sortBy: "v", sortDir: "asc" })]: page("up", 0, 10),
 };
 
+// A request that fails answers its error, with no data.
+let ERRORS: Record<string, InstanceType<typeof ApiError>> = {};
+const refetches = new Map<string, jest.Mock>();
+
 beforeEach(() => {
   jest.useFakeTimers();
+  ERRORS = {};
+  refetches.clear();
   const results = new Map<string, unknown>();
   mockHandleSnapshot.mockImplementation((...args: unknown[]) => {
     const key = k(args[1] as Record<string, unknown>);
     if (!results.has(key)) {
+      const refetch = jest.fn();
+      refetches.set(key, refetch);
       results.set(key, {
-        data: PAGES[key],
+        data: ERRORS[key] ? undefined : PAGES[key],
         isPlaceholderData: false,
         isFetching: false,
-        error: null,
-        refetch: jest.fn(),
+        error: ERRORS[key] ?? null,
+        refetch,
       });
     }
     return results.get(key);
@@ -114,5 +123,48 @@ describe("VisualDataTable (Show data) over a handle (#1305)", () => {
     expect(screen.getByText("up 0")).toBeInTheDocument();
     jest.useRealTimers();
     await expectNoAxeViolations(container);
+  });
+
+  it("keeps the table and its search when a search is refused for now, offering Retry", async () => {
+    const limited = { offset: 0, limit: 10, search: "y" };
+    ERRORS[k(limited)] = new ApiError(
+      "Too many table page requests. Try again in 15 seconds.",
+      "PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED",
+      429
+    );
+    const { container } = render(
+      <VisualDataTable label="Data for Sales" source={source} />
+    );
+    const box = screen.getByRole("textbox", { name: "Search Data for Sales" });
+    fireEvent.change(box, { target: { value: "y" } });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(asked().at(-1)).toEqual(limited);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Too many table page requests"
+    );
+    // The table and the reader's search stay, so the search can be edited.
+    expect(
+      screen.getByRole("table", { name: "Data for Sales" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Search Data for Sales" })
+    ).toHaveValue("y");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetches.get(k(limited))).toHaveBeenCalled();
+    jest.useRealTimers();
+    await expectNoAxeViolations(container);
+  });
+
+  it("replaces the table when its first page fails", () => {
+    ERRORS[k({ offset: 0, limit: 10 })] = new ApiError(
+      "The query timed out.",
+      "PORTAL_SQL_TIMEOUT",
+      503
+    );
+    render(<VisualDataTable label="Data for Sales" source={source} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("The query timed out.");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
   });
 });

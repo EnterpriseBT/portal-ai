@@ -1,5 +1,5 @@
 import React from "react";
-import { Box, Button, Typography } from "@mui/material";
+import { Box, Button, Stack, Typography } from "@mui/material";
 
 import {
   DataTableBlock,
@@ -52,8 +52,12 @@ export interface VisualDataTableUIProps {
   error?: ServerError | null;
   /** The staged rows aged out (24h): offer Refresh instead of a table. */
   expired?: boolean;
-  /** A refusal the table outlives (#1305: a sort it dropped), said above it. */
+  /** A failure the table outlives (#1305: a sort it dropped, a search
+   *  refused for now), said above it. */
   pageError?: string | null;
+  /** Offered with `pageError` when the same request may pass if tried again
+   *  (a rate limit, a timeout). */
+  onRetryPage?: () => void;
   onRefresh?: () => void;
 }
 
@@ -66,6 +70,7 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
   error = null,
   expired = false,
   pageError = null,
+  onRetryPage,
   onRefresh,
 }) => {
   if (expired) {
@@ -99,7 +104,16 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
           data-testid="visual-data-table-partial-notice"
         />
       ) : null}
-      {pageError ? <StatusMessage variant="error" message={pageError} /> : null}
+      {pageError ? (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <StatusMessage variant="error" message={pageError} />
+          {onRetryPage ? (
+            <Button type="button" size="small" onClick={onRetryPage}>
+              Retry
+            </Button>
+          ) : null}
+        </Stack>
+      ) : null}
       <DataTableBlock
         label={label}
         columns={columns}
@@ -144,6 +158,11 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   }
 
   const failure = pages.failure;
+  const replaced =
+    failure != null &&
+    failure.kind !== "expired" &&
+    pages.error != null &&
+    (pages.response == null || failure.kind === "access");
   // The result's own counts, whatever the reader is searching.
   const base = pages.base ?? pages.response;
   const saved = base?.total ?? 0;
@@ -179,18 +198,17 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
       paging={pages.paging}
       capNote={capNote}
       expired={failure?.kind === "expired"}
-      // A failed request replaces the table; a refusal the table outlived
-      // (a dropped sort) is said above it.
-      error={
-        failure && failure.kind !== "expired" && pages.error
-          ? toServerError(pages.error)
-          : null
-      }
+      // A failure replaces the table only while it has no rows to show, or
+      // when the reader can no longer read the result. Otherwise the table
+      // stays, with its search and sort, and the failure is said above it
+      // (with Retry when the same request may pass), like the table widget.
+      error={replaced ? toServerError(pages.error) : null}
       pageError={
-        failure && failure.kind !== "expired" && !pages.error
+        failure && failure.kind !== "expired" && !replaced
           ? failure.message
           : null
       }
+      onRetryPage={failure?.kind === "retryable" ? pages.retry : undefined}
       onRefresh={onRefresh}
     />
   );

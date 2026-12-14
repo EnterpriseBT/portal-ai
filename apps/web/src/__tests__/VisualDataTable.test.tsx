@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals";
 import userEvent from "@testing-library/user-event";
 
-import { render, screen, expectNoAxeViolations } from "./test-utils";
+import { render, screen, fireEvent, expectNoAxeViolations } from "./test-utils";
 import { VisualDataTableUI } from "../components/VisualDataTable.component";
 
 // #796: the data behind a chart or map, as a table.
@@ -149,6 +149,26 @@ describe("VisualDataTableUI page error (#1305)", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Can't sort by month");
     expect(screen.getByRole("table", { name: "Data" })).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+  it("offers Retry beside a failure the same page may pass, keeping the table", async () => {
+    const onRetryPage = jest.fn();
+    const { container } = render(
+      <VisualDataTableUI
+        label="Data"
+        columns={columns}
+        rows={rows}
+        paging={paging}
+        pageError="Too many table page requests. Try again in 15 seconds."
+        onRetryPage={onRetryPage}
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Too many table page requests"
+    );
+    expect(screen.getByRole("table", { name: "Data" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryPage).toHaveBeenCalledTimes(1);
     await expectNoAxeViolations(container);
   });
 });
