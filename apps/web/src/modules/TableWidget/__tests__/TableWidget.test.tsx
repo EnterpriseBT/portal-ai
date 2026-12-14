@@ -551,24 +551,32 @@ describe("TableWidget paging a handle (#1267)", () => {
     PAGES["offset:0"] = page(0, 100);
   });
 
-  it("keeps the rows and stops paging when access is lost", async () => {
-    serve({
-      "offset:100": {
-        code: "PERMISSION_DENIED",
-        status: 403,
-        message: "You don't have permission to read this view.",
-      },
-    });
-    const { container } = render(<TableWidget content={HANDLE} />);
-    next();
-    expect(screen.getByText("row 0")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "You don't have permission to read this view."
-    );
-    expect(screen.getByRole("button", { name: /next page/i })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    await expectNoAxeViolations(container);
-  });
+  // #1038: rows never outlive the reader's access. A page refused for lost
+  // access ends the table the way a refused refresh does (smoke walk).
+  it.each([
+    ["PERMISSION_DENIED", 403],
+    ["PORTAL_RESULT_UNAVAILABLE", 422],
+  ])(
+    "drops the rows and says no longer available when a page is refused (%s)",
+    async (code, status) => {
+      serve({
+        "offset:100": {
+          code,
+          status,
+          message: "You don't have permission to read this view.",
+        },
+      });
+      const { container } = render(<TableWidget content={HANDLE} />);
+      next();
+      expect(screen.queryByText("row 0")).toBeNull();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This result is no longer available to you."
+      );
+      expect(screen.queryByRole("button", { name: /next page/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+      await expectNoAxeViolations(container);
+    }
+  );
 
   // #1267 review: a fresh run can be shorter than the page the reader was on.
   // The route refuses an offset past the saved rows; start again at page one.

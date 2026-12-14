@@ -16,8 +16,8 @@ export const HANDLE_PAGE_SIZE = 100;
 export type HandlePageFailure =
   /** The handle aged out of the cache; a fresh run can resume the page. */
   | { kind: "expired" }
-  /** The reader can no longer read the result: page no further. */
-  | { kind: "access"; message: string }
+  /** Lost access: the table shows it's no longer available (#1038). */
+  | { kind: "access" }
   /** Anything else: the same page may be retried. */
   | { kind: "retryable"; message: string };
 
@@ -53,10 +53,7 @@ function classify(error: ApiError): HandlePageFailure {
     error.code.startsWith("PORTAL_RESULT_") ||
     error.code === "PERMISSION_DENIED"
   ) {
-    return {
-      kind: "access",
-      message: serverErrorMessage(error, "You can no longer read this result."),
-    };
+    return { kind: "access" };
   }
   return {
     kind: "retryable",
@@ -146,9 +143,7 @@ export function useHandlePages(handleId: string | null): HandlePages {
       ? { sequentialFrom: Math.ceil(saved / rowsPerPage) }
       : {}),
     // Past the saved rows the total can't say whether a page follows.
-    ...(shown && (truncated || failure?.kind === "access")
-      ? { hasNext: failure?.kind !== "access" && !atEnd }
-      : {}),
+    ...(shown && truncated ? { hasNext: !atEnd } : {}),
   };
 
   return {

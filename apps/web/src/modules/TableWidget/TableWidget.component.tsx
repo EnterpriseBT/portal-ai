@@ -313,7 +313,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
         ? null
         : "This table's data has expired from cache. Re-run the original query to refresh.";
     }
-    return failure.message;
+    return failure.kind === "retryable" ? failure.message : null;
   })();
   const error = refreshError ? refreshError.message : failureMessage;
 
@@ -338,7 +338,9 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       <StoredResultNoticeUI reason="not-kept" title={parsedContent.title} />
     );
   }
-  if (unavailable) {
+  // #1038: rows never outlive the reader's access, so a page refused for lost
+  // access ends the table the way a refused refresh does.
+  if (unavailable || pages.failure?.kind === "access") {
     return (
       <StoredResultNoticeUI reason="unavailable" title={parsedContent.title} />
     );
