@@ -5,7 +5,7 @@
  * stages the result rows in Redis under a fresh `queryHandle`.
  *
  * The agent's tool result carries the QueryHandleEnvelope from
- * `@portalai/core/contracts` (rowCount, schema, sampled, samplePeek).
+ * `@portalai/core/contracts` (rowCount, schema, truncated, samplePeek).
  * The rows themselves never enter the agent's context window: the UI reads
  * them through the snapshot endpoint, scoped to the handle's org and user.
  * (#685 removed the per-handle SSE stream: it had no caller, and a batch
@@ -20,11 +20,7 @@
  */
 
 import { randomUUID } from "crypto";
-import {
-  READ_HANDLE_TTL_MS,
-  SAMPLING_THRESHOLD,
-  HANDLE_ROW_CAP,
-} from "@portalai/core/constants";
+import { READ_HANDLE_TTL_MS, HANDLE_ROW_CAP } from "@portalai/core/constants";
 // The canonical envelope type lives in `@portalai/core/contracts` (#340 added
 // `matchedCount`/`matchedCountExact` there); import + re-export it so this
 // module and its importers share the single source of truth, not a local copy.
@@ -141,8 +137,8 @@ export class PortalSqlHandleService {
     const handleId = `qh-${randomUUID()}`;
 
     // Run the query through the existing pipeline. The handle path
-    // uses a higher row cap; sampling for >SAMPLING_THRESHOLD rows is
-    // applied to the envelope.
+    // uses a higher row cap (`HANDLE_ROW_CAP`); past it the envelope is
+    // `truncated`, with the true total in `matchedCount`.
     //
     // The default `cellCap` (500 bytes/cell) and `payloadCap` (100KB)
     // exist to protect the agent's context window from being flooded
@@ -194,11 +190,6 @@ export class PortalSqlHandleService {
         ? (result.totalCount ?? rowsRaw.length)
         : rowsRaw.length;
 
-    const sampled = totalCount > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(rowsRaw.length, SAMPLING_THRESHOLD)
-      : undefined;
-
     // Schema: derive from the first row's keys + value types.
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
     const schema = firstRow
@@ -223,8 +214,6 @@ export class PortalSqlHandleService {
       matchedCount: exactTotal ?? totalCount,
       matchedCountExact: exactTotal != null,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       truncated: rowsRaw.length < totalCount,
       samplePeek,
       sql: opts.sql,
@@ -266,11 +255,6 @@ export class PortalSqlHandleService {
     // total — rowCount always equals what's persisted (keeps getSnapshot exact).
     const totalCount = rowsRaw.length;
 
-    const sampled = totalCount > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(rowsRaw.length, SAMPLING_THRESHOLD)
-      : undefined;
-
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
     const schema =
       opts.schema ??
@@ -291,8 +275,6 @@ export class PortalSqlHandleService {
       matchedCount: opts.rows.length,
       matchedCountExact: true,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       truncated,
       samplePeek,
       sql: null, // rows supplied externally — no originating query
@@ -407,17 +389,11 @@ export class PortalSqlHandleService {
             type: detectPgType(firstRow[name]),
           }))
         : []);
-    const sampled = total > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(head.length, SAMPLING_THRESHOLD)
-      : undefined;
 
     const envelope: QueryHandleEnvelope = {
       queryHandle: handleId,
       rowCount: total,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       // Snapshot is partial when the full stream exceeds the cap; for a
       // transform handle the rest is recoverable via the cursor re-fold (same
       // posture as `produce`), for a one-shot stream the snapshot IS the cap.

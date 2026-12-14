@@ -2533,7 +2533,6 @@ const options: swaggerJsdoc.Options = {
                   type: "array",
                   items: { type: "object", additionalProperties: true },
                 },
-                sampled: { type: "boolean" },
                 truncated: { type: "boolean" },
                 samplePeek: {
                   type: "array",

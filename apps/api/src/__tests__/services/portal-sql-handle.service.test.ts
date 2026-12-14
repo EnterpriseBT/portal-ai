@@ -60,7 +60,7 @@ describe("PortalSqlHandleService.produce", () => {
       { name: "acreage", type: "numeric" },
       { name: "assessed_value", type: "integer" },
     ]);
-    expect(envelope.sampled).toBe(false);
+    expect(envelope).not.toHaveProperty("sampled");
     expect(envelope.samplePeek).toHaveLength(10);
     expect(envelope.samplePeek[0]).toEqual({
       acreage: 0.5,
@@ -146,7 +146,8 @@ describe("PortalSqlHandleService.produce", () => {
     expect(stored._organizationId).toBe("org-9");
   });
 
-  it("marks the envelope sampled when rowCount > SAMPLING_THRESHOLD", async () => {
+  // #1267: a result is never sampled; under the cap every row is staged.
+  it("stages every row of a 60,000-row result, unsampled and untruncated", async () => {
     const rows = Array.from({ length: 60_000 }, (_, i) => ({ x: i }));
     mockRunSqlQuery.mockResolvedValueOnce({ rows });
 
@@ -157,8 +158,10 @@ describe("PortalSqlHandleService.produce", () => {
       sql: "SELECT x FROM huge",
     });
 
-    expect(envelope.sampled).toBe(true);
-    expect(envelope.sampleSize).toBeGreaterThan(0);
+    expect(envelope).not.toHaveProperty("sampled");
+    expect(envelope).not.toHaveProperty("sampleSize");
+    expect(envelope.rowCount).toBe(60_000);
+    expect(envelope.truncated).toBe(false);
   });
 
   it("writes meta + batches to Redis and publishes data + complete events", async () => {
@@ -248,7 +251,6 @@ describe("PortalSqlHandleService.getSnapshot", () => {
       queryHandle: "qh-x",
       rowCount: 1_500,
       schema: [],
-      sampled: false,
       truncated: false,
       samplePeek: [],
     });
@@ -284,7 +286,6 @@ describe("PortalSqlHandleService.getSnapshot", () => {
         queryHandle: "qh-x",
         rowCount: 10_000,
         schema: [],
-        sampled: false,
         truncated: false,
         samplePeek: [],
       })
@@ -314,7 +315,6 @@ describe("PortalSqlHandleService.streamHandle", () => {
       { name: "id", type: "integer" },
       { name: "ts", type: "integer" },
     ],
-    sampled: false,
     truncated: false,
     samplePeek: [],
     sql: "SELECT id, ts FROM t",
@@ -458,7 +458,6 @@ describe("handle re-execution (#667 — a commented handle query in every wrappe
         { name: "d", type: "date" },
         { name: "r", type: "numeric" },
       ],
-      sampled: false,
       truncated: false,
       samplePeek: [],
       sql: "SELECT _record_id, d, r FROM parcels -- note",

@@ -102,7 +102,6 @@ describe("0136 strip-stored-result-rows (#1038)", () => {
         rowCount: 3,
         schema: [{ name: "name", type: "text" }],
         samplePeek: rows,
-        sampled: false,
         truncated: false,
         sql: pipeline.sql,
         pipeline,

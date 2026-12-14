@@ -57,7 +57,6 @@ const handleContent: D3BlockContent = {
   queryHandle: "qh-gate",
   rowCount: 5000,
   schema: [{ name: "x", type: "numeric" }],
-  sampled: false,
   truncated: false,
   samplePeek: [],
   sql: "SELECT x FROM t",

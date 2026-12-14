@@ -2763,7 +2763,6 @@ describe("resolveDisplayBlock → d3 (#269)", () => {
       rowCount: 5000,
       schema: [{ name: "x", type: "numeric" }],
       samplePeek: [],
-      sampled: false,
     });
     expect(result?.block.type).toBe("d3");
     expect(
@@ -2817,7 +2816,6 @@ describe("resolveDisplayBlock → data-table pipeline (#349)", () => {
       rowCount: 13_427,
       schema: [{ name: "acres", type: "numeric" }],
       samplePeek: [],
-      sampled: false,
       pipeline: PIPELINE,
     });
     expect(result?.block.content).toMatchObject({
@@ -2843,7 +2841,6 @@ describe("resolveDisplayBlock → data-table pipeline (#349)", () => {
       rowCount: 5,
       schema: [],
       samplePeek: [],
-      sampled: false,
     });
     expect(handle?.block.content).not.toHaveProperty("pipeline");
   });
@@ -2884,7 +2881,6 @@ describe("resolveDisplayBlock → geo (#314)", () => {
       rowCount: 9000,
       schema: [{ name: "geom", type: "geometry" }],
       samplePeek: [],
-      sampled: false,
     });
     expect(result?.block.type).toBe("geo");
     expect(

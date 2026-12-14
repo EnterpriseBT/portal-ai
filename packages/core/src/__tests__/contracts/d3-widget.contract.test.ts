@@ -28,7 +28,6 @@ const envelopeFields = {
     { name: "month", type: "text" },
     { name: "total", type: "numeric" },
   ],
-  sampled: false,
   truncated: false,
   samplePeek: [{ month: "Jan", total: 12 }],
   sql: "SELECT month, total FROM sales",

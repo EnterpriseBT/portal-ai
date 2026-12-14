@@ -792,7 +792,7 @@ export function resolveDisplayBlock(
         rowCount: toolResult.rowCount,
         schema: toolResult.schema,
         samplePeek: toolResult.samplePeek,
-        sampled: toolResult.sampled,
+        truncated: toolResult.truncated,
         // #349: the durable pipeline must survive the whitelist — dropping it
         // here is what made every table block terminal. Spread so a legacy
         // result (no pipeline) leaves the key absent rather than undefined.

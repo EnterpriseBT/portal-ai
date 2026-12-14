@@ -43,7 +43,6 @@ const handleEnvelope = {
     { name: "month", type: "text" },
     { name: "revenue", type: "numeric" },
   ],
-  sampled: false,
   truncated: false,
   samplePeek: [{ month: "Jan", revenue: 10 }],
   sql: "SELECT month, revenue FROM sales",

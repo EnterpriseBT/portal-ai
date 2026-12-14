@@ -475,7 +475,6 @@ describe("PortalMessageUI", () => {
               queryHandle: "qh-1",
               rowCount: 250,
               schema: [{ name: "a", type: "number" }],
-              sampled: false,
               truncated: false,
               samplePeek: [],
               sql: "SELECT a FROM t",

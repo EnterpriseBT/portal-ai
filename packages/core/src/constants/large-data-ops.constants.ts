@@ -26,9 +26,6 @@ export const READ_HANDLE_TTL_MS = 24 * 60 * 60 * 1000;
  *  when the call settles, and bounded above by the handle's remaining TTL. */
 export const WEBHOOK_READ_TOKEN_TTL_MS = 10 * 60 * 1000;
 
-/** Above this row count, reads automatically sample. */
-export const SAMPLING_THRESHOLD = 50_000;
-
 /**
  * Defensive per-layer render clamp for the inline map path (#84 / #314).
  * `visualize_map` delivers small results inline and larger ones as vector

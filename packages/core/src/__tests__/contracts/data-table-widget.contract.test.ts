@@ -28,7 +28,6 @@ const envelopeFields = {
     { name: "name", type: "text" },
     { name: "acres", type: "numeric" },
   ],
-  sampled: false,
   truncated: false,
   samplePeek: [{ name: "North Ridge", acres: 412 }],
   sql: "SELECT name, acres FROM parcels",

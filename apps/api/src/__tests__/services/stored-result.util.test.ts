@@ -22,7 +22,6 @@ const envelope = {
   rowCount: 3,
   schema: [{ name: "name", type: "text" }],
   samplePeek: rows,
-  sampled: false,
   truncated: false,
   sql: "SELECT name FROM contacts",
 };
@@ -50,7 +49,6 @@ describe("toStoredBlockContent", () => {
       type: "data-table",
       rowCount: 3,
       schema: [{ name: "name", type: "text" }],
-      sampled: false,
       truncated: false,
       sql: "SELECT name FROM contacts",
       pipeline,

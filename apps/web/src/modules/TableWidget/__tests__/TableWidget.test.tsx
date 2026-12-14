@@ -205,7 +205,6 @@ describe("TableWidget", () => {
           rowCount: 2,
           schema: [],
           samplePeek: [],
-          sampled: false,
           truncated: false,
           sql: null,
         }}

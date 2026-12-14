@@ -45,8 +45,6 @@ export const QueryHandleEnvelopeFieldsSchema = z.object({
       type: z.string(),
     })
   ),
-  sampled: z.boolean(),
-  sampleSize: z.number().int().positive().optional(),
   /** True when the staged result hit `HANDLE_ROW_CAP` — `rowCount` is then
    *  a lower bound, not the exact total (see `rowCount`). */
   truncated: z.boolean(),
@@ -63,16 +61,9 @@ export const QueryHandleEnvelopeFieldsSchema = z.object({
   sql: z.string().nullable(),
 });
 
-export const QueryHandleEnvelopeSchema =
-  QueryHandleEnvelopeFieldsSchema.superRefine((env, ctx) => {
-    if (env.sampled && env.sampleSize === undefined) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["sampleSize"],
-        message: "sampleSize is required when sampled is true",
-      });
-    }
-  });
+/** A staged result is never sampled (#1267): over `HANDLE_ROW_CAP` it is
+ *  `truncated`, with its true total in `matchedCount`. */
+export const QueryHandleEnvelopeSchema = QueryHandleEnvelopeFieldsSchema;
 
 export type QueryHandleEnvelope = z.infer<typeof QueryHandleEnvelopeSchema>;
 

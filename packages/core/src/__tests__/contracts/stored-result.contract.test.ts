@@ -90,7 +90,6 @@ describe("stored result contracts (#1038)", () => {
       queryHandle: "qh-1",
       rowCount: 3,
       schema: [{ name: "name", type: "text" }],
-      sampled: false,
       truncated: false,
       samplePeek: [],
       sql: null,
