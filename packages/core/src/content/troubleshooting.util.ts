@@ -76,8 +76,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "I only see some of my rows",
     cause:
-      "A large result keeps a copy of its first 100,000 rows to page and draw from. A chart or map draws only that copy. A table pages past it, but not for every result: one that combines data (a join, or several queries in one), one sorted by a calculation, one with its own row limit, or one from a custom tool stops at the copy. When anything shows only part of a result, it says so with the true total.",
-    fix: "In a table, use Next to keep paging past the first 100,000 rows. If the table says the rest can't be paged, or a chart or map shows only part of the result, ask the assistant for a narrower question (a filter or a shorter date range) or a summary: counts, totals and averages are worked out over every row, not just the ones shown.",
+      "A large result keeps a copy of its first 100,000 rows to page and draw from. A chart or map draws only that copy. A table pages past it, but not for every result: one that combines data (a join, or several queries in one), one sorted by a calculation, one with its own row limit, or one from a custom tool stops at the copy, and its search and sort cover only the copy too. When anything shows only part of a result, it says so with the true total.",
+    fix: "In a table, use Next to keep paging past the first 100,000 rows, or search and sort it: both cover every row. If the table says the rest can't be paged, or a chart or map shows only part of the result, ask the assistant for a narrower question (a filter or a shorter date range) or a summary: counts, totals and averages are worked out over every row, not just the ones shown.",
     related: [
       {
         surface: "faq",
@@ -94,6 +94,9 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "chart missing data",
       "map missing features",
       "partial result",
+      "search a big table",
+      "sort a big table",
+      "search misses rows",
     ],
   },
   {
