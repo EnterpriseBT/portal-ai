@@ -144,6 +144,27 @@ function sortColumn(node: Node | undefined, columns: string[]): string | null {
   return null;
 }
 
+/**
+ * The total order a handle stages in: the query's own keys then the result's
+ * unique tiebreaker (`_record_id`, else `id`, each only when it appears once).
+ * `null` when either can't be had, and the query then runs as written.
+ */
+export function resolveHandleOrder(
+  sql: string,
+  columns: string[]
+): HandleOrder | null {
+  const once = (name: string) => columns.filter((c) => c === name).length === 1;
+  const tiebreaker = once("_record_id")
+    ? "_record_id"
+    : once("id")
+      ? "id"
+      : null;
+  if (tiebreaker === null) return null;
+  const keys = resolveOrderKeys(sql, columns);
+  if (keys === null) return null;
+  return { keys, tiebreaker };
+}
+
 // ── SQL for the order and the continuation ──────────────────────────
 
 /** The ORDER BY list that totally orders a handle's rows. */

@@ -906,6 +906,118 @@ describe("PortalSqlService integration tests", () => {
       expect("totalCount" in res ? res.totalCount : undefined).toBe(4);
     });
 
+    // #1267: a handle is staged in a total order — the query's own ORDER BY
+    // read as output columns, then the unique `_record_id`/`id` — so rows past
+    // the saved copy can be continued by keyset with none repeated or skipped.
+    describe("stableOrder (#1267)", () => {
+      type Ordered = {
+        appliedOrder?: {
+          keys: Array<{ column: string; direction: string; nulls: string }>;
+          tiebreaker: string;
+        } | null;
+      };
+      const rowsOf = (res: unknown) =>
+        (res as { rows?: Record<string, unknown>[] }).rows ?? [];
+
+      it("appends the tiebreaker to the query's order and records it", async () => {
+        // Two contacts per age (30, 30, 32, 32, …), so only the tiebreaker
+        // orders within an age.
+        await seedContacts(8, 30);
+        await (db as ReturnType<typeof drizzle>).execute(
+          sql.raw(
+            `UPDATE "er__${contactsEntityId}" SET "c_age" = "c_age" - ("c_age"::int % 2)`
+          )
+        );
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" DESC`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 5,
+        });
+        expect((res as Ordered).appliedOrder).toEqual({
+          keys: [{ column: "c_age", direction: "desc", nulls: "first" }],
+          tiebreaker: "_record_id",
+        });
+        const rows = rowsOf(res);
+        const expected = [...rows].sort(
+          (a, b) =>
+            Number(b.c_age) - Number(a.c_age) ||
+            // A uuid sorts as its bytes: lowercase hex compares the same.
+            (String(a._record_id) < String(b._record_id) ? -1 : 1)
+        );
+        expect(rows.map((r) => r._record_id)).toEqual(
+          expected.map((r) => r._record_id)
+        );
+        expect(rows.map((r) => Number(r.c_age))).toEqual([36, 36, 34, 34, 32]);
+        // The cap still probes one row past it.
+        expect("totalCount" in res ? res.totalCount : undefined).toBe(6);
+      });
+
+      it("orders by the tiebreaker alone when the query has no ORDER BY", async () => {
+        await seedContacts(6);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id", "c_email" FROM contacts`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 10,
+        });
+        expect((res as Ordered).appliedOrder).toEqual({
+          keys: [],
+          tiebreaker: "_record_id",
+        });
+        const ids = rowsOf(res).map((r) => String(r._record_id));
+        expect(ids).toEqual(
+          [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        );
+      });
+
+      it.each([
+        [
+          "an expression order",
+          `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" * 2`,
+        ],
+        [
+          "a top-level LIMIT",
+          `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" LIMIT 3`,
+        ],
+        [
+          "no tiebreaker column",
+          `SELECT "c_email", "c_age" FROM contacts ORDER BY "c_age"`,
+        ],
+        ["an aggregate", `SELECT count(*) AS n FROM contacts`],
+      ])(
+        "records no order for %s and runs the query as written",
+        async (_label, query) => {
+          await seedContacts(4, 20);
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: 10,
+          });
+          expect((res as Ordered).appliedOrder).toBeNull();
+          expect(rowsOf(res).length).toBeGreaterThan(0);
+        }
+      );
+
+      it("leaves the response unchanged without stableOrder", async () => {
+        await seedContacts(3);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id" FROM contacts`,
+          stationId,
+          organizationId: orgId,
+        });
+        expect(res).not.toHaveProperty("appliedOrder");
+      });
+    });
+
     it("#340: omitting computeExactTotal yields no exactTotal", async () => {
       await seedContacts(5);
       const res = await portalSql.runSqlQuery({

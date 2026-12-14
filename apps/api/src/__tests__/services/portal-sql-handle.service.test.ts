@@ -120,6 +120,59 @@ describe("PortalSqlHandleService.produce", () => {
     expect(call.statementTimeoutMs).toBeUndefined();
   });
 
+  // #1267: produce stages in a total order and records it on the meta, so a
+  // later page can continue past the saved copy. Never on the envelope.
+  describe("stable order (#1267)", () => {
+    function storedMeta(): Record<string, unknown> {
+      const calls = mockRedisSet.mock.calls as unknown as Array<
+        [string, string]
+      >;
+      const metaCall = calls.find(
+        (c) => typeof c[0] === "string" && c[0].endsWith(":meta")
+      );
+      return JSON.parse(metaCall![1]) as Record<string, unknown>;
+    }
+
+    it("asks for a stable order and records the order applied", async () => {
+      const order = {
+        keys: [{ column: "x", direction: "asc", nulls: "last" }],
+        tiebreaker: "_record_id",
+      };
+      mockRunSqlQuery.mockResolvedValueOnce({
+        rows: [{ _record_id: "r1", x: 1 }],
+        appliedOrder: order,
+      });
+      const { envelope } = await PortalSqlHandleService.produce({
+        stationId: "station-1",
+        organizationId: "org-1",
+        userId: "user-1",
+        sql: "SELECT _record_id, x FROM t ORDER BY x",
+      });
+      const call = (
+        mockRunSqlQuery.mock.calls as unknown as Array<
+          [{ stableOrder?: boolean }]
+        >
+      )[0]![0];
+      expect(call.stableOrder).toBe(true);
+      expect(storedMeta()._order).toEqual(order);
+      expect(envelope).not.toHaveProperty("_order");
+    });
+
+    it("records a null order when the query's order can't be continued", async () => {
+      mockRunSqlQuery.mockResolvedValueOnce({
+        rows: [{ x: 1 }],
+        appliedOrder: null,
+      });
+      await PortalSqlHandleService.produce({
+        stationId: "station-1",
+        organizationId: "org-1",
+        userId: "user-1",
+        sql: "SELECT x FROM t ORDER BY x * 2",
+      });
+      expect(storedMeta()._order).toBeNull();
+    });
+  });
+
   // #129 slice 2: the stored meta carries station/org (internal) so the
   // cursor tier can re-execute `sql` via PortalSqlService. They are NOT on
   // the agent-facing envelope.

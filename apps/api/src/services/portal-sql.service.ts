@@ -82,6 +82,11 @@ import {
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
 import { applyImplicitLimit } from "./portal-sql-limit.util.js";
+import {
+  orderBySql,
+  resolveHandleOrder,
+  type HandleOrder,
+} from "./portal-sql-order.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
   renderViewFilterSql,
@@ -553,6 +558,11 @@ export interface PortalSqlParams {
    *  return `exactTotal` (#340). Isolated: a count error/timeout yields
    *  `exactTotal: null`, never failing the staging query. Off by default. */
   computeExactTotal?: boolean;
+  /** #1267: stage in a total order, the query's own ORDER BY (read as output
+   *  columns) then its unique `_record_id`/`id`, and report it as
+   *  `appliedOrder` (`null` when the query's order can't be read that way,
+   *  and the query then runs as written). For handle staging. */
+  stableOrder?: boolean;
 }
 
 interface PortalSqlServiceDeps {
@@ -1797,9 +1807,12 @@ export class PortalSqlServiceImpl {
    * Execute an LLM-supplied SELECT against the station's per-call
    * temp-view set. See the file header for the full pipeline.
    */
-  async runSqlQuery(
-    params: PortalSqlParams
-  ): Promise<PortalSqlResponse & { exactTotal?: number | null }> {
+  async runSqlQuery(params: PortalSqlParams): Promise<
+    PortalSqlResponse & {
+      exactTotal?: number | null;
+      appliedOrder?: HandleOrder | null;
+    }
+  > {
     const caps = {
       rowCap: params.rowCap ?? PORTAL_SQL_DEFAULTS.rowCap,
       cellCap: params.cellCap ?? PORTAL_SQL_DEFAULTS.cellCap,
@@ -1852,8 +1865,30 @@ export class PortalSqlServiceImpl {
         await openSqlSession(tx, build, { statementTimeoutMs });
 
         let rows: Record<string, unknown>[];
+        // #1267: read the result's columns (a zero-row run), then stage in
+        // its total order. The describe runs under the same session and
+        // reader role, so it can read nothing the query itself couldn't.
+        let executedSql = wrappedSql;
+        let appliedOrder: HandleOrder | null = null;
+        if (params.stableOrder && needsImplicitLimit) {
+          let columns: string[];
+          try {
+            const described = (await tx.execute(
+              sql.raw(`SELECT * FROM (${fenceSql(cleaned)}) _d LIMIT 0`)
+            )) as unknown as { columns?: Array<{ name: string }> };
+            columns = (described.columns ?? []).map((c) => c.name);
+          } catch (err) {
+            throw translateExecutionError(err);
+          }
+          appliedOrder = resolveHandleOrder(cleaned, columns);
+          if (appliedOrder) {
+            executedSql =
+              `SELECT * FROM (${fenceSql(cleaned)}) _s` +
+              ` ORDER BY ${orderBySql(appliedOrder)} LIMIT ${caps.rowCap + 1}`;
+          }
+        }
         try {
-          const result = await tx.execute(sql.raw(wrappedSql));
+          const result = await tx.execute(sql.raw(executedSql));
           rows = result as unknown as Record<string, unknown>[];
         } catch (err) {
           throw translateExecutionError(err);
@@ -1900,12 +1935,22 @@ export class PortalSqlServiceImpl {
         // before the connection returns to the pool. The sentinel
         // carries the response (+ #340 exactTotal) out through the catch.
         throw new PortalSqlTxResult<
-          PortalSqlResponse & { exactTotal?: number | null }
-        >(params.computeExactTotal ? { ...envelope, exactTotal } : envelope);
+          PortalSqlResponse & {
+            exactTotal?: number | null;
+            appliedOrder?: HandleOrder | null;
+          }
+        >({
+          ...envelope,
+          ...(params.computeExactTotal ? { exactTotal } : {}),
+          ...(params.stableOrder ? { appliedOrder } : {}),
+        });
       });
     } catch (err) {
       if (err instanceof PortalSqlTxResult) {
-        return err.value as PortalSqlResponse & { exactTotal?: number | null };
+        return err.value as PortalSqlResponse & {
+          exactTotal?: number | null;
+          appliedOrder?: HandleOrder | null;
+        };
       }
       throw err;
     }

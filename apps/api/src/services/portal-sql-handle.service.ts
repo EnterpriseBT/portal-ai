@@ -38,7 +38,11 @@ import {
 } from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { capSamplePeek } from "./portal-sql-response.util.js";
-import { quoteIdent, sqlLiteral } from "./portal-sql-order.util.js";
+import {
+  quoteIdent,
+  sqlLiteral,
+  type HandleOrder,
+} from "./portal-sql-order.util.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 const logger = createLogger({ module: "portal-sql-handle" });
@@ -87,6 +91,10 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
    *  re-folds the source (via `applyTransformFold`) past the snapshot, the
    *  same way a query handle re-runs its `sql`. Absent for plain handles. */
   _transform?: TransformDescriptor;
+  /** #1267: the total order the rows were staged in, for continuing past
+   *  the saved copy. `null`: the query's order can't be continued. Absent on
+   *  handles staged without a query, or before #1267. */
+  _order?: HandleOrder | null;
 }
 
 function metaKey(handleId: string): string {
@@ -160,6 +168,8 @@ export class PortalSqlHandleService {
       payloadCap: Number.MAX_SAFE_INTEGER,
       // #340: get the true total in the same txn (isolated — null on timeout).
       computeExactTotal: true,
+      // #1267: stage in a total order so pages past the cap can continue.
+      stableOrder: true,
       ...(opts.statementTimeoutMs != null
         ? { statementTimeoutMs: opts.statementTimeoutMs }
         : {}),
@@ -228,7 +238,8 @@ export class PortalSqlHandleService {
       opts.organizationId,
       opts.userId,
       undefined,
-      opts.portalResultId
+      opts.portalResultId,
+      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null
     );
   }
 
@@ -430,7 +441,8 @@ export class PortalSqlHandleService {
     organizationId: string,
     userId?: string,
     transform?: TransformDescriptor,
-    portalResultId?: string
+    portalResultId?: string,
+    order?: HandleOrder | null
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -441,6 +453,7 @@ export class PortalSqlHandleService {
       ...(userId ? { _userId: userId } : {}),
       ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
+      ...(order !== undefined ? { _order: order } : {}),
     };
     await redis.set(
       metaKey(handleId),
