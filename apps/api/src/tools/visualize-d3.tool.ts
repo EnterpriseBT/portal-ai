@@ -13,6 +13,7 @@ import {
 } from "@portalai/core/contracts";
 
 import { Tool } from "../types/tools.js";
+import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 import { resolveSqlDelivery as defaultResolveSqlDelivery } from "./result-sink.js";
 import {
   AI_CALL_ERROR_MESSAGES,
@@ -123,6 +124,8 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
   description =
     "Render an interactive D3 visualization from a SQL query. Describe the chart (type, encodings, emphasis) in `instruction`; the program is generated for you. " +
     "Charts use the theme's accessible palette and label their series: you don't choose colours. Do not add a LIMIT: result size is handled automatically. " +
+    CAPPED_RESULT_RULE +
+    " " +
     "Each call charges 80 usage units from the expensive allocation, the heaviest single charge, so prefer one well-specified call over iterating.";
 
   get schema() {

@@ -195,6 +195,57 @@ describe("toStoredToolResult", () => {
       "[Previous display_entity_records result: 3 rows, columns: [name]. Its rows aren't kept; pass its queryHandle qh-1 while it's still live, or re-run the query to see values.]"
     );
   });
+  // #1267: a capped result says how much the saved copy holds, its true
+  // total, and that figures come from SQL over the whole result.
+  describe("a capped result (#1267)", () => {
+    // A cut handle's rowCount is the saved count plus one.
+    const capped = (over: Record<string, unknown> = {}) =>
+      toStoredToolResult({
+        type: "data-table",
+        ...envelope,
+        rowCount: 100_001,
+        truncated: true,
+        matchedCount: 1_234_567,
+        matchedCountExact: true,
+        ...over,
+      }) as never;
+
+    it("keeps the cap and the true total in the summary", () => {
+      expect(capped()).toMatchObject({
+        rowCount: 100_001,
+        truncated: true,
+        matchedCount: 1_234_567,
+        matchedCountExact: true,
+      });
+    });
+
+    it("names the first rows of the true total", () => {
+      expect(describeStoredResult("sql_query", capped())).toBe(
+        "[Previous sql_query result: the first 100,000 of 1,234,567 rows (capped; compute figures in SQL over the whole result), columns: [name]. Its rows aren't kept; pass its queryHandle qh-1 while it's still live, or re-run the query to see values.]"
+      );
+    });
+
+    it('says "of at least" when the total is a lower bound', () => {
+      expect(
+        describeStoredResult("sql_query", capped({ matchedCountExact: false }))
+      ).toContain("the first 100,000 of at least 1,234,567 rows (capped;");
+    });
+
+    it('says "of more than" with no total', () => {
+      expect(
+        describeStoredResult(
+          "sql_query",
+          capped({ matchedCount: undefined, matchedCountExact: undefined })
+        )
+      ).toContain("the first 100,000 of more than 100,000 rows (capped;");
+    });
+
+    it("keeps an uncapped summary as it was", () => {
+      expect(
+        toStoredToolResult({ type: "data-table", ...envelope })
+      ).not.toHaveProperty("truncated");
+    });
+  });
 });
 
 describe("stripStoredMessage", () => {

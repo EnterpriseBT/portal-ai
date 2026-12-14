@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { tool } from "ai";
-import { TABLE_DISPLAY_ROW_LIMIT } from "@portalai/core/constants";
+import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 
 import { PortalSqlService } from "../services/portal-sql.service.js";
 import { JobsService } from "../services/jobs.service.js";
@@ -39,9 +39,9 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   slug = "sql_query";
   name = "SQL Query Tool";
   description =
-    "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context. Aggregates and analysis see every row, but the table lists at most " +
-    TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US") +
-    " and says so: never tell the user they can see every row, or state a total as the number listed. **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
+    "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. " +
+    CAPPED_RESULT_RULE +
+    " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
 
   get schema() {
     return InputSchema;

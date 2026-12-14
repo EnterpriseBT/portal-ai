@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { tool } from "ai";
-import { TABLE_DISPLAY_ROW_LIMIT } from "@portalai/core/constants";
+import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 
 import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js";
 import { Tool } from "../types/tools.js";
@@ -33,8 +33,9 @@ export class DisplayEntityRecordsTool extends Tool<typeof InputSchema> {
   name = "Display Entity Records";
   description =
     `Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. ` +
-    `The table lists at most ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")} rows and says so; analysis still sees every row, so never claim the user can see them all, or state a total as the number listed. ` +
-    `Returns \`{queryHandle, rowCount, schema, samplePeek}\`. Acknowledge the count in one sentence ('Found 5,402 parcels.', or 'Found 10,254 asteroids; the table lists the first ${TABLE_DISPLAY_ROW_LIMIT.toLocaleString("en-US")}.' over the limit), then stop. ` +
+    `The table pages through the rows and says when it can't reach the last one. ` +
+    `Returns \`{queryHandle, rowCount, schema, samplePeek}\`. ${CAPPED_RESULT_RULE} ` +
+    `Acknowledge the count in one sentence ('Found 5,402 parcels.', from \`matchedCount\` when \`truncated\`), then stop. ` +
     `For filters, joins, aggregations or derived columns, use \`sql_query\`.`;
 
   get schema() {
