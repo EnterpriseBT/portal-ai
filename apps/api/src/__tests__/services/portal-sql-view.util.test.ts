@@ -7,6 +7,7 @@ import type {
 } from "../../services/portal-sql-order.util.js";
 import {
   applyViewToRows,
+  assertSortableColumn,
   buildViewSql,
   searchPredicateSql,
   viewFromQuery,
@@ -58,6 +59,28 @@ describe("viewFromQuery (#1305)", () => {
     expect(viewFromQuery({ sortBy: "amount", sortDir: "desc" })).toEqual({
       sort: { column: "amount", direction: "desc" },
     });
+  });
+});
+
+describe("assertSortableColumn (#1305)", () => {
+  it("accepts a name the result has once", () => {
+    expect(() => assertSortableColumn(["a", "b"], "b")).not.toThrow();
+  });
+
+  it("refuses a name the result doesn't have", () => {
+    expect(() => assertSortableColumn(["a"], "nope")).toThrow(
+      expect.objectContaining({
+        status: 400,
+        code: ApiCode.PORTAL_SQL_INVALID_QUERY,
+        message: "Can't sort by nope: it isn't a column of this result.",
+      })
+    );
+  });
+
+  it("refuses a name the result has twice", () => {
+    expect(() => assertSortableColumn(["id", "id"], "id")).toThrow(
+      "Can't sort by id: the result has more than one column by that name."
+    );
   });
 });
 

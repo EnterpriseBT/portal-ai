@@ -74,6 +74,28 @@ function duplicatedNames(columns: ResultColumn[]): Set<string> {
   return dup;
 }
 
+/** #1305: a sort must name exactly one column of the result, or it is
+ *  400 `PORTAL_SQL_INVALID_QUERY` with its reason. The read route checks the
+ *  parent's schema with it before charging a build, so a refused sort costs
+ *  nothing; the build checks the re-run's columns again. */
+export function assertSortableColumn(names: string[], column: string): void {
+  const count = names.filter((name) => name === column).length;
+  if (count === 0) {
+    throw new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_INVALID_QUERY,
+      `Can't sort by ${column}: it isn't a column of this result.`
+    );
+  }
+  if (count > 1) {
+    throw new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_INVALID_QUERY,
+      `Can't sort by ${column}: the result has more than one column by that name.`
+    );
+  }
+}
+
 /** A column a search reads: a reader's field (not `_record_id` and the like),
  *  of a type whose text is what the reader sees, named once. */
 function isSearchable(column: ResultColumn, dup: Set<string>): boolean {
@@ -129,21 +151,11 @@ export function buildViewSql(input: {
   let order: HandleOrder | null = null;
   if (view.sort) {
     const { column, direction } = view.sort;
-    const found = columns.find((c) => c.name === column);
-    if (!found) {
-      throw new ApiError(
-        400,
-        ApiCode.PORTAL_SQL_INVALID_QUERY,
-        `Can't sort by ${column}: it isn't a column of this result.`
-      );
-    }
-    if (duplicatedNames(columns).has(column)) {
-      throw new ApiError(
-        400,
-        ApiCode.PORTAL_SQL_INVALID_QUERY,
-        `Can't sort by ${column}: the result has more than one column by that name.`
-      );
-    }
+    assertSortableColumn(
+      columns.map((c) => c.name),
+      column
+    );
+    const found = columns.find((c) => c.name === column)!;
     const key = {
       column,
       direction,

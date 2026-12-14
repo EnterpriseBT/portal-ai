@@ -474,6 +474,8 @@ describe("GET /api/portal-sql/handle/:handleId — search and sort (#1305)", () 
     expect(res.status).toBe(400);
     expect(res.body.message).toContain("Can't sort by nope");
     expect(mockGetSnapshot).not.toHaveBeenCalled();
+    // Refused before any build: the bucket isn't charged.
+    expect(mockIncrementRateWindow).not.toHaveBeenCalled();
   });
 
   it("charges the bucket once for a build", async () => {

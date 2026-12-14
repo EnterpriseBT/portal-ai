@@ -41,6 +41,7 @@ import {
 } from "./portal-sql.service.js";
 import {
   applyViewToRows,
+  assertSortableColumn,
   viewKey,
   type HandleView,
 } from "./portal-sql-view.util.js";
@@ -309,14 +310,10 @@ export class PortalSqlHandleService {
     parent: StoredHandleMeta,
     view: HandleView
   ): Promise<{ envelope: QueryHandleEnvelope }> {
-    if (
-      view.sort &&
-      !parent.schema.some((column) => column.name === view.sort!.column)
-    ) {
-      throw new ApiError(
-        400,
-        ApiCode.PORTAL_SQL_INVALID_QUERY,
-        `Can't sort by ${view.sort.column}: it isn't a column of this result.`
+    if (view.sort) {
+      assertSortableColumn(
+        parent.schema.map((column) => column.name),
+        view.sort.column
       );
     }
     const handleId = `qh-${randomUUID()}`;
@@ -901,6 +898,15 @@ export class PortalSqlHandleService {
       if (raw) {
         return { handleId: mapped, meta: JSON.parse(raw) as StoredHandleMeta };
       }
+    }
+
+    // A sort the parent's result refuses is refused here, before the build
+    // is charged: a refused request costs nothing.
+    if (view.sort && parent.schema.length > 0) {
+      assertSortableColumn(
+        parent.schema.map((column) => column.name),
+        view.sort.column
+      );
     }
 
     const flightKey = `${parentId}:${key}`;

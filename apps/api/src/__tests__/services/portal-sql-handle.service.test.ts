@@ -1272,6 +1272,58 @@ describe("PortalSqlHandleService.resolveView (#1305)", () => {
     expect(out.meta).toMatchObject({ rowCount: 1, _viewOf: "qh-rows" });
   });
 
+  it("refuses a sort by a column the result doesn't have before charging", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    await expect(
+      PortalSqlHandleService.resolveView(
+        "qh-parent",
+        PARENT,
+        { sort: { column: "nope", direction: "asc" } },
+        { beforeBuild }
+      )
+    ).rejects.toMatchObject({
+      code: ApiCode.PORTAL_SQL_INVALID_QUERY,
+      message: "Can't sort by nope: it isn't a column of this result.",
+    });
+    expect(beforeBuild).not.toHaveBeenCalled();
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+  });
+
+  it("refuses a sort by a name the result has twice before charging", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    const parent = {
+      ...PARENT,
+      schema: [
+        { name: "id", type: "text" },
+        { name: "id", type: "text" },
+      ],
+    };
+    await expect(
+      PortalSqlHandleService.resolveView(
+        "qh-parent",
+        parent,
+        { sort: { column: "id", direction: "asc" } },
+        { beforeBuild }
+      )
+    ).rejects.toMatchObject({
+      message:
+        "Can't sort by id: the result has more than one column by that name.",
+    });
+    expect(beforeBuild).not.toHaveBeenCalled();
+  });
+
+  it("charges and builds a sort by a column the result has", async () => {
+    const beforeBuild = jest.fn<() => Promise<void>>().mockResolvedValue();
+    await PortalSqlHandleService.resolveView(
+      "qh-parent",
+      PARENT,
+      { sort: { column: "name", direction: "desc" } },
+      { beforeBuild }
+    );
+    expect(beforeBuild).toHaveBeenCalledTimes(1);
+    expect(mockRunSqlQuery).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a sort by a column a saved copy doesn't have", async () => {
     const parent = { ...PARENT, sql: null };
     await expect(
