@@ -19,6 +19,7 @@
  */
 
 import { applyCellCap, capSamplePeek } from "./portal-sql-response.util.js";
+import { cappedCounts } from "./stored-result.util.js";
 
 /** The model-facing budget per tool result: the SQL path's `payloadCap`. */
 export const MODEL_OUTPUT_MAX_BYTES = 100_000;
@@ -61,8 +62,44 @@ function sampleOf(rows: unknown[]): Record<string, unknown>[] {
   );
 }
 
+/**
+ * #1267: a query handle cut at the saved copy, as the model sees it. Its
+ * `rowCount` is the saved rows plus one, which the agent read as a display
+ * cap ("capped at 100,001 rows displayed"), so the model gets the saved count
+ * and a sentence it can repeat: the total, that the table pages every row and
+ * what a chart draws. Prefer a field the agent echoes over prose it may misread.
+ */
+function cappedHandleView(
+  output: Record<string, unknown>
+): Record<string, unknown> | null {
+  if (
+    output.truncated !== true ||
+    typeof output.queryHandle !== "string" ||
+    typeof output.rowCount !== "number"
+  )
+    return null;
+  const { rowCount, ...rest } = output;
+  const { saved, savedText, totalText } = cappedCounts({
+    rowCount,
+    matchedCount:
+      typeof output.matchedCount === "number" ? output.matchedCount : null,
+    matchedCountExact: output.matchedCountExact === true,
+  });
+  return {
+    ...rest,
+    savedRows: saved,
+    note:
+      `The first ${savedText} of ${totalText} rows are saved. The user's table ` +
+      `pages through every row, and says so if it can't go past the saved ` +
+      `${savedText}; a chart or map draws the saved ${savedText}. Give the ` +
+      `total as ${totalText}, and compute any figure in SQL over the whole result.`,
+  };
+}
+
 export function toModelView(output: unknown): unknown {
   if (output === undefined) return output;
+  const capped = isRecord(output) ? cappedHandleView(output) : null;
+  if (capped) return toModelView(capped);
   const json = serialize(output);
   // #726 (review): an output that can't be measured fails closed.
   if (json === undefined)

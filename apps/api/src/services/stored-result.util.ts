@@ -64,16 +64,33 @@ function cappedOf(content: Record<string, unknown>) {
 const formatCount = (n: number) => n.toLocaleString("en-US");
 
 /** How many rows a summary says the result holds. */
+/**
+ * #1267: a capped result's saved rows and its total as the model is told
+ * them, live and in replayed history alike. A cut handle's rowCount is the
+ * saved count plus one, so it is never the number to state.
+ */
+export function cappedCounts(result: {
+  rowCount: number;
+  matchedCount?: number | null;
+  matchedCountExact?: boolean | null;
+}): { saved: number; savedText: string; totalText: string } {
+  const saved = Math.min(result.rowCount, HANDLE_ROW_CAP);
+  const matched = result.matchedCount;
+  // An inexact total no larger than rowCount is only the "one past the cap"
+  // lower bound, which says no more than "more than <saved>".
+  const known =
+    matched != null &&
+    (result.matchedCountExact ? matched > saved : matched > result.rowCount);
+  const totalText = known
+    ? `${result.matchedCountExact ? "" : "at least "}${formatCount(matched)}`
+    : `more than ${formatCount(saved)}`;
+  return { saved, savedText: formatCount(saved), totalText };
+}
+
 function rowsPhrase(summary: StoredResultSummary): string {
   if (!summary.truncated) return `${summary.rowCount} rows`;
-  // A cut handle's rowCount is the saved count plus one.
-  const saved = Math.min(summary.rowCount, HANDLE_ROW_CAP);
-  const matched = summary.matchedCount;
-  const total =
-    matched != null && matched > saved
-      ? `${summary.matchedCountExact ? "" : "at least "}${formatCount(matched)}`
-      : `more than ${formatCount(saved)}`;
-  return `the first ${formatCount(saved)} of ${total} rows (capped; compute figures in SQL over the whole result)`;
+  const { savedText, totalText } = cappedCounts(summary);
+  return `the first ${savedText} of ${totalText} rows (capped; compute figures in SQL over the whole result)`;
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {

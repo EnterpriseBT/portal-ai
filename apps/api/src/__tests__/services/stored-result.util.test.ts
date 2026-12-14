@@ -240,6 +240,15 @@ describe("toStoredToolResult", () => {
       ).toContain("the first 100,000 of more than 100,000 rows (capped;");
     });
 
+    it('says "of more than", not "at least 100,001", when the count fell back to the cap', () => {
+      const text = describeStoredResult(
+        "sql_query",
+        capped({ matchedCount: 100_001, matchedCountExact: false })
+      );
+      expect(text).toContain("the first 100,000 of more than 100,000 rows");
+      expect(text).not.toContain("100,001");
+    });
+
     it("keeps an uncapped summary as it was", () => {
       expect(
         toStoredToolResult({ type: "data-table", ...envelope })
