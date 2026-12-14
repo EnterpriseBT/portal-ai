@@ -552,31 +552,42 @@ describe("TableWidget paging a handle (#1267)", () => {
   });
 
   // #1038: rows never outlive the reader's access. A page refused for lost
-  // access ends the table the way a refused refresh does (smoke walk).
+  // access drops the rows and says why, in the server's words: a pin's
+  // refusal names whose access ended (smoke walk; review).
   it.each([
-    ["PERMISSION_DENIED", 403],
-    ["PORTAL_RESULT_UNAVAILABLE", 422],
+    ["PERMISSION_DENIED", 403, "You don't have permission to read this view."],
+    [
+      "PORTAL_RESULT_DEFINER_ACCESS_LOST",
+      422,
+      "The person this pin's data is shown as no longer has access to it.",
+    ],
   ])(
-    "drops the rows and says no longer available when a page is refused (%s)",
-    async (code, status) => {
-      serve({
-        "offset:100": {
-          code,
-          status,
-          message: "You don't have permission to read this view.",
-        },
-      });
+    "drops the rows and gives the server's reason when a page is refused (%s)",
+    async (code, status, message) => {
+      serve({ "offset:100": { code, status, message } });
       const { container } = render(<TableWidget content={HANDLE} />);
       next();
       expect(screen.queryByText("row 0")).toBeNull();
-      expect(screen.getByRole("status")).toHaveTextContent(
-        "This result is no longer available to you."
-      );
+      expect(screen.getByRole("alert")).toHaveTextContent(message);
       expect(screen.queryByRole("button", { name: /next page/i })).toBeNull();
       expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
       await expectNoAxeViolations(container);
     }
   );
+
+  it("keeps the rows and offers Retry for a 422 that isn't lost access", () => {
+    serve({
+      "offset:100": {
+        code: "PORTAL_SQL_SOMETHING_ELSE",
+        status: 422,
+        message: "Not this time.",
+      },
+    });
+    render(<TableWidget content={HANDLE} />);
+    next();
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+  });
 
   // #1267 review: a fresh run can be shorter than the page the reader was on.
   // The route refuses an offset past the saved rows; start again at page one.

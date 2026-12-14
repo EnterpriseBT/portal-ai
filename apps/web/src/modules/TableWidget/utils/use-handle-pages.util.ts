@@ -16,8 +16,9 @@ export const HANDLE_PAGE_SIZE = 100;
 export type HandlePageFailure =
   /** The handle aged out of the cache; a fresh run can resume the page. */
   | { kind: "expired" }
-  /** Lost access: the table shows it's no longer available (#1038). */
-  | { kind: "access" }
+  /** Lost access: the table drops its rows and gives the server's reason
+   *  (#1038), e.g. that a pin's definer can no longer read the data. */
+  | { kind: "access"; message: string }
   /** Anything else: the same page may be retried. */
   | { kind: "retryable"; message: string };
 
@@ -47,13 +48,18 @@ const START_AGAIN = new Set([
 
 function classify(error: ApiError): HandlePageFailure {
   if (error.code === EXPIRED) return { kind: "expired" };
+  // Only a refusal that means lost access ends the table; any other 4xx
+  // stays retryable.
   if (
     error.status === 403 ||
-    error.status === 422 ||
     error.code.startsWith("PORTAL_RESULT_") ||
-    error.code === "PERMISSION_DENIED"
+    error.code === "PERMISSION_DENIED" ||
+    error.code === "VIZ_WIDGET_DATA_UNAVAILABLE"
   ) {
-    return { kind: "access" };
+    return {
+      kind: "access",
+      message: serverErrorMessage(error, "You can no longer read this result."),
+    };
   }
   return {
     kind: "retryable",

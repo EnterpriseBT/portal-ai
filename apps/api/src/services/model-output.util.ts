@@ -73,6 +73,7 @@ function cappedHandleView(
   output: Record<string, unknown>
 ): Record<string, unknown> | null {
   if (
+    output.type !== "data-table" ||
     output.truncated !== true ||
     typeof output.queryHandle !== "string" ||
     typeof output.rowCount !== "number"

@@ -110,11 +110,8 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
     return (
       <>
         {header}
-        <Box
-          data-testid="table-widget-error"
-          sx={{ p: 2, color: "error.main" }}
-        >
-          <Typography variant="body2">{error}</Typography>
+        <Box data-testid="table-widget-error" sx={{ p: 2 }}>
+          <StatusMessage variant="error" message={error} />
         </Box>
       </>
     );
@@ -299,7 +296,10 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   const inlineRows =
     freshInlineRows ??
     (fresh || persisted ? null : (parsedContent.rows ?? null));
-  const rows = inlineRows ?? pages.rows;
+  // #1038: rows never outlive the reader's access. A page refused for lost
+  // access drops them, and the table gives the server's reason instead.
+  const accessLost = pages.failure?.kind === "access";
+  const rows = inlineRows ?? (accessLost ? [] : pages.rows);
 
   const columns =
     parsedContent.columns ??
@@ -313,7 +313,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
         ? null
         : "This table's data has expired from cache. Re-run the original query to refresh.";
     }
-    return failure.kind === "retryable" ? failure.message : null;
+    return failure.message;
   })();
   const error = refreshError ? refreshError.message : failureMessage;
 
@@ -338,9 +338,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       <StoredResultNoticeUI reason="not-kept" title={parsedContent.title} />
     );
   }
-  // #1038: rows never outlive the reader's access, so a page refused for lost
-  // access ends the table the way a refused refresh does.
-  if (unavailable || pages.failure?.kind === "access") {
+  if (unavailable) {
     return (
       <StoredResultNoticeUI reason="unavailable" title={parsedContent.title} />
     );
@@ -374,7 +372,10 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
       degraded={refreshError != null && hasData}
       onRefresh={refresh}
       paging={
-        inlineRows == null && effectiveHandle != null && !allInHand
+        inlineRows == null &&
+        effectiveHandle != null &&
+        !allInHand &&
+        !accessLost
           ? pages.paging
           : undefined
       }

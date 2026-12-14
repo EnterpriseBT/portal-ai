@@ -168,6 +168,11 @@ describe("toModelView of a capped query handle (#1267)", () => {
     expect(view.note).toContain("Give the total as more than 100,000");
   });
 
+  it("leaves a result that isn't a data-table unchanged", () => {
+    const other = envelope({ type: "custom", rowCount: 500 });
+    expect(toModelView(other)).toBe(other);
+  });
+
   it("leaves a handle that isn't truncated unchanged", () => {
     const whole = envelope({
       rowCount: 2_500,
