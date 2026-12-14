@@ -88,6 +88,7 @@ import {
   type ResultColumn,
   type HandleOrder,
 } from "./portal-sql-order.util.js";
+import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
   renderViewFilterSql,
@@ -564,6 +565,15 @@ export interface PortalSqlParams {
    *  `appliedOrder` (`null` when the query's order can't be read that way,
    *  and the query then runs as written). For handle staging. */
   stableOrder?: boolean;
+  /** #1305: wrap the query with a reader's search and sort before staging
+   *  (`buildViewSql`), built from the zero-row describe's real columns. The
+   *  describe always runs; `appliedOrder` is the view's order, and
+   *  `computeExactTotal` counts the view. For a derived handle. */
+  view?: {
+    view: HandleView;
+    parentOrder: HandleOrder | null;
+    parentContinuable: boolean;
+  };
 }
 
 interface PortalSqlServiceDeps {
@@ -1812,6 +1822,8 @@ export class PortalSqlServiceImpl {
     PortalSqlResponse & {
       exactTotal?: number | null;
       appliedOrder?: HandleOrder | null;
+      viewSql?: string;
+      resultColumns?: string[];
     }
   > {
     const caps = {
@@ -1871,7 +1883,37 @@ export class PortalSqlServiceImpl {
         // reader role, so it can read nothing the query itself couldn't.
         let executedSql = wrappedSql;
         let appliedOrder: HandleOrder | null = null;
-        if (params.stableOrder && needsImplicitLimit) {
+        // #1305: the query the count runs over: the view when there is one.
+        let countedSql = cleaned;
+        let viewSql: string | undefined;
+        if (params.view) {
+          let columns: ResultColumn[];
+          try {
+            const described = (await tx.execute(
+              sql.raw(`SELECT * FROM (${fenceSql(cleaned)}) _d LIMIT 0`)
+            )) as unknown as { columns?: ResultColumn[] };
+            columns = (described.columns ?? []).map((c) => ({
+              name: c.name,
+              type: c.type,
+            }));
+          } catch (err) {
+            throw translateExecutionError(err);
+          }
+          // The wrapper is built from quoted literals and names checked
+          // against these columns, and runs in this session, under its views,
+          // reader role and read-only transaction (see portal-sql-view.util).
+          const built = buildViewSql({
+            sql: cleaned,
+            columns,
+            view: params.view.view,
+            parentOrder: params.view.parentOrder,
+            parentContinuable: params.view.parentContinuable,
+          });
+          appliedOrder = built.order;
+          countedSql = built.sql;
+          viewSql = built.sql;
+          executedSql = `${built.sql} LIMIT ${caps.rowCap + 1}`;
+        } else if (params.stableOrder && needsImplicitLimit) {
           let columns: ResultColumn[];
           try {
             const described = (await tx.execute(
@@ -1891,9 +1933,16 @@ export class PortalSqlServiceImpl {
               ` ORDER BY ${orderBySql(appliedOrder)} LIMIT ${caps.rowCap + 1}`;
           }
         }
+        // #1305: the result's column names as Postgres sent them, a name
+        // the result has twice included and present with no rows, so a
+        // handle can refuse a sort before a build is charged.
+        let resultColumns: string[] | undefined;
         try {
           const result = await tx.execute(sql.raw(executedSql));
           rows = result as unknown as Record<string, unknown>[];
+          const fields = (result as unknown as { columns?: ResultColumn[] })
+            .columns;
+          if (fields) resultColumns = fields.map((c) => c.name);
         } catch (err) {
           throw translateExecutionError(err);
         }
@@ -1908,7 +1957,7 @@ export class PortalSqlServiceImpl {
           try {
             const counted = (await tx.execute(
               sql.raw(
-                `SELECT count(*)::bigint AS n FROM (${fenceSql(cleaned)}) _c`
+                `SELECT count(*)::bigint AS n FROM (${fenceSql(countedSql)}) _c`
               )
             )) as unknown as Array<{ n: string | number }>;
             const n = Number(counted[0]?.n);
@@ -1942,11 +1991,17 @@ export class PortalSqlServiceImpl {
           PortalSqlResponse & {
             exactTotal?: number | null;
             appliedOrder?: HandleOrder | null;
+            viewSql?: string;
+            resultColumns?: string[];
           }
         >({
           ...envelope,
           ...(params.computeExactTotal ? { exactTotal } : {}),
-          ...(params.stableOrder ? { appliedOrder } : {}),
+          ...(params.stableOrder || params.view ? { appliedOrder } : {}),
+          ...(viewSql !== undefined ? { viewSql } : {}),
+          ...((params.stableOrder || params.view) && resultColumns
+            ? { resultColumns }
+            : {}),
         });
       });
     } catch (err) {
@@ -1954,6 +2009,8 @@ export class PortalSqlServiceImpl {
         return err.value as PortalSqlResponse & {
           exactTotal?: number | null;
           appliedOrder?: HandleOrder | null;
+          viewSql?: string;
+          resultColumns?: string[];
         };
       }
       throw err;

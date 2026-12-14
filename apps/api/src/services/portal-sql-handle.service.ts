@@ -24,9 +24,10 @@ import { READ_HANDLE_TTL_MS, HANDLE_ROW_CAP } from "@portalai/core/constants";
 // The canonical envelope type lives in `@portalai/core/contracts` (#340 added
 // `matchedCount`/`matchedCountExact` there); import + re-export it so this
 // module and its importers share the single source of truth, not a local copy.
-import type {
-  QueryHandleEnvelope,
-  QueryHandleSnapshotResponse,
+import {
+  QUERY_HANDLE_PAGE_MAX_LIMIT,
+  type QueryHandleEnvelope,
+  type QueryHandleSnapshotResponse,
 } from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
@@ -34,7 +35,16 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
-import { PortalSqlService } from "./portal-sql.service.js";
+import {
+  PortalSqlService,
+  type PortalSqlParams,
+} from "./portal-sql.service.js";
+import {
+  applyViewToRows,
+  assertSortableColumn,
+  viewKey,
+  type HandleView,
+} from "./portal-sql-view.util.js";
 import {
   applyTransformFold,
   type TransformDescriptor,
@@ -73,6 +83,10 @@ export interface ProduceOptions {
   /** Override the synchronous `statement_timeout` — set by the job tier
    *  (#130 E1) so a long scan runs off-thread at `SQL_QUERY_JOB_TIMEOUT_MS`. */
   statementTimeoutMs?: number;
+  /** #1305: stage `sql` wrapped with a reader's search and sort, as a
+   *  derived handle of `viewOf` (its parent). */
+  view?: NonNullable<PortalSqlParams["view"]>;
+  viewOf?: string;
 }
 
 export interface SnapshotResult {
@@ -106,6 +120,17 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
   /** #1267: rows in the saved copy (`rowCount` is a lower bound of the
    *  whole result when truncated, one past the cap). Absent before #1267. */
   _savedCount?: number;
+  /** #1305: set on a derived handle: the parent whose result it searches or
+   *  sorts. Its id never leaves the server; reads authorize on the parent. */
+  _viewOf?: string;
+  /** #1305: `"saved"` when the search or sort covered only the parent's
+   *  saved copy (a parent with no query to re-run). */
+  _viewScope?: "result" | "saved";
+  /** #1305: the result's column names as Postgres sent them (a name it has
+   *  twice included, and present with no rows), for refusing a sort before
+   *  a build is charged. `schema` comes from the first row, so it can't say
+   *  either. Absent on handles staged without a query. */
+  _columns?: string[];
 }
 
 function metaKey(handleId: string): string {
@@ -114,6 +139,25 @@ function metaKey(handleId: string): string {
 function batchKey(handleId: string, batchIndex: number): string {
   return `${HANDLE_PREFIX}${handleId}:batches:${batchIndex}`;
 }
+/** #1305: a parent's derived handles, by view key. */
+function viewsKey(handleId: string): string {
+  return `${HANDLE_PREFIX}${handleId}:views`;
+}
+/** #1305: a parent's view keys, newest first, for eviction. */
+function viewsOrderKey(handleId: string): string {
+  return `${HANDLE_PREFIX}${handleId}:views:order`;
+}
+
+/** #1305: a parent keeps its most recent derived handles; older ones are
+ *  dropped from its mapping and left to expire on their own TTL. */
+export const MAX_VIEWS_PER_HANDLE = 20;
+
+/** #1305: builds in flight on this instance, so concurrent requests for one
+ *  (parent, view) share a build. */
+const viewBuilds = new Map<
+  string,
+  Promise<{ handleId: string; meta: StoredHandleMeta }>
+>();
 
 /**
  * The user a SQL-backed handle re-executes as (#599). A handle with a
@@ -181,6 +225,8 @@ export class PortalSqlHandleService {
       computeExactTotal: true,
       // #1267: stage in a total order so pages past the cap can continue.
       stableOrder: true,
+      // #1305: a derived handle stages the reader's search and sort instead.
+      ...(opts.view ? { view: opts.view } : {}),
       ...(opts.statementTimeoutMs != null
         ? { statementTimeoutMs: opts.statementTimeoutMs }
         : {}),
@@ -230,6 +276,11 @@ export class PortalSqlHandleService {
     // #340: `matchedCount` is the true total for display — the same-txn
     // COUNT(*) when it succeeded, else the `rowCount` lower bound.
     const exactTotal = (result as { exactTotal?: number | null }).exactTotal;
+    // #1305: a derived handle keeps the wrapped query, so a page past its
+    // saved copy re-runs the search and sort.
+    const viewSql = (result as { viewSql?: string }).viewSql;
+    const resultColumns = (result as { resultColumns?: string[] })
+      .resultColumns;
     const envelope: QueryHandleEnvelope = {
       queryHandle: handleId,
       rowCount: totalCount,
@@ -238,7 +289,7 @@ export class PortalSqlHandleService {
       schema,
       truncated: rowsRaw.length < totalCount,
       samplePeek,
-      sql: opts.sql,
+      sql: viewSql ?? opts.sql,
     };
 
     return this.stage(
@@ -250,7 +301,74 @@ export class PortalSqlHandleService {
       opts.userId,
       undefined,
       opts.portalResultId,
-      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null
+      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null,
+      {
+        ...(opts.viewOf
+          ? { _viewOf: opts.viewOf, _viewScope: "result" as const }
+          : {}),
+        ...(resultColumns ? { _columns: resultColumns } : {}),
+      }
+    );
+  }
+
+  /**
+   * #1305: stage a parent's saved copy searched and sorted, for a parent with
+   * no query to re-run (rows a custom tool staged, or a transform). At most
+   * `HANDLE_ROW_CAP` rows are read; the derived handle holds what matched and
+   * says the search covered only the saved copy when the parent was cut.
+   */
+  static async produceViewFromSaved(
+    parentId: string,
+    parent: StoredHandleMeta,
+    view: HandleView
+  ): Promise<{ envelope: QueryHandleEnvelope }> {
+    if (view.sort) {
+      assertSortableColumn(
+        parent.schema.map((column) => column.name),
+        view.sort.column
+      );
+    }
+    const handleId = `qh-${randomUUID()}`;
+    const saved = this.savedCount(parent);
+    const rows: Array<Record<string, unknown>> = [];
+    for (
+      let offset = 0;
+      offset < saved;
+      offset += QUERY_HANDLE_PAGE_MAX_LIMIT
+    ) {
+      const page = await this.getSnapshot(parentId, {
+        offset,
+        limit: QUERY_HANDLE_PAGE_MAX_LIMIT,
+      });
+      rows.push(...page.rows);
+      if (page.rows.length === 0) break;
+    }
+    const matched = applyViewToRows(rows.slice(0, saved), view);
+
+    const envelope: QueryHandleEnvelope = {
+      queryHandle: handleId,
+      rowCount: matched.length,
+      matchedCount: matched.length,
+      matchedCountExact: true,
+      schema: parent.schema,
+      truncated: false,
+      samplePeek: capSamplePeek(matched.slice(0, SAMPLE_PEEK_SIZE)),
+      sql: null,
+    };
+    return this.stage(
+      handleId,
+      matched,
+      envelope,
+      parent._stationId,
+      parent._organizationId,
+      parent._userId,
+      undefined,
+      parent._portalResultId,
+      null,
+      {
+        _viewOf: parentId,
+        _viewScope: parent.truncated ? "saved" : "result",
+      }
     );
   }
 
@@ -453,7 +571,8 @@ export class PortalSqlHandleService {
     userId?: string,
     transform?: TransformDescriptor,
     portalResultId?: string,
-    order?: HandleOrder | null
+    order?: HandleOrder | null,
+    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope" | "_columns">
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -465,6 +584,7 @@ export class PortalSqlHandleService {
       ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
       ...(order !== undefined ? { _order: order } : {}),
+      ...(derived ?? {}),
       _savedCount: rowsRaw.length,
     };
     await redis.set(
@@ -693,6 +813,7 @@ export class PortalSqlHandleService {
         : {}),
       continuable,
       nextCursor,
+      ...(meta._viewScope === "saved" ? { scope: "saved" as const } : {}),
     };
   }
 
@@ -763,6 +884,104 @@ export class PortalSqlHandleService {
     });
     if ("sample" in result) return {};
     return (result.rows[0] as Record<string, unknown> | undefined) ?? {};
+  }
+
+  /**
+   * #1305: the handle that serves `view` over `parentId`: the parent itself
+   * for no view, else a derived handle, reused while its mapping and meta
+   * last, or built. A parent with a query re-runs it wrapped, as its own user
+   * (the reader, or a pin's definer); one without searches its saved copy.
+   * `beforeBuild` runs once before a build (the route charges the bucket).
+   * The caller authorizes the parent first; the derived id never leaves the
+   * server.
+   */
+  static async resolveView(
+    parentId: string,
+    parent: StoredHandleMeta,
+    view: HandleView | null,
+    hooks: { beforeBuild?: () => Promise<void> } = {}
+  ): Promise<{ handleId: string; meta: StoredHandleMeta }> {
+    if (!view) return { handleId: parentId, meta: parent };
+    const key = viewKey(view);
+    const redis = getRedisClient();
+    const mapped = await redis.hget(viewsKey(parentId), key);
+    if (mapped) {
+      const raw = await redis.get(metaKey(mapped));
+      if (raw) {
+        return { handleId: mapped, meta: JSON.parse(raw) as StoredHandleMeta };
+      }
+    }
+
+    // A sort the parent's result refuses is refused here, before the build
+    // is charged: a refused request costs nothing. `_columns` is the
+    // result's real column list; a handle staged before it falls back to the
+    // first row's keys when it has any.
+    const names =
+      parent._columns ??
+      (parent.schema.length > 0
+        ? parent.schema.map((column) => column.name)
+        : null);
+    if (view.sort && names) {
+      assertSortableColumn(names, view.sort.column);
+    }
+
+    const flightKey = `${parentId}:${key}`;
+    const inFlight = viewBuilds.get(flightKey);
+    if (inFlight) return inFlight;
+    const build = (async () => {
+      await hooks.beforeBuild?.();
+      const { envelope } =
+        parent.sql !== null && parent._transform === undefined
+          ? await this.produce({
+              stationId: parent._stationId,
+              organizationId: parent._organizationId,
+              userId: requireHandleUser(parent),
+              sql: parent.sql,
+              ...(parent._portalResultId
+                ? { portalResultId: parent._portalResultId }
+                : {}),
+              view: {
+                view,
+                parentOrder: parent._order ?? null,
+                parentContinuable: this.isContinuable(parent),
+              },
+              viewOf: parentId,
+            })
+          : await this.produceViewFromSaved(parentId, parent, view);
+      const handleId = envelope.queryHandle;
+      await this.recordView(parentId, key, handleId);
+      return { handleId, meta: await this.getMeta(handleId) };
+    })();
+    viewBuilds.set(flightKey, build);
+    try {
+      return await build;
+    } finally {
+      viewBuilds.delete(flightKey);
+    }
+  }
+
+  /** Map a view to its derived handle on the parent, keeping the newest
+   *  `MAX_VIEWS_PER_HANDLE`, for as long as the parent lives. */
+  private static async recordView(
+    parentId: string,
+    key: string,
+    handleId: string
+  ): Promise<void> {
+    const redis = getRedisClient();
+    const views = viewsKey(parentId);
+    const order = viewsOrderKey(parentId);
+    await redis.hset(views, key, handleId);
+    await redis.lrem(order, 0, key);
+    await redis.lpush(order, key);
+    const evicted = await redis.lrange(order, MAX_VIEWS_PER_HANDLE, -1);
+    if (evicted.length > 0) {
+      await redis.ltrim(order, 0, MAX_VIEWS_PER_HANDLE - 1);
+      await redis.hdel(views, ...evicted);
+    }
+    const ttl = await redis.pttl(metaKey(parentId));
+    const ms = ttl > 0 ? ttl : READ_HANDLE_TTL_MS;
+    await redis.pexpire(views, ms);
+    await redis.pexpire(order, ms);
   }
 
   /** Read the stored meta (envelope + station/org), or throw

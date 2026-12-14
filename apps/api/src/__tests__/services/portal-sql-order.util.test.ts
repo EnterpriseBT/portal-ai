@@ -5,6 +5,7 @@ import {
   decodeHandleCursor,
   encodeHandleCursor,
   handleOrderFingerprint,
+  isScalarKeyType,
   keysetAfterSql,
   orderBySql,
   resolveHandleOrder,
@@ -407,5 +408,20 @@ describe("handle cursor (#1267)", () => {
     ["over 4 KiB", "A".repeat(4_097)],
   ])("refuses %s", (_label, raw) => {
     expectInvalid(() => decodeHandleCursor(raw, ORDER, fp));
+  });
+});
+
+describe("isScalarKeyType (#1305)", () => {
+  it.each([
+    [16, true],
+    [23, true],
+    [25, true],
+    [2950, true],
+    [1184, true],
+    [3802, false], // jsonb
+    [1009, false], // text[]
+    [17, false], // bytea
+  ])("oid %i → %s", (oid, expected) => {
+    expect(isScalarKeyType(oid)).toBe(expected);
   });
 });

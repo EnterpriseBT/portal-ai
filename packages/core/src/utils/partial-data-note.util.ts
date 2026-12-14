@@ -18,6 +18,12 @@ export interface PartialDataNoteInput {
    * `chart` / `map`: a drawing of the first rows.
    */
   surface: "table" | "chart" | "map" | "data";
+  /**
+   * #1305: `"saved"` when a table's search or sort covered only the saved
+   * rows (a result with no query to re-run). `shown` and the total are then
+   * the whole result's.
+   */
+  scope?: "result" | "saved";
 }
 
 const format = (n: number): string => n.toLocaleString("en-US");
@@ -36,6 +42,10 @@ export function partialDataNote(
       : matchedCountExact === true
         ? `of ${format(matchedCount)}`
         : `of at least ${format(matchedCount)}`;
+
+  if (input.scope === "saved" && (surface === "table" || surface === "data")) {
+    return `Search and sort cover the first ${format(shown)} ${unit} ${total}; the rest isn't included.`;
+  }
 
   const lead =
     surface === "chart"

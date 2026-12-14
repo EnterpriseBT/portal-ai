@@ -19,6 +19,7 @@ import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { HttpService } from "../services/http.service.js";
 import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js";
+import { viewFromQuery } from "../services/portal-sql-view.util.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { incrementRateWindow } from "../utils/rate-limit.util.js";
@@ -65,6 +66,13 @@ export const portalSqlHandleRouter = Router();
  *       handle's user, after the same access check. Those pages count in a
  *       per-user bucket (`AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN`). Surfaces
  *       `READ_HANDLE_EXPIRED` when the cache has aged out (24h TTL).
+ *
+ *       `search`, `sortBy` and `sortDir` search and sort the whole result
+ *       (#1305): the query re-runs wrapped with them, as the handle's user,
+ *       and pages then address that searched or sorted result (its cursors
+ *       too). Building it counts once in the same bucket. A result with no
+ *       query to re-run is searched over its saved rows, and says
+ *       `scope: "saved"` when they aren't all of it.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -82,6 +90,18 @@ export const portalSqlHandleRouter = Router();
  *         name: cursor
  *         description: The `nextCursor` of the previous page, for rows past the saved ones. Not with `offset`.
  *         schema: { type: string, maxLength: 4096 }
+ *       - in: query
+ *         name: search
+ *         description: Text every row must contain in some column, ignoring case; matched literally. Trimmed; empty means none.
+ *         schema: { type: string, maxLength: 200 }
+ *       - in: query
+ *         name: sortBy
+ *         description: A column of the result to sort the whole result by, replacing the query's own order.
+ *         schema: { type: string, maxLength: 128 }
+ *       - in: query
+ *         name: sortDir
+ *         description: The sort's direction (needs `sortBy`). Nulls sort last ascending, first descending.
+ *         schema: { type: string, enum: [asc, desc], default: asc }
  *     responses:
  *       200:
  *         description: Paged window of rows
@@ -96,7 +116,9 @@ export const portalSqlHandleRouter = Router();
  *       400:
  *         description: >
  *           `PORTAL_SQL_INVALID_QUERY` — offset with cursor, a limit out of
- *           range, or an offset past the saved rows.
+ *           range, an offset past the saved rows, a search over 200
+ *           characters, `sortDir` without `sortBy`, or a `sortBy` that isn't
+ *           a column of the result.
  *           `PORTAL_SQL_HANDLE_CURSOR_INVALID` — a malformed cursor, one from
  *           another result, or a result that can't page past its saved rows.
  *         content:
@@ -104,7 +126,7 @@ export const portalSqlHandleRouter = Router();
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       429:
- *         description: Too many pages past the saved rows (`PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED`), with `Retry-After`
+ *         description: Too many pages past the saved rows, or searches and sorts (`PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED`), with `Retry-After`
  *         content:
  *           application/json:
  *             schema:
@@ -174,17 +196,33 @@ portalSqlHandleRouter.get(
         });
       }
 
-      // #1267: a page that re-runs the query (past the saved rows) counts in
-      // its own per-user bucket, after the read is authorized.
-      if (PortalSqlHandleService.pageRerunsQuery(meta, page)) {
-        await new Promise<void>((resolve, reject) =>
+      // #1267: work that re-runs the query counts in its own per-user bucket,
+      // after the read is authorized.
+      const chargePage = () =>
+        new Promise<void>((resolve, reject) =>
           handlePageRateLimit(req, res, (err?: unknown) =>
             err ? reject(err) : resolve()
           )
         );
+
+      // #1305: a search or sort reads a derived handle of this one, built on
+      // first use (one charge). It was authorized as this handle, above.
+      const target = await PortalSqlHandleService.resolveView(
+        handleId,
+        meta,
+        viewFromQuery(page),
+        { beforeBuild: chargePage }
+      );
+
+      if (PortalSqlHandleService.pageRerunsQuery(target.meta, page)) {
+        await chargePage();
       }
 
-      const result = await PortalSqlHandleService.getPage(handleId, meta, page);
+      const result = await PortalSqlHandleService.getPage(
+        target.handleId,
+        target.meta,
+        page
+      );
 
       return HttpService.success(res, result);
     } catch (err) {

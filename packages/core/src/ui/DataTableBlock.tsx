@@ -54,6 +54,53 @@ export interface DataTableBlockPaging {
   /** #1267: whether a next page exists, overriding the count (false at the
    *  end of a result whose total is a lower bound). */
   hasNext?: boolean;
+  /** #1305: search over the whole result, on the server. Present ⇒ the
+   *  search box shows beside the pager; the page is shown as given. */
+  search?: DataTableBlockSearch;
+  /** #1305: sort over the whole result, on the server. Present ⇒ headers
+   *  sort; a click cycles ascending → descending → off (`column` null). */
+  sort?: DataTableBlockSort;
+}
+
+/** #1305: a paged table's search, held by the parent. */
+export interface DataTableBlockSearch {
+  /** The text in the box. */
+  value: string;
+  /** The search the page shown answers, once typing has paused and it was
+   *  asked for. What the table announces and says "no rows" for. Absent ⇒
+   *  `value`. */
+  applied?: string;
+  onChange: (value: string) => void;
+}
+
+/** The search a paged table's rows answer. */
+const appliedSearch = (paging: DataTableBlockPaging | undefined): string =>
+  (paging?.search?.applied ?? paging?.search?.value ?? "").trim();
+
+/** #1305: a paged table's sort, held by the parent. `column` null: the
+ *  result's own order. */
+export interface DataTableBlockSort {
+  column: string | null;
+  direction: SortDirection;
+  onChange: (column: string | null, direction: SortDirection) => void;
+}
+
+const formatCount = (n: number): string => n.toLocaleString("en-US");
+
+/** #1305: what a paged table announces once a search or sort's first page
+ *  arrives. */
+function viewAnnouncement(paging: DataTableBlockPaging): string {
+  if (appliedSearch(paging)) {
+    const n = formatCount(paging.total);
+    if (paging.totalIsLowerBound) return `At least ${n} rows match`;
+    return paging.total === 1 ? "1 row matches" : `${n} rows match`;
+  }
+  if (paging.sort?.column) {
+    const direction =
+      paging.sort.direction === "asc" ? "ascending" : "descending";
+    return `Sorted by ${paging.sort.column}, ${direction}`;
+  }
+  return `Showing all ${formatCount(paging.total)} rows`;
 }
 
 export interface DataTableBlockProps {
@@ -61,8 +108,9 @@ export interface DataTableBlockProps {
   label: string;
   columns: string[];
   rows: Record<string, unknown>[];
-  /** Server-paged mode (#796). Search and sort are client-side over the rows
-   *  held, so a partial result renders neither. Absent ⇒ unchanged. */
+  /** Server-paged mode (#796). Without `paging.search` / `paging.sort`
+   *  (#1305), a partial result renders neither search nor sort. Absent ⇒
+   *  client-side search, sort and paging over `rows`. */
   paging?: DataTableBlockPaging;
 }
 
@@ -77,6 +125,25 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
   const [search, setSearch] = useState("");
+
+  // #1305: a server search or sort is announced once its first page arrives,
+  // not on later page changes. The view's key is what was last announced.
+  const serverView = paging && (paging.search || paging.sort);
+  const viewKey = serverView
+    ? JSON.stringify([
+        appliedSearch(paging),
+        paging.sort?.column ?? null,
+        paging.sort?.direction ?? null,
+      ])
+    : "";
+  const [announcedKey, setAnnouncedKey] = useState(viewKey);
+  const [announcement, setAnnouncement] = useState("");
+  if (serverView && !paging.loading && viewKey !== announcedKey) {
+    setAnnouncedKey(viewKey);
+    setAnnouncement(viewAnnouncement(paging));
+  }
+  const noMatches =
+    !!appliedSearch(paging) && paging?.total === 0 && !paging.loading;
 
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -133,13 +200,16 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   const lastPage = paging
     ? Math.max(Math.ceil(paging.total / paging.rowsPerPage) - 1, 0)
     : 0;
-  // A lower-bound total may be passed by the pages Next reaches.
-  const pagingCount = paging
-    ? Math.max(
-        paging.total,
-        (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
-      )
-    : 0;
+  // A lower-bound total may be passed by the pages Next reaches. An exact
+  // one is the count (#1305: a search can match fewer rows than a page).
+  const pagingCount = !paging
+    ? 0
+    : !paging.totalIsLowerBound
+      ? paging.total
+      : Math.max(
+          paging.total,
+          (paging.page + 1) * paging.rowsPerPage + (paging.hasNext ? 1 : 0)
+        );
   // When the final page lies past the saved rows, the furthest a jump can go
   // is the last saved page; Next goes on from there (#1267).
   const lastSavedPage =
@@ -193,43 +263,66 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   );
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    if (paging?.search) {
+      paging.search.onChange(event.target.value);
+      return;
+    }
     setSearch(event.target.value);
     setPage(0);
   };
 
+  // #1305: a server sort cycles ascending → descending → off.
+  const handleServerSort = (sort: DataTableBlockSort, col: string) => {
+    if (sort.column !== col) sort.onChange(col, "asc");
+    else if (sort.direction === "asc") sort.onChange(col, "desc");
+    else sort.onChange(null, "asc");
+  };
+
+  const searchBox = (
+    <TextField
+      size="small"
+      placeholder="Search..."
+      value={paging?.search ? paging.search.value : search}
+      onChange={handleSearchChange}
+      slotProps={{
+        htmlInput: { "aria-label": `Search ${label}` },
+        input: {
+          startAdornment: (
+            <InputAdornment position="start">
+              <SearchIcon fontSize="small" />
+            </InputAdornment>
+          ),
+        },
+      }}
+      data-testid="table-search"
+      sx={{ minWidth: 200 }}
+    />
+  );
+
   return (
     <Box sx={{ my: 1 }}>
-      {paging ? (
+      {serverView ? (
+        // #1305: one polite status line for the whole lifetime of the table.
+        <Box role="status" style={visuallyHidden}>
+          {announcement}
+        </Box>
+      ) : null}
+      {paging && !paging.search ? (
         pagination
       ) : (
         <Box
           sx={{
-            display: rows.length ? "flex" : "none",
+            display: rows.length || paging?.search ? "flex" : "none",
             justifyContent: "space-between",
             alignItems: "center",
             flexWrap: "wrap",
             gap: 1,
           }}
         >
-          <TextField
-            size="small"
-            placeholder="Search..."
-            value={search}
-            onChange={handleSearchChange}
-            slotProps={{
-              htmlInput: { "aria-label": `Search ${label}` },
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon fontSize="small" />
-                  </InputAdornment>
-                ),
-              },
-            }}
-            data-testid="table-search"
-            sx={{ minWidth: 200 }}
-          />
-          {sortedRows.length > ROWS_PER_PAGE_OPTIONS[0] && pagination}
+          {searchBox}
+          {paging
+            ? !noMatches && pagination
+            : sortedRows.length > ROWS_PER_PAGE_OPTIONS[0] && pagination}
         </Box>
       )}
       <TableContainer>
@@ -242,7 +335,27 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
           <TableHead>
             <TableRow>
               {columns.map((col) =>
-                paging ? (
+                paging?.sort ? (
+                  <TableCell
+                    key={col}
+                    sx={{ fontWeight: 600 }}
+                    sortDirection={
+                      paging.sort.column === col ? paging.sort.direction : false
+                    }
+                  >
+                    <TableSortLabel
+                      active={paging.sort.column === col}
+                      direction={
+                        paging.sort.column === col
+                          ? paging.sort.direction
+                          : "asc"
+                      }
+                      onClick={() => handleServerSort(paging.sort!, col)}
+                    >
+                      {col}
+                    </TableSortLabel>
+                  </TableCell>
+                ) : paging ? (
                   <TableCell key={col} sx={{ fontWeight: 600 }}>
                     {col}
                   </TableCell>
@@ -266,6 +379,13 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
             </TableRow>
           </TableHead>
           <TableBody>
+            {noMatches ? (
+              <TableRow>
+                <TableCell colSpan={columns.length}>
+                  No rows match your search.
+                </TableCell>
+              </TableRow>
+            ) : null}
             {displayRows.map((row, rowIdx) => (
               <TableRow key={rowIdx}>
                 {columns.map((col) => (

@@ -1,6 +1,5 @@
-import React, { useState } from "react";
-import { Box, Button, Typography } from "@mui/material";
-import { keepPreviousData } from "@tanstack/react-query";
+import React from "react";
+import { Box, Button, Stack, Typography } from "@mui/material";
 
 import {
   DataTableBlock,
@@ -9,7 +8,7 @@ import {
 } from "@portalai/core/ui";
 import { partialDataNote } from "@portalai/core/utils";
 
-import { sdk } from "../api/sdk";
+import { useHandlePages } from "../modules/TableWidget/utils/use-handle-pages.util";
 import { toServerError } from "../utils/api.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 
@@ -38,7 +37,6 @@ export type VisualDataSource =
     };
 
 const DEFAULT_ROWS_PER_PAGE = 10;
-const READ_HANDLE_EXPIRED = "READ_HANDLE_EXPIRED";
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
 
@@ -54,6 +52,12 @@ export interface VisualDataTableUIProps {
   error?: ServerError | null;
   /** The staged rows aged out (24h): offer Refresh instead of a table. */
   expired?: boolean;
+  /** A failure the table outlives (#1305: a sort it dropped, a search
+   *  refused for now), said above it. */
+  pageError?: string | null;
+  /** Offered with `pageError` when the same request may pass if tried again
+   *  (a rate limit, a timeout). */
+  onRetryPage?: () => void;
   onRefresh?: () => void;
 }
 
@@ -65,6 +69,8 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
   capNote,
   error = null,
   expired = false,
+  pageError = null,
+  onRetryPage,
   onRefresh,
 }) => {
   if (expired) {
@@ -98,6 +104,16 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
           data-testid="visual-data-table-partial-notice"
         />
       ) : null}
+      {pageError ? (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <StatusMessage variant="error" message={pageError} />
+          {onRetryPage ? (
+            <Button type="button" size="small" onClick={onRetryPage}>
+              Retry
+            </Button>
+          ) : null}
+        </Stack>
+      ) : null}
       <DataTableBlock
         label={label}
         columns={columns}
@@ -117,22 +133,18 @@ export interface VisualDataTableProps {
   onRefresh?: () => void;
 }
 
-/** Reads a handle's staged rows a page at a time, by offset (the snapshot's
- *  batch keys make a deep page cost what the first does). Inline rows need
- *  no request. Key it by handle id so a new delivery starts at page one. */
+/** Reads a handle's rows a page at a time through the table's pager
+ *  (#1267, #1305): the saved rows by offset, past them by cursor, searched
+ *  and sorted over the whole result on the server. Inline rows need no
+ *  request. Key it by handle id so a new delivery starts at page one. */
 export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   label,
   source,
   onRefresh,
 }) => {
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
-  const isHandle = source.kind === "handle";
-
-  const snapshot = sdk.portalSql.handleSnapshot(
-    isHandle ? source.handleId : "",
-    { offset: page * rowsPerPage, limit: rowsPerPage },
-    { enabled: isHandle, placeholderData: keepPreviousData }
+  const pages = useHandlePages(
+    source.kind === "handle" ? source.handleId : null,
+    { serverView: true, pageSize: DEFAULT_ROWS_PER_PAGE }
   );
 
   if (source.kind === "inline") {
@@ -145,38 +157,58 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
     );
   }
 
-  const pageRows = snapshot.data?.rows ?? [];
-  const total = snapshot.data?.total ?? 0;
-  const error = snapshot.error;
-
-  const capNote = partialDataNote({
-    shown: total,
-    matchedCount: source.matchedCount,
-    matchedCountExact: source.matchedCountExact,
-    truncated: source.truncated === true && total > 0,
-    unit: "rows",
-    surface: "data",
-  });
+  const failure = pages.failure;
+  const replaced =
+    failure != null &&
+    failure.kind !== "expired" &&
+    pages.error != null &&
+    (pages.response == null || failure.kind === "access");
+  // The result's own counts, whatever the reader is searching.
+  const base = pages.base ?? pages.response;
+  const saved = base?.total ?? 0;
+  const capNote =
+    pages.scope === "saved"
+      ? partialDataNote({
+          shown: saved,
+          matchedCount: base?.matchedCount ?? source.matchedCount,
+          matchedCountExact:
+            base?.matchedCountExact ?? source.matchedCountExact,
+          truncated: true,
+          unit: "rows",
+          surface: "data",
+          scope: "saved",
+        })
+      : // A result that pages past its saved rows is all here.
+        base?.continuable
+        ? undefined
+        : partialDataNote({
+            shown: saved,
+            matchedCount: source.matchedCount,
+            matchedCountExact: source.matchedCountExact,
+            truncated: source.truncated === true && saved > 0,
+            unit: "rows",
+            surface: "data",
+          });
 
   return (
     <VisualDataTableUI
       label={label}
-      columns={source.columns ?? Object.keys(pageRows[0] ?? {})}
-      rows={pageRows}
-      paging={{
-        total,
-        page,
-        rowsPerPage,
-        onPageChange: setPage,
-        onRowsPerPageChange: (next) => {
-          setRowsPerPage(next);
-          setPage(0);
-        },
-        loading: snapshot.isFetching,
-      }}
+      columns={source.columns ?? Object.keys(pages.rows[0] ?? {})}
+      rows={pages.rows}
+      paging={pages.paging}
       capNote={capNote}
-      expired={error?.code === READ_HANDLE_EXPIRED}
-      error={toServerError(error)}
+      expired={failure?.kind === "expired"}
+      // A failure replaces the table only while it has no rows to show, or
+      // when the reader can no longer read the result. Otherwise the table
+      // stays, with its search and sort, and the failure is said above it
+      // (with Retry when the same request may pass), like the table widget.
+      error={replaced ? toServerError(pages.error) : null}
+      pageError={
+        failure && failure.kind !== "expired" && !replaced
+          ? failure.message
+          : null
+      }
+      onRetryPage={failure?.kind === "retryable" ? pages.retry : undefined}
       onRefresh={onRefresh}
     />
   );

@@ -28,6 +28,10 @@ export interface HandleSnapshotParams {
   offset?: number;
   limit?: number;
   cursor?: string;
+  /** #1305: search and sort the whole result. */
+  search?: string;
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
 }
 
 function handleSnapshotUrl(handleId: string, params: HandleSnapshotParams) {
@@ -36,6 +40,11 @@ function handleSnapshotUrl(handleId: string, params: HandleSnapshotParams) {
   });
   if (params.cursor !== undefined) query.set("cursor", params.cursor);
   else query.set("offset", String(params.offset ?? 0));
+  if (params.search) query.set("search", params.search);
+  if (params.sortBy) {
+    query.set("sortBy", params.sortBy);
+    query.set("sortDir", params.sortDir ?? "asc");
+  }
   return `/api/portal-sql/handle/${encodeURIComponent(handleId)}?${query}`;
 }
 
