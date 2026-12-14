@@ -75,6 +75,21 @@ const GOOGLE_MODES = ["on", "off", "auto"];
 /** The origin of a URL (or of a bare host, read as https), or a config error. */
 function originOf(value, key) {
   const raw = String(value).trim();
+  // A wildcard would let the policy allow hosts nobody listed (`*` becomes
+  // `https://*`, every https host), so no input may carry one (#1285).
+  if (raw.includes("*")) {
+    throw new CspConfigError(
+      `${key} may not contain a wildcard: ${JSON.stringify(raw)}; list each origin`
+    );
+  }
+  // A scheme that isn't followed by "//" (`data:`, `javascript:x`) would
+  // otherwise read as a bare host; a bare host with a port (`minio:9000`)
+  // is fine.
+  if (/^[a-z][a-z0-9+.-]*:(?!\/\/|\d)/i.test(raw)) {
+    throw new CspConfigError(
+      `${key} must be an http(s) origin: ${JSON.stringify(raw)}`
+    );
+  }
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)
     ? raw
     : `https://${raw}`;
@@ -84,6 +99,11 @@ function originOf(value, key) {
   } catch {
     throw new CspConfigError(
       `${key} is not a URL or host: ${JSON.stringify(raw)}`
+    );
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new CspConfigError(
+      `${key} must be an http(s) origin: ${JSON.stringify(raw)}`
     );
   }
   if (!url.host || url.origin === "null") {

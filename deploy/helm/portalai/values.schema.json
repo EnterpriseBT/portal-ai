@@ -131,7 +131,7 @@
             "attribution": { "type": "string" },
             "hosts": {
               "type": "array",
-              "items": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s,/]+/?$" }
+              "items": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s,/*]+/?$" }
             }
           },
           "required": ["mode"],

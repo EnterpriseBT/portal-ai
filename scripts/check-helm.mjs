@@ -196,6 +196,22 @@ const rejectScenarios = [
     error: /basemap[\s\S]*hosts/,
   },
   {
+    name: "a wildcard basemap host (#1285)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "web.basemap.mode=custom",
+      "--set",
+      "web.basemap.styleUrl=https://tiles.corp.example/light.json",
+      "--set",
+      "web.basemap.hosts[0]=https://*.corp.example",
+    ],
+    error: /basemap[\s\S]*hosts/,
+  },
+  {
     name: "unknown basemap mode (#910)",
     args: [
       "template",

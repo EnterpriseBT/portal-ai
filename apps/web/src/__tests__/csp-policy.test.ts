@@ -205,6 +205,52 @@ describe("cspInputFromEnv + buildCsp", () => {
     );
   });
 
+  it.each([
+    ["*"],
+    ["https://*"],
+    ["https://*.customer.test"],
+    ["*.customer.test"],
+    ["https://tiles.customer.test, https://*"],
+  ])("refuses a wildcard basemap host: %s", (hosts) => {
+    expect(() =>
+      cspInputFromEnv({
+        BASEMAP_MODE: "custom",
+        BASEMAP_STYLE_URL: "https://styles.customer.test/light.json",
+        BASEMAP_HOSTS: hosts,
+      })
+    ).toThrow(/BASEMAP_HOSTS/);
+  });
+
+  it.each([["data:"], ["javascript:alert(1)"], ["ftp://tiles.customer.test"]])(
+    "refuses a host that isn't http(s): %s",
+    (host) => {
+      expect(() =>
+        cspInputFromEnv({
+          BASEMAP_MODE: "custom",
+          BASEMAP_STYLE_URL: "https://styles.customer.test/light.json",
+          BASEMAP_HOSTS: host,
+        })
+      ).toThrow(/BASEMAP_HOSTS/);
+    }
+  );
+
+  it("refuses a wildcard in any origin input, not only basemap hosts", () => {
+    expect(() =>
+      cspInputFromEnv({ API_ORIGIN: "https://*.example.test" })
+    ).toThrow(/API_ORIGIN/);
+  });
+
+  it("still takes a bare host with a port (an S3-compatible endpoint)", () => {
+    const d = directives(
+      policyFor({
+        BASEMAP_MODE: "custom",
+        BASEMAP_STYLE_URL: "https://styles.customer.test/light.json",
+        BASEMAP_HOSTS: "tiles.customer.test:8443",
+      }).value
+    );
+    expect(d["img-src"]).toContain("https://tiles.customer.test:8443");
+  });
+
   it("refuses an origin it can't parse", () => {
     expect(() => cspInputFromEnv({ API_ORIGIN: "not a url" })).toThrow(
       CspConfigError
