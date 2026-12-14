@@ -306,7 +306,6 @@
   "src/__tests__/contact.util.test.ts": 0.2,
   "src/__tests__/curated-view-table.util.test.tsx": 1.8,
   "src/__tests__/curated-view-update-body.util.test.ts": 0.3,
-  "src/__tests__/data-cap-note.util.test.ts": 0.3,
   "src/__tests__/delete-invalidation.util.test.ts": 0.2,
   "src/__tests__/deploy-mode.util.test.ts": 0.2,
   "src/__tests__/dialog-blur.util.test.ts": 0.2,

@@ -59,9 +59,25 @@ describe("VisualDataTableUI", () => {
         capNote="Showing the first 100,000 of 1,234,567 rows."
       />
     );
+    // #1267: through the shared notice, announced once.
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Showing the first 100,000 of 1,234,567 rows."
+    );
+  });
+
+  it("reserves the notice's line on a paged table that isn't cut short (#1267)", () => {
+    render(
+      <VisualDataTableUI
+        label="Data"
+        columns={columns}
+        rows={rows}
+        paging={paging}
+      />
+    );
     expect(
-      screen.getByText("Showing the first 100,000 of 1,234,567 rows.")
+      screen.getByTestId("visual-data-table-partial-notice")
     ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("explains an expired handle and offers Refresh", async () => {

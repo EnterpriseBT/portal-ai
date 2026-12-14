@@ -23,8 +23,8 @@ import {
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
 import { WidgetFreshnessBar } from "@portalai/core";
-import { visualSummary } from "@portalai/core/utils";
-import { StatusMessage, THEME_MAP } from "@portalai/core/ui";
+import { partialDataNote, visualSummary } from "@portalai/core/utils";
+import { PartialDataNotice, StatusMessage, THEME_MAP } from "@portalai/core/ui";
 
 import { useAuth } from "../../providers/Auth.provider";
 import { resolveApiUrl } from "../../utils/api.util";
@@ -264,12 +264,16 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     );
     const truncated = data.filter((d) => d.truncated);
     const shown = data.reduce((n, d) => n + d.collection.features.length, 0);
+    // #1267: the shared partial-data sentence.
     const notice =
-      truncated.length > 0
-        ? `Showing the first ${shown.toLocaleString()} of ${truncated
-            .reduce((n, d) => Math.max(n, d.total), 0)
-            .toLocaleString()} features.`
-        : null;
+      partialDataNote({
+        shown,
+        matchedCount: truncated.reduce((n, d) => Math.max(n, d.total), 0),
+        matchedCountExact: true,
+        truncated: truncated.length > 0,
+        unit: "features",
+        surface: "map",
+      }) ?? null;
     return {
       layerData: data,
       mlLayers: layers,
@@ -818,15 +822,14 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
                 : "Partial at this zoom — zoom in for all features."}
             </Typography>
           ) : null}
-          {featureCapNotice ? (
-            <Typography
-              variant="caption"
-              color="text.secondary"
+          {/* #1267: an inline map's line is reserved, so its notice never
+              shifts the map; tiles say what they draw above. */}
+          {isTile ? null : (
+            <PartialDataNotice
+              message={featureCapNotice ?? undefined}
               data-testid="map-widget-cap-notice"
-            >
-              {featureCapNotice}
-            </Typography>
-          ) : null}
+            />
+          )}
           {legend.length > 0 ? (
             <Box
               sx={{

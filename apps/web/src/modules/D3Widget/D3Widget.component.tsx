@@ -6,8 +6,8 @@ import {
   D3BlockContentSchema,
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
-import { WidgetFreshnessBar } from "@portalai/core";
-import { visualSummary } from "@portalai/core/utils";
+import { PartialDataNotice, WidgetFreshnessBar } from "@portalai/core";
+import { partialDataNote, visualSummary } from "@portalai/core/utils";
 
 import { D3SandboxFrameUI } from "./D3SandboxFrame.component";
 import { useProgressiveHandleRows } from "./utils/progressive-rows.util";
@@ -205,6 +205,25 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
           <Typography variant="caption" color="text.secondary">
             Rendering {receivedRows.toLocaleString()} of {totalLabel} rows…
           </Typography>
+        ) : null}
+        {/* #1267: a chart of a capped result says how much it draws. Mounted
+            with the chart and filled when drawing ends, so it's announced. */}
+        {truncated ? (
+          <PartialDataNotice
+            message={
+              complete
+                ? partialDataNote({
+                    shown: receivedRows,
+                    matchedCount,
+                    matchedCountExact,
+                    truncated: true,
+                    unit: "rows",
+                    surface: "chart",
+                  })
+                : undefined
+            }
+            data-testid="d3-widget-partial-notice"
+          />
         ) : null}
       </>
     );

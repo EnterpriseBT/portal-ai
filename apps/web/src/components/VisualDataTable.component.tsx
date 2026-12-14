@@ -2,12 +2,16 @@ import React, { useState } from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { keepPreviousData } from "@tanstack/react-query";
 
-import { DataTableBlock, StatusMessage } from "@portalai/core/ui";
+import {
+  DataTableBlock,
+  PartialDataNotice,
+  StatusMessage,
+} from "@portalai/core/ui";
+import { partialDataNote } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
-import { dataCapNote } from "../utils/data-cap-note.util";
 
 import type { DataTableBlockPaging } from "@portalai/core/ui";
 import type { ServerError } from "../utils/api.util";
@@ -87,10 +91,12 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
   }
   return (
     <Box>
-      {capNote ? (
-        <Typography variant="caption" color="text.secondary">
-          {capNote}
-        </Typography>
+      {/* #1267: reserved for a handle's partial-data notice. */}
+      {paging ? (
+        <PartialDataNotice
+          message={capNote}
+          data-testid="visual-data-table-partial-notice"
+        />
       ) : null}
       <DataTableBlock
         label={label}
@@ -143,7 +149,14 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   const total = snapshot.data?.total ?? 0;
   const error = snapshot.error;
 
-  const capNote = dataCapNote(total, source);
+  const capNote = partialDataNote({
+    shown: total,
+    matchedCount: source.matchedCount,
+    matchedCountExact: source.matchedCountExact,
+    truncated: source.truncated === true && total > 0,
+    unit: "rows",
+    surface: "data",
+  });
 
   return (
     <VisualDataTableUI
