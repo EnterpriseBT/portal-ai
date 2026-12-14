@@ -221,6 +221,12 @@ export const environment = {
     process.env.PUBLIC_SSO_RATE_LIMIT_PER_MIN || "60",
     10
   ),
+  // #1285: per-IP cap on the anonymous CSP report endpoint, which bounds how
+  // fast one client can write log lines. A browser batches a page's reports.
+  PUBLIC_CSP_REPORT_RATE_LIMIT_PER_MIN: parseInt(
+    process.env.PUBLIC_CSP_REPORT_RATE_LIMIT_PER_MIN || "60",
+    10
+  ),
   // Per-user fixed-window cap on the authenticated API (#574), keyed by the
   // Auth0 subject. Map tiles don't count here; they have their own bucket
   // below. Anything near the ceiling is a runaway client or abuse. Fail-open
