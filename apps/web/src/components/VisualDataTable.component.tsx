@@ -52,6 +52,8 @@ export interface VisualDataTableUIProps {
   error?: ServerError | null;
   /** The staged rows aged out (24h): offer Refresh instead of a table. */
   expired?: boolean;
+  /** A refusal the table outlives (#1305: a sort it dropped), said above it. */
+  pageError?: string | null;
   onRefresh?: () => void;
 }
 
@@ -63,6 +65,7 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
   capNote,
   error = null,
   expired = false,
+  pageError = null,
   onRefresh,
 }) => {
   if (expired) {
@@ -96,6 +99,7 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
           data-testid="visual-data-table-partial-notice"
         />
       ) : null}
+      {pageError ? <StatusMessage variant="error" message={pageError} /> : null}
       <DataTableBlock
         label={label}
         columns={columns}
@@ -175,9 +179,16 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
       paging={pages.paging}
       capNote={capNote}
       expired={failure?.kind === "expired"}
+      // A failed request replaces the table; a refusal the table outlived
+      // (a dropped sort) is said above it.
       error={
-        failure && failure.kind !== "expired"
+        failure && failure.kind !== "expired" && pages.error
           ? toServerError(pages.error)
+          : null
+      }
+      pageError={
+        failure && failure.kind !== "expired" && !pages.error
+          ? failure.message
           : null
       }
       onRefresh={onRefresh}

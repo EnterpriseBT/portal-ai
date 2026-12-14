@@ -1396,6 +1396,43 @@ describe("PortalSqlService integration tests", () => {
             ).rejects.toMatchObject({ code: "READ_HANDLE_EXPIRED" });
           });
 
+          // #1305 code review: a join's two `id`s, and a jsonb column.
+          it("searches a result with a duplicated name, and refuses a sort by it", async () => {
+            await seedContacts(4, 20);
+            const joined = `SELECT a."_record_id" AS id, b."_record_id" AS id, a."c_email" FROM contacts a JOIN contacts b ON a."_record_id" = b."_record_id"`;
+            const searched = await stageView(
+              joined,
+              { search: "@" },
+              { order: null, continuable: false }
+            );
+            expect(searched.rows.length).toBeGreaterThan(0);
+            await expect(
+              stageView(
+                joined,
+                { sort: { column: "id", direction: "asc" } },
+                { order: null, continuable: false }
+              )
+            ).rejects.toMatchObject({
+              code: "PORTAL_SQL_INVALID_QUERY",
+              message: expect.stringContaining("more than one column"),
+            });
+          });
+
+          it("sorts a json column, which Postgres can't order, by its text", async () => {
+            await seedContacts(3, 20);
+            const query = `SELECT "_record_id", json_build_object('e', "c_email") AS meta FROM contacts`;
+            const sorted = await stageView(
+              query,
+              { sort: { column: "meta", direction: "desc" } },
+              { order: null, continuable: false }
+            );
+            const texts = sorted.rows.map((r) =>
+              JSON.stringify(r.meta as unknown)
+            );
+            expect(texts.length).toBeGreaterThan(1);
+            expect(sorted.out.appliedOrder ?? null).toBeNull();
+          });
+
           it("refuses a sort by a column the result doesn't have", async () => {
             await seedContacts(2, 20);
             await expect(

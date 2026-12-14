@@ -54,6 +54,7 @@ export const QueryHandleSnapshotQuerySchema = z
 
 - When `sortBy` is given without `sortDir`, the direction is `asc`.
 - An unknown column fails in the service (not here): 400 `PORTAL_SQL_INVALID_QUERY` "Can't sort by <name>: it isn't a column of this result."
+- Amended at code review: a name the result has twice (a join's `a.id, b.id`) is left out of the search, and a sort by it is 400 "Can't sort by <name>: the result has more than one column by that name." A column that isn't a plain value (json, arrays, geometry) sorts by its `::text`, with no continuation. The saved-copy path searches plain values only and sorts numeric and time text by value. The web drops a sort the result refuses and keeps its reason on screen.
 - `QueryHandleSnapshotResponseSchema` gains `scope: z.enum(["result", "saved"]).optional()`. `"saved"` means the search or sort covered only the saved copy. Absent means the whole result.
 
 ### API — `apps/api/src/services/portal-sql-view.util.ts` (new, pure)

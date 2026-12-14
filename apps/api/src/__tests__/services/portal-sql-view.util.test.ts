@@ -194,7 +194,7 @@ describe("buildViewSql (#1305)", () => {
       ...base,
       view: { sort: { column: "meta", direction: "asc" } },
     });
-    expect(sql).toContain(`ORDER BY "meta" ASC NULLS LAST`);
+    expect(sql).toContain(`ORDER BY "meta"::text ASC NULLS LAST`);
     expect(order).toBeNull();
   });
 
@@ -269,5 +269,107 @@ describe("applyViewToRows (#1305)", () => {
         })
       )
     ).toEqual(["4", "1", "2", "5"]);
+  });
+});
+
+// #1305 code review.
+describe("buildViewSql — columns a sort or search can't read plainly", () => {
+  const base = {
+    sql: SQL,
+    parentOrder: PARENT_ORDER,
+    parentContinuable: true,
+  };
+
+  it("sorts a json or geometry column by its text, without a continuation", () => {
+    for (const column of ["meta", "shape"]) {
+      const { sql, order } = buildViewSql({
+        ...base,
+        columns: COLUMNS,
+        view: { sort: { column, direction: "asc" } },
+      });
+      expect(sql).toContain(
+        `ORDER BY "${column}"::text ASC NULLS LAST, "_record_id" ASC`
+      );
+      expect(order).toBeNull();
+    }
+  });
+
+  it("leaves a duplicated name out of the search", () => {
+    const columns: ResultColumn[] = [
+      { name: "id", type: INT4 },
+      { name: "id", type: INT4 },
+      { name: "name", type: TEXT },
+    ];
+    expect(searchPredicateSql("x", columns)).toBe(`("name"::text ILIKE '%x%')`);
+  });
+
+  it("refuses a sort by a duplicated name", () => {
+    const columns: ResultColumn[] = [
+      { name: "id", type: INT4 },
+      { name: "id", type: INT4 },
+    ];
+    expect(() =>
+      buildViewSql({
+        ...base,
+        columns,
+        view: { sort: { column: "id", direction: "asc" } },
+      })
+    ).toThrow(
+      expect.objectContaining({
+        status: 400,
+        code: ApiCode.PORTAL_SQL_INVALID_QUERY,
+        message:
+          "Can't sort by id: the result has more than one column by that name.",
+      })
+    );
+  });
+});
+
+describe("applyViewToRows — values as Postgres orders and searches them", () => {
+  const sorted = (
+    rows: Record<string, unknown>[],
+    direction: "asc" | "desc" = "asc"
+  ) =>
+    applyViewToRows(rows, { sort: { column: "v", direction } }).map((r) => r.v);
+
+  it("sorts numeric strings by value, negatives and decimals included", () => {
+    expect(
+      sorted([{ v: "1.5" }, { v: "-5" }, { v: "1.25" }, { v: "-10" }])
+    ).toEqual(["-10", "-5", "1.25", "1.5"]);
+  });
+
+  it("sorts big integers exactly", () => {
+    expect(
+      sorted([{ v: "9007199254740993" }, { v: "9007199254740992" }])
+    ).toEqual(["9007199254740992", "9007199254740993"]);
+  });
+
+  it("sorts ISO times by instant, across offsets", () => {
+    expect(
+      sorted([
+        { v: "2024-01-01T01:00:00+00:00" },
+        { v: "2024-01-01T02:00:00+02:00" },
+      ])
+    ).toEqual(["2024-01-01T02:00:00+02:00", "2024-01-01T01:00:00+00:00"]);
+  });
+
+  it("sorts objects by their JSON text", () => {
+    expect(sorted([{ v: { b: 1 } }, { v: { a: 2 } }])).toEqual([
+      { a: 2 },
+      { b: 1 },
+    ]);
+  });
+
+  it("searches plain values only, never an object's text", () => {
+    const rows = [
+      { _record_id: "1", meta: { kind: "object" }, tags: ["x"] },
+      { _record_id: "2", name: "an object", flag: true },
+    ];
+    expect(
+      applyViewToRows(rows, { search: "object" }).map((r) => r._record_id)
+    ).toEqual(["2"]);
+    expect(
+      applyViewToRows(rows, { search: "true" }).map((r) => r._record_id)
+    ).toEqual(["2"]);
   });
 });

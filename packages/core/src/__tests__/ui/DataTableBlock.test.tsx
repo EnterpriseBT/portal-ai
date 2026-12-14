@@ -644,3 +644,45 @@ describe("DataTableBlock paging count (#1305)", () => {
     expect(screen.getByRole("button", { name: /next page/i })).toBeDisabled();
   });
 });
+
+// #1305 code review: the status line speaks for the search the page answers,
+// not the text still being typed.
+describe("DataTableBlock announces the applied search (#1305)", () => {
+  const view = (value: string, applied: string, total: number) => (
+    <DataTableBlock
+      label="Data"
+      columns={["id"]}
+      rows={total ? [{ id: 1 }] : []}
+      paging={{
+        total,
+        page: 0,
+        rowsPerPage: 100,
+        onPageChange: jest.fn(),
+        onRowsPerPageChange: jest.fn(),
+        search: { value, applied, onChange: jest.fn() },
+      }}
+    />
+  );
+
+  it("waits for the typed search's page before announcing it", () => {
+    const { rerender } = render(view("", "", 40));
+    const status = screen.getByRole("status");
+    rerender(view("acme", "acme", 12));
+    expect(status).toHaveTextContent("12 rows match");
+    // Typed on, not yet asked for: the page still answers "acme".
+    rerender(view("acme co", "acme", 12));
+    expect(status).toHaveTextContent("12 rows match");
+    rerender(view("acme co", "acme co", 3));
+    expect(status).toHaveTextContent("3 rows match");
+  });
+
+  it("keeps the no-match row to the search that matched nothing", () => {
+    const { rerender } = render(view("zzz", "zzz", 0));
+    expect(screen.getByText("No rows match your search.")).toBeInTheDocument();
+    rerender(view("", "", 5));
+    expect(screen.queryByText("No rows match your search.")).toBeNull();
+    // Typing, while the page shown is still the unsearched one.
+    rerender(view("zz", "", 5));
+    expect(screen.queryByText("No rows match your search.")).toBeNull();
+  });
+});

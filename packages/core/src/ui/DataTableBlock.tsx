@@ -64,9 +64,18 @@ export interface DataTableBlockPaging {
 
 /** #1305: a paged table's search, held by the parent. */
 export interface DataTableBlockSearch {
+  /** The text in the box. */
   value: string;
+  /** The search the page shown answers, once typing has paused and it was
+   *  asked for. What the table announces and says "no rows" for. Absent ⇒
+   *  `value`. */
+  applied?: string;
   onChange: (value: string) => void;
 }
+
+/** The search a paged table's rows answer. */
+const appliedSearch = (paging: DataTableBlockPaging | undefined): string =>
+  (paging?.search?.applied ?? paging?.search?.value ?? "").trim();
 
 /** #1305: a paged table's sort, held by the parent. `column` null: the
  *  result's own order. */
@@ -81,7 +90,7 @@ const formatCount = (n: number): string => n.toLocaleString("en-US");
 /** #1305: what a paged table announces once a search or sort's first page
  *  arrives. */
 function viewAnnouncement(paging: DataTableBlockPaging): string {
-  if (paging.search?.value.trim()) {
+  if (appliedSearch(paging)) {
     const n = formatCount(paging.total);
     if (paging.totalIsLowerBound) return `At least ${n} rows match`;
     return paging.total === 1 ? "1 row matches" : `${n} rows match`;
@@ -122,7 +131,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   const serverView = paging && (paging.search || paging.sort);
   const viewKey = serverView
     ? JSON.stringify([
-        paging.search?.value.trim() ?? "",
+        appliedSearch(paging),
         paging.sort?.column ?? null,
         paging.sort?.direction ?? null,
       ])
@@ -134,7 +143,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
     setAnnouncement(viewAnnouncement(paging));
   }
   const noMatches =
-    !!paging?.search?.value.trim() && paging.total === 0 && !paging.loading;
+    !!appliedSearch(paging) && paging?.total === 0 && !paging.loading;
 
   const filteredRows = useMemo(() => {
     const term = search.trim().toLowerCase();

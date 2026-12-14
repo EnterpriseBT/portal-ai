@@ -65,10 +65,23 @@ export function viewKey(view: HandleView): string {
   return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 }
 
+/** Names that appear more than once in a result (a join's `a.id, b.id`):
+ *  the wrapper can't refer to them without Postgres calling them ambiguous. */
+function duplicatedNames(columns: ResultColumn[]): Set<string> {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const c of columns) (seen.has(c.name) ? dup : seen).add(c.name);
+  return dup;
+}
+
 /** A column a search reads: a reader's field (not `_record_id` and the like),
- *  of a type whose text is what the reader sees. */
-function isSearchable(column: ResultColumn): boolean {
-  return !column.name.startsWith("_") && isScalarKeyType(column.type);
+ *  of a type whose text is what the reader sees, named once. */
+function isSearchable(column: ResultColumn, dup: Set<string>): boolean {
+  return (
+    !column.name.startsWith("_") &&
+    !dup.has(column.name) &&
+    isScalarKeyType(column.type)
+  );
 }
 
 /**
@@ -84,8 +97,9 @@ export function searchPredicateSql(
   columns: ResultColumn[]
 ): string {
   const literal = sqlLiteral(`%${escapeLike(term)}%`);
+  const dup = duplicatedNames(columns);
   const terms = columns
-    .filter(isSearchable)
+    .filter((c) => isSearchable(c, dup))
     .map((c) => `${quoteIdent(c.name)}::text ILIKE ${literal}`);
   return terms.length === 0 ? "FALSE" : `(${terms.join(" OR ")})`;
 }
@@ -95,9 +109,11 @@ export function searchPredicateSql(
  * order its rows come in when they can be continued past the saved copy.
  *
  * - A sort replaces the query's own order: the column (which must be in the
- *   result, else a 400) with Postgres's default NULLS, then `_record_id` when
- *   the result has it. It continues only when the parent could (its
- *   `_record_id` is unique) and a cursor can carry the column's type.
+ *   result once, else a 400) with Postgres's default NULLS, then `_record_id`
+ *   when the result has it. A column of a type that isn't a plain value
+ *   (json, arrays, geometry) sorts by its text, which every type has. It
+ *   continues only when the parent could (its `_record_id` is unique) and a
+ *   cursor can carry the column's type.
  * - A search without a sort keeps the parent's order.
  */
 export function buildViewSql(input: {
@@ -121,21 +137,27 @@ export function buildViewSql(input: {
         `Can't sort by ${column}: it isn't a column of this result.`
       );
     }
+    if (duplicatedNames(columns).has(column)) {
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_INVALID_QUERY,
+        `Can't sort by ${column}: the result has more than one column by that name.`
+      );
+    }
     const key = {
       column,
       direction,
       nulls: direction === "asc" ? ("last" as const) : ("first" as const),
     };
+    const scalar = isScalarKeyType(found.type);
     const hasRecordId =
       columns.filter((c) => c.name === "_record_id").length === 1;
     const candidate: HandleOrder = { keys: [key], tiebreaker: "_record_id" };
+    const keySql = `${quoteIdent(column)}${scalar ? "" : "::text"} ${direction.toUpperCase()} NULLS ${key.nulls.toUpperCase()}`;
     orderSql = hasRecordId
-      ? orderBySql(candidate)
-      : `${quoteIdent(column)} ${direction.toUpperCase()} NULLS ${key.nulls.toUpperCase()}`;
-    order =
-      hasRecordId && parentContinuable && isScalarKeyType(found.type)
-        ? candidate
-        : null;
+      ? `${keySql}, ${quoteIdent("_record_id")} ASC`
+      : keySql;
+    order = hasRecordId && parentContinuable && scalar ? candidate : null;
   } else if (parentOrder) {
     orderSql = orderBySql(parentOrder);
     order = parentOrder;
@@ -151,14 +173,60 @@ export function buildViewSql(input: {
   };
 }
 
-/** The table's own value order: nulls first, numbers and booleans by value,
- *  anything else as text, numeric-aware. */
+const INTEGER = /^[+-]?\d+$/;
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const ISO_TIME =
+  /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)?)?$/;
+
+/** Postgres's numeric, bigint and time values arrive as strings: order them
+ *  by value, as the query path does. */
+function compareText(a: string, b: string): number {
+  if (INTEGER.test(a) && INTEGER.test(b)) {
+    const x = BigInt(a);
+    const y = BigInt(b);
+    return x < y ? -1 : x > y ? 1 : 0;
+  }
+  if (DECIMAL.test(a) && DECIMAL.test(b)) {
+    return Number(a) - Number(b) || a.localeCompare(b);
+  }
+  if (ISO_TIME.test(a) && ISO_TIME.test(b)) {
+    const x = Date.parse(a);
+    const y = Date.parse(b);
+    if (!Number.isNaN(x) && !Number.isNaN(y) && x !== y) return x - y;
+  }
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+/** The table's own value order: numbers and booleans by value, numeric and
+ *  time text by value, objects by their JSON text, anything else as text,
+ *  numeric-aware. */
 function compareValues(a: unknown, b: unknown): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean") {
     return Number(a) - Number(b);
   }
-  return String(a).localeCompare(String(b), undefined, { numeric: true });
+  return compareText(asText(a), asText(b));
+}
+
+function asText(value: unknown): string {
+  return typeof value === "object" && value !== null
+    ? JSON.stringify(value)
+    : String(value);
+}
+
+/** A value a search reads: a plain one, as the query path searches only
+ *  plain columns (an object's text would be "[object Object]"). */
+function searchableText(value: unknown): string | null {
+  switch (typeof value) {
+    case "string":
+      return value;
+    case "number":
+    case "boolean":
+    case "bigint":
+      return String(value);
+    default:
+      return null;
+  }
 }
 
 /**
@@ -177,8 +245,7 @@ export function applyViewToRows(
       Object.entries(row).some(
         ([key, value]) =>
           !key.startsWith("_") &&
-          value != null &&
-          String(value).toLowerCase().includes(term)
+          (searchableText(value)?.toLowerCase().includes(term) ?? false)
       )
     );
   }

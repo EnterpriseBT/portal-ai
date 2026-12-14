@@ -868,6 +868,54 @@ describe("TableWidget search and sort (#1305)", () => {
       "Can't sort by name"
     );
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    // #1305 code review: the refused sort is dropped, so the table isn't
+    // stuck on it: the result's own order is back, and the reason stays.
+    expect(
+      screen.getByRole("columnheader", { name: /name/ })
+    ).not.toHaveAttribute("aria-sort");
+    expect(asked().at(-1)).toEqual({ offset: 0, limit: 100 });
+    expect(screen.getByText("row 0")).toBeInTheDocument();
+  });
+
+  it("drops a kept sort the next result refuses, and clears the reason on the next change", () => {
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("row", 0, 100),
+      [k({ offset: 0, limit: 100, sortBy: "name", sortDir: "asc" })]: page(
+        "up",
+        0,
+        100
+      ),
+    });
+    const { rerender } = render(<TableWidget content={HANDLE} />);
+    fireEvent.click(screen.getByRole("button", { name: /name/ }));
+    expect(screen.getByText("up 0")).toBeInTheDocument();
+
+    // A re-run whose result no longer has the column.
+    serve({
+      [k({ offset: 0, limit: 100 })]: page("new", 0, 100),
+      [k({ offset: 0, limit: 100, sortBy: "name", sortDir: "asc" })]: {
+        code: "PORTAL_SQL_INVALID_QUERY",
+        status: 400,
+        message: "Can't sort by name: it isn't a column of this result.",
+      },
+      [k({ offset: 0, limit: 100, search: "n" })]: page("n", 0, 3, {
+        total: 3,
+        matchedCount: 3,
+        truncated: false,
+        continuable: false,
+      }),
+    });
+    rerender(<TableWidget content={{ ...HANDLE, queryHandle: "qh-rerun" }} />);
+    expect(screen.getByText("new 0")).toBeInTheDocument();
+    expect(screen.getByTestId("table-widget-page-error")).toHaveTextContent(
+      "Can't sort by name"
+    );
+    fireEvent.change(searchBox(), { target: { value: "n" } });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByText("n 0")).toBeInTheDocument();
+    expect(screen.queryByTestId("table-widget-page-error")).toBeNull();
   });
 
   it("offers Retry when a search's build fails on the server", () => {

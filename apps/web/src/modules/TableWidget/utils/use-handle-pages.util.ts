@@ -117,6 +117,15 @@ export function useHandlePages(
   // shows this one, so its range matches its rows.
   const [shownPage, setShownPage] = useState(0);
   const [base, setBase] = useState<HandleSnapshotPayload | null>(null);
+  // A new handle's result may differ: its own pages say what it holds.
+  const [baseFor, setBaseFor] = useState(handleId);
+  if (handleId !== baseFor) {
+    setBaseFor(handleId);
+    setBase(null);
+  }
+  // #1305: why the reader's sort was dropped (a column the result doesn't
+  // have, or has twice). Kept until the reader changes the search or sort.
+  const [viewRefusal, setViewRefusal] = useState<string | null>(null);
 
   // #1305: the reader's search (asked for once typing pauses; a cleared one
   // at once) and sort. A new search or sort starts again at page one, with
@@ -141,12 +150,19 @@ export function useHandlePages(
   const viewActive = search !== "" || sort.column !== null;
   const searchControl: DataTableBlockSearch = {
     value: searchInput,
-    onChange: setSearchInput,
+    applied: search,
+    onChange: (value) => {
+      setSearchInput(value);
+      setViewRefusal(null);
+    },
   };
   const sortControl: DataTableBlockSort = {
     column: sort.column,
     direction: sort.direction,
-    onChange: (column, direction) => setSort({ column, direction }),
+    onChange: (column, direction) => {
+      setSort({ column, direction });
+      setViewRefusal(null);
+    },
   };
   const viewParams = {
     ...(search ? { search } : {}),
@@ -206,7 +222,26 @@ export function useHandlePages(
     setShownPage(0);
   }
 
-  const failure = query.error && !startsAgain ? classify(query.error) : null;
+  // #1305: a sort the result refuses is dropped, so the table can't be stuck
+  // on a column it no longer has (a header it can't click to clear); the
+  // reason stays on screen.
+  if (
+    query.error &&
+    query.error !== handledError &&
+    !startsAgain &&
+    sort.column !== null &&
+    query.error.code === "PORTAL_SQL_INVALID_QUERY"
+  ) {
+    setHandledError(query.error);
+    setViewRefusal(serverErrorMessage(query.error, "This sort didn't work."));
+    setSort({ column: null, direction: sort.direction });
+  }
+
+  const failure: HandlePageFailure | null = viewRefusal
+    ? { kind: "refused", message: viewRefusal }
+    : query.error && !startsAgain
+      ? classify(query.error)
+      : null;
 
   const truncated = shown?.truncated ?? false;
   const total = shown ? (shown.matchedCount ?? shown.total) : 0;

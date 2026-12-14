@@ -135,3 +135,20 @@ describe("VisualDataTableUI", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+describe("VisualDataTableUI page error (#1305)", () => {
+  it("says a refusal above the table it outlived", async () => {
+    const { container } = render(
+      <VisualDataTableUI
+        label="Data"
+        columns={columns}
+        rows={rows}
+        paging={paging}
+        pageError="Can't sort by month: the result has more than one column by that name."
+      />
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Can't sort by month");
+    expect(screen.getByRole("table", { name: "Data" })).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+});
