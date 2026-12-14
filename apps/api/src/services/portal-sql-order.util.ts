@@ -348,11 +348,14 @@ function invalidCursor(reason: string): ApiError {
 }
 
 /** Decode a cursor for this handle's order, or refuse it with 400
- *  `PORTAL_SQL_HANDLE_CURSOR_INVALID`. */
+ *  `PORTAL_SQL_HANDLE_CURSOR_INVALID`. A cursor follows a row at or past
+ *  `minPosition` (the last saved row's), and its tiebreaker is never null:
+ *  a forged one would label the reader's rows with a false range. */
 export function decodeHandleCursor(
   raw: string,
   order: HandleOrder,
-  fingerprint: string
+  fingerprint: string,
+  minPosition = 0
 ): { position: number; after: CursorValue[] } {
   if (raw.length > CURSOR_MAX_LENGTH || !/^[A-Za-z0-9_-]+$/.test(raw)) {
     throw invalidCursor("malformed");
@@ -368,6 +371,12 @@ export function decodeHandleCursor(
   if (parsed.data.f !== fingerprint) throw invalidCursor("another result");
   if (parsed.data.after.length !== order.keys.length + 1) {
     throw invalidCursor("another result");
+  }
+  if (
+    parsed.data.after[order.keys.length] === null ||
+    parsed.data.p < minPosition
+  ) {
+    throw invalidCursor("malformed");
   }
   return { position: parsed.data.p, after: parsed.data.after };
 }

@@ -609,7 +609,12 @@ export class PortalSqlHandleService {
           "This result can't be paged past its saved rows."
         );
       }
-      const cursor = decodeHandleCursor(req.cursor, order, fingerprint);
+      const cursor = decodeHandleCursor(
+        req.cursor,
+        order,
+        fingerprint,
+        Math.max(saved - 1, 0)
+      );
       offset = cursor.position + 1;
       ({ rows, more } = await this.continueAfter(
         meta,

@@ -363,6 +363,26 @@ describe("handle cursor (#1267)", () => {
     expectInvalid(() => decodeHandleCursor(raw, ORDER, fp));
   });
 
+  // #1267 adversarial walk: a forged cursor returned the reader's own rows
+  // under a false range.
+  it("refuses a null tiebreaker, which no row has", () => {
+    const raw = encodeHandleCursor({
+      fingerprint: fp,
+      position: 100_050,
+      after: [12.5, null],
+    });
+    expectInvalid(() => decodeHandleCursor(raw, ORDER, fp));
+  });
+
+  it("refuses a position before the saved rows end", () => {
+    const at = (position: number) =>
+      encodeHandleCursor({ fingerprint: fp, position, after: [1, "r"] });
+    expectInvalid(() => decodeHandleCursor(at(5), ORDER, fp, 99_999));
+    expect(decodeHandleCursor(at(99_999), ORDER, fp, 99_999).position).toBe(
+      99_999
+    );
+  });
+
   it.each([
     ["not base64url", "!!!"],
     ["not JSON", Buffer.from("nope").toString("base64url")],
