@@ -222,7 +222,7 @@ The sentence and the component every surface will use. Nothing renders them yet.
    - a rows-per-page change resets to page 0;
    - the not-continuable notice on the last saved page;
    - expired → refresh → the same page, with the fresh-run line;
-   - 403/422 replaces the table with the no-longer-available notice (amended after the smoke walk, #1038);
+   - a lost-access refusal drops the rows and shows the server's reason; another 422 stays retryable (amended after the smoke walk, #1038);
    - error + Retry;
    - axe in each state.
 
