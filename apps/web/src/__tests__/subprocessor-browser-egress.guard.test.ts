@@ -24,26 +24,16 @@ import { dirname, join, relative } from "node:path";
 
 import { SUBPROCESSORS, type SubprocessorId } from "@portalai/core/content";
 
+import { classifyHost, cspEmittableHosts, HOSTS } from "./browser-egress-hosts";
+
 const webSrc = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** Reached from the browser, and a published subprocessor. */
-const HOSTS: Record<string, SubprocessorId | { notSubprocessor: string }> = {
-  "basemaps.cartocdn.com": "carto",
-  "tile.openstreetmap.org": "openstreetmap",
-  "apis.google.com": "google",
-  "accounts.google.com": "google",
-  "www.googleapis.com": "google",
-  "www.portalsai.io": { notSubprocessor: "our own marketing site" },
-  "api-dev.portalsai.io": {
-    notSubprocessor: "our own API, named in a code comment",
-  },
-  "api.example.com": {
-    notSubprocessor: "placeholder text in a form field; never fetched",
-  },
-  "docs.jsonata.org": {
-    notSubprocessor: "a documentation link the user may follow; sends no data",
-  },
-};
+/**
+ * Hosts the Content-Security-Policy allows (#1285). The browser reaches some
+ * hosts no source names (the upload bucket's presigned URL, CARTO's tile
+ * hosts from its style, the Picker's frame), so they count as reached too.
+ */
+const cspHosts = cspEmittableHosts();
 
 const VITE_VARS: Record<string, SubprocessorId | { notSubprocessor: string }> =
   {
@@ -117,7 +107,7 @@ describe("the public subprocessor list matches the browser's egress (#613)", () 
 
   it("classifies nothing the source no longer names", () => {
     const stale = [
-      ...Object.keys(HOSTS).filter((h) => !hosts.has(h)),
+      ...Object.keys(HOSTS).filter((h) => !hosts.has(h) && !cspHosts.has(h)),
       ...Object.keys(VITE_VARS).filter((v) => !viteVars.has(v)),
     ];
     expect(stale).toEqual([]);
@@ -128,11 +118,14 @@ describe("the public subprocessor list matches the browser's egress (#613)", () 
     // vendor out names both the new host and the dropped subprocessor.
     const reached = new Set(
       [
-        ...Object.entries(HOSTS).filter(([host]) => hosts.has(host)),
-        ...Object.entries(VITE_VARS).filter(([name]) => viteVars.has(name)),
-      ]
-        .map(([, v]) => v)
-        .filter((v): v is SubprocessorId => typeof v === "string")
+        ...Object.entries(HOSTS)
+          .filter(([host]) => hosts.has(host))
+          .map(([, v]) => v),
+        ...Object.entries(VITE_VARS)
+          .filter(([name]) => viteVars.has(name))
+          .map(([, v]) => v),
+        ...[...cspHosts].map((host) => classifyHost(host.replace(/:\d+$/, ""))),
+      ].filter((v): v is SubprocessorId => typeof v === "string")
     );
     const unreached = SUBPROCESSORS.filter((s) =>
       s.reachedBy.includes("browser")
