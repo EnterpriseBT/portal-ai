@@ -70,10 +70,16 @@ export type QueryHandleEnvelope = z.infer<typeof QueryHandleEnvelopeSchema>;
 /** The most rows one page of a handle may ask for. */
 export const QUERY_HANDLE_PAGE_MAX_LIMIT = 5_000;
 
+/** The longest search a handle read accepts (#1305). */
+export const QUERY_HANDLE_SEARCH_MAX_LENGTH = 200;
+
 /**
  * `GET /api/portal-sql/handle/:handleId` query (#1267). A page is addressed
  * by `offset` within the saved copy, or by the `cursor` a previous page
  * returned for rows past it; never both.
+ *
+ * #1305: `search` and `sortBy`/`sortDir` search and sort the whole result
+ * on the server; pages then address that searched or sorted result.
  */
 export const QueryHandleSnapshotQuerySchema = z
   .object({
@@ -85,10 +91,26 @@ export const QueryHandleSnapshotQuerySchema = z
       .max(QUERY_HANDLE_PAGE_MAX_LIMIT)
       .default(1_000),
     cursor: z.string().min(1).max(4_096).optional(),
+    /** Case-insensitive text every row must contain in some column. Trimmed;
+     *  empty means no search. */
+    search: z
+      .string()
+      .trim()
+      .max(QUERY_HANDLE_SEARCH_MAX_LENGTH)
+      .optional()
+      .transform((s) => (s ? s : undefined)),
+    /** A column of the result to sort the whole result by. */
+    sortBy: z.string().min(1).max(128).optional(),
+    /** The sort's direction; ascending when only `sortBy` is given. */
+    sortDir: z.enum(["asc", "desc"]).optional(),
   })
   .refine((q) => !(q.offset !== undefined && q.cursor !== undefined), {
     message: "Pass offset or cursor, not both",
     path: ["cursor"],
+  })
+  .refine((q) => q.sortDir === undefined || q.sortBy !== undefined, {
+    message: "sortDir needs sortBy",
+    path: ["sortDir"],
   });
 export type QueryHandleSnapshotQuery = z.infer<
   typeof QueryHandleSnapshotQuerySchema
@@ -118,6 +140,9 @@ export const QueryHandleSnapshotResponseSchema = z.object({
   /** Opaque: pass it as `cursor` for the page after this one, when that page
    *  lies past the saved copy. Null when there's no such page. */
   nextCursor: z.string().nullable(),
+  /** #1305: `"saved"` when the search or sort covered only the saved copy
+   *  (a result with no query to re-run). Absent: the whole result. */
+  scope: z.enum(["result", "saved"]).optional(),
 });
 export type QueryHandleSnapshotResponse = z.infer<
   typeof QueryHandleSnapshotResponseSchema

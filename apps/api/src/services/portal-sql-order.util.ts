@@ -175,6 +175,12 @@ const SCALAR_KEY_TYPES = new Set([
   1184, // timestamptz
 ]);
 
+/** #1305: whether a column of this type sorts and searches as a plain value
+ *  (a cursor can carry it, and its text is what a reader sees). */
+export function isScalarKeyType(oid: number): boolean {
+  return SCALAR_KEY_TYPES.has(oid);
+}
+
 /**
  * Whether the query's rows come straight from one relation, so a column read
  * from it is as unique in the result as in the relation: one FROM item that

@@ -1,5 +1,7 @@
 import {
+  QUERY_HANDLE_SEARCH_MAX_LENGTH,
   QueryHandleSnapshotQuerySchema,
+  QueryHandleSnapshotResponseSchema,
   QueryHandleEnvelopeFieldsSchema,
   QueryHandleEnvelopeSchema,
   WidgetRefreshResponseSchema,
@@ -171,5 +173,70 @@ describe("QueryHandleSnapshotQuerySchema (#1267)", () => {
     ["an over-long cursor", { cursor: "a".repeat(4_097) }],
   ])("refuses %s", (_label, query) => {
     expect(QueryHandleSnapshotQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe("QueryHandleSnapshotQuerySchema search and sort (#1305)", () => {
+  it("trims the search, and drops an empty one", () => {
+    expect(
+      QueryHandleSnapshotQuerySchema.parse({ search: "  acme  " }).search
+    ).toBe("acme");
+    expect(
+      QueryHandleSnapshotQuerySchema.parse({ search: "   " }).search
+    ).toBeUndefined();
+  });
+
+  it("takes a sort with its direction", () => {
+    const q = QueryHandleSnapshotQuerySchema.parse({
+      sortBy: "name",
+      sortDir: "desc",
+    });
+    expect(q).toMatchObject({ sortBy: "name", sortDir: "desc" });
+  });
+
+  it("takes a search past whitespace up to the limit", () => {
+    const search = "a".repeat(QUERY_HANDLE_SEARCH_MAX_LENGTH);
+    expect(
+      QueryHandleSnapshotQuerySchema.safeParse({ search: ` ${search} ` })
+        .success
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "a search over the limit",
+      { search: "a".repeat(QUERY_HANDLE_SEARCH_MAX_LENGTH + 1) },
+    ],
+    ["a direction without a column", { sortDir: "asc" }],
+    ["an unknown direction", { sortBy: "name", sortDir: "up" }],
+    ["an empty column", { sortBy: "" }],
+  ])("refuses %s", (_label, query) => {
+    expect(QueryHandleSnapshotQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe("QueryHandleSnapshotResponseSchema scope (#1305)", () => {
+  const page = {
+    rows: [],
+    total: 0,
+    offset: 0,
+    limit: 100,
+    range: null,
+    truncated: false,
+    continuable: false,
+    nextCursor: null,
+  };
+
+  it("takes an optional scope", () => {
+    expect(QueryHandleSnapshotResponseSchema.safeParse(page).success).toBe(
+      true
+    );
+    expect(
+      QueryHandleSnapshotResponseSchema.parse({ ...page, scope: "saved" }).scope
+    ).toBe("saved");
+    expect(
+      QueryHandleSnapshotResponseSchema.safeParse({ ...page, scope: "all" })
+        .success
+    ).toBe(false);
   });
 });
