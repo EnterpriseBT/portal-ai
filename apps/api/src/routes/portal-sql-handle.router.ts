@@ -22,8 +22,14 @@ import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js
 import { PinDefinerService } from "../services/pin-definer.service.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { incrementRateWindow } from "../utils/rate-limit.util.js";
+import { authenticatedRateLimit } from "../middleware/authenticated-rate-limit.middleware.js";
+import { environment } from "../environment.js";
+import { setDbCancelPolicy } from "../utils/request-context.util.js";
 import { VIZ_REFRESH_RATE_PER_MIN } from "@portalai/core/constants";
-import { WidgetRefreshRequestSchema } from "@portalai/core/contracts";
+import {
+  QueryHandleSnapshotQuerySchema,
+  WidgetRefreshRequestSchema,
+} from "@portalai/core/contracts";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
@@ -32,6 +38,12 @@ import { DbService } from "../services/db.service.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 const logger = createLogger({ module: "portal-sql-handle-router" });
+
+/** #1267: pages past a result's saved rows re-run its query. */
+const handlePageRateLimit = authenticatedRateLimit({
+  bucket: "handle-pages",
+  limitPerMinute: environment.AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN,
+});
 
 // ── Snapshot endpoint (lives under /api/portal-sql/) ─────────────────
 
@@ -43,13 +55,16 @@ export const portalSqlHandleRouter = Router();
  *   get:
  *     tags:
  *       - Portal SQL
- *     summary: Paged snapshot of a query handle's staged rows
+ *     summary: One page of a query handle's rows
  *     description: >
- *       Returns a paged window of rows the producer staged in Redis
- *       (#85 Phase 3). The handle was issued by `sql_query` / `visualize`
- *       / `visualize_tree` when the result row count exceeded
- *       `INLINE_ROWS_THRESHOLD`. Surfaces `READ_HANDLE_EXPIRED` when the
- *       cache has aged out (24h TTL).
+ *       Returns a page of rows the producer staged in Redis (#85 Phase 3),
+ *       addressed by `offset`. A result cut at its saved rows (`truncated`)
+ *       that was staged in a total order (`continuable`) pages on past them
+ *       (#1267): the page that reaches the saved rows' end carries
+ *       `nextCursor`, and each `cursor` page re-runs the query as the
+ *       handle's user, after the same access check. Those pages count in a
+ *       per-user bucket (`AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN`). Surfaces
+ *       `READ_HANDLE_EXPIRED` when the cache has aged out (24h TTL).
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -63,6 +78,10 @@ export const portalSqlHandleRouter = Router();
  *       - in: query
  *         name: limit
  *         schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 }
+ *       - in: query
+ *         name: cursor
+ *         description: The `nextCursor` of the previous page, for rows past the saved ones. Not with `offset`.
+ *         schema: { type: string, maxLength: 4096 }
  *     responses:
  *       200:
  *         description: Paged window of rows
@@ -74,6 +93,22 @@ export const portalSqlHandleRouter = Router();
  *                 success: { type: boolean, example: true }
  *                 payload:
  *                   $ref: '#/components/schemas/QueryHandleSnapshotResponse'
+ *       400:
+ *         description: >
+ *           `PORTAL_SQL_INVALID_QUERY` — offset with cursor, a limit out of
+ *           range, or an offset past the saved rows.
+ *           `PORTAL_SQL_HANDLE_CURSOR_INVALID` — a malformed cursor, one from
+ *           another result, or a result that can't page past its saved rows.
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       429:
+ *         description: Too many pages past the saved rows (`PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED`), with `Retry-After`
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  *       404:
  *         description: Handle expired or unknown, or belonging to another org or user (#685; the same response, so it reveals nothing), or the caller can no longer read what its query reads, after a view grant is revoked or the view is detached from the station (#1038). A pin's handle (#640) is readable by anyone who can read the pin.
  *         content:
@@ -93,16 +128,17 @@ portalSqlHandleRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const { handleId } = req.params;
-      const offset = parseQueryInt(req.query.offset, 0);
-      const limit = parseQueryInt(req.query.limit, 1_000);
-
-      if (offset < 0 || limit <= 0) {
-        throw new ApiError(
-          400,
-          ApiCode.PORTAL_SQL_FORBIDDEN,
-          "offset must be ≥ 0 and limit must be > 0"
+      const parsed = QueryHandleSnapshotQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        throw invalidPayload(
+          ApiCode.PORTAL_SQL_INVALID_QUERY,
+          "Invalid page query",
+          parsed.error
         );
       }
+      const page = parsed.data;
+      // Read-only: a page stopped mid-statement loses nothing (#698).
+      setDbCancelPolicy("always");
 
       // #685: a handle is readable only by its own org, and by its own user
       // when it records one (the agent's query handles do). Anything else is
@@ -138,10 +174,17 @@ portalSqlHandleRouter.get(
         });
       }
 
-      const result = await PortalSqlHandleService.getSnapshot(handleId, {
-        offset,
-        limit,
-      });
+      // #1267: a page that re-runs the query (past the saved rows) counts in
+      // its own per-user bucket, after the read is authorized.
+      if (PortalSqlHandleService.pageRerunsQuery(meta, page)) {
+        await new Promise<void>((resolve, reject) =>
+          handlePageRateLimit(req, res, (err?: unknown) =>
+            err ? reject(err) : resolve()
+          )
+        );
+      }
+
+      const result = await PortalSqlHandleService.getPage(handleId, meta, page);
 
       return HttpService.success(res, result);
     } catch (err) {
@@ -280,10 +323,3 @@ portalSqlHandleRouter.post(
     }
   }
 );
-
-function parseQueryInt(raw: unknown, fallback: number): number {
-  if (typeof raw === "string" && /^\d+$/.test(raw)) {
-    return parseInt(raw, 10);
-  }
-  return fallback;
-}

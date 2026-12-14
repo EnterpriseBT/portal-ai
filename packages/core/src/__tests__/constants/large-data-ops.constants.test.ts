@@ -4,7 +4,6 @@ import {
   MAX_CONCURRENT_BULK_PER_ORG,
   BATCH_ROW_PAYLOAD_LIMIT,
   READ_HANDLE_TTL_MS,
-  SAMPLING_THRESHOLD,
   STATEMENT_TIMEOUT_MS,
   INLINE_ROWS_THRESHOLD,
   HANDLE_ROW_CAP,
@@ -30,7 +29,6 @@ describe("large-data-ops constants", () => {
     expect(MAX_CONCURRENT_BULK_PER_ORG).toBe(2);
     expect(BATCH_ROW_PAYLOAD_LIMIT).toBe(256 * 1024);
     expect(READ_HANDLE_TTL_MS).toBe(24 * 60 * 60 * 1000);
-    expect(SAMPLING_THRESHOLD).toBe(50_000);
     expect(STATEMENT_TIMEOUT_MS).toBe(30_000);
     expect(INLINE_ROWS_THRESHOLD).toBe(100);
     expect(HANDLE_ROW_CAP).toBe(100_000);

@@ -16,7 +16,6 @@ const handleEnvelope = {
   queryHandle: "qh_abc",
   rowCount: 1234,
   schema: [{ name: "geom", type: "geometry" }],
-  sampled: false,
   truncated: false,
   samplePeek: [],
   sql: "SELECT geom FROM er__x",

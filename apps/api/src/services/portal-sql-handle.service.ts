@@ -5,7 +5,7 @@
  * stages the result rows in Redis under a fresh `queryHandle`.
  *
  * The agent's tool result carries the QueryHandleEnvelope from
- * `@portalai/core/contracts` (rowCount, schema, sampled, samplePeek).
+ * `@portalai/core/contracts` (rowCount, schema, truncated, samplePeek).
  * The rows themselves never enter the agent's context window: the UI reads
  * them through the snapshot endpoint, scoped to the handle's org and user.
  * (#685 removed the per-handle SSE stream: it had no caller, and a batch
@@ -20,15 +20,14 @@
  */
 
 import { randomUUID } from "crypto";
-import {
-  READ_HANDLE_TTL_MS,
-  SAMPLING_THRESHOLD,
-  HANDLE_ROW_CAP,
-} from "@portalai/core/constants";
+import { READ_HANDLE_TTL_MS, HANDLE_ROW_CAP } from "@portalai/core/constants";
 // The canonical envelope type lives in `@portalai/core/contracts` (#340 added
 // `matchedCount`/`matchedCountExact` there); import + re-export it so this
 // module and its importers share the single source of truth, not a local copy.
-import type { QueryHandleEnvelope } from "@portalai/core/contracts";
+import type {
+  QueryHandleEnvelope,
+  QueryHandleSnapshotResponse,
+} from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -42,6 +41,16 @@ import {
 } from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { capSamplePeek } from "./portal-sql-response.util.js";
+import {
+  decodeHandleCursor,
+  encodeHandleCursor,
+  handleOrderFingerprint,
+  keysetAfterSql,
+  orderBySql,
+  quoteIdent,
+  sqlLiteral,
+  type HandleOrder,
+} from "./portal-sql-order.util.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 const logger = createLogger({ module: "portal-sql-handle" });
@@ -90,6 +99,13 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
    *  re-folds the source (via `applyTransformFold`) past the snapshot, the
    *  same way a query handle re-runs its `sql`. Absent for plain handles. */
   _transform?: TransformDescriptor;
+  /** #1267: the total order the rows were staged in, for continuing past
+   *  the saved copy. `null`: the query's order can't be continued. Absent on
+   *  handles staged without a query, or before #1267. */
+  _order?: HandleOrder | null;
+  /** #1267: rows in the saved copy (`rowCount` is a lower bound of the
+   *  whole result when truncated, one past the cap). Absent before #1267. */
+  _savedCount?: number;
 }
 
 function metaKey(handleId: string): string {
@@ -141,8 +157,8 @@ export class PortalSqlHandleService {
     const handleId = `qh-${randomUUID()}`;
 
     // Run the query through the existing pipeline. The handle path
-    // uses a higher row cap; sampling for >SAMPLING_THRESHOLD rows is
-    // applied to the envelope.
+    // uses a higher row cap (`HANDLE_ROW_CAP`); past it the envelope is
+    // `truncated`, with the true total in `matchedCount`.
     //
     // The default `cellCap` (500 bytes/cell) and `payloadCap` (100KB)
     // exist to protect the agent's context window from being flooded
@@ -163,6 +179,8 @@ export class PortalSqlHandleService {
       payloadCap: Number.MAX_SAFE_INTEGER,
       // #340: get the true total in the same txn (isolated — null on timeout).
       computeExactTotal: true,
+      // #1267: stage in a total order so pages past the cap can continue.
+      stableOrder: true,
       ...(opts.statementTimeoutMs != null
         ? { statementTimeoutMs: opts.statementTimeoutMs }
         : {}),
@@ -194,11 +212,6 @@ export class PortalSqlHandleService {
         ? (result.totalCount ?? rowsRaw.length)
         : rowsRaw.length;
 
-    const sampled = totalCount > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(rowsRaw.length, SAMPLING_THRESHOLD)
-      : undefined;
-
     // Schema: derive from the first row's keys + value types.
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
     const schema = firstRow
@@ -223,8 +236,6 @@ export class PortalSqlHandleService {
       matchedCount: exactTotal ?? totalCount,
       matchedCountExact: exactTotal != null,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       truncated: rowsRaw.length < totalCount,
       samplePeek,
       sql: opts.sql,
@@ -238,7 +249,8 @@ export class PortalSqlHandleService {
       opts.organizationId,
       opts.userId,
       undefined,
-      opts.portalResultId
+      opts.portalResultId,
+      (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null
     );
   }
 
@@ -266,11 +278,6 @@ export class PortalSqlHandleService {
     // total — rowCount always equals what's persisted (keeps getSnapshot exact).
     const totalCount = rowsRaw.length;
 
-    const sampled = totalCount > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(rowsRaw.length, SAMPLING_THRESHOLD)
-      : undefined;
-
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
     const schema =
       opts.schema ??
@@ -291,8 +298,6 @@ export class PortalSqlHandleService {
       matchedCount: opts.rows.length,
       matchedCountExact: true,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       truncated,
       samplePeek,
       sql: null, // rows supplied externally — no originating query
@@ -407,17 +412,11 @@ export class PortalSqlHandleService {
             type: detectPgType(firstRow[name]),
           }))
         : []);
-    const sampled = total > SAMPLING_THRESHOLD;
-    const sampleSize = sampled
-      ? Math.min(head.length, SAMPLING_THRESHOLD)
-      : undefined;
 
     const envelope: QueryHandleEnvelope = {
       queryHandle: handleId,
       rowCount: total,
       schema,
-      sampled,
-      ...(sampleSize ? { sampleSize } : {}),
       // Snapshot is partial when the full stream exceeds the cap; for a
       // transform handle the rest is recoverable via the cursor re-fold (same
       // posture as `produce`), for a one-shot stream the snapshot IS the cap.
@@ -453,7 +452,8 @@ export class PortalSqlHandleService {
     organizationId: string,
     userId?: string,
     transform?: TransformDescriptor,
-    portalResultId?: string
+    portalResultId?: string,
+    order?: HandleOrder | null
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -464,6 +464,8 @@ export class PortalSqlHandleService {
       ...(userId ? { _userId: userId } : {}),
       ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
+      ...(order !== undefined ? { _order: order } : {}),
+      _savedCount: rowsRaw.length,
     };
     await redis.set(
       metaKey(handleId),
@@ -538,6 +540,192 @@ export class PortalSqlHandleService {
     }
 
     return { rows: out, total: envelope.rowCount, offset, limit };
+  }
+
+  /** Rows in a handle's saved copy. */
+  static savedCount(meta: StoredHandleMeta): number {
+    if (meta._savedCount !== undefined) return meta._savedCount;
+    return meta.truncated
+      ? Math.min(meta.rowCount, HANDLE_ROW_CAP)
+      : meta.rowCount;
+  }
+
+  /** Whether rows past the saved copy can be paged (#1267): the result was
+   *  cut at the cap, its query can re-run, and it was staged in a total
+   *  order. */
+  static isContinuable(meta: StoredHandleMeta): boolean {
+    return (
+      meta.truncated &&
+      meta.sql !== null &&
+      meta._transform === undefined &&
+      meta._order != null
+    );
+  }
+
+  /** Whether serving this page re-runs the handle's query (#1267): a cursor
+   *  page, or an offset page that runs past the saved copy. The route rate
+   *  limits exactly these. */
+  static pageRerunsQuery(
+    meta: StoredHandleMeta,
+    req: { offset?: number; cursor?: string; limit: number }
+  ): boolean {
+    if (req.cursor !== undefined) return true;
+    return (
+      this.isContinuable(meta) &&
+      (req.offset ?? 0) + req.limit > this.savedCount(meta)
+    );
+  }
+
+  /**
+   * One page of a handle (#1267). Within the saved copy a page is read by
+   * `offset`; past it, rows are continued from the result by keyset, as the
+   * handle's user (the reader, or a pin's definer), in the order it was
+   * staged. A page that reaches the saved copy's end carries `nextCursor`
+   * when more rows follow. The caller authorizes the read first.
+   */
+  static async getPage(
+    handleId: string,
+    meta: StoredHandleMeta,
+    req: { offset?: number; cursor?: string; limit: number }
+  ): Promise<QueryHandleSnapshotResponse> {
+    const saved = this.savedCount(meta);
+    const continuable = this.isContinuable(meta);
+    const order = continuable ? (meta._order as HandleOrder) : null;
+    const fingerprint =
+      order && meta.sql !== null
+        ? handleOrderFingerprint(meta.sql, order)
+        : null;
+    const limit = req.limit;
+
+    let offset: number;
+    let rows: Array<Record<string, unknown>>;
+    let more: boolean;
+
+    if (req.cursor !== undefined) {
+      if (!order || !fingerprint) {
+        throw new ApiError(
+          400,
+          ApiCode.PORTAL_SQL_HANDLE_CURSOR_INVALID,
+          "This result can't be paged past its saved rows."
+        );
+      }
+      const cursor = decodeHandleCursor(
+        req.cursor,
+        order,
+        fingerprint,
+        Math.max(saved - 1, 0)
+      );
+      offset = cursor.position + 1;
+      ({ rows, more } = await this.continueAfter(
+        meta,
+        order,
+        cursor.after,
+        limit
+      ));
+    } else {
+      offset = req.offset ?? 0;
+      if (offset > saved) {
+        throw new ApiError(
+          400,
+          ApiCode.PORTAL_SQL_INVALID_QUERY,
+          "offset is past the saved rows; page on with nextCursor"
+        );
+      }
+      const snapshot = await this.getSnapshot(handleId, {
+        offset,
+        limit: Math.min(limit, Math.max(saved - offset, 0)),
+      });
+      rows = snapshot.rows.slice(0, Math.max(saved - offset, 0));
+      more = false;
+      const need = limit - rows.length;
+      if (order && offset + rows.length === saved) {
+        // The page reaches the saved copy's end; a truncated result has more.
+        more = true;
+        if (need > 0) {
+          const seed =
+            rows.length > 0
+              ? rows[rows.length - 1]
+              : saved > 0
+                ? (
+                    await this.getSnapshot(handleId, {
+                      offset: saved - 1,
+                      limit: 1,
+                    })
+                  ).rows[0]
+                : undefined;
+          if (seed) {
+            const next = await this.continueAfter(
+              meta,
+              order,
+              keyValues(seed, order),
+              need
+            );
+            rows = [...rows, ...next.rows];
+            more = next.more;
+          }
+        }
+      }
+    }
+
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      order && fingerprint && more && last && offset + rows.length >= saved
+        ? encodeHandleCursor({
+            fingerprint,
+            position: offset + rows.length - 1,
+            after: keyValues(last, order),
+          })
+        : null;
+
+    return {
+      rows,
+      total: saved,
+      offset,
+      limit,
+      range:
+        rows.length > 0 ? { from: offset + 1, to: offset + rows.length } : null,
+      truncated: meta.truncated,
+      ...(meta.matchedCount !== undefined
+        ? { matchedCount: meta.matchedCount }
+        : {}),
+      ...(meta.matchedCountExact !== undefined
+        ? { matchedCountExact: meta.matchedCountExact }
+        : {}),
+      continuable,
+      nextCursor,
+    };
+  }
+
+  /** Up to `limit` rows after `after` in the handle's order, re-running its
+   *  query as the handle's user; `more` when another row follows. */
+  private static async continueAfter(
+    meta: StoredHandleMeta,
+    order: HandleOrder,
+    after: unknown[],
+    limit: number
+  ): Promise<{ rows: Array<Record<string, unknown>>; more: boolean }> {
+    const sql =
+      `SELECT * FROM (${fenceSql(meta.sql as string)}) "_cur"` +
+      ` WHERE ${keysetAfterSql(order, after as Array<string | number | boolean | null>)}` +
+      ` ORDER BY ${orderBySql(order)} LIMIT ${limit + 1}`;
+    const result = await PortalSqlService.runSqlQuery({
+      sql,
+      stationId: meta._stationId,
+      organizationId: meta._organizationId,
+      userId: requireHandleUser(meta),
+      rowCap: limit + 1,
+      cellCap: Number.MAX_SAFE_INTEGER,
+      payloadCap: Number.MAX_SAFE_INTEGER,
+    });
+    if ("sample" in result) {
+      throw new ApiError(
+        413,
+        ApiCode.REQUEST_PAYLOAD_TOO_LARGE,
+        "This page is too large; ask for fewer rows"
+      );
+    }
+    const rows = result.rows;
+    return { rows: rows.slice(0, limit), more: rows.length > limit };
   }
 
   /**
@@ -795,24 +983,18 @@ export class PortalSqlHandleService {
 
 // ── Cursor keyset helpers (#129) ────────────────────────────────────
 
-/** Embed a cursor value as a Postgres SQL literal. Values originate from a
- *  prior page's rows (DB values re-embedded — `runSqlQuery` is string-only,
- *  no bind params), so strings are single-quote-escaped; dates → ISO. */
-function sqlLiteral(v: unknown): string {
-  if (v === null || v === undefined) return "NULL";
-  if (typeof v === "number") {
-    if (!Number.isFinite(v)) throw new Error("non-finite cursor value");
-    return String(v);
-  }
-  if (typeof v === "boolean") return v ? "TRUE" : "FALSE";
-  if (v instanceof Date) return `'${v.toISOString()}'`;
-  return `'${String(v).replace(/'/g, "''")}'`;
-}
-
-/** Quote a SQL identifier. The column comes from the result schema (a real
- *  query column, validated by membership before use), but quote defensively. */
-function quoteIdent(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
+/** A row's values for the handle's order keys, then its tiebreaker. Dates
+ *  become ISO strings; a value a cursor can't carry fails in the encoder. */
+function keyValues(
+  row: Record<string, unknown>,
+  order: HandleOrder
+): Array<string | number | boolean | null> {
+  return [...order.keys.map((k) => k.column), order.tiebreaker].map((c) => {
+    const v = row[c];
+    if (v === undefined || v === null) return null;
+    if (v instanceof Date) return v.toISOString();
+    return v as string | number | boolean;
+  });
 }
 
 /** The unique keyset tiebreaker in a result: the entity view's synthetic

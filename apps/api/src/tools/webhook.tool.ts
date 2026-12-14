@@ -352,7 +352,6 @@ export class WebhookTool extends Tool {
       queryHandle: staged,
       rowCount: meta.rowCount,
       schema: meta.schema,
-      sampled: meta.sampled,
       truncated: meta.truncated,
       samplePeek: meta.samplePeek,
     };

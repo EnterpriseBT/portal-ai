@@ -245,6 +245,13 @@ export const environment = {
     process.env.AUTH_TILE_RATE_LIMIT_PER_MIN || "1200",
     10
   ),
+  // Per-user fixed-window cap on table pages past a result's saved rows
+  // (#1267): each one re-runs the query, so it has its own bucket. Paging a
+  // table by hand never comes near it; a client looping over pages does.
+  AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN: parseInt(
+    process.env.AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN || "120",
+    10
+  ),
   // Retention window for the tool-usage audit ledger (#179 D5): rows older
   // than this many months are hard-deleted by the daily maintenance purge.
   // 24 months ≫ any dispute window; widening it is an env change + restart.

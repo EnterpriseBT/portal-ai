@@ -49,6 +49,7 @@ export default async function globalSetup() {
   // low limits before loading the app.
   process.env.AUTH_API_RATE_LIMIT_PER_MIN ??= "1000000";
   process.env.AUTH_TILE_RATE_LIMIT_PER_MIN ??= "1000000";
+  process.env.AUTH_HANDLE_PAGE_RATE_LIMIT_PER_MIN ??= "1000000";
 
   // #952: the same startup setting db-migrate passes
   // (MIGRATION_SYSTEM_ID_SETTING, scripts/db-migrate.ts), so 0133's

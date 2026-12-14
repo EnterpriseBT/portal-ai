@@ -17,6 +17,7 @@
  * never leaves the API with rows either. Every function is idempotent.
  */
 
+import { HANDLE_ROW_CAP } from "@portalai/core/constants";
 import { VizPipelineSchema } from "@portalai/core/contracts";
 
 /** The display blocks that draw rows. The migration (0136) names them too. */
@@ -39,6 +40,57 @@ export interface StoredResultSummary {
   sql?: string;
   /** The staged handle's id: not data. Its reads re-check access (#1038). */
   queryHandle?: string;
+  /** #1267: the saved copy stopped at `HANDLE_ROW_CAP`; set only when so. */
+  truncated?: true;
+  /** #1267: the true total the query matched, kept with `truncated`. */
+  matchedCount?: number;
+  matchedCountExact?: boolean;
+}
+
+/** #1267: a capped result's cap and true total, copied from its envelope. */
+function cappedOf(content: Record<string, unknown>) {
+  if (content.truncated !== true) return {};
+  return {
+    truncated: true as const,
+    ...(typeof content.matchedCount === "number"
+      ? { matchedCount: content.matchedCount }
+      : {}),
+    ...(typeof content.matchedCountExact === "boolean"
+      ? { matchedCountExact: content.matchedCountExact }
+      : {}),
+  };
+}
+
+const formatCount = (n: number) => n.toLocaleString("en-US");
+
+/** How many rows a summary says the result holds. */
+/**
+ * #1267: a capped result's saved rows and its total as the model is told
+ * them, live and in replayed history alike. A cut handle's rowCount is the
+ * saved count plus one, so it is never the number to state.
+ */
+export function cappedCounts(result: {
+  rowCount: number;
+  matchedCount?: number | null;
+  matchedCountExact?: boolean | null;
+}): { saved: number; savedText: string; totalText: string } {
+  const saved = Math.min(result.rowCount, HANDLE_ROW_CAP);
+  const matched = result.matchedCount;
+  // An inexact total no larger than rowCount is only the "one past the cap"
+  // lower bound, which says no more than "more than <saved>".
+  const known =
+    matched != null &&
+    (result.matchedCountExact ? matched > saved : matched > result.rowCount);
+  const totalText = known
+    ? `${result.matchedCountExact ? "" : "at least "}${formatCount(matched)}`
+    : `more than ${formatCount(saved)}`;
+  return { saved, savedText: formatCount(saved), totalText };
+}
+
+function rowsPhrase(summary: StoredResultSummary): string {
+  if (!summary.truncated) return `${summary.rowCount} rows`;
+  const { savedText, totalText } = cappedCounts(summary);
+  return `the first ${savedText} of ${totalText} rows (capped; compute figures in SQL over the whole result)`;
 }
 
 function asObject(value: unknown): Record<string, unknown> | null {
@@ -139,6 +191,7 @@ export function toStoredToolResult(content: unknown): unknown {
     ...(typeof obj.queryHandle === "string"
       ? { queryHandle: obj.queryHandle }
       : {}),
+    ...cappedOf(obj),
   } satisfies StoredResultSummary;
 }
 
@@ -151,7 +204,7 @@ export function describeStoredResult(
     ? `pass its queryHandle ${summary.queryHandle} while it's still live, or `
     : "";
   return (
-    `[Previous ${toolName} result: ${summary.rowCount} rows, ` +
+    `[Previous ${toolName} result: ${rowsPhrase(summary)}, ` +
     `columns: [${summary.columns.join(", ")}]. ` +
     `Its rows aren't kept; ${reuse}re-run the query to see values.]`
   );

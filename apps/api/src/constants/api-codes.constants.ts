@@ -745,6 +745,15 @@ export enum ApiCode {
   PORTAL_SQL_FORBIDDEN = "PORTAL_SQL_FORBIDDEN",
   /** Postgres' `statement_timeout` fired on a portal sql_query. */
   PORTAL_SQL_TIMEOUT = "PORTAL_SQL_TIMEOUT",
+  /** #1267: a handle page's query string is invalid (offset with cursor, a
+   *  limit out of range, an offset past the saved rows). 400. */
+  PORTAL_SQL_INVALID_QUERY = "PORTAL_SQL_INVALID_QUERY",
+  /** #1267: too many pages past a result's saved rows in this window
+   *  (each re-runs the query). 429 with Retry-After. */
+  PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED = "PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED",
+  /** #1267: a handle page's cursor is malformed, or belongs to another
+   *  result (its query or order), or the handle can't continue. 400. */
+  PORTAL_SQL_HANDLE_CURSOR_INVALID = "PORTAL_SQL_HANDLE_CURSOR_INVALID",
   /** #660: the restricted reader role agent SQL runs under is missing or
    *  over-privileged, so the SQL tools refuse rather than run as the API's
    *  own role. 503. */
@@ -1122,6 +1131,10 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
   [ApiCode.VIZ_REFRESH_RATE_LIMITED]:
     "Too many refreshes in a short window. Wait a moment and try again.",
   [ApiCode.API_RATE_LIMITED]: "Too many requests. Wait a moment and try again.",
+  [ApiCode.PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED]:
+    "Table pages are loading too quickly. Wait a moment and try the page again.",
+  [ApiCode.PORTAL_SQL_HANDLE_CURSOR_INVALID]:
+    "Go back to the table's first page and page on from there.",
   [ApiCode.MAP_TILE_BUSY]:
     "The map server is busy. Tiles retry automatically after a short pause.",
   [ApiCode.MAP_TILE_RATE_LIMITED]:

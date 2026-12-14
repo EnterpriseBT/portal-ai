@@ -93,7 +93,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   transform_entity_records: 6_900, // trimmed (slice 4)
   tvm: 1_000, // trimmed (slice 5)
   var_cvar: 1_150, // trimmed (slice 5)
-  visualize_d3: 1_250, // trimmed (slice 7)
+  visualize_d3: 1_450, // #1267: the capped-result rule
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
   xirr: 700, // trimmed (slice 5)

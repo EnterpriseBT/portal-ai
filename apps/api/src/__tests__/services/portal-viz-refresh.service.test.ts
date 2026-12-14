@@ -45,7 +45,6 @@ const handleDelivery = {
     queryHandle: "qh-fresh",
     rowCount: 5000,
     schema: [{ name: "month", type: "text" }],
-    sampled: false,
     truncated: false,
     samplePeek: [],
     sql: PIPELINE.sql,

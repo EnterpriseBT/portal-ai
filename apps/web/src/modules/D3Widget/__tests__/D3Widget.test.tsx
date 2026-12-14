@@ -162,6 +162,53 @@ describe("D3WidgetUI", () => {
     expect(screen.getByText(/Loading 2,250\+ rows/)).toBeInTheDocument();
   });
 
+  // #1267: a chart of a capped result says how much it draws, once drawn.
+  describe("partial-data notice (#1267)", () => {
+    const drawn = {
+      ...uiBase,
+      loading: false,
+      totalRows: 100_000,
+      batches: [{ rows: [{ x: 1 }], seq: 0, done: true }],
+      receivedRows: 100_000,
+    };
+
+    it("says what it draws of a capped result once drawing ends", async () => {
+      const { container } = render(
+        <D3WidgetUI
+          {...drawn}
+          truncated
+          matchedCount={413_311}
+          matchedCountExact={false}
+          complete
+        />
+      );
+      expect(
+        screen.getByTestId("d3-widget-partial-notice")
+      ).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "This chart draws the first 100,000 of at least 413,311 rows."
+      );
+      await expectNoAxeViolations(container);
+    });
+
+    it("mounts the notice empty while the chart still draws", () => {
+      render(
+        <D3WidgetUI
+          {...drawn}
+          truncated
+          matchedCount={413_311}
+          complete={false}
+        />
+      );
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    });
+
+    it("has no notice for a result that wasn't capped", () => {
+      render(<D3WidgetUI {...drawn} receivedRows={2_250} complete />);
+      expect(screen.queryByTestId("d3-widget-partial-notice")).toBeNull();
+    });
+  });
+
   it("shows the true matched total, not the staged totalRows (#340)", () => {
     render(
       <D3WidgetUI
@@ -340,13 +387,16 @@ describe("D3Widget", () => {
       total: 1_250,
       offset,
       limit: 1_000,
+      range: null,
+      truncated: false,
+      continuable: false,
+      nextCursor: null,
     }));
     const content: D3BlockContent = {
       program: PROGRAM,
       queryHandle: "qh-widget",
       rowCount: 1_250,
       schema: [{ name: "id", type: "numeric" }],
-      sampled: false,
       truncated: true,
       samplePeek: [],
       sql: "SELECT id FROM t",
@@ -769,6 +819,10 @@ describe("D3Widget data alternative (#796)", () => {
       total: 0,
       offset: 0,
       limit: 1000,
+      range: null,
+      truncated: false,
+      continuable: false,
+      nextCursor: null,
     });
     render(
       <D3Widget
@@ -778,7 +832,6 @@ describe("D3Widget data alternative (#796)", () => {
           queryHandle: "qh-data",
           rowCount: 5000,
           schema: [{ name: "x", type: "numeric" }],
-          sampled: false,
           truncated: false,
           samplePeek: [],
           sql: "SELECT x FROM t",

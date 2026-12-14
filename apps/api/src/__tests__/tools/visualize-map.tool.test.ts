@@ -28,7 +28,6 @@ const handleEnvelope = {
   queryHandle: "qh-abc",
   rowCount: 5000,
   schema: [{ name: "geom", type: "geometry" }],
-  sampled: false,
   truncated: false,
   samplePeek: [{ geom: { type: "Point", coordinates: [0, 0] } }],
   sql: "SELECT geom FROM parcels",

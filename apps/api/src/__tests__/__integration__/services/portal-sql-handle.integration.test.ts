@@ -64,7 +64,7 @@ describe("Smoke B — query-handle pipeline (#85 Phase 3)", () => {
     // Envelope shape.
     expect(envelope.queryHandle).toMatch(/^qh-/);
     expect(envelope.rowCount).toBe(2_500);
-    expect(envelope.sampled).toBe(false);
+    expect(envelope).not.toHaveProperty("sampled");
     expect(envelope.schema).toHaveLength(2);
     expect(envelope.samplePeek).toHaveLength(10);
 

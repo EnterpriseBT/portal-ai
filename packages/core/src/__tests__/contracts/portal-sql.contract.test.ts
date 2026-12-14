@@ -1,11 +1,12 @@
 import {
+  QueryHandleSnapshotQuerySchema,
   QueryHandleEnvelopeFieldsSchema,
   QueryHandleEnvelopeSchema,
   WidgetRefreshResponseSchema,
 } from "../../contracts/portal-sql.contract.js";
 
 describe("QueryHandleEnvelopeSchema", () => {
-  it("accepts a non-sampled envelope", () => {
+  it("accepts an envelope", () => {
     const parsed = QueryHandleEnvelopeSchema.parse({
       queryHandle: "qh-abc123",
       rowCount: 13427,
@@ -13,28 +14,30 @@ describe("QueryHandleEnvelopeSchema", () => {
         { name: "acreage", type: "numeric" },
         { name: "assessed_value", type: "numeric" },
       ],
-      sampled: false,
       truncated: false,
       samplePeek: [],
       sql: "SELECT acreage, assessed_value FROM parcels",
     });
-    expect(parsed.sampled).toBe(false);
-    expect(parsed.sampleSize).toBeUndefined();
+    expect(parsed.rowCount).toBe(13427);
   });
 
-  it("accepts a sampled envelope with sampleSize", () => {
+  // #1267: nothing was ever sampled; a capped result is `truncated`.
+  it("carries no sampled or sampleSize field", () => {
     const parsed = QueryHandleEnvelopeSchema.parse({
       queryHandle: "qh-xyz",
-      rowCount: 1_000_000,
+      rowCount: 100_000,
       schema: [{ name: "x", type: "numeric" }],
       sampled: true,
       sampleSize: 50_000,
-      truncated: false,
-      samplePeek: [{ x: 1 }, { x: 2 }],
+      truncated: true,
+      samplePeek: [],
       sql: "SELECT x FROM huge",
     });
-    expect(parsed.sampled).toBe(true);
-    expect(parsed.sampleSize).toBe(50_000);
+    expect(parsed).not.toHaveProperty("sampled");
+    expect(parsed).not.toHaveProperty("sampleSize");
+    expect(Object.keys(QueryHandleEnvelopeFieldsSchema.shape)).not.toEqual(
+      expect.arrayContaining(["sampled"])
+    );
   });
 
   // #129: `sql` is retained for cursor-tier re-execution; streamability is
@@ -42,27 +45,13 @@ describe("QueryHandleEnvelopeSchema", () => {
   it("retains the sql for cursor-tier re-execution", () => {
     const parsed = QueryHandleEnvelopeSchema.parse({
       queryHandle: "qh-cur",
-      rowCount: 500_000,
+      rowCount: 100_000,
       schema: [{ name: "_record_id", type: "uuid" }],
-      sampled: true,
-      sampleSize: 50_000,
       truncated: true,
       samplePeek: [],
       sql: "SELECT _record_id, ts FROM big ORDER BY ts",
     });
     expect(parsed.sql).toBe("SELECT _record_id, ts FROM big ORDER BY ts");
-  });
-
-  it("rejects a sampled envelope missing sampleSize", () => {
-    const result = QueryHandleEnvelopeSchema.safeParse({
-      queryHandle: "qh-xyz",
-      rowCount: 1_000_000,
-      schema: [{ name: "x", type: "numeric" }],
-      sampled: true,
-      truncated: false,
-      samplePeek: [],
-    });
-    expect(result.success).toBe(false);
   });
 
   it("caps samplePeek at 10 rows", () => {
@@ -71,30 +60,11 @@ describe("QueryHandleEnvelopeSchema", () => {
       queryHandle: "qh-xyz",
       rowCount: 100,
       schema: [{ name: "x", type: "numeric" }],
-      sampled: false,
       truncated: false,
       samplePeek: elevenRows,
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
-// #268: the bare field object is exported separately so other contracts
-// (D3 handle blocks) can compose it via .extend() — .superRefine() makes
-// the refined export non-extendable. The split must not change the
-// refined schema's behavior (the cases above are the regression).
-describe("QueryHandleEnvelopeFieldsSchema", () => {
-  it("accepts the raw fields without the sampled⇒sampleSize refinement", () => {
-    const result = QueryHandleEnvelopeFieldsSchema.safeParse({
-      queryHandle: "qh-xyz",
-      rowCount: 1_000_000,
-      schema: [{ name: "x", type: "numeric" }],
-      sampled: true, // no sampleSize — the FIELDS schema doesn't refine
-      truncated: false,
-      samplePeek: [],
       sql: null,
     });
-    expect(result.success).toBe(true);
+    expect(result.success).toBe(false);
   });
 });
 
@@ -105,7 +75,6 @@ describe("matchedCount / matchedCountExact (#340)", () => {
     queryHandle: "qh-340",
     rowCount: 100_001,
     schema: [{ name: "x", type: "numeric" }],
-    sampled: false,
     truncated: true,
     samplePeek: [],
     sql: "SELECT x FROM big",
@@ -162,7 +131,6 @@ describe("WidgetRefreshResponseSchema (#270)", () => {
       queryHandle: "qh-refresh-1",
       rowCount: 5_000,
       schema: [{ name: "month", type: "text" }],
-      sampled: false,
       truncated: false,
       samplePeek: [],
       sql: "SELECT month, total FROM sales",
@@ -177,5 +145,31 @@ describe("WidgetRefreshResponseSchema (#270)", () => {
     expect(
       WidgetRefreshResponseSchema.safeParse({ kind: "bogus", rows: [] }).success
     ).toBe(false);
+  });
+});
+
+describe("QueryHandleSnapshotQuerySchema (#1267)", () => {
+  it("coerces the query's strings and defaults the limit", () => {
+    expect(QueryHandleSnapshotQuerySchema.parse({ offset: "200" })).toEqual({
+      offset: 200,
+      limit: 1_000,
+    });
+  });
+
+  it("takes a cursor alone", () => {
+    expect(
+      QueryHandleSnapshotQuerySchema.parse({ cursor: "abc", limit: "100" })
+    ).toEqual({ cursor: "abc", limit: 100 });
+  });
+
+  it.each([
+    ["offset with a cursor", { offset: "0", cursor: "abc" }],
+    ["a limit over 5,000", { limit: "5001" }],
+    ["a zero limit", { limit: "0" }],
+    ["a negative offset", { offset: "-1" }],
+    ["a fractional offset", { offset: "1.5" }],
+    ["an over-long cursor", { cursor: "a".repeat(4_097) }],
+  ])("refuses %s", (_label, query) => {
+    expect(QueryHandleSnapshotQuerySchema.safeParse(query).success).toBe(false);
   });
 });

@@ -57,7 +57,6 @@ const handleContent: D3BlockContent = {
   queryHandle: "qh-gate",
   rowCount: 5000,
   schema: [{ name: "x", type: "numeric" }],
-  sampled: false,
   truncated: false,
   samplePeek: [],
   sql: "SELECT x FROM t",
@@ -66,7 +65,16 @@ const handleContent: D3BlockContent = {
 beforeEach(() => {
   mockInView = true;
   pageMutate.mockReset();
-  pageMutate.mockResolvedValue({ rows: [], total: 0, offset: 0, limit: 1000 });
+  pageMutate.mockResolvedValue({
+    rows: [],
+    total: 0,
+    offset: 0,
+    limit: 1000,
+    range: null,
+    truncated: false,
+    continuable: false,
+    nextCursor: null,
+  });
   refreshMutate.mockReset();
 });
 

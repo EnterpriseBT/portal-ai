@@ -1,5 +1,6 @@
 import swaggerJsdoc from "swagger-jsdoc";
 import { z } from "zod";
+import { QueryHandleSnapshotResponseSchema } from "@portalai/core/contracts";
 
 import {
   ApiColumnSuggestionSchema,
@@ -2485,19 +2486,11 @@ const options: swaggerJsdoc.Options = {
             timestamp: { type: "integer", description: "Epoch ms" },
           },
         },
-        QueryHandleSnapshotResponse: {
-          type: "object",
-          required: ["rows", "total", "offset", "limit"],
-          properties: {
-            rows: {
-              type: "array",
-              items: { type: "object", additionalProperties: true },
-            },
-            total: { type: "integer" },
-            offset: { type: "integer" },
-            limit: { type: "integer" },
-          },
-        },
+        // #1267: generated from the core contract.
+        QueryHandleSnapshotResponse: z.toJSONSchema(
+          QueryHandleSnapshotResponseSchema,
+          JSON_SCHEMA_OPTS
+        ),
         WidgetRefreshRequest: {
           type: "object",
           required: ["messageId", "blockIndex"],
@@ -2533,7 +2526,6 @@ const options: swaggerJsdoc.Options = {
                   type: "array",
                   items: { type: "object", additionalProperties: true },
                 },
-                sampled: { type: "boolean" },
                 truncated: { type: "boolean" },
                 samplePeek: {
                   type: "array",

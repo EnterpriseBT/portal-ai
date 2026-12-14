@@ -28,7 +28,6 @@ const DATA_BEARING = {
   matchedCount: 1,
   matchedCountExact: true,
   truncated: false,
-  sampled: false,
   schema: [
     { name: "region", type: "text" },
     { name: "total", type: "numeric" },

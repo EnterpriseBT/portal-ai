@@ -122,7 +122,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
     mockResolveRecordSource.mockResolvedValue({
       rows: [{ a: 1 }, { a: 2 }],
       total: 2,
-      sampled: false,
     });
     const t = buildTool(consumption);
 
@@ -167,7 +166,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
     mockResolveRecordSource.mockResolvedValue({
       rows: [{ a: 9 }],
       total: 1,
-      sampled: false,
     });
     const t = buildTool(consumption);
 
@@ -262,7 +260,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [{ a: 1 }],
         total: 1,
-        sampled: false,
       });
       const t = buildTool(streaming, "org-1", HANDLE_PROD);
 
@@ -284,7 +281,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [{ a: 1 }],
         total: 1,
-        sampled: false,
       });
       const t = buildTool(streaming, "org-1", HANDLE_PROD, "user-7");
 
@@ -301,7 +297,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [],
         total: 0,
-        sampled: false,
       });
       mockCallWebhook.mockResolvedValue({ resultHandle: "qh-result" });
       mockGetStaged.mockResolvedValue("qh-result"); // matches what we staged
@@ -309,7 +304,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
         _organizationId: "org-1",
         rowCount: 5000,
         schema: [{ name: "x", type: "int4" }],
-        sampled: false,
         truncated: false,
         samplePeek: [],
       });
@@ -326,7 +320,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [],
         total: 0,
-        sampled: false,
       });
       mockCallWebhook.mockResolvedValue({ resultHandle: "qh-someone-elses" });
       mockGetStaged.mockResolvedValue(null); // nothing staged this session
@@ -359,7 +352,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [{ a: 1 }],
         total: 1,
-        sampled: false,
       });
       const t = buildTool(
         { mode: "bounded", maxRows: 1000, onOverflow: "error" },
@@ -379,7 +371,6 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
       mockResolveRecordSource.mockResolvedValue({
         rows: [],
         total: 0,
-        sampled: false,
       });
       const t = buildTool({ mode: "streaming" }, "org-1", { kind: "value" });
       await exec(t, { rows: [{ a: 1 }] });

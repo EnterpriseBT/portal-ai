@@ -116,6 +116,80 @@ describe("toModelView (#726)", () => {
   });
 });
 
+// #1267 (smoke): a capped handle's rowCount is the saved rows plus one, and
+// the agent read it as a display cap ("capped at 100,001 rows displayed").
+// The model sees the saved count and one sentence it can repeat instead.
+describe("toModelView of a capped query handle (#1267)", () => {
+  const envelope = (over: Record<string, unknown> = {}) => ({
+    type: "data-table",
+    queryHandle: "qh-1",
+    rowCount: 100_001,
+    matchedCount: 120_000,
+    matchedCountExact: true,
+    truncated: true,
+    schema: [{ name: "a", type: "integer" }],
+    samplePeek: [{ a: 1 }],
+    sql: "SELECT a FROM t",
+    ...over,
+  });
+
+  it("replaces rowCount with the saved count and says the table pages every row", () => {
+    const view = toModelView(envelope()) as Record<string, unknown>;
+    expect(view.rowCount).toBeUndefined();
+    expect(view.savedRows).toBe(100_000);
+    expect(view.matchedCount).toBe(120_000);
+    expect(view.truncated).toBe(true);
+    expect(view.queryHandle).toBe("qh-1");
+    expect(view.samplePeek).toEqual([{ a: 1 }]);
+    expect(view.note).toBe(
+      "The first 100,000 of 120,000 rows are saved. The user's table pages " +
+        "through every row, and says so if it can't go past the saved 100,000; " +
+        "a chart or map draws the saved 100,000. Give the total as 120,000, and " +
+        "compute any figure in SQL over the whole result."
+    );
+    expect(JSON.stringify(view)).not.toContain("100,001");
+    expect(JSON.stringify(view)).not.toContain("100001");
+  });
+
+  it("says 'at least' when the total is a lower bound", () => {
+    const view = toModelView(envelope({ matchedCountExact: false })) as Record<
+      string,
+      unknown
+    >;
+    expect(view.note).toContain("The first 100,000 of at least 120,000 rows");
+    expect(view.note).toContain("Give the total as at least 120,000");
+  });
+
+  it("says 'more than' with no total past the saved rows", () => {
+    const view = toModelView(
+      envelope({ matchedCount: 100_001, matchedCountExact: false })
+    ) as Record<string, unknown>;
+    expect(view.note).toContain("The first 100,000 of more than 100,000 rows");
+    expect(view.note).toContain("Give the total as more than 100,000");
+  });
+
+  it("leaves a result that isn't a data-table unchanged", () => {
+    const other = envelope({ type: "custom", rowCount: 500 });
+    expect(toModelView(other)).toBe(other);
+  });
+
+  it("leaves a handle that isn't truncated unchanged", () => {
+    const whole = envelope({
+      rowCount: 2_500,
+      matchedCount: 2_500,
+      truncated: false,
+    });
+    expect(toModelView(whole)).toBe(whole);
+  });
+
+  it("does not mutate the envelope the stream and persistence still get", () => {
+    const original = envelope();
+    toModelView(original);
+    expect(original.rowCount).toBe(100_001);
+    expect(original).not.toHaveProperty("note");
+  });
+});
+
 describe("wrapWithModelOutputCap (#726)", () => {
   it("runs a tool's own toModelOutput first and caps its JSON", async () => {
     const big = {

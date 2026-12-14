@@ -60,7 +60,7 @@ describe("PortalSqlHandleService.produce", () => {
       { name: "acreage", type: "numeric" },
       { name: "assessed_value", type: "integer" },
     ]);
-    expect(envelope.sampled).toBe(false);
+    expect(envelope).not.toHaveProperty("sampled");
     expect(envelope.samplePeek).toHaveLength(10);
     expect(envelope.samplePeek[0]).toEqual({
       acreage: 0.5,
@@ -120,6 +120,59 @@ describe("PortalSqlHandleService.produce", () => {
     expect(call.statementTimeoutMs).toBeUndefined();
   });
 
+  // #1267: produce stages in a total order and records it on the meta, so a
+  // later page can continue past the saved copy. Never on the envelope.
+  describe("stable order (#1267)", () => {
+    function storedMeta(): Record<string, unknown> {
+      const calls = mockRedisSet.mock.calls as unknown as Array<
+        [string, string]
+      >;
+      const metaCall = calls.find(
+        (c) => typeof c[0] === "string" && c[0].endsWith(":meta")
+      );
+      return JSON.parse(metaCall![1]) as Record<string, unknown>;
+    }
+
+    it("asks for a stable order and records the order applied", async () => {
+      const order = {
+        keys: [{ column: "x", direction: "asc", nulls: "last" }],
+        tiebreaker: "_record_id",
+      };
+      mockRunSqlQuery.mockResolvedValueOnce({
+        rows: [{ _record_id: "r1", x: 1 }],
+        appliedOrder: order,
+      });
+      const { envelope } = await PortalSqlHandleService.produce({
+        stationId: "station-1",
+        organizationId: "org-1",
+        userId: "user-1",
+        sql: "SELECT _record_id, x FROM t ORDER BY x",
+      });
+      const call = (
+        mockRunSqlQuery.mock.calls as unknown as Array<
+          [{ stableOrder?: boolean }]
+        >
+      )[0]![0];
+      expect(call.stableOrder).toBe(true);
+      expect(storedMeta()._order).toEqual(order);
+      expect(envelope).not.toHaveProperty("_order");
+    });
+
+    it("records a null order when the query's order can't be continued", async () => {
+      mockRunSqlQuery.mockResolvedValueOnce({
+        rows: [{ x: 1 }],
+        appliedOrder: null,
+      });
+      await PortalSqlHandleService.produce({
+        stationId: "station-1",
+        organizationId: "org-1",
+        userId: "user-1",
+        sql: "SELECT x FROM t ORDER BY x * 2",
+      });
+      expect(storedMeta()._order).toBeNull();
+    });
+  });
+
   // #129 slice 2: the stored meta carries station/org (internal) so the
   // cursor tier can re-execute `sql` via PortalSqlService. They are NOT on
   // the agent-facing envelope.
@@ -146,7 +199,8 @@ describe("PortalSqlHandleService.produce", () => {
     expect(stored._organizationId).toBe("org-9");
   });
 
-  it("marks the envelope sampled when rowCount > SAMPLING_THRESHOLD", async () => {
+  // #1267: a result is never sampled; under the cap every row is staged.
+  it("stages every row of a 60,000-row result, unsampled and untruncated", async () => {
     const rows = Array.from({ length: 60_000 }, (_, i) => ({ x: i }));
     mockRunSqlQuery.mockResolvedValueOnce({ rows });
 
@@ -157,8 +211,10 @@ describe("PortalSqlHandleService.produce", () => {
       sql: "SELECT x FROM huge",
     });
 
-    expect(envelope.sampled).toBe(true);
-    expect(envelope.sampleSize).toBeGreaterThan(0);
+    expect(envelope).not.toHaveProperty("sampled");
+    expect(envelope).not.toHaveProperty("sampleSize");
+    expect(envelope.rowCount).toBe(60_000);
+    expect(envelope.truncated).toBe(false);
   });
 
   it("writes meta + batches to Redis and publishes data + complete events", async () => {
@@ -248,7 +304,6 @@ describe("PortalSqlHandleService.getSnapshot", () => {
       queryHandle: "qh-x",
       rowCount: 1_500,
       schema: [],
-      sampled: false,
       truncated: false,
       samplePeek: [],
     });
@@ -284,7 +339,6 @@ describe("PortalSqlHandleService.getSnapshot", () => {
         queryHandle: "qh-x",
         rowCount: 10_000,
         schema: [],
-        sampled: false,
         truncated: false,
         samplePeek: [],
       })
@@ -314,7 +368,6 @@ describe("PortalSqlHandleService.streamHandle", () => {
       { name: "id", type: "integer" },
       { name: "ts", type: "integer" },
     ],
-    sampled: false,
     truncated: false,
     samplePeek: [],
     sql: "SELECT id, ts FROM t",
@@ -458,7 +511,6 @@ describe("handle re-execution (#667 — a commented handle query in every wrappe
         { name: "d", type: "date" },
         { name: "r", type: "numeric" },
       ],
-      sampled: false,
       truncated: false,
       samplePeek: [],
       sql: "SELECT _record_id, d, r FROM parcels -- note",
@@ -701,5 +753,198 @@ describe("PortalSqlHandleService.authorizeToolRead (#1038)", () => {
         explainSqlQuery: explainOk() as never,
       })
     ).rejects.toMatchObject({ code: ApiCode.READ_HANDLE_EXPIRED });
+  });
+});
+
+// ── getPage (#1267) ─────────────────────────────────────────────────
+
+describe("PortalSqlHandleService.getPage (#1267)", () => {
+  type Row = { _record_id: string; n: number };
+  const ORDER = {
+    keys: [{ column: "n", direction: "asc" as const, nulls: "last" as const }],
+    tiebreaker: "_record_id" as const,
+  };
+  // A saved copy of 5 rows (n = 0..4) of a 12-row result.
+  const SAVED: Row[] = Array.from({ length: 5 }, (_, i) => ({
+    _record_id: `r${i}`,
+    n: i,
+  }));
+  const META = {
+    queryHandle: "qh-p",
+    rowCount: 6,
+    matchedCount: 12,
+    matchedCountExact: true,
+    schema: [],
+    truncated: true,
+    samplePeek: [],
+    sql: "SELECT _record_id, n FROM t ORDER BY n",
+    _stationId: "st-1",
+    _organizationId: "org-1",
+    _userId: "user-1",
+    _order: ORDER,
+    _savedCount: 5,
+  };
+
+  function stageInRedis(meta: Record<string, unknown> = META): void {
+    mockRedisGet.mockImplementation(async (key: string) => {
+      if (key.endsWith(":meta")) return JSON.stringify(meta);
+      if (key.endsWith(":batches:0")) return JSON.stringify(SAVED);
+      return null;
+    });
+  }
+
+  /** The query re-run: rows n = 5..11, as Postgres would return after
+   *  the cursor, honouring the LIMIT. */
+  function continuation(): void {
+    mockRunSqlQuery.mockImplementation(async (...args: unknown[]) => {
+      const { sql } = args[0] as { sql: string };
+      const after = Number(/"n" > '(\d+)'/.exec(sql)?.[1]);
+      const limit = Number(/LIMIT (\d+)$/.exec(sql)?.[1]);
+      const rows: Row[] = [];
+      for (let n = after + 1; n < 12 && rows.length < limit; n++) {
+        rows.push({ _record_id: `r${n}`, n });
+      }
+      return { rows };
+    });
+  }
+
+  async function page(req: {
+    offset?: number;
+    cursor?: string;
+    limit: number;
+  }) {
+    const meta = await PortalSqlHandleService.getMeta("qh-p");
+    return PortalSqlHandleService.getPage("qh-p", meta, req);
+  }
+
+  it("serves a page within the saved copy without re-running the query", async () => {
+    stageInRedis();
+    const res = await page({ offset: 0, limit: 3 });
+    expect(res.rows.map((r) => r.n)).toEqual([0, 1, 2]);
+    expect(res).toMatchObject({
+      total: 5,
+      offset: 0,
+      range: { from: 1, to: 3 },
+      truncated: true,
+      matchedCount: 12,
+      matchedCountExact: true,
+      continuable: true,
+      nextCursor: null,
+    });
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+  });
+
+  it("fills a page that crosses the saved copy's end from the query, as the handle's user", async () => {
+    stageInRedis();
+    continuation();
+    const res = await page({ offset: 3, limit: 4 });
+    expect(res.rows.map((r) => r.n)).toEqual([3, 4, 5, 6]);
+    expect(res.range).toEqual({ from: 4, to: 7 });
+    expect(res.nextCursor).toEqual(expect.any(String));
+    const call = (
+      mockRunSqlQuery.mock.calls as unknown as Array<
+        [{ sql: string; userId: string; stationId: string }]
+      >
+    )[0]![0];
+    expect(call.userId).toBe("user-1");
+    expect(call.stationId).toBe("st-1");
+    expect(call.sql).toContain(`ORDER BY "n" ASC NULLS LAST, "_record_id" ASC`);
+  });
+
+  it("pages on by cursor to the last row, each row once", async () => {
+    stageInRedis();
+    continuation();
+    const seen: number[] = [];
+    let res = await page({ offset: 0, limit: 5 });
+    seen.push(...res.rows.map((r) => Number(r.n)));
+    expect(res.nextCursor).toEqual(expect.any(String));
+    while (res.nextCursor) {
+      res = await page({ cursor: res.nextCursor, limit: 5 });
+      seen.push(...res.rows.map((r) => Number(r.n)));
+    }
+    expect(seen).toEqual(Array.from({ length: 12 }, (_, i) => i));
+    expect(res.range).toEqual({ from: 11, to: 12 });
+  });
+
+  it("has no next page within the saved copy of an untruncated result", async () => {
+    stageInRedis({ ...META, truncated: false, rowCount: 5, matchedCount: 5 });
+    const res = await page({ offset: 0, limit: 10 });
+    expect(res.rows).toHaveLength(5);
+    expect(res.continuable).toBe(false);
+    expect(res.nextCursor).toBeNull();
+  });
+
+  it.each([
+    ["no order recorded", { _order: null }],
+    ["a handle staged before #1267", { _order: undefined }],
+    ["no query to re-run", { sql: null }],
+  ])("isn't continuable with %s, and refuses a cursor", async (_l, patch) => {
+    stageInRedis({ ...META, ...patch });
+    const res = await page({ offset: 0, limit: 10 });
+    expect(res.rows).toHaveLength(5);
+    expect(res.continuable).toBe(false);
+    expect(res.nextCursor).toBeNull();
+    expect(mockRunSqlQuery).not.toHaveBeenCalled();
+    await expect(page({ cursor: "abc", limit: 5 })).rejects.toMatchObject({
+      status: 400,
+      code: ApiCode.PORTAL_SQL_HANDLE_CURSOR_INVALID,
+    });
+  });
+
+  it("refuses an offset past the saved copy", async () => {
+    stageInRedis();
+    await expect(page({ offset: 6, limit: 5 })).rejects.toMatchObject({
+      status: 400,
+      code: ApiCode.PORTAL_SQL_INVALID_QUERY,
+    });
+  });
+
+  it("refuses a cursor for another result", async () => {
+    stageInRedis();
+    continuation();
+    const first = await page({ offset: 0, limit: 5 });
+    stageInRedis({
+      ...META,
+      sql: "SELECT _record_id, n FROM other ORDER BY n",
+    });
+    await expect(
+      page({ cursor: first.nextCursor!, limit: 5 })
+    ).rejects.toMatchObject({
+      status: 400,
+      code: ApiCode.PORTAL_SQL_HANDLE_CURSOR_INVALID,
+    });
+  });
+
+  it("says which pages re-run the query", async () => {
+    stageInRedis();
+    const meta = await PortalSqlHandleService.getMeta("qh-p");
+    expect(
+      PortalSqlHandleService.pageRerunsQuery(meta, { offset: 0, limit: 5 })
+    ).toBe(false);
+    expect(
+      PortalSqlHandleService.pageRerunsQuery(meta, { offset: 3, limit: 5 })
+    ).toBe(true);
+    expect(
+      PortalSqlHandleService.pageRerunsQuery(meta, { cursor: "x", limit: 5 })
+    ).toBe(true);
+  });
+
+  it("records the saved row count when it stages", async () => {
+    mockRunSqlQuery.mockResolvedValueOnce({
+      rows: [{ x: 1 }, { x: 2 }],
+      truncated: true,
+      totalCount: 3,
+      appliedOrder: null,
+    });
+    await PortalSqlHandleService.produce({
+      stationId: "s",
+      organizationId: "o",
+      userId: "u",
+      sql: "SELECT x FROM t",
+    });
+    const metaCall = (
+      mockRedisSet.mock.calls as unknown as Array<[string, string]>
+    ).find((c) => c[0].endsWith(":meta"));
+    expect(JSON.parse(metaCall![1])._savedCount).toBe(2);
   });
 });

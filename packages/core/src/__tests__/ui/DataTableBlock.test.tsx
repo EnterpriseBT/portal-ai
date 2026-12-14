@@ -341,6 +341,105 @@ describe("DataTableBlock paging mode (#796)", () => {
     );
   });
 
+  // #1267: past the saved rows a page is reached only by Next.
+  it("reads 'of at least' when the total is a lower bound", () => {
+    render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={paging({ total: 150_000, totalIsLowerBound: true })}
+      />
+    );
+    expect(screen.getByText("11–20 of at least 150,000")).toBeInTheDocument();
+  });
+
+  // #1267 adversarial walk: past the saved rows pages are reached only by
+  // Next, so the furthest a jump can go is the last saved page. Row 100,001
+  // was otherwise 1,000 Next clicks away.
+  it("jumps to the last saved page when the final page lies past them", async () => {
+    const user = userEvent.setup();
+    const p = paging({ total: 1234, page: 0, sequentialFrom: 50 });
+    const { container } = render(
+      <DataTableBlock label="Data" columns={columns} rows={page} paging={p} />
+    );
+    expect(
+      screen.queryByRole("button", { name: "Go to last page" })
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Go to last saved page" })
+    );
+    expect(p.onPageChange).toHaveBeenCalledWith(49);
+    await expectNoAxeViolations(container);
+  });
+
+  it("disables Last saved page on or past it", () => {
+    render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={paging({ total: 1234, page: 49, sequentialFrom: 50 })}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: "Go to last saved page" })
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: /next page/i })).toBeEnabled();
+  });
+
+  it("keeps Last when every page can be jumped to", () => {
+    render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={paging({ total: 1234, sequentialFrom: 200 })}
+      />
+    );
+    expect(screen.getByRole("button", { name: /last page/i })).toBeEnabled();
+  });
+
+  it("disables Next when the parent says there is no next page", () => {
+    render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={paging({ hasNext: false })}
+      />
+    );
+    expect(screen.getByRole("button", { name: /next page/i })).toBeDisabled();
+  });
+
+  it("enables Next past a lower-bound total when the parent has a next page", async () => {
+    const user = userEvent.setup();
+    const p = paging({
+      total: 20,
+      page: 1,
+      rowsPerPage: 10,
+      totalIsLowerBound: true,
+      hasNext: true,
+    });
+    render(
+      <DataTableBlock label="Data" columns={columns} rows={page} paging={p} />
+    );
+    await user.click(screen.getByRole("button", { name: /next page/i }));
+    expect(p.onPageChange).toHaveBeenCalledWith(2);
+  });
+
+  it("has no axe violations with a lower-bound total and no Last", async () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Data"
+        columns={columns}
+        rows={page}
+        paging={paging({ totalIsLowerBound: true, sequentialFrom: 1 })}
+      />
+    );
+    await expectNoAxeViolations(container);
+  });
+
   it("keeps client search and sort without paging", () => {
     render(<DataTableBlock label="Data" columns={columns} rows={page} />);
     expect(screen.getByTestId("table-search")).toBeInTheDocument();

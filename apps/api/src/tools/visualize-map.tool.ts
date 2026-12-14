@@ -11,6 +11,7 @@ import { SEQUENTIAL_PALETTE } from "@portalai/core/constants";
 
 import { Tool } from "../types/tools.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 import { resolveSqlDelivery as defaultResolveSqlDelivery } from "./result-sink.js";
 import {
   geometryColumnsFromSpec,
@@ -116,7 +117,8 @@ export class VisualizeMapTool extends Tool<typeof InputSchema> {
   slug = "visualize_map";
   name = "Visualize (Map)";
   description =
-    "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT.";
+    "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT. " +
+    CAPPED_RESULT_RULE;
 
   get schema() {
     return InputSchema;

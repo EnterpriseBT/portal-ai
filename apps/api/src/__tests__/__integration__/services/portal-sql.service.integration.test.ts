@@ -39,6 +39,8 @@ import {
   openSqlSession,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
+import { PortalSqlHandleService } from "../../../services/portal-sql-handle.service.js";
+import { getRedisClient } from "../../../utils/redis.util.js";
 import { environment } from "../../../environment.js";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
@@ -904,6 +906,332 @@ describe("PortalSqlService integration tests", () => {
       expect((res as { exactTotal?: number | null }).exactTotal).toBe(7);
       // The probe still caps at rowCap+1 = 4; the exact count is the truth.
       expect("totalCount" in res ? res.totalCount : undefined).toBe(4);
+    });
+
+    // #1267: a handle is staged in a total order — the query's own ORDER BY
+    // read as output columns, then the unique `_record_id`/`id` — so rows past
+    // the saved copy can be continued by keyset with none repeated or skipped.
+    describe("stableOrder (#1267)", () => {
+      type Ordered = {
+        appliedOrder?: {
+          keys: Array<{ column: string; direction: string; nulls: string }>;
+          tiebreaker: string;
+        } | null;
+      };
+      const rowsOf = (res: unknown) =>
+        (res as { rows?: Record<string, unknown>[] }).rows ?? [];
+
+      it("appends the tiebreaker to the query's order and records it", async () => {
+        // Two contacts per age (30, 30, 32, 32, …), so only the tiebreaker
+        // orders within an age.
+        await seedContacts(8, 30);
+        await (db as ReturnType<typeof drizzle>).execute(
+          sql.raw(
+            `UPDATE "er__${contactsEntityId}" SET "c_age" = "c_age" - ("c_age"::int % 2)`
+          )
+        );
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" DESC`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 5,
+        });
+        expect((res as Ordered).appliedOrder).toEqual({
+          keys: [{ column: "c_age", direction: "desc", nulls: "first" }],
+          tiebreaker: "_record_id",
+        });
+        const rows = rowsOf(res);
+        const expected = [...rows].sort(
+          (a, b) =>
+            Number(b.c_age) - Number(a.c_age) ||
+            // A uuid sorts as its bytes: lowercase hex compares the same.
+            (String(a._record_id) < String(b._record_id) ? -1 : 1)
+        );
+        expect(rows.map((r) => r._record_id)).toEqual(
+          expected.map((r) => r._record_id)
+        );
+        expect(rows.map((r) => Number(r.c_age))).toEqual([36, 36, 34, 34, 32]);
+        // The cap still probes one row past it.
+        expect("totalCount" in res ? res.totalCount : undefined).toBe(6);
+      });
+
+      it("orders by the tiebreaker alone when the query has no ORDER BY", async () => {
+        await seedContacts(6);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id", "c_email" FROM contacts`,
+          stationId,
+          organizationId: orgId,
+          stableOrder: true,
+          rowCap: 10,
+        });
+        expect((res as Ordered).appliedOrder).toEqual({
+          keys: [],
+          tiebreaker: "_record_id",
+        });
+        const ids = rowsOf(res).map((r) => String(r._record_id));
+        expect(ids).toEqual(
+          [...ids].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        );
+      });
+
+      it.each([
+        [
+          "an expression order",
+          `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" * 2`,
+        ],
+        [
+          "a top-level LIMIT",
+          `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age" LIMIT 3`,
+        ],
+        [
+          "no tiebreaker column",
+          `SELECT "c_email", "c_age" FROM contacts ORDER BY "c_age"`,
+        ],
+        ["an aggregate", `SELECT count(*) AS n FROM contacts`],
+        // #1267 review: a join or a union can repeat a row's _record_id.
+        [
+          "a join",
+          `SELECT a."_record_id", b."c_email" AS other FROM contacts a JOIN contacts b ON b."c_age" >= a."c_age" ORDER BY a."c_age"`,
+        ],
+        [
+          "a union",
+          `SELECT "_record_id", "c_age" FROM contacts UNION ALL SELECT "_record_id", "c_age" FROM contacts`,
+        ],
+        // A value a cursor can't carry as it sorted.
+        [
+          "a json key",
+          `SELECT "_record_id", jsonb_build_object('a', "c_age") AS j FROM contacts ORDER BY j`,
+        ],
+      ])(
+        "records no order for %s and runs the query as written",
+        async (_label, query) => {
+          await seedContacts(4, 20);
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: 10,
+          });
+          expect((res as Ordered).appliedOrder).toBeNull();
+          expect(rowsOf(res).length).toBeGreaterThan(0);
+        }
+      );
+
+      // #1267: page a handle across its saved copy's end and on to the last
+      // row. The saved copy is staged as `produce` stages it, at a cap of 5,
+      // into real Redis; pages past it re-run against Postgres.
+      describe("paging past the saved copy", () => {
+        const SAVED = 5;
+
+        async function stageHandle(query: string): Promise<string> {
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: SAVED,
+          });
+          const order = (res as Ordered).appliedOrder;
+          expect(order).not.toBeNull();
+          const rows = rowsOf(res);
+          expect(rows).toHaveLength(SAVED);
+          const handleId = `qh-${generateId()}`;
+          const redis = getRedisClient();
+          const meta = {
+            queryHandle: handleId,
+            rowCount: SAVED + 1,
+            schema: [],
+            truncated: true,
+            samplePeek: [],
+            sql: query,
+            _stationId: stationId,
+            _organizationId: orgId,
+            _userId: userId,
+            _order: order,
+            _savedCount: SAVED,
+          };
+          await redis.set(
+            `portal-sql:handle:${handleId}:meta`,
+            JSON.stringify(meta),
+            "EX",
+            600
+          );
+          await redis.set(
+            `portal-sql:handle:${handleId}:batches:0`,
+            JSON.stringify(rows),
+            "EX",
+            600
+          );
+          return handleId;
+        }
+
+        async function page(
+          handleId: string,
+          req: { offset?: number; cursor?: string; limit: number }
+        ) {
+          const meta = await PortalSqlHandleService.getMeta(handleId);
+          return PortalSqlHandleService.getPage(handleId, meta, req);
+        }
+
+        /** Every row's id, in the order the whole result sorts. */
+        async function wholeResult(query: string): Promise<string[]> {
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: 1_000,
+          });
+          return rowsOf(res).map((r) => String(r._record_id));
+        }
+
+        async function walk(handleId: string, limit: number) {
+          const ids: string[] = [];
+          let res = await page(handleId, { offset: 0, limit });
+          ids.push(...res.rows.map((r) => String(r._record_id)));
+          while (res.rows.length > 0 && !res.nextCursor) {
+            if (res.offset + res.rows.length >= SAVED) break;
+            res = await page(handleId, {
+              offset: res.offset + res.rows.length,
+              limit,
+            });
+            ids.push(...res.rows.map((r) => String(r._record_id)));
+          }
+          while (res.nextCursor) {
+            res = await page(handleId, { cursor: res.nextCursor, limit });
+            ids.push(...res.rows.map((r) => String(r._record_id)));
+          }
+          return ids;
+        }
+
+        async function setAges(ages: Array<number | null>): Promise<void> {
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          const ids = (await dbTyped.execute(
+            sql.raw(
+              `SELECT "entity_record_id" AS id FROM "er__${contactsEntityId}" ORDER BY "source_id"`
+            )
+          )) as unknown as Array<{ id: string }>;
+          for (let i = 0; i < ids.length; i++) {
+            const age = ages[i % ages.length];
+            await dbTyped.execute(
+              sql`UPDATE ${sql.raw(`"er__${contactsEntityId}"`)} SET "c_age" = ${age} WHERE "entity_record_id" = ${ids[i]!.id}`
+            );
+          }
+        }
+
+        it.each([
+          [`ORDER BY "c_age"`, 3],
+          [`ORDER BY "c_age" DESC`, 4],
+          [`ORDER BY "c_age" ASC NULLS FIRST`, 2],
+          [`ORDER BY "c_age" DESC NULLS LAST`, 5],
+          [`ORDER BY 2 DESC, "c_email"`, 3],
+          [``, 4],
+        ])(
+          "%s: every row exactly once, in the whole result's order",
+          async (orderBy, limit) => {
+            await seedContacts(13, 20);
+            // Ties and nulls on both sides of the saved copy's end.
+            await setAges([30, null, 31, 30, 32, null, 31]);
+            const query = `SELECT "_record_id", "c_age", "c_email" FROM contacts ${orderBy}`;
+            const handleId = await stageHandle(query);
+            expect(await walk(handleId, limit)).toEqual(
+              await wholeResult(query)
+            );
+          }
+        );
+
+        // #1267 review: a timestamp key pages at full precision. Every row
+        // falls in the same millisecond, apart only by microseconds, which a
+        // JS Date would drop: the driver returns timestamps as exact text.
+        it("pages a microsecond timestamp order: every row exactly once", async () => {
+          await seedContacts(13, 20);
+          const query =
+            `SELECT "_record_id", ` +
+            `(TIMESTAMPTZ '2026-01-01 00:00:00.123' + "c_age" * INTERVAL '1 microsecond') AS at ` +
+            `FROM contacts ORDER BY at`;
+          const res = await portalSql.runSqlQuery({
+            userId,
+            sql: query,
+            stationId,
+            organizationId: orgId,
+            stableOrder: true,
+            rowCap: SAVED,
+          });
+          expect((res as Ordered).appliedOrder?.keys).toEqual([
+            { column: "at", direction: "asc", nulls: "last" },
+          ]);
+          const handleId = await stageHandle(query);
+          const ids = await walk(handleId, 3);
+          expect(ids).toHaveLength(13);
+          expect(new Set(ids).size).toBe(13);
+          expect(ids).toEqual(await wholeResult(query));
+        });
+
+        it("shows rows inserted ahead of the cursor, never repeats a row", async () => {
+          await seedContacts(10, 20); // ages 20..29
+          const query = `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age"`;
+          const handleId = await stageHandle(query);
+          const first = await page(handleId, { offset: 0, limit: 7 });
+          expect(first.rows.map((r) => Number(r.c_age))).toEqual([
+            20, 21, 22, 23, 24, 25, 26,
+          ]);
+          // Between pages: one row behind the cursor, one ahead.
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          for (const [age, src] of [
+            [21, "late-behind"],
+            [28, "late-ahead"],
+          ] as const) {
+            const id = generateId();
+            await insertEntityRecord(contactsEntityId, id, src);
+            await dbTyped.execute(
+              sql`INSERT INTO ${sql.raw(`"er__${contactsEntityId}"`)} ("entity_record_id", "organization_id", "synced_at", "is_valid", "source_id", "c_email", "c_age") VALUES (${id}, ${orgId}, ${Date.now()}, true, ${src}, ${`${src}@x.co`}, ${age})`
+            );
+          }
+          const rest = await page(handleId, {
+            cursor: first.nextCursor!,
+            limit: 10,
+          });
+          const ages = rest.rows.map((r) => Number(r.c_age));
+          expect(ages).toEqual([27, 28, 28, 29]);
+          expect(rest.nextCursor).toBeNull();
+          const seen = [...first.rows, ...rest.rows].map((r) => r._record_id);
+          expect(new Set(seen).size).toBe(seen.length);
+        });
+
+        it("refuses the next page once the reader loses the view", async () => {
+          await seedContacts(8, 20);
+          const query = `SELECT "_record_id", "c_age" FROM contacts ORDER BY "c_age"`;
+          const handleId = await stageHandle(query);
+          const first = await page(handleId, { offset: 0, limit: SAVED });
+          expect(first.nextCursor).toEqual(expect.any(String));
+          const dbTyped = db as ReturnType<typeof drizzle>;
+          await dbTyped.execute(
+            sql`UPDATE ${schema.curatedViews} SET deleted = ${Date.now()} WHERE id = ${contactsViewId}`
+          );
+          singletonStatementCache.clear();
+          await expect(
+            page(handleId, { cursor: first.nextCursor!, limit: SAVED })
+          ).rejects.toBeDefined();
+        });
+      });
+
+      it("leaves the response unchanged without stableOrder", async () => {
+        await seedContacts(3);
+        const res = await portalSql.runSqlQuery({
+          userId,
+          sql: `SELECT "_record_id" FROM contacts`,
+          stationId,
+          organizationId: orgId,
+        });
+        expect(res).not.toHaveProperty("appliedOrder");
+      });
     });
 
     it("#340: omitting computeExactTotal yields no exactTotal", async () => {

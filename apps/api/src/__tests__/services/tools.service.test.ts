@@ -2137,7 +2137,7 @@ describe("agent prompt prefix budget (#1232)", () => {
     },
     {
       tool: "display_entity_records",
-      kept: "the table lists the first 5,000",
+      kept: "from `matchedCount` when `truncated`",
       removed: "Showing all 10,254 asteroids",
     },
     {

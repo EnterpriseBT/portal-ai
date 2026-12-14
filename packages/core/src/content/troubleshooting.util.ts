@@ -74,6 +74,29 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "I only see some of my rows",
+    cause:
+      "A large result keeps a copy of its first 100,000 rows to page and draw from. A chart or map draws only that copy. A table pages past it, but not for every result: one that combines data (a join, or several queries in one), one sorted by a calculation, one with its own row limit, or one from a custom tool stops at the copy. When anything shows only part of a result, it says so with the true total.",
+    fix: "In a table, use Next to keep paging past the first 100,000 rows. If the table says the rest can't be paged, or a chart or map shows only part of the result, ask the assistant for a narrower question (a filter or a shorter date range) or a summary: counts, totals and averages are worked out over every row, not just the ones shown.",
+    related: [
+      {
+        surface: "faq",
+        title:
+          "Why do some results appear inline and others as a separate streamed table?",
+      },
+      { surface: "glossary", title: "Query Handle" },
+    ],
+    aliases: [
+      "missing rows",
+      "only 100,000",
+      "rows cut off",
+      "table stops paging",
+      "chart missing data",
+      "map missing features",
+      "partial result",
+    ],
+  },
+  {
     symptom: "A sync or import job failed",
     cause:
       "The job couldn't finish reading from the source: the source was unreachable, its sign-in expired, or its columns changed since the connector was set up.",

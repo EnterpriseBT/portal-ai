@@ -55,7 +55,6 @@ describe("sqlQueryProcessor (#130 E1a)", () => {
       queryHandle: "qh-abc",
       rowCount: 1,
       schema: [{ name: "total", type: "int8" }],
-      sampled: false,
       truncated: false,
       samplePeek: [{ total: 5_000_000 }],
       sql: 'SELECT COUNT(*) AS total FROM "contacts"',

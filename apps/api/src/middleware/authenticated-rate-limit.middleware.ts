@@ -36,11 +36,12 @@ import { createLogger } from "../utils/logger.util.js";
 const logger = createLogger({ module: "authenticated-rate-limit" });
 
 /** Which per-user window a request counts in (#705). */
-export type AuthRateLimitBucket = "api" | "tiles";
+export type AuthRateLimitBucket = "api" | "tiles" | "handle-pages";
 
 const BUCKET_KEY_PREFIX: Record<AuthRateLimitBucket, string> = {
   api: "authed",
   tiles: "authed-tiles",
+  "handle-pages": "authed-handle-pages",
 };
 
 // Tiles have their own code so a map session's 429s log as expected
@@ -48,11 +49,13 @@ const BUCKET_KEY_PREFIX: Record<AuthRateLimitBucket, string> = {
 const BUCKET_CODE: Record<AuthRateLimitBucket, ApiCode> = {
   api: ApiCode.API_RATE_LIMITED,
   tiles: ApiCode.MAP_TILE_RATE_LIMITED,
+  "handle-pages": ApiCode.PORTAL_SQL_HANDLE_PAGE_RATE_LIMITED,
 };
 
 const BUCKET_REFUSAL: Record<AuthRateLimitBucket, string> = {
   api: "Too many requests.",
   tiles: "Too many map tile requests.",
+  "handle-pages": "Too many table page requests.",
 };
 
 /** Per-user fixed-window limiter. `limitPerMinute` comes from

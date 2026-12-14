@@ -425,7 +425,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Query Handle",
     category: GlossaryCategory.Analytics,
     definition:
-      "A lightweight reference to a result set that's too large to show inline. Small results come back in the message directly; larger ones return a handle, and the full rows stream into the table or chart without the assistant having to read them all. Either way you see every row.",
+      "A lightweight reference to a result set that's too large to show inline. Small results come back in the message directly; larger ones return a handle, and the full rows stream into the table or chart without the assistant having to read them all. A table pages through every row; a chart or map draws at most the first 100,000 and says how many there are in all.",
     example:
       "Asking for every order returns a query handle — the table loads all rows, while the assistant only keeps a small preview for follow-up questions.",
     relatedTerms: ["Portal Result"],

@@ -177,7 +177,7 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "sql_query",
       description:
-        "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context. Aggregates and analysis see every row, but the table lists at most 5,000 and says so: never tell the user they can see every row, or state a total as the number listed. **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).",
+        "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. A result over 100,000 rows comes back `truncated` with its true `matchedCount`; never compute a figure from the returned rows: count, sum or average in SQL over the whole result. **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).",
       parameterSchema: objectSchema(
         {
           sql: stringField("The SQL query to execute"),
@@ -205,7 +205,7 @@ const DATA_QUERY_PACK: BuiltinToolpackSpec = {
     {
       name: "display_entity_records",
       description:
-        "Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. The table lists at most 5,000 rows and says so; analysis still sees every row, so never claim the user can see them all, or state a total as the number listed. Returns `{queryHandle, rowCount, schema, samplePeek}`. Acknowledge the count in one sentence ('Found 5,402 parcels.', or 'Found 10,254 asteroids; the table lists the first 5,000.' over the limit), then stop. For filters, joins, aggregations or derived columns, use `sql_query`.",
+        "Render every record of an entity as one live table for the user. Use it whenever the user asks to show, display, list or see an entity, whatever its size: the rows stage through a query handle and the table hydrates itself, so don't paginate or sample. The table pages through the rows and says when it can't reach the last one. Returns `{queryHandle, rowCount, schema, samplePeek}`. A result over 100,000 rows comes back `truncated` with its true `matchedCount`; never compute a figure from the returned rows: count, sum or average in SQL over the whole result. Acknowledge the count in one sentence ('Found 5,402 parcels.', from `matchedCount` when `truncated`), then stop. For filters, joins, aggregations or derived columns, use `sql_query`.",
       parameterSchema: objectSchema(
         {
           entityKey: stringField(
@@ -245,7 +245,7 @@ const VISUALIZE_PACK: BuiltinToolpackSpec = {
     {
       name: "visualize_d3",
       description:
-        "Render an interactive D3 visualization from a SQL query. Describe the chart you want in `instruction` (type, encodings, emphasis) — the render program is generated for you. Charts use the theme's accessible palette and label their series; you don't choose colours. Do not add a LIMIT; result size is handled automatically (rows stream to the widget via a handle when large). Each call charges 80 usage units from the organization's expensive allocation — the heaviest single charge in the catalog; prefer one well-specified call over iterating.",
+        "Render an interactive D3 visualization from a SQL query. Describe the chart you want in `instruction` (type, encodings, emphasis) — the render program is generated for you. Charts use the theme's accessible palette and label their series; you don't choose colours. Do not add a LIMIT; result size is handled automatically (rows stream to the widget via a handle when large). A result over 100,000 rows comes back `truncated` with its true `matchedCount`; never compute a figure from the returned rows: count, sum or average in SQL over the whole result. Each call charges 80 usage units from the organization's expensive allocation — the heaviest single charge in the catalog; prefer one well-specified call over iterating.",
       parameterSchema: objectSchema(
         {
           sql: stringField("The SQL query whose rows feed the visualization"),
@@ -286,7 +286,7 @@ const GIS_PACK: BuiltinToolpackSpec = {
     {
       name: "visualize_map",
       description:
-        "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT.",
+        "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT. A result over 100,000 rows comes back `truncated` with its true `matchedCount`; never compute a figure from the returned rows: count, sum or average in SQL over the whole result.",
       parameterSchema: objectSchema(
         {
           sql: stringField(

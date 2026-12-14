@@ -34,7 +34,6 @@ beforeEach(() => {
       rowCount: 3,
       schema: [{ name: "c_name", type: "text" }],
       samplePeek: [{ c_name: "Acme" }],
-      sampled: false,
       sql: 'SELECT * FROM "contacts"',
     },
   });

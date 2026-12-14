@@ -430,6 +430,28 @@ describe("MapWidgetUI", () => {
     expect(screen.getByTestId("map-widget-cap-notice")).toHaveTextContent(
       /first .* of .* features/i
     );
+    // #1267: through the shared notice, announced once.
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((el) =>
+          /first 10,000 of 10,001 features/.test(el.textContent ?? "")
+        )
+    ).toBe(true);
+  });
+
+  it("reserves an empty notice line on an inline map that isn't capped (#1267)", () => {
+    render(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={pointsSpec}
+        rows={[{ lat: 1, lng: 2 }]}
+        mode="light"
+      />
+    );
+    expect(screen.getByTestId("map-widget-cap-notice")).not.toHaveTextContent(
+      /features/
+    );
   });
 
   it("renders a vector-tile map + zoom-simplified / partial / timeout notices (rows 2-4)", () => {
@@ -1405,7 +1427,12 @@ describe("MapWidget keyboard inspection (#796)", () => {
     act(() => lastMap().emit("idle"));
     expect(screen.queryByText("2 features in view")).not.toBeInTheDocument();
     act(() => jest.advanceTimersByTime(500));
-    expect(screen.getByRole("status")).toHaveTextContent("2 features in view");
+    // #1267: the map also reserves an (empty) partial-data status line.
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((el) => el.textContent === "2 features in view")
+    ).toBe(true);
   });
 
   // #796 review: only a keyboard close hands focus back to the list.
@@ -1447,7 +1474,11 @@ describe("MapWidget keyboard inspection (#796)", () => {
     act(() => lastMap().emit("moveend")); // fitBounds on load
     act(() => lastMap().emit("idle"));
     act(() => jest.advanceTimersByTime(500));
-    expect(screen.getByRole("status")).not.toHaveTextContent(/in view/);
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((el) => /in view/.test(el.textContent ?? ""))
+    ).toBe(false);
   });
 
   // #796 review: a layer MapLibre refused can't be queried.
