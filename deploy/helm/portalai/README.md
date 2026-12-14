@@ -185,6 +185,8 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `web.basemap.mode` | `none` | Map basemap for every map, whatever its own spec names: `none` (data on a plain background, no tile traffic), `custom` (your tile server) or `default` (CARTO + OpenStreetMap, third-party egress). See *Egress*. |
 | `web.basemap.styleUrl` / `.styleUrlDark` | `""` | With `custom`: a MapLibre style JSON URL or a raster XYZ template (`https://…/{z}/{x}/{y}.png`); `styleUrl` is required, `styleUrlDark` optional (used in the dark theme). Must be `http(s)`. A template supports `{z}`, `{x}` and `{y}` only; a Leaflet-style `{s}` subdomain isn't expanded, so name one host. |
 | `web.basemap.attribution` | `""` | Attribution shown for an XYZ template; a style JSON carries its own. |
+| `web.basemap.hosts` | `[]` | With `custom`: every origin the style loads from (`https://…`, no path), when its glyphs, sprites or tiles live on hosts other than `styleUrl`'s. The app's Content-Security-Policy allows exactly these; empty allows the origins of `styleUrl` and `styleUrlDark`. See *Egress*. |
+| `web.csp.mode` | `enforce` | The web app's Content-Security-Policy: `enforce` (browsers refuse any load from a host the policy doesn't name) or `report-only` (browsers only report violations, to check a new install). See *Egress*. |
 | `web.aiPlatformAccountName` | `""` | What the app calls this install's AI account. Each AI result names the model that produced it and the account it ran on, and Settings → Organization → AI models shows the same name. Empty shows "your organization's install". At most 120 characters. An organization's own provider account can't be given this name (or "Portals AI"), so answers it pays for stay distinguishable. |
 | `api.resources` / `web.resources` | see values | Resource requests/limits. |
 | `postgresql.enabled` | `true` | Bundle PostgreSQL (PostGIS image). `false` → use `postgresql.external`. |
@@ -587,6 +589,22 @@ residency operator most often needs to know about:
   basemap URL. If a `custom` basemap fails (its style errors or hasn't loaded
   within 10 seconds, or its tiles fail before any loads), maps still render
   their data and show "Basemap unavailable".
+- **What browsers may load (Content-Security-Policy, #1285).** The web image
+  sends a policy on every page, built at startup from this install's config,
+  and browsers refuse any script, image, font, frame or connection to a host
+  it doesn't name. It allows the app's own origin (which serves `/api`), the
+  OIDC issuer (connections, and the frame it may renew sessions in), the
+  upload store browsers PUT files to (`objectStorage.publicHost`, or
+  `objectStorage.external.endpoint`, or the AWS S3 bucket host), the basemap
+  for `web.basemap.mode` (CARTO and OpenStreetMap for `default`, the origins
+  of `styleUrl`/`styleUrlDark` or `web.basemap.hosts` for `custom`, none for
+  `none`), and Google's Picker only when `config.GOOGLE_OAUTH_CLIENT_ID` is
+  set. Nothing else, no wildcards. Browsers send each violation to the
+  install's own API (`POST /api/public/csp-report`, one log line per
+  violation); no report leaves the install. Set `web.csp.mode: report-only`
+  to see what a new install's pages would load without blocking it. The
+  chart sandbox (`/assets/chart-sandbox-*.html`) carries its own, stricter
+  policy: no network at all.
 - **Network egress (opt-in).** `networkPolicy.egress.enabled=true` limits the app's pods (api, migrate, seed, upgrade) to:
   - TCP 443/80 anywhere, IPv4 and IPv6, including in-cluster pods (an ingress controller in front of the bundled issuer): the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443;
   - DNS in `dnsNamespace` and at `dnsIpBlocks` (NodeLocal DNSCache);
@@ -597,8 +615,13 @@ residency operator most often needs to know about:
   The policy is an ordinary release resource, so the `pre-install` migrate Job (external DB) and the `pre-upgrade` upgrade Job run before Helm applies it: under the previous release's policy, or none on a first install. To change an external service's port, upgrade twice: first add the new port to `extraEgress`, then change the port.
 - **Running the web image without this chart.** The image's own default is
   `BASEMAP_MODE=default` (CARTO + OpenStreetMap), the SaaS behaviour. Set
-  `BASEMAP_MODE` (and `BASEMAP_STYLE_URL` for `custom`) in its environment;
-  an unknown mode, or `custom` without a valid URL, renders no basemap.
+  `BASEMAP_MODE` (and `BASEMAP_STYLE_URL` for `custom`, `BASEMAP_HOSTS` for
+  its other origins) in its environment. An unknown mode, `custom` without a
+  style URL, or an origin that isn't a URL stops the container at startup
+  with the key it couldn't use, rather than serving the app without its
+  Content-Security-Policy. `CSP_MODE=report-only` makes the policy report
+  only; the policy reads `AUTH_PROVIDER`/`OIDC_ISSUER`, `UPLOAD_S3_*` and
+  `GOOGLE_OAUTH_CLIENT_ID` from the same environment.
 - **Optional tools and connectors.** Web search, geocoding and the Google and
   Microsoft connectors are off unless their keys are set.
 - **Invitation email (#1184).** Off unless `email.provider` is set. With

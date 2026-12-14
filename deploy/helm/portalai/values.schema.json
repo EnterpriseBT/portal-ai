@@ -128,7 +128,11 @@
             "mode": { "type": "string", "enum": ["default", "custom", "none"] },
             "styleUrl": { "type": "string", "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$" },
             "styleUrlDark": { "type": "string", "pattern": "^([Hh][Tt][Tt][Pp][Ss]?://[^\\s]+)?$" },
-            "attribution": { "type": "string" }
+            "attribution": { "type": "string" },
+            "hosts": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s,/]+/?$" }
+            }
           },
           "required": ["mode"],
           "if": { "properties": { "mode": { "const": "custom" } } },
@@ -136,6 +140,14 @@
             "properties": { "styleUrl": { "minLength": 1 } },
             "required": ["styleUrl"]
           }
+        },
+        "csp": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "enum": ["enforce", "report-only"] }
+          },
+          "required": ["mode"]
         }
       }
     },

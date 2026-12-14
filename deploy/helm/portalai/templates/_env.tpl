@@ -23,6 +23,11 @@ BASEMAP_MODE: {{ .Values.web.basemap.mode | quote }}
 BASEMAP_STYLE_URL: {{ .Values.web.basemap.styleUrl | quote }}
 BASEMAP_STYLE_URL_DARK: {{ .Values.web.basemap.styleUrlDark | quote }}
 BASEMAP_ATTRIBUTION: {{ .Values.web.basemap.attribution | quote }}
+# The web app's Content-Security-Policy (#1285), rendered by the web image at
+# startup from this ConfigMap: basemap origins beyond the style URLs', and
+# enforce or report-only.
+BASEMAP_HOSTS: {{ join "," (.Values.web.basemap.hosts | default list) | quote }}
+CSP_MODE: {{ .Values.web.csp.mode | quote }}
 # What the web app calls this install's AI account on each AI result (#1180).
 AI_PLATFORM_ACCOUNT_NAME: {{ .Values.web.aiPlatformAccountName | quote }}
 # S3-compatible uploads (#567). Composed bundled-vs-external in _helpers.tpl.
