@@ -592,9 +592,15 @@ describe("VisualizeMapTool popup template (#1320)", () => {
 
   it("asks for a popup.template naming the feature and its colour column", () => {
     expect(tool.description).toContain("`popup.template`");
-    expect(tool.description).toMatch(/identifying columns/);
-    expect(tool.description).toMatch(/coloured by/);
+    expect(tool.description).toMatch(/name or id column/);
+    expect(tool.description).toMatch(/colour column/);
     expect(tool.description).toMatch(/unless the user describes/i);
+  });
+
+  // #1320 review: one template serves every layer, and a column a layer's
+  // rows lack renders as a ⟨placeholder⟩.
+  it("keeps a multi-layer map's template to the columns every layer has", () => {
+    expect(tool.description).toMatch(/every layer/);
   });
 
   it("describes popup as a spec field, not a layer field", () => {
