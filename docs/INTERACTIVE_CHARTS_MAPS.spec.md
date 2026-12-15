@@ -85,6 +85,7 @@ A second snippet of about 12 lines, `LEGEND TOGGLE PATTERN`, shows the `aria-pre
   > Charts come back interactive (tooltips, keyboard focus, highlighting, and legend toggles for several series), so don't ask for that in `instruction`. Pass on any interactivity the user does name, such as "let me zoom into a date range" or "no tooltips".
 - **`### Mapping`** gains a paragraph after the colouring one:
   > Pass a `popup.template` naming the feature's identifying columns (its name or id) and the column it's coloured by, e.g. `{{name}} · {{zoning}}`, unless the user describes the popup they want.
+- **Amended at smoke (fa711bc3e):** the agent drew three maps without a template, because `visualize_map`'s schema called `popup.template` an optional *layer* field. The sentence moved into `visualize_map`'s description and its `builtin-toolpacks.ts` mirror, the schema now describes `popup` as the spec-level field it is, and the Mapping paragraph is gone. One rule, in the tool, per `apps/api/CLAUDE.md` → "Agent Prompt Prefix".
 - **Budget:** `PROMPT_CHAR_BUDGETS.stable` (`apps/api/src/__tests__/services/agent-prefix.budgets.ts:104`) rises only if the guard fails. If it does, the new value is the measured size plus 10%, with a `#1320` comment.
 
 ### 3. `apps/web/src/modules/MapWidget/utils/map-config.util.ts`
@@ -188,6 +189,15 @@ export const MapLegendUI: React.FC<MapLegendUIProps>;
 - **New optional prop:** `defaultHiddenLegend?: Record<number, string[]>`, the initial hidden entries, for stories and tests.
 - **Legend markup:** the inline JSX at lines 833-918 is replaced by `<MapLegendUI legends={legend} hidden={hiddenLegend} onToggle={…} />`.
 
+### 6b. `apps/web/src/modules/MapWidget/MapFeatureList.component.tsx` (amended during the adversarial phase)
+
+- **`MapFeatureListUI` gains** `expanded: boolean` and `onToggleExpanded: () => void`.
+- **The heading stays** ("Features in view (N)"), so the count is always visible and the section stays named.
+- **A disclosure button** follows the heading: visible text "Show list" / "Hide list", accessible name "Show list of features in view" / "Hide list of features in view" (label in name), `aria-expanded`, and `aria-controls` naming the list.
+- **Collapsed,** the list (and its "and N more" row) stays in the DOM with `hidden`, so `aria-controls` always resolves. With no features in view there's no button, only "No features in view."
+- **`MapWidget`** holds `featureListOpen` (default `false`) and passes it down. The count announcement (`StatusMessage`) sits outside the list, so it announces whether the list is open or not.
+- **Why collapsed by default:** a long list stays out of the way, and a keyboard user meets one tab stop instead of up to 200 (`RENDERED_FEATURE_CAP`).
+
 ### 7. Documentation
 
 - **`docs/ACCESSIBILITY_CONFORMANCE_REPORT.md`**, with the evaluated build and date updated:
@@ -285,6 +295,7 @@ Run with `npm run test:unit -- --testPathPattern <file>` in `apps/api`, `apps/we
 - [ ] Every default interaction is keyboard-operable, and axe passes for `MapLegend` and `MapWidget`.
 - [ ] Generated programs still pass `validateProgram`. At smoke, the codegen retry rate over the smoke's chart requests shows no visible rise from the existing logs.
 - [ ] Legend choices reset on reload and when the spec changes. A gradient legend has no toggles.
+- [ ] A map's "Features in view" list starts collapsed, with its count in the heading. One press, by mouse or keyboard, shows or hides it, and the button reports its state through `aria-expanded`. (Amended during the adversarial phase.)
 
 ## Risks & rollback
 
@@ -308,6 +319,8 @@ Run with `npm run test:unit -- --testPathPattern <file>` in `apps/api`, `apps/we
   - `apps/web/src/modules/MapWidget/utils/map-config.util.ts`
   - `apps/web/src/modules/MapWidget/utils/rendered-features.util.ts`
   - `apps/web/src/modules/MapWidget/MapWidget.component.tsx`
+  - `apps/web/src/modules/MapWidget/MapFeatureList.component.tsx`, its test and stories (amended)
+  - `apps/api/src/tools/visualize-map.tool.ts`, its test, and `packages/core/src/registries/builtin-toolpacks.ts` (amended at smoke)
   - `apps/web/src/modules/MapWidget/__tests__/{map-config.util,rendered-features.util,MapWidget}.test.ts(x)`
   - `apps/web/src/modules/MapWidget/stories/MapWidget.stories.tsx` (`HighlightedFeature`, via a play step that picks the first "Features in view" item; `LegendWithHiddenCategories`, via `defaultHiddenLegend`)
   - `packages/core/src/ui/ThemeProvider.tsx` (`aria-pressed="false"` muting in `a11yComponents()`)

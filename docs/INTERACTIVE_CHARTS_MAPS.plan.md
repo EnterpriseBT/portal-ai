@@ -203,6 +203,26 @@ This is pure utility work (spec §3), plus the one widget change needed to keep 
 
 ---
 
+## Slice 7: a collapsible "Features in view" list (amended during the adversarial phase)
+
+Spec §6b. The list starts collapsed behind a disclosure button, like "Show data".
+
+**Files**
+- Edit: `apps/web/src/modules/MapWidget/MapFeatureList.component.tsx`: `expanded` and `onToggleExpanded` props, the disclosure button, and the list kept with `hidden` when collapsed.
+- Edit: `apps/web/src/modules/MapWidget/MapWidget.component.tsx`: `featureListOpen` state, default `false`.
+- Edit: `apps/web/src/modules/MapWidget/__tests__/MapFeatureList.test.tsx` and `MapWidget.test.tsx`: the list tests open the list first.
+- Edit: `apps/web/src/modules/MapWidget/stories/MapFeatureList.stories.tsx` (collapsed and expanded), and `MapWidget.stories.tsx` where a play step picks an item.
+- Edit: the glossary's "Map Visualization" example, the ACR's map keyboard-route wording, `apps/web/CLAUDE.md` → "A map has a keyboard route", and the release note's sentence.
+
+**Steps**
+1. **Tests:** collapsed by default with the count in the heading; the button's name, `aria-expanded` and `aria-controls`; pressing it (click, Enter, Space) shows and hides the list; no button when nothing is in view; axe passes collapsed and expanded; in `MapWidget`, picking a feature still opens its details once the list is open. Run; they fail.
+2. **Implement** the props, the button and the state. Green.
+3. Lint and type-check in `apps/web`; build Storybook.
+
+**Done when:** the list is collapsed on every map until opened, and the #796 keyboard-route tests pass through the button.
+
+---
+
 ## Sequence summary
 
 | Slice | Lands | Gate |
@@ -213,6 +233,7 @@ This is pure utility work (spec §3), plus the one widget change needed to keep 
 | 4 | `featureDetailsText`, default popup, click selection | 6 cases; #796 and #1016 tests green |
 | 5 | `MapLegend`, hover highlighting, legend filtering, theme muting | about 18 cases; axe and action-gate guards |
 | 6 | Stories, ACR, glossary | Help tests; stories build |
+| 7 | Collapsible "Features in view" (amended) | list and widget tests; axe; stories build |
 
 ## Cross-slice notes
 

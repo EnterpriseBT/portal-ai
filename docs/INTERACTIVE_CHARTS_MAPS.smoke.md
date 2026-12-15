@@ -84,6 +84,7 @@ The existing logs record only colour rejections (`visualize_d3 colour literal re
 - [ ] Hover a point. It grows and takes a ring in the theme's text colour (dark on the light theme). Move to another point: the first loses its ring. — manual
 - [ ] Click a point. A popup shows its details as text. With the agent's popup template (the Mapping guidance asks for one), it names the city and region. The point stays highlighted until the popup closes.
 - [ ] Ask the agent to redraw the map **"without any popup text"**, or open the `MapWidget` story `DetailsWithoutTemplate`. A click shows the colour column first, then up to four other properties, e.g. "region: West, city: Seattle, lat: 47.61, lng: -122.33, population: 737015".
+- [ ] "Features in view (18)" starts collapsed: its heading shows the count, and a "Show list" button (`aria-expanded="false"`) sits under it. Press it by mouse, then by Enter and Space. The list opens and closes, and the button reads "Hide list" while open. (Added when the ticket was amended during the adversarial phase.)
 - [ ] "Features in view" labels read the same text, and picking an item opens the same popup.
 - [ ] Switch to Brand Dark. The hover and selection ring is light on the dark map. — manual
 
