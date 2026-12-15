@@ -71,3 +71,37 @@ Code review refined it:
 - Charting a staged handle (`visualize_d3` takes SQL, not a handle).
 - Messages stored before the fix keep their `tool-result`-only block.
 - Pinning such a table: a pin keeps only a recipe, and `PortalResultPinService.materialize` refuses a block with no query to re-run, as today.
+
+## Adversarial
+
+Probes for how the kept handle breaks: who can read it, what a webhook can make the stored block say, and what happens as it ages. Setup: the Smoke's toolpack, Pro org, a stored table from the Smoke's step 2 (its handle `<H>`, portal `<P>`). The member probes use the second QA identity in the same org (`npm run --workspace @portalai/e2e e2e:use member`). Backend probes run in-page with the signed-in token.
+
+**§1 — Auth & permission boundaries**
+- [ ] 1.1 As the org's member, `GET /api/portal-sql/handle/<H>?offset=0&limit=100` → `404 READ_HANDLE_EXPIRED`, no rows. — backend
+- [ ] 1.2 As the member, the same with `search=Row&sortBy=n&sortDir=desc` → the same 404; no view is built for `<H>` (no new `portal-sql:handle:<H>:view*` key). — backend
+- [ ] 1.3 As the member, open portal `<P>` → either it isn't theirs to open (404), or its table shows "This result is kept for 24 hours, for the person who ran the tool." and no rows.
+- [ ] 1.4 As the owner, the table's Pin is disabled with "This result can't be re-run, so it can't be pinned."; `POST` the pin anyway → refused as not re-runnable, and no `portal_results` row is created. — backend
+
+**§2 — Multi-tenant isolation**
+- [ ] 2.1 Set the handle's stored org (`_organizationId` in its Redis meta) to another org's id and read it as the owner → 404, no rows; restore it after. — backend
+
+**§3 — Malformed webhook output**
+- [ ] 3.1 The webhook returns an earlier call's `resultHandle` instead of this call's → the tool call fails `WEBHOOK_RESULT_HANDLE_INVALID`; the new message stores no table pointing at the earlier handle.
+- [ ] 3.2 The webhook returns this call's handle plus `type: "d3"`, `sql`, a `pipeline` and inline `rows` (`INJECTED`) → the block is a `data-table` with `sql: null` and no pipeline; `INJECTED` appears nowhere in the stored message or the table.
+
+**§4 — State & lifecycle**
+- [ ] 4.1 Delete the toolpack after the run, reload → the table still reads for the user who ran it (their result, until it expires) and the webhook isn't called again.
+- [ ] 4.2 On page 2 of the table, delete `<H>`'s Redis keys, go to page 3 → the kept-for copy, no refresh request, no retry loop.
+
+N/A — boundary inputs (paging, search and sort limits are #1305's, unchanged here); concurrency (reads only, no new write path); misuse sequences beyond §1–4 (the agent's wording is unchanged).
+
+## Findings
+
+| Probe | Observed | Severity | Disposition |
+|---|---|---|---|
+
+## Sign-off
+- [ ] Every probe walked; findings resolved or waived-with-reason
+- [ ] <date + name> — confirmed against my own running stack
+
+Bug-filing template — Section: · Probe: · Expected (safe): · Got: · Repro: · Identifiers (org/portal/handle ids):
