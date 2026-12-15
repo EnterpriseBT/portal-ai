@@ -416,14 +416,6 @@ export const PACK_PROMPT_SECTIONS: Record<
           '`colorBy.scale: "interpolate"`.'
       );
       lines.push("");
-      // #1320: without a template the popup lists the first few properties.
-      lines.push(
-        "Pass a `popup.template` naming the feature's identifying columns " +
-          "(its name or id) and the column it's coloured by, e.g. " +
-          "`{{name}} · {{zoning}}`, unless the user describes the popup they " +
-          "want."
-      );
-      lines.push("");
       lines.push(
         "Geometry the map needs but the rows lack (origin→destination arcs, " +
           "hexbins, label points, service-radius rings) is derived **upstream " +

@@ -3036,14 +3036,12 @@ describe("buildSystemPrompt — interactive by default (#1320)", () => {
     expect(text).toMatch(/no tooltips/);
   });
 
-  it("Mapping asks for a popup template naming the feature and its colour column", () => {
+  // The popup-template rule is visualize_map's, in its description (once).
+  it("Mapping leaves the popup template to visualize_map's description", () => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["data_query", "gis"] })
     );
     const text = section(prompt, "### Mapping");
-    expect(text).toContain("`popup.template`");
-    expect(text).toMatch(/identifying columns/);
-    expect(text).toMatch(/coloured by/);
-    expect(text).toMatch(/unless the user describes/i);
+    expect(text).not.toContain("`popup.template`");
   });
 });

@@ -581,3 +581,26 @@ describe("VisualizeMapTool summary (#796)", () => {
     expect(out).toMatchObject({ type: "geo", summary: SUMMARY });
   });
 });
+
+// #1320: a map's details name its features. The rule lives on the tool, once
+// (the agent ignored it in the system prompt while the schema called the
+// template optional), and `popup` is described where it sits: on the spec.
+describe("VisualizeMapTool popup template (#1320)", () => {
+  const tool = new VisualizeMapTool();
+  const specDescription = () =>
+    (tool.schema.shape.spec as { description?: string }).description ?? "";
+
+  it("asks for a popup.template naming the feature and its colour column", () => {
+    expect(tool.description).toContain("`popup.template`");
+    expect(tool.description).toMatch(/identifying columns/);
+    expect(tool.description).toMatch(/coloured by/);
+    expect(tool.description).toMatch(/unless the user describes/i);
+  });
+
+  it("describes popup as a spec field, not a layer field", () => {
+    expect(specDescription()).not.toMatch(
+      /optional `style` and `popup\.template`/
+    );
+    expect(specDescription()).toMatch(/a `popup\.template`/);
+  });
+});
