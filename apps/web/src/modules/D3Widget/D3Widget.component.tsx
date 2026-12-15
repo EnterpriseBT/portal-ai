@@ -7,7 +7,7 @@ import {
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
 import { PartialDataNotice, WidgetFreshnessBar } from "@portalai/core";
-import { partialDataNote, visualSummary } from "@portalai/core/utils";
+import { partialDataNote, deriveVisualSummary } from "@portalai/core/utils";
 
 import { D3SandboxFrameUI } from "./D3SandboxFrame.component";
 import { useProgressiveHandleRows } from "./utils/progressive-rows.util";
@@ -48,7 +48,7 @@ const CHART_BOUNDS: React.CSSProperties = {
 export interface D3WidgetUIProps {
   program: string;
   title?: string;
-  /** Text alternative (#796), resolved through `visualSummary`. */
+  /** Text alternative (#796), resolved through `deriveVisualSummary`. */
   summary: string;
   /** The data alternative (#796), behind "Show data". The container builds
    *  it; it's offered in every state, a failed render included. */
@@ -404,9 +404,9 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
   // has none until its delivery). The summary and the table both read it.
   const liveHandle = freshHandle ?? (fresh ? null : baseHandle);
 
-  // #796: the agent's summary, or one derived from the data the frame draws.
-  const summary = visualSummary(
-    parsedContent.summary,
+  // #796 / #1355: described from the data the frame draws, never a stored
+  // agent summary.
+  const summary = deriveVisualSummary(
     toSummaryInput({
       kind: "chart",
       title: parsedContent.title,

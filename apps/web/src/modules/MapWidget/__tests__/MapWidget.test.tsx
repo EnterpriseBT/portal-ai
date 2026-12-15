@@ -1702,6 +1702,22 @@ describe("MapWidget — stored blocks read live (#1038)", () => {
     pipeline: { sql: "SELECT lat, lng", stationId: "s", organizationId: "o" },
   };
 
+  // #1355: the caption is derived from the data; a stored agent summary,
+  // written before the query ran, is never shown.
+  it("describes the map from its data, ignoring a stored summary", () => {
+    mockUseWidgetRefresh.mockReturnValue(REFRESH_IDLE);
+    const { pipeline: _pipeline, ...inline } = storedMap;
+    renderThemed(
+      <MapWidget content={{ ...inline, summary: "Map of 1,320 parcels." }} />
+    );
+    expect(
+      screen.getByRole("figure", { name: "Parcels" })
+    ).toHaveAccessibleDescription(
+      "Map: Parcels. 1 feature in 1 layer (points)."
+    );
+    expect(screen.queryByText(/1,320/)).toBeNull();
+  });
+
   it("paints none of a stored block's rows before its read answers", () => {
     mockUseWidgetRefresh.mockReturnValue({
       ...REFRESH_IDLE,

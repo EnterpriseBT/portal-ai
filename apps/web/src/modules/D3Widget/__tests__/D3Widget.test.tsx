@@ -735,25 +735,15 @@ describe("D3Widget as a figure (#796)", () => {
     );
   });
 
-  it("uses the block's summary, or derives one when it has none", () => {
-    const { rerender } = render(
+  // #1355: the caption is derived from the data; a stored agent summary,
+  // written before the query ran, is never shown.
+  it("describes the chart from its data, ignoring a stored summary", () => {
+    render(
       <D3Widget
         content={{
           program: PROGRAM,
           title: "Sales",
-          summary: "Sales double in June.",
-          rows: [{ month: "Jan", total: 12 }],
-        }}
-      />
-    );
-    expect(
-      screen.getByRole("figure", { name: "Sales" })
-    ).toHaveAccessibleDescription("Sales double in June.");
-    rerender(
-      <D3Widget
-        content={{
-          program: PROGRAM,
-          title: "Sales",
+          summary: "Map of 1,320 cities, sales double in June.",
           rows: [{ month: "Jan", total: 12 }],
         }}
       />
@@ -761,6 +751,7 @@ describe("D3Widget as a figure (#796)", () => {
     expect(
       screen.getByRole("figure", { name: "Sales" })
     ).toHaveAccessibleDescription("Chart: Sales. 1 row; fields month, total.");
+    expect(screen.queryByText(/1,320/)).toBeNull();
   });
 
   it("has no axe violations", async () => {

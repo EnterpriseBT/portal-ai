@@ -9,7 +9,7 @@ import React, {
 import { Box } from "@mui/material";
 
 import { D3BlockContentSchema } from "@portalai/core/contracts";
-import { visualSummary } from "@portalai/core/utils";
+import { deriveVisualSummary } from "@portalai/core/utils";
 import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
@@ -128,8 +128,7 @@ export const D3WidgetGate: React.FC<D3WidgetGateProps> = ({
     const liveOnly = blockRef != null;
     return {
       title: block.title,
-      summary: visualSummary(
-        block.summary,
+      summary: deriveVisualSummary(
         toSummaryInput({
           kind: "chart",
           title: block.title,

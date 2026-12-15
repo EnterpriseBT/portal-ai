@@ -1,11 +1,12 @@
 /**
  * Text alternative for a chart or map (#796).
  *
- * The agent writes a `summary` on every new visualization block. Blocks and
- * pins that predate it, or a summary that came back blank, fall back to
- * `deriveVisualSummary`, which states only what we hold for certain: the
- * title, the counts, the field names and, for a map, its layers and what
- * colours them. It never invents a finding.
+ * Since #1355 `deriveVisualSummary` is the caption of every chart and map. It
+ * states only what we hold for certain: the title, the counts, the field
+ * names and, for a map, its layers and what colours them. It never invents a
+ * finding. A block's stored `summary` (written by the agent before its query
+ * ran, before #1355) is never read: it could state figures the data doesn't
+ * hold.
  */
 
 import type { MapLayerKind } from "../contracts/map-spec.contract.js";
@@ -63,12 +64,4 @@ export function deriveVisualSummary(input: VisualSummaryInput): string {
   ];
   if (colours.length > 0) text += `; coloured by ${colours.join(", ")}`;
   return `${text}.`;
-}
-
-/** The agent's summary when it has one, else the derived fallback. */
-export function visualSummary(
-  summary: string | undefined,
-  input: VisualSummaryInput
-): string {
-  return summary?.trim() || deriveVisualSummary(input);
 }

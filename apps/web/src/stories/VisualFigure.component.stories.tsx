@@ -12,8 +12,7 @@ const meta = {
   args: {
     kind: "chart",
     title: "Revenue by month",
-    summary:
-      "Monthly revenue as bars. Revenue climbs through spring and peaks in June.",
+    summary: "Chart: Revenue by month. 12 rows; fields month, revenue.",
     header: <Typography variant="subtitle2">Revenue by month</Typography>,
     children: (
       <Box sx={{ height: 160, bgcolor: "action.hover" }} aria-hidden="true" />

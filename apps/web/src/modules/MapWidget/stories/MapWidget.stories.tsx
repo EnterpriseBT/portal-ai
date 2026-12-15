@@ -17,7 +17,7 @@ const meta: Meta<typeof MapWidgetUI> = {
   parameters: { layout: "padded" },
   args: {
     summary:
-      "Parcels by land-use class. Most are residential, with commercial parcels along the main road.",
+      "Map: Parcels. 240 features in 1 layer (polygons); coloured by land_use.",
   },
 };
 export default meta;
