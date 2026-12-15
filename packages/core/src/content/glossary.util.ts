@@ -443,7 +443,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Visualization Widget",
     category: GlossaryCategory.Analytics,
     definition:
-      "A live chart, map, or table the assistant builds from your data. It remembers the query behind it, so it can re-run for fresh data on its own when you come back to it — no need to ask again. You can also refresh it yourself any time with the refresh button. Every chart and map comes with a short written summary of what it shows, and a “Show data” button that opens the rows behind it as a table, so you can read it without seeing it. Charts are interactive from the start: hover or tab through one for each value's details, and show or hide series from its legend.",
+      "A live chart, map, or table the assistant builds from your data. It remembers the query behind it, so it can re-run for fresh data on its own when you come back to it — no need to ask again. You can also refresh it yourself any time with the refresh button. Every chart and map comes with a short description of what it plots: how many rows or features, and which fields, and a “Show data” button that opens the rows behind it as a table, so you can read it without seeing it. Charts are interactive from the start: hover or tab through one for each value's details, and show or hide series from its legend.",
     example:
       "Reopen yesterday's session and its revenue chart quietly reloads with today's numbers; a “Refresh” button and an “Updated … ago” note let you force and confirm a refresh. A table of the ten largest parcels re-runs the whole query, so a newly-largest parcel appears.",
     relatedTerms: ["Portal Result", "Query Handle"],
