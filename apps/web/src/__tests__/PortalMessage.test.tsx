@@ -318,6 +318,25 @@ describe("PortalMessageUI", () => {
       renderBlock({ columns: ["name"], queryHandle: "qh-1", rowCount: 500 });
       expect(pinButton()).not.toHaveAttribute("aria-disabled");
     });
+
+    // #1321: a custom tool's staged rows have no query for a pin to re-run.
+    it("disables Pin, with the reason, for a handle with no query", async () => {
+      renderBlock({
+        queryHandle: "qh-custom",
+        rowCount: 500,
+        schema: [{ name: "name", type: "text" }],
+        samplePeek: [],
+        truncated: false,
+        sql: null,
+      });
+      expect(pinButton()).toHaveAttribute("aria-disabled", "true");
+      fireEvent.mouseOver(pinButton());
+      expect(
+        await screen.findByText(
+          "This result can't be re-run, so it can't be pinned."
+        )
+      ).toBeInTheDocument();
+    });
   });
 
   describe("empty / non-pinnable blocks", () => {

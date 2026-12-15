@@ -1011,7 +1011,7 @@ describe("TableWidget over a stored handle with no recipe (#1321)", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("asks the reader to ask again once the handle expires", () => {
+  it("says who the result is kept for, and how long, once it can't be read", () => {
     const refresh = jest.fn();
     mockUseWidgetRefresh.mockReturnValue({ ...REFRESH_IDLE, refresh });
     mockHandleSnapshot.mockReturnValue({
@@ -1023,7 +1023,9 @@ describe("TableWidget over a stored handle with no recipe (#1321)", () => {
     });
     render(<TableWidget content={STORED} blockRef={REF} />);
     expect(
-      screen.getByText("This result has expired. Ask again to see it.")
+      screen.getByText(
+        "This result is kept for 24 hours, for the person who ran the tool."
+      )
     ).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();
   });

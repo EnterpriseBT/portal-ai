@@ -358,6 +358,8 @@ export class WebhookTool extends Tool {
       schema: meta.schema,
       truncated: meta.truncated,
       samplePeek: meta.samplePeek,
+      // Rows supplied by the webhook: there is no query to re-run (or pin).
+      sql: null,
     };
   }
 

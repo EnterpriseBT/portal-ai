@@ -98,7 +98,8 @@ export class TechnicalIndicatorTool extends Tool<typeof InputSchema> {
         });
         // #1038: the table re-runs as its reader: the source's query, then
         // the same fold. A source with no query (staged rows) leaves nothing
-        // to re-run, so the table carries no pipeline and isn't kept.
+        // to re-run, so the table carries no pipeline; its stored block keeps
+        // the handle, read by the user who ran it until it expires (#1321).
         const sourceSql = sourceMeta?.sql;
         return {
           type: "data-table",

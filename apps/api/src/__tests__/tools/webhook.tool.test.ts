@@ -313,6 +313,8 @@ describe("WebhookTool — consumption-tiered body (#124)", () => {
 
       // #1321: tagged so the portal shows it as a table.
       expect(result.type).toBe("data-table");
+      // No query behind webhook rows: nothing to re-run or pin.
+      expect(result.sql).toBeNull();
       expect(result.queryHandle).toBe("qh-result");
       expect(result.rowCount).toBe(5000);
       expect(result.schema).toEqual([{ name: "x", type: "int4" }]);

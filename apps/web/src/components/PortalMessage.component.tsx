@@ -100,7 +100,9 @@ function isReRunnableBlock(block: PortalMessageBlock): boolean {
   return (
     c.pipeline != null ||
     (typeof c.sql === "string" && c.sql.length > 0) ||
-    typeof c.queryHandle === "string"
+    // #1321: a handle whose envelope says `sql: null` holds rows supplied
+    // from outside (a custom tool's), with no query for a pin to re-run.
+    (typeof c.queryHandle === "string" && c.sql !== null)
   );
 }
 

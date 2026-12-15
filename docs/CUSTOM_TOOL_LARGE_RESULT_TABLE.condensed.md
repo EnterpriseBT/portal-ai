@@ -27,18 +27,24 @@
 
 Tagging alone isn't enough: when the message is saved, #1038's rule reduces a table with no `pipeline` to "This result isn't kept after the conversation", and the page re-reads the saved message when the turn ends. Every built-in table is SQL-backed and has a pipeline; a custom tool's result has nothing to re-run.
 
-- **1. Keep the handle id** on a stored `data-table` block that has no pipeline but has a `queryHandle`. No rows are stored (`samplePeek: []`); the block keeps the id, schema and counts. The table reads the handle until it expires, then says "This result has expired. Ask again to see it."
+- **1. Keep the handle id** on a stored `data-table` block that has no pipeline but has a `queryHandle`. No rows are stored (`samplePeek: []`); the block keeps the id, schema and counts. The table reads the handle until it expires.
 - 2. Leave #1038 as is and only stop the agent saying a table is showing.
 - 3. Give custom tools a re-runnable recipe (a toolpack contract change).
 
 **Decision: 1.** The rows stay in the handle, never the message. The handle is org- and user-bound: its reads re-check the org and the user, and a pin's definer, as today (#685, #1038). It expires with its TTL, and the message's `tool-result` already keeps the same id. What it gives up is #1038's re-run as the reader, which can't apply: there's no query to re-check. This touches data access, so security review is required for this PR. A pipeline still wins: a block that has one keeps only its recipe, as before.
+
+Code review refined it:
+- **The rule is any table with a handle and no query**, not a custom-tool marker. The only other such table is `technical_indicator` over a custom tool's staged rows: the same data, under the same safeguards.
+- **The copy is true for every reader.** The handle route answers "expired" to a user who didn't run the tool, so as not to reveal their result; the table says "This result is kept for 24 hours, for the person who ran the tool."
+- **No Pin.** The webhook envelope carries `sql: null`, as the contract says for rows supplied from outside, and the message counts a handle as re-runnable only when its `sql` isn't null, so Pin shows its "can't be re-run" reason instead of failing.
 
 ## Plan — one slice
 
 **Files**
 - Edit: `apps/api/src/tools/webhook.tool.ts`: `resolveStagedResult` returns `type: "data-table"` with the envelope.
 - Edit: `apps/api/src/services/stored-result.util.ts`: `toStoredBlockContent` keeps a pipeline-less `data-table` block's `queryHandle`, `schema`, counts and `truncated`, with `samplePeek: []` and `sql: null`, so it parses as `DataTableHandleContentSchema`; `d3` and `geo` are unchanged.
-- Edit: `apps/web/src/modules/TableWidget/TableWidget.component.tsx`: a persisted block with no pipeline reads its stored handle; when that expires it doesn't try a refresh and says "This result has expired. Ask again to see it."
+- Edit: `apps/web/src/modules/TableWidget/TableWidget.component.tsx`: a persisted block with no pipeline reads its stored handle; when it can't be read it doesn't try a refresh and says "This result is kept for 24 hours, for the person who ran the tool."
+- Edit: `apps/web/src/components/PortalMessage.component.tsx`: `isReRunnableBlock` doesn't count a handle whose `sql` is `null`, so Pin is disabled with its reason.
 - Edit: `docs/CUSTOM_TOOLPACK_INTEGRATION.md`: "Return a large result" says the portal shows the staged handle as a table that pages, searches and sorts its saved rows.
 - New: `release-notes/unreleased/1321-custom-tool-large-result-table.md`, `kind: fix`.
 
@@ -56,7 +62,7 @@ Tagging alone isn't enough: when the message is saved, #1038's rule reduces a ta
 3. Search `Row 11` → the matches come from the saved rows, with "Search and sort cover the first 100,000 rows of N; the rest isn't included."
 4. Sort a column → rows reorder, and the sorted header reports `aria-sort`.
 5. When the turn ends, and after a reload, the table is still there, reading the saved rows (the stored block holds the handle id, no rows: check `portal_messages.blocks` in psql).
-6. Delete the handle's Redis keys (`portal-sql:handle:<id>:*`), reload → "This result has expired. Ask again to see it.", with no refresh attempt and no error.
+6. Delete the handle's Redis keys (`portal-sql:handle:<id>:*`), reload → "This result is kept for 24 hours, for the person who ran the tool.", with no refresh attempt and no error.
 7. Clean up: detach and delete the toolpack, stop the webhook, and restore the org's tier.
 
 ## Out of scope

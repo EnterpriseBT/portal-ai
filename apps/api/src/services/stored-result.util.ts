@@ -7,9 +7,10 @@
  *   the data behind it sees "no longer available", never a stored copy.
  * - A block with no recipe isn't kept: it becomes `{ notKept, columns,
  *   rowCount }` (`NotKeptContentSchema`). #1321: except a table with a
- *   staged handle and no query to re-run (a custom tool's large result),
- *   which keeps the handle's id, schema and counts, no rows, and is read
- *   through the handle until it expires.
+ *   staged handle and no query to re-run (a custom tool's large result, or
+ *   `technical_indicator` over one), which keeps the handle's id, schema and
+ *   counts, no rows. Only the user who ran it can read the handle, until it
+ *   expires.
  * - A raw `tool-result` (the model's history) keeps a row result's columns,
  *   count, query and handle id, not its rows. A bare array counts as rows
  *   only when every element is an object (a custom tool may return its data

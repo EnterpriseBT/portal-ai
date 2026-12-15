@@ -11,6 +11,7 @@ import {
   DataTableBlockContentSchema,
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
+import { READ_HANDLE_TTL_MS } from "@portalai/core/constants";
 import { partialDataNote } from "@portalai/core/utils";
 
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
@@ -208,6 +209,11 @@ export interface TableWidgetProps {
   dataUpdatedAt?: number;
 }
 
+/** #1321: a stored handle can't be read: expired, or not the reader's. */
+const STORED_HANDLE_GONE_MESSAGE = `This result is kept for ${
+  READ_HANDLE_TTL_MS / 3_600_000
+} hours, for the person who ran the tool.`;
+
 export const TableWidget: React.FC<TableWidgetProps> = ({
   content,
   blockRef,
@@ -327,9 +333,10 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     const failure = pages.failure;
     if (!failure || effectiveHandle == null) return null;
     if (failure.kind === "expired") {
-      if (storedHandle != null) {
-        return "This result has expired. Ask again to see it.";
-      }
+      // The route answers "expired" to anyone but the user who ran the
+      // tool too (it doesn't reveal another user's result), so the copy
+      // holds for both.
+      if (storedHandle != null) return STORED_HANDLE_GONE_MESSAGE;
       return canRenew
         ? null
         : "This table's data has expired from cache. Re-run the original query to refresh.";
