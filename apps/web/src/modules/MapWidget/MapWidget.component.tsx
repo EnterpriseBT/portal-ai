@@ -39,6 +39,7 @@ import { BasemapUnavailableNoticeUI } from "./BasemapUnavailableNotice.component
 import { MapFeatureListUI } from "./MapFeatureList.component";
 import {
   collectRenderedFeatures,
+  featureDetailsText,
   RENDERED_FEATURE_CAP,
 } from "./utils/rendered-features.util";
 import { MapAttributionUI } from "./MapAttribution.component";
@@ -85,6 +86,16 @@ const MAP_HEIGHT = 380;
 const VIEW_ANNOUNCE_DELAY_MS = 500;
 
 /** A feature-state target (#796): MapLibre's `FeatureIdentifier`. */
+/** A feature's details to open on the map (#1320). */
+interface FeatureDetails {
+  target: FeatureTarget | null;
+  lngLat: [number, number];
+  text: string;
+  /** The feature's "Features in view" key, to mark it pressed and to take
+   *  focus back when the details close from the keyboard. */
+  listKey: string | null;
+}
+
 interface FeatureTarget {
   source: string;
   sourceLayer?: string;
@@ -194,6 +205,9 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const selectedTargetRef = useRef<FeatureTarget | null>(null);
+  // #1320: the map's click handlers are bound once per map; they reach the
+  // current render's details opener through this ref.
+  const openDetailsRef = useRef<(details: FeatureDetails) => void>(() => {});
   const featureListRef = useRef<HTMLDivElement>(null);
   // The title names the canvas, but a title change shouldn't rebuild the map.
   const titleRef = useRef(title);
@@ -525,17 +539,34 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           m.on("mouseleave", l.id, () => {
             m.getCanvas().style.cursor = "";
           });
-          if (template) {
-            m.on("click", l.id, (e) => {
-              const f = e.features?.[0];
-              if (!f) return;
-              new maplibregl.Popup()
-                .setLngLat(e.lngLat)
-                // #1016: text, never HTML (record values are untrusted).
-                .setText(popupText(template, f.properties ?? {}))
-                .addTo(m);
+          // #1320: every map shows a clicked feature's details and
+          // highlights it, with or without a popup template. An aggregate
+          // bin is a density summary, not a feature, so it opens nothing.
+          m.on("click", l.id, (e) => {
+            const f = e.features?.[0];
+            const props = (f?.properties ?? {}) as Record<string, unknown>;
+            if (!f || "_agg" in props) return;
+            const sourceLayer = f.sourceLayer || undefined;
+            openDetailsRef.current({
+              target:
+                f.id != null
+                  ? {
+                      source: f.source,
+                      ...(sourceLayer ? { sourceLayer } : {}),
+                      id: f.id,
+                    }
+                  : null,
+              lngLat: [e.lngLat.lng, e.lngLat.lat],
+              // #1016: text, never HTML (record values are untrusted).
+              text: template
+                ? popupText(template, props)
+                : featureDetailsText(props, colorByForLayer[l.id]),
+              listKey:
+                f.id != null
+                  ? `${f.source}:${sourceLayer ?? ""}:${f.id}`
+                  : null,
             });
-          }
+          });
         }
       });
     } catch {
@@ -593,26 +624,22 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       if (button.dataset.featureKey === key) button.focus();
     }
   };
-  const handleSelectFeature = (item: RenderedFeature) => {
+  // #1320: a feature's details, from the list or a click on the map, open
+  // through one path, so the highlight, the text and the close behaviour
+  // can't drift apart.
+  const openFeatureDetails = (details: FeatureDetails) => {
     const m = mapInstanceRef.current;
     if (!m) return;
     const previous = popupRef.current;
     popupRef.current = null;
     previous?.remove();
     clearHighlight();
-    if (item.featureId != null) {
-      const target: FeatureTarget = {
-        source: item.source,
-        ...(item.sourceLayer ? { sourceLayer: item.sourceLayer } : {}),
-        id: item.featureId,
-      };
-      m.setFeatureState(target, { selected: true });
-      selectedTargetRef.current = target;
+    if (details.target) {
+      m.setFeatureState(details.target, { selected: true });
+      selectedTargetRef.current = details.target;
     }
-    const template = spec.popup?.template;
-    const popup = new maplibregl.Popup().setLngLat(item.lngLat);
-    // #1016: text, never HTML (record values are untrusted).
-    popup.setText(template ? popupText(template, item.properties) : item.label);
+    const popup = new maplibregl.Popup().setLngLat(details.lngLat);
+    popup.setText(details.text);
     popup.addTo(m);
     // Focus returns to the list only when the details were closed from the
     // keyboard (Escape, or the popup's own close button while focused). A
@@ -646,10 +673,32 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       popupRef.current = null;
       clearHighlight();
       setSelectedKey(null);
-      if (closedFromPopup || focusInside) focusListItem(item.key);
+      if (details.listKey && (closedFromPopup || focusInside)) {
+        focusListItem(details.listKey);
+      }
     });
     popupRef.current = popup;
-    setSelectedKey(item.key);
+    setSelectedKey(details.listKey);
+  };
+  useEffect(() => {
+    openDetailsRef.current = openFeatureDetails;
+  });
+  const handleSelectFeature = (item: RenderedFeature) => {
+    const template = spec.popup?.template;
+    openFeatureDetails({
+      target:
+        item.featureId != null
+          ? {
+              source: item.source,
+              ...(item.sourceLayer ? { sourceLayer: item.sourceLayer } : {}),
+              id: item.featureId,
+            }
+          : null,
+      lngLat: item.lngLat,
+      // #1016: text, never HTML (record values are untrusted).
+      text: template ? popupText(template, item.properties) : item.label,
+      listKey: item.key,
+    });
   };
 
   // #349: the header is the shared WidgetFreshnessBar — d3, table, and the

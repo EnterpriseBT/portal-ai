@@ -1329,7 +1329,8 @@ describe("MapWidget keyboard inspection (#796)", () => {
       screen.getByRole("heading", { name: "Features in view (2)" })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "name: Parcel 2, klass: b" })
+      // #1320: the colour's column leads a label built without a template.
+      screen.getByRole("button", { name: "klass: b, name: Parcel 2" })
     ).toBeInTheDocument();
   });
 
@@ -1402,6 +1403,69 @@ describe("MapWidget keyboard inspection (#796)", () => {
     const popup = maplibreMock.__popups.at(-1)!;
     expect(popup.html).toBeNull();
     expect(popup.text).toBe("<img src=x onerror=alert(1)>");
+  });
+
+  // #1320: every map shows a clicked feature's details, template or not.
+  it("shows a clicked feature's own properties when the spec has no template", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    act(() =>
+      lastMap().emit("click:layer-0-fill", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [
+          {
+            id: 7,
+            source: "layer-0",
+            properties: { name: "Parcel 7", klass: "a", _fid: 7 },
+          },
+        ],
+      })
+    );
+    expect(maplibreMock.__popups.at(-1)?.text).toBe("klass: a, name: Parcel 7");
+  });
+
+  it("highlights a clicked feature until its details close", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    const click = () =>
+      act(() =>
+        lastMap().emit("click:layer-0-fill", {
+          lngLat: { lng: 1, lat: 1 },
+          features: [
+            { id: 7, source: "layer-0", properties: { name: "Parcel 7" } },
+          ],
+        })
+      );
+    click();
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 7 },
+      { selected: true }
+    );
+    // A polygon's outline layer fires the same click: one popup stays open.
+    act(() =>
+      lastMap().emit("click:layer-0-outline", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [
+          { id: 7, source: "layer-0", properties: { name: "Parcel 7" } },
+        ],
+      })
+    );
+    act(() => {
+      maplibreMock.__popups.at(-1)!.remove();
+    });
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 7 },
+      "selected"
+    );
+    // An aggregate bin is a density summary, not a feature: no details.
+    const before = maplibreMock.__popups.length;
+    act(() =>
+      lastMap().emit("click:layer-0-fill", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [{ source: "layer-0", properties: { _agg: 1, _count: 9 } }],
+      })
+    );
+    expect(maplibreMock.__popups.length).toBe(before);
   });
 
   it("closes the details on Escape and returns focus to the list", () => {
