@@ -1,4 +1,5 @@
 import {
+  anyFeatureInBounds,
   collectRenderedFeatures,
   featureDetailsText,
 } from "../utils/rendered-features.util";
@@ -250,5 +251,46 @@ describe("featureDetailsText", () => {
       }
     );
     expect(items[0].label).toBe("klass: x, name: A, acres: 3");
+  });
+});
+
+// #1320 code review: "Show all categories" is offered only when hidden
+// features are in view, not after a pan away from the data.
+describe("anyFeatureInBounds (#1320)", () => {
+  const bounds = { west: -10, south: -10, east: 10, north: 10 };
+  const pt = (x: number, y: number, props: Record<string, unknown> = {}) => ({
+    properties: props,
+    geometry: { type: "Point", coordinates: [x, y] },
+  });
+
+  it("finds a point inside the view", () => {
+    expect(anyFeatureInBounds([pt(20, 20), pt(1, 1)], bounds)).toBe(true);
+  });
+
+  it("finds nothing when every feature is outside", () => {
+    expect(anyFeatureInBounds([pt(20, 20), pt(-30, 0)], bounds)).toBe(false);
+  });
+
+  it("counts a polygon that crosses the view", () => {
+    const poly = {
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-20, -1],
+            [20, -1],
+            [20, 1],
+            [-20, 1],
+            [-20, -1],
+          ],
+        ],
+      },
+    };
+    expect(anyFeatureInBounds([poly], bounds)).toBe(true);
+  });
+
+  it("skips aggregate bins", () => {
+    expect(anyFeatureInBounds([pt(1, 1, { _agg: 1 })], bounds)).toBe(false);
   });
 });

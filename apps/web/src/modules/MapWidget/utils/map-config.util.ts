@@ -224,11 +224,13 @@ export const OTHER_LEGEND_KEY = "other";
 /** A category's or band's legend key (#1320). */
 export const legendValueKey = (value: unknown): string => `=${String(value)}`;
 
-/** A category's legend label: an empty or blank value reads "(empty)", so its
- *  toggle is never a nameless button (#1320). */
+/** A category's legend label: an empty value reads "(empty)" and a
+ *  whitespace-only one "(blank)", so no toggle is a nameless button and the
+ *  two stay apart (#1320). */
 export const legendValueLabel = (value: unknown): string => {
   const text = String(value);
-  return text.trim() === "" ? "(empty)" : text;
+  if (text === "") return "(empty)";
+  return text.trim() === "" ? "(blank)" : text;
 };
 
 /** A single anchor of a continuous (interpolate) ramp — a numeric value and

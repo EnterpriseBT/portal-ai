@@ -75,6 +75,14 @@ jest.unstable_mockModule("maplibre-gl", () => {
       return this.canvas;
     }
     queryRenderedFeatures = jest.fn((): unknown[] => []);
+    // #1320: the features a source holds, drawn or filtered out.
+    querySourceFeatures = jest.fn((): unknown[] => []);
+    getBounds = jest.fn(() => ({
+      getWest: () => -180,
+      getSouth: () => -90,
+      getEast: () => 180,
+      getNorth: () => 90,
+    }));
     // Every layer the widget adds exists unless a test says otherwise.
     getLayer = jest.fn((id: string): unknown => ({ id }));
     setFeatureState = jest.fn();
@@ -166,6 +174,7 @@ const maplibreMock = (await import("maplibre-gl")) as unknown as {
   __instances: {
     canvas: { setAttribute: jest.Mock };
     queryRenderedFeatures: jest.Mock;
+    querySourceFeatures: jest.Mock;
     getLayer: jest.Mock;
     setFeatureState: jest.Mock;
     removeFeatureState: jest.Mock;
@@ -1891,6 +1900,13 @@ describe("MapWidget hover and legend filtering (#1320)", () => {
     renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
     act(() => lastMap().emit("style.load"));
     lastMap().queryRenderedFeatures.mockReturnValue([]);
+    // The hidden "a" feature is in view, only filtered out.
+    lastMap().querySourceFeatures.mockReturnValue([
+      {
+        properties: { klass: "a" },
+        geometry: { type: "Point", coordinates: [1, 1] },
+      },
+    ]);
     act(() => lastMap().emit("idle"));
     expect(
       screen.getByText("No features in view. 1 category is hidden.")
@@ -1900,6 +1916,20 @@ describe("MapWidget hover and legend filtering (#1320)", () => {
     );
     expect(entry("a")).toHaveAttribute("aria-pressed", "true");
     expect(entry("a")).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: "Show all categories" })
+    ).toBeNull();
+  });
+
+  // #1320 code review: after a pan away from the data, hidden categories
+  // aren't why nothing shows, so there's nothing to offer.
+  it("doesn't offer Show all categories when no hidden feature is in view", () => {
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
+    act(() => lastMap().emit("style.load"));
+    lastMap().queryRenderedFeatures.mockReturnValue([]);
+    lastMap().querySourceFeatures.mockReturnValue([]);
+    act(() => lastMap().emit("idle"));
+    expect(screen.getByText("No features in view.")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Show all categories" })
     ).toBeNull();

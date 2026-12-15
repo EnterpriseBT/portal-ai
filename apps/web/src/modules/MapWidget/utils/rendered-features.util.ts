@@ -161,3 +161,44 @@ export function collectRenderedFeatures(
   }
   return { items, total };
 }
+
+/** A map view's edges, in degrees. */
+export interface ViewBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * Whether any feature's extent overlaps the view, aggregate bins aside
+ * (#1320). Fed a source's features, drawn or filtered out, so a map that
+ * draws nothing can tell hidden legend categories from an empty view.
+ */
+export function anyFeatureInBounds(
+  features: Pick<QueriedFeature, "properties" | "geometry">[],
+  bounds: ViewBounds
+): boolean {
+  for (const f of features) {
+    if ("_agg" in (f.properties ?? {})) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of positions(f.geometry.coordinates)) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    if (
+      minX <= bounds.east &&
+      maxX >= bounds.west &&
+      minY <= bounds.north &&
+      maxY >= bounds.south
+    ) {
+      return true;
+    }
+  }
+  return false;
+}

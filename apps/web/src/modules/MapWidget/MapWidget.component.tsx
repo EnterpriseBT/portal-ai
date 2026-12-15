@@ -38,6 +38,7 @@ import { toSummaryInput } from "../../utils/visual-summary-input.util";
 import { BasemapUnavailableNoticeUI } from "./BasemapUnavailableNotice.component";
 import { MapFeatureListUI } from "./MapFeatureList.component";
 import {
+  anyFeatureInBounds,
   collectRenderedFeatures,
   featureDetailsText,
   RENDERED_FEATURE_CAP,
@@ -227,6 +228,9 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     items: RenderedFeature[];
     total: number;
   }>({ items: [], total: 0 });
+  // #1320: with nothing drawn, whether hidden legend categories have features
+  // in view, so "Show all categories" is offered only when it would help.
+  const [hiddenInView, setHiddenInView] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   // #1320: "Features in view" starts collapsed, like "Show data".
   const [featureListOpen, setFeatureListOpen] = useState(false);
@@ -402,6 +406,36 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             : []) as unknown as QueriedFeature[],
           { template, cap: RENDERED_FEATURE_CAP, colorByForLayer }
         );
+        // Hidden features aren't rendered, so the sources are asked: a
+        // feature there in view, with nothing drawn, is one the legend hides.
+        const hasHidden = Object.values(hiddenLegendRef.current).some(
+          (keys) => keys.length > 0
+        );
+        let hiddenFeaturesInView = false;
+        if (collected.total === 0 && hasHidden) {
+          const b = m.getBounds();
+          const bounds = {
+            west: b.getWest(),
+            south: b.getSouth(),
+            east: b.getEast(),
+            north: b.getNorth(),
+          };
+          const sources = new Set(
+            mlLayers
+              .filter((l) => l.metadata.legendFiltered && m.getLayer(l.id))
+              .map((l) => l.source)
+          );
+          hiddenFeaturesInView = [...sources].some((source) =>
+            anyFeatureInBounds(
+              m.querySourceFeatures(
+                source,
+                isTile ? { sourceLayer: TILE_SOURCE_LAYER } : undefined
+              ) as unknown as QueriedFeature[],
+              bounds
+            )
+          );
+        }
+        setHiddenInView(hiddenFeaturesInView);
         const key = `${collected.total}|${collected.items.map((i) => i.key).join(",")}`;
         if (key !== inViewKey) {
           inViewKey = key;
@@ -652,6 +686,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       popupRef.current = null;
       selectedTargetRef.current = null;
       setInView({ items: [], total: 0 });
+      setHiddenInView(false);
       setSelectedKey(null);
       // Per-map state resets as the map is torn down rather than at the top
       // of the effect (a synchronous setState there cascades renders), so the
@@ -1022,7 +1057,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             onSelect={handleSelectFeature}
             expanded={featureListOpen}
             onToggleExpanded={() => setFeatureListOpen((open) => !open)}
-            hiddenCount={hiddenLegendCount}
+            hiddenCount={hiddenInView ? hiddenLegendCount : 0}
             onShowAll={handleShowAllLegend}
           />
         </Box>

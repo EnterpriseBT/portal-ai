@@ -1599,7 +1599,8 @@ describe("legend filtering (#1320)", () => {
   });
 
   // Adversarial walk: an empty-string category made a nameless button.
-  it("labels an empty or blank category (empty)", () => {
+  // #1320 code review: two "(empty)" toggles couldn't be told apart.
+  it("labels an empty category (empty) and a blank one (blank)", () => {
     const { legend } = resolveColorBy(
       { column: "k", categories: ["", "  ", "a"] },
       [],
@@ -1607,7 +1608,7 @@ describe("legend filtering (#1320)", () => {
     );
     expect(swatches(legend).entries.map((e) => e.label)).toEqual([
       "(empty)",
-      "(empty)",
+      "(blank)",
       "a",
     ]);
     expect(new Set(swatches(legend).entries.map((e) => e.key)).size).toBe(3);
