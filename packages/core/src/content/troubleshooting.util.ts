@@ -337,6 +337,26 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1310: the upstream API answered 429. Retried only on its own
+    // Retry-After: a short wait in place, up to 15 minutes as a delayed retry.
+    symptom: "An API sync fails because the API's request limit was reached",
+    cause:
+      "The API limits how many requests a key can make in a period, and a sync makes one request per page. When the API says how long to wait, Portals waits: briefly in place, or by retrying the sync on its own if the wait is up to 15 minutes. When the API doesn't say, or asks for longer, the sync stops, and the connector is free to sync again. A failed sync removes nothing: records from earlier syncs stay.",
+    fix: "Wait for the time the message names, or until the API's limit resets, then sync again. If a full sync needs more requests than the API allows in its window, set a lower Max pages on the endpoint. Changing an endpoint needs permission to edit its entity.",
+    related: [
+      { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
+    ],
+    aliases: [
+      "rate limited",
+      "rate limit",
+      "too many requests",
+      "429",
+      "request limit",
+      "api limit reached",
+      "REST_API_RATE_LIMITED",
+    ],
+  },
+  {
     // #1164: a repeated cursor, next link or page.
     symptom: "An API sync fails because a page repeats",
     cause:

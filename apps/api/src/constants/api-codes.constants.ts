@@ -875,10 +875,11 @@ export enum ApiCode {
    */
   REST_API_TEMPLATE_UNKNOWN_VARIABLE = "REST_API_TEMPLATE_UNKNOWN_VARIABLE",
   /**
-   * Upstream returned 429 and `withRetry` exhausted its budget.
-   * Surfaced as 502 with `details.lastRetryAfter` (the final
-   * Retry-After header value, if any) + `details.attempts` so the UI
-   * can tell users "the upstream API is rate-limiting us, slow down".
+   * Upstream returned 429 (#1310). `withRetry` waits out only a standard
+   * `Retry-After` of up to 30 s, twice; otherwise it surfaces this as 502
+   * with `details.attempts` and, when the upstream sent one, its wait as
+   * `details.upstreamRetryAfterMs`. A sync retries later on a wait of up
+   * to 15 minutes (`connector-sync.processor.ts`), and fails otherwise.
    */
   REST_API_RATE_LIMITED = "REST_API_RATE_LIMITED",
   /**
