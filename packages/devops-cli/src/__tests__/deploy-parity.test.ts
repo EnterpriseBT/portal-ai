@@ -3268,6 +3268,9 @@ describe("deploy roles manage their stacks' CloudFront resources (#1339)", () =>
       "distribution/E2P2V12MCV2944", // site-dev.portalsai.io
       "response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7",
       "response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6",
+      // portalai-dev-chart-sandbox-headers, created by the first dev deploy
+      // after #1339. Prod's joins after the release that creates it.
+      "response-headers-policy/5077f0bf-58da-42da-af26-993b003f8cec",
     ],
     prod: [
       "distribution/E1VBJTH2XIDEAA", // app.portalsai.io
