@@ -285,6 +285,7 @@ Resources:
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E2P2V12MCV2944"  # site-dev.portalsai.io
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7"  # portalai-dev-frontend-headers
               - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6"  # portalai-dev-site-headers
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/5077f0bf-58da-42da-af26-993b003f8cec"  # portalai-dev-chart-sandbox-headers
 
   # ── prod: infra / CloudFormation management surface ───────
   DeployProdInfraPolicy:
