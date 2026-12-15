@@ -97,6 +97,37 @@ describe("Indeterminate mode (#458)", () => {
   });
 });
 
+// jsdom stores the rules emotion inserts but never applies them, so the
+// bar's animation is read from the CSSOM. Emotion's cache outlives a test,
+// so only rules scoped to this render's generated root class count.
+const barAnimationRules = () => {
+  const rootClass = Array.from(screen.getByRole("progressbar").classList).find(
+    (name) => name.startsWith("css-")
+  );
+  return Array.from(document.styleSheets)
+    .flatMap((sheet) => Array.from(sheet.cssRules))
+    .map((rule) => rule.cssText)
+    .filter(
+      (css) =>
+        css.startsWith(`.${rootClass} .MuiLinearProgress-bar`) &&
+        /animation:/.test(css)
+    );
+};
+
+describe("Animated pulse (#1307)", () => {
+  it("does not override MUI's indeterminate keyframes on the bar", () => {
+    render(<Progress value={0} indeterminate animated />);
+    // Any `animation` on .MuiLinearProgress-bar replaces MUI's
+    // indeterminate1/2 keyframes, the only thing that sizes the bar.
+    expect(barAnimationRules()).toEqual([]);
+  });
+
+  it("still pulses a determinate animated bar", () => {
+    render(<Progress value={40} animated />);
+    expect(barAnimationRules().join("\n")).toMatch(/animation: pulseGlow/);
+  });
+});
+
 describe("Inherit color mode (#458 toast contrast)", () => {
   it("renders the bar with MUI's colorInherit class", () => {
     render(<Progress value={40} color="inherit" />);

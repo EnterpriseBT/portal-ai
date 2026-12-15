@@ -103,15 +103,20 @@ export const Progress = React.forwardRef<HTMLDivElement, ProgressProps>(
                     },
                     animation: "barShadowPulse 2s ease-in-out infinite",
                   }),
-                ...(animated && {
-                  "& .MuiLinearProgress-bar": {
-                    "@keyframes pulseGlow": {
-                      "0%, 100%": { opacity: 1, filter: "brightness(1)" },
-                      "50%": { opacity: 0.92, filter: "brightness(1.15)" },
+                // Determinate only (#1307): any `animation` on the bar
+                // replaces MUI's indeterminate1/2 keyframes, the only thing
+                // that sizes an indeterminate bar, which then collapses to
+                // 0px. Its sliding segment already signals active work.
+                ...(animated &&
+                  !indeterminate && {
+                    "& .MuiLinearProgress-bar": {
+                      "@keyframes pulseGlow": {
+                        "0%, 100%": { opacity: 1, filter: "brightness(1)" },
+                        "50%": { opacity: 0.92, filter: "brightness(1.15)" },
+                      },
+                      animation: "pulseGlow 2s ease-in-out infinite",
                     },
-                    animation: "pulseGlow 2s ease-in-out infinite",
-                  },
-                }),
+                  }),
               };
             }}
           />

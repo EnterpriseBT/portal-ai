@@ -78,3 +78,19 @@ export const Zero: Story = {
     value: 0,
   },
 };
+
+export const Indeterminate: Story = {
+  args: {
+    value: 0,
+    indeterminate: true,
+  },
+};
+
+/** The job card / sync toast case (#1307): a segment must slide, not an empty track. */
+export const IndeterminateAnimated: Story = {
+  args: {
+    value: 0,
+    indeterminate: true,
+    animated: true,
+  },
+};
