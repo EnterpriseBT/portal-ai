@@ -479,6 +479,19 @@ export function a11yComponents(palette: Palette): ThemeOptions {
             },
             '&.MuiButton-outlined[aria-disabled="true"]:hover, &.MuiButton-text[aria-disabled="true"]:hover':
               { backgroundColor: "transparent" },
+            // #1320: a map legend's entries toggle their category. A hidden
+            // one is struck through and its swatch faded, not only greyed.
+            '&[data-legend-toggle][aria-pressed="false"]': {
+              color: palette.text.secondary,
+              textDecoration: "line-through",
+              "& [data-legend-swatch]": { opacity: 0.35 },
+            },
+            // The last shown entry can't be hidden, but it still names a
+            // category on the map, so it keeps the text colour.
+            '&[data-legend-toggle][aria-disabled="true"]': {
+              color: palette.text.primary,
+              "&:hover": { color: palette.text.primary },
+            },
           },
         },
       },

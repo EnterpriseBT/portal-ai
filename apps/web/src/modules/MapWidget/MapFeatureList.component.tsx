@@ -16,6 +16,15 @@ export interface MapFeatureListUIProps {
    *  failed axe's heading-order). A host with its own result headings passes
    *  one level below them. */
   headingLevel?: 2 | 3 | 4 | 5 | 6;
+  /** #1320: whether the list is shown. It starts collapsed (the host's
+   *  state), so a long list stays out of the way and is one tab stop. */
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  /** Legend entries the user hid. With nothing in view, the empty state
+   *  says so and offers onShowAll, since a category the data no longer has
+   *  can be the only one left shown (#1320). */
+  hiddenCount?: number;
+  onShowAll?: () => void;
 }
 
 /**
@@ -29,8 +38,13 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
   selectedKey,
   onSelect,
   headingLevel = 2,
+  expanded,
+  onToggleExpanded,
+  hiddenCount = 0,
+  onShowAll,
 }) => {
   const headingId = useId();
+  const listId = useId();
   const more = total - items.length;
   return (
     <Box component="section" aria-labelledby={headingId}>
@@ -42,12 +56,38 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
         Features in view ({total.toLocaleString("en-US")})
       </Typography>
       {total === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          No features in view.
-        </Typography>
+        <>
+          <Typography variant="body2" color="text.secondary">
+            No features in view.
+            {hiddenCount > 0 &&
+              ` ${hiddenCount} ${hiddenCount === 1 ? "category is" : "categories are"} hidden.`}
+          </Typography>
+          {hiddenCount > 0 && onShowAll && (
+            <Button size="small" onClick={onShowAll}>
+              Show all categories
+            </Button>
+          )}
+        </>
       ) : (
+        <Button
+          size="small"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          data-feature-list-toggle
+          // The visible text starts the name (WCAG 2.5.3); the rest says
+          // which list, as a map's "Show data" sits beside it.
+          aria-label={`${expanded ? "Hide" : "Show"} list of features in view`}
+          onClick={onToggleExpanded}
+        >
+          {expanded ? "Hide list" : "Show list"}
+        </Button>
+      )}
+      {total === 0 ? null : (
         <Box
           component="ul"
+          id={listId}
+          // Kept in the DOM while collapsed, so aria-controls resolves.
+          hidden={!expanded}
           data-testid="map-feature-list"
           // Styled from the theme (#796): `[data-visual-part="feature-list"]`.
           data-visual-part="feature-list"

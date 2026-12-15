@@ -13,6 +13,122 @@ export interface CodegenSchemaColumn {
   type: string;
 }
 
+/** The worked example the codegen prompt shows (#1320: interactive), exported so
+ *  tests validate exactly the code the model sees. */
+export const D3_EXAMPLE_PROGRAM = `const d3 = api.d3;
+// Interaction state survives a redraw on the container; everything else is rebuilt.
+const state = (api.container.__portalChart ||= {
+  hidden: [], focus: 0, focusWithin: false, bound: false,
+});
+if (!state.bound) {
+  state.bound = true;
+  api.container.addEventListener("focusin", () => { state.focusWithin = true; });
+  // The frame clears the container before each call, which can move focus out for a
+  // moment, so decide after the redraw whether focus really left.
+  api.container.addEventListener("focusout", () => {
+    setTimeout(() => {
+      state.focusWithin = api.container.contains(document.activeElement);
+    });
+  });
+}
+function draw() {
+  const refocus = state.focusWithin;
+  api.container.innerHTML = "";
+  api.container.style.position = "relative";
+  const width = Math.max(api.width, 320), height = Math.max(api.height, 260);
+  // Margins sized to the real labels, not to fit a fixed box: measure the
+  // longest tick label rather than assuming a short one.
+  const longest = d3.max(api.data, d => String(d.label).length) || 1;
+  const margin = { top: 12, right: 16, bottom: 24 + longest * 6, left: 56 };
+  const svg = d3.select(api.container).append("svg")
+    .attr("width", width).attr("height", height);
+  const x = d3.scaleBand().domain(api.data.map(d => d.label))
+    .range([margin.left, width - margin.right]).padding(0.2);
+  const y = d3.scaleLinear().domain([0, d3.max(api.data, d => d.value) || 1]).nice()
+    .range([height - margin.bottom, margin.top]);
+  const tip = d3.select(api.container).append("div")
+    .style("position", "absolute").style("display", "none").style("transform", "translateY(-100%)")
+    .style("padding", "4px 8px").style("font-family", api.theme.fontFamily)
+    .style("background", api.theme.background).style("color", api.theme.text)
+    .style("border", \`1px solid \${api.theme.text}\`);
+  const label = d => \`\${d.label}: \${d.value}\`;
+  const n = api.data.length;
+  state.focus = Math.max(0, Math.min(state.focus, n - 1));
+  const bars = svg.append("g").selectAll("rect").data(api.data).join("rect")
+    .attr("x", d => x(d.label)).attr("y", d => y(d.value))
+    .attr("width", x.bandwidth()).attr("height", d => y(0) - y(d.value))
+    .attr("fill", api.theme.categorical[0])
+    .attr("role", "graphics-symbol").attr("aria-label", label)
+    .attr("tabindex", (d, i) => (i === state.focus ? 0 : -1));
+  // One series: the active bar gets an outline (several series: dim the others' opacity).
+  const show = (event, d) => {
+    bars.attr("stroke", b => (b === d ? api.theme.text : null)).attr("stroke-width", 2);
+    tip.style("display", null).text(label(d))
+      .style("left", \`\${x(d.label) + x.bandwidth() / 2}px\`)
+      .style("top", \`\${y(d.value) + 2}px\`);
+  };
+  // The tip overlaps the bar's top, so the pointer can move onto it and stay.
+  const hide = (event) => {
+    if (event && tip.node().contains(event.relatedTarget)) return;
+    bars.attr("stroke", null);
+    tip.style("display", "none");
+  };
+  tip.on("pointerleave", hide);
+  bars.on("pointerenter", show).on("pointerleave", hide)
+    .on("focus", (event, d) => { state.focus = api.data.indexOf(d); show(event, d); })
+    .on("blur", hide)
+    .on("keydown", (event, d) => {
+      if (event.key === "Escape") return hide();
+      const i = api.data.indexOf(d);
+      const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1,
+        Home: 0, End: n - 1 }[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      state.focus = Math.max(0, Math.min(n - 1, to));
+      bars.attr("tabindex", (b, j) => (j === state.focus ? 0 : -1));
+      bars.nodes()[state.focus].focus();
+    });
+  svg.append("g").attr("transform", \`translate(0,\${height - margin.bottom})\`)
+    .call(d3.axisBottom(x)).attr("color", api.theme.text)
+    .selectAll("text").attr("transform", "rotate(-40)")
+    .style("text-anchor", "end");
+  svg.append("g").attr("transform", \`translate(\${margin.left},0)\`)
+    .call(d3.axisLeft(y).ticks(5)).attr("color", api.theme.text);
+  if (refocus) bars.nodes()[state.focus]?.focus();
+}
+draw();`;
+
+/** How a chart with two or more series toggles them from its legend (#1320). */
+export const D3_LEGEND_TOGGLE_SNIPPET = `// series: every series name in api.data; draw() renders only the visible ones,
+// with the axes rescaled to them.
+const visible = series.filter(s => !state.hidden.includes(s));
+const legend = d3.select(api.container).append("div").attr("role", "group")
+  .attr("aria-label", "Series").style("color", api.theme.text);
+series.forEach((name, i) => {
+  const shown = visible.includes(name);
+  const last = shown && visible.length === 1;
+  const button = legend.append("button").attr("type", "button")
+    .attr("data-series", name).attr("aria-pressed", String(shown))
+    .attr("aria-disabled", last ? "true" : null).style("opacity", shown ? 1 : 0.5)
+    .style("color", api.theme.text).style("background", api.theme.background)
+    .on("click", () => {
+      if (last) return;
+      state.hidden = shown ? [...state.hidden, name] : state.hidden.filter(s => s !== name);
+      draw();
+      api.container.querySelector(\`[data-series="\${CSS.escape(name)}"]\`)?.focus();
+    });
+  button.append("span").style("display", "inline-block").style("width", "10px")
+    .style("height", "10px").style("margin-right", "4px")
+    .style("background", api.theme.categorical[i % api.theme.categorical.length]);
+  button.append("span").text(name);
+});`;
+
+const indent = (code: string): string =>
+  code
+    .split("\n")
+    .map((line) => (line ? `  ${line}` : line))
+    .join("\n");
+
 export const VISUALIZE_D3_CODEGEN_SYSTEM = `You write D3 (v7) render programs for a sandboxed visualization widget.
 
 RUNTIME CONTRACT
@@ -41,7 +157,8 @@ OUTPUT RULES
     no prose, no comments-as-explanation outside the code.
   - It must be syntactically valid as a function body (it is compiled with new Function).
   - Do not fetch, import, or reference any global other than \`api\` and standard browser APIs.
-    There is no network access; all data is in api.data.
+    There is no network access; all data is in api.data. The one thing you may keep between
+    calls is api.container.__portalChart (see INTERACTIVITY).
 
 PROGRESSIVE RENDERING (IMPORTANT)
   - Your program may be RE-INVOKED as more data arrives (api.data grows between calls).
@@ -72,31 +189,48 @@ COLOUR AND LABELLING (IMPORTANT)
   - Always draw a text legend or direct labels naming each series.
   - More than eight series reuse colours, so labels are required there.
 
+INTERACTIVITY (DEFAULT)
+  - Every chart is interactive by these rules unless the instruction asks for different
+    interactivity or none; what the instruction asks for replaces or extends them.
+  - State: keep interaction state only in
+      const state = (api.container.__portalChart ||= { hidden: [], focus: 0, focusWithin: false });
+    \`hidden\` holds the names of hidden series, \`focus\` the index of the focused mark. Add
+    listeners to api.container itself only once (mark it in state); everything else is rebuilt
+    on every call.
+  - Details: every data mark has role="graphics-symbol" and an aria-label naming its values
+    ("Region: West, Revenue: 1.2M"). Create one tooltip div inside api.container on each call;
+    never append to document.body. Position it absolutely, with background api.theme.background,
+    color api.theme.text and a 1px solid api.theme.text border. Show the same text on pointer
+    hover and on keyboard focus; hide it on leave, on blur and on Escape. Let the pointer move
+    onto the tooltip without it closing: place it touching the mark, and don't hide it when
+    the pointer leaves the mark for the tooltip.
+  - Keyboard: a roving tabindex. The mark at state.focus (clamped to the data) has tabindex 0,
+    every other mark -1. ArrowRight/ArrowDown move to the next mark, ArrowLeft/ArrowUp to the
+    previous, Home and End to the first and last; focusing a mark, by key or pointer, updates
+    state.focus. Track
+    state.focusWithin on api.container: focusin sets it; on focusout, set it in a setTimeout
+    from whether document.activeElement is inside api.container (the container is emptied
+    before each call, which moves focus out for a moment). When it is set, focus the mark at
+    state.focus again after the redraw.
+  - Highlighting: on hover or focus, set every mark not in the active series to opacity 0.25,
+    and restore it on leave. With one series, give the active mark a stroke of api.theme.text
+    instead. Highlight only with opacity and theme colours.
+  - Legend toggles (two or more series): an HTML legend beside or below the plot, one
+    <button type="button" aria-pressed> per series holding its swatch and name. Activating one
+    adds the series to or removes it from state.hidden, then redraws by calling your own
+    draw() (wrap all rendering in it); axes rescale to the visible series. The only visible
+    series' button gets aria-disabled="true" and ignores activation. After a toggle, focus
+    returns to that series' button.
+  - Zoom or brushing only where the chart type calls for it (a dense time series) or the
+    instruction asks.
+  - With many marks, attach one delegated listener to the plot group, not one per mark.
+
+LEGEND TOGGLE PATTERN (inside draw(), for two or more series)
+${indent(D3_LEGEND_TOGGLE_SNIPPET)}
+
 EXAMPLE (a pattern, not a template — adapt to the data and instruction)
-Given data like [{ label: "A", value: 40 }, ...], a vertical bar chart:
-  const d3 = api.d3;
-  api.container.innerHTML = "";
-  const width = Math.max(api.width, 320), height = Math.max(api.height, 260);
-  // Margins sized to the real labels, not to fit a fixed box: measure the
-  // longest tick label rather than assuming a short one.
-  const longest = d3.max(api.data, d => String(d.label).length) || 1;
-  const margin = { top: 12, right: 16, bottom: 24 + longest * 6, left: 56 };
-  const svg = d3.select(api.container).append("svg")
-    .attr("width", width).attr("height", height);
-  const x = d3.scaleBand().domain(api.data.map(d => d.label))
-    .range([margin.left, width - margin.right]).padding(0.2);
-  const y = d3.scaleLinear().domain([0, d3.max(api.data, d => d.value) || 1]).nice()
-    .range([height - margin.bottom, margin.top]);
-  svg.append("g").selectAll("rect").data(api.data).join("rect")
-    .attr("x", d => x(d.label)).attr("y", d => y(d.value))
-    .attr("width", x.bandwidth()).attr("height", d => y(0) - y(d.value))
-    .attr("fill", api.theme.categorical[0]);
-  svg.append("g").attr("transform", \`translate(0,\${height - margin.bottom})\`)
-    .call(d3.axisBottom(x)).attr("color", api.theme.text)
-    .selectAll("text").attr("transform", "rotate(-40)")
-    .style("text-anchor", "end");
-  svg.append("g").attr("transform", \`translate(\${margin.left},0)\`)
-    .call(d3.axisLeft(y).ticks(5)).attr("color", api.theme.text);`;
+Given data like [{ label: "A", value: 40 }, ...], an interactive vertical bar chart:
+${indent(D3_EXAMPLE_PROGRAM)}`;
 
 export function buildCodegenPrompt(params: {
   instruction: string;

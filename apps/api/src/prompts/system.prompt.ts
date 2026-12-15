@@ -376,6 +376,14 @@ export const PACK_PROMPT_SECTIONS: Record<
           "screen-reader users and shown under the chart."
       );
       lines.push("");
+      // #1320: the codegen prompt makes every chart interactive.
+      lines.push(
+        "Charts come back interactive (tooltips, keyboard focus, " +
+          "highlighting, and legend toggles for several series), so don't " +
+          "ask for that in `instruction`. Pass on any interactivity the user " +
+          'does name, such as "let me zoom into a date range" or "no tooltips".'
+      );
+      lines.push("");
       return lines;
     },
   },

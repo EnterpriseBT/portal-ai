@@ -38,10 +38,13 @@ import { toSummaryInput } from "../../utils/visual-summary-input.util";
 import { BasemapUnavailableNoticeUI } from "./BasemapUnavailableNotice.component";
 import { MapFeatureListUI } from "./MapFeatureList.component";
 import {
+  anyFeatureInBounds,
   collectRenderedFeatures,
+  featureDetailsText,
   RENDERED_FEATURE_CAP,
 } from "./utils/rendered-features.util";
 import { MapAttributionUI } from "./MapAttribution.component";
+import { MapLegendUI } from "./MapLegend.component";
 import { toSafeAttributions } from "./utils/attribution.util";
 import {
   BASEMAP_LOAD_TIMEOUT_MS,
@@ -49,9 +52,12 @@ import {
   boundsOf,
   emptyBasemapStyle,
   featuresForLayer,
+  hiddenMatches,
   isTileBoundGeo,
   layerToMapLibre,
+  legendFilter,
   pickMapRows,
+  pruneHiddenLegend,
   resolveBasemapStyle,
 } from "./utils/map-config.util";
 import {
@@ -85,6 +91,16 @@ const MAP_HEIGHT = 380;
 const VIEW_ANNOUNCE_DELAY_MS = 500;
 
 /** A feature-state target (#796): MapLibre's `FeatureIdentifier`. */
+/** A feature's details to open on the map (#1320). */
+interface FeatureDetails {
+  target: FeatureTarget | null;
+  lngLat: [number, number];
+  text: string;
+  /** The feature's "Features in view" key, to mark it pressed and to take
+   *  focus back when the details close from the keyboard. */
+  listKey: string | null;
+}
+
 interface FeatureTarget {
   source: string;
   sourceLayer?: string;
@@ -152,6 +168,9 @@ export interface MapWidgetUIProps {
   /** Where "Features in view" sits (#796): under the map (default), or beside
    *  it. The view decides, per the view-owns-layout rule. */
   layout?: "stacked" | "side";
+  /** Legend entries hidden when the map first draws (#1320), by spec layer
+   *  index; for stories and tests. The user's toggles take over from it. */
+  defaultHiddenLegend?: Record<number, string[]>;
 }
 
 export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
@@ -180,6 +199,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   onReady,
   installBasemap = DEFAULT_INSTALL_BASEMAP,
   layout = "stacked",
+  defaultHiddenLegend,
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   // #1212: settled once it isn't loading: its figure has its final shape.
@@ -194,6 +214,9 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
   const popupRef = useRef<maplibregl.Popup | null>(null);
   const selectedTargetRef = useRef<FeatureTarget | null>(null);
+  // #1320: the map's click handlers are bound once per map; they reach the
+  // current render's details opener through this ref.
+  const openDetailsRef = useRef<(details: FeatureDetails) => void>(() => {});
   const featureListRef = useRef<HTMLDivElement>(null);
   // The title names the canvas, but a title change shouldn't rebuild the map.
   const titleRef = useRef(title);
@@ -205,8 +228,27 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     items: RenderedFeature[];
     total: number;
   }>({ items: [], total: 0 });
+  // #1320: with nothing drawn, whether hidden legend categories have features
+  // in view, so "Show all categories" is offered only when it would help.
+  const [hiddenInView, setHiddenInView] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // #1320: "Features in view" starts collapsed, like "Show data".
+  const [featureListOpen, setFeatureListOpen] = useState(false);
   const [viewAnnouncement, setViewAnnouncement] = useState("");
+  // #1320: the legend entries the user hid, per spec layer. They last until
+  // the view reloads, and a new spec shows everything again.
+  const [hiddenLegend, setHiddenLegend] = useState<
+    Readonly<Record<number, readonly string[]>>
+  >(() => defaultHiddenLegend ?? {});
+  const [hiddenFor, setHiddenFor] = useState(spec);
+  if (hiddenFor !== spec) {
+    setHiddenFor(spec);
+    setHiddenLegend({});
+  }
+  // The map's layer attach reads the current choice when it (re)builds.
+  const hiddenLegendRef = useRef(hiddenLegend);
+  // A toggle changes what's in view, so the next settle announces the count.
+  const announceNextIdleRef = useRef(false);
   // React's useId() returns colon-wrapped ids (":r0:"); strip to URL-safe chars
   // because ctxId rides in the tile URL authority (`portalmap://<ctxId>/…`),
   // where a colon is invalid and silently breaks tile dispatch.
@@ -247,8 +289,11 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       colorBy: l.style?.colorBy?.column,
       ...layerToMapLibre(l, i, rows, {
         tiled: isTile,
-        // #796: the selection ring contrasts with the basemap.
-        highlightColor: mode === "dark" ? "#ffffff" : "#000000",
+        // #796: the selection ring contrasts with the basemap; #1320: in
+        // the theme's text colour, never a literal.
+        highlightColor:
+          THEME_MAP[mode === "dark" ? "brand.dark" : "brand"].palette.text
+            .primary,
         colours,
       }),
     }));
@@ -284,6 +329,12 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       hasFeatures: data.some((d) => d.collection.features.length > 0),
     };
   }, [spec, rows, isTile, mode, colours]);
+
+  // #1320: only choices that still name an entry of the current legend.
+  const shownHidden = useMemo(
+    () => pruneHiddenLegend(legend, hiddenLegend),
+    [legend, hiddenLegend]
+  );
 
   const showMap = !error && (isTile || hasFeatures);
 
@@ -355,13 +406,44 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             : []) as unknown as QueriedFeature[],
           { template, cap: RENDERED_FEATURE_CAP, colorByForLayer }
         );
+        // Hidden features aren't rendered, so the sources are asked: a
+        // feature there in view, with nothing drawn, is one the legend hides.
+        const hasHidden = Object.values(hiddenLegendRef.current).some(
+          (keys) => keys.length > 0
+        );
+        let hiddenFeaturesInView = false;
+        if (collected.total === 0 && hasHidden) {
+          const b = m.getBounds();
+          const bounds = {
+            west: b.getWest(),
+            south: b.getSouth(),
+            east: b.getEast(),
+            north: b.getNorth(),
+          };
+          const sources = new Set(
+            mlLayers
+              .filter((l) => l.metadata.legendFiltered && m.getLayer(l.id))
+              .map((l) => l.source)
+          );
+          hiddenFeaturesInView = [...sources].some((source) =>
+            anyFeatureInBounds(
+              m.querySourceFeatures(
+                source,
+                isTile ? { sourceLayer: TILE_SOURCE_LAYER } : undefined
+              ) as unknown as QueriedFeature[],
+              bounds
+            )
+          );
+        }
+        setHiddenInView(hiddenFeaturesInView);
         const key = `${collected.total}|${collected.items.map((i) => i.key).join(",")}`;
         if (key !== inViewKey) {
           inViewKey = key;
           setInView(collected);
         }
-        if (viewMoved) {
+        if (viewMoved || announceNextIdleRef.current) {
           viewMoved = false;
+          announceNextIdleRef.current = false;
           clearTimeout(announceTimer);
           announceTimer = setTimeout(() => {
             const n = collected.total;
@@ -475,6 +557,30 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
         );
       }
 
+      // #1320: a (re)built map draws with the hidden legend entries filtered.
+      const withLegendFilter = <L extends (typeof mlLayers)[number]>(l: L) => {
+        if (!l.metadata.legendFiltered) return l;
+        const filter = legendFilter(
+          l.filter,
+          hiddenMatches(legend, hiddenLegendRef.current, l.metadata.layerIndex)
+        );
+        return filter ? { ...l, filter } : l;
+      };
+      // #1320: the feature under the pointer, highlighted like a selection.
+      let hovered: FeatureTarget | null = null;
+      const setHovered = (next: FeatureTarget | null) => {
+        if (
+          hovered?.source === next?.source &&
+          hovered?.sourceLayer === next?.sourceLayer &&
+          hovered?.id === next?.id
+        ) {
+          return;
+        }
+        if (hovered) m.removeFeatureState(hovered, "hover");
+        hovered = next;
+        if (next) m.setFeatureState(next, { hover: true });
+      };
+
       m.once("style.load", () => {
         styleLoaded = true;
         clearTimeout(basemapTimer);
@@ -488,7 +594,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             } as never);
             mlLayers.forEach((l) =>
               m.addLayer({
-                ...l,
+                ...withLegendFilter(l),
                 source: ctxId,
                 "source-layer": TILE_SOURCE_LAYER,
               } as never)
@@ -509,7 +615,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
                 generateId: true,
               })
             );
-            mlLayers.forEach((l) => m.addLayer(l as never));
+            mlLayers.forEach((l) => m.addLayer(withLegendFilter(l) as never));
             if (bounds)
               m.fitBounds(bounds, { padding: 32, animate: false, maxZoom: 15 });
           }
@@ -524,18 +630,50 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           });
           m.on("mouseleave", l.id, () => {
             m.getCanvas().style.cursor = "";
+            setHovered(null);
           });
-          if (template) {
-            m.on("click", l.id, (e) => {
-              const f = e.features?.[0];
-              if (!f) return;
-              new maplibregl.Popup()
-                .setLngLat(e.lngLat)
-                // #1016: text, never HTML (record values are untrusted).
-                .setText(popupText(template, f.properties ?? {}))
-                .addTo(m);
+          m.on("mousemove", l.id, (e) => {
+            const f = e.features?.[0];
+            const props = (f?.properties ?? {}) as Record<string, unknown>;
+            const sourceLayer = f?.sourceLayer || undefined;
+            setHovered(
+              f && f.id != null && !("_agg" in props)
+                ? {
+                    source: f.source,
+                    ...(sourceLayer ? { sourceLayer } : {}),
+                    id: f.id,
+                  }
+                : null
+            );
+          });
+          // #1320: every map shows a clicked feature's details and
+          // highlights it, with or without a popup template. An aggregate
+          // bin is a density summary, not a feature, so it opens nothing.
+          m.on("click", l.id, (e) => {
+            const f = e.features?.[0];
+            const props = (f?.properties ?? {}) as Record<string, unknown>;
+            if (!f || "_agg" in props) return;
+            const sourceLayer = f.sourceLayer || undefined;
+            openDetailsRef.current({
+              target:
+                f.id != null
+                  ? {
+                      source: f.source,
+                      ...(sourceLayer ? { sourceLayer } : {}),
+                      id: f.id,
+                    }
+                  : null,
+              lngLat: [e.lngLat.lng, e.lngLat.lat],
+              // #1016: text, never HTML (record values are untrusted).
+              text: template
+                ? popupText(template, props)
+                : featureDetailsText(props, colorByForLayer[l.id]),
+              listKey:
+                f.id != null
+                  ? `${f.source}:${sourceLayer ?? ""}:${f.id}`
+                  : null,
             });
-          }
+          });
         }
       });
     } catch {
@@ -548,6 +686,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       popupRef.current = null;
       selectedTargetRef.current = null;
       setInView({ items: [], total: 0 });
+      setHiddenInView(false);
       setSelectedKey(null);
       // Per-map state resets as the map is torn down rather than at the top
       // of the effect (a synchronous setState there cascades renders), so the
@@ -571,10 +710,58 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     layerData,
     mlLayers,
     colorByForLayer,
+    legend,
     bounds,
     installBasemap,
     keysHintId,
   ]);
+
+  // #1320: hidden legend entries filter the live map's layers; showing them
+  // all again restores each layer's own filter.
+  useEffect(() => {
+    hiddenLegendRef.current = shownHidden;
+    const m = mapInstanceRef.current;
+    if (!m) return;
+    for (const l of mlLayers) {
+      if (!l.metadata.legendFiltered || !m.getLayer(l.id)) continue;
+      m.setFilter(
+        l.id,
+        // undefined clears the filter, for a layer with no base filter.
+        legendFilter(
+          l.filter,
+          hiddenMatches(legend, shownHidden, l.metadata.layerIndex)
+        ) as never
+      );
+    }
+  }, [shownHidden, mlLayers, legend]);
+  const handleLegendToggle = (layerIndex: number, key: string) => {
+    announceNextIdleRef.current = true;
+    setHiddenLegend(() => {
+      const prev = shownHidden;
+      const keys = prev[layerIndex] ?? [];
+      return {
+        ...prev,
+        [layerIndex]: keys.includes(key)
+          ? keys.filter((k) => k !== key)
+          : [...keys, key],
+      };
+    });
+  };
+
+  // #1320: categories are fixed when the map is drawn, so the ones left shown
+  // can have no rows; the empty list offers them all back. Focus moves to the
+  // legend's first entry, since the offer disappears with the click.
+  const hiddenLegendCount = Object.values(shownHidden).reduce(
+    (n, keys) => n + keys.length,
+    0
+  );
+  const handleShowAllLegend = () => {
+    announceNextIdleRef.current = true;
+    setHiddenLegend({});
+    featureListRef.current?.parentElement
+      ?.querySelector<HTMLElement>('[data-testid="map-widget-legend-entry"]')
+      ?.focus();
+  };
 
   // #796: picking a feature from the list opens its details on the map and
   // highlights it; closing the details (Escape included) clears both and
@@ -590,29 +777,33 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
         "[data-feature-key]"
       ) ?? [];
     for (const button of buttons) {
-      if (button.dataset.featureKey === key) button.focus();
+      if (button.dataset.featureKey !== key) continue;
+      // #1320: a collapsed list's items can't take focus, so its toggle does.
+      if (button.closest("[hidden]")) {
+        featureListRef.current
+          ?.querySelector<HTMLElement>("[data-feature-list-toggle]")
+          ?.focus();
+      } else {
+        button.focus();
+      }
     }
   };
-  const handleSelectFeature = (item: RenderedFeature) => {
+  // #1320: a feature's details, from the list or a click on the map, open
+  // through one path, so the highlight, the text and the close behaviour
+  // can't drift apart.
+  const openFeatureDetails = (details: FeatureDetails) => {
     const m = mapInstanceRef.current;
     if (!m) return;
     const previous = popupRef.current;
     popupRef.current = null;
     previous?.remove();
     clearHighlight();
-    if (item.featureId != null) {
-      const target: FeatureTarget = {
-        source: item.source,
-        ...(item.sourceLayer ? { sourceLayer: item.sourceLayer } : {}),
-        id: item.featureId,
-      };
-      m.setFeatureState(target, { selected: true });
-      selectedTargetRef.current = target;
+    if (details.target) {
+      m.setFeatureState(details.target, { selected: true });
+      selectedTargetRef.current = details.target;
     }
-    const template = spec.popup?.template;
-    const popup = new maplibregl.Popup().setLngLat(item.lngLat);
-    // #1016: text, never HTML (record values are untrusted).
-    popup.setText(template ? popupText(template, item.properties) : item.label);
+    const popup = new maplibregl.Popup().setLngLat(details.lngLat);
+    popup.setText(details.text);
     popup.addTo(m);
     // Focus returns to the list only when the details were closed from the
     // keyboard (Escape, or the popup's own close button while focused). A
@@ -646,10 +837,32 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       popupRef.current = null;
       clearHighlight();
       setSelectedKey(null);
-      if (closedFromPopup || focusInside) focusListItem(item.key);
+      if (details.listKey && (closedFromPopup || focusInside)) {
+        focusListItem(details.listKey);
+      }
     });
     popupRef.current = popup;
-    setSelectedKey(item.key);
+    setSelectedKey(details.listKey);
+  };
+  useEffect(() => {
+    openDetailsRef.current = openFeatureDetails;
+  });
+  const handleSelectFeature = (item: RenderedFeature) => {
+    const template = spec.popup?.template;
+    openFeatureDetails({
+      target:
+        item.featureId != null
+          ? {
+              source: item.source,
+              ...(item.sourceLayer ? { sourceLayer: item.sourceLayer } : {}),
+              id: item.featureId,
+            }
+          : null,
+      lngLat: item.lngLat,
+      // #1016: text, never HTML (record values are untrusted).
+      text: template ? popupText(template, item.properties) : item.label,
+      listKey: item.key,
+    });
   };
 
   // #349: the header is the shared WidgetFreshnessBar — d3, table, and the
@@ -830,93 +1043,11 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
               data-testid="map-widget-cap-notice"
             />
           )}
-          {legend.length > 0 ? (
-            <Box
-              sx={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 0.5,
-                mt: 0.5,
-              }}
-            >
-              {legend.map((lg, li) =>
-                lg.kind === "swatches" ? (
-                  <Box key={li} data-testid="map-widget-legend">
-                    {/* #1022: what the colours encode, so the legend reads
-                        without the map. */}
-                    <Typography variant="caption" component="p">
-                      Colour: {lg.column}
-                    </Typography>
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-                      {[
-                        ...lg.entries,
-                        ...(lg.more > 0
-                          ? [
-                              {
-                                label: `+${lg.more} more, listed under Features in view`,
-                                color: colours.other,
-                              },
-                            ]
-                          : []),
-                      ].map((e) => (
-                        <Box
-                          key={e.label}
-                          sx={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 0.5,
-                          }}
-                        >
-                          <Box
-                            data-testid="map-widget-legend-swatch"
-                            sx={{
-                              width: 12,
-                              height: 12,
-                              borderRadius: "2px",
-                              bgcolor: e.color,
-                              // #1022: an edge, so a swatch reads on the
-                              // surface whatever its colour.
-                              border: 1,
-                              borderColor: "divider",
-                            }}
-                          />
-                          <Typography variant="caption">{e.label}</Typography>
-                        </Box>
-                      ))}
-                    </Box>
-                  </Box>
-                ) : (
-                  <Box
-                    key={li}
-                    data-testid="map-widget-legend-gradient"
-                    sx={{ display: "flex", alignItems: "center", gap: 0.75 }}
-                  >
-                    <Typography variant="caption">{String(lg.min)}</Typography>
-                    <Box
-                      sx={{
-                        flexGrow: 1,
-                        maxWidth: 160,
-                        height: 10,
-                        borderRadius: "2px",
-                        background: `linear-gradient(to right, ${lg.stops
-                          .map(
-                            (s) =>
-                              `${s.color} ${
-                                lg.max > lg.min
-                                  ? ((s.value - lg.min) / (lg.max - lg.min)) *
-                                    100
-                                  : 0
-                              }%`
-                          )
-                          .join(", ")})`,
-                      }}
-                    />
-                    <Typography variant="caption">{String(lg.max)}</Typography>
-                  </Box>
-                )
-              )}
-            </Box>
-          ) : null}
+          <MapLegendUI
+            legends={legend}
+            hidden={shownHidden}
+            onToggle={handleLegendToggle}
+          />
         </Box>
         <Box ref={featureListRef} data-visual-part="feature-panel">
           <MapFeatureListUI
@@ -924,6 +1055,10 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             total={inView.total}
             selectedKey={selectedKey}
             onSelect={handleSelectFeature}
+            expanded={featureListOpen}
+            onToggleExpanded={() => setFeatureListOpen((open) => !open)}
+            hiddenCount={hiddenInView ? hiddenLegendCount : 0}
+            onShowAll={handleShowAllLegend}
           />
         </Box>
         {/* Mounted with the map so the count is read when it changes. */}

@@ -1,4 +1,8 @@
-import { collectRenderedFeatures } from "../utils/rendered-features.util";
+import {
+  anyFeatureInBounds,
+  collectRenderedFeatures,
+  featureDetailsText,
+} from "../utils/rendered-features.util";
 
 import type { QueriedFeature } from "../utils/rendered-features.util";
 
@@ -85,7 +89,7 @@ describe("collectRenderedFeatures", () => {
     expect(items[0].label).toBe("Seattle");
   });
 
-  it("falls back to the first three plain properties", () => {
+  it("falls back to the first four plain properties (#1320)", () => {
     const { items } = collectRenderedFeatures(
       [
         point({
@@ -95,11 +99,12 @@ describe("collectRenderedFeatures", () => {
           b: "two",
           c: true,
           d: 4,
+          e: 5,
         }),
       ],
       { cap: 200 }
     );
-    expect(items[0].label).toBe("a: 1, b: two, c: true");
+    expect(items[0].label).toBe("a: 1, b: two, c: true, d: 4");
   });
 
   it("adds what the layer's colour encodes", () => {
@@ -206,5 +211,86 @@ describe("collectRenderedFeatures", () => {
       featureId: 7,
       layerId: "layer-0-circle",
     });
+  });
+});
+
+// #1320: a feature's details when the spec has no popup template.
+describe("featureDetailsText", () => {
+  it("puts the colour-by column first", () => {
+    expect(
+      featureDetailsText({ name: "Lot 4", zoning: "R1", acres: 2 }, "zoning")
+    ).toBe("zoning: R1, name: Lot 4, acres: 2");
+  });
+
+  it("shows at most four other properties", () => {
+    const props = { a: 1, b: 2, c: 3, d: 4, e: 5, k: "x" };
+    expect(featureDetailsText(props, "k")).toBe("k: x, a: 1, b: 2, c: 3, d: 4");
+    expect(featureDetailsText({ a: 1, b: 2, c: 3, d: 4, e: 5 })).toBe(
+      "a: 1, b: 2, c: 3, d: 4"
+    );
+  });
+
+  it("skips internal names, objects and empty values", () => {
+    expect(
+      featureDetailsText({
+        _fid: 9,
+        _agg: 1,
+        geom: { type: "Point" },
+        empty: null,
+        name: "A",
+      })
+    ).toBe("name: A");
+  });
+
+  it("labels the list without a template and doesn't repeat the colour value", () => {
+    const { items } = collectRenderedFeatures(
+      [point({ name: "A", klass: "x", acres: 3 })],
+      {
+        cap: 10,
+        colorByForLayer: { "layer-0-circle": "klass" },
+      }
+    );
+    expect(items[0].label).toBe("klass: x, name: A, acres: 3");
+  });
+});
+
+// #1320 code review: "Show all categories" is offered only when hidden
+// features are in view, not after a pan away from the data.
+describe("anyFeatureInBounds (#1320)", () => {
+  const bounds = { west: -10, south: -10, east: 10, north: 10 };
+  const pt = (x: number, y: number, props: Record<string, unknown> = {}) => ({
+    properties: props,
+    geometry: { type: "Point", coordinates: [x, y] },
+  });
+
+  it("finds a point inside the view", () => {
+    expect(anyFeatureInBounds([pt(20, 20), pt(1, 1)], bounds)).toBe(true);
+  });
+
+  it("finds nothing when every feature is outside", () => {
+    expect(anyFeatureInBounds([pt(20, 20), pt(-30, 0)], bounds)).toBe(false);
+  });
+
+  it("counts a polygon that crosses the view", () => {
+    const poly = {
+      properties: {},
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-20, -1],
+            [20, -1],
+            [20, 1],
+            [-20, 1],
+            [-20, -1],
+          ],
+        ],
+      },
+    };
+    expect(anyFeatureInBounds([poly], bounds)).toBe(true);
+  });
+
+  it("skips aggregate bins", () => {
+    expect(anyFeatureInBounds([pt(1, 1, { _agg: 1 })], bounds)).toBe(false);
   });
 });

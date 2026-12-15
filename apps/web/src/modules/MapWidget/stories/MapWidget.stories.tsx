@@ -217,3 +217,28 @@ export const TilesRateLimited: Story = {
     },
   },
 };
+
+/** #1320: hover a parcel to highlight it; click one for its details. With no
+ *  popup template the details list the colour's column first. */
+export const DetailsWithoutTemplate: Story = {
+  args: {
+    ...PolygonsColoredByClass.args,
+    title: "Parcels — no popup template",
+    spec: spec([
+      {
+        kind: "polygons",
+        source: { geometryColumn: "geom" },
+        style: { colorBy: { column: "prop_class" } },
+      },
+    ]),
+  },
+};
+
+/** #1320: the legend's "vacant" entry starts hidden; press it to show those
+ *  parcels again. "improved", the last shown entry, can't be hidden. */
+export const LegendWithHiddenCategory: Story = {
+  args: {
+    ...PolygonsColoredByClass.args,
+    defaultHiddenLegend: { 0: ["=vacant"] },
+  },
+};

@@ -26,6 +26,8 @@ const meta = {
     total: ITEMS.length,
     selectedKey: null,
     onSelect: fn(),
+    expanded: true,
+    onToggleExpanded: fn(),
   },
 } satisfies Meta<typeof MapFeatureListUI>;
 
@@ -34,6 +36,10 @@ type Story = StoryObj<typeof meta>;
 
 export const InView: Story = {};
 
+/** #1320: how every map starts: the count in the heading, the list one
+ *  press away. */
+export const Collapsed: Story = { args: { expanded: false, total: 1_250 } };
+
 /** One feature picked: its details are open on the map. */
 export const Selected: Story = { args: { selectedKey: ITEMS[2].key } };
 
@@ -41,3 +47,9 @@ export const Selected: Story = { args: { selectedKey: ITEMS[2].key } };
 export const OverCap: Story = { args: { total: 1_250 } };
 
 export const Empty: Story = { args: { items: [], total: 0 } };
+
+/** #1320: nothing in view while categories are hidden, e.g. after the data
+ *  lost every row of the categories left shown. */
+export const EmptyWithHiddenCategories: Story = {
+  args: { items: [], total: 0, hiddenCount: 3, onShowAll: fn() },
+};

@@ -41,7 +41,7 @@ const InputSchema = z.object({
   // #1232: the colour rules are in the tool description; this keeps the
   // spec's structure and its non-obvious defaults.
   spec: MapSpecSchema.describe(
-    'An optional basemap and 1–8 layers, each a `kind` plus a `source` ({geometryColumn} or {latColumn,lngColumn}), with optional `style` and `popup.template`. `colorBy.scale` is `"categorical"`, `"step"` or `"interpolate"` (a smooth gradient); absent, it is inferred. A lines layer ignores `opacity`. Zoomed out, polygons and points draw as grid bins and lines as a raw, importance-ranked network; a layer\'s `aggregation.treatment` (`"bins"` or `"none"`) overrides that per-kind default.'
+    'An optional basemap, 1–8 layers (each a `kind` plus a `source` ({geometryColumn} or {latColumn,lngColumn}) and an optional `style`), and a `popup.template` (`{{column}}` placeholders) for a clicked feature. `colorBy.scale` is `"categorical"`, `"step"` or `"interpolate"` (a smooth gradient); absent, it is inferred. A lines layer ignores `opacity`. Zoomed out, polygons and points draw as grid bins and lines as a raw, importance-ranked network; a layer\'s `aggregation.treatment` (`"bins"` or `"none"`) overrides that per-kind default.'
   ),
   title: z
     .string()
@@ -117,7 +117,7 @@ export class VisualizeMapTool extends Tool<typeof InputSchema> {
   slug = "visualize_map";
   name = "Visualize (Map)";
   description =
-    "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Result size is handled automatically: do not add a LIMIT. " +
+    "Render an interactive map from a SQL query and a declarative MapSpec. Layers bind to a `geometry` column or a lat/lng pair. Colour features with `colorBy`, which draws a legend: the style fields `color` and `outlineColor` are refused, and `palette` and `stops` colours are ignored. Colours come from the theme: the first eight categories get distinct colours and the rest share one. Other style values take literals or MapLibre expressions. Give the spec a `popup.template` naming the feature's name or id column and its colour column, e.g. `{{name}} · {{zoning}}`, unless the user describes the popup; it serves every layer, so name only columns every layer has. Result size is handled automatically: do not add a LIMIT. " +
     CAPPED_RESULT_RULE;
 
   get schema() {

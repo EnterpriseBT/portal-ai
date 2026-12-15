@@ -843,6 +843,31 @@ describe("a favorite's star (#1072)", () => {
   );
 });
 
+describe("a legend toggle's states (#1320)", () => {
+  it.each(["brand", "brand.dark"] as const)(
+    "%s mutes a hidden entry without colour alone, and keeps the last one readable",
+    (name) => {
+      const palette = THEME_MAP[name].palette;
+      const root = (
+        a11yComponents(palette).components?.MuiButton?.styleOverrides as {
+          root: Record<string, Record<string, unknown>>;
+        }
+      ).root;
+      const hidden = root['&[data-legend-toggle][aria-pressed="false"]'];
+      expect(hidden).toMatchObject({
+        color: palette.text.secondary,
+        textDecoration: "line-through",
+      });
+      expect(hidden["& [data-legend-swatch]"]).toEqual({ opacity: 0.35 });
+      // The last shown entry can't be hidden, but it still names a category
+      // on the map, so it keeps the text colour.
+      expect(root['&[data-legend-toggle][aria-disabled="true"]']).toMatchObject(
+        { color: palette.text.primary }
+      );
+    }
+  );
+});
+
 describe("ThemeProvider accessibility", () => {
   it("has no axe violations", async () => {
     const { container } = render(

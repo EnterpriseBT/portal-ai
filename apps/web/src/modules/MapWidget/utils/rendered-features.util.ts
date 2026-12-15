@@ -36,7 +36,8 @@ export interface CollectOptions {
 /** Items listed under a map at most (#796). */
 export const RENDERED_FEATURE_CAP = 200;
 
-const FALLBACK_FIELDS = 3;
+/** Properties a template-less label shows besides the colour's (#1320). */
+const DETAIL_FIELDS = 4;
 
 /** djb2 over the sorted entries: a stable key for a feature with no id. */
 function stableHash(props: Record<string, unknown>): string {
@@ -55,12 +56,26 @@ function stableHash(props: Record<string, unknown>): string {
 const isPlain = (v: unknown) =>
   v != null && (typeof v !== "object" || v instanceof Date);
 
-function fallbackLabel(props: Record<string, unknown>): string {
-  return Object.entries(props)
-    .filter(([k, v]) => !k.startsWith("_") && isPlain(v))
-    .slice(0, FALLBACK_FIELDS)
-    .map(([k, v]) => `${k}: ${String(v)}`)
-    .join(", ");
+/**
+ * A feature's details when the spec has no popup template (#1320): the
+ * colour-by column first, then up to four other plain properties whose names
+ * don't start with "_" (`_fid`, `_agg`, `_count` are internal), in stored
+ * order, as "name: value" joined by ", ". The map's click popup and the
+ * "Features in view" label read the same text.
+ */
+export function featureDetailsText(
+  props: Record<string, unknown>,
+  colorBy?: string
+): string {
+  const shown = (k: string, v: unknown) => !k.startsWith("_") && isPlain(v);
+  const lead =
+    colorBy && shown(colorBy, props[colorBy])
+      ? [[colorBy, props[colorBy]] as const]
+      : [];
+  const rest = Object.entries(props)
+    .filter(([k, v]) => k !== colorBy && shown(k, v))
+    .slice(0, DETAIL_FIELDS);
+  return [...lead, ...rest].map(([k, v]) => `${k}: ${String(v)}`).join(", ");
 }
 
 /** Every [lng, lat] pair in a GeoJSON coordinates array, at any depth. */
@@ -119,12 +134,12 @@ export function collectRenderedFeatures(
     const lngLat = anchorOf(f.geometry);
     if (!lngLat) continue;
 
+    const colorBy = opts.colorByForLayer?.[f.layer.id];
     let label = opts.template
       ? popupText(opts.template, props)
-      : fallbackLabel(props);
+      : featureDetailsText(props, colorBy);
     // What the colour encodes, unless the label already shows that value
     // (a template like "Segment: {{segment}}" does, #796 smoke).
-    const colorBy = opts.colorByForLayer?.[f.layer.id];
     const shown = colorBy != null ? props[colorBy] : null;
     if (
       colorBy &&
@@ -145,4 +160,45 @@ export function collectRenderedFeatures(
     });
   }
   return { items, total };
+}
+
+/** A map view's edges, in degrees. */
+export interface ViewBounds {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+/**
+ * Whether any feature's extent overlaps the view, aggregate bins aside
+ * (#1320). Fed a source's features, drawn or filtered out, so a map that
+ * draws nothing can tell hidden legend categories from an empty view.
+ */
+export function anyFeatureInBounds(
+  features: Pick<QueriedFeature, "properties" | "geometry">[],
+  bounds: ViewBounds
+): boolean {
+  for (const f of features) {
+    if ("_agg" in (f.properties ?? {})) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [x, y] of positions(f.geometry.coordinates)) {
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+    if (
+      minX <= bounds.east &&
+      maxX >= bounds.west &&
+      minY <= bounds.north &&
+      maxY >= bounds.south
+    ) {
+      return true;
+    }
+  }
+  return false;
 }

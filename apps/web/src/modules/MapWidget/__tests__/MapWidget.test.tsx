@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom";
 import { jest } from "@jest/globals";
 import { act, render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import type { MapSpec } from "@portalai/core/contracts";
+
+import type { MapWidgetUIProps } from "../MapWidget.component";
 
 type Handler = (payload?: unknown) => void;
 
@@ -72,10 +75,20 @@ jest.unstable_mockModule("maplibre-gl", () => {
       return this.canvas;
     }
     queryRenderedFeatures = jest.fn((): unknown[] => []);
+    // #1320: the features a source holds, drawn or filtered out.
+    querySourceFeatures = jest.fn((): unknown[] => []);
+    getBounds = jest.fn(() => ({
+      getWest: () => -180,
+      getSouth: () => -90,
+      getEast: () => 180,
+      getNorth: () => 90,
+    }));
     // Every layer the widget adds exists unless a test says otherwise.
     getLayer = jest.fn((id: string): unknown => ({ id }));
     setFeatureState = jest.fn();
     removeFeatureState = jest.fn();
+    // #1320: legend toggles filter the live layers.
+    setFilter = jest.fn();
     remove() {}
   }
   // maplibre-gl v6 is ESM-only with named exports (the widget uses
@@ -161,9 +174,11 @@ const maplibreMock = (await import("maplibre-gl")) as unknown as {
   __instances: {
     canvas: { setAttribute: jest.Mock };
     queryRenderedFeatures: jest.Mock;
+    querySourceFeatures: jest.Mock;
     getLayer: jest.Mock;
     setFeatureState: jest.Mock;
     removeFeatureState: jest.Mock;
+    setFilter: jest.Mock;
     options: Record<string, unknown>;
     setStyle: jest.Mock;
     addLayer: jest.Mock;
@@ -178,6 +193,7 @@ const maplibreMock = (await import("maplibre-gl")) as unknown as {
   }[];
 };
 const { registerMapBlockRenderer } = await import("../utils/register.util");
+const { THEME_MAP } = await import("@portalai/core/ui");
 const { hasBlockRenderer } = await import("@portalai/core");
 
 const pointsSpec = {
@@ -301,7 +317,7 @@ describe("MapWidgetUI", () => {
       );
       expect(swatches()).toHaveLength(8 + 1);
       expect(screen.getByTestId("map-widget-legend")).toHaveTextContent(
-        "+2 more, listed under Features in view"
+        "Other (2 more, listed under Features in view)"
       );
     });
 
@@ -1302,6 +1318,11 @@ describe("MapWidget keyboard inspection (#796)", () => {
     lastMap().queryRenderedFeatures.mockReturnValue(features);
     act(() => lastMap().emit("style.load"));
     act(() => lastMap().emit("idle"));
+    // #1320: the list starts collapsed; open it as a user would.
+    const show = screen.queryByRole("button", {
+      name: "Show list of features in view",
+    });
+    if (show) fireEvent.click(show);
   };
 
   beforeEach(() => {
@@ -1322,6 +1343,23 @@ describe("MapWidget keyboard inspection (#796)", () => {
     );
   });
 
+  it("starts with the features-in-view list collapsed (#1320)", () => {
+    renderMap();
+    lastMap().queryRenderedFeatures.mockReturnValue([
+      parcel(1, "a"),
+      parcel(2, "b"),
+    ]);
+    act(() => lastMap().emit("style.load"));
+    act(() => lastMap().emit("idle"));
+    expect(
+      screen.getByRole("heading", { name: "Features in view (2)" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show list of features in view" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /Parcel 1/ })).toBeNull();
+  });
+
   it("lists the features in view once the map settles, with the colour's value", () => {
     renderMap();
     showFeatures([parcel(1, "a"), parcel(2, "b")]);
@@ -1329,7 +1367,8 @@ describe("MapWidget keyboard inspection (#796)", () => {
       screen.getByRole("heading", { name: "Features in view (2)" })
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "name: Parcel 2, klass: b" })
+      // #1320: the colour's column leads a label built without a template.
+      screen.getByRole("button", { name: "klass: b, name: Parcel 2" })
     ).toBeInTheDocument();
   });
 
@@ -1404,6 +1443,69 @@ describe("MapWidget keyboard inspection (#796)", () => {
     expect(popup.text).toBe("<img src=x onerror=alert(1)>");
   });
 
+  // #1320: every map shows a clicked feature's details, template or not.
+  it("shows a clicked feature's own properties when the spec has no template", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    act(() =>
+      lastMap().emit("click:layer-0-fill", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [
+          {
+            id: 7,
+            source: "layer-0",
+            properties: { name: "Parcel 7", klass: "a", _fid: 7 },
+          },
+        ],
+      })
+    );
+    expect(maplibreMock.__popups.at(-1)?.text).toBe("klass: a, name: Parcel 7");
+  });
+
+  it("highlights a clicked feature until its details close", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    const click = () =>
+      act(() =>
+        lastMap().emit("click:layer-0-fill", {
+          lngLat: { lng: 1, lat: 1 },
+          features: [
+            { id: 7, source: "layer-0", properties: { name: "Parcel 7" } },
+          ],
+        })
+      );
+    click();
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 7 },
+      { selected: true }
+    );
+    // A polygon's outline layer fires the same click: one popup stays open.
+    act(() =>
+      lastMap().emit("click:layer-0-outline", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [
+          { id: 7, source: "layer-0", properties: { name: "Parcel 7" } },
+        ],
+      })
+    );
+    act(() => {
+      maplibreMock.__popups.at(-1)!.remove();
+    });
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 7 },
+      "selected"
+    );
+    // An aggregate bin is a density summary, not a feature: no details.
+    const before = maplibreMock.__popups.length;
+    act(() =>
+      lastMap().emit("click:layer-0-fill", {
+        lngLat: { lng: 1, lat: 1 },
+        features: [{ source: "layer-0", properties: { _agg: 1, _count: 9 } }],
+      })
+    );
+    expect(maplibreMock.__popups.length).toBe(before);
+  });
+
   it("closes the details on Escape and returns focus to the list", () => {
     renderMap();
     showFeatures([parcel(1, "a")]);
@@ -1413,6 +1515,22 @@ describe("MapWidget keyboard inspection (#796)", () => {
     fireEvent.keyDown(popup.element, { key: "Escape" });
     expect(button).toHaveFocus();
     expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  // #1320 review: a collapsed list's items can't take focus, so closing the
+  // details from the keyboard returns focus to the list's toggle instead.
+  it("returns focus to Show list when the list was collapsed meanwhile", () => {
+    renderMap();
+    showFeatures([parcel(1, "a")]);
+    fireEvent.click(screen.getByRole("button", { name: /Parcel 1/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide list of features in view" })
+    );
+    const popup = maplibreMock.__popups.at(-1)!;
+    fireEvent.keyDown(popup.element, { key: "Escape" });
+    expect(
+      screen.getByRole("button", { name: "Show list of features in view" })
+    ).toHaveFocus();
   });
 
   it("announces the count after the view moves", () => {
@@ -1539,20 +1657,16 @@ describe("MapWidget selection ring colour (#796)", () => {
     maplibreMock.__instances.length = 0;
   });
 
-  it("rings in black on a light map", () => {
+  // #1320: the ring is the theme's text colour, never a literal.
+  it.each([
+    ["light", "brand"],
+    ["dark", "brand.dark"],
+  ] as const)("rings in the theme's text colour on a %s map", (mode, name) => {
     render(
-      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode="light" />
+      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode={mode} />
     );
     act(() => lastMap().emit("style.load"));
-    expect(ringColour()).toBe("#000000");
-  });
-
-  it("rings in white on a dark map", () => {
-    render(
-      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode="dark" />
-    );
-    act(() => lastMap().emit("style.load"));
-    expect(ringColour()).toBe("#ffffff");
+    expect(ringColour()).toBe(THEME_MAP[name].palette.text.primary);
   });
 });
 
@@ -1624,5 +1738,224 @@ describe("MapWidget — stored blocks read live (#1038)", () => {
       "This result isn't kept after the conversation"
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+// #1320: hover highlighting and legend filtering.
+describe("MapWidget hover and legend filtering (#1320)", () => {
+  const lastMap = () =>
+    maplibreMock.__instances[maplibreMock.__instances.length - 1];
+  const rows = [poly("a"), poly("b"), poly("c")];
+  const hover = (layer: string, features: unknown[]) =>
+    act(() => lastMap().emit(`mousemove:${layer}`, { features }));
+  const feature = (id: number) => ({
+    id,
+    source: "layer-0",
+    properties: { klass: "a" },
+  });
+  const entry = (name: string) => screen.getByRole("button", { name });
+  const lastFilter = (layerId: string) =>
+    lastMap()
+      .setFilter.mock.calls.filter((c) => c[0] === layerId)
+      .at(-1)?.[1];
+  const hiddenA = ["all", ["!", ["any", ["==", ["get", "klass"], "a"]]]];
+
+  beforeEach(() => {
+    maplibreMock.__instances.length = 0;
+    maplibreMock.__popups.length = 0;
+  });
+
+  const renderMap = (props: Partial<MapWidgetUIProps> = {}) =>
+    render(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={polySpec}
+        rows={rows}
+        mode="light"
+        {...props}
+      />
+    );
+
+  it("highlights the feature under the pointer, one at a time", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [feature(1)]);
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      { hover: true }
+    );
+    // The outline layer reports the same feature: nothing changes.
+    hover("layer-0-outline", [feature(1)]);
+    expect(lastMap().setFeatureState).toHaveBeenCalledTimes(1);
+    hover("layer-0-fill", [feature(2)]);
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      "hover"
+    );
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 2 },
+      { hover: true }
+    );
+  });
+
+  it("clears the highlight when the pointer leaves", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [feature(1)]);
+    act(() => lastMap().emit("mouseleave:layer-0-fill"));
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      "hover"
+    );
+  });
+
+  it("doesn't highlight an aggregate bin", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [
+      { id: 5, source: "layer-0", properties: { _agg: 1, _count: 3 } },
+    ]);
+    expect(lastMap().setFeatureState).not.toHaveBeenCalled();
+  });
+
+  it("hides a legend category's features and shows them again", async () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    expect(entry("a")).toHaveAttribute("aria-pressed", "false");
+    expect(lastFilter("layer-0-fill")).toEqual(hiddenA);
+    expect(lastFilter("layer-0-outline")).toEqual(hiddenA);
+    await userEvent.click(entry("a"));
+    // No base filter on an inline layer: back to none.
+    expect(lastFilter("layer-0-fill")).toBeUndefined();
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("toggles a category from the keyboard", async () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    entry("b").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(lastFilter("layer-0-fill")).toEqual([
+      "all",
+      ["!", ["any", ["==", ["get", "klass"], "b"]]],
+    ]);
+  });
+
+  it("shows every category again when the spec changes", async () => {
+    const { rerender } = renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    rerender(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={{ ...polySpec } as MapSpec}
+        rows={rows}
+        mode="light"
+      />
+    );
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  // Code review: a refresh brings new rows, not a new spec.
+  it("drops a hidden category the refreshed rows no longer have", async () => {
+    const { rerender } = renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    expect(lastFilter("layer-0-fill")).toEqual(hiddenA);
+    rerender(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={polySpec}
+        rows={[poly("b"), poly("c"), poly("d")]}
+        mode="light"
+      />
+    );
+    act(() => lastMap().emit("style.load"));
+    expect(screen.queryByRole("button", { name: "a" })).toBeNull();
+    for (const name of ["b", "c", "d"]) {
+      expect(entry(name)).toHaveAttribute("aria-pressed", "true");
+    }
+    const added = lastMap().addLayer.mock.calls.map(
+      (c) => c[0] as { id: string; filter?: unknown }
+    );
+    expect(added.find((l) => l.id === "layer-0-fill")?.filter).toBeUndefined();
+  });
+
+  it("draws a rebuilt map's layers with the hidden categories filtered", () => {
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
+    act(() => lastMap().emit("style.load"));
+    const added = lastMap().addLayer.mock.calls.map(
+      (c) => c[0] as { id: string; filter?: unknown }
+    );
+    expect(added.find((l) => l.id === "layer-0-fill")?.filter).toEqual(hiddenA);
+    expect(entry("a")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  // Adversarial walk: categories are fixed when the map is drawn, so hiding
+  // every category that still has rows left the map blank with no way back
+  // but the legend.
+  it("offers Show all categories when nothing is in view and some are hidden", async () => {
+    const user = userEvent.setup();
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
+    act(() => lastMap().emit("style.load"));
+    lastMap().queryRenderedFeatures.mockReturnValue([]);
+    // The hidden "a" feature is in view, only filtered out.
+    lastMap().querySourceFeatures.mockReturnValue([
+      {
+        properties: { klass: "a" },
+        geometry: { type: "Point", coordinates: [1, 1] },
+      },
+    ]);
+    act(() => lastMap().emit("idle"));
+    expect(
+      screen.getByText("No features in view. 1 category is hidden.")
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Show all categories" })
+    );
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+    expect(entry("a")).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: "Show all categories" })
+    ).toBeNull();
+  });
+
+  // #1320 code review: after a pan away from the data, hidden categories
+  // aren't why nothing shows, so there's nothing to offer.
+  it("doesn't offer Show all categories when no hidden feature is in view", () => {
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
+    act(() => lastMap().emit("style.load"));
+    lastMap().queryRenderedFeatures.mockReturnValue([]);
+    lastMap().querySourceFeatures.mockReturnValue([]);
+    act(() => lastMap().emit("idle"));
+    expect(screen.getByText("No features in view.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Show all categories" })
+    ).toBeNull();
+  });
+
+  it("announces the features in view after a toggle", async () => {
+    jest.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    act(() => lastMap().emit("idle"));
+    lastMap().queryRenderedFeatures.mockReturnValue([
+      {
+        id: 2,
+        layer: { id: "layer-0-fill" },
+        source: "layer-0",
+        properties: { klass: "b" },
+        geometry: { type: "Point", coordinates: [1, 1] },
+      },
+    ]);
+    await user.click(entry("a"));
+    act(() => lastMap().emit("idle"));
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(screen.getByText("1 feature in view")).toBeInTheDocument();
+    jest.useRealTimers();
   });
 });
