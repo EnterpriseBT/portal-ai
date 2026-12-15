@@ -114,6 +114,49 @@ describe("PageBudget (#1164)", () => {
     expect(budget.truncation(E1)).toMatchObject({ limit: "maxPages" });
   });
 
+  it("stops as a truncation at the ceiling when maxRecords would need more pages (#1309)", () => {
+    const budget = new PageBudget({
+      maxRecords: 50_000,
+      ceilingPages: 3,
+      strategy: "linkBody",
+    });
+    expect(run(budget, 10, 38)).toBe(3);
+    expect(budget.stoppedAtLimitBoundary).toBe(true);
+    expect(budget.truncation(E1)).toEqual({
+      connectorEntityId: "e1",
+      entityLabel: "Issues",
+      limit: "platformPages",
+      value: 3,
+      pagesFetched: 3,
+      recordsImported: 114,
+    });
+  });
+
+  it("an empty page past the ceiling means a maxRecords sync reached the end (#1309)", () => {
+    const budget = new PageBudget({
+      maxRecords: 50_000,
+      ceilingPages: 3,
+      strategy: "pageOffset",
+    });
+    expect(run(budget, 4, 38)).toBe(3);
+    budget.reachedEnd();
+    expect(budget.truncation(E1)).toBeNull();
+  });
+
+  it("maxRecords reached on the ceiling's last page is a maxRecords stop (#1309)", () => {
+    const budget = new PageBudget({
+      maxRecords: 100,
+      ceilingPages: 3,
+      strategy: "cursor",
+    });
+    expect(run(budget, 10, 40)).toBe(3);
+    expect(budget.truncation(E1)).toMatchObject({
+      limit: "maxRecords",
+      value: 100,
+      recordsImported: 100,
+    });
+  });
+
   it("honours the ceiling it's given", () => {
     const budget = new PageBudget({ ceilingPages: 2, strategy: "cursor" });
     expect(budget.admitPage()).toBe(true);

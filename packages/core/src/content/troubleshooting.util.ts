@@ -286,8 +286,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     // #1164: a sync stopped at the endpoint's own page or record limit.
     symptom: "An API sync stopped before importing everything",
     cause:
-      "The endpoint has a Max pages or Max records limit, and the API had more. The sync still succeeded: it kept what it imported, and it didn't remove records past the limit that earlier syncs brought in. The connector's page shows which endpoint stopped, under Sync limits.",
-    fix: "Raise or clear the endpoint's limit, then sync again. Changing an endpoint needs permission to edit its entity.",
+      "The endpoint has a Max pages or Max records limit, and the API had more. With Max records set, the sync can also stop at 1,000 pages, the platform limit, before it reaches that many records. The sync still succeeded: it kept what it imported, and it didn't remove records past the limit that earlier syncs brought in. The connector's page shows which endpoint stopped, under Sync limits.",
+    fix: "Raise or clear the endpoint's limit, then sync again. If it stopped at the 1,000-page platform limit, a higher Max records won't import more: filter the endpoint so its pages hold the records you need. Changing an endpoint needs permission to edit its entity.",
     related: [
       { surface: "faq", title: "Can I connect a REST or GraphQL API?" },
     ],
@@ -302,10 +302,11 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
-    // #1164: the platform ceiling, with no user limit set.
+    // #1164: the platform ceiling, with no user limit set (#1309: Max records
+    // now stops there as a partial import instead).
     symptom: "An API sync fails at the 1,000-page limit",
     cause:
-      "With no limit of its own, an API sync stops at 1,000 pages, the platform limit, and fails rather than import part of a source whose paging may never end. Usually the API keeps returning a next page, or the endpoint's pagination settings don't match how the API pages.",
+      "With no Max pages or Max records of its own, an API sync stops at 1,000 pages, the platform limit, and fails rather than import part of a source whose paging may never end. Usually the API keeps returning a next page, or the endpoint's pagination settings don't match how the API pages.",
     fix: "Check the endpoint's pagination settings against the API's documentation. If the source really is that large, set Max pages or Max records on the endpoint to import part of it.",
     related: [
       { surface: "faq", title: "Can I connect a REST or GraphQL API?" },

@@ -21,9 +21,15 @@ const count = (n: number) => n.toLocaleString("en-US");
 export function formatSyncTruncation(t: SyncTruncation): string {
   const label = t.entityLabel.trim() || "An endpoint";
   const records = `${count(t.recordsImported)} ${t.recordsImported === 1 ? "record" : "records"} imported`;
-  return t.limit === "maxPages"
-    ? `${label}: stopped at the ${count(t.value)}-page limit, ${records}.`
-    : `${label}: stopped at the ${count(t.value)}-record limit.`;
+  switch (t.limit) {
+    case "maxPages":
+      return `${label}: stopped at the ${count(t.value)}-page limit, ${records}.`;
+    case "maxRecords":
+      return `${label}: stopped at the ${count(t.value)}-record limit.`;
+    case "platformPages":
+      // #1309: a Max records sync that needed more pages than the platform allows.
+      return `${label}: stopped at the platform's ${count(t.value)}-page limit before reaching its record limit, ${records}.`;
+  }
 }
 
 export const SyncTruncationNoteUI: React.FC<SyncTruncationNoteUIProps> = ({

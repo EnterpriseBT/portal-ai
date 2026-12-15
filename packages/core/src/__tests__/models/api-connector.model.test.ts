@@ -790,4 +790,17 @@ describe("SyncTruncationSchema (#1164)", () => {
       })
     ).toMatchObject({ limit: "maxPages", value: 50 });
   });
+
+  it("parses a platform page-limit truncation (#1309)", () => {
+    expect(
+      SyncTruncationSchema.parse({
+        connectorEntityId: "e1",
+        entityLabel: "Feed",
+        limit: "platformPages",
+        value: 1000,
+        pagesFetched: 1000,
+        recordsImported: 38337,
+      })
+    ).toMatchObject({ limit: "platformPages", value: 1000 });
+  });
 });

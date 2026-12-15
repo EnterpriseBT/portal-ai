@@ -11,10 +11,13 @@
  *   truncation only when the upstream had more: another page was
  *   offered, a page was cut, or a streamed record arrived past the limit.
  *   An upstream that ends exactly at the limit isn't truncated.
- * - With no user page limit, the ceiling fails the sync
- *   (REST_API_PAGINATION_EXCEEDED), naming the per-endpoint limits.
- *   A user `maxPages` is never above the ceiling (core validates it), so
- *   a user limit always stops first.
+ * - A user `maxPages` is never above the ceiling (core validates it), so
+ *   it always stops first. A user `maxRecords` can need more pages than the
+ *   ceiling allows: the user asked for part of the data, so the ceiling
+ *   stops that sync as a truncation too (`platformPages`, #1309).
+ * - With no user limit, the ceiling fails the sync
+ *   (REST_API_PAGINATION_EXCEEDED), naming the per-endpoint limits, so an
+ *   upstream that pages forever still reads as a misconfiguration.
  * - The ceiling is an input, so a future tier can clamp it.
  */
 import type { PaginationConfig, SyncTruncation } from "@portalai/core/models";
@@ -80,8 +83,9 @@ export class PageBudget {
   }
 
   /**
-   * Before each page. `false` stops the sync at a user limit (recorded as
-   * a truncation); throws at the ceiling when no user limit applies.
+   * Before each page. `false` stops the sync at a user limit, or at the
+   * ceiling when `maxRecords` is set (recorded as a truncation); throws at
+   * the ceiling when no user limit applies.
    */
   admitPage(): boolean {
     if (this.stoppedBy) return false;
@@ -96,6 +100,11 @@ export class PageBudget {
       return false;
     }
     if (this.pages >= this.ceilingPages) {
+      if (this.maxRecords !== undefined) {
+        this.stoppedBy = "platformPages";
+        this.stoppedAtPage = true;
+        return false;
+      }
       throw new ApiError(
         502,
         ApiCode.REST_API_PAGINATION_EXCEEDED,
@@ -137,7 +146,11 @@ export class PageBudget {
   truncation(entity: { id: string; label: string }): SyncTruncation | null {
     if (!this.stoppedBy) return null;
     const value =
-      this.stoppedBy === "maxPages" ? this.maxPages! : this.maxRecords!;
+      this.stoppedBy === "maxPages"
+        ? this.maxPages!
+        : this.stoppedBy === "platformPages"
+          ? this.ceilingPages
+          : this.maxRecords!;
     return {
       connectorEntityId: entity.id,
       entityLabel: entity.label,

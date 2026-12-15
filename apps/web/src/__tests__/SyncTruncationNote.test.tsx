@@ -45,6 +45,28 @@ describe("SyncTruncationNoteUI (#1164)", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the platform page limit stopping a record-limited sync (#1309)", () => {
+    render(
+      <SyncTruncationNoteUI
+        truncations={[
+          {
+            connectorEntityId: "e3",
+            entityLabel: "Feed",
+            limit: "platformPages",
+            value: 1000,
+            pagesFetched: 1000,
+            recordsImported: 38337,
+          },
+        ]}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Feed: stopped at the platform's 1,000-page limit before reaching its record limit, 38,337 records imported."
+      )
+    ).toBeInTheDocument();
+  });
+
   it("writes one record in the singular, and a blank label generically", () => {
     expect(
       formatSyncTruncation({
