@@ -2794,6 +2794,7 @@ describe("restApiAdapter.syncInstance — streaming branch", () => {
       created: 3,
       updated: 0,
       unchanged: 0,
+      repeated: 0,
       deleted: 0,
     });
     // One outbound HTTP request — single-shot streaming page.
@@ -3224,5 +3225,136 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
 
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(recordsWritten()).toBe(6);
+  });
+});
+
+// #1308: rows whose ID repeated within the sync get their own count, and the
+// result names each endpoint whose ID field repeated.
+describe("restApiAdapter.syncInstance — repeated source ids (#1308)", () => {
+  let originalFetch: typeof globalThis.fetch;
+  let fetchMock: jest.Mock<typeof globalThis.fetch>;
+
+  beforeEach(() => {
+    originalFetch = globalThis.fetch;
+    fetchMock = jest.fn<typeof globalThis.fetch>();
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+    bulkUpdateSyncedAtMock.mockResolvedValue(0);
+    softDeleteBeforeWatermarkMock.mockReset();
+    softDeleteBeforeWatermarkMock.mockResolvedValue([]);
+    markDeletedMock.mockClear();
+    updateInstanceMock.mockReset();
+    updateInstanceMock.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  /** One endpoint config, paged by page number; maxPages optional. */
+  function endpoint(
+    key: string,
+    label: string,
+    maxPages?: number
+  ): EndpointFixture {
+    return {
+      entity: { id: `e-${key}`, key, label },
+      config: {
+        path: `/${key}`,
+        method: "GET",
+        recordsPath: "",
+        idField: "id",
+        pagination: "pageOffset",
+        paginationConfig: {
+          style: "page",
+          param: "page",
+          pageSize: 3,
+          startPage: 1,
+          stopOnShortPage: true,
+          ...(maxPages ? { maxPages } : {}),
+        },
+      },
+    };
+  }
+
+  /** `/<key>` answers page 1 with `rows` and page 2 empty. */
+  function upstream(rowsByPath: Record<string, Array<{ id: string }>>) {
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const page = Number(url.searchParams.get("page"));
+      const rows = page === 1 ? (rowsByPath[url.pathname] ?? []) : [];
+      return new Response(JSON.stringify(rows), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    });
+  }
+
+  it("counts repeated ids and names the endpoint and its ID field", async () => {
+    findByInstanceMock.mockResolvedValueOnce([endpoint("items", "Items")]);
+    upstream({ "/items": [{ id: "a" }, { id: "b" }, { id: "a" }] });
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.recordCounts).toMatchObject({ created: 2, repeated: 1 });
+    expect(result.repeatedSourceIds).toEqual([
+      {
+        connectorEntityId: "e-items",
+        entityLabel: "Items",
+        idField: "id",
+        repeated: 1,
+        fetched: 3,
+      },
+    ]);
+  });
+
+  it("reports repeated: 0 and no entries on a clean sync", async () => {
+    findByInstanceMock.mockResolvedValueOnce([endpoint("items", "Items")]);
+    upstream({ "/items": [{ id: "a" }, { id: "b" }] });
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.recordCounts.repeated).toBe(0);
+    expect(result.repeatedSourceIds).toBeUndefined();
+  });
+
+  it("lists only the endpoints that repeated", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      endpoint("items", "Items"),
+      endpoint("other", "Other"),
+    ]);
+    upstream({
+      "/items": [{ id: "a" }, { id: "b" }],
+      "/other": [{ id: "x" }, { id: "x" }, { id: "x" }],
+    });
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.recordCounts).toMatchObject({ created: 3, repeated: 2 });
+    expect(result.repeatedSourceIds).toEqual([
+      expect.objectContaining({
+        connectorEntityId: "e-other",
+        repeated: 2,
+        fetched: 3,
+      }),
+    ]);
+  });
+
+  it("reports repeats on a sync that also stopped at a limit", async () => {
+    findByInstanceMock.mockResolvedValueOnce([endpoint("items", "Items", 1)]);
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify([{ id: "a" }, { id: "a" }, { id: "b" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        })
+    );
+
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(result.truncated?.[0]).toMatchObject({ limit: "maxPages" });
+    expect(result.repeatedSourceIds?.[0]).toMatchObject({
+      repeated: 1,
+      fetched: 3,
+    });
   });
 });

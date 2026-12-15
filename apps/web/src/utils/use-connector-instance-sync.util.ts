@@ -5,6 +5,7 @@ import { ConnectorSyncResultSchema } from "@portalai/core/models";
 import type {
   JobProgressDetail,
   JobStatus,
+  RepeatedSourceIds,
   SyncTruncation,
 } from "@portalai/core/models";
 import { useQueryClient } from "@tanstack/react-query";
@@ -17,6 +18,9 @@ export interface SyncRecordCounts {
   updated: number;
   unchanged: number;
   deleted: number;
+  /** #1308: rows whose ID repeated within the sync. The parser fills it (0
+   *  for results stored before it); optional for hand-built fixtures. */
+  repeated?: number;
 }
 
 export interface ConnectorInstanceSyncState {
@@ -37,6 +41,8 @@ export interface ConnectorInstanceSyncState {
   replayWarningsOmitted: number;
   /** #1164: API endpoints the completed sync stopped at a limit, or null. */
   truncations: SyncTruncation[] | null;
+  /** #1308: API endpoints whose ID field repeated in the completed sync. */
+  repeatedSourceIds: RepeatedSourceIds[] | null;
   /** Error message rendered on POST failure or stream failure (else null). */
   errorMessage: string | null;
   /** Click handler — fires the sync mutation. */
@@ -51,7 +57,7 @@ function extractRecordCounts(
   if (!result) return null;
   const rc = (result as { recordCounts?: unknown }).recordCounts;
   if (!rc || typeof rc !== "object") return null;
-  const { created, updated, unchanged, deleted } = rc as Record<
+  const { created, updated, unchanged, deleted, repeated } = rc as Record<
     string,
     unknown
   >;
@@ -61,7 +67,13 @@ function extractRecordCounts(
     typeof unchanged === "number" &&
     typeof deleted === "number"
   ) {
-    return { created, updated, unchanged, deleted };
+    return {
+      created,
+      updated,
+      unchanged,
+      deleted,
+      repeated: typeof repeated === "number" ? repeated : 0,
+    };
   }
   return null;
 }
@@ -102,6 +114,22 @@ function extractTruncations(
   if (!result) return null;
   const parsed = ConnectorSyncResultSchema.shape.truncated.safeParse(
     result.truncated
+  );
+  return parsed.success && parsed.data && parsed.data.length > 0
+    ? parsed.data
+    : null;
+}
+
+/**
+ * #1308: endpoints whose ID field repeated within the completed sync. Parsed
+ * rather than trusted, like the truncations.
+ */
+function extractRepeatedSourceIds(
+  result: Record<string, unknown> | null
+): RepeatedSourceIds[] | null {
+  if (!result) return null;
+  const parsed = ConnectorSyncResultSchema.shape.repeatedSourceIds.safeParse(
+    result.repeatedSourceIds
   );
   return parsed.success && parsed.data && parsed.data.length > 0
     ? parsed.data
@@ -210,6 +238,10 @@ export const useConnectorInstanceSync = (
       : { replayWarnings: null, replayWarningsOmitted: 0 };
   const truncations =
     stream.status === "completed" ? extractTruncations(stream.result) : null;
+  const repeatedSourceIds =
+    stream.status === "completed"
+      ? extractRepeatedSourceIds(stream.result)
+      : null;
   const errorMessage =
     mutationError ?? (stream.status === "failed" ? stream.error : null);
 
@@ -222,6 +254,7 @@ export const useConnectorInstanceSync = (
     replayWarnings,
     replayWarningsOmitted,
     truncations,
+    repeatedSourceIds,
     errorMessage,
     onSync,
     onDismissResult,

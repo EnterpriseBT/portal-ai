@@ -272,7 +272,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What happens when I sync an entity?",
     answer:
-      "Syncing pulls the latest records from the connector source into Portals AI. New records are added, changed records are updated, and the entity's record count and last-sync timestamp are refreshed. A sync runs as a background job you can monitor on the Jobs page.",
+      "Syncing pulls the latest records from the connector source into Portals AI. New records are added, changed records are updated, and the entity's record count and last-sync timestamp are refreshed. Rows that share an ID are merged into one record, and the sync summary says how many. A sync runs as a background job you can monitor on the Jobs page.",
     category: FAQCategory.Data,
     relatedGlossaryTerms: ["Sync", "Connector Entity", "Job"],
   },

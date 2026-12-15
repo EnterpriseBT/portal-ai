@@ -207,7 +207,7 @@ describe("useConnectorInstanceSync — replay warnings", () => {
       wrapper,
     });
     expect(result.current.replayWarnings).toBeNull();
-    expect(result.current.recordCounts).toEqual(counts);
+    expect(result.current.recordCounts).toEqual({ ...counts, repeated: 0 });
   });
 });
 
@@ -246,6 +246,48 @@ describe("useConnectorInstanceSync — truncations", () => {
         wrapper,
       });
       expect(result.current.truncations).toBeNull();
+    }
+  });
+});
+
+// #1308: rows whose ID repeated within the sync, and where.
+describe("useConnectorInstanceSync — repeated source ids", () => {
+  const counts = { created: 2, updated: 0, unchanged: 0, deleted: 0 };
+  const entry = {
+    connectorEntityId: "e1",
+    entityLabel: "Items",
+    idField: "id",
+    repeated: 1,
+    fetched: 3,
+  };
+  const complete = (result: Record<string, unknown>) => {
+    currentStream = { ...idleStream(), status: "completed", result };
+    return renderHook(() => useConnectorInstanceSync("ci-1"), { wrapper })
+      .result.current;
+  };
+
+  it("reads the repeated count", () => {
+    expect(
+      complete({ recordCounts: { ...counts, repeated: 1 } }).recordCounts
+    ).toEqual({ ...counts, repeated: 1 });
+  });
+
+  it("treats a missing repeated count as 0 (results stored before it)", () => {
+    expect(complete({ recordCounts: counts }).recordCounts).toEqual({
+      ...counts,
+      repeated: 0,
+    });
+  });
+
+  it("keeps valid entries, and is null when they're absent or malformed", () => {
+    expect(
+      complete({ recordCounts: counts, repeatedSourceIds: [entry] })
+        .repeatedSourceIds
+    ).toEqual([entry]);
+    for (const repeatedSourceIds of [undefined, [], [{ repeated: 1 }]]) {
+      expect(
+        complete({ recordCounts: counts, repeatedSourceIds }).repeatedSourceIds
+      ).toBeNull();
     }
   });
 });

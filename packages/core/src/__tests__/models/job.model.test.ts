@@ -935,3 +935,55 @@ describe("ConnectorSyncResultSchema.truncated (#1164)", () => {
     ).toBe(false);
   });
 });
+
+describe("repeated source ids on a connector sync result (#1308)", () => {
+  const sync = {
+    recordCounts: { created: 8659, updated: 0, unchanged: 0, deleted: 0 },
+  };
+  const entry = {
+    connectorEntityId: "e1",
+    entityLabel: "Asteroids",
+    idField: "id",
+    repeated: 16341,
+    fetched: 25000,
+  };
+
+  it("accepts a repeated count and per-endpoint entries", () => {
+    expect(
+      ConnectorSyncResultSchema.safeParse({
+        recordCounts: { ...sync.recordCounts, repeated: 16341 },
+        repeatedSourceIds: [entry],
+      }).success
+    ).toBe(true);
+  });
+
+  it("still accepts a result without them (stored before #1308)", () => {
+    expect(ConnectorSyncResultSchema.safeParse(sync).success).toBe(true);
+  });
+
+  it("rejects an empty list (absent when none)", () => {
+    expect(
+      ConnectorSyncResultSchema.safeParse({ ...sync, repeatedSourceIds: [] })
+        .success
+    ).toBe(false);
+  });
+
+  it("rejects an entry with no repeats", () => {
+    expect(
+      ConnectorSyncResultSchema.safeParse({
+        ...sync,
+        repeatedSourceIds: [{ ...entry, repeated: 0 }],
+      }).success
+    ).toBe(false);
+  });
+
+  it("rejects an entry without its ID field", () => {
+    const { idField: _omit, ...noIdField } = entry;
+    expect(
+      ConnectorSyncResultSchema.safeParse({
+        ...sync,
+        repeatedSourceIds: [noIdField],
+      }).success
+    ).toBe(false);
+  });
+});

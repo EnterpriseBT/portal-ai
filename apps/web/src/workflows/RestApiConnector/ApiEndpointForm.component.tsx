@@ -508,7 +508,7 @@ export const ApiEndpointFormUI: React.FC<ApiEndpointFormUIProps> = ({
         {field(
           "idField",
           "ID field",
-          "e.g. id — leave empty for full replacement on each sync"
+          "A field whose value is different on every row, e.g. id. Leave empty for full replacement on each sync"
         )}
 
         {/* #1164: a GraphQL endpoint has no record-count probe. */}

@@ -62,7 +62,7 @@ describe("ConnectorInstanceSyncFeedbackUI", () => {
     expect(screen.getByText(/sync complete: 30 added/i)).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Issues: stopped at the 3-page limit, 30 records imported."
+        "Issues: stopped at the 3-page limit, 30 records fetched."
       )
     ).toBeInTheDocument();
     await expectNoAxeViolations(document.body);
@@ -377,5 +377,79 @@ describe("ConnectorInstanceSyncFeedbackUI — replay warnings", () => {
     const alert = screen.getByRole("alert");
     expect(alert.className).toMatch(/Success/);
     expect(alert).toHaveTextContent("Sync complete: 1 added");
+  });
+});
+
+// #1308: rows whose ID repeated within the sync.
+describe("ConnectorInstanceSyncFeedbackUI — repeated source ids (#1308)", () => {
+  const baseProps = {
+    jobStatus: "completed",
+    progress: 100,
+    errorMessage: null,
+    onDismissResult: jest.fn(),
+  } as const;
+  const counts = { created: 2, updated: 0, unchanged: 0, deleted: 0 };
+  const entry = {
+    connectorEntityId: "e1",
+    entityLabel: "Items",
+    idField: "id",
+    repeated: 1,
+    fetched: 3,
+  };
+
+  it("counts the repeats only when there are some", () => {
+    const { unmount } = render(
+      <ConnectorInstanceSyncFeedbackUI
+        {...baseProps}
+        recordCounts={{ ...counts, repeated: 1 }}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Sync complete: 2 added, 0 updated, 0 unchanged, 0 removed, 1 repeated"
+      )
+    ).toBeInTheDocument();
+    unmount();
+
+    render(
+      <ConnectorInstanceSyncFeedbackUI
+        {...baseProps}
+        recordCounts={{ ...counts, repeated: 0 }}
+      />
+    );
+    expect(
+      screen.getByText(
+        "Sync complete: 2 added, 0 updated, 0 unchanged, 0 removed"
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("renders the note as a warning, with no axe violations", async () => {
+    render(
+      <ConnectorInstanceSyncFeedbackUI
+        {...baseProps}
+        recordCounts={{ ...counts, repeated: 1 }}
+        repeatedSourceIds={[entry]}
+      />
+    );
+    expect(
+      screen.getByText("Rows with repeated IDs were merged")
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector(".MuiAlert-filledWarning")
+    ).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("stays a plain success without entries", () => {
+    render(
+      <ConnectorInstanceSyncFeedbackUI {...baseProps} recordCounts={counts} />
+    );
+    expect(
+      screen.queryByText("Rows with repeated IDs were merged")
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".MuiAlert-filledSuccess")
+    ).toBeInTheDocument();
   });
 });

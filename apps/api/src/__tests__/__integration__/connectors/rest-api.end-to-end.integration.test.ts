@@ -177,6 +177,7 @@ describe("REST API connector — end-to-end sync", () => {
       updated: 0,
       unchanged: 0,
       deleted: 0,
+      repeated: 0,
     });
 
     const records1 = await db

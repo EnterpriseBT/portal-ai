@@ -222,6 +222,7 @@ describe("REST API connector — paginated cursor sync", () => {
       updated: 0,
       unchanged: 0,
       deleted: 0,
+      repeated: 0,
     });
 
     // Page 1 carries no cursor.
@@ -338,6 +339,116 @@ describe("REST API connector — a 429 with no Retry-After (#1310)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     // A failed sync reaps nothing; this first sync had nothing to keep.
     expect(await activeRecords(entityId)).toEqual([]);
+  });
+});
+
+// #1308: a page past the first write batch (1,000 rows) repeats ids the run
+// already wrote. They count as repeated, not updated, and the last row wins.
+describe("REST API connector — ids repeated within a sync (#1308)", () => {
+  function repeatingUpstream(late: string, lateR1 = "early") {
+    const fetchMock = jest.fn<typeof fetch>(async (input) => {
+      const cursor = new URL(String(input)).searchParams.get("cursor");
+      if (!cursor) {
+        const items = Array.from({ length: 1_000 }, (_, i) => ({
+          id: `r${i}`,
+          v: "early",
+        }));
+        return jsonResponse({ items, meta: { next: "p2" } });
+      }
+      return jsonResponse({
+        items: [
+          { id: "r0", v: late },
+          { id: "r1", v: lateR1 },
+        ],
+        meta: { next: null },
+      });
+    });
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+  }
+
+  it("counts repeats across write batches and keeps the last row", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "items",
+        label: "Items",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: "id",
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+          },
+        },
+      })
+      .expect(201);
+    const entityId: string = created.body.payload.entity.id;
+
+    repeatingUpstream("late");
+    const first = await restApiAdapter.syncInstance!(
+      (await loadInstance()) as never,
+      userId
+    );
+
+    expect(first.recordCounts).toEqual({
+      created: 1_000,
+      updated: 0,
+      unchanged: 0,
+      deleted: 0,
+      repeated: 2,
+    });
+    expect(first.repeatedSourceIds).toEqual([
+      {
+        connectorEntityId: entityId,
+        entityLabel: "Items",
+        idField: "id",
+        repeated: 2,
+        fetched: 1_002,
+      },
+    ]);
+    const rows = await activeRecords(entityId);
+    expect(rows).toHaveLength(1_000);
+    expect(rows.find((r) => r.sourceId === "r0")?.data).toMatchObject({
+      v: "late",
+    });
+
+    // A second run of the same data: its repeats are its own, never the
+    // first run's rows.
+    const second = await restApiAdapter.syncInstance!(
+      (await loadInstance()) as never,
+      userId
+    );
+    expect(second.recordCounts).toEqual({
+      created: 0,
+      // r0 arrives "early" in page 1 against the stored "late".
+      updated: 1,
+      unchanged: 999,
+      deleted: 0,
+      repeated: 2,
+    });
+    expect(await activeRecords(entityId)).toHaveLength(1_000);
+
+    // A third run where page 2 changes r1, which page 1 left unchanged: the
+    // stored record changed, so it counts as updated, not unchanged.
+    repeatingUpstream("late", "changed");
+    const third = await restApiAdapter.syncInstance!(
+      (await loadInstance()) as never,
+      userId
+    );
+    expect(third.recordCounts).toEqual({
+      created: 0,
+      updated: 2,
+      unchanged: 998,
+      deleted: 0,
+      repeated: 2,
+    });
+    expect(
+      (await activeRecords(entityId)).find((r) => r.sourceId === "r1")?.data
+    ).toMatchObject({ v: "changed" });
   });
 });
 

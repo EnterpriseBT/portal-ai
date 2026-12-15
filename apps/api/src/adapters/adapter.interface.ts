@@ -2,6 +2,7 @@ import type {
   ConnectorInstance,
   ColumnDataType,
   GeoRole,
+  RepeatedSourceIds,
   SyncTruncation,
 } from "@portalai/core/models";
 import type {
@@ -44,6 +45,8 @@ export interface SyncInstanceResult {
     updated: number;
     unchanged: number;
     deleted: number;
+    /** #1308: rows whose source id repeated an earlier row of the sync. */
+    repeated?: number;
   };
   /**
    * #316: geometry audit outcome across the sync. `repaired` counts rows whose
@@ -82,6 +85,9 @@ export interface SyncInstanceResult {
    *  upstream. Those endpoints skipped their watermark reap. Omitted when
    *  every endpoint reached its end. */
   truncated?: SyncTruncation[];
+  /** #1308: endpoints whose ID field repeated within the sync. Omitted
+   *  when none. */
+  repeatedSourceIds?: RepeatedSourceIds[];
   // #460 deliberately does NOT add a `superseded` field here. A pass that
   // cannot take the instance's sync lock never reaches an adapter at all —
   // the lock is held in `connector-sync.processor.ts`, the single call site

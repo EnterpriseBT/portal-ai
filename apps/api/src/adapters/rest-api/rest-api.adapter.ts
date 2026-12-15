@@ -19,6 +19,7 @@ import type {
   ApiEndpointMethod,
   ConnectorInstance,
   PaginationConfig,
+  RepeatedSourceIds,
   SyncTruncation,
 } from "@portalai/core/models";
 import { createHash } from "node:crypto";
@@ -276,6 +277,9 @@ async function syncInstance(
   const truncations: SyncTruncation[] = [];
   // #805: U+0000 stripped from records across every endpoint.
   let totalNulStrippedValues = 0;
+  // #1308: rows whose source id repeated within the run, and where.
+  let totalRepeated = 0;
+  const repeatedSourceIds: RepeatedSourceIds[] = [];
 
   // #458 (replaces the #94 asymptotic page curve): progress during the
   // endpoint loop is a cumulative RECORD count, never a synthetic percent.
@@ -326,6 +330,17 @@ async function syncInstance(
     if (counts.mirrorDegraded) mirrorDegraded = true;
     if (counts.truncation) truncations.push(counts.truncation);
     totalNulStrippedValues += counts.nulStrippedValues;
+    totalRepeated += counts.repeated;
+    const idField = endpoint.config.idField;
+    if (counts.repeated > 0 && idField) {
+      repeatedSourceIds.push({
+        connectorEntityId: endpoint.entity.id,
+        entityLabel: endpoint.entity.label,
+        idField,
+        repeated: counts.repeated,
+        fetched: counts.fetched,
+      });
+    }
     for (const sid of counts.geometryRejectedSample) {
       if (geometryRejectedSample.length < GEOMETRY_REJECTED_SAMPLE_CAP) {
         geometryRejectedSample.push(sid);
@@ -352,6 +367,7 @@ async function syncInstance(
         updated: totalUpdated,
         unchanged: totalUnchanged,
         deleted: totalDeleted,
+        repeated: totalRepeated,
       },
       mirrorDegraded,
     },
@@ -364,9 +380,11 @@ async function syncInstance(
       updated: totalUpdated,
       unchanged: totalUnchanged,
       deleted: totalDeleted,
+      repeated: totalRepeated,
     },
     ...(mirrorDegraded ? { mirrorDegraded: true as const } : {}),
     ...(truncations.length > 0 ? { truncated: truncations } : {}),
+    ...(repeatedSourceIds.length > 0 ? { repeatedSourceIds } : {}),
     ...(totalNulStrippedValues > 0
       ? { nulStrippedValues: totalNulStrippedValues }
       : {}),
@@ -513,6 +531,10 @@ async function syncOneEndpoint(
   updated: number;
   unchanged: number;
   deleted: number;
+  /** #1308: rows whose source id repeated an earlier row of this run. */
+  repeated: number;
+  /** #1308: object rows handed to the writer (every bucket above but deleted). */
+  fetched: number;
   geometryRepaired: number;
   geometryRejected: number;
   geometryRejectedSample: string[];
@@ -542,6 +564,7 @@ async function syncOneEndpoint(
     created: 0,
     updated: 0,
     unchanged: 0,
+    repeated: 0,
     recordIndex: 0,
     geometryRepaired: 0,
     geometryRejected: 0,
@@ -724,6 +747,8 @@ async function syncOneEndpoint(
       updated: counts.updated,
       unchanged: counts.unchanged,
       deleted: reapedSynthetic.length,
+      repeated: counts.repeated,
+      fetched: fetchedRows(counts),
       mirrorDegraded: truncatedCascade.degraded,
       geometryRepaired: counts.geometryRepaired,
       geometryRejected: counts.geometryRejected,
@@ -759,6 +784,8 @@ async function syncOneEndpoint(
     updated: counts.updated,
     unchanged: counts.unchanged,
     deleted: reaped.length,
+    repeated: counts.repeated,
+    fetched: fetchedRows(counts),
     mirrorDegraded: cascade.degraded,
     geometryRepaired: counts.geometryRepaired,
     geometryRejected: counts.geometryRejected,
@@ -826,6 +853,8 @@ export interface UpsertContext {
     created: number;
     updated: number;
     unchanged: number;
+    /** #1308: rows whose source id repeated an earlier row of this run. */
+    repeated: number;
     recordIndex: number;
     /** #316: geometry audit tallies accumulated across the endpoint. */
     geometryRepaired: number;
@@ -908,26 +937,38 @@ export interface SyncRecordWriter {
  * `recordIndex` advances in upstream order and synthetic source ids stay
  * aligned with the per-record path.
  */
+/** #1308: object rows handed to the writer; every write bucket adds up to it. */
+function fetchedRows(c: {
+  created: number;
+  updated: number;
+  unchanged: number;
+  repeated: number;
+}): number {
+  return c.created + c.updated + c.unchanged + c.repeated;
+}
+
 /**
  * One record per source id, the last occurrence winning. An upstream that
  * repeats an id within a batch (or two ids that only differ by a stripped
  * U+0000, #805) would otherwise make one `INSERT … ON CONFLICT` touch the
  * same row twice, which Postgres refuses (SQLSTATE 21000), failing the whole
- * sync. Ids repeated across batches need nothing: each batch is its own
- * statement, so the later one simply updates the row.
+ * sync. `dropped` is how many rows the merge removed: #1308 counts them as
+ * repeated. Ids repeated across batches are counted by `flush()`, from the
+ * stored row's `syncedAt`.
  */
-function lastPerSourceId(batch: PendingRecord[]): PendingRecord[] {
+function lastPerSourceId(batch: PendingRecord[]): {
+  rows: PendingRecord[];
+  dropped: number;
+} {
   const bySourceId = new Map<string, PendingRecord>();
   for (const p of batch) bySourceId.set(p.sourceId, p);
-  if (bySourceId.size === batch.length) return batch;
+  if (bySourceId.size === batch.length) return { rows: batch, dropped: 0 };
+  const dropped = batch.length - bySourceId.size;
   logger.warn(
-    {
-      event: "rest-api.sync.duplicate-source-ids",
-      duplicates: batch.length - bySourceId.size,
-    },
+    { event: "rest-api.sync.duplicate-source-ids", duplicates: dropped },
     "Upstream repeated source ids within a batch; keeping the last record for each"
   );
-  return [...bySourceId.values()];
+  return { rows: [...bySourceId.values()], dropped };
 }
 
 export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
@@ -935,8 +976,9 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
 
   async function flush(): Promise<void> {
     if (pending.length === 0) return;
-    const batch = lastPerSourceId(pending);
+    const { rows: batch, dropped } = lastPerSourceId(pending);
     pending = [];
+    ctx.counts.repeated += dropped;
 
     const existing =
       await DbService.repository.entityRecords.findBySourceIdsForSync(
@@ -954,7 +996,14 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
 
     for (const p of batch) {
       const prior = priorBySourceId.get(p.sourceId);
-      if (prior && prior.checksum === p.checksum) {
+      // #1308: this run already wrote (or kept) this source id in an earlier
+      // batch, so the row repeats one fetched before. Last wins: write it if
+      // it differs, skip it if it doesn't (its syncedAt is already this run's).
+      const repeated =
+        prior !== undefined && prior.syncedAt === ctx.runStartedAt;
+      if (repeated) ctx.counts.repeated++;
+      if (repeated && prior.checksum === p.checksum) continue;
+      if (!repeated && prior && prior.checksum === p.checksum) {
         unchangedIds.push(prior.id);
         unchangedByRecordId.set(prior.id, p);
         ctx.counts.unchanged++;
@@ -981,6 +1030,17 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
         deletedBy: null,
       });
       mirror.push({ recordId: rowId, p });
+      if (repeated) {
+        // An earlier batch left this row unchanged (re-stamped it without
+        // rewriting it, so its updated predates the run) and this repeat
+        // changes it: the stored record changed, so that row counts as
+        // updated, not unchanged. Once rewritten, a later repeat moves nothing.
+        if ((prior.updated ?? 0) < ctx.runStartedAt) {
+          ctx.counts.unchanged--;
+          ctx.counts.updated++;
+        }
+        continue;
+      }
       if (prior) ctx.counts.updated++;
       else ctx.counts.created++;
     }

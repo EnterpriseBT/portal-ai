@@ -407,6 +407,10 @@ export const SyncTruncationSchema = z.object({
   /** The limit's value that stopped the sync (the ceiling for `platformPages`). */
   value: z.number().int().positive(),
   pagesFetched: z.number().int().nonnegative(),
+  /**
+   * Records fetched from upstream before the limit stopped the sync. Rows
+   * that shared an ID are merged (#1308), so fewer may be stored.
+   */
   recordsImported: z.number().int().nonnegative(),
 });
 export type SyncTruncation = z.infer<typeof SyncTruncationSchema>;
