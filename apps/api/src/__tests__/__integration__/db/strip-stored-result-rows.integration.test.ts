@@ -201,8 +201,24 @@ describe("0136 strip-stored-result-rows (#1038)", () => {
 
     await runMigration();
 
-    const stored = await blocksOf(id);
-    expect(stored).toEqual(stripStoredMessage({ blocks: legacyBlocks }).blocks);
+    const stored = (await blocksOf(id)) as unknown[];
+    const served = stripStoredMessage({ blocks: legacyBlocks }).blocks;
+    // #1321: since 0136, a table with a staged handle and no query keeps the
+    // handle (a custom tool's result, read until it expires). 0136 ran before
+    // that, so it left such a legacy block not kept, its handle long expired.
+    const last = legacyBlocks.length - 1;
+    expect(stored.slice(0, last)).toEqual(served.slice(0, last));
+    expect(stored[last]).toEqual({
+      type: "data-table",
+      content: {
+        type: "data-table",
+        notKept: true,
+        columns: ["name"],
+        rowCount: 9,
+      },
+    });
+    // Whatever 0136 left is served exactly as stored.
+    expect(stripStoredMessage({ blocks: stored }).blocks).toEqual(stored);
     expect(JSON.stringify(stored)).not.toContain("Acme");
   });
 

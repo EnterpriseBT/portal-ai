@@ -1,5 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 
+import { DataTableHandleContentSchema } from "@portalai/core/contracts";
+
 import {
   describeStoredResult,
   isStoredResultSummary,
@@ -90,8 +92,9 @@ describe("toStoredBlockContent", () => {
   });
 
   it("derives a not-kept result's columns from its schema, then its rows", () => {
+    const { queryHandle: _handle, ...noHandle } = envelope;
     expect(
-      toStoredBlockContent("data-table", { type: "data-table", ...envelope })
+      toStoredBlockContent("data-table", { type: "data-table", ...noHandle })
     ).toEqual({
       type: "data-table",
       notKept: true,
@@ -100,6 +103,48 @@ describe("toStoredBlockContent", () => {
     });
     expect(toStoredBlockContent("data-table", { rows })).toEqual({
       type: "data-table",
+      notKept: true,
+      columns: ["name"],
+      rowCount: 3,
+    });
+  });
+
+  // #1321: a custom tool's staged result has no query to re-run; its table
+  // keeps the handle (whose reads re-check org and user), never rows.
+  it("keeps a handle table with no recipe as its handle, without rows", () => {
+    const stored = toStoredBlockContent("data-table", {
+      type: "data-table",
+      ...envelope,
+      sql: undefined,
+      truncated: true,
+      matchedCount: 120_000,
+      matchedCountExact: true,
+    });
+    expect(stored).toEqual({
+      type: "data-table",
+      queryHandle: "qh-1",
+      rowCount: 3,
+      matchedCount: 120_000,
+      matchedCountExact: true,
+      schema: [{ name: "name", type: "text" }],
+      truncated: true,
+      samplePeek: [],
+      sql: null,
+    });
+    expect(JSON.stringify(stored)).not.toContain("Acme");
+    expect(DataTableHandleContentSchema.safeParse(stored).success).toBe(true);
+    expect(toStoredBlockContent("data-table", stored)).toEqual(stored);
+  });
+
+  it("still doesn't keep a chart or map with a handle and no recipe", () => {
+    expect(toStoredBlockContent("d3", { type: "d3", ...envelope })).toEqual({
+      type: "d3",
+      notKept: true,
+      columns: ["name"],
+      rowCount: 3,
+    });
+    expect(toStoredBlockContent("geo", { type: "geo", ...envelope })).toEqual({
+      type: "geo",
       notKept: true,
       columns: ["name"],
       rowCount: 3,

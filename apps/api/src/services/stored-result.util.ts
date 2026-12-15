@@ -6,7 +6,11 @@
  *   widget re-runs the recipe as its reader, so a reader who lost access to
  *   the data behind it sees "no longer available", never a stored copy.
  * - A block with no recipe isn't kept: it becomes `{ notKept, columns,
- *   rowCount }` (`NotKeptContentSchema`).
+ *   rowCount }` (`NotKeptContentSchema`). #1321: except a table with a
+ *   staged handle and no query to re-run (a custom tool's large result, or
+ *   `technical_indicator` over one), which keeps the handle's id, schema and
+ *   counts, no rows. Only the user who ran it can read the handle, until it
+ *   expires.
  * - A raw `tool-result` (the model's history) keeps a row result's columns,
  *   count, query and handle id, not its rows. A bare array counts as rows
  *   only when every element is an object (a custom tool may return its data
@@ -140,6 +144,26 @@ export function toStoredBlockContent(
   if (obj.notKept === true) return obj;
   if (VizPipelineSchema.safeParse(obj.pipeline).success) {
     return withoutRows(obj);
+  }
+  // #1321: a table with no query to re-run (a custom tool's staged result)
+  // keeps its handle's id, schema and counts, never rows. The table reads the
+  // handle, whose reads re-check its org and user, until it expires.
+  if (type === "data-table" && typeof obj.queryHandle === "string") {
+    return {
+      type,
+      queryHandle: obj.queryHandle,
+      rowCount: rowCountOf(obj),
+      ...(typeof obj.matchedCount === "number"
+        ? { matchedCount: obj.matchedCount }
+        : {}),
+      ...(typeof obj.matchedCountExact === "boolean"
+        ? { matchedCountExact: obj.matchedCountExact }
+        : {}),
+      schema: Array.isArray(obj.schema) ? obj.schema : [],
+      truncated: obj.truncated === true,
+      samplePeek: [],
+      sql: null,
+    };
   }
   return {
     type,

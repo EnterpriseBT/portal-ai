@@ -977,3 +977,74 @@ describe("TableWidget search and sort (#1305)", () => {
     expect(after.every((p) => !("search" in p))).toBe(true);
   });
 });
+
+// #1321: a custom tool's staged result has no query to re-run, so its stored
+// block keeps the handle's id (never rows) and the table reads it until it
+// expires.
+describe("TableWidget over a stored handle with no recipe (#1321)", () => {
+  const STORED = {
+    type: "data-table",
+    queryHandle: "qh-custom",
+    rowCount: 100_001,
+    matchedCount: 120_000,
+    matchedCountExact: true,
+    schema: [
+      { name: "name", type: "text" },
+      { name: "acres", type: "int4" },
+    ],
+    truncated: true,
+    samplePeek: [],
+    sql: null,
+  };
+  const REF = { kind: "message" as const, messageId: "m1", blockIndex: 0 };
+  const handlesAsked = () =>
+    mockHandleSnapshot.mock.calls.map((c) => c[0] as string | null);
+
+  it("reads its stored handle, with no re-run and no Refresh", async () => {
+    const { container } = render(
+      <TableWidget content={STORED} blockRef={REF} />
+    );
+    expect(mockUseWidgetRefresh).toHaveBeenCalledWith(undefined);
+    expect(handlesAsked()).toContain("qh-custom");
+    expect(screen.getByText("North Ridge")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /refresh/i })).toBeNull();
+    await expectNoAxeViolations(container);
+  });
+
+  it("says who the result is kept for, and how long, once it can't be read", () => {
+    const refresh = jest.fn();
+    mockUseWidgetRefresh.mockReturnValue({ ...REFRESH_IDLE, refresh });
+    mockHandleSnapshot.mockReturnValue({
+      data: undefined,
+      isPlaceholderData: false,
+      isFetching: false,
+      error: { code: "READ_HANDLE_EXPIRED", status: 404, message: "expired" },
+      refetch: jest.fn(),
+    });
+    render(<TableWidget content={STORED} blockRef={REF} />);
+    expect(
+      screen.getByText(
+        "This result is kept for 24 hours, for the person who ran the tool."
+      )
+    ).toBeInTheDocument();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("still re-runs a stored block that has a recipe, never its handle", () => {
+    render(
+      <TableWidget
+        content={{
+          ...STORED,
+          pipeline: {
+            sql: "SELECT * FROM t",
+            stationId: "st-1",
+            organizationId: "org-1",
+          },
+        }}
+        blockRef={REF}
+      />
+    );
+    expect(mockUseWidgetRefresh).toHaveBeenCalledWith(REF);
+    expect(handlesAsked()).not.toContain("qh-custom");
+  });
+});

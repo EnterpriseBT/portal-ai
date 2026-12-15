@@ -11,6 +11,7 @@ import {
   DataTableBlockContentSchema,
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
+import { READ_HANDLE_TTL_MS } from "@portalai/core/constants";
 import { partialDataNote } from "@portalai/core/utils";
 
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
@@ -208,6 +209,11 @@ export interface TableWidgetProps {
   dataUpdatedAt?: number;
 }
 
+/** #1321: a stored handle can't be read: expired, or not the reader's. */
+const STORED_HANDLE_GONE_MESSAGE = `This result is kept for ${
+  READ_HANDLE_TTL_MS / 3_600_000
+} hours, for the person who ran the tool.`;
+
 export const TableWidget: React.FC<TableWidgetProps> = ({
   content,
   blockRef,
@@ -231,6 +237,17 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   };
   const parsedContent = parsed.success ? (parsed.data as typeof raw) : raw;
 
+  // #1321: a persisted table with no query to re-run (a custom tool's staged
+  // result) keeps its handle's id instead of a recipe, and reads it until it
+  // expires. The handle's reads re-check its org and user. With nothing to
+  // re-run, it neither refreshes on mount nor offers Refresh.
+  const storedHandle =
+    blockRef != null &&
+    (content as { pipeline?: unknown } | null)?.pipeline == null &&
+    typeof parsedContent.queryHandle === "string"
+      ? parsedContent.queryHandle
+      : null;
+
   const {
     fresh,
     isRefreshing,
@@ -240,7 +257,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     lastUpdatedAt,
     unavailable,
     refresh,
-  } = useWidgetRefresh(blockRef);
+  } = useWidgetRefresh(storedHandle == null ? blockRef : undefined);
 
   // #1038: a persisted table draws only what a live read returns — never
   // rows or a handle the block itself carries (a stored copy would outlive
@@ -253,7 +270,9 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   const freshHandle = fresh?.kind === "handle" ? fresh : null;
   const freshInlineRows = fresh?.kind === "inline" ? fresh.rows : null;
 
-  const baseHandle = persisted ? null : (parsedContent.queryHandle ?? null);
+  const baseHandle = persisted
+    ? storedHandle
+    : (parsedContent.queryHandle ?? null);
   const effectiveHandle = freshHandle
     ? freshHandle.queryHandle
     : freshInlineRows
@@ -279,6 +298,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   // was (the cursors outlive the handle: they're bound to its query).
   const [renewedFor, setRenewedFor] = useState<string | null>(null);
   const expired = pages.failure?.kind === "expired";
+  // A stored handle has nothing to re-run: when it expires, ask again.
   const canRenew = refreshAllowed && !notRefreshable;
   if (
     expired &&
@@ -313,6 +333,10 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     const failure = pages.failure;
     if (!failure || effectiveHandle == null) return null;
     if (failure.kind === "expired") {
+      // The route answers "expired" to anyone but the user who ran the
+      // tool too (it doesn't reveal another user's result), so the copy
+      // holds for both.
+      if (storedHandle != null) return STORED_HANDLE_GONE_MESSAGE;
       return canRenew
         ? null
         : "This table's data has expired from cache. Re-run the original query to refresh.";
@@ -359,7 +383,8 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   }
 
   // A persisted table waits for its read rather than painting anything.
-  const awaitingRead = persisted && fresh == null && refreshError == null;
+  const awaitingRead =
+    persisted && storedHandle == null && fresh == null && refreshError == null;
 
   return (
     <TableWidgetUI
