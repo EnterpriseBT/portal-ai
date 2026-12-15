@@ -1,6 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
 
 import {
+  D3_EXAMPLE_PROGRAM,
+  D3_LEGEND_TOGGLE_SNIPPET,
   VISUALIZE_D3_CODEGEN_SYSTEM,
   buildCodegenPrompt,
 } from "../../prompts/visualize-d3.prompt.js";
@@ -132,5 +134,80 @@ describe("VISUALIZE_D3_CODEGEN_SYSTEM colour and labelling (#1022)", () => {
       example.indexOf("\n", example.indexOf("Given data")) + 1
     );
     expect(validateProgram(body)).toEqual({ ok: true });
+  });
+});
+
+// #1320: charts are interactive unless the instruction says otherwise.
+describe("VISUALIZE_D3_CODEGEN_SYSTEM interactivity (#1320)", () => {
+  const s = VISUALIZE_D3_CODEGEN_SYSTEM;
+  const section = s.slice(
+    s.indexOf("INTERACTIVITY (DEFAULT)"),
+    s.indexOf("EXAMPLE (")
+  );
+
+  it("sits between colour and the example, and yields to the instruction", () => {
+    const at = s.indexOf("INTERACTIVITY (DEFAULT)");
+    expect(at).toBeGreaterThan(s.indexOf("COLOUR AND LABELLING"));
+    expect(at).toBeLessThan(s.indexOf("EXAMPLE ("));
+    expect(section).toMatch(/unless the instruction/i);
+  });
+
+  it("keeps interaction state only on api.container.__portalChart", () => {
+    expect(section).toContain("api.container.__portalChart");
+    for (const field of ["hidden", "focus", "focusWithin"]) {
+      expect(section).toContain(field);
+    }
+  });
+
+  it("names every mark and moves focus with a roving tabindex", () => {
+    expect(section).toContain('role="graphics-symbol"');
+    expect(section).toContain("aria-label");
+    expect(section).toMatch(/tabindex/);
+    for (const key of ["ArrowRight", "ArrowLeft", "Home", "End", "Escape"]) {
+      expect(section).toContain(key);
+    }
+  });
+
+  it("toggles series with aria-pressed buttons, never hiding the last", () => {
+    expect(section).toContain("aria-pressed");
+    expect(section).toContain("aria-disabled");
+    expect(section).toMatch(/rescale/i);
+  });
+
+  it("highlights by opacity and colours the tooltip from the theme", () => {
+    expect(section).toMatch(/opacity/);
+    expect(section).toContain("api.theme.background");
+    expect(section).toContain("api.theme.text");
+    expect(section).toMatch(/never append to document\.body/i);
+  });
+
+  it("names the one exception to the no-globals rule", () => {
+    const rules = s.slice(s.indexOf("OUTPUT RULES"), s.indexOf("PROGRESSIVE"));
+    expect(rules).toContain("api.container.__portalChart");
+  });
+
+  it("shows the example and the legend pattern verbatim", () => {
+    expect(s).toContain(D3_EXAMPLE_PROGRAM.split("\n")[0]);
+    expect(section).toContain(D3_LEGEND_TOGGLE_SNIPPET.split("\n")[0]);
+  });
+
+  it("its example is interactive and passes validation", () => {
+    expect(validateProgram(D3_EXAMPLE_PROGRAM)).toEqual({ ok: true });
+    for (const part of [
+      "__portalChart",
+      "graphics-symbol",
+      "aria-label",
+      "tabindex",
+      "ArrowRight",
+      "focusWithin",
+    ]) {
+      expect(D3_EXAMPLE_PROGRAM).toContain(part);
+    }
+  });
+
+  it("its legend pattern passes validation", () => {
+    expect(validateProgram(D3_LEGEND_TOGGLE_SNIPPET)).toEqual({ ok: true });
+    expect(D3_LEGEND_TOGGLE_SNIPPET).toContain("aria-pressed");
+    expect(D3_LEGEND_TOGGLE_SNIPPET).toContain("aria-disabled");
   });
 });
