@@ -3205,7 +3205,14 @@ describe("deploy roles manage their stacks' CloudFront resources (#1339)", () =>
         r.Properties.ManagedPolicyName === `portalai-deploy-${env}-cloudfront`
     );
   const statements = (env: string): Stmt[] =>
-    policyOf(env).flatMap(({ r }) => r.Properties.PolicyDocument.Statement);
+    policyOf(env)
+      .flatMap(({ r }) => r.Properties.PolicyDocument.Statement)
+      .map((s) => ({
+        Sid: s.Sid,
+        Action: s.Action ?? [],
+        Resource: s.Resource as string | string[],
+        Condition: s.Condition,
+      }));
   const asList = (v: string | string[]) => (Array.isArray(v) ? v : [v]);
 
   it.each(["dev", "prod"])(
