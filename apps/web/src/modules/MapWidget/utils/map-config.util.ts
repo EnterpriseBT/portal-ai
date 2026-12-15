@@ -208,7 +208,16 @@ const cappedFillOpacity = (styleOpacity: unknown, ceiling: number): unknown =>
 export interface LegendEntry {
   label: string;
   color: string;
+  /** Stable within its legend (#1320): the value as a string, or
+   *  OTHER_LEGEND_KEY. */
+  key: string;
+  /** A MapLibre filter expression true for exactly the features drawn in this
+   *  entry's colour, so the widget can hide them (#1320). */
+  match: unknown[];
 }
+
+/** The key of the entry for categories past the last colour (#1320). */
+export const OTHER_LEGEND_KEY = "__other";
 
 /** A single anchor of a continuous (interpolate) ramp — a numeric value and
  *  the colour at it. The gradient legend draws a bar across these (#336). */
@@ -225,14 +234,18 @@ export interface GradientStop {
 export type MapLegend =
   | {
       kind: "swatches";
+      /** The spec layer this legend colours (#1320). */
+      layerIndex: number;
       /** The column the colours encode, the legend's heading (#1022). */
       column: string;
       entries: LegendEntry[];
-      /** Values past the last categorical colour, drawn in `other`. */
+      /** Values past the last categorical colour, drawn in `other`; when
+       *  nonzero, `entries` ends with the OTHER_LEGEND_KEY entry (#1320). */
       more: number;
     }
   | {
       kind: "gradient";
+      layerIndex: number;
       column: string;
       min: number;
       max: number;
@@ -263,7 +276,9 @@ function distinctValues(values: Iterable<unknown>): Array<string | number> {
 export function resolveColorBy(
   colorBy: NonNullable<MapLayer["style"]>["colorBy"] & object,
   rows: Row[],
-  colours: MapColours
+  colours: MapColours,
+  /** The spec layer the legend belongs to (#1320). */
+  layerIndex = 0
 ): { expression: unknown; legend: MapLegend | null } {
   const { column } = colorBy;
   const scale = colorBy.scale;
@@ -304,6 +319,7 @@ export function resolveColorBy(
         expression: ["case", ["has", column], interp, colours.other],
         legend: {
           kind: "gradient",
+          layerIndex,
           column,
           min,
           max,
@@ -369,11 +385,24 @@ export function resolveColorBy(
       expression: ["case", ["has", column], step, colours.other],
       legend: {
         kind: "swatches",
+        layerIndex,
         column,
-        entries: sorted.map((value, i) => ({
-          label: String(value),
-          color: colourAt(i),
-        })),
+        // #1320: band i holds the values from its lower bound up to the next
+        // band's, read the way the `step` reads them.
+        entries: sorted.map((value, i) => {
+          const num = ["to-number", ["get", column], 0];
+          return {
+            label: String(value),
+            color: colourAt(i),
+            key: String(value),
+            match: [
+              "all",
+              ["has", column],
+              ...(i > 0 ? [[">=", num, value]] : []),
+              ...(i < sorted.length - 1 ? [["<", num, sorted[i + 1]]] : []),
+            ],
+          };
+        }),
         more: 0,
       },
     };
@@ -389,11 +418,28 @@ export function resolveColorBy(
     expression: match,
     legend: {
       kind: "swatches",
+      layerIndex,
       column,
-      entries: shown.map((value, i) => ({
-        label: String(value),
-        color: colourAt(i),
-      })),
+      entries: [
+        ...shown.map((value, i) => ({
+          label: String(value),
+          color: colourAt(i),
+          key: String(value),
+          match: ["==", ["get", column], value],
+        })),
+        // #1320: everything drawn in `other` (a value past the last colour,
+        // or none at all) hides as one entry.
+        ...(more > 0
+          ? [
+              {
+                label: `Other (${more} more, listed under Features in view)`,
+                color: colours.other,
+                key: OTHER_LEGEND_KEY,
+                match: ["!", ["in", ["get", column], ["literal", shown]]],
+              },
+            ]
+          : []),
+      ],
       more,
     },
   };
@@ -413,11 +459,32 @@ interface MapLibreLayer {
    *  (`_agg == 1`); the raw layers draw only features without `_agg`. This lets
    *  a raw tile and a binned tile render correctly at the same zoom. */
   filter?: unknown[];
+  /** MapLibre's free-form layer metadata (#1320): the spec layer it draws,
+   *  and whether that layer's legend toggles filter it. A density fill's bins
+   *  carry no colour-by value, so it isn't filtered. */
+  metadata: { layerIndex: number; legendFiltered: boolean };
 }
 
-/** True for the feature picked from "Features in view" (#796), which the
- *  widget marks with `setFeatureState(…, { selected: true })`. */
-const SELECTED = ["boolean", ["feature-state", "selected"], false];
+/**
+ * A layer's filter with the hidden legend entries' features removed (#1320).
+ * With nothing hidden it is the base filter itself, so a re-apply is a no-op.
+ */
+export function legendFilter(
+  base: unknown[] | undefined,
+  hidden: readonly unknown[][]
+): unknown[] | undefined {
+  if (hidden.length === 0) return base;
+  return ["all", ...(base ? [base] : []), ["!", ["any", ...hidden]]];
+}
+
+/** True for the feature picked from "Features in view" (#796) or a map click,
+ *  which the widget marks with `setFeatureState(…, { selected: true })`, and
+ *  for the one under the pointer (`hover`, #1320). */
+const HIGHLIGHTED = [
+  "any",
+  ["boolean", ["feature-state", "selected"], false],
+  ["boolean", ["feature-state", "hover"], false],
+];
 /** Stroke/outline width of a selected point or polygon. */
 const SELECTED_STROKE = 3;
 /** Extra width of a selected line. */
@@ -433,15 +500,15 @@ const usesZoom = (value: unknown): boolean =>
   JSON.stringify(value ?? null).includes('["zoom"]');
 
 /**
- * A paint value that changes while its feature is selected (#796). A literal
+ * A paint value that changes while its feature is highlighted (#796, #1320). A literal
  * or a data expression is wrapped in a feature-state `case`. A `["zoom"]`
  * expression is left as authored, unhighlighted: MapLibre accepts zoom only
  * as the input of a top-level step/interpolate, so nesting it fails
  * `addLayer` and blanks the map.
  */
-function whenSelected(base: unknown, selected: unknown): unknown {
+function whenHighlighted(base: unknown, highlighted: unknown): unknown {
   if (usesZoom(base)) return base;
-  return ["case", SELECTED, selected, base];
+  return ["case", HIGHLIGHTED, highlighted, base];
 }
 
 /** `base + extra`, as a number for a literal or an expression otherwise. */
@@ -483,12 +550,14 @@ export function layerToMapLibre(
   // plain layers don't share one colour.
   let color: unknown = colours.categorical[index % colours.categorical.length];
   if (style.colorBy) {
-    const resolved = resolveColorBy(style.colorBy, rows, colours);
+    const resolved = resolveColorBy(style.colorBy, rows, colours, index);
     color = resolved.expression;
     legend = resolved.legend;
   }
 
-  const layers: MapLibreLayer[] = [];
+  const layers: Omit<MapLibreLayer, "metadata">[] = [];
+  // #1320: whether the bin fill shows density (no colour-by value to filter).
+  let densityBins = false;
   switch (layer.kind) {
     case "points":
     case "cluster": {
@@ -498,15 +567,15 @@ export function layerToMapLibre(
         source,
         paint: {
           "circle-color": color,
-          "circle-radius": whenSelected(
+          "circle-radius": whenHighlighted(
             style.radius ?? 5,
             plus(style.radius ?? 5, SELECTED_RADIUS_EXTRA)
           ),
           "circle-opacity": style.opacity ?? 0.9,
           // #1022: a full-opacity stroke in `other` gives every point its
           // contrast against the basemap, whatever its fill.
-          "circle-stroke-color": whenSelected(colours.other, highlight),
-          "circle-stroke-width": whenSelected(
+          "circle-stroke-color": whenHighlighted(colours.other, highlight),
+          "circle-stroke-width": whenHighlighted(
             style.outlineWidth ?? 1,
             SELECTED_STROKE
           ),
@@ -532,10 +601,10 @@ export function layerToMapLibre(
         type: "line",
         source,
         paint: {
-          "line-color": whenSelected(color, highlight),
+          "line-color": whenHighlighted(color, highlight),
           // #1022: the fill is translucent, so this full-opacity outline in
           // the category colour is what carries the 3:1 against the basemap.
-          "line-width": whenSelected(
+          "line-width": whenHighlighted(
             style.outlineWidth ?? 1.5,
             SELECTED_STROKE
           ),
@@ -551,7 +620,7 @@ export function layerToMapLibre(
         paint: {
           "line-color": color,
           // A line keeps its data colour; it widens instead.
-          "line-width": whenSelected(
+          "line-width": whenHighlighted(
             style.width ?? 2,
             plus(style.width ?? 2, SELECTED_LINE_EXTRA)
           ),
@@ -607,6 +676,7 @@ export function layerToMapLibre(
     // The line hybrid's bins carry only `_count` (density), never a colorBy value,
     // so they always use the density ramp.
     const densityFill = hybridLines || !style.colorBy;
+    densityBins = densityFill;
     layers.push({
       id: `${source}-agg`,
       type: "fill",
@@ -636,7 +706,17 @@ export function layerToMapLibre(
     });
   }
 
-  return { layers, legend };
+  const swatches = legend?.kind === "swatches";
+  return {
+    layers: layers.map((l) => ({
+      ...l,
+      metadata: {
+        layerIndex: index,
+        legendFiltered: swatches && !(densityBins && l.id === `${source}-agg`),
+      },
+    })),
+    legend,
+  };
 }
 
 /** The legend for the whole spec — the concatenation of each layer's colorBy. */

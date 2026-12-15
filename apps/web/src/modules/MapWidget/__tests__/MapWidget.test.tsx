@@ -301,7 +301,7 @@ describe("MapWidgetUI", () => {
       );
       expect(swatches()).toHaveLength(8 + 1);
       expect(screen.getByTestId("map-widget-legend")).toHaveTextContent(
-        "+2 more, listed under Features in view"
+        "Other (2 more, listed under Features in view)"
       );
     });
 

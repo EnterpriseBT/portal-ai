@@ -19,6 +19,8 @@ import {
   featuresForLayer,
   isTileBoundGeo,
   layerToMapLibre,
+  legendFilter,
+  OTHER_LEGEND_KEY,
   pickMapRows,
   DEFAULT_BASEMAP_ORIGINS,
   resolveBasemapStyle,
@@ -262,7 +264,7 @@ describe("resolveColorBy", () => {
       C0,
       COLOURS.other,
     ]);
-    expect(legend).toEqual({
+    expect(legend).toMatchObject({
       kind: "swatches",
       column: "klass",
       entries: [{ label: "vacant", color: C0 }],
@@ -338,6 +340,7 @@ describe("resolveColorBy", () => {
     expect(typeof expr[3]).toBe("string"); // no-data colour, never black
     expect(legend).toEqual({
       kind: "gradient",
+      layerIndex: 0,
       column: "mkt",
       min: 0,
       max: 100,
@@ -366,6 +369,7 @@ describe("resolveColorBy", () => {
     );
     expect(legend).toEqual({
       kind: "gradient",
+      layerIndex: 0,
       column: "v",
       min: 0,
       max: 300,
@@ -453,10 +457,14 @@ describe("layerToMapLibre", () => {
     // #1022: a stored `color` isn't contrast-checked, so the layer takes its
     // palette colour instead.
     expect(layers[0].paint["circle-color"]).toBe(C0);
-    // #796: the radius grows while its feature is selected.
+    // #796: the radius grows while its feature is selected (#1320: or hovered).
     expect(layers[0].paint["circle-radius"]).toEqual([
       "case",
-      ["boolean", ["feature-state", "selected"], false],
+      [
+        "any",
+        ["boolean", ["feature-state", "selected"], false],
+        ["boolean", ["feature-state", "hover"], false],
+      ],
       11,
       8,
     ]);
@@ -752,7 +760,7 @@ describe("buildLegend", () => {
         },
       ],
     } as unknown as MapSpec;
-    expect(buildLegend(spec, [], COLOURS)).toEqual([
+    expect(buildLegend(spec, [], COLOURS)).toMatchObject([
       {
         kind: "swatches",
         column: "klass",
@@ -1119,7 +1127,12 @@ describe("isTileBoundGeo (#371 — tile-on-mount decision)", () => {
 
 // #796: the feature picked from "Features in view" is highlighted on the map.
 describe("selected feature paint (#796)", () => {
-  const SELECTED = ["boolean", ["feature-state", "selected"], false];
+  // #1320: a hovered feature highlights the same way.
+  const SELECTED = [
+    "any",
+    ["boolean", ["feature-state", "selected"], false],
+    ["boolean", ["feature-state", "hover"], false],
+  ];
   const paintFor = (
     layer: MapLayer,
     type: string,
@@ -1299,7 +1312,7 @@ describe("theme colours (#1022)", () => {
       C2,
       COLOURS.other,
     ]);
-    expect(legend).toEqual({
+    expect(legend).toMatchObject({
       kind: "swatches",
       column: "klass",
       entries: [
@@ -1362,7 +1375,8 @@ describe("theme colours (#1022)", () => {
     expect(match).toHaveLength(2 + 8 * 2 + 1);
     expect(match.at(-1)).toBe(COLOURS.other);
     expect(legend).toMatchObject({ kind: "swatches", more: 3 });
-    expect(legend?.kind === "swatches" && legend.entries).toHaveLength(8);
+    // #1320: eight coloured entries, then the Other entry.
+    expect(legend?.kind === "swatches" && legend.entries).toHaveLength(9);
   });
 
   it("infers step for numeric categories and colours bands in ascending order", () => {
@@ -1534,6 +1548,173 @@ describe("theme colours (#1022)", () => {
     expect(buildLegend(spec, [], COLOURS).map((l) => l.column)).toEqual([
       "zoning",
       "value",
+    ]);
+  });
+});
+
+// #1320: legend entries carry the filter that selects their features, so the
+// widget can hide a category or band.
+describe("legend filtering (#1320)", () => {
+  const swatches = (legend: MapLegend | null) => {
+    if (legend?.kind !== "swatches") throw new Error("not swatches");
+    return legend;
+  };
+
+  it("gives each category entry a key and an equality match", () => {
+    const { legend } = resolveColorBy(
+      { column: "k", categories: ["a", "b"] },
+      [],
+      COLOURS
+    );
+    expect(swatches(legend).entries).toEqual([
+      { label: "a", color: C0, key: "a", match: ["==", ["get", "k"], "a"] },
+      { label: "b", color: C1, key: "b", match: ["==", ["get", "k"], "b"] },
+    ]);
+  });
+
+  it("ends a long category list with an Other entry for the rest", () => {
+    const categories = Array.from({ length: 11 }, (_, i) => `c${i}`);
+    const { legend } = resolveColorBy({ column: "k", categories }, [], COLOURS);
+    const other = swatches(legend).entries.at(-1)!;
+    expect(other).toEqual({
+      label: "Other (3 more, listed under Features in view)",
+      color: COLOURS.other,
+      key: OTHER_LEGEND_KEY,
+      match: ["!", ["in", ["get", "k"], ["literal", categories.slice(0, 8)]]],
+    });
+  });
+
+  it("has no Other entry when every category has a colour", () => {
+    const { legend } = resolveColorBy(
+      { column: "k", categories: ["a"] },
+      [],
+      COLOURS
+    );
+    expect(swatches(legend).entries.map((e) => e.key)).toEqual(["a"]);
+  });
+
+  it("bounds each step band by its neighbours", () => {
+    const { legend } = resolveColorBy(
+      { column: "v", categories: ["10", "20", "300"] },
+      [],
+      COLOURS
+    );
+    const num = ["to-number", ["get", "v"], 0];
+    expect(swatches(legend).entries.map((e) => e.match)).toEqual([
+      ["all", ["has", "v"], ["<", num, 20]],
+      ["all", ["has", "v"], [">=", num, 20], ["<", num, 300]],
+      ["all", ["has", "v"], [">=", num, 300]],
+    ]);
+    expect(swatches(legend).entries.map((e) => e.key)).toEqual([
+      "10",
+      "20",
+      "300",
+    ]);
+  });
+
+  it("legendFilter returns the base filter itself when nothing is hidden", () => {
+    const base = ["!", ["has", "_agg"]];
+    expect(legendFilter(base, [])).toBe(base);
+    expect(legendFilter(undefined, [])).toBeUndefined();
+  });
+
+  it("legendFilter excludes hidden entries on a layer with no base filter", () => {
+    const a = ["==", ["get", "k"], "a"];
+    expect(legendFilter(undefined, [a])).toEqual(["all", ["!", ["any", a]]]);
+  });
+
+  it("legendFilter keeps the _agg split alongside the hidden entries", () => {
+    const base = ["==", ["get", "_agg"], 1];
+    const a = ["==", ["get", "k"], "a"];
+    const b = ["==", ["get", "k"], "b"];
+    expect(legendFilter(base, [a, b])).toEqual([
+      "all",
+      base,
+      ["!", ["any", a, b]],
+    ]);
+  });
+
+  it("marks which layers a legend filters, and never a density fill", () => {
+    const point = (style?: object) =>
+      ({
+        kind: "points",
+        source: { latColumn: "lat", lngColumn: "lng" },
+        style,
+      }) as MapLayer;
+    const coloured = layerToMapLibre(
+      point({ colorBy: { column: "k", categories: ["a"] } }),
+      2,
+      [],
+      { colours: COLOURS, tiled: true }
+    ).layers;
+    expect(coloured.map((l) => l.metadata)).toEqual([
+      { layerIndex: 2, legendFiltered: true },
+      { layerIndex: 2, legendFiltered: true },
+    ]);
+    const density = layerToMapLibre(point(), 1, [], {
+      colours: COLOURS,
+      tiled: true,
+    }).layers;
+    expect(density.map((l) => l.metadata)).toEqual([
+      { layerIndex: 1, legendFiltered: false },
+      { layerIndex: 1, legendFiltered: false },
+    ]);
+  });
+
+  it("records each legend's layer", () => {
+    const spec = {
+      layers: [
+        { kind: "points", source: { latColumn: "a", lngColumn: "b" } },
+        {
+          kind: "points",
+          source: { latColumn: "a", lngColumn: "b" },
+          style: { colorBy: { column: "k", categories: ["x"] } },
+        },
+      ],
+    } as unknown as MapSpec;
+    expect(buildLegend(spec, [], COLOURS)).toMatchObject([
+      { kind: "swatches", layerIndex: 1 },
+    ]);
+  });
+
+  it("highlights on hover or selection, leaving zoom widths alone", () => {
+    const paint = layerToMapLibre(
+      {
+        kind: "lines",
+        source: { geometryColumn: "g" },
+        style: { width: ["interpolate", ["linear"], ["zoom"], 5, 1, 15, 6] },
+      } as MapLayer,
+      0,
+      [],
+      { colours: COLOURS }
+    ).layers[0].paint;
+    expect(paint["line-width"]).toEqual([
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      5,
+      1,
+      15,
+      6,
+    ]);
+    const point = layerToMapLibre(
+      {
+        kind: "points",
+        source: { latColumn: "lat", lngColumn: "lng" },
+      } as MapLayer,
+      0,
+      [],
+      { colours: COLOURS }
+    ).layers[0].paint;
+    expect(point["circle-radius"]).toEqual([
+      "case",
+      [
+        "any",
+        ["boolean", ["feature-state", "selected"], false],
+        ["boolean", ["feature-state", "hover"], false],
+      ],
+      8,
+      5,
     ]);
   });
 });

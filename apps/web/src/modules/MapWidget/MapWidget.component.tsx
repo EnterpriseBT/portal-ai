@@ -848,19 +848,10 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
                       Colour: {lg.column}
                     </Typography>
                     <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-                      {[
-                        ...lg.entries,
-                        ...(lg.more > 0
-                          ? [
-                              {
-                                label: `+${lg.more} more, listed under Features in view`,
-                                color: colours.other,
-                              },
-                            ]
-                          : []),
-                      ].map((e) => (
+                      {/* #1320: the Other entry is one of the entries. */}
+                      {lg.entries.map((e) => (
                         <Box
-                          key={e.label}
+                          key={e.key}
                           sx={{
                             display: "flex",
                             alignItems: "center",
