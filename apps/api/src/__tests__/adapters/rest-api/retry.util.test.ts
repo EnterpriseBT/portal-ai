@@ -12,6 +12,8 @@ import { ApiError } from "../../../services/http.service.js";
 import {
   withRetry,
   DEFAULT_RETRY_POLICY,
+  INTERACTIVE_RETRY_POLICY,
+  parseRetryAfter,
   type RetryPolicy,
 } from "../../../adapters/rest-api/retry.util.js";
 
@@ -93,22 +95,6 @@ describe("withRetry — happy paths", () => {
     await jest.advanceTimersByTimeAsync(2_000);
     await expect(promise).resolves.toBe("ok");
   });
-
-  it("falls back to exp backoff on an unparseable Retry-After", async () => {
-    const fn = jest
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(
-        fetchFailedError(429, { "retry-after": "soon-ish" })
-      )
-      .mockResolvedValueOnce("ok");
-
-    const onRetry = jest.fn();
-    const promise = withRetry(fn, DEFAULT_RETRY_POLICY, { onRetry });
-    await jest.advanceTimersByTimeAsync(250);
-    await expect(promise).resolves.toBe("ok");
-    // First retry's delay is base 250 since the header was unparseable.
-    expect(onRetry).toHaveBeenCalledWith(1, 250, 429);
-  });
 });
 
 describe("withRetry — error paths", () => {
@@ -154,42 +140,6 @@ describe("withRetry — error paths", () => {
       details: expect.objectContaining({ attempts: 6, status: 502 }),
     });
     expect(fn).toHaveBeenCalledTimes(6);
-  });
-
-  it("after maxRetries on 429, rethrows REST_API_RATE_LIMITED with details.attempts and lastRetryAfter", async () => {
-    const fn = jest
-      .fn<() => Promise<string>>()
-      .mockRejectedValue(fetchFailedError(429, { "retry-after": "1" }));
-
-    const policy: RetryPolicy = { ...DEFAULT_RETRY_POLICY, maxRetries: 2 };
-    const promise = withRetry(fn, policy);
-    promise.catch(() => {});
-
-    await jest.advanceTimersByTimeAsync(1_000);
-    await jest.advanceTimersByTimeAsync(1_000);
-
-    await expect(promise).rejects.toMatchObject({
-      code: ApiCode.REST_API_RATE_LIMITED,
-      details: expect.objectContaining({
-        attempts: 3,
-        lastRetryAfter: "1",
-      }),
-    });
-    expect(fn).toHaveBeenCalledTimes(3);
-  });
-
-  it("clamps a misbehaving Retry-After to 2 × maxDelayMs", async () => {
-    // upstream says wait 60s but maxDelayMs is 8s; clamp at 16s.
-    const fn = jest
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(fetchFailedError(429, { "retry-after": "60" }))
-      .mockResolvedValueOnce("ok");
-
-    const onRetry = jest.fn();
-    const promise = withRetry(fn, DEFAULT_RETRY_POLICY, { onRetry });
-    await jest.advanceTimersByTimeAsync(16_000);
-    await expect(promise).resolves.toBe("ok");
-    expect(onRetry).toHaveBeenCalledWith(1, 16_000, 429);
   });
 });
 
@@ -302,5 +252,174 @@ describe("withRetry — statusless network failures (#435)", () => {
       code: ApiCode.REST_API_TRANSFORM_FAILED,
     });
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── #1310: a 429 retries only on the upstream's own Retry-After ─────────
+//
+// An hourly limit can't be waited out in seconds, and every retry inside
+// the window spends a request that pushes the reset further away. So a 429
+// waits in-request only when the upstream says how long and that's short;
+// otherwise it ends the request loop at once, carrying the wait (if any) for
+// the job to decide on.
+
+describe("withRetry — 429 contract (#1310)", () => {
+  it("a 429 with no Retry-After throws at once, with no wait to carry", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429));
+
+    const err = (await withRetry(fn).catch((e: unknown) => e)) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(err.code).toBe(ApiCode.REST_API_RATE_LIMITED);
+    expect(err.details).toMatchObject({ status: 429, attempts: 1 });
+    expect(err.details).not.toHaveProperty("upstreamRetryAfterMs");
+    expect(err.message).toMatch(/didn't say how long/);
+  });
+
+  it("an unparseable Retry-After counts as none", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429, { "retry-after": "soon-ish" }));
+
+    const err = (await withRetry(fn).catch((e: unknown) => e)) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(err.details).not.toHaveProperty("upstreamRetryAfterMs");
+  });
+
+  it("waits out a short Retry-After and carries on", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(fetchFailedError(429, { "retry-after": "5" }))
+      .mockResolvedValueOnce("ok");
+
+    const onRetry = jest.fn();
+    const promise = withRetry(fn, DEFAULT_RETRY_POLICY, { onRetry });
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toBe("ok");
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(onRetry).toHaveBeenCalledWith(1, 5_000, 429);
+  });
+
+  it("retries a short Retry-After at most twice, then throws with the wait", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429, { "retry-after": "5" }));
+
+    const captured = withRetry(fn).catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(10_000);
+    const err = (await captured) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(3);
+    expect(err.code).toBe(ApiCode.REST_API_RATE_LIMITED);
+    expect(err.details).toMatchObject({
+      attempts: 3,
+      upstreamRetryAfterMs: 5_000,
+    });
+  });
+
+  it("a Retry-After past 30 s ends the loop at once, carrying the wait", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429, { "retry-after": "600" }));
+
+    const err = (await withRetry(fn).catch((e: unknown) => e)) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(err.details).toMatchObject({ upstreamRetryAfterMs: 600_000 });
+    expect(err.message).toMatch(/about 10 minutes before trying again/);
+  });
+
+  it("reads the HTTP-date form inside and outside the in-request cap", async () => {
+    const fixedNow = new Date("2026-05-23T12:00:00.000Z").getTime();
+    jest.setSystemTime(fixedNow);
+    const at = (s: number) => new Date(fixedNow + s * 1000).toUTCString();
+
+    const short = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(fetchFailedError(429, { "retry-after": at(20) }))
+      .mockResolvedValueOnce("ok");
+    const promise = withRetry(short);
+    await jest.advanceTimersByTimeAsync(20_000);
+    await expect(promise).resolves.toBe("ok");
+
+    jest.setSystemTime(fixedNow);
+    const long = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429, { "retry-after": at(120) }));
+    const err = (await withRetry(long).catch((e: unknown) => e)) as ApiError;
+    expect(long).toHaveBeenCalledTimes(1);
+    expect(err.details).toMatchObject({ upstreamRetryAfterMs: 120_000 });
+  });
+
+  it("the interactive policy never waits on a 429", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(429, { "retry-after": "5" }));
+
+    const err = (await withRetry(fn, INTERACTIVE_RETRY_POLICY).catch(
+      (e: unknown) => e
+    )) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(err.details).toMatchObject({ upstreamRetryAfterMs: 5_000 });
+  });
+
+  it("the interactive policy still retries a 503 like the sync does", () => {
+    expect(INTERACTIVE_RETRY_POLICY.maxRetries).toBe(
+      DEFAULT_RETRY_POLICY.maxRetries
+    );
+    expect(INTERACTIVE_RETRY_POLICY.retryOnStatus).toEqual(
+      DEFAULT_RETRY_POLICY.retryOnStatus
+    );
+  });
+
+  it("a 503 still gets its 5 retries", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValue(fetchFailedError(503, { "retry-after": "1" }));
+
+    const captured = withRetry(fn).catch((e: unknown) => e);
+    await jest.advanceTimersByTimeAsync(10_000);
+    const err = (await captured) as ApiError;
+    expect(fn).toHaveBeenCalledTimes(6);
+    expect(err.code).toBe(ApiCode.REST_API_FETCH_FAILED);
+  });
+
+  it("counts the 429 and transient budgets separately", async () => {
+    const fn = jest
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(fetchFailedError(429, { "retry-after": "1" }))
+      .mockRejectedValueOnce(fetchFailedError(503))
+      .mockRejectedValueOnce(fetchFailedError(429, { "retry-after": "1" }))
+      .mockRejectedValueOnce(fetchFailedError(503))
+      .mockResolvedValueOnce("ok");
+
+    const promise = withRetry(fn);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await expect(promise).resolves.toBe("ok");
+    expect(fn).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("parseRetryAfter (#1310)", () => {
+  const now = new Date("2026-05-23T12:00:00.000Z").getTime();
+
+  it("reads delta-seconds", () => {
+    expect(parseRetryAfter("30", now)).toBe(30_000);
+  });
+
+  it("reads an HTTP-date relative to now", () => {
+    expect(parseRetryAfter(new Date(now + 90_000).toUTCString(), now)).toBe(
+      90_000
+    );
+  });
+
+  it("floors a past date at 0", () => {
+    expect(parseRetryAfter(new Date(now - 5_000).toUTCString(), now)).toBe(0);
+  });
+
+  it("returns null for nothing usable", () => {
+    expect(parseRetryAfter(undefined, now)).toBeNull();
+    expect(parseRetryAfter("", now)).toBeNull();
+    expect(parseRetryAfter("soon", now)).toBeNull();
+    expect(parseRetryAfter("-5", now)).toBeNull();
   });
 });
