@@ -3,6 +3,9 @@ import { UnrecoverableError } from "bullmq";
 import type { TypedJobProcessor } from "../jobs.worker.js";
 import { ConnectorAdapterRegistry } from "../../adapters/adapter.registry.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
+import { rateLimitMessage } from "../../adapters/rest-api/rate-limit-message.util.js";
+import { RATE_LIMIT_JOB_MAX_WAIT_MS } from "../../adapters/rest-api/retry.util.js";
+import { ApiError } from "../../services/http.service.js";
 import { DbService } from "../../services/db.service.js";
 import { JobLockService } from "../../services/job-lock.service.js";
 import { SyncLockService } from "../../services/sync-lock.service.js";
@@ -79,12 +82,58 @@ const FINAL_CODES: ReadonlySet<unknown> = new Set([
   ApiCode.REST_API_PAGINATION_EXCEEDED,
 ]);
 
-async function runUnlessRefused<T>(run: () => Promise<T>): Promise<T> {
+/**
+ * #1310: a rate-limited sync is retried only when the upstream said how long
+ * to wait, the wait is within `RATE_LIMIT_JOB_MAX_WAIT_MS`, and the budget
+ * holds another attempt. The retry is delayed by that wait: the thrown
+ * error carries it as `upstreamRetryAfterMs`, which the Worker's
+ * `syncRetryBackoff` returns to BullMQ. It has no `cause`, so the job row's
+ * error text is the retrying message. Anything else is final: retrying an
+ * hourly limit at once only spends requests inside the window, and keeps
+ * the connector locked through the budget.
+ */
+function rateLimitOutcome(
+  limited: ApiError,
+  attempt: { attemptsMade?: number; opts?: { attempts?: number } }
+): Error {
+  const wait = (limited.details as { upstreamRetryAfterMs?: unknown })
+    ?.upstreamRetryAfterMs;
+  // The same reading of "last attempt" as the worker's
+  // statusForFailedAttempt, so the two never disagree.
+  const max = attempt.opts?.attempts ?? 1;
+  const hasNextAttempt = (attempt.attemptsMade ?? 0) + 1 < max;
+  if (
+    typeof wait === "number" &&
+    wait <= RATE_LIMIT_JOB_MAX_WAIT_MS &&
+    hasNextAttempt
+  ) {
+    return new ApiError(
+      502,
+      ApiCode.REST_API_RATE_LIMITED,
+      rateLimitMessage({ retryAfterMs: wait, retrying: true }),
+      { upstreamRetryAfterMs: wait }
+    );
+  }
+  const final = new UnrecoverableError(limited.message);
+  final.cause = limited;
+  return final;
+}
+
+async function runUnlessRefused<T>(
+  run: () => Promise<T>,
+  attempt: { attemptsMade?: number; opts?: { attempts?: number } }
+): Promise<T> {
   try {
     return await run();
   } catch (err) {
     let cursor: unknown = err;
     for (let depth = 0; depth < 6 && cursor; depth++) {
+      if (
+        cursor instanceof ApiError &&
+        cursor.code === ApiCode.REST_API_RATE_LIMITED
+      ) {
+        throw rateLimitOutcome(cursor, attempt);
+      }
       if (FINAL_CODES.has((cursor as { code?: unknown }).code)) {
         const refused = new UnrecoverableError((cursor as Error).message);
         refused.cause = cursor;
@@ -147,18 +196,20 @@ export const connectorSyncProcessor: TypedJobProcessor<
   const outcome = await SyncLockService.withInstanceLock(
     connectorInstanceId,
     () =>
-      runUnlessRefused(() =>
-        adapter.syncInstance!(instance, userId, {
-          // #458: forwarded verbatim — the worker's progress handler persists
-          // the detail and derives the percent.
-          progress: (update) => {
-            void bullJob.updateProgress(update);
-          },
-          // #439: BullMQ attempts of one sync must share a record-identity
-          // generation. Without this the adapter falls back to a per-run value
-          // and a retry inserts a second full copy of the dataset.
-          jobId,
-        })
+      runUnlessRefused(
+        () =>
+          adapter.syncInstance!(instance, userId, {
+            // #458: forwarded verbatim — the worker's progress handler persists
+            // the detail and derives the percent.
+            progress: (update) => {
+              void bullJob.updateProgress(update);
+            },
+            // #439: BullMQ attempts of one sync must share a record-identity
+            // generation. Without this the adapter falls back to a per-run value
+            // and a retry inserts a second full copy of the dataset.
+            jobId,
+          }),
+        bullJob
       )
   );
 

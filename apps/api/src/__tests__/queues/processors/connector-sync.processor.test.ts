@@ -50,12 +50,16 @@ const JOB_ID = "job-7d39dc22";
 const INSTANCE_ID = "inst-c0c9e751";
 const HOLDS = `instance:${INSTANCE_ID}`;
 
-function bullJob(): BullJob<{
+function bullJob(
+  attempt: { attemptsMade?: number; attempts?: number } = {}
+): BullJob<{
   jobId: string;
   connectorInstanceId: string;
   userId: string;
 }> {
   return {
+    attemptsMade: attempt.attemptsMade ?? 0,
+    opts: { attempts: attempt.attempts ?? 3 },
     data: {
       jobId: JOB_ID,
       connectorInstanceId: INSTANCE_ID,
@@ -266,6 +270,96 @@ describe("connectorSyncProcessor — a refused outbound request (#931)", () => {
     const err = await run();
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(UnrecoverableError);
+  });
+});
+
+describe("connectorSyncProcessor — a rate-limited sync (#1310)", () => {
+  async function run(attempt?: { attemptsMade?: number; attempts?: number }) {
+    return connectorSyncProcessor(bullJob(attempt) as never).then(
+      () => undefined,
+      (e: unknown) => e
+    );
+  }
+
+  async function rateLimited(details: Record<string, unknown>) {
+    const { ApiError } = await import("../../../services/http.service.js");
+    return new ApiError(
+      502,
+      "REST_API_RATE_LIMITED" as never,
+      "The API's request limit was reached. It asked to wait …",
+      { status: 429, attempts: 1, ...details }
+    );
+  }
+
+  it("retries after the upstream's wait when it's within 15 minutes and budget remains", async () => {
+    const { jobErrorText } =
+      await import("../../../utils/job-error-text.util.js");
+    mockSyncInstance.mockRejectedValue(
+      new Error("Sync failed", {
+        cause: await rateLimited({ upstreamRetryAfterMs: 600_000 }),
+      })
+    );
+
+    const err = (await run({ attemptsMade: 0, attempts: 3 })) as Error & {
+      code?: string;
+      details?: Record<string, unknown>;
+    };
+
+    expect(err).not.toBeInstanceOf(UnrecoverableError);
+    expect(err.code).toBe("REST_API_RATE_LIMITED");
+    // The worker's backoffStrategy reads this to delay the next attempt.
+    expect(err.details).toEqual({ upstreamRetryAfterMs: 600_000 });
+    // No cause, so the job row reads the retrying message itself.
+    expect(err.cause).toBeUndefined();
+    expect(jobErrorText(err)).toBe(
+      "The API's request limit was reached. It asked to wait about 10 minutes, so the sync will retry automatically then. | code: REST_API_RATE_LIMITED"
+    );
+  });
+
+  it("fails on the last attempt, naming the wait", async () => {
+    const { jobErrorText } =
+      await import("../../../utils/job-error-text.util.js");
+    const limited = await rateLimited({ upstreamRetryAfterMs: 600_000 });
+    mockSyncInstance.mockRejectedValue(limited);
+
+    const err = await run({ attemptsMade: 2, attempts: 3 });
+
+    expect(err).toBeInstanceOf(UnrecoverableError);
+    expect((err as Error).cause).toBe(limited);
+    expect(jobErrorText(err)).toBe(
+      `${limited.message} | code: REST_API_RATE_LIMITED`
+    );
+  });
+
+  it("fails a re-dispatch with one attempt left at once", async () => {
+    mockSyncInstance.mockRejectedValue(
+      await rateLimited({ upstreamRetryAfterMs: 60_000 })
+    );
+    expect(await run({ attemptsMade: 0, attempts: 1 })).toBeInstanceOf(
+      UnrecoverableError
+    );
+  });
+
+  it("fails on the first attempt when the wait is longer than 15 minutes", async () => {
+    mockSyncInstance.mockRejectedValue(
+      await rateLimited({ upstreamRetryAfterMs: 15 * 60_000 + 1 })
+    );
+    expect(await run()).toBeInstanceOf(UnrecoverableError);
+  });
+
+  it("retries a wait of exactly 15 minutes", async () => {
+    mockSyncInstance.mockRejectedValue(
+      await rateLimited({ upstreamRetryAfterMs: 15 * 60_000 })
+    );
+    expect(await run()).not.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it("fails on the first attempt when the upstream didn't say how long", async () => {
+    const limited = await rateLimited({});
+    mockSyncInstance.mockRejectedValue(limited);
+    const err = await run();
+    expect(err).toBeInstanceOf(UnrecoverableError);
+    expect((err as Error).cause).toBe(limited);
   });
 });
 
