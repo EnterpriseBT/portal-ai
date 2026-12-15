@@ -211,6 +211,16 @@ describe("VISUALIZE_D3_CODEGEN_SYSTEM interactivity (#1320)", () => {
     }
   });
 
+  // Code review: the frame empties the container before calling the program,
+  // so a focusout then mustn't count as the user leaving.
+  it("decides after the redraw whether focus left the chart", () => {
+    expect(section).toMatch(/setTimeout/);
+    expect(section).toContain("document.activeElement");
+    expect(D3_EXAMPLE_PROGRAM).toMatch(
+      /setTimeout\(\(\) => \{\s*state\.focusWithin = api\.container\.contains\(document\.activeElement\)/
+    );
+  });
+
   it("its legend pattern passes validation", () => {
     expect(validateProgram(D3_LEGEND_TOGGLE_SNIPPET)).toEqual({ ok: true });
     expect(D3_LEGEND_TOGGLE_SNIPPET).toContain("aria-pressed");

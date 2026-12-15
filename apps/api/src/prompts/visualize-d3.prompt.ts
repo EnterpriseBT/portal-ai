@@ -23,12 +23,15 @@ const state = (api.container.__portalChart ||= {
 if (!state.bound) {
   state.bound = true;
   api.container.addEventListener("focusin", () => { state.focusWithin = true; });
-  api.container.addEventListener("focusout", (e) => {
-    if (!api.container.contains(e.relatedTarget)) state.focusWithin = false;
+  // The frame clears the container before each call, which can move focus out for a
+  // moment, so decide after the redraw whether focus really left.
+  api.container.addEventListener("focusout", () => {
+    setTimeout(() => {
+      state.focusWithin = api.container.contains(document.activeElement);
+    });
   });
 }
 function draw() {
-  // Read before clearing: removing the focused bar may fire focusout.
   const refocus = state.focusWithin;
   api.container.innerHTML = "";
   api.container.style.position = "relative";
@@ -72,7 +75,8 @@ function draw() {
   };
   tip.on("pointerleave", hide);
   bars.on("pointerenter", show).on("pointerleave", hide)
-    .on("focus", show).on("blur", hide)
+    .on("focus", (event, d) => { state.focus = api.data.indexOf(d); show(event, d); })
+    .on("blur", hide)
     .on("keydown", (event, d) => {
       if (event.key === "Escape") return hide();
       const i = api.data.indexOf(d);
@@ -202,10 +206,12 @@ INTERACTIVITY (DEFAULT)
     the pointer leaves the mark for the tooltip.
   - Keyboard: a roving tabindex. The mark at state.focus (clamped to the data) has tabindex 0,
     every other mark -1. ArrowRight/ArrowDown move to the next mark, ArrowLeft/ArrowUp to the
-    previous, Home and End to the first and last; moving updates state.focus. Track
-    state.focusWithin with focusin/focusout on api.container (a focusout whose relatedTarget is
-    outside the container clears it). Read it before clearing the container, and when it was
-    set, focus the mark at state.focus again after the redraw.
+    previous, Home and End to the first and last; focusing a mark, by key or pointer, updates
+    state.focus. Track
+    state.focusWithin on api.container: focusin sets it; on focusout, set it in a setTimeout
+    from whether document.activeElement is inside api.container (the container is emptied
+    before each call, which moves focus out for a moment). When it is set, focus the mark at
+    state.focus again after the redraw.
   - Highlighting: on hover or focus, set every mark not in the active series to opacity 0.25,
     and restore it on leave. With one series, give the active mark a stroke of api.theme.text
     instead. Highlight only with opacity and theme colours.
