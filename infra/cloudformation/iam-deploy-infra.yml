@@ -231,6 +231,62 @@ Resources:
               - "arn:aws:s3:::site-dev.portalsai.io"
               - "arn:aws:s3:::site-dev.portalsai.io-access-logs"
 
+  # ── dev: CloudFront distribution and its policies (#1339) ──
+  # Its own policy because the infra policy is at IAM's 6144-character
+  # managed-policy limit. #1285 gave the frontend stack a second
+  # response-headers policy (the chart sandbox's), and the first stack change
+  # to a CloudFront resource since #397 scoped these roles failed AccessDenied.
+  DeployDevCloudFrontPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-dev-cloudfront
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Create takes no resource ARN at all (the policy has no id yet).
+          - Sid: CloudFrontCreateHeadersPolicy
+            Effect: Allow
+            Action:
+              - cloudfront:CreateResponseHeadersPolicy
+            Resource: "*"
+          # Reads, and the delete a rollback of a failed create makes.
+          # CloudFront refuses to delete a policy a distribution still uses,
+          # so the delete can't reach another env's live headers.
+          - Sid: CloudFrontReadAndRollback
+            Effect: Allow
+            Action:
+              - cloudfront:GetResponseHeadersPolicy
+              - cloudfront:GetResponseHeadersPolicyConfig
+              - cloudfront:DeleteResponseHeadersPolicy
+              - cloudfront:GetOriginAccessControl
+              - cloudfront:GetOriginAccessControlConfig
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*"
+          # Writes only to this env's own distributions and headers policies,
+          # named by id. Never by tag: the tagging grant (iam-tagging.yml)
+          # lets a deploy role set any Env/Project value on any distribution,
+          # so a tag condition here would let it retag prod's, or one that
+          # isn't ours, and repoint its origin (#1339 security review). The
+          # ids live as long as the resource; a replaced distribution or
+          # policy, or a new headers policy once created (the chart
+          # sandbox's), fails its next update AccessDenied until Admin adds
+          # its id here.
+          - Sid: CloudFrontOwnResources
+            Effect: Allow
+            Action:
+              - cloudfront:UpdateDistribution
+              - cloudfront:UpdateResponseHeadersPolicy
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E58QYQP1YHRY9"  # app-dev.portalsai.io
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E2P2V12MCV2944"  # site-dev.portalsai.io
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7"  # portalai-dev-frontend-headers
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6"  # portalai-dev-site-headers
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/5077f0bf-58da-42da-af26-993b003f8cec"  # portalai-dev-chart-sandbox-headers
+
   # ── prod: infra / CloudFormation management surface ───────
   DeployProdInfraPolicy:
     Type: AWS::IAM::ManagedPolicy
@@ -433,6 +489,61 @@ Resources:
               - "arn:aws:s3:::app.portalsai.io-access-logs"
               - "arn:aws:s3:::www.portalsai.io"
               - "arn:aws:s3:::www.portalsai.io-access-logs"
+
+  # ── prod: CloudFront distribution and its policies (#1339) ──
+  # Its own policy because the infra policy is at IAM's 6144-character
+  # managed-policy limit. #1285 gave the frontend stack a second
+  # response-headers policy (the chart sandbox's), and the first stack change
+  # to a CloudFront resource since #397 scoped these roles failed AccessDenied.
+  DeployProdCloudFrontPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-prod-cloudfront
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Create takes no resource ARN at all (the policy has no id yet).
+          - Sid: CloudFrontCreateHeadersPolicy
+            Effect: Allow
+            Action:
+              - cloudfront:CreateResponseHeadersPolicy
+            Resource: "*"
+          # Reads, and the delete a rollback of a failed create makes.
+          # CloudFront refuses to delete a policy a distribution still uses,
+          # so the delete can't reach another env's live headers.
+          - Sid: CloudFrontReadAndRollback
+            Effect: Allow
+            Action:
+              - cloudfront:GetResponseHeadersPolicy
+              - cloudfront:GetResponseHeadersPolicyConfig
+              - cloudfront:DeleteResponseHeadersPolicy
+              - cloudfront:GetOriginAccessControl
+              - cloudfront:GetOriginAccessControlConfig
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*"
+          # Writes only to this env's own distributions and headers policies,
+          # named by id. Never by tag: the tagging grant (iam-tagging.yml)
+          # lets a deploy role set any Env/Project value on any distribution,
+          # so a tag condition here would let it retag prod's, or one that
+          # isn't ours, and repoint its origin (#1339 security review). The
+          # ids live as long as the resource; a replaced distribution or
+          # policy, or a new headers policy once created (the chart
+          # sandbox's), fails its next update AccessDenied until Admin adds
+          # its id here.
+          - Sid: CloudFrontOwnResources
+            Effect: Allow
+            Action:
+              - cloudfront:UpdateDistribution
+              - cloudfront:UpdateResponseHeadersPolicy
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E1VBJTH2XIDEAA"  # app.portalsai.io
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/E8L1ZMHS5OIPS"  # www.portalsai.io
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/8b80d573-85ae-44a6-819c-71bc1c778673"  # portalai-prod-frontend-headers
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/aa3a4373-b59f-4cba-be78-a6fcde62c2a5"  # portalai-prod-site-headers
 
   # ── dev: invitation email (#1184) ──────────────────────
   # Its own policy because the infra policy above is at IAM's 6144-character
