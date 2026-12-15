@@ -231,6 +231,58 @@ Resources:
               - "arn:aws:s3:::site-dev.portalsai.io"
               - "arn:aws:s3:::site-dev.portalsai.io-access-logs"
 
+  # ── dev: CloudFront distribution and its policies (#1339) ──
+  # Its own policy because the infra policy is at IAM's 6144-character
+  # managed-policy limit. #1285 gave the frontend stack a second
+  # response-headers policy (the chart sandbox's), and the first stack change
+  # to a CloudFront resource since #397 scoped these roles failed AccessDenied.
+  DeployDevCloudFrontPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-dev-cloudfront
+      Roles: [github-cicd-deploy-dev]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Response-headers policies and origin access controls take no
+          # tags and are named by an id CloudFront assigns, so they can only
+          # be scoped to their resource type. The stacks name them
+          # portalai-<env>-*-headers.
+          # Create takes no resource ARN at all (it has no id yet).
+          - Sid: CloudFrontCreateHeadersPolicy
+            Effect: Allow
+            Action:
+              - cloudfront:CreateResponseHeadersPolicy
+            Resource: "*"
+          - Sid: CloudFrontStackPolicies
+            Effect: Allow
+            Action:
+              - cloudfront:GetResponseHeadersPolicy
+              - cloudfront:GetResponseHeadersPolicyConfig
+              - cloudfront:UpdateResponseHeadersPolicy
+              - cloudfront:DeleteResponseHeadersPolicy
+              - cloudfront:GetOriginAccessControl
+              - cloudfront:GetOriginAccessControlConfig
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*"
+          # A distribution update (e.g. pointing a behaviour at a new
+          # response-headers policy) only on this env's own distributions,
+          # by the cost-allocation tags every stack deploy sets (#1160). The
+          # account also holds distributions that aren't ours.
+          - Sid: CloudFrontOwnDistributions
+            Effect: Allow
+            Action:
+              - cloudfront:UpdateDistribution
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+            Condition:
+              StringEquals:
+                aws:ResourceTag/Project: portalai
+                aws:ResourceTag/Env: dev
+
   # ── prod: infra / CloudFormation management surface ───────
   DeployProdInfraPolicy:
     Type: AWS::IAM::ManagedPolicy
@@ -433,6 +485,58 @@ Resources:
               - "arn:aws:s3:::app.portalsai.io-access-logs"
               - "arn:aws:s3:::www.portalsai.io"
               - "arn:aws:s3:::www.portalsai.io-access-logs"
+
+  # ── prod: CloudFront distribution and its policies (#1339) ──
+  # Its own policy because the infra policy is at IAM's 6144-character
+  # managed-policy limit. #1285 gave the frontend stack a second
+  # response-headers policy (the chart sandbox's), and the first stack change
+  # to a CloudFront resource since #397 scoped these roles failed AccessDenied.
+  DeployProdCloudFrontPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      ManagedPolicyName: portalai-deploy-prod-cloudfront
+      Roles: [github-cicd-deploy-prod]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          # Response-headers policies and origin access controls take no
+          # tags and are named by an id CloudFront assigns, so they can only
+          # be scoped to their resource type. The stacks name them
+          # portalai-<env>-*-headers.
+          # Create takes no resource ARN at all (it has no id yet).
+          - Sid: CloudFrontCreateHeadersPolicy
+            Effect: Allow
+            Action:
+              - cloudfront:CreateResponseHeadersPolicy
+            Resource: "*"
+          - Sid: CloudFrontStackPolicies
+            Effect: Allow
+            Action:
+              - cloudfront:GetResponseHeadersPolicy
+              - cloudfront:GetResponseHeadersPolicyConfig
+              - cloudfront:UpdateResponseHeadersPolicy
+              - cloudfront:DeleteResponseHeadersPolicy
+              - cloudfront:GetOriginAccessControl
+              - cloudfront:GetOriginAccessControlConfig
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:response-headers-policy/*"
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:origin-access-control/*"
+          # A distribution update (e.g. pointing a behaviour at a new
+          # response-headers policy) only on this env's own distributions,
+          # by the cost-allocation tags every stack deploy sets (#1160). The
+          # account also holds distributions that aren't ours.
+          - Sid: CloudFrontOwnDistributions
+            Effect: Allow
+            Action:
+              - cloudfront:UpdateDistribution
+            Resource:
+              - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/*"
+            Condition:
+              StringEquals:
+                aws:ResourceTag/Project: portalai
+                aws:ResourceTag/Env: prod
 
   # ── dev: invitation email (#1184) ──────────────────────
   # Its own policy because the infra policy above is at IAM's 6144-character
