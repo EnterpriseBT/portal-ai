@@ -187,12 +187,36 @@ export const ConnectorSyncMetadataSchema = z.object({
 });
 export type ConnectorSyncMetadata = z.infer<typeof ConnectorSyncMetadataSchema>;
 
+/**
+ * #1308: an endpoint whose ID field repeated within one sync. Rows sharing an
+ * ID are merged into one record (the last row wins), so fewer are kept than
+ * were fetched.
+ */
+export const RepeatedSourceIdsSchema = z.object({
+  connectorEntityId: z.string(),
+  /** The endpoint's label at sync time, so a note needs no entity lookup. */
+  entityLabel: z.string(),
+  /** The endpoint's ID field: the field whose values repeated. */
+  idField: z.string(),
+  /** Rows that shared an ID with an earlier row in this sync, per extra row. */
+  repeated: z.number().int().positive(),
+  /** Object rows this endpoint handed to the writer this sync. */
+  fetched: z.number().int().positive(),
+});
+export type RepeatedSourceIds = z.infer<typeof RepeatedSourceIdsSchema>;
+
 export const ConnectorSyncResultSchema = z.object({
   recordCounts: z.object({
     created: z.number().int().nonnegative(),
     updated: z.number().int().nonnegative(),
     unchanged: z.number().int().nonnegative(),
     deleted: z.number().int().nonnegative(),
+    /**
+     * #1308: rows whose ID repeated an earlier row in this sync, per extra
+     * row, so the buckets add up to the rows fetched. Absent on results
+     * stored before #1308 and from adapters that don't report it.
+     */
+    repeated: z.number().int().nonnegative().optional(),
   }),
   /**
    * #316: geometry audit outcome. Omitted when the sync touched no geometry
@@ -245,6 +269,11 @@ export const ConnectorSyncResultSchema = z.object({
    * watermark reap. Absent on a run that reached every endpoint's end.
    */
   truncated: z.array(SyncTruncationSchema).min(1).optional(),
+  /**
+   * #1308: endpoints whose ID field repeated within this sync. Absent when
+   * none.
+   */
+  repeatedSourceIds: z.array(RepeatedSourceIdsSchema).min(1).optional(),
 });
 export type ConnectorSyncResult = z.infer<typeof ConnectorSyncResultSchema>;
 
