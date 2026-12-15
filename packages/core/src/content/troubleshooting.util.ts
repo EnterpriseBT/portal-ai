@@ -283,6 +283,24 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1308: rows sharing a value in the endpoint's ID field were merged.
+    symptom: "An API sync keeps fewer records than it fetched",
+    cause:
+      "Rows shared a value in the endpoint's ID field, so the sync kept one record for each ID: the last row. The sync summary says how many rows were merged and names the ID field. Rows that describe events about one thing, such as approaches, orders or readings, often share that thing's ID.",
+    fix: "Set an ID field whose value is different on every row, or build one in the transform, for example the thing's ID plus a date. Then sync again. Changing an endpoint needs permission to edit its entity.",
+    related: [{ surface: "faq", title: "What happens when I sync an entity?" }],
+    aliases: [
+      "repeated id",
+      "duplicate id",
+      "duplicate ids",
+      "fewer records than expected",
+      "records missing after sync",
+      "rows merged",
+      "id not unique",
+      "id field not unique",
+    ],
+  },
+  {
     // #1164: a sync stopped at the endpoint's own page or record limit.
     symptom: "An API sync stopped before importing everything",
     cause:

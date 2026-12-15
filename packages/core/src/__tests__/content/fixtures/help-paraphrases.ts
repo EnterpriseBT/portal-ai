@@ -8,6 +8,27 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1308: rows sharing an ID were merged during a sync.
+  {
+    query: "sync kept fewer records than fetched",
+    expect: "troubleshooting:an-api-sync-keeps-fewer-records-than-it-fetched",
+  },
+  {
+    query: "duplicate ids in api",
+    expect: "troubleshooting:an-api-sync-keeps-fewer-records-than-it-fetched",
+  },
+  {
+    query: "rows merged during sync",
+    expect: "troubleshooting:an-api-sync-keeps-fewer-records-than-it-fetched",
+  },
+  {
+    query: "why are records missing after sync",
+    expect: "troubleshooting:an-api-sync-keeps-fewer-records-than-it-fetched",
+  },
+  {
+    query: "id field not unique",
+    expect: "troubleshooting:an-api-sync-keeps-fewer-records-than-it-fetched",
+  },
   // #1310: an upstream API rate-limited a sync.
   {
     query: "sync rate limited",

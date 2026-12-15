@@ -12,7 +12,7 @@ import {
   Typography,
 } from "@portalai/core/ui";
 import CancelIcon from "@mui/icons-material/Cancel";
-import { JobModel } from "@portalai/core/models";
+import { ConnectorSyncResultSchema, JobModel } from "@portalai/core/models";
 import { DateFactory } from "@portalai/core/utils";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -20,6 +20,7 @@ import { JobDataStream } from "../components/Job.component";
 import DataResult from "../components/DataResult.component";
 import { JobDataItem } from "../components/Job.component";
 import { HighlightedCode } from "../components/HighlightedCode.component";
+import { SyncResultSummaryUI } from "../components/SyncResultSummary.component";
 import { sdk } from "../api/sdk";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { runningJobLabel } from "../utils/running-job-label.util";
@@ -57,6 +58,22 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                 );
                 const error = hasStreamData ? stream.error : job.error;
                 const result = hasStreamData ? stream.result : job.result;
+                // #1308: a connector sync's limit and repeated-ID notes.
+                const syncResult =
+                  job.type === "connector_sync"
+                    ? ConnectorSyncResultSchema.safeParse(result)
+                    : null;
+                const syncNotes = syncResult?.success
+                  ? {
+                      truncations: syncResult.data.truncated ?? [],
+                      repeatedSourceIds:
+                        syncResult.data.repeatedSourceIds ?? [],
+                    }
+                  : null;
+                const hasSyncNotes =
+                  !!syncNotes &&
+                  (syncNotes.truncations.length > 0 ||
+                    syncNotes.repeatedSourceIds.length > 0);
                 const startedAt = hasStreamData
                   ? stream.startedAt
                   : job.startedAt;
@@ -170,6 +187,12 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                         >
                           {error}
                         </Typography>
+                      </PageSection>
+                    )}
+
+                    {hasSyncNotes && syncNotes && (
+                      <PageSection title="Sync summary" variant="outlined">
+                        <SyncResultSummaryUI {...syncNotes} />
                       </PageSection>
                     )}
 

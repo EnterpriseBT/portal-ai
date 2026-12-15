@@ -445,4 +445,61 @@ describe("JobDetailView", () => {
       Object.defineProperty(Element.prototype, "scrollHeight", scroll);
     }
   });
+
+  // #1308: a connector sync's notes, readable above its raw result.
+  describe("sync summary (#1308)", () => {
+    const syncResult = {
+      recordCounts: {
+        created: 2,
+        updated: 0,
+        unchanged: 0,
+        deleted: 0,
+        repeated: 1,
+      },
+      repeatedSourceIds: [
+        {
+          connectorEntityId: "e1",
+          entityLabel: "Items",
+          idField: "id",
+          repeated: 1,
+          fetched: 3,
+        },
+      ],
+    };
+    const show = (job: Job & { capabilities: Capabilities }) => {
+      currentGetQuery = {
+        data: { job },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as Partial<GetQuery>;
+      render(<JobDetailView jobId="job-1" />);
+    };
+
+    it("shows the repeated-ID note for a connector sync, keeping the Result", () => {
+      show(makeJob({ type: "connector_sync", result: syncResult }));
+      expect(screen.getByText("Sync summary")).toBeInTheDocument();
+      expect(
+        screen.getByText("Rows with repeated IDs were merged")
+      ).toBeInTheDocument();
+      expect(screen.getByText("Result")).toBeInTheDocument();
+    });
+
+    it("shows no summary for a clean connector sync", () => {
+      show(
+        makeJob({
+          type: "connector_sync",
+          result: {
+            recordCounts: { created: 2, updated: 0, unchanged: 0, deleted: 0 },
+          },
+        })
+      );
+      expect(screen.queryByText("Sync summary")).not.toBeInTheDocument();
+    });
+
+    it("shows no summary for another job type", () => {
+      show(makeJob({ type: "system_check", result: syncResult }));
+      expect(screen.queryByText("Sync summary")).not.toBeInTheDocument();
+    });
+  });
 });
