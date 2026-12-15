@@ -26,6 +26,8 @@ const meta = {
     total: ITEMS.length,
     selectedKey: null,
     onSelect: fn(),
+    expanded: true,
+    onToggleExpanded: fn(),
   },
 } satisfies Meta<typeof MapFeatureListUI>;
 
@@ -33,6 +35,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const InView: Story = {};
+
+/** #1320: how every map starts: the count in the heading, the list one
+ *  press away. */
+export const Collapsed: Story = { args: { expanded: false, total: 1_250 } };
 
 /** One feature picked: its details are open on the map. */
 export const Selected: Story = { args: { selectedKey: ITEMS[2].key } };

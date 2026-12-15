@@ -228,6 +228,8 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     total: number;
   }>({ items: [], total: 0 });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // #1320: "Features in view" starts collapsed, like "Show data".
+  const [featureListOpen, setFeatureListOpen] = useState(false);
   const [viewAnnouncement, setViewAnnouncement] = useState("");
   // #1320: the legend entries the user hid, per spec layer. They last until
   // the view reloads, and a new spec shows everything again.
@@ -995,6 +997,8 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             total={inView.total}
             selectedKey={selectedKey}
             onSelect={handleSelectFeature}
+            expanded={featureListOpen}
+            onToggleExpanded={() => setFeatureListOpen((open) => !open)}
           />
         </Box>
         {/* Mounted with the map so the count is read when it changes. */}

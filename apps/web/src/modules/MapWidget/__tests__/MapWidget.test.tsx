@@ -1309,6 +1309,11 @@ describe("MapWidget keyboard inspection (#796)", () => {
     lastMap().queryRenderedFeatures.mockReturnValue(features);
     act(() => lastMap().emit("style.load"));
     act(() => lastMap().emit("idle"));
+    // #1320: the list starts collapsed; open it as a user would.
+    const show = screen.queryByRole("button", {
+      name: "Show list of features in view",
+    });
+    if (show) fireEvent.click(show);
   };
 
   beforeEach(() => {
@@ -1327,6 +1332,23 @@ describe("MapWidget keyboard inspection (#796)", () => {
       "aria-describedby",
       hint.id
     );
+  });
+
+  it("starts with the features-in-view list collapsed (#1320)", () => {
+    renderMap();
+    lastMap().queryRenderedFeatures.mockReturnValue([
+      parcel(1, "a"),
+      parcel(2, "b"),
+    ]);
+    act(() => lastMap().emit("style.load"));
+    act(() => lastMap().emit("idle"));
+    expect(
+      screen.getByRole("heading", { name: "Features in view (2)" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show list of features in view" })
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: /Parcel 1/ })).toBeNull();
   });
 
   it("lists the features in view once the map settles, with the colour's value", () => {

@@ -454,7 +454,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     definition:
       "An interactive map built from a spatial query — points, lines, or polygons styled by your data, with pan, zoom, and click-to-inspect. Features highlight under the pointer, and pressing a category in the legend hides or shows it. Produced by the GIS tool pack's map tool from a SQL query plus a declarative style; large results stream in as vector tiles.",
     example:
-      "“Show all vacant parcels on a map, colored by zoning” renders an interactive map you can pan and click; clicking a parcel shows its address and class. Below the map, “Features in view” lists the parcels currently on screen, so you can open any of them from the keyboard.",
+      "“Show all vacant parcels on a map, colored by zoning” renders an interactive map you can pan and click; clicking a parcel shows its address and class. Below the map, “Features in view” counts the parcels currently on screen; press “Show list” to list them and open any of them from the keyboard.",
     relatedTerms: ["Geometry", "Visualization Widget", "Tool Pack"],
   },
   {

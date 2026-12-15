@@ -16,6 +16,10 @@ export interface MapFeatureListUIProps {
    *  failed axe's heading-order). A host with its own result headings passes
    *  one level below them. */
   headingLevel?: 2 | 3 | 4 | 5 | 6;
+  /** #1320: whether the list is shown. It starts collapsed (the host's
+   *  state), so a long list stays out of the way and is one tab stop. */
+  expanded: boolean;
+  onToggleExpanded: () => void;
 }
 
 /**
@@ -29,8 +33,11 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
   selectedKey,
   onSelect,
   headingLevel = 2,
+  expanded,
+  onToggleExpanded,
 }) => {
   const headingId = useId();
+  const listId = useId();
   const more = total - items.length;
   return (
     <Box component="section" aria-labelledby={headingId}>
@@ -46,8 +53,24 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
           No features in view.
         </Typography>
       ) : (
+        <Button
+          size="small"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          // The visible text starts the name (WCAG 2.5.3); the rest says
+          // which list, as a map's "Show data" sits beside it.
+          aria-label={`${expanded ? "Hide" : "Show"} list of features in view`}
+          onClick={onToggleExpanded}
+        >
+          {expanded ? "Hide list" : "Show list"}
+        </Button>
+      )}
+      {total === 0 ? null : (
         <Box
           component="ul"
+          id={listId}
+          // Kept in the DOM while collapsed, so aria-controls resolves.
+          hidden={!expanded}
           data-testid="map-feature-list"
           // Styled from the theme (#796): `[data-visual-part="feature-list"]`.
           data-visual-part="feature-list"

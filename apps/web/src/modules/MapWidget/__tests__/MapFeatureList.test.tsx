@@ -26,6 +26,8 @@ describe("MapFeatureListUI", () => {
   it("heads the list with the count in view", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1), item(2)]}
         total={2}
         selectedKey={null}
@@ -40,6 +42,8 @@ describe("MapFeatureListUI", () => {
   it("lists each feature as a button named by its label", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1), item(2)]}
         total={2}
         selectedKey={null}
@@ -55,6 +59,8 @@ describe("MapFeatureListUI", () => {
   it("marks the selected feature pressed", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1), item(2)]}
         total={2}
         selectedKey="s::2"
@@ -74,6 +80,8 @@ describe("MapFeatureListUI", () => {
   it("says how many more are in view past the cap", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1)]}
         total={250}
         selectedKey={null}
@@ -88,6 +96,8 @@ describe("MapFeatureListUI", () => {
   it("says when nothing is in view", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[]}
         total={0}
         selectedKey={null}
@@ -102,6 +112,8 @@ describe("MapFeatureListUI", () => {
     const onSelect = jest.fn();
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1)]}
         total={1}
         selectedKey={null}
@@ -117,6 +129,8 @@ describe("MapFeatureListUI", () => {
   it("is an h2 by default, directly under a page's h1", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[]}
         total={0}
         selectedKey={null}
@@ -129,6 +143,8 @@ describe("MapFeatureListUI", () => {
   it("takes its heading level from the page", () => {
     render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[]}
         total={0}
         selectedKey={null}
@@ -142,10 +158,113 @@ describe("MapFeatureListUI", () => {
   it("has no axe violations", async () => {
     const { container } = render(
       <MapFeatureListUI
+        expanded
+        onToggleExpanded={() => {}}
         items={[item(1), item(2)]}
         total={300}
         selectedKey="s::1"
         onSelect={() => {}}
+      />
+    );
+    await expectNoAxeViolations(container);
+  });
+});
+
+// #1320: the list starts collapsed behind a disclosure button, like "Show
+// data", so a long list stays out of the way and is one tab stop.
+describe("MapFeatureListUI collapsed (#1320)", () => {
+  const props = {
+    items: [item(1), item(2)],
+    total: 2,
+    selectedKey: null,
+    onSelect: () => {},
+  };
+
+  it("keeps the count in the heading and hides the list", () => {
+    render(
+      <MapFeatureListUI
+        {...props}
+        expanded={false}
+        onToggleExpanded={() => {}}
+      />
+    );
+    expect(
+      screen.getByRole("heading", { name: "Features in view (2)" })
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Parcel 1" })).toBeNull();
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+  });
+
+  it("names the toggle and reports its state", () => {
+    const { rerender } = render(
+      <MapFeatureListUI
+        {...props}
+        expanded={false}
+        onToggleExpanded={() => {}}
+      />
+    );
+    const show = screen.getByRole("button", {
+      name: "Show list of features in view",
+    });
+    expect(show).toHaveTextContent("Show list");
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    const listId = show.getAttribute("aria-controls");
+    expect(listId).toBeTruthy();
+    expect(document.getElementById(listId as string)).not.toBeNull();
+
+    rerender(
+      <MapFeatureListUI {...props} expanded onToggleExpanded={() => {}} />
+    );
+    const hide = screen.getByRole("button", {
+      name: "Hide list of features in view",
+    });
+    expect(hide).toHaveTextContent("Hide list");
+    expect(hide).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("toggles on a click, Enter and Space", async () => {
+    const user = userEvent.setup();
+    const onToggleExpanded = jest.fn();
+    render(
+      <MapFeatureListUI
+        {...props}
+        expanded={false}
+        onToggleExpanded={onToggleExpanded}
+      />
+    );
+    const button = screen.getByRole("button", {
+      name: "Show list of features in view",
+    });
+    await user.click(button);
+    button.focus();
+    await user.keyboard("{Enter}");
+    await user.keyboard(" ");
+    expect(onToggleExpanded).toHaveBeenCalledTimes(3);
+  });
+
+  it("has no toggle when nothing is in view", () => {
+    render(
+      <MapFeatureListUI
+        items={[]}
+        total={0}
+        selectedKey={null}
+        onSelect={() => {}}
+        expanded={false}
+        onToggleExpanded={() => {}}
+      />
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText("No features in view.")).toBeInTheDocument();
+  });
+
+  it("has no axe violations collapsed", async () => {
+    const { container } = render(
+      <MapFeatureListUI
+        {...props}
+        total={300}
+        expanded={false}
+        onToggleExpanded={() => {}}
       />
     );
     await expectNoAxeViolations(container);
