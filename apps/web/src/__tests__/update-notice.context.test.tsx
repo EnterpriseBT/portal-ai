@@ -199,6 +199,38 @@ describe("UpdateNoticeProvider — held back on chrome-less routes (#1296)", () 
     expect(acknowledge).not.toHaveBeenCalled();
   });
 
+  it("stays held back while any reporter still hides it", () => {
+    noUpdate();
+    const { rerender } = render(
+      <UpdateNoticeProvider>
+        <Hidden hidden />
+        <Hidden hidden />
+        <Arrival version="1.4.0" acknowledge={jest.fn(async () => {})} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+
+    rerender(
+      <UpdateNoticeProvider>
+        <Hidden hidden={false} />
+        <Hidden hidden />
+        <Arrival version="1.4.0" acknowledge={jest.fn(async () => {})} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+    expect(screen.getByTestId("open")).toHaveTextContent("false");
+
+    rerender(
+      <UpdateNoticeProvider>
+        <Hidden hidden={false} />
+        <Hidden hidden={false} />
+        <Arrival version="1.4.0" acknowledge={jest.fn(async () => {})} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+    expect(screen.getByTestId("open")).toHaveTextContent("true");
+  });
+
   it("offers no skip link to the notifications while held back", () => {
     noUpdate();
     render(

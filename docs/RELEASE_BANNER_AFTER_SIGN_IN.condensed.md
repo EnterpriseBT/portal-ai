@@ -23,6 +23,8 @@
 
 **Decided: C, for both notice kinds, on all three `PublicLayout` routes.** The flag sits beside the layout choice, so a new chrome-less route opts in where it's defined. One switch closes the banner and "Skip to notifications" together. Holding back `update-available` on `/login` loses nothing: signing in goes through Auth0's redirect, which loads the newest build anyway. The invitation and not-invited pages are a user's first steps, before they're in an org, which is no place to announce a release. Nothing is acknowledged while the notice is held back, so the arrival still shows on the first app page.
 
+**Added in code review:** `AuthorizedUI` renders `PublicLayout` with a spinner on *any* `<Authorized>` route while auth loads or fails (`apps/web/src/components/Authorized.component.tsx:24-39`), so `Authorized` holds the notice too. With two reporters a flag would let the last one win, so the provider counts holds.
+
 ## Plan — one slice
 
 **Files**
