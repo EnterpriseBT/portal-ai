@@ -379,6 +379,18 @@ describe("Geo block content", () => {
       true
     );
   });
+  // #1355: nothing reads it, so a malformed stored value can't break a map.
+  it("parses a block whose stored summary isn't a string", () => {
+    for (const summary of [{ x: 1 }, 12345, null]) {
+      expect(
+        GeoBlockContentSchema.safeParse({ spec, rows: [], summary }).success
+      ).toBe(true);
+      expect(
+        GeoBlockContentSchema.safeParse({ spec, ...handleEnvelope, summary })
+          .success
+      ).toBe(true);
+    }
+  });
 });
 
 describe("MAP_LAYER_FEATURE_CAP", () => {

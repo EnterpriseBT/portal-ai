@@ -181,6 +181,18 @@ describe("summary (#796)", () => {
   it("is optional, so a pre-#796 block still parses", () => {
     expect(D3InlineContentSchema.safeParse(inlineContent).success).toBe(true);
   });
+
+  // #1355: nothing reads it, so a malformed stored value can't break a chart.
+  it("parses a block whose stored summary isn't a string", () => {
+    for (const summary of [{ x: 1 }, 12345, null]) {
+      expect(
+        D3BlockContentSchema.safeParse({ ...inlineContent, summary }).success
+      ).toBe(true);
+      expect(
+        D3BlockContentSchema.safeParse({ ...handleContent, summary }).success
+      ).toBe(true);
+    }
+  });
 });
 
 // #1355: an inline block carries its row count, so the agent reads a count

@@ -215,8 +215,9 @@ export const GeoBaseContentSchema = z.object({
   title: z.string().optional(),
   /** Agent-written text alternative (#796), written before its query ran.
    *  Still accepted so those blocks and pins parse, and never read: since
-   *  #1355 every figure is described from its data. */
-  summary: z.string().optional(),
+   *  #1355 every figure is described from its data. Any value parses, so a
+   *  malformed one can't fail the block it sits in. */
+  summary: z.unknown().optional(),
   /** Durable re-executable pipeline (shared with d3). */
   pipeline: VizPipelineSchema.optional(),
   /**
