@@ -38,13 +38,13 @@ export interface MaterializedPin {
   content: Record<string, unknown> | string;
 }
 
-/** The keys each data kind keeps: the recipe, never the rows. A chart's or
- *  map's `summary` (#796) is its text alternative, kept so a pin reads the
- *  same as the session result it came from. */
+/** The keys each data kind keeps: the recipe, never the rows. An old block's
+ *  agent-written `summary` isn't kept (#1355): it was written before its query
+ *  ran, and the web describes every chart and map from its data. */
 const RECIPE_KEYS: Partial<Record<PortalResultType, readonly string[]>> = {
   "data-table": [],
-  d3: ["program", "title", "params", "summary"],
-  geo: ["spec", "title", "program", "summary"],
+  d3: ["program", "title", "params"],
+  geo: ["spec", "title", "program"],
 };
 
 function contentMismatch(type: PortalResultType): ApiError {

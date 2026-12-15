@@ -56,8 +56,6 @@ type ExecArgs = {
   summary?: string;
 };
 
-const SUMMARY = "Revenue by month; it peaks in February.";
-
 type CodegenArgs = { system: string; prompt: string };
 
 /** The tool's deps plus a fake codegen model: `generateCode` serves the
@@ -98,7 +96,7 @@ function buildTool({
       built as unknown as {
         execute: (a: ExecArgs) => Promise<Record<string, unknown>>;
       }
-    ).execute({ summary: SUMMARY, ...args });
+    ).execute(args);
 }
 
 describe("VisualizeD3Tool.execute (#269)", () => {
@@ -115,7 +113,7 @@ describe("VisualizeD3Tool.execute (#269)", () => {
     };
     const turn = new AbortController();
     await built.execute(
-      { summary: SUMMARY, sql: "SELECT ...", instruction: "bar chart" },
+      { sql: "SELECT ...", instruction: "bar chart" },
       { abortSignal: turn.signal }
     );
     const signal = model.doGenerateCalls[0].abortSignal!;
@@ -441,7 +439,6 @@ describe("VisualizeD3Tool input limits", () => {
       new VisualizeD3Tool().schema.safeParse({
         sql: "SELECT 1",
         instruction: "bar chart",
-        summary: SUMMARY,
         title,
       }).error?.issues ?? []
     ).map((i) => i.message);
@@ -455,49 +452,44 @@ describe("VisualizeD3Tool input limits", () => {
 });
 
 // #796: every chart carries an agent-written text alternative.
-describe("VisualizeD3Tool summary (#796)", () => {
-  const summaryIssues = (input: Record<string, unknown>) =>
-    (
-      new VisualizeD3Tool().schema.safeParse({
-        sql: "SELECT 1",
-        instruction: "bar chart",
-        ...input,
-      }).error?.issues ?? []
-    )
-      .filter((i) => i.path[0] === "summary")
-      .map((i) => i.message);
+// #1355: the agent writes no caption. A summary was written before the query
+// ran and could state guessed figures; the web describes the chart from its
+// data instead.
+describe("VisualizeD3Tool has no agent-written summary (#1355)", () => {
+  const schema = () => new VisualizeD3Tool().schema;
 
-  it("refuses a missing or blank summary", () => {
-    expect(summaryIssues({})).toHaveLength(1);
-    expect(summaryIssues({ summary: "   " })).toEqual(["Summary is required"]);
+  it("accepts an input without a summary", () => {
+    expect(
+      schema().safeParse({ sql: "SELECT 1", instruction: "bar chart" }).success
+    ).toBe(true);
   });
 
-  it("accepts 2000 characters and refuses 2001", () => {
-    expect(summaryIssues({ summary: "s".repeat(2000) })).toEqual([]);
-    expect(summaryIssues({ summary: "s".repeat(2001) })).toEqual([
-      "Summary must be 2000 characters or fewer",
-    ]);
-  });
-
-  it("puts the summary on the inline and handle blocks", async () => {
-    const generateCode = jest.fn(async () => PROGRAM);
+  it("drops a stray summary instead of refusing the chart", async () => {
+    const parsed = schema().safeParse({
+      sql: "SELECT 1",
+      instruction: "bar chart",
+      summary: "1,320 cities.",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty("summary");
     for (const delivery of [inlineDelivery, handleDelivery]) {
       const exec = buildTool({
-        generateCode: generateCode as never,
+        generateCode: jest.fn(async () => PROGRAM) as never,
         resolveSqlDelivery: jest.fn(async () => delivery) as never,
       });
-      const out = await exec({ sql: "s", instruction: "bar chart" });
-      expect(out).toMatchObject({ type: "d3", summary: SUMMARY });
+      const out = await exec({
+        sql: "s",
+        instruction: "bar chart",
+        summary: "1,320 cities.",
+      } as never);
+      expect(out.type).toBe("d3");
+      expect(out).not.toHaveProperty("summary");
     }
   });
 
-  it("leaves the summary off the data-table fallback", async () => {
-    const exec = buildTool({
-      generateCode: jest.fn(async () => "not a program(") as never,
-      resolveSqlDelivery: jest.fn(async () => inlineDelivery) as never,
-    });
-    const out = await exec({ sql: "s", instruction: "bar chart" });
-    expect(out.type).toBe("data-table");
-    expect(out.summary).toBeUndefined();
+  it("names no summary in its description or input schema", () => {
+    const tool = new VisualizeD3Tool();
+    expect(tool.description).not.toMatch(/summary/i);
+    expect(Object.keys(tool.schema.shape)).not.toContain("summary");
   });
 });

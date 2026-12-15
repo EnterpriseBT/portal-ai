@@ -93,7 +93,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   transform_entity_records: 6_900, // trimmed (slice 4)
   tvm: 1_000, // trimmed (slice 5)
   var_cvar: 1_150, // trimmed (slice 5)
-  visualize_d3: 1_450, // #1267: the capped-result rule
+  visualize_d3: 1_200, // #1355: no summary (1,052)
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
   xirr: 700, // trimmed (slice 5)
@@ -102,7 +102,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
 
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
 export const PROMPT_CHAR_BUDGETS: { stable: number; variable: number } = {
-  stable: 27_550, // 25,021 after slice 3, plus 10%
+  stable: 27_500, // #1355: 24,965 without the summary paragraphs, plus 10%
   variable: 3_350,
 };
 
