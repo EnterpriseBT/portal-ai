@@ -1,4 +1,4 @@
-import { createRootRoute, Outlet } from "@tanstack/react-router";
+import { createRootRoute, Outlet, useMatches } from "@tanstack/react-router";
 import { QueryClient } from "@tanstack/react-query";
 import { NotFoundView } from "../views/NotFound.view";
 import { ServerErrorView } from "../views/ServerError.view";
@@ -7,7 +7,10 @@ import { Authorized } from "../components/Authorized.component";
 import { AuthorizedLayout } from "../layouts/Authorized.layout";
 import { UpdateBanner } from "../components/UpdateBanner.component";
 import { useReleaseArrival } from "../utils/release-arrival.util";
-import { useRegisterReleaseArrival } from "../utils/update-notice.context";
+import {
+  useRegisterReleaseArrival,
+  useRegisterUpdateNoticeHidden,
+} from "../utils/update-notice.context";
 
 // Define router context interface for type safety
 export interface RouterContext {
@@ -27,6 +30,14 @@ function RootComponent() {
   // in a layout because the root never remounts: every route renders its own
   // layout, and a remount would flicker the banner on each navigation.
   useRegisterReleaseArrival(useReleaseArrival());
+  // #1296: routes without the app's chrome (sign-in and the steps before an
+  // org) hold the banner back via `staticData.hideUpdateNotice`.
+  useRegisterUpdateNoticeHidden(
+    useMatches({
+      select: (matches) =>
+        matches.some((match) => match.staticData?.hideUpdateNotice === true),
+    })
+  );
   return (
     <>
       <Outlet />

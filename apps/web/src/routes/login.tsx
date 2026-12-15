@@ -4,6 +4,8 @@ import { LoginView } from "../views/Login.view";
 
 export const Route = createFileRoute("/login")({
   component: RouteComponent,
+  // #1296: no update banner on the sign-in form.
+  staticData: { hideUpdateNotice: true },
 });
 
 function RouteComponent() {

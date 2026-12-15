@@ -13,6 +13,8 @@ import { PublicLayout } from "../layouts/Public.layout";
  */
 export const Route = createFileRoute("/not-invited")({
   component: NotInvitedPage,
+  // #1296: a step before the app; no update banner.
+  staticData: { hideUpdateNotice: true },
 });
 
 function NotInvitedPage() {

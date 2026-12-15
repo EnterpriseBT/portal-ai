@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from "react";
 
@@ -48,6 +49,20 @@ export const UpdateNoticeContext = createContext<UpdateNotice>(CLOSED);
 const ArrivalRegistrarContext =
   createContext<(arrival: ReleaseArrival | null) => void>(NOOP);
 
+/**
+ * Where a screen before the app holds the notice back. Holds are counted, not
+ * a flag: the root route (for the current route) and `Authorized` (for its
+ * loading screen) both report, and one releasing mustn't reveal the other's.
+ */
+interface HideRegistrar {
+  hold: () => void;
+  release: () => void;
+}
+const HiddenRegistrarContext = createContext<HideRegistrar>({
+  hold: NOOP,
+  release: NOOP,
+});
+
 /** `/help?tab=version-history#version-history-entry-<slug>` for a release. */
 export function releaseNotesHref(version: string): string {
   const hash = helpAnchorHash({
@@ -65,19 +80,35 @@ export function releaseNotesHref(version: string): string {
  * route registers (it needs the profile, so it can't live up here outside
  * the auth boundary). An available update outranks an arrival: after the
  * reload, the arrival names the newer release anyway.
+ *
+ * #1296: a route without the app's chrome (sign-in, not-invited, invitation
+ * accept), and `Authorized`'s loading screen, hide both kinds. Hiding
+ * acknowledges nothing, so the notice shows on the first app page. The
+ * provider sits outside the router, so the root route reports the current
+ * route's `staticData.hideUpdateNotice`.
  */
 export const UpdateNoticeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { updateAvailable, latestRelease, dismiss } = useAppVersion();
   const [arrival, setArrival] = useState<ReleaseArrival | null>(null);
+  const [holds, setHolds] = useState(0);
+  const hideRegistrar = useMemo<HideRegistrar>(
+    () => ({
+      hold: () => setHolds((n) => n + 1),
+      release: () => setHolds((n) => n - 1),
+    }),
+    []
+  );
 
   const acknowledgeArrival = useCallback(() => {
     void arrival?.acknowledge();
   }, [arrival]);
 
   let value: UpdateNotice;
-  if (updateAvailable) {
+  if (holds > 0) {
+    value = { ...CLOSED, openNotes: acknowledgeArrival };
+  } else if (updateAvailable) {
     value = {
       open: true,
       notice: { kind: "update-available", release: latestRelease },
@@ -101,9 +132,11 @@ export const UpdateNoticeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   return (
     <ArrivalRegistrarContext.Provider value={setArrival}>
-      <UpdateNoticeContext.Provider value={value}>
-        {children}
-      </UpdateNoticeContext.Provider>
+      <HiddenRegistrarContext.Provider value={hideRegistrar}>
+        <UpdateNoticeContext.Provider value={value}>
+          {children}
+        </UpdateNoticeContext.Provider>
+      </HiddenRegistrarContext.Provider>
     </ArrivalRegistrarContext.Provider>
   );
 };
@@ -126,4 +159,17 @@ export function useRegisterReleaseArrival({
     register(version ? { version, acknowledge } : null);
   }, [register, version, acknowledge]);
   useEffect(() => () => register(null), [register]);
+}
+
+/**
+ * Hold the update notice back while `hidden` (#1296): the root route for a
+ * route with `staticData.hideUpdateNotice`, `Authorized` while auth loads.
+ */
+export function useRegisterUpdateNoticeHidden(hidden: boolean): void {
+  const { hold, release } = useContext(HiddenRegistrarContext);
+  useEffect(() => {
+    if (!hidden) return;
+    hold();
+    return release;
+  }, [hidden, hold, release]);
 }

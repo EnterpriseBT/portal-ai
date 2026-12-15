@@ -30,4 +30,8 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
   }
+  interface StaticDataRouteOption {
+    /** #1296: a route without the app's chrome holds the update banner back. */
+    hideUpdateNotice?: boolean;
+  }
 }
