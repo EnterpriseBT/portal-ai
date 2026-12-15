@@ -1883,6 +1883,28 @@ describe("MapWidget hover and legend filtering (#1320)", () => {
     expect(entry("a")).toHaveAttribute("aria-pressed", "false");
   });
 
+  // Adversarial walk: categories are fixed when the map is drawn, so hiding
+  // every category that still has rows left the map blank with no way back
+  // but the legend.
+  it("offers Show all categories when nothing is in view and some are hidden", async () => {
+    const user = userEvent.setup();
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
+    act(() => lastMap().emit("style.load"));
+    lastMap().queryRenderedFeatures.mockReturnValue([]);
+    act(() => lastMap().emit("idle"));
+    expect(
+      screen.getByText("No features in view. 1 category is hidden.")
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Show all categories" })
+    );
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+    expect(entry("a")).toHaveFocus();
+    expect(
+      screen.queryByRole("button", { name: "Show all categories" })
+    ).toBeNull();
+  });
+
   it("announces the features in view after a toggle", async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });

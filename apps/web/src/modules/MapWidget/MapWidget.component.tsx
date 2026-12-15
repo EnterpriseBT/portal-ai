@@ -713,6 +713,21 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     });
   };
 
+  // #1320: categories are fixed when the map is drawn, so the ones left shown
+  // can have no rows; the empty list offers them all back. Focus moves to the
+  // legend's first entry, since the offer disappears with the click.
+  const hiddenLegendCount = Object.values(shownHidden).reduce(
+    (n, keys) => n + keys.length,
+    0
+  );
+  const handleShowAllLegend = () => {
+    announceNextIdleRef.current = true;
+    setHiddenLegend({});
+    featureListRef.current?.parentElement
+      ?.querySelector<HTMLElement>('[data-testid="map-widget-legend-entry"]')
+      ?.focus();
+  };
+
   // #796: picking a feature from the list opens its details on the map and
   // highlights it; closing the details (Escape included) clears both and
   // returns focus to the list.
@@ -1007,6 +1022,8 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             onSelect={handleSelectFeature}
             expanded={featureListOpen}
             onToggleExpanded={() => setFeatureListOpen((open) => !open)}
+            hiddenCount={hiddenLegendCount}
+            onShowAll={handleShowAllLegend}
           />
         </Box>
         {/* Mounted with the map so the count is read when it changes. */}

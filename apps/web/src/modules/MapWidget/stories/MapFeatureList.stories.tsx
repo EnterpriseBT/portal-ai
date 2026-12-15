@@ -47,3 +47,9 @@ export const Selected: Story = { args: { selectedKey: ITEMS[2].key } };
 export const OverCap: Story = { args: { total: 1_250 } };
 
 export const Empty: Story = { args: { items: [], total: 0 } };
+
+/** #1320: nothing in view while categories are hidden, e.g. after the data
+ *  lost every row of the categories left shown. */
+export const EmptyWithHiddenCategories: Story = {
+  args: { items: [], total: 0, hiddenCount: 3, onShowAll: fn() },
+};

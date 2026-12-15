@@ -197,6 +197,8 @@ export const MapLegendUI: React.FC<MapLegendUIProps>;
 - **Collapsed,** the list (and its "and N more" row) stays in the DOM with `hidden`, so `aria-controls` always resolves. With no features in view there's no button, only "No features in view."
 - **`MapWidget`** holds `featureListOpen` (default `false`) and passes it down. The count announcement (`StatusMessage`) sits outside the list, so it announces whether the list is open or not.
 - **Why collapsed by default:** a long list stays out of the way, and a keyboard user meets one tab stop instead of up to 200 (`RENDERED_FEATURE_CAP`).
+- **Hidden categories with nothing in view** (amended after the adversarial walk): `hiddenCount?: number` and `onShowAll?: () => void`. With no features in view and `hiddenCount > 0`, the text reads "No features in view. N categories are hidden." ("1 category is") and a "Show all categories" button follows; pressing it clears every hidden legend entry and moves focus to the legend's first entry. A map's categories are fixed when it's drawn, so after its rows change the categories left shown can have none, and this keeps the map recoverable without the legend.
+- **Legend keys** (`map-config.util.ts`, same amendment): a value's key is `=` plus the value (`legendValueKey`) and the Other entry's is `other`, so no category can share Other's toggle. An empty or blank value's label is "(empty)" (`legendValueLabel`).
 
 ### 7. Documentation
 

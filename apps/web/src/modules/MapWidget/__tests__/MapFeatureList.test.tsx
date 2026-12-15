@@ -270,3 +270,46 @@ describe("MapFeatureListUI collapsed (#1320)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// Adversarial walk: an empty map with hidden categories offers a way back.
+describe("MapFeatureListUI hidden categories (#1320)", () => {
+  const base = {
+    items: [],
+    total: 0,
+    selectedKey: null,
+    onSelect: jest.fn(),
+    expanded: false,
+    onToggleExpanded: jest.fn(),
+  };
+
+  it("says how many categories are hidden and offers to show them", async () => {
+    const onShowAll = jest.fn();
+    render(
+      <MapFeatureListUI {...base} hiddenCount={3} onShowAll={onShowAll} />
+    );
+    expect(
+      screen.getByText("No features in view. 3 categories are hidden.")
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Show all categories" })
+    );
+    expect(onShowAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers nothing when no category is hidden", () => {
+    render(
+      <MapFeatureListUI {...base} hiddenCount={0} onShowAll={jest.fn()} />
+    );
+    expect(screen.getByText("No features in view.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Show all categories" })
+    ).toBeNull();
+  });
+
+  it("has no axe violations with the offer showing", async () => {
+    const { container } = render(
+      <MapFeatureListUI {...base} hiddenCount={1} onShowAll={jest.fn()} />
+    );
+    await expectNoAxeViolations(container);
+  });
+});

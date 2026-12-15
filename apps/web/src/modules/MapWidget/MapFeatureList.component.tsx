@@ -20,6 +20,11 @@ export interface MapFeatureListUIProps {
    *  state), so a long list stays out of the way and is one tab stop. */
   expanded: boolean;
   onToggleExpanded: () => void;
+  /** Legend entries the user hid. With nothing in view, the empty state
+   *  says so and offers onShowAll, since a category the data no longer has
+   *  can be the only one left shown (#1320). */
+  hiddenCount?: number;
+  onShowAll?: () => void;
 }
 
 /**
@@ -35,6 +40,8 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
   headingLevel = 2,
   expanded,
   onToggleExpanded,
+  hiddenCount = 0,
+  onShowAll,
 }) => {
   const headingId = useId();
   const listId = useId();
@@ -49,9 +56,18 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
         Features in view ({total.toLocaleString("en-US")})
       </Typography>
       {total === 0 ? (
-        <Typography variant="body2" color="text.secondary">
-          No features in view.
-        </Typography>
+        <>
+          <Typography variant="body2" color="text.secondary">
+            No features in view.
+            {hiddenCount > 0 &&
+              ` ${hiddenCount} ${hiddenCount === 1 ? "category is" : "categories are"} hidden.`}
+          </Typography>
+          {hiddenCount > 0 && onShowAll && (
+            <Button size="small" onClick={onShowAll}>
+              Show all categories
+            </Button>
+          )}
+        </>
       ) : (
         <Button
           size="small"
