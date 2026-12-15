@@ -65,7 +65,7 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `src-${i}`);
 const ENTITY = "11111111-2222-3333-4444-555555555555";
 
 describe("findBySourceIdsForSync — projection (#440)", () => {
-  it("selects only the five columns the writer needs, not the whole row", async () => {
+  it("selects only the six columns the writer needs, not the whole row", async () => {
     const repo = new EntityRecordsRepository();
     const { client, statements } = fakeClient();
 
@@ -74,7 +74,15 @@ describe("findBySourceIdsForSync — projection (#440)", () => {
     expect(statements).toHaveLength(1);
     expect(statements[0].columns).not.toBe("all");
     expect(new Set(statements[0].columns as string[])).toEqual(
-      new Set(["id", "sourceId", "checksum", "created", "createdBy"])
+      // #1308: syncedAt tells the writer a row this run already wrote.
+      new Set([
+        "id",
+        "sourceId",
+        "checksum",
+        "created",
+        "createdBy",
+        "syncedAt",
+      ])
     );
   });
 
