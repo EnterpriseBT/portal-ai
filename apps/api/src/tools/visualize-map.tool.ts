@@ -377,6 +377,8 @@ export class VisualizeMapTool extends Tool<typeof InputSchema> {
           ...summaryField,
           pipeline,
           rows,
+          // #1355: the agent reads the count from a field.
+          rowCount: rows.length,
         };
       },
     });

@@ -183,6 +183,33 @@ describe("summary (#796)", () => {
   });
 });
 
+// #1355: an inline block carries its row count, so the agent reads a count
+// from a field; older inline blocks and stored summaries still parse.
+describe("inline rowCount (#1355)", () => {
+  it("keeps rowCount on an inline block", () => {
+    const parsed = D3InlineContentSchema.parse({
+      ...inlineContent,
+      rowCount: 2,
+    });
+    expect(parsed.rowCount).toBe(2);
+  });
+
+  it("refuses a negative or fractional rowCount", () => {
+    for (const rowCount of [-1, 1.5]) {
+      expect(
+        D3InlineContentSchema.safeParse({ ...inlineContent, rowCount }).success
+      ).toBe(false);
+    }
+  });
+
+  it("still parses a block without rowCount but with a stored summary", () => {
+    expect(
+      D3BlockContentSchema.safeParse({ ...inlineContent, summary: "Old." })
+        .success
+    ).toBe(true);
+  });
+});
+
 // ── Barrel exports (contracts/index.ts) ──────────────────────────────
 
 describe("contracts barrel", () => {

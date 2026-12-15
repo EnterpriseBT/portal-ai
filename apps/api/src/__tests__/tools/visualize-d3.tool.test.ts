@@ -142,6 +142,8 @@ describe("VisualizeD3Tool.execute (#269)", () => {
 
     expect(out).toMatchObject({ type: "d3", program: PROGRAM, title: "T" });
     expect(out.rows).toHaveLength(2);
+    // #1355: the agent reads the count from a field, not from a caption.
+    expect(out.rowCount).toBe(2);
     expect(out.queryHandle).toBeUndefined();
     // The codegen prompt carries column names + a sample, never the whole set.
     const prompt = generateCode.mock.calls[0][0].prompt;

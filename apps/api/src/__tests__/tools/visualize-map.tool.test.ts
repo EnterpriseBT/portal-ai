@@ -80,6 +80,8 @@ describe("VisualizeMapTool.execute (#314)", () => {
       expect.anything()
     );
     expect(out.rows).toHaveLength(2);
+    // #1355: the agent reads the count from a field, not from a caption.
+    expect(out.rowCount).toBe(2);
     expect(out.queryHandle).toBeUndefined();
     // spec is the parsed MapSpec (defaults applied).
     expect((out.spec as { layers: unknown[] }).layers).toHaveLength(1);

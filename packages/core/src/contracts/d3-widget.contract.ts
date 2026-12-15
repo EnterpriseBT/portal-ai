@@ -47,9 +47,9 @@ export const D3BaseContentSchema = z.object({
   /** Function-body source (see module doc above). Never empty. */
   program: z.string().min(1),
   title: z.string().optional(),
-  /** Agent-written text alternative (#796): what it shows and the takeaway.
-   *  Optional so pre-#796 blocks and pins parse; the widget derives one when
-   *  absent. No length limit here: limits live on request contracts only. */
+  /** Agent-written text alternative (#796), written before its query ran.
+   *  Still accepted so those blocks and pins parse, and never read: since
+   *  #1355 every figure is described from its data. */
   summary: z.string().optional(),
   params: D3ProgramParamsSchema.optional(),
   /** Durable re-executable pipeline (#270). Optional — see `VizPipelineSchema`. */
@@ -65,6 +65,9 @@ export const D3BaseContentSchema = z.object({
  */
 export const D3InlineContentSchema = D3BaseContentSchema.extend({
   rows: z.array(z.record(z.string(), z.unknown())),
+  /** #1355: how many rows `rows` holds, so the agent reads the count from a
+   *  field. Optional: inline blocks from before #1355 have none. */
+  rowCount: z.number().int().nonnegative().optional(),
 });
 export type D3InlineContent = z.infer<typeof D3InlineContentSchema>;
 

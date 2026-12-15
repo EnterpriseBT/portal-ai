@@ -213,9 +213,9 @@ export type MapSpec = z.infer<typeof MapSpecSchema>;
 export const GeoBaseContentSchema = z.object({
   spec: MapSpecSchema,
   title: z.string().optional(),
-  /** Agent-written text alternative (#796): what it shows and the takeaway.
-   *  Optional so pre-#796 blocks and pins parse; the widget derives one when
-   *  absent. No length limit here: limits live on request contracts only. */
+  /** Agent-written text alternative (#796), written before its query ran.
+   *  Still accepted so those blocks and pins parse, and never read: since
+   *  #1355 every figure is described from its data. */
   summary: z.string().optional(),
   /** Durable re-executable pipeline (shared with d3). */
   pipeline: VizPipelineSchema.optional(),
@@ -231,6 +231,9 @@ export const GeoBaseContentSchema = z.object({
 /** Inline binding — GeoJSON-bearing rows baked into the block (small results). */
 export const GeoInlineContentSchema = GeoBaseContentSchema.extend({
   rows: z.array(z.record(z.string(), z.unknown())),
+  /** #1355: how many rows `rows` holds, so the agent reads the count from a
+   *  field. Optional: inline blocks from before #1355 have none. */
+  rowCount: z.number().int().nonnegative().optional(),
   /**
    * Materialized-pin marker (#371): the pinned source exceeded the inline
    * snapshot cap, so the widget must render the **full** dataset through the

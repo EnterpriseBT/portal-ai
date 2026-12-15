@@ -245,6 +245,8 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
               pipeline,
               model,
               rows: rows ?? [],
+              // #1355: the agent reads the count from a field.
+              rowCount: (rows ?? []).length,
             };
           }
           if (validation.colour) {
