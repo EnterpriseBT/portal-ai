@@ -14,6 +14,12 @@ import {
   uniqueQueueName,
   waitForJobState,
 } from "./queue.util.js";
+import { ApiCode } from "../../../constants/api-codes.constants.js";
+import { ApiError } from "../../../services/http.service.js";
+import {
+  SYNC_BACKOFF_TYPE,
+  syncRetryBackoff,
+} from "../../../queues/sync-retry-backoff.util.js";
 
 // ── Tests ────────────────────────────────────────────────────────────────
 
@@ -213,6 +219,55 @@ describe("Jobs Queue Integration Tests", () => {
       expect(attemptCount).toBe(3);
       const state = await added.getState();
       expect(state).toBe("completed");
+    });
+
+    // #1310: the design rests on BullMQ handing the thrown error to the
+    // Worker's backoffStrategy intact, so the upstream's Retry-After decides
+    // when the next attempt runs.
+    it("delays a rate-limited sync's retry by the upstream's Retry-After", async () => {
+      const queueName = uniqueQueueName();
+      queue = createQueue(queueName);
+
+      const startedAt: number[] = [];
+      worker = new Worker(
+        queueName,
+        async () => {
+          startedAt.push(Date.now());
+          if (startedAt.length === 1) {
+            throw new ApiError(
+              502,
+              ApiCode.REST_API_RATE_LIMITED,
+              "The API's request limit was reached.",
+              { upstreamRetryAfterMs: 1500 }
+            );
+          }
+          return { success: true };
+        },
+        {
+          connection: connectionOpts,
+          settings: { backoffStrategy: syncRetryBackoff },
+        }
+      );
+      cleanupWorkers.push(worker);
+
+      const added = await queue.add(
+        "connector_sync",
+        { jobId: "job-rate-limited-1", type: "connector_sync" },
+        { attempts: 3, backoff: { type: SYNC_BACKOFF_TYPE } }
+      );
+
+      // Between attempts the job sits in BullMQ's delayed set, not waiting.
+      let between: string | undefined;
+      for (let i = 0; i < 50 && between !== "delayed"; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+        if (startedAt.length === 1) between = await added.getState();
+      }
+      expect(between).toBe("delayed");
+
+      await waitForJobState(queue, added.id!, "completed");
+
+      expect(startedAt).toHaveLength(2);
+      expect(startedAt[1] - startedAt[0]).toBeGreaterThanOrEqual(1500);
     });
 
     it("should support progress updates from the processor", async () => {

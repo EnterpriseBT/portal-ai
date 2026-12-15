@@ -1154,8 +1154,8 @@ apiEndpointsRouter.delete(
  *           REST_API_AUTH_FAILED on 401/403, REST_API_INVALID_JSON on
  *           non-JSON bodies, REST_API_RECORDS_PATH_NOT_FOUND /
  *           REST_API_RECORDS_PATH_NOT_ARRAY on misconfigured
- *           recordsPath, REST_API_RATE_LIMITED on exhausted 429
- *           retries.
+ *           recordsPath, REST_API_RATE_LIMITED on a 429 (never waited
+ *           on here; the message names the upstream's Retry-After).
  *         content:
  *           application/json:
  *             schema:

@@ -274,6 +274,73 @@ describe("REST API connector — paginated cursor sync", () => {
   });
 });
 
+// #1310: with no Retry-After the upstream gave no time to wait for, so the
+// sync stops on that page's first 429 instead of spending more requests
+// inside the window.
+describe("REST API connector — a 429 with no Retry-After (#1310)", () => {
+  it("fails the sync on the first 429, without retrying the page", async () => {
+    const created = await request(app)
+      .post(`/api/connector-instances/${instanceId}/api-endpoints`)
+      .send({
+        key: "items",
+        label: "Items",
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "items",
+          idField: "id",
+          pagination: {
+            strategy: "cursor",
+            cursorParam: "cursor",
+            cursorPlacement: "query",
+            cursorResponsePath: "meta.next",
+          },
+        },
+      })
+      .expect(201);
+    const entityId: string = created.body.payload.entity.id;
+
+    const fetchMock = jest
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse({
+          items: [{ id: "a" }, { id: "b" }],
+          meta: { next: "c2" },
+        })
+      )
+      .mockResolvedValue(
+        jsonResponse({ error: "rate limited" }, { status: 429 })
+      );
+    globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch;
+
+    const err = await restApiAdapter.syncInstance!(
+      (await loadInstance()) as never,
+      userId
+    ).then(
+      () => undefined,
+      (e: unknown) => e
+    );
+
+    // Find the rate limit wherever the adapter wrapped it.
+    let cursor: unknown = err;
+    let code: unknown;
+    for (let d = 0; d < 6 && cursor; d++) {
+      code = (cursor as { code?: unknown }).code;
+      if (code === "REST_API_RATE_LIMITED") break;
+      cursor = (cursor as { cause?: unknown }).cause;
+    }
+    expect(code).toBe("REST_API_RATE_LIMITED");
+    expect(
+      (cursor as { details?: Record<string, unknown> }).details
+    ).not.toHaveProperty("upstreamRetryAfterMs");
+
+    // Page 1, then page 2 once: no retry inside the window.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // A failed sync reaps nothing; this first sync had nothing to keep.
+    expect(await activeRecords(entityId)).toEqual([]);
+  });
+});
+
 describe("REST API connector — pagination limits (#1164)", () => {
   /** A cursor upstream: `pages` pages of `size` records, cursor `p<n>`. */
   function cursorUpstream(pages: number, size: number) {

@@ -152,6 +152,36 @@ describe("JobsService.dispatch — the BullMQ id is the row id (#852)", () => {
   });
 });
 
+describe("JobsService.queueOptions — sync retries wait on the upstream (#1310)", () => {
+  const row = (type: string) =>
+    ({ id: "job-1", type, maxAttempts: 3 }) as unknown as Parameters<
+      typeof JobsService.queueOptions
+    >[0];
+
+  it("a connector sync uses the upstream-Retry-After backoff", () => {
+    expect(JobsService.queueOptions(row("connector_sync"))).toEqual({
+      jobId: "job-1",
+      attempts: 3,
+      backoff: { type: "upstreamRetryAfter" },
+    });
+  });
+
+  it("a re-dispatch keeps it, with the remaining budget", () => {
+    expect(JobsService.queueOptions(row("connector_sync"), 1)).toEqual({
+      jobId: "job-1",
+      attempts: 1,
+      backoff: { type: "upstreamRetryAfter" },
+    });
+  });
+
+  it("every other type keeps the queue's default backoff", () => {
+    expect(JobsService.queueOptions(row("system_check"))).toEqual({
+      jobId: "job-1",
+      attempts: 3,
+    });
+  });
+});
+
 describe("JobsService.create refuses a job that locks scopes (#769)", () => {
   beforeEach(() => {
     mockJobsCreate.mockClear();

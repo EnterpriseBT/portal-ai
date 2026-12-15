@@ -8,6 +8,32 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1310: an upstream API rate-limited a sync.
+  {
+    query: "sync rate limited",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-s-request-limit-was-reached",
+  },
+  {
+    query: "429 too many requests",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-s-request-limit-was-reached",
+  },
+  {
+    query: "api says too many requests",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-s-request-limit-was-reached",
+  },
+  {
+    query: "REST_API_RATE_LIMITED",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-s-request-limit-was-reached",
+  },
+  {
+    query: "sync hit the api request limit",
+    expect:
+      "troubleshooting:an-api-sync-fails-because-the-api-s-request-limit-was-reached",
+  },
   // #1180: choosing a feature's AI model in Settings.
   {
     query: "change ai model",

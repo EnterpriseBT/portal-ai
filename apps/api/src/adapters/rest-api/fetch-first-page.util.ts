@@ -37,7 +37,12 @@ import {
 import { fetchJson, type FetchJsonResult } from "./fetch.util.js";
 import { resolveIterator } from "./pagination/index.js";
 import type { FetchedPage, PageContext } from "./pagination/types.js";
-import { withRetry } from "./retry.util.js";
+import {
+  DEFAULT_RETRY_POLICY,
+  INTERACTIVE_RETRY_POLICY,
+  withRetry,
+  type RetryPolicy,
+} from "./retry.util.js";
 import { streamFetchRecords, type StreamFetchResult } from "./stream.util.js";
 import {
   applyTemplate,
@@ -67,7 +72,7 @@ export async function fetchOnePage(
   credentials: ApiCredentials | null,
   pagination: PaginationConfig,
   ctx: PageContext,
-  options: { skipRecordsExtraction?: boolean } = {}
+  options: { skipRecordsExtraction?: boolean; retryPolicy?: RetryPolicy } = {}
 ): Promise<FetchedPage> {
   const vars: TemplateVariables = {
     cursor: ctx.cursor,
@@ -137,7 +142,10 @@ export async function fetchOnePage(
 
   let result: FetchJsonResult;
   try {
-    result = await withRetry(() => fetchJson(url, init));
+    result = await withRetry(
+      () => fetchJson(url, init),
+      options.retryPolicy ?? DEFAULT_RETRY_POLICY
+    );
   } catch (err) {
     throw remapAuthFailure(err, url);
   }
@@ -233,7 +241,10 @@ export async function fetchFirstPage(
     credentials,
     pagination,
     first.value,
-    options
+    // #1310: every caller is interactive (test connection, the probe, the
+    // Preview pane), so a 429 answers at once with the upstream's wait
+    // rather than holding the request open.
+    { ...options, retryPolicy: INTERACTIVE_RETRY_POLICY }
   );
 
   // For preview we skip the iterator's response-inspection feedback —

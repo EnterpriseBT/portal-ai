@@ -562,3 +562,48 @@ describe("GraphQL requests (#1164)", () => {
     expect(fetched.body).toEqual(body);
   });
 });
+
+// #1310: the endpoint test, preview and sample answer a 429 at once; only a
+// sync's page fetch waits out a short Retry-After.
+describe("a 429 by caller (#1310)", () => {
+  const limited = (retryAfter: string) =>
+    new Response("slow down", {
+      status: 429,
+      headers: { "retry-after": retryAfter },
+    });
+
+  it("fetchFirstPage never waits on a 429", async () => {
+    fetchMock.mockResolvedValue(limited("0"));
+    await expect(
+      fetchFirstPage(
+        makeEndpoint(),
+        "https://api.example.com",
+        NONE_AUTH,
+        null,
+        {
+          strategy: "none",
+        }
+      )
+    ).rejects.toMatchObject({
+      code: ApiCode.REST_API_RATE_LIMITED,
+      details: expect.objectContaining({ upstreamRetryAfterMs: 0 }),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sync's fetchOnePage waits out a short Retry-After", async () => {
+    fetchMock
+      .mockResolvedValueOnce(limited("0"))
+      .mockResolvedValueOnce(okResponse([{ id: "a" }]));
+    const fetched = await fetchOnePage(
+      makeEndpoint(),
+      "https://api.example.com",
+      NONE_AUTH,
+      null,
+      { strategy: "none" },
+      {} as never
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetched.records).toEqual([{ id: "a" }]);
+  });
+});

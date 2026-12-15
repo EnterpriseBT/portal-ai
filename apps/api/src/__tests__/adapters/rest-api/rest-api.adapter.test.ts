@@ -3141,6 +3141,56 @@ describe("restApiAdapter.syncInstance — pagination limits and truncation (#116
     expect(lastInstanceUpdate()).toMatchObject({ lastSyncTruncation: null });
   });
 
+  // #1310 adversarial walk: the peek only decides whether the run was cut
+  // short, so it never waits out an upstream's Retry-After.
+  it("doesn't wait on a 429 when peeking past the limit; the run stays truncated (#1310)", async () => {
+    findByInstanceMock.mockResolvedValueOnce([
+      {
+        entity: { id: "e1", key: "items", label: "Items" },
+        config: {
+          path: "/items",
+          method: "GET",
+          recordsPath: "",
+          idField: "id",
+          pagination: "pageOffset",
+          paginationConfig: {
+            style: "page",
+            param: "page",
+            pageSize: 2,
+            startPage: 1,
+            stopOnShortPage: false,
+            maxPages: 1,
+          },
+        },
+      },
+    ]);
+    fetchMock.mockImplementation(async (input) => {
+      const page = Number(new URL(String(input)).searchParams.get("page"));
+      if (page === 1) {
+        return new Response(JSON.stringify([{ id: "a1" }, { id: "b1" }]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("{}", {
+        status: 429,
+        headers: { "content-type": "application/json", "retry-after": "5" },
+      });
+    });
+
+    const started = Date.now();
+    const result = await restApiAdapter.syncInstance!(INSTANCE, "u1");
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(recordsWritten()).toBe(2);
+    expect(result.truncated?.[0]).toMatchObject({
+      limit: "maxPages",
+      value: 1,
+      pagesFetched: 1,
+    });
+  });
+
   it("a keyless endpoint pages past identical pages: the repeat guard needs an id (code review)", async () => {
     findByInstanceMock.mockResolvedValueOnce([
       {

@@ -10,6 +10,7 @@ import type { SyncProgressUpdate } from "../adapters/adapter.interface.js";
 import { redisConnection } from "../utils/redis.util.js";
 import { createLogger } from "../utils/logger.util.js";
 import { JOBS_QUEUE_NAME } from "./jobs.queue.js";
+import { syncRetryBackoff } from "./sync-retry-backoff.util.js";
 import { jobErrorText } from "../utils/job-error-text.util.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -311,6 +312,10 @@ export const createJobsWorker = (
       // duration of a workbook). All job types share this worker; cranking
       // back up requires separate workers per type.
       concurrency: 2,
+      // #1310: a sync job's backoff type (`SYNC_BACKOFF_TYPE`) is resolved
+      // here, so a rate-limited sync retries when the upstream's
+      // Retry-After says to. Built-in types never reach it.
+      settings: { backoffStrategy: syncRetryBackoff },
     }
   );
 
