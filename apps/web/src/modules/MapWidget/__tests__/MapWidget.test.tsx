@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom";
 import { jest } from "@jest/globals";
 import { act, render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import type { MapSpec } from "@portalai/core/contracts";
+
+import type { MapWidgetUIProps } from "../MapWidget.component";
 
 type Handler = (payload?: unknown) => void;
 
@@ -76,6 +79,8 @@ jest.unstable_mockModule("maplibre-gl", () => {
     getLayer = jest.fn((id: string): unknown => ({ id }));
     setFeatureState = jest.fn();
     removeFeatureState = jest.fn();
+    // #1320: legend toggles filter the live layers.
+    setFilter = jest.fn();
     remove() {}
   }
   // maplibre-gl v6 is ESM-only with named exports (the widget uses
@@ -164,6 +169,7 @@ const maplibreMock = (await import("maplibre-gl")) as unknown as {
     getLayer: jest.Mock;
     setFeatureState: jest.Mock;
     removeFeatureState: jest.Mock;
+    setFilter: jest.Mock;
     options: Record<string, unknown>;
     setStyle: jest.Mock;
     addLayer: jest.Mock;
@@ -178,6 +184,7 @@ const maplibreMock = (await import("maplibre-gl")) as unknown as {
   }[];
 };
 const { registerMapBlockRenderer } = await import("../utils/register.util");
+const { THEME_MAP } = await import("@portalai/core/ui");
 const { hasBlockRenderer } = await import("@portalai/core");
 
 const pointsSpec = {
@@ -1603,20 +1610,16 @@ describe("MapWidget selection ring colour (#796)", () => {
     maplibreMock.__instances.length = 0;
   });
 
-  it("rings in black on a light map", () => {
+  // #1320: the ring is the theme's text colour, never a literal.
+  it.each([
+    ["light", "brand"],
+    ["dark", "brand.dark"],
+  ] as const)("rings in the theme's text colour on a %s map", (mode, name) => {
     render(
-      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode="light" />
+      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode={mode} />
     );
     act(() => lastMap().emit("style.load"));
-    expect(ringColour()).toBe("#000000");
-  });
-
-  it("rings in white on a dark map", () => {
-    render(
-      <MapWidgetUI summary={SUMMARY} spec={spec} rows={rows} mode="dark" />
-    );
-    act(() => lastMap().emit("style.load"));
-    expect(ringColour()).toBe("#ffffff");
+    expect(ringColour()).toBe(THEME_MAP[name].palette.text.primary);
   });
 });
 
@@ -1688,5 +1691,156 @@ describe("MapWidget — stored blocks read live (#1038)", () => {
       "This result isn't kept after the conversation"
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+// #1320: hover highlighting and legend filtering.
+describe("MapWidget hover and legend filtering (#1320)", () => {
+  const lastMap = () =>
+    maplibreMock.__instances[maplibreMock.__instances.length - 1];
+  const rows = [poly("a"), poly("b"), poly("c")];
+  const hover = (layer: string, features: unknown[]) =>
+    act(() => lastMap().emit(`mousemove:${layer}`, { features }));
+  const feature = (id: number) => ({
+    id,
+    source: "layer-0",
+    properties: { klass: "a" },
+  });
+  const entry = (name: string) => screen.getByRole("button", { name });
+  const lastFilter = (layerId: string) =>
+    lastMap()
+      .setFilter.mock.calls.filter((c) => c[0] === layerId)
+      .at(-1)?.[1];
+  const hiddenA = ["all", ["!", ["any", ["==", ["get", "klass"], "a"]]]];
+
+  beforeEach(() => {
+    maplibreMock.__instances.length = 0;
+    maplibreMock.__popups.length = 0;
+  });
+
+  const renderMap = (props: Partial<MapWidgetUIProps> = {}) =>
+    render(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={polySpec}
+        rows={rows}
+        mode="light"
+        {...props}
+      />
+    );
+
+  it("highlights the feature under the pointer, one at a time", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [feature(1)]);
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      { hover: true }
+    );
+    // The outline layer reports the same feature: nothing changes.
+    hover("layer-0-outline", [feature(1)]);
+    expect(lastMap().setFeatureState).toHaveBeenCalledTimes(1);
+    hover("layer-0-fill", [feature(2)]);
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      "hover"
+    );
+    expect(lastMap().setFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 2 },
+      { hover: true }
+    );
+  });
+
+  it("clears the highlight when the pointer leaves", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [feature(1)]);
+    act(() => lastMap().emit("mouseleave:layer-0-fill"));
+    expect(lastMap().removeFeatureState).toHaveBeenLastCalledWith(
+      { source: "layer-0", id: 1 },
+      "hover"
+    );
+  });
+
+  it("doesn't highlight an aggregate bin", () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    hover("layer-0-fill", [
+      { id: 5, source: "layer-0", properties: { _agg: 1, _count: 3 } },
+    ]);
+    expect(lastMap().setFeatureState).not.toHaveBeenCalled();
+  });
+
+  it("hides a legend category's features and shows them again", async () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    expect(entry("a")).toHaveAttribute("aria-pressed", "false");
+    expect(lastFilter("layer-0-fill")).toEqual(hiddenA);
+    expect(lastFilter("layer-0-outline")).toEqual(hiddenA);
+    await userEvent.click(entry("a"));
+    // No base filter on an inline layer: back to none.
+    expect(lastFilter("layer-0-fill")).toBeUndefined();
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("toggles a category from the keyboard", async () => {
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    entry("b").focus();
+    await userEvent.keyboard("{Enter}");
+    expect(lastFilter("layer-0-fill")).toEqual([
+      "all",
+      ["!", ["any", ["==", ["get", "klass"], "b"]]],
+    ]);
+  });
+
+  it("shows every category again when the spec changes", async () => {
+    const { rerender } = renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    rerender(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={{ ...polySpec } as MapSpec}
+        rows={rows}
+        mode="light"
+      />
+    );
+    expect(entry("a")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("draws a rebuilt map's layers with the hidden categories filtered", () => {
+    renderMap({ defaultHiddenLegend: { 0: ["a"] } });
+    act(() => lastMap().emit("style.load"));
+    const added = lastMap().addLayer.mock.calls.map(
+      (c) => c[0] as { id: string; filter?: unknown }
+    );
+    expect(added.find((l) => l.id === "layer-0-fill")?.filter).toEqual(hiddenA);
+    expect(entry("a")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("announces the features in view after a toggle", async () => {
+    jest.useFakeTimers();
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    renderMap();
+    act(() => lastMap().emit("style.load"));
+    act(() => lastMap().emit("idle"));
+    lastMap().queryRenderedFeatures.mockReturnValue([
+      {
+        id: 2,
+        layer: { id: "layer-0-fill" },
+        source: "layer-0",
+        properties: { klass: "b" },
+        geometry: { type: "Point", coordinates: [1, 1] },
+      },
+    ]);
+    await user.click(entry("a"));
+    act(() => lastMap().emit("idle"));
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    expect(screen.getByText("1 feature in view")).toBeInTheDocument();
+    jest.useRealTimers();
   });
 });

@@ -43,6 +43,7 @@ import {
   RENDERED_FEATURE_CAP,
 } from "./utils/rendered-features.util";
 import { MapAttributionUI } from "./MapAttribution.component";
+import { MapLegendUI } from "./MapLegend.component";
 import { toSafeAttributions } from "./utils/attribution.util";
 import {
   BASEMAP_LOAD_TIMEOUT_MS,
@@ -50,8 +51,10 @@ import {
   boundsOf,
   emptyBasemapStyle,
   featuresForLayer,
+  hiddenMatches,
   isTileBoundGeo,
   layerToMapLibre,
+  legendFilter,
   pickMapRows,
   resolveBasemapStyle,
 } from "./utils/map-config.util";
@@ -163,6 +166,9 @@ export interface MapWidgetUIProps {
   /** Where "Features in view" sits (#796): under the map (default), or beside
    *  it. The view decides, per the view-owns-layout rule. */
   layout?: "stacked" | "side";
+  /** Legend entries hidden when the map first draws (#1320), by spec layer
+   *  index; for stories and tests. The user's toggles take over from it. */
+  defaultHiddenLegend?: Record<number, string[]>;
 }
 
 export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
@@ -191,6 +197,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   onReady,
   installBasemap = DEFAULT_INSTALL_BASEMAP,
   layout = "stacked",
+  defaultHiddenLegend,
 }) => {
   const mapRef = useRef<HTMLDivElement>(null);
   // #1212: settled once it isn't loading: its figure has its final shape.
@@ -221,6 +228,20 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   }>({ items: [], total: 0 });
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [viewAnnouncement, setViewAnnouncement] = useState("");
+  // #1320: the legend entries the user hid, per spec layer. They last until
+  // the view reloads, and a new spec shows everything again.
+  const [hiddenLegend, setHiddenLegend] = useState<Record<number, string[]>>(
+    () => defaultHiddenLegend ?? {}
+  );
+  const [hiddenFor, setHiddenFor] = useState(spec);
+  if (hiddenFor !== spec) {
+    setHiddenFor(spec);
+    setHiddenLegend({});
+  }
+  // The map's layer attach reads the current choice when it (re)builds.
+  const hiddenLegendRef = useRef(hiddenLegend);
+  // A toggle changes what's in view, so the next settle announces the count.
+  const announceNextIdleRef = useRef(false);
   // React's useId() returns colon-wrapped ids (":r0:"); strip to URL-safe chars
   // because ctxId rides in the tile URL authority (`portalmap://<ctxId>/…`),
   // where a colon is invalid and silently breaks tile dispatch.
@@ -261,8 +282,11 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       colorBy: l.style?.colorBy?.column,
       ...layerToMapLibre(l, i, rows, {
         tiled: isTile,
-        // #796: the selection ring contrasts with the basemap.
-        highlightColor: mode === "dark" ? "#ffffff" : "#000000",
+        // #796: the selection ring contrasts with the basemap; #1320: in
+        // the theme's text colour, never a literal.
+        highlightColor:
+          THEME_MAP[mode === "dark" ? "brand.dark" : "brand"].palette.text
+            .primary,
         colours,
       }),
     }));
@@ -374,8 +398,9 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           inViewKey = key;
           setInView(collected);
         }
-        if (viewMoved) {
+        if (viewMoved || announceNextIdleRef.current) {
           viewMoved = false;
+          announceNextIdleRef.current = false;
           clearTimeout(announceTimer);
           announceTimer = setTimeout(() => {
             const n = collected.total;
@@ -489,6 +514,30 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
         );
       }
 
+      // #1320: a (re)built map draws with the hidden legend entries filtered.
+      const withLegendFilter = <L extends (typeof mlLayers)[number]>(l: L) => {
+        if (!l.metadata.legendFiltered) return l;
+        const filter = legendFilter(
+          l.filter,
+          hiddenMatches(legend, hiddenLegendRef.current, l.metadata.layerIndex)
+        );
+        return filter ? { ...l, filter } : l;
+      };
+      // #1320: the feature under the pointer, highlighted like a selection.
+      let hovered: FeatureTarget | null = null;
+      const setHovered = (next: FeatureTarget | null) => {
+        if (
+          hovered?.source === next?.source &&
+          hovered?.sourceLayer === next?.sourceLayer &&
+          hovered?.id === next?.id
+        ) {
+          return;
+        }
+        if (hovered) m.removeFeatureState(hovered, "hover");
+        hovered = next;
+        if (next) m.setFeatureState(next, { hover: true });
+      };
+
       m.once("style.load", () => {
         styleLoaded = true;
         clearTimeout(basemapTimer);
@@ -502,7 +551,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
             } as never);
             mlLayers.forEach((l) =>
               m.addLayer({
-                ...l,
+                ...withLegendFilter(l),
                 source: ctxId,
                 "source-layer": TILE_SOURCE_LAYER,
               } as never)
@@ -523,7 +572,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
                 generateId: true,
               })
             );
-            mlLayers.forEach((l) => m.addLayer(l as never));
+            mlLayers.forEach((l) => m.addLayer(withLegendFilter(l) as never));
             if (bounds)
               m.fitBounds(bounds, { padding: 32, animate: false, maxZoom: 15 });
           }
@@ -538,6 +587,21 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           });
           m.on("mouseleave", l.id, () => {
             m.getCanvas().style.cursor = "";
+            setHovered(null);
+          });
+          m.on("mousemove", l.id, (e) => {
+            const f = e.features?.[0];
+            const props = (f?.properties ?? {}) as Record<string, unknown>;
+            const sourceLayer = f?.sourceLayer || undefined;
+            setHovered(
+              f && f.id != null && !("_agg" in props)
+                ? {
+                    source: f.source,
+                    ...(sourceLayer ? { sourceLayer } : {}),
+                    id: f.id,
+                  }
+                : null
+            );
           });
           // #1320: every map shows a clicked feature's details and
           // highlights it, with or without a popup template. An aggregate
@@ -602,10 +666,42 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
     layerData,
     mlLayers,
     colorByForLayer,
+    legend,
     bounds,
     installBasemap,
     keysHintId,
   ]);
+
+  // #1320: hidden legend entries filter the live map's layers; showing them
+  // all again restores each layer's own filter.
+  useEffect(() => {
+    hiddenLegendRef.current = hiddenLegend;
+    const m = mapInstanceRef.current;
+    if (!m) return;
+    for (const l of mlLayers) {
+      if (!l.metadata.legendFiltered || !m.getLayer(l.id)) continue;
+      m.setFilter(
+        l.id,
+        // undefined clears the filter, for a layer with no base filter.
+        legendFilter(
+          l.filter,
+          hiddenMatches(legend, hiddenLegend, l.metadata.layerIndex)
+        ) as never
+      );
+    }
+  }, [hiddenLegend, mlLayers, legend]);
+  const handleLegendToggle = (layerIndex: number, key: string) => {
+    announceNextIdleRef.current = true;
+    setHiddenLegend((prev) => {
+      const keys = prev[layerIndex] ?? [];
+      return {
+        ...prev,
+        [layerIndex]: keys.includes(key)
+          ? keys.filter((k) => k !== key)
+          : [...keys, key],
+      };
+    });
+  };
 
   // #796: picking a feature from the list opens its details on the map and
   // highlights it; closing the details (Escape included) clears both and
@@ -879,84 +975,11 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
               data-testid="map-widget-cap-notice"
             />
           )}
-          {legend.length > 0 ? (
-            <Box
-              sx={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 0.5,
-                mt: 0.5,
-              }}
-            >
-              {legend.map((lg, li) =>
-                lg.kind === "swatches" ? (
-                  <Box key={li} data-testid="map-widget-legend">
-                    {/* #1022: what the colours encode, so the legend reads
-                        without the map. */}
-                    <Typography variant="caption" component="p">
-                      Colour: {lg.column}
-                    </Typography>
-                    <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
-                      {/* #1320: the Other entry is one of the entries. */}
-                      {lg.entries.map((e) => (
-                        <Box
-                          key={e.key}
-                          sx={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: 0.5,
-                          }}
-                        >
-                          <Box
-                            data-testid="map-widget-legend-swatch"
-                            sx={{
-                              width: 12,
-                              height: 12,
-                              borderRadius: "2px",
-                              bgcolor: e.color,
-                              // #1022: an edge, so a swatch reads on the
-                              // surface whatever its colour.
-                              border: 1,
-                              borderColor: "divider",
-                            }}
-                          />
-                          <Typography variant="caption">{e.label}</Typography>
-                        </Box>
-                      ))}
-                    </Box>
-                  </Box>
-                ) : (
-                  <Box
-                    key={li}
-                    data-testid="map-widget-legend-gradient"
-                    sx={{ display: "flex", alignItems: "center", gap: 0.75 }}
-                  >
-                    <Typography variant="caption">{String(lg.min)}</Typography>
-                    <Box
-                      sx={{
-                        flexGrow: 1,
-                        maxWidth: 160,
-                        height: 10,
-                        borderRadius: "2px",
-                        background: `linear-gradient(to right, ${lg.stops
-                          .map(
-                            (s) =>
-                              `${s.color} ${
-                                lg.max > lg.min
-                                  ? ((s.value - lg.min) / (lg.max - lg.min)) *
-                                    100
-                                  : 0
-                              }%`
-                          )
-                          .join(", ")})`,
-                      }}
-                    />
-                    <Typography variant="caption">{String(lg.max)}</Typography>
-                  </Box>
-                )
-              )}
-            </Box>
-          ) : null}
+          <MapLegendUI
+            legends={legend}
+            hidden={hiddenLegend}
+            onToggle={handleLegendToggle}
+          />
         </Box>
         <Box ref={featureListRef} data-visual-part="feature-panel">
           <MapFeatureListUI

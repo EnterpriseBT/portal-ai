@@ -465,6 +465,21 @@ interface MapLibreLayer {
   metadata: { layerIndex: number; legendFiltered: boolean };
 }
 
+/** The `match` of each hidden entry in a spec layer's legend (#1320). */
+export function hiddenMatches(
+  legends: readonly MapLegend[],
+  hidden: Readonly<Record<number, readonly string[]>>,
+  layerIndex: number
+): unknown[][] {
+  const keys = hidden[layerIndex] ?? [];
+  if (keys.length === 0) return [];
+  return legends.flatMap((lg) =>
+    lg.kind === "swatches" && lg.layerIndex === layerIndex
+      ? lg.entries.filter((e) => keys.includes(e.key)).map((e) => e.match)
+      : []
+  );
+}
+
 /**
  * A layer's filter with the hidden legend entries' features removed (#1320).
  * With nothing hidden it is the base filter itself, so a re-apply is a no-op.
