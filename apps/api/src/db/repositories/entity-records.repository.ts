@@ -659,7 +659,7 @@ export class EntityRecordsRepository extends Repository<
     Array<
       Pick<
         EntityRecordSelect,
-        "id" | "sourceId" | "checksum" | "created" | "createdBy"
+        "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt"
       >
     >
   > {
@@ -667,7 +667,7 @@ export class EntityRecordsRepository extends Repository<
     const out: Array<
       Pick<
         EntityRecordSelect,
-        "id" | "sourceId" | "checksum" | "created" | "createdBy"
+        "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt"
       >
     > = [];
     for (let i = 0; i < sourceIds.length; i += BULK_CHUNK_SIZE) {
@@ -679,6 +679,8 @@ export class EntityRecordsRepository extends Repository<
           checksum: entityRecords.checksum,
           created: entityRecords.created,
           createdBy: entityRecords.createdBy,
+          // #1308: a row this run already wrote carries its runStartedAt.
+          syncedAt: entityRecords.syncedAt,
         })
         .from(this.table)
         .where(
@@ -692,7 +694,12 @@ export class EntityRecordsRepository extends Repository<
         out.push(
           r as Pick<
             EntityRecordSelect,
-            "id" | "sourceId" | "checksum" | "created" | "createdBy"
+            | "id"
+            | "sourceId"
+            | "checksum"
+            | "created"
+            | "createdBy"
+            | "syncedAt"
           >
         );
       }

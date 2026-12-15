@@ -27,6 +27,7 @@ const findBySourceIdsForSyncMock = jest.fn<
       checksum: string;
       created: number;
       createdBy: string;
+      syncedAt?: number;
     }>
   >
 >();
@@ -117,6 +118,7 @@ function makeCtx(
       created: 0,
       updated: 0,
       unchanged: 0,
+      repeated: 0,
       recordIndex: 0,
       geometryRepaired: 0,
       geometryRejected: 0,
@@ -645,6 +647,7 @@ describe("duplicate source ids within a batch", () => {
     );
     expect(rows).toHaveLength(2);
     expect(counts(ctx).created).toBe(2);
+    expect(counts(ctx).repeated).toBe(1);
   });
 
   it("dedupes ids that only collide once U+0000 is stripped", async () => {
@@ -661,6 +664,7 @@ describe("duplicate source ids within a batch", () => {
       data: { pid: "b", v: "two" },
     });
     expect(counts(ctx).nulStrippedValues).toBe(1);
+    expect(counts(ctx).repeated).toBe(1);
   });
 
   it("looks up each source id once", async () => {
@@ -671,5 +675,139 @@ describe("duplicate source ids within a batch", () => {
     await w.flush();
 
     expect(findBySourceIdsForSyncMock.mock.calls[0]![1]).toEqual(["b"]);
+  });
+});
+
+// #1308: a row whose source id this run already wrote, in an earlier batch,
+// is a repeat: the stored row carries this run's syncedAt.
+describe("source ids repeated within the sync (#1308)", () => {
+  const counts = (ctx: unknown) =>
+    (ctx as { counts: Record<string, number> }).counts;
+  const RUN = 5_000; // makeCtx's runStartedAt
+  const thisRun = (sourceId: string, v: string) => ({
+    id: `r-${sourceId}`,
+    sourceId,
+    checksum: checksumRecord({ pid: sourceId, v }),
+    created: 1,
+    createdBy: "u1",
+    syncedAt: RUN,
+  });
+
+  it("counts a repeat across batches with new data as repeated, and writes it", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "first" });
+    await w.flush();
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([thisRun("a", "first")]);
+    await w.add({ pid: "a", v: "later" });
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({
+      created: 1,
+      updated: 0,
+      unchanged: 0,
+      repeated: 1,
+    });
+    const [rows] = upsertManyBySourceIdMock.mock.calls[1]!;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: "r-a",
+      data: { pid: "a", v: "later" },
+    });
+  });
+
+  it("counts an identical repeat across batches as repeated, with no write", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "same" });
+    await w.flush();
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([thisRun("a", "same")]);
+    await w.add({ pid: "a", v: "same" });
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({
+      created: 1,
+      unchanged: 0,
+      repeated: 1,
+    });
+    expect(upsertManyBySourceIdMock).toHaveBeenCalledTimes(1);
+    expect(bulkUpdateSyncedAtMock).not.toHaveBeenCalled();
+  });
+
+  it("still counts a row from an earlier sync as updated or unchanged", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "same" });
+    await w.add({ pid: "b", v: "new" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), syncedAt: RUN - 1 },
+      { ...thisRun("b", "old"), syncedAt: RUN - 1 },
+    ]);
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({
+      unchanged: 1,
+      updated: 1,
+      repeated: 0,
+    });
+  });
+
+  it("counts a repeat of a row this run left unchanged", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "same" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), syncedAt: RUN - 1 },
+    ]);
+    await w.flush();
+    // The first flush bumped the row's syncedAt to this run.
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([thisRun("a", "same")]);
+    await w.add({ pid: "a", v: "same" });
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({ unchanged: 1, repeated: 1 });
+  });
+
+  it("adds up to the rows handed to the writer", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    // Batch 1: a, b, a (in-batch repeat), c from an earlier sync.
+    await w.add({ pid: "a", v: "1" });
+    await w.add({ pid: "b", v: "1" });
+    await w.add({ pid: "a", v: "2" });
+    await w.add({ pid: "c", v: "1" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("c", "0"), syncedAt: RUN - 1 },
+    ]);
+    await w.flush();
+    // Batch 2: a and b again (cross-batch), d new.
+    await w.add({ pid: "a", v: "3" });
+    await w.add({ pid: "b", v: "1" });
+    await w.add({ pid: "d", v: "1" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      thisRun("a", "2"),
+      thisRun("b", "1"),
+    ]);
+    await w.flush();
+
+    const c = counts(ctx);
+    expect(c).toMatchObject({
+      created: 3,
+      updated: 1,
+      unchanged: 0,
+      repeated: 3,
+    });
+    expect(c.created + c.updated + c.unchanged + c.repeated).toBe(7);
+    expect(c.recordIndex).toBe(7);
+  });
+
+  it("never counts a synthetic source id as repeated", async () => {
+    const ctx = makeCtx({ idField: null });
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ v: "x" });
+    await w.add({ v: "x" });
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({ created: 2, repeated: 0 });
   });
 });

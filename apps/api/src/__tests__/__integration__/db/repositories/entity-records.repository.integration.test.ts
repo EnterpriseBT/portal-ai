@@ -604,7 +604,17 @@ describe("EntityRecordsRepository Integration Tests", () => {
         "createdBy",
         "id",
         "sourceId",
+        "syncedAt",
       ]);
+    });
+
+    it("returns syncedAt, so a sync can tell a row it already wrote (#1308)", async () => {
+      const rec = makeRecord(entityAId, { sourceId: "seen", syncedAt: 4_242 });
+      await db.insert(schema.entityRecords).values([rec] as never);
+
+      const [row] = await repo.findBySourceIdsForSync(entityAId, ["seen"], db);
+
+      expect(row?.syncedAt).toBe(4_242);
     });
 
     it("returns exactly the requested rows from a 1000-id batch", async () => {
