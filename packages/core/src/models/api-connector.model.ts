@@ -94,8 +94,10 @@ export type RestApiInstanceConfig = z.infer<typeof RestApiInstanceConfigSchema>;
 //
 // Optional caps a user sets so a sync stops early and keeps what it
 // fetched (a truncated sync, not a failure). Both are bounded by fixed
-// platform ceilings; the page ceiling is also the hard stop for a sync
-// with no user limit, which still fails there (REST_API_PAGINATION_EXCEEDED).
+// platform ceilings. A sync with Max records that reaches the page ceiling
+// first stops there as a truncation (#1309); the page ceiling is the hard
+// stop for a sync with no user limit, which still fails there
+// (REST_API_PAGINATION_EXCEEDED).
 
 export const PAGINATION_MAX_PAGES_CEILING = 1000;
 export const PAGINATION_MAX_RECORDS_CEILING = 1_000_000;
@@ -397,8 +399,12 @@ export const SyncTruncationSchema = z.object({
   connectorEntityId: z.string(),
   /** The endpoint's label at sync time, so a note needs no entity lookup. */
   entityLabel: z.string(),
-  limit: z.enum(["maxPages", "maxRecords"]),
-  /** The limit's value that stopped the sync. */
+  /**
+   * The limit that stopped the sync. `platformPages` (#1309): a Max records
+   * sync reached the platform's page ceiling before its record limit.
+   */
+  limit: z.enum(["maxPages", "maxRecords", "platformPages"]),
+  /** The limit's value that stopped the sync (the ceiling for `platformPages`). */
   value: z.number().int().positive(),
   pagesFetched: z.number().int().nonnegative(),
   recordsImported: z.number().int().nonnegative(),

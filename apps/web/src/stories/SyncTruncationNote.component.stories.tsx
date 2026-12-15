@@ -39,6 +39,22 @@ export const RecordLimit: Story = {
   },
 };
 
+/** #1309: a Max records sync stopped by the platform's page limit first. */
+export const PlatformPageLimit: Story = {
+  args: {
+    truncations: [
+      {
+        connectorEntityId: "e3",
+        entityLabel: "Feed",
+        limit: "platformPages",
+        value: 1000,
+        pagesFetched: 1000,
+        recordsImported: 38337,
+      },
+    ],
+  },
+};
+
 export const TwoEndpoints: Story = {
   args: {
     truncations: [

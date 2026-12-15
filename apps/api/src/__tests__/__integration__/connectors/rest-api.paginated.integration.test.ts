@@ -396,6 +396,40 @@ describe("REST API connector — pagination limits (#1164)", () => {
     });
   });
 
+  it("max records past the platform page limit imports partially instead of failing (#1309)", async () => {
+    const entityId = await createEndpoint({ maxRecords: 50_000 });
+    // 3 records a page never ends; 1,000 pages hold 3,000, short of 50,000.
+    const fetchMock = cursorUpstream(Number.MAX_SAFE_INTEGER, 3);
+
+    const result = await sync();
+
+    // 1,000 pages, then a peek at the next to confirm there was more.
+    expect(fetchMock).toHaveBeenCalledTimes(1001);
+    // Every fetched record, the last partly filled write batch included.
+    expect(await activeRecords(entityId)).toHaveLength(3000);
+    const truncation = {
+      connectorEntityId: entityId,
+      entityLabel: "Items",
+      limit: "platformPages",
+      value: 1000,
+      pagesFetched: 1000,
+      recordsImported: 3000,
+    };
+    expect(result.truncated).toEqual([truncation]);
+    const instance = await loadInstance();
+    expect(instance.lastSyncTruncation).toEqual([truncation]);
+    expect(instance.lastErrorMessage).toBeNull();
+  }, 60_000);
+
+  it("the platform page limit still fails a sync with no user limit (#1309)", async () => {
+    await createEndpoint();
+    cursorUpstream(Number.MAX_SAFE_INTEGER, 1);
+
+    await expect(sync()).rejects.toMatchObject({
+      code: "REST_API_PAGINATION_EXCEEDED",
+    });
+  }, 60_000);
+
   it("an upstream that ends at the limit isn't truncated, and clears an earlier truncation", async () => {
     const entityId = await createEndpoint({ maxPages: 3 });
     cursorUpstream(10, 10);
