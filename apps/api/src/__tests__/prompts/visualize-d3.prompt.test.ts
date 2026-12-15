@@ -181,6 +181,12 @@ describe("VISUALIZE_D3_CODEGEN_SYSTEM interactivity (#1320)", () => {
     expect(section).toMatch(/never append to document\.body/i);
   });
 
+  it("keeps a tooltip open while the pointer is over it (WCAG 1.4.13)", () => {
+    expect(section).toMatch(/move\s+onto the tooltip without it closing/);
+    expect(D3_EXAMPLE_PROGRAM).not.toContain("pointer-events");
+    expect(D3_EXAMPLE_PROGRAM).toMatch(/tip\.on\("pointerleave"/);
+  });
+
   it("names the one exception to the no-globals rule", () => {
     const rules = s.slice(s.indexOf("OUTPUT RULES"), s.indexOf("PROGRESSIVE"));
     expect(rules).toContain("api.container.__portalChart");

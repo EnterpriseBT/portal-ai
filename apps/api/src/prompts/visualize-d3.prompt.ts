@@ -44,7 +44,7 @@ function draw() {
   const y = d3.scaleLinear().domain([0, d3.max(api.data, d => d.value) || 1]).nice()
     .range([height - margin.bottom, margin.top]);
   const tip = d3.select(api.container).append("div")
-    .style("position", "absolute").style("display", "none").style("pointer-events", "none")
+    .style("position", "absolute").style("display", "none").style("transform", "translateY(-100%)")
     .style("padding", "4px 8px").style("font-family", api.theme.fontFamily)
     .style("background", api.theme.background).style("color", api.theme.text)
     .style("border", \`1px solid \${api.theme.text}\`);
@@ -62,9 +62,15 @@ function draw() {
     bars.attr("stroke", b => (b === d ? api.theme.text : null)).attr("stroke-width", 2);
     tip.style("display", null).text(label(d))
       .style("left", \`\${x(d.label) + x.bandwidth() / 2}px\`)
-      .style("top", \`\${Math.max(0, y(d.value) - 32)}px\`);
+      .style("top", \`\${y(d.value) + 2}px\`);
   };
-  const hide = () => { bars.attr("stroke", null); tip.style("display", "none"); };
+  // The tip overlaps the bar's top, so the pointer can move onto it and stay.
+  const hide = (event) => {
+    if (event && tip.node().contains(event.relatedTarget)) return;
+    bars.attr("stroke", null);
+    tip.style("display", "none");
+  };
+  tip.on("pointerleave", hide);
   bars.on("pointerenter", show).on("pointerleave", hide)
     .on("focus", show).on("blur", hide)
     .on("keydown", (event, d) => {
@@ -191,7 +197,9 @@ INTERACTIVITY (DEFAULT)
     ("Region: West, Revenue: 1.2M"). Create one tooltip div inside api.container on each call;
     never append to document.body. Position it absolutely, with background api.theme.background,
     color api.theme.text and a 1px solid api.theme.text border. Show the same text on pointer
-    hover and on keyboard focus; hide it on leave, on blur and on Escape.
+    hover and on keyboard focus; hide it on leave, on blur and on Escape. Let the pointer move
+    onto the tooltip without it closing: place it touching the mark, and don't hide it when
+    the pointer leaves the mark for the tooltip.
   - Keyboard: a roving tabindex. The mark at state.focus (clamped to the data) has tabindex 0,
     every other mark -1. ArrowRight/ArrowDown move to the next mark, ArrowLeft/ArrowUp to the
     previous, Home and End to the first and last; moving updates state.focus. Track
