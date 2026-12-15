@@ -56,6 +56,7 @@ import {
   layerToMapLibre,
   legendFilter,
   pickMapRows,
+  pruneHiddenLegend,
   resolveBasemapStyle,
 } from "./utils/map-config.util";
 import {
@@ -230,9 +231,9 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   const [viewAnnouncement, setViewAnnouncement] = useState("");
   // #1320: the legend entries the user hid, per spec layer. They last until
   // the view reloads, and a new spec shows everything again.
-  const [hiddenLegend, setHiddenLegend] = useState<Record<number, string[]>>(
-    () => defaultHiddenLegend ?? {}
-  );
+  const [hiddenLegend, setHiddenLegend] = useState<
+    Readonly<Record<number, readonly string[]>>
+  >(() => defaultHiddenLegend ?? {});
   const [hiddenFor, setHiddenFor] = useState(spec);
   if (hiddenFor !== spec) {
     setHiddenFor(spec);
@@ -322,6 +323,12 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
       hasFeatures: data.some((d) => d.collection.features.length > 0),
     };
   }, [spec, rows, isTile, mode, colours]);
+
+  // #1320: only choices that still name an entry of the current legend.
+  const shownHidden = useMemo(
+    () => pruneHiddenLegend(legend, hiddenLegend),
+    [legend, hiddenLegend]
+  );
 
   const showMap = !error && (isTile || hasFeatures);
 
@@ -675,7 +682,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   // #1320: hidden legend entries filter the live map's layers; showing them
   // all again restores each layer's own filter.
   useEffect(() => {
-    hiddenLegendRef.current = hiddenLegend;
+    hiddenLegendRef.current = shownHidden;
     const m = mapInstanceRef.current;
     if (!m) return;
     for (const l of mlLayers) {
@@ -685,14 +692,15 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
         // undefined clears the filter, for a layer with no base filter.
         legendFilter(
           l.filter,
-          hiddenMatches(legend, hiddenLegend, l.metadata.layerIndex)
+          hiddenMatches(legend, shownHidden, l.metadata.layerIndex)
         ) as never
       );
     }
-  }, [hiddenLegend, mlLayers, legend]);
+  }, [shownHidden, mlLayers, legend]);
   const handleLegendToggle = (layerIndex: number, key: string) => {
     announceNextIdleRef.current = true;
-    setHiddenLegend((prev) => {
+    setHiddenLegend(() => {
+      const prev = shownHidden;
       const keys = prev[layerIndex] ?? [];
       return {
         ...prev,
@@ -977,7 +985,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           )}
           <MapLegendUI
             legends={legend}
-            hidden={hiddenLegend}
+            hidden={shownHidden}
             onToggle={handleLegendToggle}
           />
         </Box>

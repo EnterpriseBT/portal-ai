@@ -21,6 +21,7 @@ import {
   layerToMapLibre,
   legendFilter,
   OTHER_LEGEND_KEY,
+  pruneHiddenLegend,
   pickMapRows,
   DEFAULT_BASEMAP_ORIGINS,
   resolveBasemapStyle,
@@ -1716,5 +1717,38 @@ describe("legend filtering (#1320)", () => {
       8,
       5,
     ]);
+  });
+});
+
+// #1320 code review: a refresh can change the legend's entries without a new
+// spec, so a hidden choice applies only to entries the legend still has.
+describe("pruneHiddenLegend (#1320)", () => {
+  const legendOf = (keys: string[], layerIndex = 0): MapLegend => ({
+    kind: "swatches",
+    layerIndex,
+    column: "v",
+    entries: keys.map((k) => ({ label: k, color: C0, key: k, match: [] })),
+    more: 0,
+  });
+
+  it("returns the same object when every hidden key is still an entry", () => {
+    const hidden = { 0: ["a"] };
+    expect(pruneHiddenLegend([legendOf(["a", "b"])], hidden)).toBe(hidden);
+  });
+
+  it("drops keys the legend no longer has", () => {
+    expect(
+      pruneHiddenLegend([legendOf(["a", "c"])], { 0: ["a", "b"] })
+    ).toEqual({ 0: ["a"] });
+  });
+
+  it("shows everything again rather than hiding every entry", () => {
+    expect(
+      pruneHiddenLegend([legendOf(["a", "b"])], { 0: ["a", "b"] })
+    ).toEqual({});
+  });
+
+  it("drops a layer that no longer has a swatch legend", () => {
+    expect(pruneHiddenLegend([legendOf(["a"], 1)], { 0: ["a"] })).toEqual({});
   });
 });

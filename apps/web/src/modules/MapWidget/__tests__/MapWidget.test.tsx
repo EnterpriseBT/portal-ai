@@ -1810,6 +1810,31 @@ describe("MapWidget hover and legend filtering (#1320)", () => {
     expect(entry("a")).toHaveAttribute("aria-pressed", "true");
   });
 
+  // Code review: a refresh brings new rows, not a new spec.
+  it("drops a hidden category the refreshed rows no longer have", async () => {
+    const { rerender } = renderMap();
+    act(() => lastMap().emit("style.load"));
+    await userEvent.click(entry("a"));
+    expect(lastFilter("layer-0-fill")).toEqual(hiddenA);
+    rerender(
+      <MapWidgetUI
+        summary={SUMMARY}
+        spec={polySpec}
+        rows={[poly("b"), poly("c"), poly("d")]}
+        mode="light"
+      />
+    );
+    act(() => lastMap().emit("style.load"));
+    expect(screen.queryByRole("button", { name: "a" })).toBeNull();
+    for (const name of ["b", "c", "d"]) {
+      expect(entry(name)).toHaveAttribute("aria-pressed", "true");
+    }
+    const added = lastMap().addLayer.mock.calls.map(
+      (c) => c[0] as { id: string; filter?: unknown }
+    );
+    expect(added.find((l) => l.id === "layer-0-fill")?.filter).toBeUndefined();
+  });
+
   it("draws a rebuilt map's layers with the hidden categories filtered", () => {
     renderMap({ defaultHiddenLegend: { 0: ["a"] } });
     act(() => lastMap().emit("style.load"));

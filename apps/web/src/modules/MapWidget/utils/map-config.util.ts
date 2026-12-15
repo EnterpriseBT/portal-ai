@@ -465,6 +465,36 @@ interface MapLibreLayer {
   metadata: { layerIndex: number; legendFiltered: boolean };
 }
 
+/**
+ * The hidden entries that still name an entry of the current legend (#1320).
+ * A refresh changes the rows, and with them a step legend's bands, without a
+ * new spec, so a stale key would hide a band the user never chose. A layer
+ * whose every entry would be hidden shows everything again. Unchanged input
+ * comes back as the same object.
+ */
+export function pruneHiddenLegend(
+  legends: readonly MapLegend[],
+  hidden: Readonly<Record<number, readonly string[]>>
+): Readonly<Record<number, readonly string[]>> {
+  let changed = false;
+  const out: Record<number, readonly string[]> = {};
+  for (const [index, keys] of Object.entries(hidden)) {
+    const lg = legends.find(
+      (l) => l.kind === "swatches" && l.layerIndex === Number(index)
+    );
+    const entryKeys =
+      lg?.kind === "swatches" ? lg.entries.map((e) => e.key) : [];
+    const kept = keys.filter((k) => entryKeys.includes(k));
+    if (kept.length > 0 && kept.length < entryKeys.length) {
+      out[Number(index)] = kept;
+      if (kept.length !== keys.length) changed = true;
+    } else if (keys.length > 0) {
+      changed = true;
+    }
+  }
+  return changed ? out : hidden;
+}
+
 /** The `match` of each hidden entry in a spec layer's legend (#1320). */
 export function hiddenMatches(
   legends: readonly MapLegend[],
