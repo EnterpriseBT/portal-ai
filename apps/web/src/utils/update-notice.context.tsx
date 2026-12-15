@@ -48,6 +48,9 @@ export const UpdateNoticeContext = createContext<UpdateNotice>(CLOSED);
 const ArrivalRegistrarContext =
   createContext<(arrival: ReleaseArrival | null) => void>(NOOP);
 
+/** Where the root route reports that the current route hides the notice. */
+const HiddenRegistrarContext = createContext<(hidden: boolean) => void>(NOOP);
+
 /** `/help?tab=version-history#version-history-entry-<slug>` for a release. */
 export function releaseNotesHref(version: string): string {
   const hash = helpAnchorHash({
@@ -65,19 +68,27 @@ export function releaseNotesHref(version: string): string {
  * route registers (it needs the profile, so it can't live up here outside
  * the auth boundary). An available update outranks an arrival: after the
  * reload, the arrival names the newer release anyway.
+ *
+ * #1296: a route without the app's chrome (sign-in, not-invited, invitation
+ * accept) hides both kinds. Hiding acknowledges nothing, so the notice shows
+ * on the first app page. The provider sits outside the router, so the root
+ * route reports the current route's `staticData.hideUpdateNotice`.
  */
 export const UpdateNoticeProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const { updateAvailable, latestRelease, dismiss } = useAppVersion();
   const [arrival, setArrival] = useState<ReleaseArrival | null>(null);
+  const [hidden, setHidden] = useState(false);
 
   const acknowledgeArrival = useCallback(() => {
     void arrival?.acknowledge();
   }, [arrival]);
 
   let value: UpdateNotice;
-  if (updateAvailable) {
+  if (hidden) {
+    value = { ...CLOSED, openNotes: acknowledgeArrival };
+  } else if (updateAvailable) {
     value = {
       open: true,
       notice: { kind: "update-available", release: latestRelease },
@@ -101,9 +112,11 @@ export const UpdateNoticeProvider: React.FC<{ children: React.ReactNode }> = ({
 
   return (
     <ArrivalRegistrarContext.Provider value={setArrival}>
-      <UpdateNoticeContext.Provider value={value}>
-        {children}
-      </UpdateNoticeContext.Provider>
+      <HiddenRegistrarContext.Provider value={setHidden}>
+        <UpdateNoticeContext.Provider value={value}>
+          {children}
+        </UpdateNoticeContext.Provider>
+      </HiddenRegistrarContext.Provider>
     </ArrivalRegistrarContext.Provider>
   );
 };
@@ -126,4 +139,16 @@ export function useRegisterReleaseArrival({
     register(version ? { version, acknowledge } : null);
   }, [register, version, acknowledge]);
   useEffect(() => () => register(null), [register]);
+}
+
+/**
+ * Report whether the current route hides the update notice (#1296). The root
+ * route calls it with its matches' `staticData.hideUpdateNotice`.
+ */
+export function useRegisterUpdateNoticeHidden(hidden: boolean): void {
+  const register = useContext(HiddenRegistrarContext);
+  useEffect(() => {
+    register(hidden);
+  }, [register, hidden]);
+  useEffect(() => () => register(false), [register]);
 }

@@ -17,8 +17,13 @@ jest.unstable_mockModule("../utils/app-version.util", () => ({
 
 const { render, screen } = await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { UpdateNoticeProvider, useRegisterReleaseArrival, useUpdateNotice } =
-  await import("../utils/update-notice.context");
+const {
+  UpdateNoticeProvider,
+  useRegisterReleaseArrival,
+  useRegisterUpdateNoticeHidden,
+  useUpdateNotice,
+} = await import("../utils/update-notice.context");
+const { SkipLinks } = await import("../components/SkipLinks.component");
 
 /** Registers an arrival the way the root route does. */
 const Arrival: FC<{
@@ -26,6 +31,12 @@ const Arrival: FC<{
   acknowledge: () => Promise<void>;
 }> = ({ version, acknowledge }) => {
   useRegisterReleaseArrival({ version, acknowledge });
+  return null;
+};
+
+/** Reports the current route's flag the way the root route does (#1296). */
+const Hidden: FC<{ hidden: boolean }> = ({ hidden }) => {
+  useRegisterUpdateNoticeHidden(hidden);
   return null;
 };
 
@@ -131,5 +142,75 @@ describe("UpdateNoticeProvider — release arrival (#1128)", () => {
 
     expect(screen.getByTestId("open")).toHaveTextContent("false");
     expect(screen.getByTestId("notice")).toHaveTextContent("null");
+  });
+});
+
+describe("UpdateNoticeProvider — held back on chrome-less routes (#1296)", () => {
+  it("holds back an arrival while the route hides the notice", () => {
+    noUpdate();
+    render(
+      <UpdateNoticeProvider>
+        <Hidden hidden />
+        <Arrival version="1.4.0" acknowledge={jest.fn(async () => {})} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+
+    expect(screen.getByTestId("open")).toHaveTextContent("false");
+    expect(screen.getByTestId("notice")).toHaveTextContent("null");
+  });
+
+  it("holds back an available update while the route hides the notice", () => {
+    mockUseAppVersion.mockReturnValue({
+      updateAvailable: true,
+      latestRelease: "1.5.0",
+      dismiss: jest.fn(),
+    });
+    render(
+      <UpdateNoticeProvider>
+        <Hidden hidden />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+
+    expect(screen.getByTestId("open")).toHaveTextContent("false");
+  });
+
+  it("shows the held-back arrival on the next route, unacknowledged", () => {
+    noUpdate();
+    const acknowledge = jest.fn(async () => {});
+    const { rerender } = render(
+      <UpdateNoticeProvider>
+        <Hidden hidden />
+        <Arrival version="1.4.0" acknowledge={acknowledge} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+
+    rerender(
+      <UpdateNoticeProvider>
+        <Hidden hidden={false} />
+        <Arrival version="1.4.0" acknowledge={acknowledge} />
+        <Probe />
+      </UpdateNoticeProvider>
+    );
+
+    expect(screen.getByTestId("open")).toHaveTextContent("true");
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it("offers no skip link to the notifications while held back", () => {
+    noUpdate();
+    render(
+      <UpdateNoticeProvider>
+        <Hidden hidden />
+        <Arrival version="1.4.0" acknowledge={jest.fn(async () => {})} />
+        <SkipLinks />
+      </UpdateNoticeProvider>
+    );
+
+    expect(
+      screen.queryByRole("link", { name: "Skip to notifications" })
+    ).not.toBeInTheDocument();
   });
 });

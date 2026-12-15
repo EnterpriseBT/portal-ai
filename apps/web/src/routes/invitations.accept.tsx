@@ -18,6 +18,8 @@ import { PublicLayout } from "../layouts/Public.layout";
  */
 export const Route = createFileRoute("/invitations/accept")({
   component: AcceptInvitationPage,
+  // #1296: a step before the app; no update banner.
+  staticData: { hideUpdateNotice: true },
   validateSearch: (search: Record<string, unknown>) => ({
     token: typeof search.token === "string" ? search.token : undefined,
   }),
