@@ -14,19 +14,29 @@
 | Parity tests | `packages/devops-cli/src/__tests__/deploy-parity.test.ts` | Pin each deploy grant's scope |
 | Attached policies | live | dev 6, prod 7, of a quota of 20 |
 
-## Decision — a CloudFront policy per environment, scoped as far as IAM allows
+## Decision: a CloudFront policy per environment, with writes named by id
 
 The grant can't go into the infra policy, which is full. So `portalai-deploy-{dev,prod}-cloudfront` is a new managed policy in the same stack, retained like its siblings. It has three statements:
 
 - `CloudFrontCreateHeadersPolicy`: `CreateResponseHeadersPolicy` on `*`. The create action takes no resource ARN; the policy simulator denies it on `response-headers-policy/*`.
-- `CloudFrontStackPolicies`: `Get`/`GetConfig`/`Update`/`Delete` on `response-headers-policy/*`, and `Get`/`GetConfig` on `origin-access-control/*`.
-- `CloudFrontOwnDistributions`: `UpdateDistribution` on `distribution/*`, but only where `aws:ResourceTag/Project = portalai` and `aws:ResourceTag/Env = <env>`. Every stack deploy sets those tags (#1160). The account also holds distributions that aren't ours (`portfolio*.btdev.io`), and those carry neither tag.
+- `CloudFrontReadAndRollback`: `Get`/`GetConfig` on response-headers policies and origin access controls, plus `DeleteResponseHeadersPolicy` for a rollback of a failed create. CloudFront refuses to delete a policy a distribution still uses.
+- `CloudFrontOwnResources`: `UpdateDistribution` and `UpdateResponseHeadersPolicy` only on the env's two distributions (app, site) and their two headers policies, named by id.
 
-**The remaining risk, accepted:** response-headers policies take no tags, and IAM can't scope them by name. So the dev role could update or delete prod's headers policies. Assuming the dev role still needs a merge to `main` (`deploy-parity.test.ts`, #1165), and those policies are themselves stack-managed, so the next prod deploy restores them. Pinning prod's policy ids in the dev guard would break whenever a policy is replaced. CloudFront Function writes (the site stack) are still not granted, and a tripwire test lists the CloudFront types the stacks declare, so the next new type is a deliberate decision.
+**Not by tag.** The first draft conditioned `UpdateDistribution` on `aws:ResourceTag/Env`. The security review found that `iam-tagging.yml`'s `CloudFrontTagging` lets either role set any `Env`/`Project` value on any distribution. So a role could retag prod's distribution, or one of the account's unrelated `portfolio*.btdev.io` distributions, then repoint its origin. Ids live as long as their resource, so writes name them instead.
+
+**What it costs:** a replaced distribution or headers policy, or a new headers policy once created (the chart sandbox's, on the next deploy of each env), fails its next *update* AccessDenied until `Admin` adds its id. That fails closed, and the deploy says so. Creating one never needs this.
+
+**Remaining risks, accepted:**
+- `DeleteResponseHeadersPolicy` on `*` could delete the other env's policy only while nothing uses it.
+- The account's quota of 20 custom headers policies is shared, so one env's creates could use up slots the other needs. There are 4 today, 6 after both chart-sandbox policies exist.
+- The tagging grant itself is unchanged and still lets a role write any tag values (cost attribution only, since no grant now reads those tags). It isn't widened here.
+- A deploy changes no out-of-band edit to a resource whose template is unchanged. That's why no other env's headers policy is writable.
+
+A tripwire test lists the CloudFront types the stacks declare. CloudFront Function writes (the site stack) are still not granted.
 
 ## Plan — 1 slice
 
-**Files:** `infra/cloudformation/iam-deploy-infra.yml` (the two new policies); `packages/devops-cli/src/__tests__/deploy-parity.test.ts` (a `#1339` block covering: attached to its own role and retained; the response-headers actions and `UpdateDistribution` present, with no wildcard actions; distribution writes only by its own env's tags; the CloudFront type tripwire).
+**Files:** `infra/cloudformation/iam-deploy-infra.yml` (the two new policies); `packages/devops-cli/src/__tests__/deploy-parity.test.ts` (a `#1339` block covering: attached to its own role and retained; the response-headers actions and `UpdateDistribution` present, with no wildcard actions; writes only on the env's own ids, with no condition; no named resource shared between the roles and no `distribution/*`; the CloudFront type tripwire).
 
 **Tests:** `npm run --workspace @portalai/devops-cli test:unit -- --testPathPattern deploy-parity`. Six of the new tests fail on `main`'s template.
 
@@ -43,10 +53,11 @@ The grant can't go into the infra policy, which is full. So `portalai-deploy-{de
 3. `aws iam list-attached-role-policies --role-name github-cicd-deploy-dev` lists `portalai-deploy-dev-cloudfront` (7 attached); for `-prod`, `portalai-deploy-prod-cloudfront` (8).
 4. Re-run the last failed Deploy Dev (`gh run rerun <id> --failed`). `deploy-infra` updates `portalai-dev-frontend` (`ChartSandboxResponseHeadersPolicy` `CREATE_COMPLETE`), and the run goes green through `verify-login`.
 5. `curl -sI https://app-dev.portalsai.io/` carries the #1285 `Content-Security-Policy` header.
+6. Note the new `portalai-dev-chart-sandbox-headers` id (`aws cloudfront list-response-headers-policies --type custom`). Add it to `DeployDevCloudFrontPolicy`'s `CloudFrontOwnResources` and `OWN_RESOURCES` in a follow-up, and do the same for prod after the next release.
 
 Apply step 2 before merging. A merge triggers Deploy Dev, which fails until the policies exist.
 
 ## Out of scope
 
 - CloudFront Function, cache-policy and key-group writes: nothing deploys a change to them yet. The tripwire test flags a new type.
-- A prod-only guard deny on dev's access to prod's headers policies: see the accepted risk above.
+- Tightening `CloudFrontTagging` to the env's own tag values: it grants nothing beyond cost attribution once no grant reads the tags. A separate hardening ticket if wanted.

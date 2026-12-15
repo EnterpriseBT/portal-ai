@@ -3185,8 +3185,7 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
 // policy, and every Deploy Dev failed AccessDenied on it: since #397 the
 // deploy roles could only read distributions and invalidate them. Their
 // CloudFront grant lives in its own policy (the infra policy is at IAM's
-// 6144-character limit), and distribution writes stay on the env's own
-// distributions.
+// 6144-character limit), and its writes name the env's own resources by id.
 describe("deploy roles manage their stacks' CloudFront resources (#1339)", () => {
   type Stmt = {
     Sid?: string;
@@ -3252,33 +3251,64 @@ describe("deploy roles manage their stacks' CloudFront resources (#1339)", () =>
     }
   );
 
+  // Security review (PR #1340): the tagging grant (iam-tagging.yml) lets a
+  // deploy role set any Env/Project value on any distribution, so a tag
+  // condition on these writes let it retag prod's distribution, or one that
+  // isn't ours, and repoint its origin. Writes name their resources by id.
+  const OWN_RESOURCES = {
+    dev: [
+      "distribution/E58QYQP1YHRY9", // app-dev.portalsai.io
+      "distribution/E2P2V12MCV2944", // site-dev.portalsai.io
+      "response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7",
+      "response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6",
+    ],
+    prod: [
+      "distribution/E1VBJTH2XIDEAA", // app.portalsai.io
+      "distribution/E8L1ZMHS5OIPS", // www.portalsai.io
+      "response-headers-policy/8b80d573-85ae-44a6-819c-71bc1c778673",
+      "response-headers-policy/aa3a4373-b59f-4cba-be78-a6fcde62c2a5",
+    ],
+  } as const;
+  const WRITES = [
+    "cloudfront:UpdateDistribution",
+    "cloudfront:UpdateResponseHeadersPolicy",
+  ];
+
   it.each(["dev", "prod"])(
-    "the %s role writes only its own distributions, and only by tag",
+    "the %s role updates only its own distributions and headers policies, by id",
     (env) => {
       const writes = statements(env).filter((s) =>
-        asList(s.Action).includes("cloudfront:UpdateDistribution")
+        asList(s.Action).some((a) => WRITES.includes(a))
       );
       expect(writes).toHaveLength(1);
-      expect(asList(writes[0].Action)).toEqual([
-        "cloudfront:UpdateDistribution",
-      ]);
-      expect(writes[0].Condition).toEqual({
-        StringEquals: {
-          "aws:ResourceTag/Project": "portalai",
-          "aws:ResourceTag/Env": env,
-        },
-      });
-      // The other statements never name a distribution.
-      const others = statements(env).filter(
-        (s) => !asList(s.Action).includes("cloudfront:UpdateDistribution")
-      );
+      expect([...asList(writes[0].Action)].sort()).toEqual([...WRITES].sort());
+      // Never conditioned on a tag the role itself can rewrite.
+      expect(writes[0].Condition).toBeUndefined();
+      const prefix = "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:";
       expect(
-        others
-          .flatMap((s) => asList(s.Resource))
-          .filter((r) => r.includes(":distribution/"))
-      ).toEqual([]);
+        asList(writes[0].Resource).map((r) => r.replace(prefix, ""))
+      ).toEqual(OWN_RESOURCES[env as "dev" | "prod"]);
     }
   );
+
+  it("no statement grants a distribution or a named headers policy to both roles", () => {
+    const named = (env: string) =>
+      statements(env)
+        .flatMap((s) => asList(s.Resource))
+        .filter((r) =>
+          /:(distribution|response-headers-policy)\/[^*]+$/.test(r)
+        );
+    const dev = new Set(named("dev"));
+    expect(named("prod").filter((r) => dev.has(r))).toEqual([]);
+    // And no wildcard distribution grant at all.
+    for (const env of ["dev", "prod"]) {
+      expect(
+        statements(env)
+          .flatMap((s) => asList(s.Resource))
+          .filter((r) => r.includes(":distribution/*"))
+      ).toEqual([]);
+    }
+  });
 
   // A tripwire, not a coverage proof: the roles may manage response-headers
   // policies and update distributions, and only read origin access controls.
