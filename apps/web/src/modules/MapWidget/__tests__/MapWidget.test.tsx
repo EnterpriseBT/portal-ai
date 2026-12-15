@@ -1874,7 +1874,7 @@ describe("MapWidget hover and legend filtering (#1320)", () => {
   });
 
   it("draws a rebuilt map's layers with the hidden categories filtered", () => {
-    renderMap({ defaultHiddenLegend: { 0: ["a"] } });
+    renderMap({ defaultHiddenLegend: { 0: ["=a"] } });
     act(() => lastMap().emit("style.load"));
     const added = lastMap().addLayer.mock.calls.map(
       (c) => c[0] as { id: string; filter?: unknown }

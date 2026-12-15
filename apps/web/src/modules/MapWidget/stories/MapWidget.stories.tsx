@@ -239,6 +239,6 @@ export const DetailsWithoutTemplate: Story = {
 export const LegendWithHiddenCategory: Story = {
   args: {
     ...PolygonsColoredByClass.args,
-    defaultHiddenLegend: { 0: ["vacant"] },
+    defaultHiddenLegend: { 0: ["=vacant"] },
   },
 };

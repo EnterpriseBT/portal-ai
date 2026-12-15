@@ -208,16 +208,28 @@ const cappedFillOpacity = (styleOpacity: unknown, ceiling: number): unknown =>
 export interface LegendEntry {
   label: string;
   color: string;
-  /** Stable within its legend (#1320): the value as a string, or
-   *  OTHER_LEGEND_KEY. */
+  /** Stable within its legend (#1320): `legendValueKey(value)`, or
+   *  OTHER_LEGEND_KEY, which no value's key can equal. */
   key: string;
   /** A MapLibre filter expression true for exactly the features drawn in this
    *  entry's colour, so the widget can hide them (#1320). */
   match: unknown[];
 }
 
-/** The key of the entry for categories past the last colour (#1320). */
-export const OTHER_LEGEND_KEY = "__other";
+/** The key of the entry for categories past the last colour (#1320). A
+ *  value's key starts with "=", so a category named "other" or "__other"
+ *  never shares it. */
+export const OTHER_LEGEND_KEY = "other";
+
+/** A category's or band's legend key (#1320). */
+export const legendValueKey = (value: unknown): string => `=${String(value)}`;
+
+/** A category's legend label: an empty or blank value reads "(empty)", so its
+ *  toggle is never a nameless button (#1320). */
+export const legendValueLabel = (value: unknown): string => {
+  const text = String(value);
+  return text.trim() === "" ? "(empty)" : text;
+};
 
 /** A single anchor of a continuous (interpolate) ramp — a numeric value and
  *  the colour at it. The gradient legend draws a bar across these (#336). */
@@ -392,9 +404,9 @@ export function resolveColorBy(
         entries: sorted.map((value, i) => {
           const num = ["to-number", ["get", column], 0];
           return {
-            label: String(value),
+            label: legendValueLabel(value),
             color: colourAt(i),
-            key: String(value),
+            key: legendValueKey(value),
             match: [
               "all",
               ["has", column],
@@ -422,9 +434,9 @@ export function resolveColorBy(
       column,
       entries: [
         ...shown.map((value, i) => ({
-          label: String(value),
+          label: legendValueLabel(value),
           color: colourAt(i),
-          key: String(value),
+          key: legendValueKey(value),
           match: ["==", ["get", column], value],
         })),
         // #1320: everything drawn in `other` (a value past the last colour,

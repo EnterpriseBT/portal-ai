@@ -1568,8 +1568,8 @@ describe("legend filtering (#1320)", () => {
       COLOURS
     );
     expect(swatches(legend).entries).toEqual([
-      { label: "a", color: C0, key: "a", match: ["==", ["get", "k"], "a"] },
-      { label: "b", color: C1, key: "b", match: ["==", ["get", "k"], "b"] },
+      { label: "a", color: C0, key: "=a", match: ["==", ["get", "k"], "a"] },
+      { label: "b", color: C1, key: "=b", match: ["==", ["get", "k"], "b"] },
     ]);
   });
 
@@ -1585,13 +1585,41 @@ describe("legend filtering (#1320)", () => {
     });
   });
 
+  // Adversarial walk: a category named like Other's key shared its toggle.
+  it("keeps a category named __other or other apart from the Other entry", () => {
+    const categories = [
+      "__other",
+      "other",
+      ...Array.from({ length: 9 }, (_, i) => `c${i}`),
+    ];
+    const { legend } = resolveColorBy({ column: "k", categories }, [], COLOURS);
+    const keys = swatches(legend).entries.map((e) => e.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.filter((k) => k === OTHER_LEGEND_KEY)).toHaveLength(1);
+  });
+
+  // Adversarial walk: an empty-string category made a nameless button.
+  it("labels an empty or blank category (empty)", () => {
+    const { legend } = resolveColorBy(
+      { column: "k", categories: ["", "  ", "a"] },
+      [],
+      COLOURS
+    );
+    expect(swatches(legend).entries.map((e) => e.label)).toEqual([
+      "(empty)",
+      "(empty)",
+      "a",
+    ]);
+    expect(new Set(swatches(legend).entries.map((e) => e.key)).size).toBe(3);
+  });
+
   it("has no Other entry when every category has a colour", () => {
     const { legend } = resolveColorBy(
       { column: "k", categories: ["a"] },
       [],
       COLOURS
     );
-    expect(swatches(legend).entries.map((e) => e.key)).toEqual(["a"]);
+    expect(swatches(legend).entries.map((e) => e.key)).toEqual(["=a"]);
   });
 
   it("bounds each step band by its neighbours", () => {
@@ -1607,9 +1635,9 @@ describe("legend filtering (#1320)", () => {
       ["all", ["has", "v"], [">=", num, 300]],
     ]);
     expect(swatches(legend).entries.map((e) => e.key)).toEqual([
-      "10",
-      "20",
-      "300",
+      "=10",
+      "=20",
+      "=300",
     ]);
   });
 
