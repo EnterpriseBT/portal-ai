@@ -3016,3 +3016,34 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
     }
   });
 });
+
+// #1320: charts and maps come back interactive; the agent passes on only what
+// the user asks for, and gives a map a popup that names its features.
+describe("buildSystemPrompt — interactive by default (#1320)", () => {
+  const section = (prompt: string, heading: string) => {
+    const start = prompt.indexOf(heading);
+    const next = prompt.indexOf("\n### ", start + heading.length);
+    return prompt.slice(start, next === -1 ? undefined : next);
+  };
+
+  it("Charting says charts are interactive and to pass on the user's interactivity", () => {
+    const prompt = render(
+      makeContext({ effectiveToolPacks: ["data_query", "visualize"] })
+    );
+    const text = section(prompt, "### Charting");
+    expect(text).toMatch(/come back interactive/i);
+    expect(text).toMatch(/don't ask for that in `instruction`/);
+    expect(text).toMatch(/no tooltips/);
+  });
+
+  it("Mapping asks for a popup template naming the feature and its colour column", () => {
+    const prompt = render(
+      makeContext({ effectiveToolPacks: ["data_query", "gis"] })
+    );
+    const text = section(prompt, "### Mapping");
+    expect(text).toContain("`popup.template`");
+    expect(text).toMatch(/identifying columns/);
+    expect(text).toMatch(/coloured by/);
+    expect(text).toMatch(/unless the user describes/i);
+  });
+});

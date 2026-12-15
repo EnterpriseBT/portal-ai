@@ -376,6 +376,14 @@ export const PACK_PROMPT_SECTIONS: Record<
           "screen-reader users and shown under the chart."
       );
       lines.push("");
+      // #1320: the codegen prompt makes every chart interactive.
+      lines.push(
+        "Charts come back interactive (tooltips, keyboard focus, " +
+          "highlighting, and legend toggles for several series), so don't " +
+          "ask for that in `instruction`. Pass on any interactivity the user " +
+          'does name, such as "let me zoom into a date range" or "no tooltips".'
+      );
+      lines.push("");
       return lines;
     },
   },
@@ -406,6 +414,14 @@ export const PACK_PROMPT_SECTIONS: Record<
           "common values (the rest share one colour), and highlight with a " +
           "wider `outlineWidth`. For a **smooth gradient**, set " +
           '`colorBy.scale: "interpolate"`.'
+      );
+      lines.push("");
+      // #1320: without a template the popup lists the first few properties.
+      lines.push(
+        "Pass a `popup.template` naming the feature's identifying columns " +
+          "(its name or id) and the column it's coloured by, e.g. " +
+          "`{{name}} · {{zoning}}`, unless the user describes the popup they " +
+          "want."
       );
       lines.push("");
       lines.push(
