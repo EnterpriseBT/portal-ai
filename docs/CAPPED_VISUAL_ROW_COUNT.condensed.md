@@ -17,7 +17,10 @@
 
 ## Decision — extend the capped view to charts and maps
 
-- **Fix in `cappedHandleView`** (chosen): accept `d3` and `geo` handle results as well as `data-table`, and choose the note by type. A chart: "This chart draws the first 100,000 of 120,000 rows. Its Show data table pages through every row. Give the total as 120,000, and compute any figure in SQL over the whole result." A map says "features" and "This map". The table note is unchanged.
+- **Fix in `cappedHandleView`** (chosen): accept `d3` and `geo` handle results as well as `data-table`, and choose the note by type. The chart and map notes share the table's hedge about Show data, which pages on past the saved rows only when it can re-run the query.
+  - A chart draws only the saved rows: "This chart draws only the first 100,000 of 120,000 rows. Its Show data table pages through every row, and says so if it can't go past the saved 100,000. Give the total as 120,000, and compute any figure in SQL over the whole result."
+  - A map doesn't: a handle map is drawn as tiles that re-run its query over the whole result (`portal-map-tile.service.ts`). Its note says "The map draws the whole result (120,000 features) as tiles while the user pans and zooms; the first 100,000 are saved." followed by the same Show data sentence. (Code review on this branch caught that the first draft said a map draws only the saved features.)
+  - The table note is unchanged.
 - **Fix in the tools** (rejected): change the envelope each tool returns. `rowCount` is the cap+1 staging probe by contract (`QueryHandleEnvelopeFieldsSchema`), and the web and `streamHandle` read it, so the model view is the right place to change.
 
 The note names the drawn count and the total. That covers both mistakes the walk saw: quoting 100,001, and saying the figure covers every row.
@@ -30,8 +33,8 @@ The note names the drawn count and the total. That covers both mistakes the walk
 
 **Tests**
 - Edit: `apps/api/src/__tests__/services/model-output.util.test.ts`, in "toModelView of a capped query handle (#1267)":
-  - a capped `d3` result loses `rowCount`, gets `savedRows: 100000`, and gets the chart note; "100,001"/"100001" appear nowhere;
-  - the same for `geo` with the map note ("features");
+  - a capped `d3` result loses `rowCount`, gets `savedRows: 100000`, and gets the chart note ("draws only the first …"); "100,001"/"100001" appear nowhere;
+  - a capped `geo` result gets the map note (the whole result drawn as tiles; the saved count for Show data);
   - "at least" and "more than" wording for a chart;
   - an uncapped `d3` handle (`truncated: false`) and an inline `d3` block (`rows`, no `queryHandle`) are unchanged;
   - the table note test stays as it is.

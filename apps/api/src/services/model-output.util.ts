@@ -93,16 +93,31 @@ function cappedHandleView(
       typeof output.matchedCount === "number" ? output.matchedCount : null,
     matchedCountExact: output.matchedCountExact === true,
   });
-  if (output.type !== "data-table") {
-    const [figure, unit] =
-      output.type === "geo" ? ["map", "features"] : ["chart", "rows"];
+  // The Show data table, like the table widget, pages on past the saved rows
+  // when it can re-run the query, and says so when it can't.
+  const showData =
+    `Its Show data table pages through every row, and says so if it can't ` +
+    `go past the saved ${savedText}. Give the total as ${totalText}, and ` +
+    `compute any figure in SQL over the whole result.`;
+  if (output.type === "d3") {
     return {
       ...rest,
       savedRows: saved,
       note:
-        `This ${figure} draws the first ${savedText} of ${totalText} ${unit}. ` +
-        `Its Show data table pages through every row. Give the total as ` +
-        `${totalText}, and compute any figure in SQL over the whole result.`,
+        `This chart draws only the first ${savedText} of ${totalText} rows. ` +
+        showData,
+    };
+  }
+  if (output.type === "geo") {
+    // A handle map is drawn as tiles, each re-running the query over the
+    // whole result, so it isn't limited to the saved rows.
+    return {
+      ...rest,
+      savedRows: saved,
+      note:
+        `The map draws the whole result (${totalText} features) as tiles ` +
+        `while the user pans and zooms; the first ${savedText} are saved. ` +
+        showData,
     };
   }
   return {
