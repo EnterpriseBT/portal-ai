@@ -1,13 +1,10 @@
 import { describe, it, expect } from "@jest/globals";
 
-import {
-  deriveVisualSummary,
-  visualSummary,
-} from "../../utils/visual-summary.util.js";
+import { deriveVisualSummary } from "../../utils/visual-summary.util.js";
 import { deriveVisualSummary as barrelDerive } from "../../utils/index.js";
 
-// #796: the fallback text alternative for a chart or map with no
-// agent-written summary. It states only counts and names we hold.
+// #796 / #1355: the text alternative for every chart and map. It states only
+// counts and names we hold.
 
 describe("deriveVisualSummary — chart", () => {
   it("names the title, the row count and the fields", () => {
@@ -135,26 +132,7 @@ describe("deriveVisualSummary — map", () => {
   });
 });
 
-describe("visualSummary", () => {
-  const input = {
-    kind: "chart" as const,
-    title: "T",
-    fields: ["a"],
-    count: 2,
-    countExact: true,
-  };
-
-  it("prefers the agent's summary, trimmed", () => {
-    expect(visualSummary("  Sales double in June. ", input)).toBe(
-      "Sales double in June."
-    );
-  });
-
-  it("falls back to the derived one when the summary is missing or blank", () => {
-    expect(visualSummary(undefined, input)).toBe("Chart: T. 2 rows; fields a.");
-    expect(visualSummary("   ", input)).toBe("Chart: T. 2 rows; fields a.");
-  });
-
+describe("visual summary exports", () => {
   it("is exported from the utils barrel", () => {
     expect(barrelDerive).toBe(deriveVisualSummary);
   });

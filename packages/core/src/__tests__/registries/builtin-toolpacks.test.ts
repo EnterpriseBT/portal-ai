@@ -278,19 +278,24 @@ describe("gis pack visualize_map colorBy.scale (#336)", () => {
   });
 });
 
-// #796 — both visualization tools require a text alternative, and every
-// example shows one.
-describe("visualization summary (#796)", () => {
+// #1355 — neither visualization tool takes an agent-written summary: the
+// web describes every chart and map from its data.
+describe("no agent-written summary (#1355)", () => {
   it.each(["visualize_d3", "visualize_map"])(
-    "%s requires a summary",
+    "%s has no summary property, requirement or example",
     (name) => {
       const tool = BUILTIN_TOOLPACKS.flatMap((p) => p.tools).find(
         (t) => t.name === name
       );
-      expect(tool!.parameterSchema.required).toContain("summary");
+      const schema = tool!.parameterSchema as {
+        properties: Record<string, unknown>;
+        required?: string[];
+      };
+      expect(schema.properties).not.toHaveProperty("summary");
+      expect(schema.required ?? []).not.toContain("summary");
       for (const example of tool!.examples ?? []) {
-        expect((example.input as Record<string, unknown>).summary).toEqual(
-          expect.any(String)
+        expect(example.input as Record<string, unknown>).not.toHaveProperty(
+          "summary"
         );
       }
     }
@@ -318,16 +323,11 @@ describe("visualize pack (#269)", () => {
     expect(pack!.tools[0].name).toBe("visualize_d3");
   });
 
-  it("visualize_d3 takes intent (sql + instruction + summary + optional title), not a program", () => {
+  it("visualize_d3 takes intent (sql + instruction + optional title), not a program", () => {
     const schema = tool!.parameterSchema;
     const props = schema.properties as Record<string, unknown>;
-    expect(Object.keys(props).sort()).toEqual([
-      "instruction",
-      "sql",
-      "summary",
-      "title",
-    ]);
-    expect(schema.required).toEqual(["sql", "instruction", "summary"]);
+    expect(Object.keys(props).sort()).toEqual(["instruction", "sql", "title"]);
+    expect(schema.required).toEqual(["sql", "instruction"]);
     // The agent supplies intent — never a program or a chart spec.
     expect(props.d3Program).toBeUndefined();
     expect(props.spec).toBeUndefined();

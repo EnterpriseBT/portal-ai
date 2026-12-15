@@ -6,9 +6,8 @@ import { Box, Button, Paper, Typography } from "@mui/material";
 export interface VisualFigureUIProps {
   kind: "chart" | "map";
   title?: string;
-  /** Already resolved through `visualSummary` (#796): the agent's text, or
-   *  the derived fallback. Shown under the header and read as the figure's
-   *  description. */
+  /** `deriveVisualSummary`'s text (#796, #1355), from the data the figure
+   *  draws. Shown under the header and read as the figure's description. */
   summary: string;
   /** The widget's freshness bar. */
   header: React.ReactNode;

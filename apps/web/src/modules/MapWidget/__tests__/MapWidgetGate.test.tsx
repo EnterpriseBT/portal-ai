@@ -101,6 +101,40 @@ describe("MapWidgetGate height (#1212)", () => {
     );
   });
 
+  // #796 / #1355: the placeholder announces the map from its data, never
+  // from a stored agent summary.
+  it("describes the placeholder from its data, ignoring a stored summary", () => {
+    mockInView = false;
+    render(
+      <MapWidgetGate
+        content={
+          {
+            type: "geo",
+            title: "Sites",
+            summary: "Three sites.",
+            spec: {
+              layers: [
+                {
+                  kind: "points",
+                  source: { latColumn: "lat", lngColumn: "lng" },
+                },
+              ],
+            },
+            rows: [
+              { lat: 1, lng: 2 },
+              { lat: 3, lng: 4 },
+            ],
+          } as unknown as GeoBlockContent
+        }
+      />
+    );
+    expect(
+      screen.getByRole("figure", { name: "Sites" })
+    ).toHaveAccessibleDescription(
+      "Map: Sites. 2 features in 1 layer (points)."
+    );
+  });
+
   it("has no axe violations as an offscreen placeholder", async () => {
     mockInView = false;
     const { container } = render(<MapWidgetGate content={content} />);

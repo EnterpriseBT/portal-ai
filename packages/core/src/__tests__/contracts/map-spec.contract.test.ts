@@ -354,6 +354,19 @@ describe("Geo block content", () => {
     expect(res.success).toBe(true);
   });
 
+  // #1355: an inline block carries its row count for the agent.
+  it("keeps rowCount on an inline block and refuses a negative one", () => {
+    const parsed = GeoInlineContentSchema.parse({
+      spec,
+      rows: [],
+      rowCount: 0,
+    });
+    expect(parsed.rowCount).toBe(0);
+    expect(
+      GeoInlineContentSchema.safeParse({ spec, rows: [], rowCount: -1 }).success
+    ).toBe(false);
+  });
+
   it("keeps the #796 summary and still parses without one", () => {
     const summary = "Most parcels are residential.";
     expect(
@@ -365,6 +378,18 @@ describe("Geo block content", () => {
     expect(GeoInlineContentSchema.safeParse({ spec, rows: [] }).success).toBe(
       true
     );
+  });
+  // #1355: nothing reads it, so a malformed stored value can't break a map.
+  it("parses a block whose stored summary isn't a string", () => {
+    for (const summary of [{ x: 1 }, 12345, null]) {
+      expect(
+        GeoBlockContentSchema.safeParse({ spec, rows: [], summary }).success
+      ).toBe(true);
+      expect(
+        GeoBlockContentSchema.safeParse({ spec, ...handleEnvelope, summary })
+          .success
+      ).toBe(true);
+    }
   });
 });
 

@@ -121,8 +121,9 @@ describe("D3WidgetGate (#271)", () => {
     expect(pageMutate).not.toHaveBeenCalled();
   });
 
-  // #796: an offscreen chart still announces what it is.
-  it("keeps the placeholder a named, described figure", () => {
+  // #796 / #1355: an offscreen chart still announces what it is, from its
+  // data, never from a stored agent summary.
+  it("describes the placeholder from its data, ignoring a stored summary", () => {
     mockInView = false;
     render(
       <D3WidgetGate
@@ -131,7 +132,7 @@ describe("D3WidgetGate (#271)", () => {
     );
     expect(
       screen.getByRole("figure", { name: "Sales" })
-    ).toHaveAccessibleDescription("Sales double.");
+    ).toHaveAccessibleDescription("Chart: Sales. 5,000 rows; fields x.");
   });
 
   it("derives the placeholder's description when the block has no summary", () => {

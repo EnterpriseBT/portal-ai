@@ -45,7 +45,7 @@ describe("visualize_d3 colour rejection log (#1022)", () => {
       built as unknown as {
         execute: (a: Record<string, string>) => Promise<unknown>;
       }
-    ).execute({ sql: "s", instruction: "i", summary: "One point." });
+    ).execute({ sql: "s", instruction: "i" });
 
     // The AI service's own ai.usage lines go through the same mocked
     // logger; this test pins only the colour-rejection line.

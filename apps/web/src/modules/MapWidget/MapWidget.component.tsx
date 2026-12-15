@@ -23,7 +23,7 @@ import {
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
 import { WidgetFreshnessBar } from "@portalai/core";
-import { partialDataNote, visualSummary } from "@portalai/core/utils";
+import { partialDataNote, deriveVisualSummary } from "@portalai/core/utils";
 import { PartialDataNotice, StatusMessage, THEME_MAP } from "@portalai/core/ui";
 
 import { useAuth } from "../../providers/Auth.provider";
@@ -130,7 +130,7 @@ export interface MapWidgetUIProps {
    *  theme's `palette.dataViz`; without them, the brand theme's for `mode`. */
   colours?: MapColours;
   title?: string;
-  /** Text alternative (#796), resolved through `visualSummary`. */
+  /** Text alternative (#796), resolved through `deriveVisualSummary`. */
   summary: string;
   /** The data alternative (#796), behind "Show data". The container builds
    *  it; it's offered in every state, an error included. */
@@ -1182,7 +1182,8 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
   // Large result → vector tiles keyed to the block's own persisted ref.
   const tileTemplate = isHandle ? tilePath(blockRef) : null;
 
-  // #796: the agent's summary, or one derived from the data the map draws.
+  // #796 / #1355: described from the data the map draws, never a stored
+  // agent summary.
   // A tiled map with no envelope (a tiled pin) and a pin before its first
   // delivery have no count to state.
   const handle =
@@ -1194,8 +1195,7 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
   const countKnown =
     handle != null ||
     (!isHandle && !awaitingRead && (fresh != null || blockRef?.kind !== "pin"));
-  const summary = visualSummary(
-    parsedContent.summary,
+  const summary = deriveVisualSummary(
     toSummaryInput({
       kind: "map",
       title: parsedContent.title,

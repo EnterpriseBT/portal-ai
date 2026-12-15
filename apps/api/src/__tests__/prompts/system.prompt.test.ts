@@ -582,8 +582,9 @@ describe("buildSystemPrompt — tool-caller role (#146)", () => {
   });
 });
 
-// #796: every chart and map carries a summary for a reader who can't see it.
-describe("buildSystemPrompt — visualization summaries (#796)", () => {
+// #1355: the agent writes no chart or map caption; the web derives it from
+// the data, so the guidance no longer asks for a summary.
+describe("buildSystemPrompt — no visualization summaries (#1355)", () => {
   const section = (prompt: string, heading: string) => {
     const start = prompt.indexOf(heading);
     const next = prompt.indexOf("\n### ", start + heading.length);
@@ -593,15 +594,13 @@ describe("buildSystemPrompt — visualization summaries (#796)", () => {
   it.each([
     ["visualize", "### Charting", "visualize_d3"],
     ["gis", "### Mapping", "visualize_map"],
-  ])("the %s guidance asks for a summary", (pack, heading, tool) => {
+  ])("the %s guidance asks for no summary", (pack, heading, tool) => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["data_query", pack] })
     );
     const text = section(prompt, heading);
     expect(text).toContain(tool);
-    expect(text).toContain("`summary`");
-    expect(text).toMatch(/can't see it/);
-    expect(text).toMatch(/not the colou?rs/i);
+    expect(text).not.toContain("`summary`");
   });
 });
 

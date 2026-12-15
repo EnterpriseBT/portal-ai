@@ -9,7 +9,7 @@ import React, {
 import { Box } from "@mui/material";
 
 import { GeoBlockContentSchema } from "@portalai/core/contracts";
-import { visualSummary } from "@portalai/core/utils";
+import { deriveVisualSummary } from "@portalai/core/utils";
 import { StatusMessage } from "@portalai/core/ui";
 
 import { useInView } from "../../utils/use-in-view.util";
@@ -126,8 +126,7 @@ export const MapWidgetGate: React.FC<MapWidgetGateProps> = ({
     const liveOnly = blockRef != null;
     return {
       title: block.title,
-      summary: visualSummary(
-        block.summary,
+      summary: deriveVisualSummary(
         toSummaryInput({
           kind: "map",
           title: block.title,

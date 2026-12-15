@@ -28,7 +28,7 @@ export interface SummaryData {
 }
 
 /**
- * The input `visualSummary` needs (#796), from whatever data a widget holds.
+ * The input `deriveVisualSummary` needs (#796), from whatever data a widget holds.
  * With neither rows nor a handle (a pin before its first delivery, a tiled
  * pin) the count is unknown, so the derived summary names the visual only.
  */

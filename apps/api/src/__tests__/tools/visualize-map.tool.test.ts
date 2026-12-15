@@ -41,8 +41,6 @@ type ExecArgs = {
   summary?: string;
 };
 
-const SUMMARY = "Parcels by class; most are residential.";
-
 function buildTool(
   deps: VisualizeMapDeps
 ): (args: ExecArgs) => Promise<Record<string, unknown>> {
@@ -57,7 +55,7 @@ function buildTool(
       built as unknown as {
         execute: (a: ExecArgs) => Promise<Record<string, unknown>>;
       }
-    ).execute({ summary: SUMMARY, ...args });
+    ).execute(args);
 }
 
 describe("VisualizeMapTool.execute (#314)", () => {
@@ -80,6 +78,8 @@ describe("VisualizeMapTool.execute (#314)", () => {
       expect.anything()
     );
     expect(out.rows).toHaveLength(2);
+    // #1355: the agent reads the count from a field, not from a caption.
+    expect(out.rowCount).toBe(2);
     expect(out.queryHandle).toBeUndefined();
     // spec is the parsed MapSpec (defaults applied).
     expect((out.spec as { layers: unknown[] }).layers).toHaveLength(1);
@@ -542,32 +542,37 @@ describe("VisualizeMapTool input limits", () => {
 });
 
 // #796: every map carries an agent-written text alternative.
-describe("VisualizeMapTool summary (#796)", () => {
-  const summaryIssues = (input: Record<string, unknown>) =>
-    (
-      new VisualizeMapTool().schema.safeParse({ sql: "SELECT 1", ...input })
-        .error?.issues ?? []
-    )
-      .filter((i) => i.path[0] === "summary")
-      .map((i) => i.message);
+// #1355: the agent writes no caption; the web describes the map from its data.
+describe("VisualizeMapTool has no agent-written summary (#1355)", () => {
+  const schema = () => new VisualizeMapTool().schema;
 
-  it("refuses a missing or blank summary, and one over 2000 characters", () => {
-    expect(summaryIssues({})).toHaveLength(1);
-    expect(summaryIssues({ summary: "   " })).toEqual(["Summary is required"]);
-    expect(summaryIssues({ summary: "s".repeat(2001) })).toEqual([
-      "Summary must be 2000 characters or fewer",
-    ]);
+  it("accepts an input without a summary", () => {
+    expect(
+      schema().safeParse({ sql: "SELECT 1", spec: validSpec }).success
+    ).toBe(true);
   });
 
-  it("puts the summary on the inline block", async () => {
+  it("drops a stray summary instead of refusing the map", async () => {
+    const parsed = schema().safeParse({
+      sql: "SELECT 1",
+      spec: validSpec,
+      summary: "1,320 cities.",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty("summary");
     const exec = buildTool({
       resolveSqlDelivery: jest.fn(async () => inlineDelivery) as never,
     });
-    const out = await exec({ sql: "SELECT lat, lng FROM t", spec: validSpec });
-    expect(out).toMatchObject({ type: "geo", summary: SUMMARY });
+    const inline = await exec({
+      sql: "SELECT lat, lng FROM t",
+      spec: validSpec,
+      summary: "1,320 cities.",
+    } as never);
+    expect(inline.type).toBe("geo");
+    expect(inline).not.toHaveProperty("summary");
   });
 
-  it("puts the summary on the handle block", async () => {
+  it("puts no summary on the handle block", async () => {
     const exec = buildTool({
       resolveSqlDelivery: jest.fn(async () => handleDelivery) as never,
       sqlQuery: jest.fn(async () => ({ rows: [] })) as never,
@@ -578,7 +583,14 @@ describe("VisualizeMapTool summary (#796)", () => {
         layers: [{ kind: "polygons", source: { geometryColumn: "geom" } }],
       },
     });
-    expect(out).toMatchObject({ type: "geo", summary: SUMMARY });
+    expect(out.type).toBe("geo");
+    expect(out).not.toHaveProperty("summary");
+  });
+
+  it("names no summary in its description or input schema", () => {
+    const tool = new VisualizeMapTool();
+    expect(tool.description).not.toMatch(/summary/i);
+    expect(Object.keys(tool.schema.shape)).not.toContain("summary");
   });
 });
 

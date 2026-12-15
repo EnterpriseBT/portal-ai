@@ -181,6 +181,45 @@ describe("summary (#796)", () => {
   it("is optional, so a pre-#796 block still parses", () => {
     expect(D3InlineContentSchema.safeParse(inlineContent).success).toBe(true);
   });
+
+  // #1355: nothing reads it, so a malformed stored value can't break a chart.
+  it("parses a block whose stored summary isn't a string", () => {
+    for (const summary of [{ x: 1 }, 12345, null]) {
+      expect(
+        D3BlockContentSchema.safeParse({ ...inlineContent, summary }).success
+      ).toBe(true);
+      expect(
+        D3BlockContentSchema.safeParse({ ...handleContent, summary }).success
+      ).toBe(true);
+    }
+  });
+});
+
+// #1355: an inline block carries its row count, so the agent reads a count
+// from a field; older inline blocks and stored summaries still parse.
+describe("inline rowCount (#1355)", () => {
+  it("keeps rowCount on an inline block", () => {
+    const parsed = D3InlineContentSchema.parse({
+      ...inlineContent,
+      rowCount: 2,
+    });
+    expect(parsed.rowCount).toBe(2);
+  });
+
+  it("refuses a negative or fractional rowCount", () => {
+    for (const rowCount of [-1, 1.5]) {
+      expect(
+        D3InlineContentSchema.safeParse({ ...inlineContent, rowCount }).success
+      ).toBe(false);
+    }
+  });
+
+  it("still parses a block without rowCount but with a stored summary", () => {
+    expect(
+      D3BlockContentSchema.safeParse({ ...inlineContent, summary: "Old." })
+        .success
+    ).toBe(true);
+  });
 });
 
 // ── Barrel exports (contracts/index.ts) ──────────────────────────────

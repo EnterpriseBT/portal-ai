@@ -369,13 +369,6 @@ export const PACK_PROMPT_SECTIONS: Record<
           "categories, say how many series it should show."
       );
       lines.push("");
-      lines.push(
-        "Always pass a `summary`: one to three sentences for someone who " +
-          "can't see it, saying what the chart shows and its main takeaway " +
-          "with the key values, not the colours. It is read aloud to " +
-          "screen-reader users and shown under the chart."
-      );
-      lines.push("");
       // #1320: the codegen prompt makes every chart interactive.
       lines.push(
         "Charts come back interactive (tooltips, keyboard focus, " +
@@ -421,13 +414,6 @@ export const PACK_PROMPT_SECTIONS: Record<
           "hexbins, label points, service-radius rings) is derived **upstream " +
           "in SQL** with `ST_*` (`ST_MakeLine`, `ST_HexagonGrid`, " +
           "`ST_Centroid`, `ST_Buffer`), then fed to `visualize_map`."
-      );
-      lines.push("");
-      lines.push(
-        "Always pass a `summary`: one to three sentences for someone who " +
-          "can't see it, saying what the map shows and its main takeaway " +
-          "with the key values, not the colours. It is read aloud to " +
-          "screen-reader users and shown under the map."
       );
       lines.push("");
       lines.push(...geocodingGuidance(ctx));

@@ -117,8 +117,8 @@ describe("PortalResultPinService.materialize", () => {
     });
   });
 
-  // #796 smoke: a pin keeps the agent's text alternative, so the pinned
-  // chart or map reads the same as it did in the session.
+  // #1355: a pin drops an old block's agent-written summary: it was written
+  // before the query ran, and the web describes the figure from its data.
   it.each<["d3" | "geo", Record<string, unknown>]>([
     ["d3", { program: "api.d3;", title: "Sales" }],
     [
@@ -129,7 +129,7 @@ describe("PortalResultPinService.materialize", () => {
         },
       },
     ],
-  ])("keeps a %s block's summary", async (type, recipe) => {
+  ])("drops a %s block's summary", async (type, recipe) => {
     const result = await PortalResultPinService.materialize(
       type,
       {
@@ -140,7 +140,7 @@ describe("PortalResultPinService.materialize", () => {
       },
       SCOPE
     );
-    expect(result.content).toMatchObject({ summary: "Sales double in June." });
+    expect(result.content).not.toHaveProperty("summary");
   });
 
   it("keeps a map's spec, and marks a handle-backed map tiled", async () => {
