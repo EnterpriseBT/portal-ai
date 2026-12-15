@@ -13,8 +13,24 @@ describe("formatWait (#1310)", () => {
     [119 * 60_000, "about 119 minutes"],
     [120 * 60_000, "about 2 hours"],
     [200 * 60_000, "about 3 hours"],
+    [48 * 3_600_000, "about 48 hours"],
+    [49 * 3_600_000, "more than a day"],
+    [Number.MAX_SAFE_INTEGER, "more than a day"],
+    [Infinity, "more than a day"],
   ])("%d ms reads %s", (ms, text) => {
     expect(formatWait(ms)).toBe(text);
+  });
+});
+
+// Adversarial walk: a 400-digit Retry-After parses to Infinity, which read
+// "about Infinity hours".
+describe("a Retry-After too large to be a number (#1310)", () => {
+  it("never prints Infinity or NaN", () => {
+    const message = rateLimitMessage({ retryAfterMs: Infinity });
+    expect(message).toBe(
+      "The API's request limit was reached. It asked to wait more than a day before trying again. If a full sync needs more requests than the API allows in that time, set a lower Max pages on the endpoint."
+    );
+    expect(message).not.toMatch(/Infinity|NaN/);
   });
 });
 

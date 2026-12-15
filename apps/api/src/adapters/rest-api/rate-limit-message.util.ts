@@ -11,7 +11,10 @@ export function formatWait(ms: number): string {
   if (ms < 90_000) return "about a minute";
   const minutes = Math.ceil(ms / 60_000);
   if (minutes < 120) return `about ${minutes} minutes`;
-  return `about ${Math.round(minutes / 60)} hours`;
+  const hours = Math.round(minutes / 60);
+  // The upstream's header can be any digits; a 400-digit one is Infinity.
+  if (!Number.isFinite(hours) || hours > 48) return "more than a day";
+  return `about ${hours} hours`;
 }
 
 const LOWER_MAX_PAGES = "set a lower Max pages on the endpoint";

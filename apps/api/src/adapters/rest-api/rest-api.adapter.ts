@@ -62,6 +62,7 @@ import {
   fetchOnePage,
   streamFetchOnePage,
 } from "./fetch-first-page.util.js";
+import { INTERACTIVE_RETRY_POLICY } from "./retry.util.js";
 import {
   inferColumns,
   MAX_RECORDS_SCANNED,
@@ -648,7 +649,8 @@ async function syncOneEndpoint(
         // #1164 code review: a page/offset strategy only learns its end from
         // the next page, so an upstream that ends exactly at the limit still
         // offers one. Peek it; an empty page means nothing was cut short.
-        // A peek that fails leaves the run truncated (it reaps less).
+        // A peek that fails leaves the run truncated (it reaps less), so it
+        // never waits out a rate limit (#1310).
         if (budget.stoppedAtLimitBoundary) {
           const peek = await fetchOnePage(
             endpoint,
@@ -656,7 +658,8 @@ async function syncOneEndpoint(
             auth,
             credentials,
             pagination,
-            next.value
+            next.value,
+            { retryPolicy: INTERACTIVE_RETRY_POLICY }
           ).catch(() => null);
           if (peek && peek.records.length === 0) budget.reachedEnd();
         }
