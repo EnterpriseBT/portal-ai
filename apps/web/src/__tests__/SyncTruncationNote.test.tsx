@@ -26,13 +26,13 @@ const records: SyncTruncation = {
 };
 
 describe("SyncTruncationNoteUI (#1164)", () => {
-  it("names a page limit with the records imported, and has no axe violations", async () => {
+  it("names a page limit with the records fetched, and has no axe violations", async () => {
     const { container } = render(
       <SyncTruncationNoteUI truncations={[pages]} />
     );
     expect(
       screen.getByText(
-        "Issues: stopped at the 50-page limit, 5,000 records imported."
+        "Issues: stopped at the 50-page limit, 5,000 records fetched."
       )
     ).toBeInTheDocument();
     await expectNoAxeViolations(container);
@@ -62,7 +62,7 @@ describe("SyncTruncationNoteUI (#1164)", () => {
     );
     expect(
       screen.getByText(
-        "Feed: stopped at the platform's 1,000-page limit before reaching its record limit, 38,337 records imported."
+        "Feed: stopped at the platform's 1,000-page limit before reaching its record limit, 38,337 records fetched."
       )
     ).toBeInTheDocument();
   });
@@ -75,7 +75,7 @@ describe("SyncTruncationNoteUI (#1164)", () => {
         pagesFetched: 1,
         recordsImported: 1,
       })
-    ).toBe("Issues: stopped at the 1-page limit, 1 record imported.");
+    ).toBe("Issues: stopped at the 1-page limit, 1 record fetched.");
     expect(formatSyncTruncation({ ...pages, entityLabel: " " })).toMatch(
       /^An endpoint: stopped/
     );

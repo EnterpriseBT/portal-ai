@@ -1,7 +1,7 @@
 /**
  * Which API connector endpoints stopped at a sync limit (#1164): one line
  * per endpoint, e.g. "Issues: stopped at the 50-page limit, 5,000 records
- * imported." Shown in the live sync feedback and on the connector page.
+ * fetched." Shown in the live sync feedback and on the connector page.
  * Each truncation carries its endpoint's label from the sync, so the note
  * needs no lookup. Pure UI; it announces nothing itself (its host decides).
  */
@@ -20,7 +20,8 @@ const count = (n: number) => n.toLocaleString("en-US");
 /** The sentence for one truncated endpoint. */
 export function formatSyncTruncation(t: SyncTruncation): string {
   const label = t.entityLabel.trim() || "An endpoint";
-  const records = `${count(t.recordsImported)} ${t.recordsImported === 1 ? "record" : "records"} imported`;
+  // #1308: fetched, not imported: rows sharing an ID are merged on write.
+  const records = `${count(t.recordsImported)} ${t.recordsImported === 1 ? "record" : "records"} fetched`;
   switch (t.limit) {
     case "maxPages":
       return `${label}: stopped at the ${count(t.value)}-page limit, ${records}.`;

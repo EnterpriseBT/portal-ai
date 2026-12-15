@@ -12,6 +12,7 @@ import { JobModel } from "@portalai/core/models";
 import type {
   JobProgressDetail,
   JobStatus,
+  RepeatedSourceIds,
   SyncTruncation,
 } from "@portalai/core/models";
 
@@ -20,10 +21,17 @@ import type { ReplayWarning } from "@portalai/core/contracts";
 import type { SyncRecordCounts } from "../utils/use-connector-instance-sync.util";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { formatReplayWarning } from "../utils/replay-warning.util";
+import { SyncRepeatedIdsNoteUI } from "./SyncRepeatedIdsNote.component";
 import { SyncTruncationNoteUI } from "./SyncTruncationNote.component";
 
 /** #1009: how many regions the warning names before "+N more". */
 const SHOWN_REPLAY_WARNINGS = 3;
+
+/** The tally, naming repeated IDs (#1308) only when the sync had some. */
+function formatRecordCounts(c: SyncRecordCounts): string {
+  const tally = `${c.created} added, ${c.updated} updated, ${c.unchanged} unchanged, ${c.deleted} removed`;
+  return c.repeated ? `${tally}, ${c.repeated} repeated` : tally;
+}
 
 export interface ConnectorInstanceSyncFeedbackUIProps {
   /** Live job status from the SSE stream. */
@@ -62,6 +70,9 @@ export interface ConnectorInstanceSyncFeedbackUIProps {
   /** #1164: API endpoints that stopped at a sync limit. The sync still
    *  succeeded; the success names which endpoints stopped early. */
   truncations?: SyncTruncation[] | null;
+  /** #1308: API endpoints whose ID field repeated. Rows sharing an ID were
+   *  merged, so the success renders as a warning naming them. */
+  repeatedSourceIds?: RepeatedSourceIds[] | null;
 }
 
 /**
@@ -104,8 +115,10 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   replayWarningsOmitted = 0,
   editLayoutPlanLink,
   truncations,
+  repeatedSourceIds,
 }: ConnectorInstanceSyncFeedbackUIProps) => {
   const isLive = jobStatus !== null && !JobModel.isTerminalStatus(jobStatus);
+  const hasRepeats = !!repeatedSourceIds && repeatedSourceIds.length > 0;
   const open = isLive || recordCounts !== null || errorMessage !== null;
 
   // Snackbar requires exactly one child; pick the active phase.
@@ -184,8 +197,7 @@ export const ConnectorInstanceSyncFeedbackUI = ({
           ))}
           {more > 0 && <Typography variant="body2">+{more} more</Typography>}
           <Typography variant="body2">
-            {recordCounts.created} added, {recordCounts.updated} updated,{" "}
-            {recordCounts.unchanged} unchanged, {recordCounts.deleted} removed
+            {formatRecordCounts(recordCounts)}
           </Typography>
         </Stack>
       </Alert>
@@ -193,19 +205,21 @@ export const ConnectorInstanceSyncFeedbackUI = ({
   } else if (recordCounts) {
     body = (
       <Alert
-        severity="success"
+        // #1308: merged rows are something to read, so not a plain success.
+        severity={hasRepeats ? "warning" : "success"}
         variant="filled"
         onClose={onDismissResult}
-        sx={{ minWidth: 320 }}
+        sx={hasRepeats ? { minWidth: 320, maxWidth: 480 } : { minWidth: 320 }}
       >
         <Stack spacing={0.5}>
           <Typography variant="body2">
-            Sync complete: {recordCounts.created} added, {recordCounts.updated}{" "}
-            updated, {recordCounts.unchanged} unchanged, {recordCounts.deleted}{" "}
-            removed
+            Sync complete: {formatRecordCounts(recordCounts)}
           </Typography>
           {truncations && truncations.length > 0 ? (
             <SyncTruncationNoteUI truncations={truncations} />
+          ) : null}
+          {hasRepeats ? (
+            <SyncRepeatedIdsNoteUI repeatedSourceIds={repeatedSourceIds} />
           ) : null}
         </Stack>
       </Alert>

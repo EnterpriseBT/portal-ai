@@ -75,3 +75,26 @@ export const Truncated: Story = {
     ],
   },
 };
+
+/** #1308: rows sharing an ID were merged; the summary says how many and why. */
+export const RepeatedIds: Story = {
+  name: "Sync complete, rows with repeated IDs merged (#1308)",
+  args: {
+    recordCounts: {
+      created: 8659,
+      updated: 0,
+      unchanged: 0,
+      deleted: 0,
+      repeated: 16341,
+    },
+    repeatedSourceIds: [
+      {
+        connectorEntityId: "e1",
+        entityLabel: "Asteroids",
+        idField: "id",
+        repeated: 16341,
+        fetched: 25000,
+      },
+    ],
+  },
+};
