@@ -168,6 +168,68 @@ describe("toModelView of a capped query handle (#1267)", () => {
     expect(view.note).toContain("Give the total as more than 100,000");
   });
 
+  // #1357: a capped chart or map reached the agent with the raw 100,001
+  // ("rendered on a sample of 100,001"), or as covering every row.
+  it("gives a capped chart the drawn count and the total", () => {
+    const view = toModelView(
+      envelope({ type: "d3", program: "return;", title: "T" })
+    ) as Record<string, unknown>;
+    expect(view.rowCount).toBeUndefined();
+    expect(view.savedRows).toBe(100_000);
+    expect(view.program).toBe("return;");
+    expect(view.note).toBe(
+      "This chart draws only the first 100,000 of 120,000 rows. Its Show " +
+        "data table pages through every row, and says so if it can't go past " +
+        "the saved 100,000. Give the total as 120,000, and compute any " +
+        "figure in SQL over the whole result."
+    );
+    expect(JSON.stringify(view)).not.toContain("100,001");
+    expect(JSON.stringify(view)).not.toContain("100001");
+  });
+
+  it("tells the agent a capped map draws every feature through its tiles", () => {
+    const view = toModelView(
+      envelope({ type: "geo", spec: { layers: [] } })
+    ) as Record<string, unknown>;
+    expect(view.rowCount).toBeUndefined();
+    expect(view.savedRows).toBe(100_000);
+    expect(view.note).toBe(
+      "The map draws the whole result (120,000 features) as tiles while " +
+        "the user pans and zooms; the first 100,000 are saved. Its Show data " +
+        "table pages through every row, and says so if it can't go past the " +
+        "saved 100,000. Give the total as 120,000, and compute any figure in " +
+        "SQL over the whole result."
+    );
+    expect(JSON.stringify(view)).not.toContain("100001");
+  });
+
+  it("says 'at least' and 'more than' for a chart too", () => {
+    const atLeast = toModelView(
+      envelope({ type: "d3", matchedCountExact: false })
+    ) as Record<string, unknown>;
+    expect(atLeast.note).toContain(
+      "This chart draws only the first 100,000 of at least 120,000 rows."
+    );
+    const moreThan = toModelView(
+      envelope({ type: "d3", matchedCount: 100_001, matchedCountExact: false })
+    ) as Record<string, unknown>;
+    expect(moreThan.note).toContain(
+      "This chart draws only the first 100,000 of more than 100,000 rows."
+    );
+  });
+
+  it("leaves an uncapped chart handle and an inline chart unchanged", () => {
+    const uncapped = envelope({ type: "d3", rowCount: 500, truncated: false });
+    expect(toModelView(uncapped)).toBe(uncapped);
+    const inline = {
+      type: "d3",
+      program: "return;",
+      rows: [{ a: 1 }],
+      rowCount: 1,
+    };
+    expect(toModelView(inline)).toBe(inline);
+  });
+
   it("leaves a result that isn't a data-table unchanged", () => {
     const other = envelope({ type: "custom", rowCount: 500 });
     expect(toModelView(other)).toBe(other);

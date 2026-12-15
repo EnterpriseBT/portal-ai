@@ -68,12 +68,19 @@ function sampleOf(rows: unknown[]): Record<string, unknown>[] {
  * cap ("capped at 100,001 rows displayed"), so the model gets the saved count
  * and a sentence it can repeat: the total, that the table pages every row and
  * what a chart draws. Prefer a field the agent echoes over prose it may misread.
+ *
+ * #1357: a capped chart or map is a handle too, and the agent quoted its
+ * 100,001 ("rendered on a sample of 100,001") or said it covered every row,
+ * so it gets the same view with a sentence about what the figure draws.
  */
+/** Results that stage their rows in a query handle. */
+const CAPPED_HANDLE_TYPES = new Set(["data-table", "d3", "geo"]);
+
 function cappedHandleView(
   output: Record<string, unknown>
 ): Record<string, unknown> | null {
   if (
-    output.type !== "data-table" ||
+    !CAPPED_HANDLE_TYPES.has(output.type as string) ||
     output.truncated !== true ||
     typeof output.queryHandle !== "string" ||
     typeof output.rowCount !== "number"
@@ -86,6 +93,33 @@ function cappedHandleView(
       typeof output.matchedCount === "number" ? output.matchedCount : null,
     matchedCountExact: output.matchedCountExact === true,
   });
+  // The Show data table, like the table widget, pages on past the saved rows
+  // when it can re-run the query, and says so when it can't.
+  const showData =
+    `Its Show data table pages through every row, and says so if it can't ` +
+    `go past the saved ${savedText}. Give the total as ${totalText}, and ` +
+    `compute any figure in SQL over the whole result.`;
+  if (output.type === "d3") {
+    return {
+      ...rest,
+      savedRows: saved,
+      note:
+        `This chart draws only the first ${savedText} of ${totalText} rows. ` +
+        showData,
+    };
+  }
+  if (output.type === "geo") {
+    // A handle map is drawn as tiles, each re-running the query over the
+    // whole result, so it isn't limited to the saved rows.
+    return {
+      ...rest,
+      savedRows: saved,
+      note:
+        `The map draws the whole result (${totalText} features) as tiles ` +
+        `while the user pans and zooms; the first ${savedText} are saved. ` +
+        showData,
+    };
+  }
   return {
     ...rest,
     savedRows: saved,
