@@ -659,7 +659,13 @@ export class EntityRecordsRepository extends Repository<
     Array<
       Pick<
         EntityRecordSelect,
-        "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt"
+        | "id"
+        | "sourceId"
+        | "checksum"
+        | "created"
+        | "createdBy"
+        | "syncedAt"
+        | "updated"
       >
     >
   > {
@@ -667,7 +673,13 @@ export class EntityRecordsRepository extends Repository<
     const out: Array<
       Pick<
         EntityRecordSelect,
-        "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt"
+        | "id"
+        | "sourceId"
+        | "checksum"
+        | "created"
+        | "createdBy"
+        | "syncedAt"
+        | "updated"
       >
     > = [];
     for (let i = 0; i < sourceIds.length; i += BULK_CHUNK_SIZE) {
@@ -681,6 +693,8 @@ export class EntityRecordsRepository extends Repository<
           createdBy: entityRecords.createdBy,
           // #1308: a row this run already wrote carries its runStartedAt.
           syncedAt: entityRecords.syncedAt,
+          // #1308: a row this run only re-stamped has an older (or no) updated.
+          updated: entityRecords.updated,
         })
         .from(this.table)
         .where(
@@ -700,6 +714,7 @@ export class EntityRecordsRepository extends Repository<
             | "created"
             | "createdBy"
             | "syncedAt"
+            | "updated"
           >
         );
       }

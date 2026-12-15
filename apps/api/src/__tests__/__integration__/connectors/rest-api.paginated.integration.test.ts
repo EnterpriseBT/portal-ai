@@ -345,7 +345,7 @@ describe("REST API connector — a 429 with no Retry-After (#1310)", () => {
 // #1308: a page past the first write batch (1,000 rows) repeats ids the run
 // already wrote. They count as repeated, not updated, and the last row wins.
 describe("REST API connector — ids repeated within a sync (#1308)", () => {
-  function repeatingUpstream(late: string) {
+  function repeatingUpstream(late: string, lateR1 = "early") {
     const fetchMock = jest.fn<typeof fetch>(async (input) => {
       const cursor = new URL(String(input)).searchParams.get("cursor");
       if (!cursor) {
@@ -358,7 +358,7 @@ describe("REST API connector — ids repeated within a sync (#1308)", () => {
       return jsonResponse({
         items: [
           { id: "r0", v: late },
-          { id: "r1", v: "early" },
+          { id: "r1", v: lateR1 },
         ],
         meta: { next: null },
       });
@@ -431,6 +431,24 @@ describe("REST API connector — ids repeated within a sync (#1308)", () => {
       repeated: 2,
     });
     expect(await activeRecords(entityId)).toHaveLength(1_000);
+
+    // A third run where page 2 changes r1, which page 1 left unchanged: the
+    // stored record changed, so it counts as updated, not unchanged.
+    repeatingUpstream("late", "changed");
+    const third = await restApiAdapter.syncInstance!(
+      (await loadInstance()) as never,
+      userId
+    );
+    expect(third.recordCounts).toEqual({
+      created: 0,
+      updated: 2,
+      unchanged: 998,
+      deleted: 0,
+      repeated: 2,
+    });
+    expect(
+      (await activeRecords(entityId)).find((r) => r.sourceId === "r1")?.data
+    ).toMatchObject({ v: "changed" });
   });
 });
 

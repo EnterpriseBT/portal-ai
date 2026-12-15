@@ -63,7 +63,7 @@ Both are exported from the models barrel.
 
 ### API — `apps/api/src/db/repositories/entity-records.repository.ts`
 
-`findBySourceIdsForSync` selects and returns `syncedAt` too. The return type becomes `Pick<EntityRecordSelect, "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt">`.
+`findBySourceIdsForSync` selects and returns `syncedAt` too. The return type becomes `Pick<EntityRecordSelect, "id" | "sourceId" | "checksum" | "created" | "createdBy" | "syncedAt" | "updated">`. `updated` tells the writer whether this run rewrote a row or only re-stamped it (code review).
 
 ### API — `apps/api/src/adapters/rest-api/rest-api.adapter.ts`
 
@@ -74,7 +74,7 @@ Both are exported from the models barrel.
   - The log line `rest-api.sync.duplicate-source-ids` stays.
   - The doc comment is corrected: a repeat across batches is counted by `flush()`.
 - **`flush()` classification**, in order, for each row `p` of the deduplicated batch, with `prior` = the stored row for `p.sourceId`:
-  1. `prior && prior.syncedAt === ctx.runStartedAt` → `repeated++`. If `prior.checksum !== p.checksum`, upsert `p` (last wins) and mirror it. If the checksum matches, skip it.
+  1. `prior && prior.syncedAt === ctx.runStartedAt` → `repeated++`. If `prior.checksum !== p.checksum`, upsert `p` (last wins) and mirror it, and if `(prior.updated ?? 0) < ctx.runStartedAt` (an earlier batch counted it `unchanged` and only re-stamped it) move one count from `unchanged` to `updated`, since the stored record changed. If the checksum matches, skip it.
   2. `prior && prior.checksum === p.checksum` → `unchanged++` (as today).
   3. Otherwise → upsert, then `updated++` if there's a prior, else `created++` (as today).
 - **Run aggregation** (`:320-334`) sums `totalRepeated`, and for each endpoint with `repeated > 0` and a non-empty `endpoint.config.idField` pushes `{ connectorEntityId, entityLabel, idField, repeated, fetched }`. The synthetic-id path can't repeat.
@@ -150,6 +150,7 @@ Run per package with `npm run test:unit` / `npm run test:integration` (never raw
   - An identical repeat → `repeated 1`, `unchanged 0`, no upsert and no `bulkUpdateSyncedAt` for it.
 - A prior from an earlier sync (`syncedAt < runStartedAt`) still counts as `updated` / `unchanged`.
 - A row that was `unchanged` earlier in this run (its `syncedAt` bumped), then repeated in a later batch → `repeated`.
+- The same, but the repeat changes the data → `updated 1, unchanged 0, repeated 1`; a further change once rewritten moves nothing. A stored row with no `updated` stamp counts as one this run didn't write.
 - **Counts contract:** for a mixed stream, `created + updated + unchanged + repeated` equals the object rows added.
 - A synthetic id (no ID field) never repeats.
 

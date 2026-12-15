@@ -65,7 +65,7 @@ const ids = (n: number) => Array.from({ length: n }, (_, i) => `src-${i}`);
 const ENTITY = "11111111-2222-3333-4444-555555555555";
 
 describe("findBySourceIdsForSync — projection (#440)", () => {
-  it("selects only the six columns the writer needs, not the whole row", async () => {
+  it("selects only the seven columns the writer needs, not the whole row", async () => {
     const repo = new EntityRecordsRepository();
     const { client, statements } = fakeClient();
 
@@ -82,6 +82,7 @@ describe("findBySourceIdsForSync — projection (#440)", () => {
         "created",
         "createdBy",
         "syncedAt",
+        "updated",
       ])
     );
   });

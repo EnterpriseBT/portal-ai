@@ -1030,7 +1030,17 @@ export function createSyncRecordWriter(ctx: UpsertContext): SyncRecordWriter {
         deletedBy: null,
       });
       mirror.push({ recordId: rowId, p });
-      if (repeated) continue;
+      if (repeated) {
+        // An earlier batch left this row unchanged (re-stamped it without
+        // rewriting it, so its updated predates the run) and this repeat
+        // changes it: the stored record changed, so that row counts as
+        // updated, not unchanged. Once rewritten, a later repeat moves nothing.
+        if ((prior.updated ?? 0) < ctx.runStartedAt) {
+          ctx.counts.unchanged--;
+          ctx.counts.updated++;
+        }
+        continue;
+      }
       if (prior) ctx.counts.updated++;
       else ctx.counts.created++;
     }

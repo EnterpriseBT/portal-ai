@@ -605,6 +605,7 @@ describe("EntityRecordsRepository Integration Tests", () => {
         "id",
         "sourceId",
         "syncedAt",
+        "updated",
       ]);
     });
 

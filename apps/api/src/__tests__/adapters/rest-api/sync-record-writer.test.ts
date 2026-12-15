@@ -28,6 +28,7 @@ const findBySourceIdsForSyncMock = jest.fn<
       created: number;
       createdBy: string;
       syncedAt?: number;
+      updated?: number | null;
     }>
   >
 >();
@@ -691,6 +692,7 @@ describe("source ids repeated within the sync (#1308)", () => {
     created: 1,
     createdBy: "u1",
     syncedAt: RUN,
+    updated: RUN, // this run wrote it
   });
 
   it("counts a repeat across batches with new data as repeated, and writes it", async () => {
@@ -766,6 +768,58 @@ describe("source ids repeated within the sync (#1308)", () => {
     await w.flush();
 
     expect(counts(ctx)).toMatchObject({ unchanged: 1, repeated: 1 });
+  });
+
+  // A row this run left unchanged (re-stamped, not rewritten) that a later
+  // batch changes: the stored record changed, so the summary says updated.
+  it("moves a row this run left unchanged to updated when a repeat changes it", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "same" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), syncedAt: RUN - 1, updated: RUN - 1 },
+    ]);
+    await w.flush();
+    // Re-stamped by the first flush, but not rewritten.
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), updated: RUN - 1 },
+    ]);
+    await w.add({ pid: "a", v: "changed" });
+    await w.flush();
+    // Rewritten by the second flush: a third change moves nothing.
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([thisRun("a", "changed")]);
+    await w.add({ pid: "a", v: "again" });
+    await w.flush();
+
+    const c = counts(ctx);
+    expect(c).toMatchObject({
+      created: 0,
+      updated: 1,
+      unchanged: 0,
+      repeated: 2,
+    });
+    expect(c.created + c.updated + c.unchanged + c.repeated).toBe(3);
+  });
+
+  it("treats a stored row with no updated stamp as one this run didn't write", async () => {
+    const ctx = makeCtx();
+    const w = createSyncRecordWriter(ctx);
+    await w.add({ pid: "a", v: "same" });
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), syncedAt: RUN - 1, updated: null },
+    ]);
+    await w.flush();
+    findBySourceIdsForSyncMock.mockResolvedValueOnce([
+      { ...thisRun("a", "same"), updated: null },
+    ]);
+    await w.add({ pid: "a", v: "changed" });
+    await w.flush();
+
+    expect(counts(ctx)).toMatchObject({
+      updated: 1,
+      unchanged: 0,
+      repeated: 1,
+    });
   });
 
   it("adds up to the rows handed to the writer", async () => {
