@@ -3181,6 +3181,167 @@ describe("deploy roles may delete their stack buckets' policies (#1202)", () => 
   );
 });
 
+// #1339: #1285 gave the frontend stack a second CloudFront response-headers
+// policy, and every Deploy Dev failed AccessDenied on it: since #397 the
+// deploy roles could only read distributions and invalidate them. Their
+// CloudFront grant lives in its own policy (the infra policy is at IAM's
+// 6144-character limit), and its writes name the env's own resources by id.
+describe("deploy roles manage their stacks' CloudFront resources (#1339)", () => {
+  type Stmt = {
+    Sid?: string;
+    Action: string | string[];
+    Resource: string | string[];
+    Condition?: Record<string, Record<string, string>>;
+  };
+  const policyOf = (env: string) =>
+    DEPLOY_GRANT_TEMPLATES.flatMap((file) =>
+      Object.entries(loadIam(file).Resources).map(([id, r]) => ({
+        file,
+        id,
+        r,
+      }))
+    ).filter(
+      ({ r }) =>
+        r.Properties.ManagedPolicyName === `portalai-deploy-${env}-cloudfront`
+    );
+  const statements = (env: string): Stmt[] =>
+    policyOf(env)
+      .flatMap(({ r }) => r.Properties.PolicyDocument.Statement)
+      .map((s) => ({
+        Sid: s.Sid,
+        Action: s.Action ?? [],
+        Resource: s.Resource as string | string[],
+        Condition: s.Condition,
+      }));
+  const asList = (v: string | string[]) => (Array.isArray(v) ? v : [v]);
+
+  it.each(["dev", "prod"])(
+    "the %s policy is attached to its own deploy role and retained",
+    (env) => {
+      expect(
+        policyOf(env).map(({ file, r }) => ({
+          file,
+          roles: r.Properties.Roles,
+          deletion: r.DeletionPolicy,
+          replace: r.UpdateReplacePolicy,
+        }))
+      ).toEqual([
+        {
+          file: "iam-deploy-infra.yml",
+          roles: [`github-cicd-deploy-${env}`],
+          deletion: "Retain",
+          replace: "Retain",
+        },
+      ]);
+    }
+  );
+
+  it.each(["dev", "prod"])(
+    "the %s role may create, read, update and delete response-headers policies",
+    (env) => {
+      const actions = statements(env).flatMap((s) => asList(s.Action));
+      // The three calls CloudTrail showed denied, plus the update and delete
+      // a later stack change or rollback makes.
+      for (const a of [
+        "cloudfront:CreateResponseHeadersPolicy",
+        "cloudfront:GetResponseHeadersPolicy",
+        "cloudfront:UpdateResponseHeadersPolicy",
+        "cloudfront:DeleteResponseHeadersPolicy",
+        "cloudfront:GetOriginAccessControl",
+        "cloudfront:UpdateDistribution",
+      ]) {
+        expect(actions).toContain(a);
+      }
+      // Named actions only: a wildcard would reach functions, key groups and
+      // every other CloudFront write.
+      expect(actions.filter((a) => a.includes("*"))).toEqual([]);
+    }
+  );
+
+  // Security review (PR #1340): the tagging grant (iam-tagging.yml) lets a
+  // deploy role set any Env/Project value on any distribution, so a tag
+  // condition on these writes let it retag prod's distribution, or one that
+  // isn't ours, and repoint its origin. Writes name their resources by id.
+  const OWN_RESOURCES = {
+    dev: [
+      "distribution/E58QYQP1YHRY9", // app-dev.portalsai.io
+      "distribution/E2P2V12MCV2944", // site-dev.portalsai.io
+      "response-headers-policy/1de7f971-983d-4bde-9f24-c6dac73df0f7",
+      "response-headers-policy/8b5fcf6f-aa3c-4988-b7d5-101b0f3549f6",
+    ],
+    prod: [
+      "distribution/E1VBJTH2XIDEAA", // app.portalsai.io
+      "distribution/E8L1ZMHS5OIPS", // www.portalsai.io
+      "response-headers-policy/8b80d573-85ae-44a6-819c-71bc1c778673",
+      "response-headers-policy/aa3a4373-b59f-4cba-be78-a6fcde62c2a5",
+    ],
+  } as const;
+  const WRITES = [
+    "cloudfront:UpdateDistribution",
+    "cloudfront:UpdateResponseHeadersPolicy",
+  ];
+
+  it.each(["dev", "prod"])(
+    "the %s role updates only its own distributions and headers policies, by id",
+    (env) => {
+      const writes = statements(env).filter((s) =>
+        asList(s.Action).some((a) => WRITES.includes(a))
+      );
+      expect(writes).toHaveLength(1);
+      expect([...asList(writes[0].Action)].sort()).toEqual([...WRITES].sort());
+      // Never conditioned on a tag the role itself can rewrite.
+      expect(writes[0].Condition).toBeUndefined();
+      const prefix = "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:";
+      expect(
+        asList(writes[0].Resource).map((r) => r.replace(prefix, ""))
+      ).toEqual(OWN_RESOURCES[env as "dev" | "prod"]);
+    }
+  );
+
+  it("no statement grants a distribution or a named headers policy to both roles", () => {
+    const named = (env: string) =>
+      statements(env)
+        .flatMap((s) => asList(s.Resource))
+        .filter((r) =>
+          /:(distribution|response-headers-policy)\/[^*]+$/.test(r)
+        );
+    const dev = new Set(named("dev"));
+    expect(named("prod").filter((r) => dev.has(r))).toEqual([]);
+    // And no wildcard distribution grant at all.
+    for (const env of ["dev", "prod"]) {
+      expect(
+        statements(env)
+          .flatMap((s) => asList(s.Resource))
+          .filter((r) => r.includes(":distribution/*"))
+      ).toEqual([]);
+    }
+  });
+
+  // A tripwire, not a coverage proof: the roles may manage response-headers
+  // policies and update distributions, and only read origin access controls.
+  // Writes to the other types (the site stack's Function) aren't granted, so a
+  // change to one fails its deploy the way #1339 did. A new type fails here
+  // first, so its grant is decided before the deploy that adds it.
+  it("knows every CloudFront resource type the stacks declare", () => {
+    const dir = path.join(ROOT, "infra/cloudformation");
+    const types = new Set(
+      fs
+        .readdirSync(dir)
+        .filter((f) => f.endsWith(".yml") && !f.startsWith("iam"))
+        .flatMap((f) =>
+          Object.values(loadIam(f).Resources ?? {}).map((r) => r.Type)
+        )
+        .filter((t) => /^AWS::CloudFront::/.test(t))
+    );
+    expect([...types].sort()).toEqual([
+      "AWS::CloudFront::Distribution",
+      "AWS::CloudFront::Function",
+      "AWS::CloudFront::OriginAccessControl",
+      "AWS::CloudFront::ResponseHeadersPolicy",
+    ]);
+  });
+});
+
 // #1206: the parity checks above read the account IAM templates through
 // DEPLOY_GRANT_TEMPLATES / ACCOUNT_IAM_TEMPLATES, and the guard's account-stack
 // deny through each template's Metadata.StackName. A new companion template
