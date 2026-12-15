@@ -16,6 +16,7 @@ import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { createLogger } from "../utils/logger.util.js";
 import { jobErrorText } from "../utils/job-error-text.util.js";
+import { SYNC_BACKOFF_TYPE } from "../queues/sync-retry-backoff.util.js";
 
 const logger = createLogger({ module: "jobs-service" });
 
@@ -39,6 +40,16 @@ const MAX_ATTEMPTS_BY_TYPE: Partial<Record<string, number>> = {
 };
 
 const DEFAULT_MAX_ATTEMPTS = 3;
+
+/**
+ * #1310: per-type backoff, overriding the queue's exponential default. A
+ * sync waits for the upstream's Retry-After between attempts
+ * (`syncRetryBackoff`, registered on the Worker). Set here rather than at
+ * the add() site so a re-dispatch (`job-redispatch.service.ts`) keeps it.
+ */
+const BACKOFF_BY_TYPE: Partial<Record<string, { type: string }>> = {
+  connector_sync: { type: SYNC_BACKOFF_TYPE },
+};
 
 function resolveMaxAttempts(type: string): number {
   return MAX_ATTEMPTS_BY_TYPE[type] ?? DEFAULT_MAX_ATTEMPTS;
@@ -140,8 +151,9 @@ export class JobsService {
   static queueOptions(
     job: JobSelect,
     attempts: number = job.maxAttempts
-  ): { jobId: string; attempts: number } {
-    return { jobId: job.id, attempts };
+  ): { jobId: string; attempts: number; backoff?: { type: string } } {
+    const backoff = BACKOFF_BY_TYPE[job.type];
+    return { jobId: job.id, attempts, ...(backoff ? { backoff } : {}) };
   }
 
   /**
