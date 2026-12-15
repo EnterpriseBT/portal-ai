@@ -57,6 +57,7 @@ export const MapFeatureListUI: React.FC<MapFeatureListUIProps> = ({
           size="small"
           aria-expanded={expanded}
           aria-controls={listId}
+          data-feature-list-toggle
           // The visible text starts the name (WCAG 2.5.3); the rest says
           // which list, as a map's "Show data" sits beside it.
           aria-label={`${expanded ? "Hide" : "Show"} list of features in view`}

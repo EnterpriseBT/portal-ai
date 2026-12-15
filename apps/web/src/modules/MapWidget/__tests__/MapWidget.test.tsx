@@ -1508,6 +1508,22 @@ describe("MapWidget keyboard inspection (#796)", () => {
     expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
+  // #1320 review: a collapsed list's items can't take focus, so closing the
+  // details from the keyboard returns focus to the list's toggle instead.
+  it("returns focus to Show list when the list was collapsed meanwhile", () => {
+    renderMap();
+    showFeatures([parcel(1, "a")]);
+    fireEvent.click(screen.getByRole("button", { name: /Parcel 1/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide list of features in view" })
+    );
+    const popup = maplibreMock.__popups.at(-1)!;
+    fireEvent.keyDown(popup.element, { key: "Escape" });
+    expect(
+      screen.getByRole("button", { name: "Show list of features in view" })
+    ).toHaveFocus();
+  });
+
   it("announces the count after the view moves", () => {
     jest.useFakeTimers();
     renderMap();

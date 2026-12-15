@@ -727,7 +727,15 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
         "[data-feature-key]"
       ) ?? [];
     for (const button of buttons) {
-      if (button.dataset.featureKey === key) button.focus();
+      if (button.dataset.featureKey !== key) continue;
+      // #1320: a collapsed list's items can't take focus, so its toggle does.
+      if (button.closest("[hidden]")) {
+        featureListRef.current
+          ?.querySelector<HTMLElement>("[data-feature-list-toggle]")
+          ?.focus();
+      } else {
+        button.focus();
+      }
     }
   };
   // #1320: a feature's details, from the list or a click on the map, open
