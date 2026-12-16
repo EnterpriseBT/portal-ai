@@ -32,4 +32,16 @@ describe("grants.api", () => {
     expect(config.url({ q: "fin ops" })).toBe("/api/grants/grantees?q=fin+ops");
     expect(config.url({ q: "" })).toBe("/api/grants/grantees");
   });
+
+  // #845 adversarial: revoking a share whose group was deleted 404s; the
+  // share lists refetch so the dead row leaves the dialog.
+  it("revoke refetches every share list when refused", () => {
+    grants.revoke();
+    const config = mockUseAuthMutation.mock.calls[0][0] as {
+      onPermissionDenied: { invalidate: (v: { id: string }) => unknown[] };
+    };
+    expect(config.onPermissionDenied.invalidate({ id: "gr-1" })).toEqual([
+      ["grants"],
+    ]);
+  });
 });

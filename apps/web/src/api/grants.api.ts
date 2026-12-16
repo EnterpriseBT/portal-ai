@@ -47,11 +47,14 @@ export const grants = {
       method: "POST",
     }),
 
-  /** Revoke a share by a representative grant-row id. */
+  /** Revoke a share by a representative grant-row id. A 404 means the share
+   *  is already gone (its group or role was deleted, or another tab revoked
+   *  it), so every share list refetches and the dead row leaves (#845). */
   revoke: () =>
     useAuthMutation<{ id: string }, { id: string }>({
       url: (v) => `/api/grants/${encodeURIComponent(v.id)}`,
       method: "DELETE",
       body: () => undefined,
+      onPermissionDenied: { invalidate: () => [queryKeys.grants.root] },
     }),
 };
