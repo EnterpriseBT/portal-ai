@@ -81,9 +81,11 @@ async function countAppliedMigrations(): Promise<number> {
 export const DEFAULT_UPGRADE_STEPS: UpgradeSteps = {
   countMigrations: countAppliedMigrations,
   migrate: runMigrations,
-  // `SeedService.seed()` is bootstrap-idempotent (insert-if-absent) and rolls
-  // back then rethrows on failure (#948), so a failed seed rejects `runUpgrade`
-  // like a failed migrate: UPGRADE FAILED and a non-zero exit.
+  // `SeedService.seed()` is idempotent: it upserts the global rows by key,
+  // overwriting their columns (#1276: connector types' is_active comes from
+  // CONNECTOR_TYPES each run). It rolls back then rethrows on failure (#948),
+  // a bad CONNECTOR_TYPES included, so a failed seed rejects `runUpgrade` like
+  // a failed migrate: UPGRADE FAILED and a non-zero exit.
   seed: () => new SeedService().seed(),
   withLock: withUpgradeLock,
 };

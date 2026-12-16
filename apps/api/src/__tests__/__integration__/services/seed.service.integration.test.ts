@@ -24,6 +24,7 @@ import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { Repository } from "../../../db/repositories/base.repository.js";
 import { SeedService } from "../../../services/seed.service.js";
+import { environment } from "../../../environment.js";
 import { ColumnDefinitionsRepository } from "../../../db/repositories/column-definitions.repository.js";
 import { seedUserAndOrg, teardownOrg } from "../utils/application.util.js";
 
@@ -177,6 +178,58 @@ describe("SeedService Integration Tests", () => {
 
       expect(fileUploadAfter).toBeDefined();
       expect(fileUploadAfter?.id).toBe(fileUploadBefore?.id);
+    });
+
+    // #1276: the seed writes each type's is_active from CONNECTOR_TYPES, so an
+    // upgrade both applies a change and never brings a left-out type back.
+    describe("CONNECTOR_TYPES (#1276)", () => {
+      const original = environment.CONNECTOR_TYPES;
+      afterEach(async () => {
+        environment.CONNECTOR_TYPES = original;
+        // Later suites expect every type active.
+        await seedService.seed();
+      });
+
+      const activeSlugs = async () =>
+        (await connectorDefsRepo.findMany(undefined, {}, db))
+          .filter((r) => r.isActive)
+          .map((r) => r.slug)
+          .sort();
+
+      it("activates only the listed types", async () => {
+        environment.CONNECTOR_TYPES = "file-upload,rest-api";
+        await seedService.seed();
+
+        expect(await activeSlugs()).toEqual(["file-upload", "rest-api"]);
+        // The others stay in the catalog, inactive.
+        expect(
+          (await connectorDefsRepo.findMany(undefined, {}, db)).length
+        ).toBe(5);
+      });
+
+      it("re-activates every type when the setting is unset again", async () => {
+        environment.CONNECTOR_TYPES = "file-upload";
+        await seedService.seed();
+        environment.CONNECTOR_TYPES = undefined;
+        await seedService.seed();
+
+        expect(await activeSlugs()).toEqual([
+          "file-upload",
+          "google-sheets",
+          "microsoft-excel",
+          "rest-api",
+          "sandbox",
+        ]);
+      });
+
+      it("rejects a bad setting and changes nothing", async () => {
+        environment.CONNECTOR_TYPES = "file-upload";
+        await seedService.seed();
+        environment.CONNECTOR_TYPES = "file-upload,google-sheet";
+
+        await expect(seedService.seed()).rejects.toThrow(/google-sheet/);
+        expect(await activeSlugs()).toEqual(["file-upload"]);
+      });
     });
 
     // #948: a failed seed used to log, roll back and resolve, so
