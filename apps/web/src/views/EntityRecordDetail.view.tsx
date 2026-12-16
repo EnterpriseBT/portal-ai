@@ -46,6 +46,7 @@ import { EditEntityRecordDialog } from "../components/EditEntityRecordDialog.com
 import { EntityRecordFieldValue } from "../components/EntityRecordFieldValue.component";
 import { EntityRecordMetadata } from "../components/EntityRecordMetadata.component";
 import { entityRecordActionGates } from "../utils/entity-actions.util";
+import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { jobLockReason } from "../utils/running-job-label.util";
 import { useRunningJobSubscriptions } from "../utils/use-running-job-subscriptions.util";
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
@@ -239,6 +240,8 @@ export interface EntityRecordDetailViewUIProps {
   columns: ResolvedColumn[];
   groups?: EntityGroup[];
   isWriteEnabled?: boolean;
+  /** #1276: the install offers the connector's type. Omitted = yes. */
+  isTypeActive?: boolean;
   /** #689: re-validate covers the whole entity, so it needs the entity's
    *  write (#829: the record's capabilities mirror it). Omitted = no. */
   canRevalidate?: boolean;
@@ -269,6 +272,7 @@ export const EntityRecordDetailViewUI: React.FC<
   columns,
   groups = [],
   isWriteEnabled,
+  isTypeActive = true,
   canRevalidate = false,
   runningJobs = NO_RUNNING_JOBS,
   onDelete,
@@ -291,6 +295,7 @@ export const EntityRecordDetailViewUI: React.FC<
     capabilities: record.capabilities,
     canRevalidate,
     isWriteEnabled: isWriteEnabled === true,
+    isTypeActive,
     lockedReason: jobLockReason(runningJobs, {
       kind: "connectorEntity",
       id: entity.id,
@@ -495,6 +500,7 @@ export const EntityRecordDetailView: React.FC<EntityRecordDetailViewProps> = ({
   });
   const instance = instanceResult.data?.connectorInstance;
   const isWriteEnabled = instance?.enabledCapabilityFlags?.write === true;
+  const isTypeActive = isConnectorTypeActive(instance);
 
   const handleUpdate = useCallback(
     (body: EntityRecordPatchRequestBody) => {
@@ -543,6 +549,7 @@ export const EntityRecordDetailView: React.FC<EntityRecordDetailViewProps> = ({
           columns={recordPayload.columns}
           groups={groupsResult.data?.entityGroups ?? []}
           isWriteEnabled={isWriteEnabled}
+          isTypeActive={isTypeActive}
           canRevalidate={recordPayload.record.capabilities.write}
           runningJobs={runningJobs}
           onDelete={handleDelete}

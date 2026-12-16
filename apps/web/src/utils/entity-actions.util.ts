@@ -3,12 +3,22 @@ import type { ActionGate } from "@portalai/core/ui";
 
 import { decideActionGate } from "./action-gate.util";
 import { WRITES_DISABLED_REASON } from "./connector-instance-actions.util";
+import { TYPE_INACTIVE_REASON } from "./connector-type.util";
+
+/** The reason a write-checked action is paused, if any: the type the install
+ *  doesn't offer (#1276) is the more lasting reason, so it's named first. */
+const writeReason = (isTypeActive: boolean, isWriteEnabled: boolean) =>
+  !isTypeActive
+    ? TYPE_INACTIVE_REASON
+    : !isWriteEnabled && WRITES_DISABLED_REASON;
 
 export interface EntityDetailActionGateInput {
   /** The entity's `capabilities` from its GET payload. */
   capabilities: ObjectCapabilities;
   /** The connector instance's `enabledCapabilityFlags.write`. */
   isWriteEnabled: boolean;
+  /** #1276: the install offers the connector's type. */
+  isTypeActive: boolean;
   /** The running-job lock reason, or null when unlocked. */
   lockedReason: string | null;
   isUpdating: boolean;
@@ -42,13 +52,14 @@ const firstReason = (...reasons: (string | false | null)[]): string | null =>
 export function entityDetailActionGates({
   capabilities,
   isWriteEnabled,
+  isTypeActive,
   lockedReason,
   isUpdating,
   isDeleting,
   isClearingRecords,
   isRevalidating,
 }: EntityDetailActionGateInput): EntityDetailActionGates {
-  const flag = !isWriteEnabled && WRITES_DISABLED_REASON;
+  const flag = writeReason(isTypeActive, isWriteEnabled);
   return {
     edit: decideActionGate({
       allowed: capabilities.write,
@@ -84,6 +95,8 @@ export interface EntityRecordActionGateInput {
    *  record's capabilities mirror (#829). */
   canRevalidate: boolean;
   isWriteEnabled: boolean;
+  /** #1276: the install offers the connector's type. */
+  isTypeActive: boolean;
   lockedReason: string | null;
   isUpdating: boolean;
   isDeleting: boolean;
@@ -105,12 +118,13 @@ export function entityRecordActionGates({
   capabilities,
   canRevalidate,
   isWriteEnabled,
+  isTypeActive,
   lockedReason,
   isUpdating,
   isDeleting,
   isRevalidating,
 }: EntityRecordActionGateInput): EntityRecordActionGates {
-  const flag = !isWriteEnabled && WRITES_DISABLED_REASON;
+  const flag = writeReason(isTypeActive, isWriteEnabled);
   return {
     edit: decideActionGate({
       allowed: capabilities.write,

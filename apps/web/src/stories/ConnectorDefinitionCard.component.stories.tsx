@@ -73,18 +73,32 @@ export const WithIcon: Story = {
   },
 };
 
+/** #1276: a type the install doesn't offer: a disabled "Inactive" button
+ *  whose tooltip says "Not available on this install". */
 export const Inactive: Story = {
   args: {
     connectorDefinition: {
       ...baseConnector,
-      display: "Legacy FTP",
-      slug: "legacy-ftp",
-      category: "File Storage",
-      authType: "Basic",
+      slug: "google-sheets",
+      display: "Google Sheets",
+      category: "File",
       isActive: false,
-      version: "0.9.1",
-      capabilityFlags: { sync: true },
     },
+    canConnect: true,
+  },
+};
+
+/** #1276: an inactive type, seen by a caller who can't connect: no button. */
+export const InactiveCannotConnect: Story = {
+  args: {
+    connectorDefinition: {
+      ...baseConnector,
+      slug: "google-sheets",
+      display: "Google Sheets",
+      category: "File",
+      isActive: false,
+    },
+    canConnect: false,
   },
 };
 

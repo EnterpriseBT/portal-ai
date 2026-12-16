@@ -8,6 +8,7 @@ import { sdk } from "../api/sdk";
 import { UseQueryResult } from "@tanstack/react-query";
 import { ConnectorDefinition } from "@portalai/core/models";
 import { ApiError } from "../utils";
+import { TYPE_INACTIVE_REASON } from "../utils/connector-type.util";
 import { ConnectorAvatarUI } from "./ConnectorAvatar.component";
 import { DetailCard, MetadataList, Stack } from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
@@ -72,10 +73,12 @@ export const ConnectorDefinitionCardUI = ({
     (c) => cd.capabilityFlags[c]
   );
 
-  // #689: Connect is an owned create, and an inactive definition is no longer
-  // offered for new connections (the catalog can still list it).
-  const actions: ActionSuiteItem[] =
-    canConnect && cd.isActive
+  // #689: Connect is an owned create. #1276: a type the install doesn't
+  // offer stays in the catalog with a disabled "Inactive" button saying why,
+  // so people can see what the install could offer.
+  const actions: ActionSuiteItem[] = !canConnect
+    ? []
+    : cd.isActive
       ? [
           {
             label: "Connect",
@@ -84,7 +87,13 @@ export const ConnectorDefinitionCardUI = ({
             variant: "contained",
           },
         ]
-      : [];
+      : [
+          {
+            label: "Inactive",
+            onClick: () => undefined,
+            gate: { kind: "disable", reason: TYPE_INACTIVE_REASON },
+          },
+        ];
 
   return (
     <DetailCard

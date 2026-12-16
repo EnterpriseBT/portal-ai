@@ -185,7 +185,9 @@ export const ConnectorView = () => {
       {
         type: "boolean",
         field: "isActive",
-        defaultValue: ["true"],
+        // #1276: every type shows by default, inactive ones included, so
+        // people can see what the install could offer.
+        defaultValue: [],
         label: "Active",
       },
     ],
