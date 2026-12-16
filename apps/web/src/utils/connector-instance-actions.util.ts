@@ -2,6 +2,7 @@ import type { ObjectCapabilities } from "@portalai/core/contracts";
 import type { ActionGate } from "@portalai/core/ui";
 
 import { decideActionGate } from "./action-gate.util";
+import { TYPE_INACTIVE_REASON } from "./connector-type.util";
 
 /** The connector's own Write flag is off: state, not permission (#689). */
 export const WRITES_DISABLED_REASON = "Writes are disabled on this connector";
@@ -14,6 +15,9 @@ export interface ConnectorInstanceActionGateInput {
   canCreateEntity: boolean;
   /** `enabledCapabilityFlags.write`: the connector-level write switch. */
   isWriteEnabled: boolean;
+  /** #1276: the install offers this connector's type
+   *  (`isConnectorTypeActive`). */
+  isTypeActive: boolean;
   /** The running-job lock reason, or null when unlocked. */
   lockedReason: string | null;
 }
@@ -36,20 +40,24 @@ export interface ConnectorInstanceActionGates {
  * plus instance write (#829).
  * The running-job lock blocks everything that writes the instance's data;
  * reconnect only replaces credentials, so the server doesn't lock it.
+ * #1276: a type the install doesn't offer pauses every change but delete,
+ * after permission (a non-writer still sees nothing) and before the lock.
  */
 export function connectorInstanceActionGates({
   capabilities,
   canCreateEntity,
   isWriteEnabled,
+  isTypeActive,
   lockedReason,
 }: ConnectorInstanceActionGateInput): ConnectorInstanceActionGates {
+  const typeReason = isTypeActive ? null : TYPE_INACTIVE_REASON;
   const write = (blocked: string | null) =>
     decideActionGate({ allowed: capabilities.write, blocked });
   return {
-    edit: write(lockedReason),
-    sync: write(lockedReason),
-    reconnect: write(null),
-    editLayoutPlan: write(lockedReason),
+    edit: write(typeReason ?? lockedReason),
+    sync: write(typeReason ?? lockedReason),
+    reconnect: write(typeReason),
+    editLayoutPlan: write(typeReason ?? lockedReason),
     delete: decideActionGate({
       allowed: capabilities.delete,
       blocked: lockedReason,
@@ -58,8 +66,26 @@ export function connectorInstanceActionGates({
     // on the instance as well as the create rule.
     createEntity: decideActionGate({
       allowed: canCreateEntity && capabilities.write,
-      blocked: !isWriteEnabled ? WRITES_DISABLED_REASON : lockedReason,
+      blocked:
+        typeReason ?? (!isWriteEnabled ? WRITES_DISABLED_REASON : lockedReason),
     }),
-    canEditFlags: capabilities.write,
+    canEditFlags: capabilities.write && isTypeActive,
   };
+}
+
+/**
+ * An endpoint card's Test: the route checks read on the entity as well as
+ * the connector, and (#1276) refuses a type the install doesn't offer.
+ */
+export function endpointTestGate({
+  canReadEntity,
+  isTypeActive,
+}: {
+  canReadEntity: boolean;
+  isTypeActive: boolean;
+}): ActionGate {
+  return decideActionGate({
+    allowed: canReadEntity,
+    blocked: isTypeActive ? null : TYPE_INACTIVE_REASON,
+  });
 }

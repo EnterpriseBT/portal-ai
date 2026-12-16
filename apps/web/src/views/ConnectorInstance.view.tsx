@@ -34,13 +34,17 @@ import { toServerError } from "../utils/api.util";
 import { ConnectorInstanceDataItem } from "../components/ConnectorInstance.component";
 import { ConnectorInstanceCapabilityFlagsUI } from "../components/ConnectorInstanceCapabilityFlags.component";
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
+import { ConnectorTypeInactiveAlertUI } from "../components/ConnectorTypeInactiveAlert.component";
 import { ConnectorInstanceReconnectButtonUI } from "../components/ConnectorInstanceReconnectButton.component";
 import { ConnectorInstanceSyncButtonUI } from "../components/ConnectorInstanceSyncButton.component";
 import { ConnectorInstanceSyncFeedbackUI } from "../components/ConnectorInstanceSyncFeedback.component";
 import { SyncTruncationNoteUI } from "../components/SyncTruncationNote.component";
 import { jobLockReason } from "../utils/running-job-label.util";
-import { connectorInstanceActionGates } from "../utils/connector-instance-actions.util";
-import { decideActionGate } from "../utils/action-gate.util";
+import {
+  connectorInstanceActionGates,
+  endpointTestGate,
+} from "../utils/connector-instance-actions.util";
+import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { isTestableEndpointEntity } from "../utils/endpoint-testability.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { HighlightedCode } from "../components/HighlightedCode.component";
@@ -371,6 +375,8 @@ export const ConnectorInstanceView = ({
             }) => {
               const ci = instance.connectorInstance;
               const isWriteEnabled = ci.enabledCapabilityFlags?.write === true;
+              // #1276: the install may not offer this connector's type.
+              const isTypeActive = isConnectorTypeActive(ci);
               // Primary action decision tree (ordered from most-urgent
               // to least): error → reconnect; sync configured → sync;
               // else → edit. The reconnect path supersedes sync because
@@ -383,6 +389,7 @@ export const ConnectorInstanceView = ({
                 capabilities: ci.capabilities,
                 canCreateEntity: canOnResource("entity", "create"),
                 isWriteEnabled,
+                isTypeActive,
                 lockedReason,
               });
               const editAction =
@@ -466,6 +473,7 @@ export const ConnectorInstanceView = ({
               return (
                 <Stack spacing={4}>
                   <ConnectorInstanceLockAlertUI runningJobs={runningJobs} />
+                  {!isTypeActive && <ConnectorTypeInactiveAlertUI />}
                   <PageHeader
                     breadcrumbs={[
                       { label: "Dashboard", href: "/" },
@@ -648,10 +656,10 @@ export const ConnectorInstanceView = ({
                                                 }
                                               : undefined
                                           }
-                                          // The route checks read on the
-                                          // entity as well as the instance.
-                                          testEndpointGate={decideActionGate({
-                                            allowed: entity.capabilities.read,
+                                          testEndpointGate={endpointTestGate({
+                                            canReadEntity:
+                                              entity.capabilities.read,
+                                            isTypeActive,
                                           })}
                                         />
                                       )

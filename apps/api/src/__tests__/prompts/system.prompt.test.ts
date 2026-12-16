@@ -1442,6 +1442,7 @@ describe("buildSystemPrompt — Connector Instances pointer (#97)", () => {
             display: "REST API",
             slug: "rest-api",
             writable: true,
+            active: true,
           },
           {
             id: "ci-2",
@@ -1449,6 +1450,7 @@ describe("buildSystemPrompt — Connector Instances pointer (#97)", () => {
             display: "File Upload",
             slug: "file-upload",
             writable: true,
+            active: true,
           },
         ],
       })
@@ -1472,6 +1474,7 @@ describe("buildSystemPrompt — Connector Instances pointer (#97)", () => {
             display: "REST API",
             slug: "rest-api",
             writable: true,
+            active: true,
           },
         ],
       })
@@ -1491,6 +1494,7 @@ describe("buildSystemPrompt — Connector Instances pointer (#97)", () => {
             display: "REST API",
             slug: "rest-api",
             writable: true,
+            active: true,
           },
         ],
       })
@@ -1509,6 +1513,85 @@ describe("buildSystemPrompt — Connector Instances pointer (#97)", () => {
   });
 });
 
+// #1276: a connection whose type the install doesn't offer is read-only, and
+// the agent is told so by name rather than left to guess from missing tools.
+describe("buildSystemPrompt — connector types not offered (#1276)", () => {
+  const conn = (name: string, active: boolean) => ({
+    id: `ci-${name}`,
+    name,
+    display: "Google Sheets",
+    slug: "google-sheets",
+    writable: active,
+    active,
+  });
+
+  it("names each connection of an inactive type as read-only", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [conn("Budget", false), conn("Pipeline", true)],
+      })
+    );
+    expect(prompt).toContain(
+      "Budget (Google Sheets): read-only — this connector type isn't " +
+        "available on this install; its data can be read but not synced " +
+        "or changed."
+    );
+    expect(prompt).not.toContain("Pipeline (Google Sheets): read-only");
+  });
+
+  it("says nothing when every connection's type is offered", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [conn("Pipeline", true)],
+      })
+    );
+    expect(prompt).not.toMatch(/isn't available on this install/);
+  });
+
+  // The smoke walk found the agent answering "the Sandbox connector is
+  // read-only" and suggesting another connector: the read-only block gave
+  // that advice and never tied the state to the type.
+  it("a read-only station gives the type as the reason and drops the enable-writes advice", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [conn("Budget", false)],
+        stationWritable: false,
+      })
+    );
+    const section = prompt.slice(prompt.indexOf("## Read-only connectors"));
+    expect(section).toContain(
+      "Budget (Google Sheets) can't be changed because its connector type " +
+        "isn't available on this install."
+    );
+    expect(section).toMatch(
+      /say that its connector type isn't available on this install, and that whoever runs the install can offer it again/
+    );
+    expect(section).not.toMatch(/enable writes on a connector/);
+  });
+
+  it("keeps the enable-writes advice for the station's other connectors", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [
+          conn("Budget", false),
+          { ...conn("Pipeline", true), writable: false },
+        ],
+        stationWritable: false,
+      })
+    );
+    const section = prompt.slice(prompt.indexOf("## Read-only connectors"));
+    expect(section).toContain(
+      "Budget (Google Sheets) can't be changed because its connector type " +
+        "isn't available on this install."
+    );
+    expect(section).toMatch(/enable writes on a connector/);
+  });
+});
+
 // #824: when no attached connector allows writes, the entity write tools are
 // withheld; the agent is told why instead of guessing it's a plan limit.
 describe("buildSystemPrompt — read-only connectors (#824)", () => {
@@ -1518,6 +1601,7 @@ describe("buildSystemPrompt — read-only connectors (#824)", () => {
     display: "Sandbox",
     slug: "sandbox",
     writable,
+    active: true,
   });
   const section = (prompt: string) =>
     prompt.split("## Read-only connectors")[1]?.split("\n## ")[0];
@@ -2475,6 +2559,7 @@ describe("promptSafeContext (#1106)", () => {
           display: "REST API",
           slug: "rest-api",
           writable: true,
+          active: true,
         },
       ],
     });
@@ -2487,6 +2572,7 @@ describe("promptSafeContext (#1106)", () => {
       display: "REST API",
       slug: "rest-api",
       writable: true,
+      active: true,
     });
     expect(safe.attachments).toEqual(ctx.attachments);
     // Object keys are ids, not rendered text: untouched.
@@ -2575,6 +2661,7 @@ describe("buildSystemPrompt — no user text can start a line (#1106)", () => {
           display: "REST API",
           slug: "rest-api",
           writable: true,
+          active: true,
         },
       ],
       customToolPacks: [
@@ -2796,6 +2883,7 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
           display: "REST API",
           slug: "rest-api",
           writable: true,
+          active: true,
         },
       ],
       customToolPacks: [
@@ -2866,6 +2954,7 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
             display: "File Upload",
             slug: "file-upload",
             writable: false,
+            active: true,
           },
         ],
         stationWritable: false,

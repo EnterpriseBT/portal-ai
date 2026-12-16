@@ -7,6 +7,8 @@
  * - Find-or-update the per-(org, googleAccountEmail) ConnectorInstance.
  */
 
+import type { ConnectorSlug } from "../config/connector-types.config.js";
+import { ConnectorTypePolicy } from "./connector-type-policy.service.js";
 import {
   clipToLength,
   EMPTY_ACCOUNT_INFO,
@@ -61,7 +63,7 @@ export interface SelectSheetResult {
   sliced?: true;
 }
 
-const GOOGLE_SHEETS_SLUG = "google-sheets";
+const GOOGLE_SHEETS_SLUG: ConnectorSlug = "google-sheets";
 
 export interface HandleCallbackInput {
   code: string;
@@ -91,6 +93,10 @@ export class GoogleSheetsConnectorService {
         organizationId
       );
     }
+
+    // #1276: refused before the code exchange, so no tokens are issued for
+    // a type the install doesn't offer. answerOAuthCallback renders it.
+    await ConnectorTypePolicy.assertSlugActive(GOOGLE_SHEETS_SLUG);
 
     const tokens = await callExchangeOrApiError(input.code);
     const email = await callFetchEmailOrApiError(tokens.accessToken);

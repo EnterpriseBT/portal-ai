@@ -19,6 +19,7 @@ import { Router, type Response, type NextFunction } from "express";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { ConnectorInstanceAccessService } from "../services/connector-instance-access.service.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { ApiError, HttpService } from "../services/http.service.js";
 import {
   GoogleAuthError,
@@ -96,6 +97,10 @@ googleSheetsConnectorRouter.post(
           req.application!.metadata
         );
       }
+
+      // #1276: no connection (new or reconnected) while the install
+      // doesn't offer the type. Refused before the consent redirect.
+      await ConnectorTypePolicy.assertSlugActive("google-sheets");
 
       const url = GoogleAuthService.buildConsentUrl({
         userId,
@@ -334,6 +339,7 @@ googleSheetsConnectorRouter.post(
       }
 
       await resolveOwnedInstance(req, connectorInstanceId, "write");
+      await ConnectorTypePolicy.assertSlugActive("google-sheets");
 
       const result = await GoogleSheetsConnectorService.selectSheet({
         connectorInstanceId,

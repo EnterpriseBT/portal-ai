@@ -42,4 +42,27 @@ describe("ConnectorConfigService.getConnectorConfig", () => {
       ConnectorConfigService.getConnectorConfig({ ...full, [key]: "" })
     ).toEqual({ google: null });
   });
+
+  // #1276: Google is unavailable while the install doesn't offer it.
+  it("returns google: null when the install doesn't offer Google Sheets", () => {
+    expect(
+      ConnectorConfigService.getConnectorConfig({
+        ...full,
+        CONNECTOR_TYPES: "file-upload,sandbox",
+      })
+    ).toEqual({ google: null });
+  });
+
+  it("returns Google when the install offers Google Sheets and its keys are set", () => {
+    expect(
+      ConnectorConfigService.getConnectorConfig({
+        ...full,
+        CONNECTOR_TYPES: "google-sheets",
+      }).google
+    ).toEqual({
+      clientId: "c.apps.googleusercontent.com",
+      pickerApiKey: "AIzaKEY",
+      cloudProjectNumber: "123456789",
+    });
+  });
 });

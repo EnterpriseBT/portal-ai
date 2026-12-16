@@ -17,6 +17,7 @@ import { ConnectorAdapterRegistry } from "../adapters/adapter.registry.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { ConnectorInstanceSelect } from "../db/schema/zod.js";
 import { DbService } from "./db.service.js";
+import { ConnectorTypePolicy } from "./connector-type-policy.service.js";
 import { ApiError } from "./http.service.js";
 import { JobLockService } from "./job-lock.service.js";
 import { createLogger } from "../utils/logger.util.js";
@@ -66,6 +67,8 @@ export class SyncService {
         "Connector definition not found"
       );
     }
+    // #1276: no sync or connection test for a type the install doesn't offer.
+    ConnectorTypePolicy.assertActive(definition);
     const adapter = ConnectorAdapterRegistry.find(definition.slug);
     return { instance, slug: definition.slug, adapter };
   }

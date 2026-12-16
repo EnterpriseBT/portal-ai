@@ -3,12 +3,22 @@ import type { ActionGate } from "@portalai/core/ui";
 
 import { decideActionGate } from "./action-gate.util";
 import { WRITES_DISABLED_REASON } from "./connector-instance-actions.util";
+import { TYPE_INACTIVE_REASON } from "./connector-type.util";
+
+/** The reason a write-checked action is paused, if any: the type the install
+ *  doesn't offer (#1276) is the more lasting reason, so it's named first. */
+const writeReason = (isTypeActive: boolean, isWriteEnabled: boolean) =>
+  !isTypeActive
+    ? TYPE_INACTIVE_REASON
+    : !isWriteEnabled && WRITES_DISABLED_REASON;
 
 export interface EntityDetailActionGateInput {
   /** The entity's `capabilities` from its GET payload. */
   capabilities: ObjectCapabilities;
   /** The connector instance's `enabledCapabilityFlags.write`. */
   isWriteEnabled: boolean;
+  /** #1276: the install offers the connector's type. */
+  isTypeActive: boolean;
   /** The running-job lock reason, or null when unlocked. */
   lockedReason: string | null;
   isUpdating: boolean;
@@ -34,7 +44,9 @@ const firstReason = (...reasons: (string | false | null)[]): string | null =>
  * permission (`decideActionGate` hides), then the write flag where the route
  * asserts it, then the job lock, then the action's own pending state.
  *
- * - Entity PATCH: entity write + flag + lock. DELETE: entity delete + lock.
+ * - Entity PATCH: entity write + flag + lock. DELETE: entity delete + flag
+ *   + lock (the route checks the write flag, and #1276 the type, as for any
+ *   change).
  * - #829: records are parts of the entity, so record create and clear
  *   (entity write + flag + lock) and re-validate (entity write + lock) all
  *   follow the entity's own write.
@@ -42,13 +54,14 @@ const firstReason = (...reasons: (string | false | null)[]): string | null =>
 export function entityDetailActionGates({
   capabilities,
   isWriteEnabled,
+  isTypeActive,
   lockedReason,
   isUpdating,
   isDeleting,
   isClearingRecords,
   isRevalidating,
 }: EntityDetailActionGateInput): EntityDetailActionGates {
-  const flag = !isWriteEnabled && WRITES_DISABLED_REASON;
+  const flag = writeReason(isTypeActive, isWriteEnabled);
   return {
     edit: decideActionGate({
       allowed: capabilities.write,
@@ -56,7 +69,7 @@ export function entityDetailActionGates({
     }),
     delete: decideActionGate({
       allowed: capabilities.delete,
-      blocked: firstReason(lockedReason, isDeleting && "Deleting…"),
+      blocked: firstReason(flag, lockedReason, isDeleting && "Deleting…"),
     }),
     createRecord: decideActionGate({
       allowed: capabilities.write,
@@ -84,6 +97,8 @@ export interface EntityRecordActionGateInput {
    *  record's capabilities mirror (#829). */
   canRevalidate: boolean;
   isWriteEnabled: boolean;
+  /** #1276: the install offers the connector's type. */
+  isTypeActive: boolean;
   lockedReason: string | null;
   isUpdating: boolean;
   isDeleting: boolean;
@@ -105,12 +120,13 @@ export function entityRecordActionGates({
   capabilities,
   canRevalidate,
   isWriteEnabled,
+  isTypeActive,
   lockedReason,
   isUpdating,
   isDeleting,
   isRevalidating,
 }: EntityRecordActionGateInput): EntityRecordActionGates {
-  const flag = !isWriteEnabled && WRITES_DISABLED_REASON;
+  const flag = writeReason(isTypeActive, isWriteEnabled);
   return {
     edit: decideActionGate({
       allowed: capabilities.write,
@@ -129,21 +145,24 @@ export function entityRecordActionGates({
 
 /**
  * #689: a field-mapping row's Edit/Delete. Both routes check the entity's
- * write (#829: the row's capabilities are its entity's) and the connector's
- * write flag; they also check the entity's
+ * write (#829: the row's capabilities are its entity's), the connector's
+ * write flag and (#1276) whether the install offers its type; they also check the entity's
  * job lock, which a list row can't see, so a race there ends in the 409.
  */
 export function fieldMappingRowGates({
   capabilities,
   isWriteEnabled,
+  isTypeActive = true,
   lockedReason = null,
 }: {
   capabilities: ObjectCapabilities;
   isWriteEnabled: boolean;
+  /** #1276: the install offers the connector's type. */
+  isTypeActive?: boolean;
   /** #769: a running job holds the mapping's entity or its connector. */
   lockedReason?: string | null;
 }): { edit: ActionGate; delete: ActionGate } {
-  const blocked = isWriteEnabled ? lockedReason : WRITES_DISABLED_REASON;
+  const blocked = writeReason(isTypeActive, isWriteEnabled) || lockedReason;
   return {
     edit: decideActionGate({ allowed: capabilities.write, blocked }),
     delete: decideActionGate({ allowed: capabilities.delete, blocked }),

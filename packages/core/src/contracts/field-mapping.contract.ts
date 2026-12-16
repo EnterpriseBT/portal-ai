@@ -20,7 +20,12 @@ export const FieldMappingWithConnectorEntitySchema = FieldMappingSchema.extend({
     connectorInstance: ConnectorInstanceSchema.pick({
       id: true,
       enabledCapabilityFlags: true,
-    }).optional(),
+    })
+      .extend({
+        /** #1276: whether the install offers the connection's type. */
+        connectorDefinition: z.object({ isActive: z.boolean() }).optional(),
+      })
+      .optional(),
   }).nullable(),
 });
 

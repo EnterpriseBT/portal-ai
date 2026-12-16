@@ -112,6 +112,9 @@ const INTERNAL: Record<string, string> = {
   BUILD_VERSION: SELF,
   CORS_ORIGIN: SELF,
   DEPLOY_MODE: SELF,
+  // #1276: which connector types are active. It only narrows what the
+  // connectors below may reach; it reaches nothing itself.
+  CONNECTOR_TYPES: SELF,
   LOG_FORMAT: SELF,
   LOG_LEVEL:
     "logs go to CloudWatch in our AWS account; no third-party telemetry",

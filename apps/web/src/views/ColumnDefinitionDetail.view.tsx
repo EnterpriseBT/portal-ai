@@ -40,6 +40,7 @@ import { RouterLink } from "../components/RouterLink.component";
 import { toServerError } from "../utils/api.util";
 import { decideActionGate } from "../utils/action-gate.util";
 import { fieldMappingRowGates } from "../utils/entity-actions.util";
+import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { columnDefinitionActionGates } from "../utils/column-definition-actions.util";
 import { jobLockReason } from "../utils/running-job-label.util";
 import { useRunningJobSubscriptions } from "../utils/use-running-job-subscriptions.util";
@@ -607,6 +608,9 @@ const FieldMappingTable: React.FC<FieldMappingTableProps> = ({
                 isWriteEnabled:
                   fm.connectorEntity?.connectorInstance?.enabledCapabilityFlags
                     ?.write === true,
+                isTypeActive: isConnectorTypeActive(
+                  fm.connectorEntity?.connectorInstance
+                ),
                 lockedReason,
               });
               return (

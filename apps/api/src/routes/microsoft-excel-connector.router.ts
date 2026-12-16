@@ -14,6 +14,7 @@ import { Router, type Response, type NextFunction } from "express";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { ConnectorInstanceAccessService } from "../services/connector-instance-access.service.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { ApiError, HttpService } from "../services/http.service.js";
 import {
   MicrosoftAuthError,
@@ -74,6 +75,10 @@ microsoftExcelConnectorRouter.post(
           req.application!.metadata
         );
       }
+
+      // #1276: no connection (new or reconnected) while the install
+      // doesn't offer the type. Refused before the consent redirect.
+      await ConnectorTypePolicy.assertSlugActive("microsoft-excel");
 
       const url = MicrosoftAuthService.buildConsentUrl({
         userId,
@@ -346,6 +351,8 @@ microsoftExcelConnectorRouter.get(
         typeof req.query.search === "string" ? req.query.search : "";
 
       await resolveOwnedInstance(req, connectorInstanceId, "read");
+      // #1276: choosing a workbook is setup, which an inactive type can't do.
+      await ConnectorTypePolicy.assertSlugActive("microsoft-excel");
 
       const result = await MicrosoftExcelConnectorService.searchWorkbooks({
         connectorInstanceId,
@@ -411,6 +418,7 @@ microsoftExcelConnectorRouter.post(
       }
 
       await resolveOwnedInstance(req, connectorInstanceId, "write");
+      await ConnectorTypePolicy.assertSlugActive("microsoft-excel");
 
       const result = await MicrosoftExcelConnectorService.selectWorkbook({
         connectorInstanceId,

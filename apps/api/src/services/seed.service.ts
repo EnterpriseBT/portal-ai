@@ -27,6 +27,8 @@ import {
 import { DbClient } from "../db/index.js";
 import { DbService } from "./db.service.js";
 import { SystemUtilities } from "../utils/system.util.js";
+import { logger } from "../utils/logger.util.js";
+import { ConnectorTypesConfig } from "../config/connector-types.config.js";
 
 interface SystemColumnDefinitionSpec {
   key: string;
@@ -444,6 +446,12 @@ export class SeedService {
   }
 
   async seedConnectorDefinitions(db: DbClient) {
+    // #1276: each type's is_active comes from CONNECTOR_TYPES, so an upgrade
+    // applies a change and never re-activates a type the install left out.
+    // The upsert overwrites is_active on every run; a bad value throws here
+    // and the seed's transaction rolls back.
+    const active = ConnectorTypesConfig.active();
+    logger.info({ connectorTypes: [...active] }, "Seeding connector types");
     const connectors: ConnectorDefinition[] = [
       new SandboxConnectorDefinitionModelFactory()
         .create(SystemUtilities.id.system)
@@ -452,7 +460,7 @@ export class SeedService {
           display: "Sandbox",
           category: "Built-in",
           authType: "none",
-          isActive: true,
+          isActive: active.has("sandbox"),
           configSchema: {},
           capabilityFlags: {
             sync: false,
@@ -470,7 +478,7 @@ export class SeedService {
           display: "File Upload",
           category: "File-based",
           authType: "none",
-          isActive: true,
+          isActive: active.has("file-upload"),
           configSchema: {},
           capabilityFlags: {
             sync: false,
@@ -491,7 +499,7 @@ export class SeedService {
           display: "Google Sheets",
           category: "File-based",
           authType: "oauth2",
-          isActive: true,
+          isActive: active.has("google-sheets"),
           configSchema: {},
           capabilityFlags: {
             sync: true,
@@ -512,7 +520,7 @@ export class SeedService {
           display: "Microsoft 365 Excel",
           category: "File-based",
           authType: "oauth2",
-          isActive: true,
+          isActive: active.has("microsoft-excel"),
           configSchema: {},
           capabilityFlags: {
             sync: true,
@@ -535,7 +543,7 @@ export class SeedService {
           // signals that the actual mode is chosen per-instance in
           // the BasicsStep dropdown.
           authType: "multi",
-          isActive: true,
+          isActive: active.has("rest-api"),
           configSchema: {},
           capabilityFlags: {
             sync: true,

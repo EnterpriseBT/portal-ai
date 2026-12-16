@@ -174,6 +174,15 @@ export const connectorSyncProcessor: TypedJobProcessor<
     );
   }
 
+  // #1276: a type the install stopped offering after the job was queued.
+  // Re-offering it can't revive this job, so it fails at once and frees
+  // the connector's lock.
+  if (!definition.isActive) {
+    throw new UnrecoverableError(
+      `Connector type ${definition.slug} isn't available on this install`
+    );
+  }
+
   const adapter = ConnectorAdapterRegistry.find(definition.slug);
   if (!adapter) {
     throw new UnrecoverableError(

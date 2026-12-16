@@ -21,6 +21,7 @@ import {
   computeJobSignature,
 } from "../services/cost-acknowledgement.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
 import { MAX_BULK_RECORDS } from "@portalai/core/constants";
 
@@ -264,6 +265,12 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
               "where"
             );
           }
+
+          // #1276: no writes into a connection of a type the install
+          // doesn't offer.
+          await ConnectorTypePolicy.assertEntitiesActive(
+            targetConnectorEntityIds
+          );
 
           // Step 2 — target lock. Slice 3 (#99): passes the full union
           // of write targets, not just `primaryTargetId`. A locked

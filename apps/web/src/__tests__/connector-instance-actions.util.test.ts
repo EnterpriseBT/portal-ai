@@ -5,8 +5,10 @@
  */
 import {
   connectorInstanceActionGates,
+  endpointTestGate,
   WRITES_DISABLED_REASON,
 } from "../utils/connector-instance-actions.util";
+import { TYPE_INACTIVE_REASON } from "../utils/connector-type.util";
 
 const caps = (write: boolean, del: boolean) => ({
   read: true,
@@ -18,6 +20,7 @@ const base = {
   capabilities: caps(true, true),
   canCreateEntity: true,
   isWriteEnabled: true,
+  isTypeActive: true,
   lockedReason: null,
 };
 
@@ -107,5 +110,58 @@ describe("connectorInstanceActionGates", () => {
       lockedReason: "Sync is running",
     });
     expect(g.reconnect).toEqual({ kind: "allow" });
+  });
+
+  // #1276: a type the install doesn't offer pauses everything but delete.
+  it("disables every change with the type's reason on an inactive type, and keeps Delete", () => {
+    const g = connectorInstanceActionGates({
+      ...base,
+      isTypeActive: false,
+      lockedReason: "Sync is running",
+    });
+    for (const gate of [
+      g.edit,
+      g.sync,
+      g.reconnect,
+      g.editLayoutPlan,
+      g.createEntity,
+    ]) {
+      expect(gate).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+    }
+    expect(g.canEditFlags).toBe(false);
+    expect(g.delete).toEqual({ kind: "disable", reason: "Sync is running" });
+  });
+
+  it("still hides write actions from a non-writer on an inactive type", () => {
+    const g = connectorInstanceActionGates({
+      ...base,
+      capabilities: caps(false, true),
+      isTypeActive: false,
+    });
+    for (const gate of [g.edit, g.sync, g.reconnect, g.editLayoutPlan]) {
+      expect(gate).toEqual({ kind: "hide" });
+    }
+    expect(g.delete).toEqual({ kind: "allow" });
+  });
+});
+
+// #1276: an endpoint card's Test on a type the install doesn't offer.
+describe("endpointTestGate", () => {
+  it("allows Test to an entity reader on an offered type", () => {
+    expect(
+      endpointTestGate({ canReadEntity: true, isTypeActive: true })
+    ).toEqual({ kind: "allow" });
+  });
+
+  it("disables Test with the type's reason on an inactive type", () => {
+    expect(
+      endpointTestGate({ canReadEntity: true, isTypeActive: false })
+    ).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+  });
+
+  it("hides Test from a caller who can't read the entity", () => {
+    expect(
+      endpointTestGate({ canReadEntity: false, isTypeActive: false })
+    ).toEqual({ kind: "hide" });
   });
 });

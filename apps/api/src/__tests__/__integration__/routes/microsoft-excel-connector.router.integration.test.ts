@@ -231,7 +231,7 @@ function insertMicrosoftExcelDefinition(
       authType: "oauth2",
       configSchema: {},
       capabilityFlags: { sync: true, read: true, write: false, push: false },
-      isActive: false,
+      isActive: true,
       version: "1.0.0",
       created: now,
       createdBy: "SYSTEM_TEST",

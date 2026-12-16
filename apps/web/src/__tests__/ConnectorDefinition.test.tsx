@@ -254,11 +254,41 @@ describe("ConnectorDefinitionCardUI", () => {
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
   });
 
-  it("hides Connect on an inactive definition", () => {
+  // #1276: an inactive type stays in the catalog with a disabled "Inactive"
+  // button that says why, so people can see what the install could offer.
+  it("shows a disabled Inactive button, not Connect, on an inactive type", () => {
     const cd = makeConnectorDefinition({ isActive: false });
-    render(<ConnectorDefinitionCardUI connectorDefinition={cd} canConnect />);
+    const onConnect = jest.fn();
+    render(
+      <ConnectorDefinitionCardUI
+        connectorDefinition={cd}
+        canConnect
+        onConnect={onConnect}
+      />
+    );
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
-    expect(screen.getByText("Inactive")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Inactive" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(
+      expect.stringContaining("Not available on this install")
+    );
+    fireEvent.click(button);
+    expect(onConnect).not.toHaveBeenCalled();
+  });
+
+  it("shows neither button on an inactive type when the caller can't connect", () => {
+    const cd = makeConnectorDefinition({ isActive: false });
+    render(<ConnectorDefinitionCardUI connectorDefinition={cd} />);
+    expect(screen.queryByRole("button", { name: "Inactive" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  });
+
+  it("has no axe violations with the disabled Inactive button", async () => {
+    const cd = makeConnectorDefinition({ isActive: false });
+    const { container } = render(
+      <ConnectorDefinitionCardUI connectorDefinition={cd} canConnect />
+    );
+    await expectNoAxeViolations(container);
   });
 
   it("has no axe violations with an icon and Connect", async () => {

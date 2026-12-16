@@ -17,6 +17,7 @@ import { BulkTransformService } from "../services/bulk-transform.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { NormalizationService } from "../services/normalization.service.js";
 import { bulkPreflightEnvelope } from "./tool-error.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 
 const logger = createLogger({ module: "bulk-geocode-records.tool" });
 
@@ -51,6 +52,8 @@ const InputSchema = z.object({
 export interface BulkGeocodeToolDeps {
   /** #802: the entity must exist and be in the station's scope. */
   assertEntityInScope?: (stationId: string, entityId: string) => Promise<void>;
+  /** #1276: the entity's connector type must be offered on this install. */
+  assertTypeActive?: (entityIds: string[]) => Promise<void>;
   /** The entity's columns by field-mapping `normalizedKey`, with their
    *  column definition's `type`: what the processor reads and writes by
    *  (#1232). Read from the field mappings, not a process-local cache, so a
@@ -146,6 +149,9 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
     deps: BulkGeocodeToolDeps = {}
   ) {
     const assertEntityInScope = deps.assertEntityInScope ?? assertStationScope;
+    const assertTypeActive =
+      deps.assertTypeActive ??
+      ((ids: string[]) => ConnectorTypePolicy.assertEntitiesActive(ids));
     const loadColumns =
       deps.loadColumns ??
       (async (entityId: string) =>
@@ -199,6 +205,9 @@ export class BulkGeocodeRecordsTool extends Tool<typeof InputSchema> {
           // entity_data_delete job, and nothing else may write them —
           // transform_entity_records refuses the same way.
           await assertEntityInScope(stationId, connectorEntityId);
+          // #1276: no geocoding into a connection of a type the install
+          // doesn't offer.
+          await assertTypeActive([connectorEntityId]);
           assertColumns(
             await loadColumns(connectorEntityId),
             sourceColumnKey,

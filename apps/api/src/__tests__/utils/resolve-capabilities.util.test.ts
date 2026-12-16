@@ -108,7 +108,10 @@ const {
   resolveStationCapabilities,
   assertStationScope,
   resolveEntityCapabilities,
+  assertWriteCapability,
+  assertFlagsWithinCeiling,
 } = await import("../../utils/resolve-capabilities.util.js");
+const { ApiCode } = await import("../../constants/api-codes.constants.js");
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -129,7 +132,10 @@ beforeEach(() => {
 
 describe("resolveCapabilities", () => {
   it("inherits all definition capabilities when enabledCapabilityFlags is null", () => {
-    const definition = { capabilityFlags: { read: true, write: true } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: true },
+    };
     const instance = { enabledCapabilityFlags: null };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -140,7 +146,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("narrows write to false when instance disables it", () => {
-    const definition = { capabilityFlags: { read: true, write: true } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: true },
+    };
     const instance = { enabledCapabilityFlags: { write: false } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -151,7 +160,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("cannot exceed definition ceiling — instance cannot enable write if definition lacks it", () => {
-    const definition = { capabilityFlags: { read: true, write: false } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: false },
+    };
     const instance = { enabledCapabilityFlags: { write: true } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -162,7 +174,7 @@ describe("resolveCapabilities", () => {
   });
 
   it("returns read false when definition has read false", () => {
-    const definition = { capabilityFlags: { read: false } };
+    const definition = { isActive: true, capabilityFlags: { read: false } };
     const instance = { enabledCapabilityFlags: null };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -173,7 +185,7 @@ describe("resolveCapabilities", () => {
   });
 
   it("handles definition with no flags set (all undefined)", () => {
-    const definition = { capabilityFlags: {} };
+    const definition = { isActive: true, capabilityFlags: {} };
     const instance = { enabledCapabilityFlags: null };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -184,7 +196,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("allows partial overrides — only read set, write inherits", () => {
-    const definition = { capabilityFlags: { read: true, write: true } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: true },
+    };
     const instance = { enabledCapabilityFlags: { read: true } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -195,7 +210,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("instance can disable read independently of write", () => {
-    const definition = { capabilityFlags: { read: true, write: true } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: true },
+    };
     const instance = { enabledCapabilityFlags: { read: false, write: true } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -206,7 +224,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("resolves push from definition ceiling and instance override", () => {
-    const definition = { capabilityFlags: { read: true, push: true } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, push: true },
+    };
     const instance = { enabledCapabilityFlags: { push: true } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -217,7 +238,10 @@ describe("resolveCapabilities", () => {
   });
 
   it("cannot enable push if definition ceiling does not support it", () => {
-    const definition = { capabilityFlags: { read: true, push: false } };
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, push: false },
+    };
     const instance = { enabledCapabilityFlags: { push: true } };
 
     expect(resolveCapabilities(definition, instance)).toEqual({
@@ -225,6 +249,141 @@ describe("resolveCapabilities", () => {
       write: false,
       push: false,
     });
+  });
+});
+
+// #1276: a type the install doesn't offer is read-only, whatever its flags.
+describe("resolveCapabilities — inactive connector type (#1276)", () => {
+  it("an inactive type resolves write and push false and keeps read", () => {
+    const definition = {
+      isActive: false,
+      capabilityFlags: { read: true, write: true, push: true },
+    };
+    const instance = {
+      enabledCapabilityFlags: { read: true, write: true, push: true },
+    };
+    expect(resolveCapabilities(definition, instance)).toEqual({
+      read: true,
+      write: false,
+      push: false,
+    });
+  });
+
+  it("an active type resolves as before", () => {
+    const definition = {
+      isActive: true,
+      capabilityFlags: { read: true, write: true, push: true },
+    };
+    const instance = { enabledCapabilityFlags: { push: false } };
+    expect(resolveCapabilities(definition, instance)).toEqual({
+      read: true,
+      write: true,
+      push: false,
+    });
+  });
+});
+
+// #1276: create and edit refuse a flag above the type's ceiling the same way.
+describe("assertFlagsWithinCeiling (#1276)", () => {
+  const ceiling = { read: true, write: false, sync: false, push: false };
+
+  it.each<["write" | "sync" | "push", string]>([
+    ["write", "writes"],
+    ["sync", "sync"],
+    ["push", "push"],
+  ])("refuses %s above the ceiling with 400 naming it", (flag, noun) => {
+    expect(() => assertFlagsWithinCeiling(ceiling, { [flag]: true })).toThrow(
+      expect.objectContaining({
+        status: 400,
+        code: ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
+        message: `This connector type does not support ${noun}`,
+      })
+    );
+  });
+
+  it("refuses read when the ceiling lacks it", () => {
+    expect(() =>
+      assertFlagsWithinCeiling(
+        { read: false, write: false, sync: false, push: false },
+        { read: true }
+      )
+    ).toThrow(
+      expect.objectContaining({
+        message: "This connector type does not support reads",
+      })
+    );
+  });
+
+  it("passes flags within the ceiling, false flags, and no flags", () => {
+    expect(() =>
+      assertFlagsWithinCeiling(ceiling, { read: true, write: false })
+    ).not.toThrow();
+    expect(() => assertFlagsWithinCeiling(ceiling, undefined)).not.toThrow();
+  });
+});
+
+// #1276: the write check reads the type as well as the connection's flags.
+describe("assertWriteCapability (#1276)", () => {
+  const seed = (
+    definition: { isActive: boolean; capabilityFlags: Record<string, boolean> },
+    flags: Record<string, boolean> | null
+  ) => {
+    mockConnEntityFindById.mockResolvedValue({
+      id: "e-1",
+      connectorInstanceId: "ci-1",
+    });
+    mockConnInstanceFindById.mockResolvedValue({
+      id: "ci-1",
+      connectorDefinitionId: "def-1",
+      enabledCapabilityFlags: flags,
+    });
+    mockConnDefFindById.mockResolvedValue({
+      id: "def-1",
+      display: "Sandbox",
+      ...definition,
+    });
+  };
+
+  it("refuses an inactive type with 409 CONNECTOR_TYPE_NOT_OFFERED", async () => {
+    seed(
+      { isActive: false, capabilityFlags: { read: true, write: true } },
+      { read: true, write: true }
+    );
+    await expect(assertWriteCapability("e-1")).rejects.toMatchObject({
+      status: 409,
+      code: ApiCode.CONNECTOR_TYPE_NOT_OFFERED,
+      message: "Sandbox isn't available on this install.",
+    });
+  });
+
+  it("refuses an active type whose connection has write off with 422", async () => {
+    seed(
+      { isActive: true, capabilityFlags: { read: true, write: true } },
+      { read: true, write: false }
+    );
+    await expect(assertWriteCapability("e-1")).rejects.toMatchObject({
+      status: 422,
+      code: ApiCode.CONNECTOR_INSTANCE_WRITE_DISABLED,
+    });
+  });
+
+  it("refuses a connection whose stored write is true when its type can't write", async () => {
+    seed(
+      { isActive: true, capabilityFlags: { read: true, write: false } },
+      { read: true, write: true }
+    );
+    await expect(assertWriteCapability("e-1")).rejects.toMatchObject({
+      status: 422,
+      code: ApiCode.CONNECTOR_INSTANCE_WRITE_DISABLED,
+    });
+  });
+
+  it("passes an active, writable type with write on", async () => {
+    seed(
+      { isActive: true, capabilityFlags: { read: true, write: true } },
+      { read: true, write: true }
+    );
+    await expect(assertWriteCapability("e-1")).resolves.toBeUndefined();
   });
 });
 
@@ -262,9 +421,17 @@ describe("resolveStationCapabilities", () => {
     });
     mockConnDefFindById.mockImplementation(async (id: unknown) => {
       if (id === "cd-1")
-        return { id: "cd-1", capabilityFlags: { read: true, write: true } };
+        return {
+          id: "cd-1",
+          isActive: true,
+          capabilityFlags: { read: true, write: true },
+        };
       if (id === "cd-2")
-        return { id: "cd-2", capabilityFlags: { read: true, write: false } };
+        return {
+          id: "cd-2",
+          isActive: true,
+          capabilityFlags: { read: true, write: false },
+        };
       return null;
     });
 
@@ -290,6 +457,7 @@ describe("resolveStationCapabilities", () => {
     });
     mockConnDefFindById.mockResolvedValue({
       id: "cd-1",
+      isActive: true,
       capabilityFlags: { read: true, write: true },
     });
 
@@ -311,6 +479,7 @@ describe("resolveStationCapabilities", () => {
     });
     mockConnDefFindById.mockResolvedValue({
       id: "cd-1",
+      isActive: true,
       capabilityFlags: { read: true, write: true },
     });
 
@@ -345,7 +514,11 @@ describe("resolveStationCapabilities", () => {
     });
     mockConnDefFindById.mockImplementation(async (id: unknown) => {
       if (id === "cd-1")
-        return { id: "cd-1", capabilityFlags: { read: true, write: true } };
+        return {
+          id: "cd-1",
+          isActive: true,
+          capabilityFlags: { read: true, write: true },
+        };
       return null; // cd-missing not found
     });
 
@@ -371,6 +544,7 @@ describe("resolveStationCapabilities — attached connectors (#824)", () => {
     });
     mockConnDefFindById.mockResolvedValue({
       id: "cd-1",
+      isActive: true,
       capabilityFlags: { read: true, write: true },
     });
   };
@@ -514,6 +688,7 @@ describe("resolveEntityCapabilities", () => {
     });
     mockConnDefFindById.mockResolvedValue({
       id: "cd-1",
+      isActive: true,
       capabilityFlags: { read: true, write: true },
     });
 
@@ -529,5 +704,31 @@ describe("resolveEntityCapabilities", () => {
 
     const result = await resolveEntityCapabilities("station-1");
     expect(result).toEqual({});
+  });
+
+  // #1276: the agent read a bare write:false as the user's permission.
+  it("gives the type as the reason when the install doesn't offer it", async () => {
+    seedViewChain([{ entityId: "entity-1", connectorInstanceId: "ci-1" }]);
+    mockConnInstanceFindById.mockResolvedValue({
+      id: "ci-1",
+      connectorDefinitionId: "cd-1",
+      enabledCapabilityFlags: { read: true, write: true },
+    });
+    mockConnDefFindById.mockResolvedValue({
+      id: "cd-1",
+      display: "Sandbox",
+      isActive: false,
+      capabilityFlags: { read: true, write: true },
+    });
+
+    const result = await resolveEntityCapabilities("station-1");
+    expect(result).toEqual({
+      "entity-1": {
+        read: true,
+        write: false,
+        push: false,
+        readOnlyReason: "Sandbox isn't available on this install.",
+      },
+    });
   });
 });

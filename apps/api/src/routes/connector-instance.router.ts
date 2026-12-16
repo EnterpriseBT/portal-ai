@@ -63,6 +63,8 @@ import { AI_CALL_ERROR_MESSAGES, AiCallError } from "../services/ai.service.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { assertAllowedPort } from "../utils/allowed-port.util.js";
+import { assertFlagsWithinCeiling } from "../utils/resolve-capabilities.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import type { Request } from "../types/request.js";
 import { createTagAssignmentRouter } from "./tag-assignment.router.js";
 import { TagAssignmentService } from "../services/tag-assignment.service.js";
@@ -242,6 +244,13 @@ connectorInstanceRouter.get(
             filters.push(
               sql`${connectorInstances.enabledCapabilityFlags}->>${sql.raw(`'${cap}'`)} = 'true'`
             );
+            // #1276: an inactive type writes and pushes nothing, whatever
+            // the connection's stored flags say (`resolveCapabilities`).
+            if (cap === "write" || cap === "push") {
+              filters.push(
+                sql`exists (select 1 from ${connectorDefinitions} where ${connectorDefinitions.id} = ${connectorInstances.connectorDefinitionId} and ${connectorDefinitions.isActive} = true)`
+              );
+            }
           }
         }
       }
@@ -932,6 +941,15 @@ connectorInstanceRouter.post(
         );
       }
 
+      // #1276: no new connection of a type the install doesn't offer.
+      ConnectorTypePolicy.assertActive(definition);
+
+      // #1276: a flag above the type's ceiling is refused, as on edit.
+      assertFlagsWithinCeiling(
+        definition.capabilityFlags,
+        enabledCapabilityFlags
+      );
+
       // Inherit capability flags from the definition by default. Callers
       // can opt out of one or more capabilities by sending an explicit
       // `enabledCapabilityFlags` object — anything they omit then falls
@@ -1043,6 +1061,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/ProbeEndpointDraftRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1078,6 +1098,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const { organizationId } = req.application!.metadata;
 
       const parsed = ProbeEndpointDraftRequestBodySchema.safeParse(
@@ -1141,6 +1164,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/PreviewEndpointPageRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1176,6 +1201,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const { organizationId } = req.application!.metadata;
 
       const parsed = PreviewEndpointPageRequestBodySchema.safeParse(
@@ -1246,6 +1274,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/SuggestTransformRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1285,6 +1315,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const parsed = SuggestTransformRequestBodySchema.safeParse(
         req.body ?? {}
       );
@@ -1787,50 +1820,21 @@ connectorInstanceRouter.patch(
           )
       );
 
-      // Validate enabledCapabilityFlags against the definition's ceiling
-      if (parsed.data.enabledCapabilityFlags) {
-        const definition =
-          await DbService.repository.connectorDefinitions.findById(
-            existing.connectorDefinitionId
-          );
-        const defFlags = definition?.capabilityFlags;
+      // #1276: a connection of a type the install doesn't offer can't be
+      // changed (deleting it stays open).
+      const definition =
+        await DbService.repository.connectorDefinitions.findById(
+          existing.connectorDefinitionId
+        );
+      if (definition) ConnectorTypePolicy.assertActive(definition);
 
-        if (parsed.data.enabledCapabilityFlags.read && !defFlags?.read) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support reads"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.write && !defFlags?.write) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support writes"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.sync && !defFlags?.sync) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support sync"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.push && !defFlags?.push) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support push"
-            )
-          );
-        }
+      // Validate enabledCapabilityFlags against the definition's ceiling
+      // (#1276: the same check create runs).
+      if (parsed.data.enabledCapabilityFlags) {
+        assertFlagsWithinCeiling(
+          definition?.capabilityFlags ?? {},
+          parsed.data.enabledCapabilityFlags
+        );
       }
 
       const updateData: Record<string, unknown> = {

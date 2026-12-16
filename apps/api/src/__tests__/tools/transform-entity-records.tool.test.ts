@@ -34,6 +34,16 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
+const mockAssertEntitiesActive = jest
+  .fn<(ids: string[]) => Promise<void>>()
+  .mockResolvedValue();
+jest.unstable_mockModule(
+  "../../services/connector-type-policy.service.js",
+  () => ({
+    ConnectorTypePolicy: { assertEntitiesActive: mockAssertEntitiesActive },
+  })
+);
+
 jest.unstable_mockModule("../../services/job-lock.service.js", () => ({
   JobLockService: {
     assertNoneRunning: mockAssertNoneRunning,
@@ -236,6 +246,21 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     );
     const result = (await exec()) as { code: string };
     expect(result.code).toBe(ApiCode.CONNECTOR_ENTITY_NOT_FOUND);
+  });
+
+  it("#1276: rejects when a target's connector type isn't offered, before any lock or enqueue", async () => {
+    mockAssertEntitiesActive.mockRejectedValueOnce(
+      new ApiError(
+        409,
+        ApiCode.CONNECTOR_TYPE_NOT_OFFERED,
+        "Google Sheets isn't available on this install."
+      )
+    );
+    const result = (await exec()) as { code: string };
+    expect(result.code).toBe(ApiCode.CONNECTOR_TYPE_NOT_OFFERED);
+    expect(mockAssertEntitiesActive).toHaveBeenCalledWith([TARGET_ID]);
+    expect(mockAssertNoneRunning).not.toHaveBeenCalled();
+    expect(mockEnqueueExclusive).not.toHaveBeenCalled();
   });
 
   it("rejects when a running job holds a target or the source (#769)", async () => {

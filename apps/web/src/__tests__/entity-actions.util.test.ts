@@ -5,6 +5,7 @@
  * lock, then the action's own pending state.
  */
 import { WRITES_DISABLED_REASON } from "../utils/connector-instance-actions.util";
+import { TYPE_INACTIVE_REASON } from "../utils/connector-type.util";
 import {
   entityDetailActionGates,
   entityRecordActionGates,
@@ -18,6 +19,7 @@ const LOCK = "Sync is running on this connector — try again when it finishes."
 const base: EntityDetailActionGateInput = {
   capabilities: { read: true, write: true, delete: true },
   isWriteEnabled: true,
+  isTypeActive: true,
   lockedReason: null,
   isUpdating: false,
   isDeleting: false,
@@ -72,8 +74,8 @@ describe("entityDetailActionGates", () => {
     expect(g.edit).toEqual(disabled);
     expect(g.createRecord).toEqual(disabled);
     expect(g.clearRecords).toEqual(disabled);
-    // The delete and revalidate routes don't check the flag.
-    expect(g.delete).toEqual({ kind: "allow" });
+    // The delete route checks the flag (validateDelete); revalidate doesn't.
+    expect(g.delete).toEqual(disabled);
     expect(g.revalidate).toEqual({ kind: "allow" });
   });
 
@@ -126,11 +128,61 @@ describe("entityDetailActionGates", () => {
   });
 });
 
+// #1276: the type's reason is the more lasting one, so it beats the flag's.
+describe("gates on a type the install doesn't offer (#1276)", () => {
+  it("names the type, not the write flag, on every write-checked action", () => {
+    const e = entityDetailActionGates({
+      ...base,
+      isTypeActive: false,
+      isWriteEnabled: false,
+    });
+    for (const gate of [e.edit, e.delete, e.createRecord, e.clearRecords]) {
+      expect(gate).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+    }
+    expect(e.revalidate).toEqual({ kind: "allow" });
+
+    const r = entityRecordActionGates({
+      capabilities: { read: true, write: true, delete: true },
+      canRevalidate: true,
+      isWriteEnabled: false,
+      isTypeActive: false,
+      lockedReason: null,
+      isUpdating: false,
+      isDeleting: false,
+      isRevalidating: false,
+    });
+    expect(r.edit).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+    expect(r.delete).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+
+    const fm = fieldMappingRowGates({
+      capabilities: { read: true, write: true, delete: true },
+      isWriteEnabled: false,
+      isTypeActive: false,
+      lockedReason: LOCK,
+    });
+    expect(fm).toEqual({
+      edit: { kind: "disable", reason: TYPE_INACTIVE_REASON },
+      delete: { kind: "disable", reason: TYPE_INACTIVE_REASON },
+    });
+  });
+
+  it("still hides a field mapping row's actions from a non-writer", () => {
+    expect(
+      fieldMappingRowGates({
+        capabilities: { read: true, write: false, delete: false },
+        isWriteEnabled: true,
+        isTypeActive: false,
+      })
+    ).toEqual({ edit: { kind: "hide" }, delete: { kind: "hide" } });
+  });
+});
+
 describe("entityRecordActionGates", () => {
   const recordBase: EntityRecordActionGateInput = {
     capabilities: { read: true, write: true, delete: true },
     canRevalidate: true,
     isWriteEnabled: true,
+    isTypeActive: true,
     lockedReason: null,
     isUpdating: false,
     isDeleting: false,

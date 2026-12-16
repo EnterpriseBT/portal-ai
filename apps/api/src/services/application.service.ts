@@ -967,26 +967,31 @@ export class ApplicationService {
       );
     }
 
-    // Inherits capability flags from the sandbox definition's ceiling.
-    const instanceModel = new ConnectorInstanceModelFactory()
-      .create(systemId)
-      .update({
-        connectorDefinitionId: sandboxDef.id,
-        organizationId,
-        name: "Sandbox",
-        status: "active",
-        config: {},
-        credentials: null,
-        lastSyncAt: null,
-        lastErrorMessage: null,
-        enabledCapabilityFlags: { ...sandboxDef.capabilityFlags },
-      });
+    // #1276: an install that doesn't offer the Sandbox provisions without
+    // it, and the stations that would attach it start with no connector.
+    // (A missing row still fails above: the global seed hasn't run.)
+    let createdInstance: { id: string } | null = null;
+    if (sandboxDef.isActive) {
+      // Inherits capability flags from the sandbox definition's ceiling.
+      const instanceModel = new ConnectorInstanceModelFactory()
+        .create(systemId)
+        .update({
+          connectorDefinitionId: sandboxDef.id,
+          organizationId,
+          name: "Sandbox",
+          status: "active",
+          config: {},
+          credentials: null,
+          lastSyncAt: null,
+          lastErrorMessage: null,
+          enabledCapabilityFlags: { ...sandboxDef.capabilityFlags },
+        });
 
-    const createdInstance =
-      await DbService.repository.connectorInstances.create(
+      createdInstance = await DbService.repository.connectorInstances.create(
         instanceModel.parse(),
         tx
       );
+    }
 
     // ── Provisioned stations (#848) ────────────────────────────────
     const stationIds: string[] = [];
@@ -1010,7 +1015,7 @@ export class ApplicationService {
         tx
       );
 
-      if (provisioned.attachSandbox) {
+      if (provisioned.attachSandbox && createdInstance) {
         const stationInstanceModel = new StationInstanceModelFactory()
           .create(systemId)
           .update({
@@ -1028,7 +1033,7 @@ export class ApplicationService {
     logger.info(
       {
         organizationId,
-        connectorInstanceId: createdInstance.id,
+        connectorInstanceId: createdInstance?.id ?? null,
         stationIds,
       },
       "Organization workspace provisioned"

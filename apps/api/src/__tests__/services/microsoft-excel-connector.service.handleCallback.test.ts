@@ -94,12 +94,17 @@ jest.unstable_mockModule("../../services/microsoft-auth.service.js", () => ({
   ],
 }));
 
-const findBySlugMock =
-  jest.fn<
-    (
-      slug: string
-    ) => Promise<{ id: string; capabilityFlags: unknown } | undefined>
-  >();
+const findBySlugMock = jest.fn<
+  (slug: string) => Promise<
+    | {
+        id: string;
+        display: string;
+        isActive: boolean;
+        capabilityFlags: unknown;
+      }
+    | undefined
+  >
+>();
 const findByOrgAndDefinitionMock =
   jest.fn<
     (
@@ -170,6 +175,8 @@ beforeEach(() => {
 
   findBySlugMock.mockResolvedValue({
     id: "def-msft-1",
+    display: "Microsoft 365 Excel",
+    isActive: true,
     capabilityFlags: { sync: true, read: true, write: false, push: false },
   });
 });

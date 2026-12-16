@@ -135,8 +135,10 @@ export class ConnectorEntityCreateTool extends Tool<typeof InputSchema> {
               for (const item of groupItems) {
                 failures.push({
                   index: items.indexOf(item),
-                  error:
-                    "Cannot create entity — the connector instance does not have write capability enabled",
+                  // #1276: an inactive type says why, in the policy's words.
+                  error: definition.isActive
+                    ? "Cannot create entity — the connector instance does not have write capability enabled"
+                    : `${definition.display} isn't available on this install.`,
                 });
               }
               continue;

@@ -34,7 +34,9 @@ export async function seedTagTargets(
     category: "crm",
     authType: "oauth2",
     configSchema: {},
-    capabilityFlags: { sync: true },
+    // #1276: a connection can't hold a flag above its type's ceiling, and the
+    // instance below enables write for entity deletes.
+    capabilityFlags: { sync: true, read: true, write: true },
     isActive: true,
     version: "1.0.0",
   };

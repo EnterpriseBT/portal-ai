@@ -17,6 +17,8 @@
  * `resolveWorkbook`, and `fetchWorkbookForSync`.
  */
 
+import type { ConnectorSlug } from "../config/connector-types.config.js";
+import { ConnectorTypePolicy } from "./connector-type-policy.service.js";
 import {
   clipToLength,
   NAME_MAX_LENGTH,
@@ -62,7 +64,7 @@ import { makeLazyWorkbookFromCache } from "../utils/lazy-workbook.util.js";
 
 const logger = createLogger({ module: "microsoft-excel-connector" });
 
-const MICROSOFT_EXCEL_SLUG = "microsoft-excel";
+const MICROSOFT_EXCEL_SLUG: ConnectorSlug = "microsoft-excel";
 
 export interface HandleCallbackInput {
   code: string;
@@ -126,6 +128,10 @@ export class MicrosoftExcelConnectorService {
         organizationId
       );
     }
+
+    // #1276: refused before the code exchange, so no tokens are issued for
+    // a type the install doesn't offer. answerOAuthCallback renders it.
+    await ConnectorTypePolicy.assertSlugActive(MICROSOFT_EXCEL_SLUG);
 
     const tokens = await callExchangeOrApiError(input.code);
     const tenantId = decodeTenantIdFromIdToken(tokens.idToken);

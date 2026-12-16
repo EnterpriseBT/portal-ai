@@ -8,6 +8,7 @@ import { stationViewsRepo } from "../db/repositories/station-views.repository.js
 import { curatedViewsRepo } from "../db/repositories/curated-views.repository.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 
 export interface ResolvedCapabilities {
   read: boolean;
@@ -22,29 +23,60 @@ export interface ResolvedCapabilities {
  * - The definition's `capabilityFlags` represent the ceiling (what the connector *can* do).
  * - The instance's `enabledCapabilityFlags` narrow that ceiling (what the instance *is allowed* to do).
  * - If `enabledCapabilityFlags` is null, the instance inherits all definition capabilities.
+ * - #1276: a type the install doesn't offer (`isActive` false) is read-only:
+ *   write and push resolve false, read is unchanged.
  */
 export function resolveCapabilities(
-  definition: { capabilityFlags: CapabilityFlags },
+  definition: { capabilityFlags: CapabilityFlags; isActive: boolean },
   instance: { enabledCapabilityFlags: EnabledCapabilityFlags | null }
 ): ResolvedCapabilities {
   const ceil = definition.capabilityFlags;
   const override = instance.enabledCapabilityFlags;
+  const active = definition.isActive;
 
   return {
     read: (ceil.read ?? false) && (override?.read ?? true),
-    write: (ceil.write ?? false) && (override?.write ?? true),
-    push: (ceil.push ?? false) && (override?.push ?? true),
+    write: active && (ceil.write ?? false) && (override?.write ?? true),
+    push: active && (ceil.push ?? false) && (override?.push ?? true),
   };
+}
+
+const FLAG_NOUNS = {
+  read: "reads",
+  write: "writes",
+  sync: "sync",
+  push: "push",
+} as const;
+
+/**
+ * #1276: refuse a requested capability flag the connector type doesn't have,
+ * with 400 CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED. Creating and editing
+ * a connection share it, so neither can store flags above the type.
+ */
+export function assertFlagsWithinCeiling(
+  ceiling: CapabilityFlags,
+  requested?: Partial<Record<keyof typeof FLAG_NOUNS, boolean>> | null
+): void {
+  if (!requested) return;
+  for (const flag of Object.keys(FLAG_NOUNS) as (keyof typeof FLAG_NOUNS)[]) {
+    if (requested[flag] && !ceiling[flag]) {
+      throw new ApiError(
+        400,
+        ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
+        `This connector type does not support ${FLAG_NOUNS[flag]}`
+      );
+    }
+  }
 }
 
 /**
  * Assert that the connector instance owning a connector entity has write
- * capability enabled. Throws a 422 `CONNECTOR_INSTANCE_WRITE_DISABLED`
- * ApiError if writes are not permitted.
+ * capability enabled.
  *
- * `enabledCapabilityFlags` is the source of truth — the definition
- * constrains what *can* be enabled, but the instance flags record what
- * *is* enabled.
+ * - #1276: a type the install doesn't offer → 409 `CONNECTOR_TYPE_NOT_OFFERED`.
+ * - Otherwise writes need the instance's flag explicitly on (an unset flag
+ *   isn't inherited here) and the type's ceiling to allow them, so a stored
+ *   flag can never exceed the type → else 422 `CONNECTOR_INSTANCE_WRITE_DISABLED`.
  */
 export async function assertWriteCapability(
   connectorEntityId: string
@@ -69,7 +101,22 @@ export async function assertWriteCapability(
     );
   }
 
-  if (instance.enabledCapabilityFlags?.write !== true) {
+  const definition = await connectorDefinitionsRepo.findById(
+    instance.connectorDefinitionId
+  );
+  if (!definition) {
+    throw new ApiError(
+      404,
+      ApiCode.CONNECTOR_DEFINITION_NOT_FOUND,
+      "Connector definition not found"
+    );
+  }
+  ConnectorTypePolicy.assertActive(definition);
+
+  if (
+    instance.enabledCapabilityFlags?.write !== true ||
+    !resolveCapabilities(definition, instance).write
+  ) {
     throw new ApiError(
       422,
       ApiCode.CONNECTOR_INSTANCE_WRITE_DISABLED,
@@ -83,6 +130,19 @@ export async function assertWriteCapability(
 export interface StationInstanceCapability {
   connectorInstanceId: string;
   capabilities: ResolvedCapabilities;
+  /** #1276: set, to the type's display name, when the install doesn't offer
+   *  the connector's type (so `capabilities` is read-only). */
+  typeNotOffered?: string;
+}
+
+/**
+ * An entity's capabilities, as `station_context` gives them. `readOnlyReason`
+ * says why writes are off when the cause isn't the connector's own flags
+ * (#1276: its type isn't offered), so the agent echoes the cause rather than
+ * guessing at the user's permission.
+ */
+export interface EntityCapabilities extends ResolvedCapabilities {
+  readOnlyReason?: string;
 }
 
 /**
@@ -128,6 +188,7 @@ export async function resolveStationCapabilities(
     result.push({
       connectorInstanceId: instanceId,
       capabilities: resolveCapabilities(definition, instance),
+      ...(definition.isActive ? {} : { typeNotOffered: definition.display }),
     });
   }
 
@@ -227,7 +288,7 @@ export async function assertStationScope(
  */
 export async function resolveEntityCapabilities(
   stationId: string
-): Promise<Record<string, ResolvedCapabilities>> {
+): Promise<Record<string, EntityCapabilities>> {
   // #599: only the entities behind the station's attached curated views are in
   // scope (not every entity of an attached instance) — capability still comes
   // from the entity's instance.
@@ -235,15 +296,23 @@ export async function resolveEntityCapabilities(
   if (entityIds.length === 0) return {};
 
   const stationCaps = await resolveStationCapabilities(stationId);
-  const capsByInstance = new Map(
-    stationCaps.map((sc) => [sc.connectorInstanceId, sc.capabilities])
+  const capsByInstance = new Map<string, EntityCapabilities>(
+    stationCaps.map((sc) => [
+      sc.connectorInstanceId,
+      sc.typeNotOffered === undefined
+        ? sc.capabilities
+        : {
+            ...sc.capabilities,
+            readOnlyReason: `${sc.typeNotOffered} isn't available on this install.`,
+          },
+    ])
   );
 
   const entities = (
     await Promise.all(entityIds.map((id) => connectorEntitiesRepo.findById(id)))
   ).filter(Boolean);
 
-  const result: Record<string, ResolvedCapabilities> = {};
+  const result: Record<string, EntityCapabilities> = {};
   for (const entity of entities) {
     const caps = capsByInstance.get(entity!.connectorInstanceId);
     if (caps) {

@@ -114,7 +114,13 @@ interface StationContextResponse {
     label: string;
     connectorInstanceId: string;
     connectorInstanceName: string | null;
-    capabilities?: { read: boolean; write: boolean; push: boolean };
+    capabilities?: {
+      read: boolean;
+      write: boolean;
+      push: boolean;
+      /** #1276: why writes are off, when it isn't the connector's flags. */
+      readOnlyReason?: string;
+    };
     columns: Array<{
       normalizedKey: string;
       /** Null while the column isn't in the SQL table yet. */
@@ -201,7 +207,8 @@ export class StationContextTool extends Tool<typeof InputSchema> {
   name = "Station Context";
   description =
     "Return the live, authoritative view of the current station: entities (with " +
-    "`connectorEntityId`, `[read,write,push]` capabilities, and each column's " +
+    "`connectorEntityId`, `[read,write,push]` capabilities (`readOnlyReason`, when set, is why writes are off), " +
+    "and each column's " +
     "`wideColumnName` (its SQL name; null until it's queryable) and `normalizedKey` (its key in record data, view " +
     "columns and geocode columns), plus `columnDefinitionId`, `fieldMappingId` and " +
     "`sourceField`; use these names exactly, never derive one), " +

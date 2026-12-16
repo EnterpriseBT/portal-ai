@@ -17,6 +17,8 @@ const mockFindDefinitionById = jest
   .fn<() => Promise<unknown>>()
   .mockResolvedValue({
     id: "cd-1",
+    isActive: true,
+    display: "Sandbox",
     capabilityFlags: { read: true, write: true },
   });
 const mockCreateEntity = jest
@@ -312,6 +314,8 @@ describe("ConnectorEntityCreateTool", () => {
   it("validation failure — write capability disabled", async () => {
     mockFindDefinitionById.mockResolvedValueOnce({
       id: "cd-1",
+      isActive: true,
+      display: "Sandbox",
       capabilityFlags: { read: true, write: false },
     });
 
@@ -321,6 +325,26 @@ describe("ConnectorEntityCreateTool", () => {
 
     expect(result.success).toBe(false);
     expect(result.failures[0].error).toContain("write capability");
+    expect(mockCreateEntity).not.toHaveBeenCalled();
+  });
+
+  // #1276: a type the install doesn't offer says so, not "write disabled".
+  it("validation failure — the connector type isn't offered on this install", async () => {
+    mockFindDefinitionById.mockResolvedValueOnce({
+      id: "cd-1",
+      isActive: false,
+      display: "Sandbox",
+      capabilityFlags: { read: true, write: true },
+    });
+
+    const result: any = await exec({
+      items: [{ connectorInstanceId: "ci-1", key: "k", label: "L" }],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.failures[0].error).toBe(
+      "Sandbox isn't available on this install."
+    );
     expect(mockCreateEntity).not.toHaveBeenCalled();
   });
 });

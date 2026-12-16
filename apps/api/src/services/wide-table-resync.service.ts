@@ -70,6 +70,11 @@ export const wideTableResyncService = {
           });
           continue;
         }
+        // #1276: a type the install doesn't offer is skipped, not failed.
+        if (!def.isActive) {
+          skippedUnsupported.push(inst.id);
+          continue;
+        }
         // #772: no adapter at all (file upload) is unsupported, not failed.
         const adapter = ConnectorAdapterRegistry.find(def.slug);
         if (!adapter?.syncInstance) {

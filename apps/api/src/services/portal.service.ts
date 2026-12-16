@@ -2299,7 +2299,9 @@ export async function loadConnectorInstanceContexts(
       name: inst.name,
       display: def.display,
       slug: def.slug,
+      // #1276: an inactive type resolves read-only here too.
       writable: resolveCapabilities(def, inst).write,
+      active: def.isActive,
     });
   }
   return result;

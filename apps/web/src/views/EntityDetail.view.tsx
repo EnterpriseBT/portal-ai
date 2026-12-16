@@ -50,6 +50,7 @@ import { ClearEntityRecordsDialog } from "../components/ClearEntityRecordsDialog
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
 import { jobLockReason } from "../utils/running-job-label.util";
 import { entityDetailActionGates } from "../utils/entity-actions.util";
+import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { useToast } from "../utils/toast.context";
 import { sse } from "../api/sse.api";
 import { awaitJobCompletion } from "../utils/job-stream.util";
@@ -95,6 +96,8 @@ export interface EntityDetailViewUIProps {
   tagsItem?: MetadataItem;
   /** Whether the connector instance has write capability. */
   isWriteEnabled?: boolean;
+  /** #1276: the install offers the connector's type. Omitted = yes. */
+  isTypeActive?: boolean;
   /** Called when user confirms entity deletion. */
   onDelete?: () => void;
   /** Whether the delete mutation is in progress. */
@@ -151,6 +154,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   bidirectionalFieldMappings,
   tagsItem,
   isWriteEnabled,
+  isTypeActive = true,
   onDelete,
   isDeleting,
   deleteServerError,
@@ -187,6 +191,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   const gates = entityDetailActionGates({
     capabilities: entity.capabilities,
     isWriteEnabled: isWriteEnabled === true,
+    isTypeActive,
     lockedReason: jobLockReason(runningJobs ?? [], {
       kind: "connectorEntity",
       id: entity.id,
@@ -757,6 +762,7 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
         const instance = instanceResult.data?.connectorInstance;
 
         const isWriteEnabled = instance?.enabledCapabilityFlags?.write === true;
+        const isTypeActive = isConnectorTypeActive(instance);
 
         return (
           <>
@@ -776,6 +782,7 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
                 name: entity.label,
               })}
               isWriteEnabled={isWriteEnabled}
+              isTypeActive={isTypeActive}
               onDelete={handleDelete}
               isDeleting={deleteMutation.isPending}
               deleteServerError={toServerError(deleteMutation.error)}

@@ -28,6 +28,21 @@ export interface TroubleshootingEntry {
 
 export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
+    symptom: "A connector shows Inactive, or its sync and edits are paused",
+    cause:
+      "A self-hosted install can be set to offer only some connector types. A type it doesn't offer stays in the catalog marked Inactive, and connections of that type stay readable, but they can't be synced, reconnected or changed, and no new ones can be made.",
+    fix: "Ask whoever runs your install to add the type to the connector types it offers. Once it's offered again, its connections sync and can be edited as before; nothing was deleted. You can still delete a paused connection, and its data stays available to views and portals meanwhile.",
+    related: [{ surface: "glossary", title: "Connector Definition" }],
+    aliases: [
+      "connector inactive",
+      "not available on this install",
+      "connector type disabled",
+      "can't connect connector",
+      "sync paused",
+      "connector read only",
+    ],
+  },
+  {
     symptom: "I can't add or remove a tag",
     cause:
       "Changing an object's tags is a change to that object, so it needs permission to edit the object. Picking a tag also needs permission to view tags. The assistant's Tags tools follow the same rules.",

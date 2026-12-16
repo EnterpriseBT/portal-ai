@@ -221,7 +221,10 @@ async function seedFullStack(
 ) {
   const { userId, organizationId } = await seedUserAndOrg(db, auth0Id);
 
-  const def = createConnectorDefinition();
+  // #1276: the instance below has write on, so its type must allow writes.
+  const def = createConnectorDefinition({
+    capabilityFlags: { sync: true, read: true, write: true },
+  });
   await db.insert(connectorDefinitions).values(def as never);
 
   const inst = createConnectorInstance(def.id, organizationId);

@@ -32,6 +32,7 @@
  * analogs (existing instance + plan; worker only writes records).
  */
 
+import { ConnectorTypePolicy } from "./connector-type-policy.service.js";
 import type {
   LayoutPlan,
   LayoutPlanCommitDraftRequestBody,
@@ -173,6 +174,13 @@ export class LayoutPlanDraftService {
           `Connector instance not found: ${body.connectorInstanceId}`
         );
       }
+      // #1276: nor is one whose type the install doesn't offer changed.
+      const existingDefinition =
+        await DbService.repository.connectorDefinitions.findById(
+          existing.connectorDefinitionId
+        );
+      if (existingDefinition)
+        ConnectorTypePolicy.assertActive(existingDefinition);
       connectorInstanceId = existing.id;
       isExistingInstance = true;
       workbookSource = {
@@ -191,6 +199,8 @@ export class LayoutPlanDraftService {
           `Connector definition not found: ${body.connectorDefinitionId}`
         );
       }
+      // #1276: no new connection of a type the install doesn't offer.
+      ConnectorTypePolicy.assertActive(definition);
       connectorInstanceId = SystemUtilities.id.v4.generate();
       await DbService.repository.connectorInstances.create({
         id: connectorInstanceId,

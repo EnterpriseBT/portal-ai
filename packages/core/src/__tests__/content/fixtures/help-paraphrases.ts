@@ -8,6 +8,12 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1276: a connector type the install doesn't offer.
+  {
+    query: "connector inactive",
+    expect:
+      "troubleshooting:a-connector-shows-inactive-or-its-sync-and-edits-are-paused",
+  },
   // #1308: rows sharing an ID were merged during a sync.
   {
     query: "sync kept fewer records than fetched",
