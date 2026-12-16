@@ -335,3 +335,98 @@ only a trailing ":digits", so an IPv6 literal ("[fd00::5]") isn't misread.
 {{- $m := regexFind ":[0-9]+$" $host -}}
 {{- if $m }}{{ trimPrefix ":" $m }}{{ else }}0{{ end -}}
 {{- end -}}
+
+{{/*
+#1362: the settings an OAuth connector type needs, and where each belongs:
+a secret in `secrets` (rendered into a Secret), the rest in `config` (a
+ConfigMap; also accepted from `secrets`). Outputs the missing ones as
+"config.X" / "secrets.X", comma-separated, or nothing when the type is set up.
+Called with (dict "root" $ "slug" "<type>").
+*/}}
+{{- define "portalai.oauthTypeMissing" -}}
+{{- $root := .root -}}
+{{- $plain := dict
+  "google-sheets" (list "GOOGLE_OAUTH_CLIENT_ID" "GOOGLE_OAUTH_REDIRECT_URI" "GOOGLE_PICKER_API_KEY" "GOOGLE_CLOUD_PROJECT_NUMBER")
+  "microsoft-excel" (list "MICROSOFT_OAUTH_CLIENT_ID" "MICROSOFT_OAUTH_REDIRECT_URI") -}}
+{{- $secret := dict
+  "google-sheets" (list "GOOGLE_OAUTH_CLIENT_SECRET" "OAUTH_STATE_SECRET")
+  "microsoft-excel" (list "MICROSOFT_OAUTH_CLIENT_SECRET" "OAUTH_STATE_SECRET") -}}
+{{- $config := $root.Values.config | default dict -}}
+{{- $secrets := $root.Values.secrets | default dict -}}
+{{- $missing := list -}}
+{{- range $key := get $plain .slug -}}
+{{- if and (not (trim (toString (get $config $key)))) (not (trim (toString (get $secrets $key)))) -}}
+{{- $missing = append $missing (printf "config.%s" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- range $key := get $secret .slug -}}
+{{- if not (trim (toString (get $secrets $key))) -}}
+{{- $missing = append $missing (printf "secrets.%s" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- join ", " $missing -}}
+{{- end -}}
+
+{{/*
+#1362: the CONNECTOR_TYPES the chart renders, or nothing.
+- config.CONNECTOR_TYPES set: nothing here; the config value renders itself.
+- connectors.active listed: that list.
+- empty with an existingSecret: nothing, so the API offers all five and its
+  boot check names any missing key (the chart can't read that Secret).
+- empty otherwise: the keyless types plus each OAuth type whose settings the
+  chart can see, so a default install boots and one with its keys keeps them.
+*/}}
+{{- define "portalai.connectorTypes" -}}
+{{- if hasKey .Values.config "CONNECTOR_TYPES" -}}
+{{- else if .Values.connectors.active -}}
+{{- join "," .Values.connectors.active -}}
+{{- else if not .Values.existingSecret -}}
+{{- $types := list "sandbox" "file-upload" -}}
+{{- range $slug := list "google-sheets" "microsoft-excel" -}}
+{{- if not (include "portalai.oauthTypeMissing" (dict "root" $ "slug" $slug)) -}}
+{{- $types = append $types $slug -}}
+{{- end -}}
+{{- end -}}
+{{- join "," (append $types "rest-api") -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+#1362: refuse what the API would refuse, where the chart can see it, and keep
+OAuth secrets out of the ConfigMap.
+- A secret key in `config` is refused: config renders into a ConfigMap.
+- An unquoted GOOGLE_CLOUD_PROJECT_NUMBER is refused: YAML reads it as a
+  float and it renders in scientific notation.
+- An OAuth type listed in connectors.active or config.CONNECTOR_TYPES without
+  its settings is refused, naming where each belongs. Skipped with an
+  existingSecret, which the chart can't read; the API's boot check covers it.
+*/}}
+{{- define "portalai.assertConnectorTypeSettings" -}}
+{{- $config := .Values.config | default dict -}}
+{{- range $key := list "GOOGLE_OAUTH_CLIENT_SECRET" "MICROSOFT_OAUTH_CLIENT_SECRET" "OAUTH_STATE_SECRET" -}}
+{{- if hasKey $config $key -}}
+{{- fail (printf "config.%s is a secret: set it in secrets (rendered into a Secret), not config (a ConfigMap)" $key) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (hasKey $config "GOOGLE_CLOUD_PROJECT_NUMBER") (not (kindIs "string" (get $config "GOOGLE_CLOUD_PROJECT_NUMBER"))) -}}
+{{- fail "config.GOOGLE_CLOUD_PROJECT_NUMBER must be quoted: an unquoted number renders in scientific notation" -}}
+{{- end -}}
+{{- if not .Values.existingSecret -}}
+{{- $offered := list -}}
+{{- if hasKey $config "CONNECTOR_TYPES" -}}
+{{- range splitList "," (toString (get $config "CONNECTOR_TYPES")) -}}
+{{- $offered = append $offered (trim .) -}}
+{{- end -}}
+{{- else if .Values.connectors.active -}}
+{{- $offered = .Values.connectors.active -}}
+{{- end -}}
+{{- range $slug := list "google-sheets" "microsoft-excel" -}}
+{{- if has $slug $offered -}}
+{{- $missing := include "portalai.oauthTypeMissing" (dict "root" $ "slug" $slug) -}}
+{{- if $missing -}}
+{{- fail (printf "connectors.active offers %s, but %s %s not set: set %s, or leave %s out of connectors.active" $slug $missing (ternary "is" "are" (not (contains "," $missing))) (ternary "it" "them" (not (contains "," $missing))) $slug) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

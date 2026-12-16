@@ -12,6 +12,8 @@ import {
   CONNECTOR_SLUGS,
   ConnectorTypesConfig,
   ConnectorTypesConfigError,
+  REQUIRED_SETTINGS,
+  assertOfferedTypesConfigured,
   connectorTypeDrift,
   parseConnectorTypes,
 } from "../../config/connector-types.config.js";
@@ -103,5 +105,83 @@ describe("connectorTypeDrift", () => {
         parseConnectorTypes("file-upload")
       )
     ).toEqual([]);
+  });
+});
+
+// #1362: an offered type must have every setting its flow needs, or boot and
+// the seed refuse, so an install never shows a type that can't connect.
+describe("assertOfferedTypesConfigured", () => {
+  const ALL_SET = Object.fromEntries(
+    Object.values(REQUIRED_SETTINGS)
+      .flat()
+      .map((k) => [k, "x"])
+  ) as Record<string, string>;
+  const all = parseConnectorTypes(undefined);
+
+  it("passes when every offered type has its settings", () => {
+    expect(() => assertOfferedTypesConfigured(all, ALL_SET)).not.toThrow();
+  });
+
+  it("names each required setting per type", () => {
+    expect(REQUIRED_SETTINGS).toEqual({
+      sandbox: [],
+      "file-upload": ["UPLOAD_S3_BUCKET"],
+      "google-sheets": [
+        "GOOGLE_OAUTH_CLIENT_ID",
+        "GOOGLE_OAUTH_CLIENT_SECRET",
+        "GOOGLE_OAUTH_REDIRECT_URI",
+        "GOOGLE_PICKER_API_KEY",
+        "GOOGLE_CLOUD_PROJECT_NUMBER",
+        "OAUTH_STATE_SECRET",
+      ],
+      "microsoft-excel": [
+        "MICROSOFT_OAUTH_CLIENT_ID",
+        "MICROSOFT_OAUTH_CLIENT_SECRET",
+        "MICROSOFT_OAUTH_REDIRECT_URI",
+        "OAUTH_STATE_SECRET",
+      ],
+      "rest-api": [],
+    });
+  });
+
+  it.each(
+    Object.entries(REQUIRED_SETTINGS).filter(([, keys]) => keys.length > 0)
+  )("refuses %s offered without one of its settings", (slug, keys) => {
+    for (const key of keys) {
+      expect(() =>
+        assertOfferedTypesConfigured(parseConnectorTypes(slug), {
+          ...ALL_SET,
+          [key]: "",
+        })
+      ).toThrow(new RegExp(`${slug}.*${key}`));
+    }
+  });
+
+  it("counts whitespace and a missing value as unset", () => {
+    expect(() =>
+      assertOfferedTypesConfigured(all, { ...ALL_SET, UPLOAD_S3_BUCKET: "  " })
+    ).toThrow(ConnectorTypesConfigError);
+    const { MICROSOFT_OAUTH_CLIENT_ID: _omit, ...rest } = ALL_SET;
+    expect(() => assertOfferedTypesConfigured(all, rest)).toThrow(
+      /MICROSOFT_OAUTH_CLIENT_ID/
+    );
+  });
+
+  it("names every missing setting and how to fix it", () => {
+    expect(() =>
+      assertOfferedTypesConfigured(all, {
+        ...ALL_SET,
+        GOOGLE_PICKER_API_KEY: "",
+        GOOGLE_CLOUD_PROJECT_NUMBER: "",
+      })
+    ).toThrow(
+      "CONNECTOR_TYPES offers google-sheets, but GOOGLE_PICKER_API_KEY, GOOGLE_CLOUD_PROJECT_NUMBER are not set; set them or leave google-sheets out of CONNECTOR_TYPES"
+    );
+  });
+
+  it("doesn't check a type the install leaves out", () => {
+    expect(() =>
+      assertOfferedTypesConfigured(parseConnectorTypes("sandbox,rest-api"), {})
+    ).not.toThrow();
   });
 });

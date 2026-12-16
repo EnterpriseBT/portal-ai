@@ -12,7 +12,7 @@ The egress facts are code-derived and drift with the code; keep this doc in sync
 
 ## 1 — Egress decision
 
-Every network call a deployment makes to a host outside its own boundary, server side and in the user's browser. Record the decision per vector: **on** · **self-host / proxy** · **in-cluster** (an AI model the install serves itself, #1176) · **drop**. Most vectors are opt-in via an env var (an absent key disables the tool; a connector without its keys still shows in the catalog but can't connect, so turn it off with `CONNECTOR_TYPES`, #1276) and the agent tools are additionally gated by toolpack/tier entitlement (`packages/core/src/registries/builtin-toolpacks.ts`, #214). The ones marked **always** have no switch today.
+Every network call a deployment makes to a host outside its own boundary, server side and in the user's browser. Record the decision per vector: **on** · **self-host / proxy** · **in-cluster** (an AI model the install serves itself, #1176) · **drop**. Most vectors are opt-in via an env var (an absent key disables the tool; a connector type the install offers must have its keys, or the API refuses to start, so leave it out of `CONNECTOR_TYPES` instead, #1276/#1362; the Helm default offers only `sandbox`, `file-upload` and `rest-api`) and the agent tools are additionally gated by toolpack/tier entitlement (`packages/core/src/registries/builtin-toolpacks.ts`, #214). The ones marked **always** have no switch today.
 
 **Server side (the API container):**
 

@@ -35,10 +35,13 @@ UPLOAD_S3_ENDPOINT: {{ include "portalai.s3Endpoint" . | quote }}
 UPLOAD_S3_BUCKET: {{ include "portalai.s3Bucket" . | quote }}
 UPLOAD_S3_REGION: {{ if .Values.objectStorage.enabled }}"us-east-1"{{ else }}{{ .Values.objectStorage.external.region | quote }}{{ end }}
 UPLOAD_S3_FORCE_PATH_STYLE: {{ if .Values.objectStorage.enabled }}"true"{{ else }}{{ .Values.objectStorage.external.forcePathStyle | quote }}{{ end }}
-# The install's active connector types (#1276); none listed means all. The
-# upgrade hook seeds the catalog from it. A config value wins.
-{{- if and .Values.connectors.active (not (hasKey .Values.config "CONNECTOR_TYPES")) }}
-CONNECTOR_TYPES: {{ join "," .Values.connectors.active | quote }}
+# The install's active connector types (#1276); none listed means the keyless
+# types plus each OAuth type whose settings are set (#1362). The upgrade hook
+# seeds the catalog from it. A config value wins.
+{{- include "portalai.assertConnectorTypeSettings" . }}
+{{- $connectorTypes := include "portalai.connectorTypes" . }}
+{{- if $connectorTypes }}
+CONNECTOR_TYPES: {{ $connectorTypes | quote }}
 {{- end }}
 # The public URLs default from the ingress host, where the app and /api
 # share one origin (#889, #891). WEB_APP_URL builds invite links;

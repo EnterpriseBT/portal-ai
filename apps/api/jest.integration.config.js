@@ -39,6 +39,8 @@ export default {
 
   // Setup file run before tests - this will spin up postgres
   globalSetup: "<rootDir>/src/__tests__/__integration__/setup.ts",
+  // #1362: placeholder settings for the connector types the seed offers.
+  setupFiles: ["<rootDir>/src/__tests__/connector-type-settings.setup.ts"],
   globalTeardown: "<rootDir>/src/__tests__/__integration__/teardown.ts",
 
   // Balances `--shard=i/N` by recorded duration (#857). Only consulted when
