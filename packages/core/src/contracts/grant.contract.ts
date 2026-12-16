@@ -6,7 +6,7 @@ import { PolicyPrincipalTypeSchema } from "../models/permission.model.js";
  * as one or two `permission_grants` rows (`read` → `{read}`, `read-write` →
  * `{read, write}`); the API groups those verb-rows back into one
  * {@link GrantView} per (principal, resource). Grants are only ever over
- * shareable objects (`station` | `pin`).
+ * shareable objects (`station` | `pin` | `curated_view`).
  */
 
 /** The two share levels the dialog offers. `read-write` never conveys delete. */
@@ -21,10 +21,14 @@ export const ShareResourceTypeSchema = z.enum([
 ]);
 export type ShareResourceType = z.infer<typeof ShareResourceTypeSchema>;
 
-/** Who a share targets: a specific org member, or "the team" (→ role:member). */
+/** Who a share targets: a specific org member, "the team" (→ role:member),
+ *  an org group, or a role (#845). A group or role must be one the sharer
+ *  can read. */
 export const ShareGranteeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("user"), userId: z.string() }),
   z.object({ type: z.literal("team") }),
+  z.object({ type: z.literal("group"), groupId: z.string().min(1) }),
+  z.object({ type: z.literal("role"), roleId: z.string().min(1) }),
 ]);
 export type ShareGrantee = z.infer<typeof ShareGranteeSchema>;
 
@@ -74,7 +78,9 @@ export const GrantViewSchema = z.object({
   id: z.string(),
   principalType: PolicyPrincipalTypeSchema,
   principalId: z.string(),
-  /** Display label — the member's name/email, or "The team". */
+  /** Display label: the member's email or name, "The team", a group's or
+   *  role's name, "Hidden group"/"Hidden role" when the caller can't read
+   *  it, or "Removed group"/"Removed role" when it no longer exists (#845). */
   principalLabel: z.string(),
   access: GrantAccessSchema,
 });

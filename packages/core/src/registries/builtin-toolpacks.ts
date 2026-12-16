@@ -1223,10 +1223,12 @@ const statementItemSchema = {
 const granteeSchema = {
   type: "object",
   description:
-    'Who to share with: { type: "user", userId } or { type: "team" }',
+    'Who to share with: { type: "user", userId }, { type: "team" }, { type: "group", groupId } or { type: "role", roleId }',
   properties: {
-    type: { type: "string", enum: ["user", "team"] },
+    type: { type: "string", enum: ["user", "team", "group", "role"] },
     userId: stringField("Required when type is 'user'"),
+    groupId: stringField("Required when type is 'group'"),
+    roleId: stringField("Required when type is 'role'"),
   },
   required: ["type"],
 };

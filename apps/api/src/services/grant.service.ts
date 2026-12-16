@@ -8,7 +8,10 @@
  * audited (`grant.create` / `grant.revoke`, post-commit, fail-open).
  */
 
-import { PermissionGrantModelFactory } from "@portalai/core/models";
+import {
+  PermissionGrantModelFactory,
+  type PolicyPrincipalType,
+} from "@portalai/core/models";
 import type {
   ShareGrantRequest,
   ShareGrantReplaced,
@@ -26,6 +29,7 @@ import {
   PermissionService,
   type PermissionContext,
 } from "./permission.service.js";
+import type { PermissionSet } from "./permission-set.js";
 import { AuditService } from "./audit.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -38,7 +42,7 @@ export interface GrantAuditContext {
 }
 
 interface ResolvedPrincipal {
-  principalType: "user" | "role";
+  principalType: PolicyPrincipalType;
   principalId: string;
   label: string;
 }
@@ -208,17 +212,84 @@ export class GrantService {
   }
 
   /** #645: the engine principal a grantee's share is held by, with no
-   *  membership check. `team` = the org's base member role. */
+   *  membership check. `team` = the org's base member role; #845: a role
+   *  grantee naming that role is the team, the same principal. */
   static granteePrincipal(
     organizationId: string,
     grantee: ShareGrantee
   ): Pick<ResolvedPrincipal, "principalType" | "principalId"> {
-    return grantee.type === "team"
-      ? {
+    switch (grantee.type) {
+      case "team":
+        return {
           principalType: "role",
-          principalId: `sysrole:${organizationId}:member`,
-        }
-      : { principalType: "user", principalId: grantee.userId };
+          principalId: GrantService.teamRoleId(organizationId),
+        };
+      case "user":
+        return { principalType: "user", principalId: grantee.userId };
+      case "group":
+        return { principalType: "group", principalId: grantee.groupId };
+      case "role":
+        return { principalType: "role", principalId: grantee.roleId };
+    }
+  }
+
+  /** The org's base member role, which "the team" shares with. */
+  static teamRoleId(organizationId: string): string {
+    return `sysrole:${organizationId}:member`;
+  }
+
+  /** #845: the refusal for a group or role grantee that is missing, deleted,
+   *  in another org, or unreadable: one answer, so none can be told apart. */
+  private static granteeNotFound(): ApiError {
+    return new ApiError(
+      404,
+      ApiCode.RBAC_GRANTEE_NOT_FOUND,
+      "That group or role doesn't exist or you can't see it."
+    );
+  }
+
+  /**
+   * #845: a group or role row the caller may share with: live, in the org,
+   * and readable (`read group:<id>` / `read role:<id>`). Null otherwise. With
+   * `tx`, it re-reads under the share's transaction.
+   */
+  private static async loadGranteeRow(
+    caller: PermissionContext,
+    set: PermissionSet,
+    type: "group" | "role",
+    id: string,
+    tx?: DbClient
+  ): Promise<{ name: string } | null> {
+    const repo =
+      type === "group"
+        ? DbService.repository.groups
+        : DbService.repository.roles;
+    const row = await repo.findById(id, tx);
+    if (!row || row.organizationId !== caller.organizationId) return null;
+    if (!set.can("resource.read", { type, id })) return null;
+    return { name: row.name };
+  }
+
+  /**
+   * #845: a transaction-scoped advisory lock on a share principal. A share
+   * takes it shared and a group or role delete takes it exclusive, so a
+   * share can't land on a group whose delete has already cleared its grants.
+   */
+  static async lockPrincipal(
+    tx: DbClient,
+    organizationId: string,
+    principalType: PolicyPrincipalType,
+    principalId: string,
+    mode: "shared" | "exclusive"
+  ): Promise<void> {
+    const key = entityLockKey(
+      ["grant-principal", organizationId, principalType, principalId].join(":")
+    );
+    await tx.execute(
+      mode === "shared"
+        ? sql`SELECT pg_advisory_xact_lock_shared(${key})`
+        : sql`SELECT pg_advisory_xact_lock(${key})`
+    );
   }
 
   /**
@@ -235,6 +306,8 @@ export class GrantService {
     hasShareRows: boolean
   ): Promise<string> {
     if (grantee.type === "team") return "The team";
+    if (grantee.type === "group") return "That group";
+    if (grantee.type === "role") return "That role";
     const known =
       hasShareRows ||
       !!(await DbService.repository.organizationUsers.findByOrganizationAndUser(
@@ -247,16 +320,32 @@ export class GrantService {
   }
 
   /** Grantee → engine principal. `team` = the org's base member role; a user
-   *  grantee must be an active member (else `RBAC_GRANTEE_NOT_MEMBER`). */
+   *  grantee must be an active member (else `RBAC_GRANTEE_NOT_MEMBER`); #845:
+   *  a group or role must be live, in the org and readable by the caller
+   *  (else `RBAC_GRANTEE_NOT_FOUND`). */
   private static async resolvePrincipal(
-    organizationId: string,
+    caller: PermissionContext,
+    set: PermissionSet,
     grantee: ShareGrantee
   ): Promise<ResolvedPrincipal> {
-    if (grantee.type === "team") {
-      return {
-        ...GrantService.granteePrincipal(organizationId, grantee),
-        label: "The team",
-      };
+    const { organizationId } = caller;
+    const principal = GrantService.granteePrincipal(organizationId, grantee);
+    if (
+      grantee.type === "team" ||
+      (principal.principalType === "role" &&
+        principal.principalId === GrantService.teamRoleId(organizationId))
+    ) {
+      return { ...principal, label: "The team" };
+    }
+    if (grantee.type === "group" || grantee.type === "role") {
+      const row = await GrantService.loadGranteeRow(
+        caller,
+        set,
+        grantee.type,
+        principal.principalId
+      );
+      if (!row) throw GrantService.granteeNotFound();
+      return { ...principal, label: row.name };
     }
     const membership =
       await DbService.repository.organizationUsers.findByOrganizationAndUser(
@@ -298,13 +387,14 @@ export class GrantService {
     };
     // Share-authority: only owner/admin/creator (holders of `resource.share`).
     await PermissionService.check(caller, "resource.share", targetObject);
+    const granterSet = await PermissionService.loadSet(caller);
     const principal = await GrantService.resolvePrincipal(
-      caller.organizationId,
+      caller,
+      granterSet,
       grantee
     );
     const verbs = accessVerbs(access);
     // Permissions boundary: can't give away access you don't hold.
-    const granterSet = await PermissionService.loadSet(caller);
     granterSet.assertWithinBoundary(targetObject, verbs);
 
     const rows = verbs.map((verb) =>
@@ -332,6 +422,31 @@ export class GrantService {
     // both report the same `replaced`.
     let replaced: ShareGrantReplaced | null = null;
     const created = await DbService.transaction(async (tx) => {
+      // #845: a group or role is re-read under its principal lock, so a
+      // concurrent delete (which clears its grants under the same lock) can't
+      // be followed by this share.
+      if (
+        principal.principalType === "group" ||
+        (principal.principalType === "role" &&
+          principal.principalId !==
+            GrantService.teamRoleId(caller.organizationId))
+      ) {
+        await GrantService.lockPrincipal(
+          tx,
+          caller.organizationId,
+          principal.principalType,
+          principal.principalId,
+          "shared"
+        );
+        const live = await GrantService.loadGranteeRow(
+          caller,
+          granterSet,
+          principal.principalType,
+          principal.principalId,
+          tx
+        );
+        if (!live) throw GrantService.granteeNotFound();
+      }
       const existing = await GrantService.lockAndReadShare(
         tx,
         caller.organizationId,

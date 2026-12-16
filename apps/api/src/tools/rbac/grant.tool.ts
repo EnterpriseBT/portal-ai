@@ -71,9 +71,15 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
               },
             ],
             target:
-              req.grantee.type === "team"
+              // A role grantee naming the base member role is the team.
+              req.grantee.type === "team" ||
+              grant.principalId === `sysrole:${ctx.organizationId}:member`
                 ? { ...TEAM_TARGET }
-                : { entity: "member", label: grant.principalLabel },
+                : {
+                    entity:
+                      req.grantee.type === "user" ? "member" : req.grantee.type,
+                    label: grant.principalLabel,
+                  },
             // The grant stays for the agent: its id feeds grant_revoke.
             grant,
             // #1161: what this share replaced (null if nothing). Undoing it

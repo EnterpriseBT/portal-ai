@@ -1,0 +1,662 @@
+import {
+  jest,
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterEach,
+  afterAll,
+} from "@jest/globals";
+import request from "supertest";
+import { Request, Response, NextFunction } from "express";
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import { and, eq, isNull } from "drizzle-orm";
+import { PermissionGrantModelFactory } from "@portalai/core/models";
+
+import * as schema from "../../../db/schema/index.js";
+import { ApiCode } from "../../../constants/api-codes.constants.js";
+import { SystemUtilities } from "../../../utils/system.util.js";
+import {
+  createUser,
+  createOrganization,
+  createOrganizationUser,
+  generateId,
+  teardownOrg,
+  seedRbacForOrg,
+} from "../utils/application.util.js";
+
+/**
+ * #845: a station, pin or curated view shared with a group or a role gives
+ * every group member and role holder exactly that access, through every
+ * read path, and changes the moment membership does.
+ *
+ * Each request acts as the user its `x-test-sub` header names, so one test
+ * can compare the sharer, a group member, a role holder and an outsider.
+ */
+const OWNER_AUTH0 = "auth0|gr-owner";
+
+jest.unstable_mockModule("../../../middleware/auth.middleware.js", () => ({
+  jwtCheck: (req: Request, _res: Response, next: NextFunction) => {
+    if (req.headers.authorization) {
+      const sub = (req.headers["x-test-sub"] as string) ?? OWNER_AUTH0;
+      req.auth = { payload: { sub } } as never;
+    }
+    next();
+  },
+}));
+jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
+  Auth0Service: {
+    hasAccessToken: jest.fn(),
+    getAccessToken: jest.fn(),
+    getAuth0UserProfile: jest.fn(),
+  },
+}));
+
+const { app } = await import("../../../app.js");
+
+const SYSTEM = SystemUtilities.id.system;
+
+describe("sharing with groups and roles (#845)", () => {
+  let connection: ReturnType<typeof postgres>;
+  let db: ReturnType<typeof drizzle>;
+
+  beforeAll(() => {
+    connection = postgres(process.env.DATABASE_URL as string, { max: 1 });
+    db = drizzle(connection, { schema });
+  });
+  afterEach(async () => {
+    await new Promise((r) => setTimeout(r, 150)); // let fail-open audits land
+    await teardownOrg(db);
+  });
+  afterAll(async () => {
+    await connection.end();
+  });
+
+  const base = (createdBy: string) => ({
+    created: Date.now(),
+    createdBy,
+    updated: null,
+    updatedBy: null,
+    deleted: null,
+    deletedBy: null,
+  });
+
+  interface Fixture {
+    orgId: string;
+    ownerId: string;
+    /** In the group. */
+    inGroup: { id: string; sub: string };
+    /** Holds the custom role. */
+    withRole: { id: string; sub: string };
+    /** Neither. */
+    outsider: { id: string; sub: string };
+    groupId: string;
+    roleId: string;
+  }
+
+  async function addUser(orgId: string, role: "owner" | "member") {
+    const sub = `auth0|gr-${generateId()}`;
+    const u = createUser(sub);
+    await db.insert(schema.users).values(u as never);
+    await db.insert(schema.organizationUsers).values(
+      createOrganizationUser(orgId, u.id, {
+        role,
+        lastLogin: Date.now(),
+      }) as never
+    );
+    return { id: u.id, sub };
+  }
+
+  async function seed(): Promise<Fixture> {
+    const owner = createUser(OWNER_AUTH0);
+    await db.insert(schema.users).values(owner as never);
+    const org = createOrganization(owner.id);
+    await db.insert(schema.organizations).values(org as never);
+    await seedRbacForOrg(db as never, org.id);
+    await db.insert(schema.organizationUsers).values(
+      createOrganizationUser(org.id, owner.id, {
+        role: "owner",
+        lastLogin: Date.now(),
+      }) as never
+    );
+    const inGroup = await addUser(org.id, "member");
+    const withRole = await addUser(org.id, "member");
+    const outsider = await addUser(org.id, "member");
+
+    const groupId = generateId();
+    await db.insert(schema.groups).values({
+      id: groupId,
+      organizationId: org.id,
+      name: "Finance analysts",
+      description: null,
+      sourcePortalId: null,
+      ...base(owner.id),
+    } as never);
+    await addToGroup(org.id, groupId, inGroup.id);
+
+    const roleId = generateId();
+    await db.insert(schema.roles).values({
+      id: roleId,
+      organizationId: org.id,
+      name: "Finance lead",
+      slug: "finance-lead",
+      kind: "custom",
+      sourcePortalId: null,
+      ...base(owner.id),
+    } as never);
+    await assignRole(org.id, roleId, withRole.id);
+
+    return {
+      orgId: org.id,
+      ownerId: owner.id,
+      inGroup,
+      withRole,
+      outsider,
+      groupId,
+      roleId,
+    };
+  }
+
+  async function addToGroup(orgId: string, groupId: string, userId: string) {
+    await db.insert(schema.userGroup).values({
+      id: generateId(),
+      organizationId: orgId,
+      groupId,
+      userId,
+      ...base(SYSTEM),
+    } as never);
+  }
+
+  async function removeFromGroup(groupId: string, userId: string) {
+    await db
+      .update(schema.userGroup)
+      .set({ deleted: Date.now(), deletedBy: SYSTEM } as never)
+      .where(
+        and(
+          eq(schema.userGroup.groupId, groupId),
+          eq(schema.userGroup.userId, userId),
+          isNull(schema.userGroup.deleted)
+        )
+      );
+  }
+
+  async function assignRole(orgId: string, roleId: string, userId: string) {
+    await db.insert(schema.userRole).values({
+      id: generateId(),
+      organizationId: orgId,
+      roleId,
+      userId,
+      ...base(SYSTEM),
+    } as never);
+  }
+
+  async function stripRole(roleId: string, userId: string) {
+    await db
+      .update(schema.userRole)
+      .set({ deleted: Date.now(), deletedBy: SYSTEM } as never)
+      .where(
+        and(
+          eq(schema.userRole.roleId, roleId),
+          eq(schema.userRole.userId, userId),
+          isNull(schema.userRole.deleted)
+        )
+      );
+  }
+
+  async function addStation(orgId: string, createdBy: string) {
+    const id = generateId();
+    await db.insert(schema.stations).values({
+      id,
+      organizationId: orgId,
+      name: `st-${id.slice(0, 6)}`,
+      description: null,
+      ...base(createdBy),
+    } as never);
+    return id;
+  }
+
+  async function addPin(orgId: string, createdBy: string) {
+    const stationId = await addStation(orgId, SYSTEM);
+    const portalId = generateId();
+    await db.insert(schema.portals).values({
+      id: portalId,
+      organizationId: orgId,
+      stationId,
+      name: "Portal",
+      lastOpened: null,
+      ...base(createdBy),
+    } as never);
+    const id = generateId();
+    await db.insert(schema.portalResults).values({
+      id,
+      organizationId: orgId,
+      stationId,
+      portalId,
+      name: `Pin ${id.slice(0, 6)}`,
+      type: "text",
+      content: { text: "hello" },
+      ...base(createdBy),
+      definerPrincipalType: "user",
+      definerPrincipalId: createdBy,
+    } as never);
+    return id;
+  }
+
+  async function addCuratedView(orgId: string, createdBy: string) {
+    const connDefId = generateId();
+    await db.insert(schema.connectorDefinitions).values({
+      id: connDefId,
+      slug: `cd-${connDefId.slice(0, 8)}`,
+      display: "CD",
+      category: "crm",
+      authType: "oauth2",
+      configSchema: {},
+      capabilityFlags: { read: true, write: true, sync: true },
+      isActive: true,
+      version: "1.0.0",
+      ...base(createdBy),
+    } as never);
+    const instId = generateId();
+    await db.insert(schema.connectorInstances).values({
+      id: instId,
+      connectorDefinitionId: connDefId,
+      organizationId: orgId,
+      name: "Inst",
+      status: "active",
+      config: {},
+      credentials: null,
+      lastSyncAt: null,
+      lastErrorMessage: null,
+      enabledCapabilityFlags: { read: true, write: true, sync: true },
+      ...base(createdBy),
+    } as never);
+    const entityId = generateId();
+    await db.insert(schema.connectorEntities).values({
+      id: entityId,
+      organizationId: orgId,
+      connectorInstanceId: instId,
+      key: `e-${entityId.slice(0, 6)}`,
+      label: "E",
+      ...base(createdBy),
+    } as never);
+    const viewId = generateId();
+    await db.insert(schema.curatedViews).values({
+      id: viewId,
+      organizationId: orgId,
+      connectorEntityId: entityId,
+      key: `v-${viewId.slice(0, 6)}`,
+      label: "V",
+      description: null,
+      filter: null,
+      ...base(createdBy),
+    } as never);
+    return viewId;
+  }
+
+  const as = (sub: string) => ({
+    get: (path: string) =>
+      request(app)
+        .get(path)
+        .set("Authorization", "Bearer t")
+        .set("x-test-sub", sub),
+    post: (path: string, body: object) =>
+      request(app)
+        .post(path)
+        .set("Authorization", "Bearer t")
+        .set("x-test-sub", sub)
+        .send(body),
+    delete: (path: string) =>
+      request(app)
+        .delete(path)
+        .set("Authorization", "Bearer t")
+        .set("x-test-sub", sub),
+  });
+  const owner = as(OWNER_AUTH0);
+
+  const TYPES = {
+    station: { path: "/api/stations", list: "stations", row: "station" },
+    pin: {
+      path: "/api/portal-results",
+      list: "portalResults",
+      row: "portalResult",
+    },
+    curated_view: {
+      path: "/api/curated-views",
+      list: "curatedViews",
+      row: "curatedView",
+    },
+  } as const;
+  type ShareType = keyof typeof TYPES;
+
+  /** What `sub` sees of the object: its capabilities, or null when absent
+   *  from both the by-id read and the list. */
+  async function seenBy(sub: string, type: ShareType, id: string) {
+    const t = TYPES[type];
+    const one = await as(sub).get(`${t.path}/${id}`);
+    const list = await as(sub).get(`${t.path}?limit=100`);
+    expect(list.status).toBe(200);
+    const listed = (
+      list.body.payload[t.list] as { id: string; capabilities: object }[]
+    ).find((r) => r.id === id);
+    if (one.status === 404) {
+      expect(listed).toBeUndefined();
+      return null;
+    }
+    expect(one.status).toBe(200);
+    expect(listed?.capabilities).toEqual(one.body.payload[t.row].capabilities);
+    return one.body.payload[t.row].capabilities as Record<string, boolean>;
+  }
+
+  const READ = { read: true, write: false, delete: false, share: false };
+  const READ_WRITE = { read: true, write: true, delete: false, share: false };
+
+  async function seedObject(type: ShareType, orgId: string, by: string) {
+    if (type === "station") return addStation(orgId, by);
+    if (type === "pin") return addPin(orgId, by);
+    return addCuratedView(orgId, by);
+  }
+
+  describe.each(["station", "pin", "curated_view"] as const)("%s", (type) => {
+    it("shared with a group at read: members read it, nobody else does", async () => {
+      const fx = await seed();
+      const id = await seedObject(type, fx.orgId, fx.ownerId);
+      const res = await owner.post("/api/grants", {
+        resourceType: type,
+        resourceId: id,
+        grantee: { type: "group", groupId: fx.groupId },
+        access: "read",
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.grant).toMatchObject({
+        principalType: "group",
+        principalId: fx.groupId,
+        access: "read",
+      });
+
+      expect(await seenBy(fx.inGroup.sub, type, id)).toEqual(READ);
+      expect(await seenBy(fx.withRole.sub, type, id)).toBeNull();
+      expect(await seenBy(fx.outsider.sub, type, id)).toBeNull();
+    });
+
+    it("shared with a role at read-write: holders write it, never delete or share", async () => {
+      const fx = await seed();
+      const id = await seedObject(type, fx.orgId, fx.ownerId);
+      const res = await owner.post("/api/grants", {
+        resourceType: type,
+        resourceId: id,
+        grantee: { type: "role", roleId: fx.roleId },
+        access: "read-write",
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.grant).toMatchObject({
+        principalType: "role",
+        principalId: fx.roleId,
+        access: "read-write",
+      });
+
+      expect(await seenBy(fx.withRole.sub, type, id)).toEqual(READ_WRITE);
+      expect(await seenBy(fx.inGroup.sub, type, id)).toBeNull();
+      expect(await seenBy(fx.outsider.sub, type, id)).toBeNull();
+    });
+  });
+
+  it("never conveys more than the sharer's own access", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    // The outsider may share the station and read it, but not write it.
+    for (const verb of ["share", "read"] as const) {
+      await db.insert(schema.permissionGrants).values(
+        new PermissionGrantModelFactory()
+          .create("system")
+          .update({
+            organizationId: fx.orgId,
+            principalType: "user",
+            principalId: fx.outsider.id,
+            effect: "allow",
+            verb,
+            resourceType: "station",
+            resourceId: station,
+            condition: null,
+          })
+          .parse() as never
+      );
+    }
+    const sharer = as(fx.outsider.sub);
+    const bad = await sharer.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "group", groupId: fx.groupId },
+      access: "read-write",
+    });
+    expect(bad.status).toBe(403);
+    expect(bad.body.code).toBe(ApiCode.RBAC_GRANT_EXCEEDS_BOUNDARY);
+
+    const ok = await sharer.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "group", groupId: fx.groupId },
+      access: "read",
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("joining or leaving the group changes access on the next request", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "group", groupId: fx.groupId },
+      access: "read",
+    });
+
+    await addToGroup(fx.orgId, fx.groupId, fx.outsider.id);
+    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(READ);
+
+    await removeFromGroup(fx.groupId, fx.inGroup.id);
+    expect(await seenBy(fx.inGroup.sub, "station", station)).toBeNull();
+  });
+
+  it("gaining or losing the role changes access on the next request", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "role", roleId: fx.roleId },
+      access: "read",
+    });
+
+    await assignRole(fx.orgId, fx.roleId, fx.outsider.id);
+    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(READ);
+
+    await stripRole(fx.roleId, fx.withRole.id);
+    expect(await seenBy(fx.withRole.sub, "station", station)).toBeNull();
+  });
+
+  it("revoking a group share removes access for every member at once", async () => {
+    const fx = await seed();
+    await addToGroup(fx.orgId, fx.groupId, fx.outsider.id);
+    const station = await addStation(fx.orgId, fx.ownerId);
+    const res = await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "group", groupId: fx.groupId },
+      access: "read-write",
+    });
+    const revoke = await owner.delete(
+      `/api/grants/${res.body.payload.grant.id}`
+    );
+    expect(revoke.status).toBe(200);
+    expect(await seenBy(fx.inGroup.sub, "station", station)).toBeNull();
+    expect(await seenBy(fx.outsider.sub, "station", station)).toBeNull();
+  });
+
+  it("a conditional share to a group applies only while its access is unchanged", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    const grantee = { type: "group", groupId: fx.groupId };
+    await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee,
+      access: "read-write",
+    });
+
+    const stale = await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee,
+      access: "read",
+      expectedAccess: "none",
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe(ApiCode.GRANT_SHARE_CHANGED);
+    expect(stale.body.details).toEqual({ currentAccess: "read-write" });
+
+    const undo = await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee,
+      access: "read",
+      expectedAccess: "read-write",
+    });
+    expect(undo.status).toBe(200);
+    expect(undo.body.payload.replaced).toEqual({ access: "read-write" });
+  });
+
+  it("a role grantee naming the base member role is the team share", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    const res = await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "role", roleId: `sysrole:${fx.orgId}:member` },
+      access: "read",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.payload.grant).toMatchObject({
+      principalType: "role",
+      principalId: `sysrole:${fx.orgId}:member`,
+      principalLabel: "The team",
+    });
+    // Sharing with the team now replaces it rather than adding a second.
+    const team = await owner.post("/api/grants", {
+      resourceType: "station",
+      resourceId: station,
+      grantee: { type: "team" },
+      access: "read-write",
+    });
+    expect(team.body.payload.replaced).toEqual({ access: "read" });
+  });
+
+  describe("an unusable group or role is refused like a missing one", () => {
+    async function refusal(
+      fx: Fixture,
+      grantee:
+        | { type: "group"; groupId: string }
+        | { type: "role"; roleId: string }
+    ) {
+      const station = await addStation(fx.orgId, fx.ownerId);
+      const res = await owner.post("/api/grants", {
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read",
+      });
+      const left = await db
+        .select()
+        .from(schema.permissionGrants)
+        .where(eq(schema.permissionGrants.resourceId, station));
+      expect(left).toHaveLength(0);
+      return { status: res.status, body: res.body };
+    }
+
+    it("missing, deleted, another org's, and hidden all answer the same 404", async () => {
+      const fx = await seed();
+      const missing = await refusal(fx, { type: "group", groupId: "nope" });
+      expect(missing.status).toBe(404);
+      expect(missing.body.code).toBe(ApiCode.RBAC_GRANTEE_NOT_FOUND);
+
+      const deletedId = generateId();
+      await db.insert(schema.groups).values({
+        id: deletedId,
+        organizationId: fx.orgId,
+        name: "Gone",
+        description: null,
+        sourcePortalId: null,
+        ...base(fx.ownerId),
+        deleted: Date.now(),
+        deletedBy: fx.ownerId,
+      } as never);
+      const deleted = await refusal(fx, { type: "group", groupId: deletedId });
+
+      const other = createUser(`auth0|gr-other-${generateId()}`);
+      await db.insert(schema.users).values(other as never);
+      const otherOrg = createOrganization(other.id);
+      await db.insert(schema.organizations).values(otherOrg as never);
+      const foreignRole = generateId();
+      await db.insert(schema.roles).values({
+        id: foreignRole,
+        organizationId: otherOrg.id,
+        name: "Foreign",
+        slug: "foreign",
+        kind: "custom",
+        sourcePortalId: null,
+        ...base(other.id),
+      } as never);
+      const foreign = await refusal(fx, { type: "role", roleId: foreignRole });
+
+      for (const r of [deleted, foreign]) {
+        expect(r.status).toBe(404);
+        expect(r.body.code).toBe(missing.body.code);
+        expect(r.body.message).toBe(missing.body.message);
+      }
+    });
+
+    it("a member can't share with a group a deny hides from them", async () => {
+      const fx = await seed();
+      // The policy an admin authors: members may not read this group.
+      const policyId = generateId();
+      await db.insert(schema.permissionPolicies).values({
+        id: policyId,
+        organizationId: fx.orgId,
+        name: "Hide finance",
+        kind: "custom",
+        description: null,
+        sourcePortalId: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.permissionStatements).values({
+        id: generateId(),
+        organizationId: fx.orgId,
+        policyId,
+        effect: "deny",
+        verb: "read",
+        resourceType: "group",
+        resourceId: fx.groupId,
+        condition: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.policyAttachments).values({
+        id: generateId(),
+        organizationId: fx.orgId,
+        policyId,
+        principalType: "role",
+        principalId: `sysrole:${fx.orgId}:member`,
+        ...base(SYSTEM),
+      } as never);
+
+      const station = await addStation(fx.orgId, fx.outsider.id);
+      const res = await as(fx.outsider.sub).post("/api/grants", {
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "group", groupId: fx.groupId },
+        access: "read",
+      });
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.RBAC_GRANTEE_NOT_FOUND);
+    });
+  });
+});

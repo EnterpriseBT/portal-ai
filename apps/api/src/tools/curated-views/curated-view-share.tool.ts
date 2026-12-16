@@ -20,7 +20,7 @@ const InputSchema = z
       .min(1)
       .describe("Id of the curated view, from curated_view_list"),
     grantee: ShareGranteeSchema.describe(
-      '{ "type": "user", "userId" } for one member (from member_list), or { "type": "team" } for the whole organization'
+      '{ "type": "user", "userId" } for one member (from member_list), { "type": "group", "groupId" } or { "type": "role", "roleId" } for everyone in a group or holding a role, or { "type": "team" } for the whole organization'
     ),
     access: z
       .enum(["read", "read-write", "none"])

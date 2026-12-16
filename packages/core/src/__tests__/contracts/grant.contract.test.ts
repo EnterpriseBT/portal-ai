@@ -170,3 +170,43 @@ describe("ShareGrantRequestSchema expectedAccess (#1173)", () => {
     expect(GrantShareChangedDetailsSchema.safeParse({}).success).toBe(false);
   });
 });
+
+describe("group and role grantees (#845)", () => {
+  const base = {
+    resourceType: "station" as const,
+    resourceId: "st-1",
+    access: "read" as const,
+  };
+
+  it("accepts a group grantee and a role grantee", () => {
+    for (const grantee of [
+      { type: "group", groupId: "g-1" },
+      { type: "role", roleId: "r-1" },
+    ]) {
+      const parsed = ShareGrantRequestSchema.safeParse({ ...base, grantee });
+      expect(parsed.success).toBe(true);
+    }
+  });
+
+  it("refuses a group or role grantee with a missing or empty id", () => {
+    for (const grantee of [
+      { type: "group" },
+      { type: "group", groupId: "" },
+      { type: "role" },
+      { type: "role", roleId: "" },
+    ]) {
+      expect(
+        ShareGrantRequestSchema.safeParse({ ...base, grantee }).success
+      ).toBe(false);
+    }
+  });
+
+  it("refuses an unknown grantee type", () => {
+    expect(
+      ShareGrantRequestSchema.safeParse({
+        ...base,
+        grantee: { type: "everyone" },
+      }).success
+    ).toBe(false);
+  });
+});
