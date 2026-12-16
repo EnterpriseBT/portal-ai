@@ -82,6 +82,20 @@ const BUNDLED_ISSUER_ARGS = [
  */
 const rejectScenarios = [
   {
+    // #1276: a single string where a list belongs would render nothing and
+    // quietly leave every type active.
+    name: "a string connectors.active (#1276)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-string",
+      "connectors.active=rest-api",
+    ],
+    error: /connectors|active|array/,
+  },
+  {
     // #1163: a typo'd flag ("yes", "on") must fail, not render a policy
     // the operator didn't mean to turn on.
     name: "a non-boolean networkPolicy.egress.enabled (#1163)",
@@ -99,7 +113,14 @@ const rejectScenarios = [
     // #946 review: the api pods wait for the bundled DB's first migration,
     // which only the migrate job runs, so this would hang forever.
     name: "bundled DB with migrate disabled on install (#946)",
-    args: ["template", "p", CHART, ...IMAGE_ARGS, "--set", "migrate.enabled=false"],
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "migrate.enabled=false",
+    ],
     error: /migrate\.enabled=false needs an external DB/,
   },
   {
@@ -169,14 +190,7 @@ const rejectScenarios = [
   },
   {
     name: "unknown CSP mode (#1285)",
-    args: [
-      "template",
-      "p",
-      CHART,
-      ...IMAGE_ARGS,
-      "--set",
-      "web.csp.mode=off",
-    ],
+    args: ["template", "p", CHART, ...IMAGE_ARGS, "--set", "web.csp.mode=off"],
     error: /csp[\s\S]*mode/,
   },
   {
@@ -438,8 +452,7 @@ function apiConsequences() {
 
 const flat = (text) => text.replace(/\s+/g, " ");
 const notesSay = (notes, key, consequence) =>
-  flat(notes).includes(`${key} isn't set`) &&
-  flat(notes).includes(consequence);
+  flat(notes).includes(`${key} isn't set`) && flat(notes).includes(consequence);
 
 const notesScenarios = () => {
   const said = apiConsequences();
@@ -454,8 +467,7 @@ const notesScenarios = () => {
         ],
         [
           "names PUBLIC_API_BASE_URL in the API's words",
-          (n) =>
-            notesSay(n, "PUBLIC_API_BASE_URL", said.PUBLIC_API_BASE_URL),
+          (n) => notesSay(n, "PUBLIC_API_BASE_URL", said.PUBLIC_API_BASE_URL),
         ],
       ],
     },
@@ -501,7 +513,8 @@ const notesScenarios = () => {
         ],
         [
           "no uploads warning once the object store has a public host",
-          (n) => !flat(n).includes("File uploads need objectStorage.publicHost"),
+          (n) =>
+            !flat(n).includes("File uploads need objectStorage.publicHost"),
         ],
       ],
     },
@@ -593,12 +606,15 @@ const scenarios = [
       [
         "Postgres, Redis and object storage to their bundled pods",
         (out) =>
-          ["postgresql port: 5432", "redis port: 6379", "object-storage port: 8333"].every(
-            (rule) =>
-              egressPolicy(out).includes(
-                "app.kubernetes.io/component: " +
-                  rule.replace(" port:", " ports: - protocol: TCP port:")
-              )
+          [
+            "postgresql port: 5432",
+            "redis port: 6379",
+            "object-storage port: 8333",
+          ].every((rule) =>
+            egressPolicy(out).includes(
+              "app.kubernetes.io/component: " +
+                rule.replace(" port:", " ports: - protocol: TCP port:")
+            )
           ),
       ],
       [
@@ -636,13 +652,22 @@ const scenarios = [
       [
         "no bundled-pod rules",
         (out) =>
-          !/component: (postgresql|redis|object-storage)/.test(egressPolicy(out)),
+          !/component: (postgresql|redis|object-storage)/.test(
+            egressPolicy(out)
+          ),
       ],
     ],
   },
   {
     name: "egress NetworkPolicy defaults an external Redis to 6379 and skips a 443 object store (#1163)",
-    args: ["template", "p", CHART, ...IMAGE_ARGS, ...EXTERNAL_ARGS, ...EGRESS_ON],
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...EXTERNAL_ARGS,
+      ...EGRESS_ON,
+    ],
     assertions: [
       [
         "Postgres 5432 and Redis 6379; the HTTPS object store needs no extra rule",
@@ -653,7 +678,9 @@ const scenarios = [
               /cidr: ::\/0 (?:- namespaceSelector: \{\} )?ports: - protocol: TCP port: (\d+)/g
             ),
           ].map((m) => m[1]);
-          return JSON.stringify(extra) === JSON.stringify(["443", "5432", "6379"]);
+          return (
+            JSON.stringify(extra) === JSON.stringify(["443", "5432", "6379"])
+          );
         },
       ],
     ],
@@ -678,7 +705,9 @@ const scenarios = [
         (out) => {
           const p = egressPolicy(out);
           return (
-            p.includes("ipBlock: cidr: ::/0 ports: - protocol: TCP port: 6379") &&
+            p.includes(
+              "ipBlock: cidr: ::/0 ports: - protocol: TCP port: 6379"
+            ) &&
             !/port: 0\b/.test(p) &&
             !p.includes("port: 5]") &&
             !p.includes("port: 9]")
@@ -857,9 +886,58 @@ const scenarios = [
           const ids = configValues(out, "SYSTEM_ID");
           const hook = hookConfigValues(out, "SYSTEM_ID");
           return (
-            ids.length === 1 && ids[0] === id && hook.length === 1 && hook[0] === id
+            ids.length === 1 &&
+            ids[0] === id &&
+            hook.length === 1 &&
+            hook[0] === id
           );
         },
+      ],
+    ],
+  },
+  {
+    // #1276: the install's active connector types reach the API, the worker
+    // and the upgrade hook (which seeds is_active from them) from one value.
+    name: "connectors.active (#1276)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "connectors.active={file-upload,rest-api}",
+    ],
+    assertions: [
+      [
+        "renders once, in the config and hook copies",
+        (out) =>
+          configValues(out, "CONNECTOR_TYPES").join() ===
+            "file-upload,rest-api" &&
+          hookConfigValues(out, "CONNECTOR_TYPES").join() ===
+            "file-upload,rest-api",
+      ],
+    ],
+  },
+  {
+    // #1276: an explicit config value wins over connectors.active, and the
+    // key renders once (a duplicate YAML key would be a parse error).
+    name: "CONNECTOR_TYPES in config wins (#1276)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "connectors.active={rest-api}",
+      "--set",
+      "config.CONNECTOR_TYPES=file-upload",
+    ],
+    assertions: [
+      [
+        "renders the config value once",
+        (out) =>
+          configValues(out, "CONNECTOR_TYPES").join() === "file-upload" &&
+          hookConfigValues(out, "CONNECTOR_TYPES").join() === "file-upload",
       ],
     ],
   },
@@ -888,11 +966,14 @@ const scenarios = [
     name: "defaults (api + web + bundled data deps)",
     args: ["template", "p", CHART, ...IMAGE_ARGS],
     assertions: [
-      ["api liveness probe", (out) => out.includes("path: /api/health\n")],
       [
-        "api readiness probe",
-        (out) => out.includes("path: /api/health/ready"),
+        "no CONNECTOR_TYPES, so every connector type is active (#1276)",
+        (out) =>
+          configValues(out, "CONNECTOR_TYPES").length === 0 &&
+          hookConfigValues(out, "CONNECTOR_TYPES").length === 0,
       ],
+      ["api liveness probe", (out) => out.includes("path: /api/health\n")],
+      ["api readiness probe", (out) => out.includes("path: /api/health/ready")],
       ["non-root workloads", (out) => out.includes("runAsNonRoot: true")],
       [
         "no basemap by default: no third-party tile egress (#910)",
@@ -902,8 +983,14 @@ const scenarios = [
           out.includes('CSP_MODE: "enforce"') &&
           out.includes('BASEMAP_HOSTS: ""'),
       ],
-      ["api image reference", (out) => out.includes('image: "example/api:test"')],
-      ["web image reference", (out) => out.includes('image: "example/web:test"')],
+      [
+        "api image reference",
+        (out) => out.includes('image: "example/api:test"'),
+      ],
+      [
+        "web image reference",
+        (out) => out.includes('image: "example/web:test"'),
+      ],
       [
         "no WEB_APP_URL without an ingress or config (#889)",
         (out) => webAppUrls(out).length === 0,
@@ -994,8 +1081,7 @@ const scenarios = [
       ],
       [
         "api reads env from ConfigMap + Secret",
-        (out) =>
-          out.includes("configMapRef:") && out.includes("secretRef:"),
+        (out) => out.includes("configMapRef:") && out.includes("secretRef:"),
       ],
       [
         "bundled DATABASE_URL points at the postgresql service",
@@ -1085,7 +1171,9 @@ const scenarios = [
         // the image's USER says (the image ends on `USER 101` since #1096).
         "web pod runs as a numeric non-root user (the web image's 101)",
         (out) =>
-          /runAsUser: 101\n/.test(manifest(out, "Deployment", "p-portalai-web")),
+          /runAsUser: 101\n/.test(
+            manifest(out, "Deployment", "p-portalai-web")
+          ),
       ],
       [
         "bundled DB: the API and the seed wait for the migrations (#946)",
@@ -1173,7 +1261,10 @@ const scenarios = [
             );
           }),
       ],
-      ["the API pods never get the migration credentials (#660)", apiHasNoMigrationCreds],
+      [
+        "the API pods never get the migration credentials (#660)",
+        apiHasNoMigrationCreds,
+      ],
       [
         "no ingress or bundled issuer by default",
         (out) => !out.includes("kind: Ingress") && !out.includes("keycloak"),
@@ -1501,7 +1592,10 @@ const scenarios = [
     assertions: [
       [
         "external DATABASE_URL",
-        (out) => out.includes('DATABASE_URL: "postgresql://portalai:pw@db.example.com:5432/portalai"'),
+        (out) =>
+          out.includes(
+            'DATABASE_URL: "postgresql://portalai:pw@db.example.com:5432/portalai"'
+          ),
       ],
       [
         "external REDIS_URL",
@@ -1627,7 +1721,10 @@ const scenarios = [
           );
         },
       ],
-      ["the API pods never get the migration credentials", apiHasNoMigrationCreds],
+      [
+        "the API pods never get the migration credentials",
+        apiHasNoMigrationCreds,
+      ],
     ],
   },
   {
@@ -1648,7 +1745,9 @@ const scenarios = [
         (out) =>
           ["p-portalai-migrate", "p-portalai-upgrade"].every((job) => {
             const doc = manifest(out, "Job", job);
-            const url = /name: MIGRATE_DATABASE_URL\n\s+value: "([^"]+)"/.exec(doc)?.[1];
+            const url = /name: MIGRATE_DATABASE_URL\n\s+value: "([^"]+)"/.exec(
+              doc
+            )?.[1];
             return (
               url === "postgresql://owner@db.example.com:5432/portalai" &&
               new URL(url).hostname === "db.example.com" &&
@@ -1678,7 +1777,9 @@ const scenarios = [
         (out) =>
           ["p-portalai-migrate", "p-portalai-upgrade"].every((job) => {
             const doc = manifest(out, "Job", job);
-            return doc.includes("name: db-owner\n") && doc.includes("key: pw\n");
+            return (
+              doc.includes("name: db-owner\n") && doc.includes("key: pw\n")
+            );
           }),
       ],
       [

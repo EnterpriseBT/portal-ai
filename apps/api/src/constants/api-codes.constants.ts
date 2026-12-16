@@ -56,6 +56,10 @@ export enum ApiCode {
    *  credentials). Logged at fatal; the process exits non-zero. No HTTP
    *  surface — the app refuses to start. */
   DEPLOY_MODE_CONFIG_INVALID = "DEPLOY_MODE_CONFIG_INVALID",
+  /** Boot-time guard (#1276): CONNECTOR_TYPES is set but names no connector
+   *  type, or names an unknown one. Logged at fatal; the process exits
+   *  non-zero. */
+  CONNECTOR_TYPES_CONFIG_INVALID = "CONNECTOR_TYPES_CONFIG_INVALID",
   /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
    *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */
@@ -269,6 +273,9 @@ export enum ApiCode {
   CONNECTOR_DEFINITION_NOT_FOUND = "CONNECTOR_DEFINITION_NOT_FOUND",
   CONNECTOR_DEFINITION_FETCH_FAILED = "CONNECTOR_DEFINITION_FETCH_FAILED",
   CONNECTOR_DEFINITION_INVALID_QUERY = "CONNECTOR_DEFINITION_INVALID_QUERY",
+  /** #1276: the connector type isn't active on this install, so nothing may
+   *  create, set up, sync or write through it. Reads and delete stay open. */
+  CONNECTOR_TYPE_NOT_OFFERED = "CONNECTOR_TYPE_NOT_OFFERED",
 
   // Connector Instances
   CONNECTOR_INSTANCE_NOT_FOUND = "CONNECTOR_INSTANCE_NOT_FOUND",

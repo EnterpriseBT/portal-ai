@@ -28,6 +28,27 @@
       }
     },
     "config": { "type": "object" },
+    "connectors": {
+      "type": "object",
+      "description": "#1276: the active connector types. Empty means all.",
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "file-upload",
+              "google-sheets",
+              "microsoft-excel",
+              "rest-api"
+            ]
+          }
+        }
+      }
+    },
     "secrets": { "type": "object" },
     "existingSecret": { "type": "string" },
     "email": {

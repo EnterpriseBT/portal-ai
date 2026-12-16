@@ -33,6 +33,7 @@ import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.se
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
+import { ConnectorTypesConfig } from "./config/connector-types.config.js";
 import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
 import { createSmtpTransporter } from "./services/transports/smtp.transport.js";
@@ -98,6 +99,22 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.DEPLOY_MODE_CONFIG_INVALID },
       "Deploy-mode config is inconsistent — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // #1276: an empty or misspelled CONNECTOR_TYPES refuses boot, so a typo
+  // never offers a type the install meant to leave out, or none at all.
+  try {
+    const connectorTypes = ConnectorTypesConfig.active();
+    logger.info(
+      { connectorTypes: [...connectorTypes] },
+      "Connector types resolved"
+    );
+  } catch (err) {
+    logger.fatal(
+      { err, code: ApiCode.CONNECTOR_TYPES_CONFIG_INVALID },
+      "Connector types config is invalid — refusing to start"
     );
     process.exit(1);
   }

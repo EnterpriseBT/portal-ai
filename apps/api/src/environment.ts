@@ -25,6 +25,10 @@ export const environment = {
   // off. Parsed (and validated at boot) by SsoConfig.
   SSO_ISSUERS: process.env.SSO_ISSUERS,
   SSO_ENTERPRISE_CONNECTIONS: process.env.SSO_ENTERPRISE_CONNECTIONS,
+  // #1276: the install's active connector types, a comma-separated list of
+  // connector slugs; unset ⇒ all of them. Parsed (and validated at boot and
+  // by the seed) by ConnectorTypesConfig.
+  CONNECTOR_TYPES: process.env.CONNECTOR_TYPES,
   // Residency identity (#579) — the customer's own OIDC issuer URL + token
   // audience, used instead of AUTH0_* when DEPLOY_MODE=residency. Empty in
   // saas; the boot guard (config/deploy-mode.ts) requires both when residency.
