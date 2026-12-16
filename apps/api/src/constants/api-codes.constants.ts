@@ -64,6 +64,10 @@ export enum ApiCode {
    *  disagrees with CONNECTOR_TYPES (the setting changed without
    *  db:upgrade / db:seed). Logged at fatal; the process exits non-zero. */
   CONNECTOR_TYPES_OUT_OF_SYNC = "CONNECTOR_TYPES_OUT_OF_SYNC",
+  /** Boot-time guard (#1275): OUTBOUND_ALLOWED_PRIVATE_HOSTS has an entry
+   *  that doesn't parse or lies outside private address space. Logged at
+   *  fatal; the process exits non-zero. */
+  OUTBOUND_ALLOWLIST_CONFIG_INVALID = "OUTBOUND_ALLOWLIST_CONFIG_INVALID",
   /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
    *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */

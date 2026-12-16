@@ -167,10 +167,11 @@ export const environment = {
   // disable without redeploying: SSRF agent stops resolving+filtering
   // outbound IPs; signing stops appending HMAC headers. The static
   // URL refinement at registration is unaffected by either flag.
-  // DISABLE_OUTBOUND_URL_GUARD turns off the address check on every fetch
-  // to an org-supplied URL (toolpacks and REST connections, #931); the
-  // redirect policy still applies.
-  DISABLE_OUTBOUND_URL_GUARD: process.env.DISABLE_OUTBOUND_URL_GUARD === "true",
+  // OUTBOUND_ALLOWED_PRIVATE_HOSTS (#1275): the private hosts and ranges,
+  // with ports, that org-supplied URLs (toolpacks and REST connections) may
+  // reach through the outbound guard. Parsed at boot by
+  // config/outbound-allowlist.config.ts; unset refuses them all.
+  OUTBOUND_ALLOWED_PRIVATE_HOSTS: process.env.OUTBOUND_ALLOWED_PRIVATE_HOSTS,
   TOOLPACK_DISABLE_SIGNING: process.env.TOOLPACK_DISABLE_SIGNING === "true",
   // ── Google OAuth
   //    Per-env Google OAuth2 client used by the google-sheets connector.

@@ -13,7 +13,7 @@ const restores: Array<() => void> = [];
 afterEach(() => {
   for (const r of restores.splice(0)) r();
 });
-function setEnv<K extends "NODE_ENV" | "DISABLE_OUTBOUND_URL_GUARD">(
+function setEnv<K extends "NODE_ENV" | "OUTBOUND_ALLOWED_PRIVATE_HOSTS">(
   key: K,
   value: (typeof environment)[K]
 ): void {
@@ -57,17 +57,6 @@ describe("assertAllowedPort (#1163)", () => {
     setEnv("NODE_ENV", "production");
     expect(() =>
       assertAllowedPort(url, ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED)
-    ).not.toThrow();
-  });
-
-  it("is off with the guard disabled", () => {
-    setEnv("NODE_ENV", "production");
-    setEnv("DISABLE_OUTBOUND_URL_GUARD", true);
-    expect(() =>
-      assertAllowedPort(
-        "https://h.example:8443/",
-        ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED
-      )
     ).not.toThrow();
   });
 });

@@ -20,14 +20,11 @@
  *      changes (the REST connector).
  *
  * Loopback is allowed outside production, so local mock servers work.
- * `DISABLE_OUTBOUND_URL_GUARD=true` turns off the address check (dev and
- * emergency rollback); the redirect policy still applies.
  *
  * #1163: every hop must also use port 80 or 443, the only ports the API's
  * security group allows out, so a refused port fails with its own reason
  * rather than a timeout. Loopback hosts are left to the address check (it
- * allows them outside production and refuses them in production), and the
- * guard flag turns the port rule off with the address check.
+ * allows them outside production and refuses them in production).
  */
 
 import dns from "dns/promises";
@@ -84,11 +81,10 @@ export const ALLOWED_PORTS: ReadonlySet<number> = new Set([80, 443]);
 
 /**
  * The port `url` uses when it isn't 80 or 443, else `null`. The effective
- * port is the scheme's default when none is written. Loopback hosts and a
- * disabled guard are exempt, as for the address check.
+ * port is the scheme's default when none is written. Loopback hosts are
+ * exempt, as for the address check.
  */
 export function disallowedPort(url: URL): number | null {
-  if (environment.DISABLE_OUTBOUND_URL_GUARD) return null;
   const host = url.hostname.replace(/^\[(.*)\]$/, "$1");
   if (host === "localhost" || (ipaddr.isValid(host) && isLoopbackIp(host))) {
     return null;
@@ -168,9 +164,7 @@ export async function guardedFetch(
       response = await fetch(current, {
         ...hopInit,
         redirect: "manual",
-        dispatcher: environment.DISABLE_OUTBOUND_URL_GUARD
-          ? undefined
-          : guardedAgent(),
+        dispatcher: guardedAgent(),
       } as RequestInit);
     } catch (err) {
       const block = findOutboundBlock(err);
@@ -352,7 +346,6 @@ function assertHopAllowed(raw: string): void {
   if (disallowedPort(parsed) !== null) {
     throw new OutboundFetchBlockedError("disallowed-port", raw);
   }
-  if (environment.DISABLE_OUTBOUND_URL_GUARD) return;
   const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
   if (
     ipaddr.isValid(host) &&

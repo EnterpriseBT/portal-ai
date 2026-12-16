@@ -122,7 +122,7 @@ describe("guardedFetch (#931)", () => {
     b.handle(ok);
   });
 
-  function setEnv<K extends "NODE_ENV" | "DISABLE_OUTBOUND_URL_GUARD">(
+  function setEnv<K extends "NODE_ENV" | "OUTBOUND_ALLOWED_PRIVATE_HOSTS">(
     key: K,
     value: (typeof environment)[K]
   ): void {
@@ -379,22 +379,6 @@ describe("guardedFetch (#931)", () => {
     expect(sent["x-portalai-signature"]).toBeUndefined();
   });
 
-  it("with the guard disabled, skips the address check but keeps the redirect policy", async () => {
-    setEnv("DISABLE_OUTBOUND_URL_GUARD", true);
-    setEnv("NODE_ENV", "production");
-    const res = await guardedFetch(
-      `http://localhost:${a.port}/`,
-      {},
-      { redirects: "refuse" }
-    );
-    expect(res.status).toBe(200);
-    a.handle(redirect(302, "/t"));
-    const err = await blocked(
-      guardedFetch(urlA("/r"), {}, { redirects: "refuse" })
-    );
-    expect(err.reason).toBe("redirect-refused");
-  });
-
   // #1163: org-supplied URLs reach only ports 80 and 443, the ports the
   // API's security group allows out.
   describe("disallowedPort (#1163)", () => {
@@ -420,12 +404,6 @@ describe("guardedFetch (#931)", () => {
         expect(disallowedPort(new URL("http://127.0.0.1:4010/"))).toBeNull();
         expect(disallowedPort(new URL("http://[::1]:4010/"))).toBeNull();
       }
-    });
-
-    it("is off with the guard disabled", () => {
-      setEnv("NODE_ENV", "production");
-      setEnv("DISABLE_OUTBOUND_URL_GUARD", true);
-      expect(disallowedPort(new URL("https://example.test:8443/"))).toBeNull();
     });
 
     it("guardedFetch refuses another port before any request", async () => {

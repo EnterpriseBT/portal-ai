@@ -115,6 +115,10 @@ const INTERNAL: Record<string, string> = {
   // #1276: which connector types are active. It only narrows what the
   // connectors below may reach; it reaches nothing itself.
   CONNECTOR_TYPES: SELF,
+  // #1275: private hosts the connectors and toolpacks may reach. It only
+  // widens where those customer-hosted endpoints may be; it reaches nothing
+  // itself, and a listed host is the customer's own.
+  OUTBOUND_ALLOWED_PRIVATE_HOSTS: SELF,
   LOG_FORMAT: SELF,
   LOG_LEVEL:
     "logs go to CloudWatch in our AWS account; no third-party telemetry",
@@ -189,8 +193,6 @@ const INTERNAL: Record<string, string> = {
   // Custom webhook tools call endpoints the customer hosts, which the public
   // list says are not subprocessors; these only harden that path.
   TOOLPACK_DISABLE_SIGNING: DEV_ONLY,
-  // Turns off the outbound address check (toolpacks + REST, #931).
-  DISABLE_OUTBOUND_URL_GUARD: DEV_ONLY,
   MOCK_TOOLPACK_FLAKY_MOD: DEV_ONLY,
   MOCK_TOOLPACK_LATENCY_MS: DEV_ONLY,
   MOCK_TOOLPACK_SIGNING_SECRET: DEV_ONLY,
