@@ -80,7 +80,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   role_update: 550, // trimmed (slice 6)
   seat_usage: 300,
   sql_query: 1_500, // trimmed (slice 4)
-  station_context: 1_700, // trimmed (slice 4)
+  station_context: 1_950, // trimmed (slice 4); readOnlyReason (#1276)
   station_list: 900, // trimmed (slice 7)
   tag_assign: 1_150, // trimmed (slice 6)
   tag_create: 550, // trimmed (slice 6)

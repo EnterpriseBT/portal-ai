@@ -705,4 +705,30 @@ describe("resolveEntityCapabilities", () => {
     const result = await resolveEntityCapabilities("station-1");
     expect(result).toEqual({});
   });
+
+  // #1276: the agent read a bare write:false as the user's permission.
+  it("gives the type as the reason when the install doesn't offer it", async () => {
+    seedViewChain([{ entityId: "entity-1", connectorInstanceId: "ci-1" }]);
+    mockConnInstanceFindById.mockResolvedValue({
+      id: "ci-1",
+      connectorDefinitionId: "cd-1",
+      enabledCapabilityFlags: { read: true, write: true },
+    });
+    mockConnDefFindById.mockResolvedValue({
+      id: "cd-1",
+      display: "Sandbox",
+      isActive: false,
+      capabilityFlags: { read: true, write: true },
+    });
+
+    const result = await resolveEntityCapabilities("station-1");
+    expect(result).toEqual({
+      "entity-1": {
+        read: true,
+        write: false,
+        push: false,
+        readOnlyReason: "Sandbox isn't available on this install.",
+      },
+    });
+  });
 });

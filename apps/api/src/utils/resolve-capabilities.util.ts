@@ -130,6 +130,19 @@ export async function assertWriteCapability(
 export interface StationInstanceCapability {
   connectorInstanceId: string;
   capabilities: ResolvedCapabilities;
+  /** #1276: set, to the type's display name, when the install doesn't offer
+   *  the connector's type (so `capabilities` is read-only). */
+  typeNotOffered?: string;
+}
+
+/**
+ * An entity's capabilities, as `station_context` gives them. `readOnlyReason`
+ * says why writes are off when the cause isn't the connector's own flags
+ * (#1276: its type isn't offered), so the agent echoes the cause rather than
+ * guessing at the user's permission.
+ */
+export interface EntityCapabilities extends ResolvedCapabilities {
+  readOnlyReason?: string;
 }
 
 /**
@@ -175,6 +188,7 @@ export async function resolveStationCapabilities(
     result.push({
       connectorInstanceId: instanceId,
       capabilities: resolveCapabilities(definition, instance),
+      ...(definition.isActive ? {} : { typeNotOffered: definition.display }),
     });
   }
 
@@ -274,7 +288,7 @@ export async function assertStationScope(
  */
 export async function resolveEntityCapabilities(
   stationId: string
-): Promise<Record<string, ResolvedCapabilities>> {
+): Promise<Record<string, EntityCapabilities>> {
   // #599: only the entities behind the station's attached curated views are in
   // scope (not every entity of an attached instance) — capability still comes
   // from the entity's instance.
@@ -282,15 +296,23 @@ export async function resolveEntityCapabilities(
   if (entityIds.length === 0) return {};
 
   const stationCaps = await resolveStationCapabilities(stationId);
-  const capsByInstance = new Map(
-    stationCaps.map((sc) => [sc.connectorInstanceId, sc.capabilities])
+  const capsByInstance = new Map<string, EntityCapabilities>(
+    stationCaps.map((sc) => [
+      sc.connectorInstanceId,
+      sc.typeNotOffered === undefined
+        ? sc.capabilities
+        : {
+            ...sc.capabilities,
+            readOnlyReason: `${sc.typeNotOffered} isn't available on this install.`,
+          },
+    ])
   );
 
   const entities = (
     await Promise.all(entityIds.map((id) => connectorEntitiesRepo.findById(id)))
   ).filter(Boolean);
 
-  const result: Record<string, ResolvedCapabilities> = {};
+  const result: Record<string, EntityCapabilities> = {};
   for (const entity of entities) {
     const caps = capsByInstance.get(entity!.connectorInstanceId);
     if (caps) {
