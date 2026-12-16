@@ -232,6 +232,30 @@ describe("SeedService Integration Tests", () => {
       });
     });
 
+    // #1362: an offered type without a setting its flow needs fails the
+    // seed, so db:upgrade refuses before it changes a row.
+    it("rejects an offered type missing a required setting and changes nothing", async () => {
+      environment.CONNECTOR_TYPES = "file-upload";
+      await seedService.seed();
+      const secret = environment.MICROSOFT_OAUTH_CLIENT_SECRET;
+      environment.CONNECTOR_TYPES = undefined;
+      environment.MICROSOFT_OAUTH_CLIENT_SECRET = "";
+      try {
+        await expect(seedService.seed()).rejects.toThrow(
+          /microsoft-excel.*MICROSOFT_OAUTH_CLIENT_SECRET/
+        );
+        // The rows still say only file-upload is offered.
+        const active = (await connectorDefsRepo.findMany(undefined, {}, db))
+          .filter((r) => r.isActive)
+          .map((r) => r.slug);
+        expect(active).toEqual(["file-upload"]);
+      } finally {
+        environment.MICROSOFT_OAUTH_CLIENT_SECRET = secret;
+        environment.CONNECTOR_TYPES = undefined;
+        await seedService.seed();
+      }
+    });
+
     // #948: a failed seed used to log, roll back and resolve, so
     // `db/seed.ts` printed success and exited 0.
     it("rejects when a step fails and leaves none of its rows", async () => {

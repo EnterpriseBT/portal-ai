@@ -28,7 +28,10 @@ import { DbClient } from "../db/index.js";
 import { DbService } from "./db.service.js";
 import { SystemUtilities } from "../utils/system.util.js";
 import { logger } from "../utils/logger.util.js";
-import { ConnectorTypesConfig } from "../config/connector-types.config.js";
+import {
+  ConnectorTypesConfig,
+  assertOfferedTypesConfigured,
+} from "../config/connector-types.config.js";
 
 interface SystemColumnDefinitionSpec {
   key: string;
@@ -451,6 +454,9 @@ export class SeedService {
     // The upsert overwrites is_active on every run; a bad value throws here
     // and the seed's transaction rolls back.
     const active = ConnectorTypesConfig.active();
+    // #1362: an offered type missing a setting it needs fails the seed too,
+    // so db:upgrade refuses before it changes a row.
+    assertOfferedTypesConfigured(active);
     logger.info({ connectorTypes: [...active] }, "Seeding connector types");
     const connectors: ConnectorDefinition[] = [
       new SandboxConnectorDefinitionModelFactory()

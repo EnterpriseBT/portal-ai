@@ -33,7 +33,10 @@ import { PortalSqlReaderRoleService } from "./services/portal-sql-reader-role.se
 import { wideTableReconcilerService } from "./services/wide-table-reconciler.service.js";
 import { ApiCode } from "./constants/api-codes.constants.js";
 import { SsoConfig } from "./config/sso.config.js";
-import { ConnectorTypesConfig } from "./config/connector-types.config.js";
+import {
+  ConnectorTypesConfig,
+  assertOfferedTypesConfigured,
+} from "./config/connector-types.config.js";
 import { ConnectorTypePolicy } from "./services/connector-type-policy.service.js";
 import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
@@ -106,8 +109,11 @@ async function start() {
 
   // #1276: an empty or misspelled CONNECTOR_TYPES refuses boot, so a typo
   // never offers a type the install meant to leave out, or none at all.
+  // #1362: so does an offered type missing a setting it needs.
   try {
     const connectorTypes = ConnectorTypesConfig.active();
+    // #1362: every offered type has the settings its flow needs.
+    assertOfferedTypesConfigured(connectorTypes);
     logger.info(
       { connectorTypes: [...connectorTypes] },
       "Connector types resolved"

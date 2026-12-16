@@ -45,7 +45,10 @@ export default {
   ],
 
   // Setup file run before tests
-  setupFiles: ["<rootDir>/src/__tests__/setup.ts"],
+  setupFiles: [
+    "<rootDir>/src/__tests__/setup.ts",
+    "<rootDir>/src/__tests__/connector-type-settings.setup.ts",
+  ],
 
   // Coverage configuration
   collectCoverageFrom: [

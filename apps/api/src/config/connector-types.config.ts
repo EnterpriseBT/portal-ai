@@ -64,6 +64,59 @@ export function parseConnectorTypes(
   return active;
 }
 
+/**
+ * #1362: the settings each type's flow needs. An offered type missing any of
+ * them shows Connect and then fails partway, so boot and the seed refuse
+ * instead (`assertOfferedTypesConfigured`).
+ */
+export const REQUIRED_SETTINGS = {
+  sandbox: [],
+  "file-upload": ["UPLOAD_S3_BUCKET"],
+  "google-sheets": [
+    "GOOGLE_OAUTH_CLIENT_ID",
+    "GOOGLE_OAUTH_CLIENT_SECRET",
+    "GOOGLE_OAUTH_REDIRECT_URI",
+    "GOOGLE_PICKER_API_KEY",
+    "GOOGLE_CLOUD_PROJECT_NUMBER",
+    "OAUTH_STATE_SECRET",
+  ],
+  "microsoft-excel": [
+    "MICROSOFT_OAUTH_CLIENT_ID",
+    "MICROSOFT_OAUTH_CLIENT_SECRET",
+    "MICROSOFT_OAUTH_REDIRECT_URI",
+    "OAUTH_STATE_SECRET",
+  ],
+  "rest-api": [],
+} as const satisfies Record<
+  ConnectorSlug,
+  readonly (keyof typeof environment)[]
+>;
+
+/**
+ * #1362: throws `ConnectorTypesConfigError` for the first offered type with a
+ * blank or missing required setting, naming every one it lacks. Unset
+ * CONNECTOR_TYPES offers all five, so all five are checked.
+ */
+export function assertOfferedTypesConfigured(
+  active: ReadonlySet<ConnectorSlug>,
+  env: Readonly<Record<string, unknown>> = environment
+): void {
+  for (const slug of CONNECTOR_SLUGS) {
+    if (!active.has(slug)) continue;
+    const missing = REQUIRED_SETTINGS[slug].filter((key) => {
+      const value = env[key];
+      return typeof value !== "string" || value.trim() === "";
+    });
+    if (missing.length > 0) {
+      throw new ConnectorTypesConfigError(
+        `CONNECTOR_TYPES offers ${slug}, but ${missing.join(", ")} ` +
+          `${missing.length === 1 ? "is" : "are"} not set; set ` +
+          `${missing.length === 1 ? "it" : "them"} or leave ${slug} out of CONNECTOR_TYPES`
+      );
+    }
+  }
+}
+
 /** A catalog row whose `is_active` disagrees with the setting. */
 export interface ConnectorTypeDrift {
   slug: ConnectorSlug;
