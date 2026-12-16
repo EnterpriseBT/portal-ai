@@ -122,7 +122,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
               sides.resourceId
             ),
             ControlPlaneLabels.principal(
-              ctx.organizationId,
+              ctx,
               sides.principalType,
               sides.principalId
             ),

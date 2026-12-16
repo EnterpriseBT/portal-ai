@@ -551,6 +551,60 @@ describe("sharing with groups and roles (#845)", () => {
     expect(team.body.payload.replaced).toEqual({ access: "read" });
   });
 
+  it("the share list names each group and role share, the team, and a removed group", async () => {
+    const fx = await seed();
+    const station = await addStation(fx.orgId, fx.ownerId);
+    for (const grantee of [
+      { type: "group", groupId: fx.groupId },
+      { type: "role", roleId: fx.roleId },
+      { type: "team" },
+      { type: "user", userId: fx.outsider.id },
+    ]) {
+      const res = await owner.post("/api/grants", {
+        resourceType: "station",
+        resourceId: station,
+        grantee,
+        access: "read",
+      });
+      expect(res.status).toBe(200);
+    }
+    // A grant written before group deletes cleared them (a dangling row).
+    await db.insert(schema.permissionGrants).values(
+      new PermissionGrantModelFactory()
+        .create("system")
+        .update({
+          organizationId: fx.orgId,
+          principalType: "group",
+          principalId: "deleted-group",
+          effect: "allow",
+          verb: "read",
+          resourceType: "station",
+          resourceId: station,
+          condition: null,
+        })
+        .parse() as never
+    );
+
+    const list = await owner.get(
+      `/api/grants?resourceType=station&resourceId=${station}`
+    );
+    expect(list.status).toBe(200);
+    const byPrincipal = Object.fromEntries(
+      (
+        list.body.payload.grants as {
+          principalType: string;
+          principalId: string;
+          principalLabel: string;
+        }[]
+      ).map((g) => [`${g.principalType}:${g.principalId}`, g.principalLabel])
+    );
+    expect(byPrincipal[`group:${fx.groupId}`]).toBe("Finance analysts");
+    expect(byPrincipal[`role:${fx.roleId}`]).toBe("Finance lead");
+    expect(byPrincipal[`role:sysrole:${fx.orgId}:member`]).toBe("The team");
+    expect(byPrincipal["group:deleted-group"]).toBe("Removed group");
+    expect(byPrincipal[`user:${fx.outsider.id}`]).toBeDefined();
+  });
+
   describe("an unusable group or role is refused like a missing one", () => {
     async function refusal(
       fx: Fixture,

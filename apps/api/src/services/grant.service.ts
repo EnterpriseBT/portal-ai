@@ -30,6 +30,7 @@ import {
   type PermissionContext,
 } from "./permission.service.js";
 import type { PermissionSet } from "./permission-set.js";
+import { PrincipalLabelService } from "./principal-label.service.js";
 import { AuditService } from "./audit.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -235,7 +236,7 @@ export class GrantService {
 
   /** The org's base member role, which "the team" shares with. */
   static teamRoleId(organizationId: string): string {
-    return `sysrole:${organizationId}:member`;
+    return PrincipalLabelService.teamRoleId(organizationId);
   }
 
   /** #845: the refusal for a group or role grantee that is missing, deleted,
@@ -301,13 +302,33 @@ export class GrantService {
    * probe which ids exist.
    */
   private static async shareeLabel(
-    organizationId: string,
+    caller: PermissionContext,
     grantee: ShareGrantee,
     hasShareRows: boolean
   ): Promise<string> {
+    const { organizationId } = caller;
     if (grantee.type === "team") return "The team";
-    if (grantee.type === "group") return "That group";
-    if (grantee.type === "role") return "That role";
+    // #845: a group or role is named only when the caller may read it, and
+    // never by a missing or foreign id.
+    if (grantee.type === "group" || grantee.type === "role") {
+      const { principalType, principalId } = GrantService.granteePrincipal(
+        organizationId,
+        grantee
+      );
+      if (principalId === GrantService.teamRoleId(organizationId)) {
+        return "The team";
+      }
+      const set = await PermissionService.loadSet(caller);
+      const row = await GrantService.loadGranteeRow(
+        caller,
+        set,
+        principalType as "group" | "role",
+        principalId
+      );
+      return (
+        row?.name ?? (grantee.type === "group" ? "That group" : "That role")
+      );
+    }
     const known =
       hasShareRows ||
       !!(await DbService.repository.organizationUsers.findByOrganizationAndUser(
@@ -556,7 +577,7 @@ export class GrantService {
       );
       const current: ExpectedAccess = replacedShare(existing)?.access ?? "none";
       const label = await GrantService.shareeLabel(
-        caller.organizationId,
+        caller,
         grantee,
         shareRowsOf(existing).length > 0
       );
@@ -627,14 +648,18 @@ export class GrantService {
       const key = `${r.principalType}:${r.principalId}`;
       (byPrincipal.get(key) ?? byPrincipal.set(key, []).get(key)!).push(r);
     }
+    // #845: every principal named by one rule, one query per type.
+    const labels = await PrincipalLabelService.labels(
+      caller,
+      [...byPrincipal.values()].map((g) => g[0])
+    );
     const views: GrantView[] = [];
     for (const group of byPrincipal.values()) {
       const first = group[0];
       const label =
-        first.principalType === "role"
-          ? "The team"
-          : ((await DbService.repository.users.findById(first.principalId))
-              ?.email ?? first.principalId);
+        labels.get(
+          PrincipalLabelService.key(first.principalType, first.principalId)
+        ) ?? first.principalId;
       views.push({
         id: first.id,
         principalType: first.principalType,

@@ -8,6 +8,7 @@ import {
   PermissionService,
   type PermissionContext,
 } from "../services/permission.service.js";
+import { PrincipalLabelService } from "../services/principal-label.service.js";
 import { TEAM_TARGET } from "./rbac/rbac-tool.util.js";
 import {
   connectorEntities,
@@ -253,21 +254,29 @@ export class ControlPlaneLabels {
   }
 
   /**
-   * A share's principal: a member by email, or the team. A share grants only
-   * to a member or to the org's base member role (a synthetic `sysrole:` id,
-   * not a roles row), which GrantService shows as the team.
+   * A share's principal for a result card: a member by email, the team, or a
+   * group or role by name (#845), by `PrincipalLabelService`'s rule, so a
+   * group the caller can't read is "Hidden group" here too.
    */
   static async principal(
-    _organizationId: string,
+    caller: PermissionContext,
     type: string,
     id: string
   ): Promise<{ entity: string; label?: string }> {
-    if (type === "user") {
-      const names = await ControlPlaneLabels.users([id]);
-      return { entity: "member", label: names.get(id) ?? id };
+    if (
+      type === "role" &&
+      id === PrincipalLabelService.teamRoleId(caller.organizationId)
+    ) {
+      return { ...TEAM_TARGET };
     }
-    if (type === "role") return { ...TEAM_TARGET };
-    return { entity: type, label: id };
+    if (type !== "user" && type !== "group" && type !== "role") {
+      return { entity: type, label: id };
+    }
+    const label = await PrincipalLabelService.label(caller, {
+      principalType: type,
+      principalId: id,
+    });
+    return { entity: type === "user" ? "member" : type, label };
   }
 
   /**

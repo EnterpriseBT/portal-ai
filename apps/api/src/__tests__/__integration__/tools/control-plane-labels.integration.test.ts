@@ -57,11 +57,11 @@ describe("ControlPlaneLabels (#1156)", () => {
     expect(mine.get("member")?.id).not.toBe(theirs.get("member")?.id);
   });
 
-  it("names a role principal 'the team', the only role a share grants to", async () => {
-    // A share's role principal is the synthetic sysrole id, never a roles row.
+  it("names the base member role principal 'the team'", async () => {
+    // #845: other roles are named; PrincipalLabelService's tests cover them.
     expect(
       await ControlPlaneLabels.principal(
-        fx.orgId,
+        { userId: fx.ownerId, organizationId: fx.orgId, roles: ["owner"] },
         "role",
         `sysrole:${fx.orgId}:member`
       )
