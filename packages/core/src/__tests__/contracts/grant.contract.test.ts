@@ -203,6 +203,19 @@ describe("group and role grantees (#845)", () => {
     }
   });
 
+  it("refuses a grantee with an unknown key (adversarial walk)", () => {
+    for (const grantee of [
+      { type: "user", userId: "u-1", extra: 1 },
+      { type: "team", extra: 1 },
+      { type: "group", groupId: "g-1", extra: 1 },
+      { type: "role", roleId: "r-1", extra: 1 },
+    ]) {
+      expect(
+        ShareGrantRequestSchema.safeParse({ ...base, grantee }).success
+      ).toBe(false);
+    }
+  });
+
   it("refuses an unknown grantee type", () => {
     expect(
       ShareGrantRequestSchema.safeParse({

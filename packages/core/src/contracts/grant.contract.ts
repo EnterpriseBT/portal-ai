@@ -25,10 +25,10 @@ export type ShareResourceType = z.infer<typeof ShareResourceTypeSchema>;
  *  an org group, or a role (#845). A group or role must be one the sharer
  *  can read. */
 export const ShareGranteeSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("user"), userId: z.string() }),
-  z.object({ type: z.literal("team") }),
-  z.object({ type: z.literal("group"), groupId: z.string().min(1) }),
-  z.object({ type: z.literal("role"), roleId: z.string().min(1) }),
+  z.object({ type: z.literal("user"), userId: z.string() }).strict(),
+  z.object({ type: z.literal("team") }).strict(),
+  z.object({ type: z.literal("group"), groupId: z.string().min(1) }).strict(),
+  z.object({ type: z.literal("role"), roleId: z.string().min(1) }).strict(),
 ]);
 export type ShareGrantee = z.infer<typeof ShareGranteeSchema>;
 
