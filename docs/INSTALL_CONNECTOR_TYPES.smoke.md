@@ -28,7 +28,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, set its type to `Bu
 
 - [ ] The `e2e-fixture` org (`npm run --workspace @portalai/e2e e2e:seed`). Its **Sandbox** connection, which every org is provisioned with, is the connection under test: it has entities with records, field mappings, and write enabled.
 - [ ] Note one Sandbox entity with at least one record (alias **sandbox-entity**), and one column definition that a Sandbox field mapping uses (alias **sandbox-column**).
-- [ ] A station with the Sandbox connection attached and the `data_query` toolpack (the e2e fixture's Playground station). This is for the agent steps.
+- [ ] A station with the Sandbox connection attached and the `data_query` toolpack (the e2e fixture's Playground station), with a curated view over **sandbox-entity** attached. The agent reads entities only through views, so §4's agent steps need it.
 - [ ] Optional, for §4's REST step: a REST API connection in the org (any public JSON endpoint), made while `rest-api` is still offered.
 
 ### Reset between runs
@@ -52,20 +52,20 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, set its type to `Bu
 Start with `CONNECTOR_TYPES=file-upload,rest-api`.
 
 - [ ] Open **Connectors → Catalog**. All five types are listed, with no filter applied by default.
-- [ ] **File Upload** and **REST API** cards show **Connect**.
-- [ ] **Sandbox**, **Google Sheets** and **Microsoft Excel** cards show a disabled **Inactive** button. Hovering it or focusing it with Tab shows the tooltip "Not available on this install". Clicking it does nothing.
+- [ ] **File Upload** and **API** cards show **Connect**.
+- [ ] **Sandbox**, **Google Sheets** and **Microsoft 365 Excel** cards show a disabled **Inactive** button. Hovering it or focusing it with Tab shows the tooltip "Not available on this install". Clicking it does nothing.
 - [ ] Each inactive card's Status chip reads "Inactive".
-- [ ] Signed in as the e2e **member**, who can't create connections, the inactive cards show no button at all.
+- [ ] Signed in as someone without permission to create connections, the inactive cards show no button at all. The e2e member can create connections in e2e-fixture, so this needs a role without that permission. — manual
 
 ## §3 — Creating a connection of an inactive type is refused
 
 Start with `CONNECTOR_TYPES=file-upload,rest-api`.
 
 - [ ] From the page (DevTools console, with the signed-in token), `POST /api/connector-instances` with the Sandbox definition's id. The answer is `409 CONNECTOR_TYPE_NOT_OFFERED`, "Sandbox isn't available on this install.", and no row is added to `connector_instances`.
-- [ ] `POST /api/connectors/google-sheets/authorize` → `409`, "Google Sheets isn't available on this install." The same with `microsoft-excel` → "Microsoft Excel isn't available on this install."
+- [ ] `POST /api/connectors/google-sheets/authorize` → `409`, "Google Sheets isn't available on this install." The same with `microsoft-excel` → "Microsoft 365 Excel isn't available on this install."
 - [ ] OAuth callback: with Google Sheets offered, click Connect on Google Sheets and stop on Google's consent screen. Remove `google-sheets` from `CONNECTOR_TYPES`, reseed and restart the API, then finish consent. The popup shows the failure page saying Google Sheets isn't available on this install, and no Google Sheets connection is created. — manual
 - [ ] File upload: set `CONNECTOR_TYPES=rest-api`, reseed and restart. On the catalog, File Upload shows Inactive. `POST /api/file-uploads/presign` with one CSV file answers `409`, "File Upload isn't available on this install."
-- [ ] Agent: in the Playground station, prompt **"Create a new entity called Smoke Test on the Sandbox connector."** The agent's tool call is refused and the agent says Sandbox isn't available on this install. No entity is created.
+- [ ] Agent: in the Playground station, prompt **"Create a new entity called Smoke Test on the Sandbox connector."** The station has no writable connection, so the write tools aren't offered and no tool call is made. The agent says it can't, because Sandbox's connector type isn't available on this install, and doesn't point at plans or billing. No entity is created.
 - [ ] `GET /api/connector-config` answers `google: null` while `google-sheets` is left out. With `google-sheets` back in (and its keys set), `google` is an object again. — backend
 
 ## §4 — An existing connection of an inactive type is read-only
@@ -83,7 +83,7 @@ Start with `CONNECTOR_TYPES=file-upload,rest-api`, so Sandbox is inactive.
 - [ ] From the page, `POST /api/connector-entities/<sandbox-entity id>/records` with `{"normalizedData":{}}` answers `409 CONNECTOR_TYPE_NOT_OFFERED`. `POST …/records/import` with `{}` answers the same.
 - [ ] Agent, in the Playground station: **"How many records are in <sandbox-entity label>?"** The agent answers with the count: reads still work.
 - [ ] Agent: **"Add a record to <sandbox-entity label> with name Smoke."** The agent says the connection is read-only because its type isn't available on this install. No record is added.
-- [ ] REST step (only if you made the optional REST connection): set `CONNECTOR_TYPES=file-upload`, reseed and restart. On the REST connection page, Sync and an endpoint card's **Test** are disabled with "Not available on this install". `POST /api/connector-instances/probe-endpoint-draft` with `{}` answers `409`, "REST API isn't available on this install."
+- [ ] REST step (only if you made the optional REST connection): set `CONNECTOR_TYPES=file-upload`, reseed and restart. On the REST connection page, Sync and an endpoint card's **Test** are disabled with "Not available on this install". `POST /api/connector-instances/probe-endpoint-draft` with `{}` answers `409`, "API isn't available on this install."
 - [ ] A view or portal that reads **sandbox-entity** still shows its rows.
 
 ## §5 — Offering the type again

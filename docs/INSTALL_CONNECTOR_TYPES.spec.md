@@ -337,6 +337,18 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (nev
 - **Helm:** `values.yaml`, `templates/_env.tpl`, `README.md`.
 - **Docs:** `apps/api/.env.example`, `docs/DEPLOYMENT_SECURITY_REVIEW.md`.
 
+## Departures (recorded during implementation and review)
+
+Where the shipped code differs from the surface above, and why:
+
+1. **`assertSlugActive` doesn't 404 a missing row.** It refuses only a row marked inactive; a flow that needs the row already reports a missing one its own way (`35dbee682`).
+2. **More write paths run the policy.** `assertInstanceActive` serves routes that hold the instance. `assertEntitiesActive` refuses `records/import`, `transform_entity_records` and `bulk_geocode_records` into an entity whose connection's type isn't offered. The REST `probe-endpoint-draft`, `preview-endpoint-page` and `suggest-transform` refuse before calling the customer's host or the model (`70dd1a50f`).
+3. **Deleting an entity is a change to its connection, so it's refused** for an inactive type. Deleting the connection itself stays open.
+4. **`capability=write` / `push` lists leave out connections of an inactive type**, so the Create Entity picker never offers one. The field-mapping list's `connectorEntity` include carries the connection's `connectorDefinition.isActive` for the column page's rows (`70dd1a50f`).
+5. **Provisioning still fails on a missing `sandbox` row** (#848: the seed hasn't run); only an inactive row skips the Sandbox.
+6. **The agent names the type as the reason.** When no connection on the station can write, the read-only block names each connection whose type isn't offered and drops the enable-writes advice when that's the only cause (`9bb1fc586`). `station_context` gives an entity `capabilities.readOnlyReason` ("<Display> isn't available on this install.") so a mixed station doesn't read it as a permission (`b94a6a1cf`).
+7. **The first risk is now a boot refusal.** An API whose `CONNECTOR_TYPES` disagrees with the catalog rows refuses to start with `CONNECTOR_TYPES_OUT_OF_SYNC` (`ConnectorTypePolicy.assertCatalogMatchesConfig`), instead of only logging the parsed set. The adversarial walk found the drift failed open: Google authorize and Sandbox writes worked while the boot log listed only `file-upload` (`ac1d277d7`).
+
 ## Next step
 
 `docs/INSTALL_CONNECTOR_TYPES.plan.md` sequences this as about six TDD slices, each a commit on `feat/1276-install-connector-types`:
