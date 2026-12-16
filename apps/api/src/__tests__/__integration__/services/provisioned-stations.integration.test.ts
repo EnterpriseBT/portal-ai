@@ -197,6 +197,36 @@ describe("provisioned stations in a portal session — integration (#848)", () =
     expect(result.stationIds).toHaveLength(PROVISIONED_STATIONS.length);
   });
 
+  // #1276: an install that doesn't offer the Sandbox provisions without it.
+  it("provisions without the Sandbox when the install doesn't offer it", async () => {
+    await d
+      .update(schema.connectorDefinitions)
+      .set({ isActive: false })
+      .where(eq(schema.connectorDefinitions.slug, "sandbox"));
+
+    const result = await ApplicationService.provisionOrganizationFor(ownerId, {
+      name: "No sandbox org",
+    });
+    const newOrgId = result.organization.id;
+
+    const instances = await d
+      .select()
+      .from(schema.connectorInstances)
+      .where(eq(schema.connectorInstances.organizationId, newOrgId));
+    expect(instances).toEqual([]);
+
+    expect(result.stationIds).toHaveLength(PROVISIONED_STATIONS.length);
+    const links = await d
+      .select()
+      .from(schema.stationInstances)
+      .innerJoin(
+        schema.stations,
+        eq(schema.stations.id, schema.stationInstances.stationId)
+      )
+      .where(eq(schema.stations.organizationId, newOrgId));
+    expect(links).toEqual([]);
+  });
+
   it("a pack the tier lacks is attached all the same and reported as unentitled", async () => {
     // Provisioning never checks entitlement. On a tier without
     // view_management the pack stays attached to Playground and reads as

@@ -45,6 +45,9 @@ export interface ConnectorInstanceContext {
    *  instance flags). With none writable, the entity write tools are withheld
    *  and the prompt says why. */
   writable: boolean;
+  /** #1276: whether the install offers this connector's type. When it
+   *  doesn't, the connection is read-only and can't be synced. */
+  active: boolean;
 }
 
 /**
@@ -1433,6 +1436,16 @@ export function buildSystemPrompt(
         "`connectorInstanceId`, never ask the user — the value is in " +
         "the tool response."
     );
+    // #1276: name the connections whose type the install doesn't offer, so
+    // the agent says why they can't change rather than guessing.
+    for (const inst of stationContext.connectorInstances) {
+      if (inst.active) continue;
+      variable.push(
+        `- ${inst.name} (${inst.display}): read-only — this connector type ` +
+          "isn't available on this install; its data can be read but not " +
+          "synced or changed."
+      );
+    }
     variable.push("");
   }
 

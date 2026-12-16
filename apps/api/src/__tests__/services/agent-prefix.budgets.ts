@@ -233,6 +233,7 @@ export const PLAYGROUND_FIXTURE: StationContext = {
       display: "REST API",
       slug: "rest-api",
       writable: true,
+      active: true,
     },
     {
       id: "ci-2",
@@ -240,6 +241,7 @@ export const PLAYGROUND_FIXTURE: StationContext = {
       display: "File Upload",
       slug: "file-upload",
       writable: true,
+      active: true,
     },
   ],
   stationWritable: true,
