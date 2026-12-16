@@ -44,15 +44,37 @@ describe("toolpack-url-safety.util validateToolpackUrl", () => {
     );
   });
 
-  // Case 146 (core mirror)
-  it("rejects raw IPv4 literals in private ranges", () => {
+  // #1275: private literals are the allow-list's to decide, at the API's
+  // guarded registration fetch.
+  it("leaves private, CGNAT and ULA literals to the allow-list", () => {
     process.env.NODE_ENV = "production";
-    expect(validateToolpackUrl("https://10.0.0.5/x")?.code).toBe(
-      "TOOLPACK_URL_PRIVATE_HOST"
-    );
-    expect(validateToolpackUrl("https://192.168.1.1/x")?.code).toBe(
-      "TOOLPACK_URL_PRIVATE_HOST"
-    );
+    for (const url of [
+      "https://10.0.0.5/x",
+      "https://192.168.1.1/x",
+      "https://100.64.1.1/x",
+      "https://[fd12::1]/x",
+    ]) {
+      expect(validateToolpackUrl(url)).toBeNull();
+    }
+  });
+
+  it("rejects literals no install can reach", () => {
+    process.env.NODE_ENV = "production";
+    for (const url of [
+      "https://127.0.0.1/x",
+      "https://0.0.0.0/x",
+      "https://100.100.100.200/x",
+      "https://[fd00:ec2::254]/x",
+      "https://[::ffff:169.254.169.254]/x",
+      "https://[fe80::1]/x",
+    ]) {
+      expect(validateToolpackUrl(url)?.code).toBe("TOOLPACK_URL_PRIVATE_HOST");
+    }
+  });
+
+  it("accepts a public literal", () => {
+    process.env.NODE_ENV = "production";
+    expect(validateToolpackUrl("https://93.184.216.34/x")).toBeNull();
   });
 
   // Case 147 (core mirror)

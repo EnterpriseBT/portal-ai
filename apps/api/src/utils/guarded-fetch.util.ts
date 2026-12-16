@@ -43,7 +43,9 @@ import {
   type PrivateHostEntry,
 } from "../config/outbound-allowlist.config.js";
 import { environment } from "../environment.js";
-import { logger } from "./logger.util.js";
+import { createLogger } from "./logger.util.js";
+
+const logger = createLogger({ module: "guarded-fetch" });
 
 export type RedirectPolicy = "refuse" | { max: number };
 

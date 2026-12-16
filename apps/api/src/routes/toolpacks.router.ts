@@ -387,10 +387,10 @@ function assertEndpointPorts(endpoints: {
  *         content:
  *           application/json:
  *             schema: { $ref: '#/components/schemas/ToolpackRegisterResponsePayload' }
- *       400: { description: "Invalid payload, including a malformed `signingSecret` (TOOLPACK_INVALID_PAYLOAD), or an endpoint URL on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
+ *       400: { description: "Invalid payload, including a malformed `signingSecret` (TOOLPACK_INVALID_PAYLOAD), or an endpoint URL on a port that isn't allowed (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711), or the organization's tier does not include custom toolpacks (TOOLPACK_NOT_ENTITLED, #214)." }
  *       409: { description: Pack name or tool-name conflict. }
- *       502: { description: "Schema or metadata fetch / validation failure, or the toolpack server refused the request's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
+ *       502: { description: "Schema or metadata fetch / validation failure, or the toolpack server refused the request's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port that isn't allowed (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  */
 toolpacksRouter.post(
   "/",
@@ -562,8 +562,8 @@ toolpacksRouter.post(
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711)." }
  *       404: { description: Not found. }
  *       409: { description: Name conflict. }
- *       400: { description: "Invalid payload (TOOLPACK_INVALID_PAYLOAD), or a changed endpoint URL on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
- *       502: { description: "Schema fetch / validation failure on changed endpoints, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
+ *       400: { description: "Invalid payload (TOOLPACK_INVALID_PAYLOAD), or a changed endpoint URL on a port that isn't allowed (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
+ *       502: { description: "Schema fetch / validation failure on changed endpoints, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port that isn't allowed (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163)." }
  */
 toolpacksRouter.patch(
   "/:id",
@@ -800,7 +800,7 @@ toolpacksRouter.delete(
  *       200: { description: Refreshed. }
  *       403: { description: "The caller lacks permission to manage toolpacks (PERMISSION_DENIED, #685/#711)." }
  *       404: { description: Not found. }
- *       502: { description: "Schema fetch failed, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port other than 80 or 443 (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163). Cached values are preserved." }
+ *       502: { description: "Schema fetch failed, or the toolpack server refused the stored secret's signature with a 401/403 (TOOLPACK_SIGNATURE_REJECTED, #911). A redirect from a toolpack endpoint is refused (TOOLPACK_REDIRECT_REFUSED), and an endpoint that resolves to a non-public address is too (TOOLPACK_URL_PRIVATE_HOST, #931), as is one on a port that isn't allowed (TOOLPACK_URL_PORT_NOT_ALLOWED, #1163). Cached values are preserved." }
  */
 toolpacksRouter.post(
   "/:id/refresh",

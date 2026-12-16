@@ -48,6 +48,7 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { environment } = await import("../../../environment.js");
 
 let connection!: ReturnType<typeof postgres>;
 let db!: ReturnType<typeof drizzle>;
@@ -225,7 +226,42 @@ describe("POST /api/connector-instances/:id/test-connection — outbound guard (
       code: ApiCode.REST_API_URL_BLOCKED,
     });
     expect(fetchSpy).not.toHaveBeenCalled();
+    expect(JSON.stringify(res.body.payload)).toContain(
+      "Whoever runs this install can allow this host."
+    );
     fetchSpy.mockRestore();
+  });
+
+  // #1275: a listed private host and port get past the guard; the request
+  // is made (here it fails to connect), rather than refused.
+  it("fetches a private base URL the allow-list names, on the port it names", async () => {
+    const entityId = await createUsersEndpoint();
+    await db
+      .update(schema.connectorInstances)
+      .set({
+        config: { baseUrl: "http://10.255.255.1:8080", auth: { mode: "none" } },
+      } as never)
+      .where(eq(schema.connectorInstances.id, restApiInstanceId));
+    const listed = jest.replaceProperty(
+      environment,
+      "OUTBOUND_ALLOWED_PRIVATE_HOSTS",
+      "10.255.255.0/24:8080"
+    );
+    const fetchSpy = jest
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new TypeError("fetch failed"));
+
+    const res = await request(app)
+      .post(`/api/connector-instances/${restApiInstanceId}/test-connection`)
+      .send({ endpointEntityId: entityId });
+
+    expect(res.status).toBe(200);
+    expect(fetchSpy).toHaveBeenCalled();
+    expect(String(fetchSpy.mock.calls[0][0])).toContain("10.255.255.1:8080");
+    expect(res.body.payload.ok).toBe(false);
+    expect(res.body.payload.code).not.toBe(ApiCode.REST_API_URL_BLOCKED);
+    fetchSpy.mockRestore();
+    listed.restore();
   });
 });
 
@@ -255,7 +291,7 @@ describe("POST /api/connector-instances/:id/test-connection — port rule (#1163
       code: ApiCode.REST_API_URL_BLOCKED,
     });
     expect(JSON.stringify(res.body.payload)).toMatch(
-      /port other than 80 or 443/
+      /port that isn't allowed\. Whoever runs this install can allow this host\./
     );
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();

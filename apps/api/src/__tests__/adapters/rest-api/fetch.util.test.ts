@@ -507,6 +507,17 @@ describe("fetchJson — outbound guard (#931)", () => {
     }
   });
 
+  it("says who can allow a refused private host (#1275)", async () => {
+    const err = await fetchJson(
+      "https://x.test",
+      {},
+      blockedFetch("private-address")
+    ).catch((e: unknown) => e);
+    expect((err as Error).message).toBe(
+      "This connection's URL resolves to an address that isn't public. Whoever runs this install can allow this host."
+    );
+  });
+
   it("names a refused port, as REST_API_URL_BLOCKED (#1163)", async () => {
     const err = await fetchJson(
       "https://x.test:8443",
@@ -525,7 +536,9 @@ describe("fetchJson — outbound guard (#931)", () => {
       code: ApiCode.REST_API_URL_BLOCKED,
       details: { reason: "disallowed-port" },
     });
-    expect((err as Error).message).toMatch(/port other than 80 or 443/);
+    expect((err as Error).message).toMatch(
+      /port that isn't allowed\. Whoever runs this install can allow this host\./
+    );
   });
 
   it("refuses another port by default, without a fetch mock (#1163)", async () => {

@@ -46,6 +46,7 @@ import {
   OutboundFetchBlockedError,
 } from "../utils/guarded-fetch.util.js";
 import { environment } from "../environment.js";
+import { ALLOWLIST_HINT } from "../utils/allowed-port.util.js";
 
 const logger = createLogger({ module: "toolpack-registration" });
 
@@ -200,7 +201,7 @@ export function blockedToApiError(
       return new ApiError(
         502,
         ApiCode.TOOLPACK_URL_PRIVATE_HOST,
-        `The toolpack URL ${url} resolves to an address that isn't public.`,
+        `The toolpack URL ${url} resolves to an address that isn't public. ${ALLOWLIST_HINT}`,
         details
       );
     case "redirect-refused":
@@ -214,7 +215,7 @@ export function blockedToApiError(
       return new ApiError(
         502,
         ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED,
-        `The toolpack URL ${url} uses a port other than 80 or 443, which aren't allowed.`,
+        `The toolpack URL ${url} uses a port that isn't allowed. ${ALLOWLIST_HINT}`,
         details
       );
     case "unresolvable": // the host answered with no address

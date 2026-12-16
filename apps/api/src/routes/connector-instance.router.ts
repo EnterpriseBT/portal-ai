@@ -810,7 +810,7 @@ connectorInstanceRouter.get(
  *                 payload:
  *                   $ref: '#/components/schemas/ConnectorInstanceCreateResponse'
  *       400:
- *         description: Invalid request body, a REST `config.baseUrl` that isn't a URL (REST_API_INVALID_CONFIG), or one on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
+ *         description: Invalid request body, a REST `config.baseUrl` that isn't a URL (REST_API_INVALID_CONFIG), or one on a port that isn't allowed (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *         content:
  *           application/json:
  *             schema:
@@ -1079,7 +1079,7 @@ connectorInstanceRouter.post(
  *                 payload:
  *                   $ref: '#/components/schemas/DiscoverColumnsResult'
  *       400:
- *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
+ *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port that isn't allowed (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *       500:
  *         description: Internal server error
  */
@@ -1182,7 +1182,7 @@ connectorInstanceRouter.post(
  *                 payload:
  *                   $ref: '#/components/schemas/PreviewEndpointPageResponse'
  *       400:
- *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port other than 80 or 443 (REST_API_URL_PORT_NOT_ALLOWED, #1163)
+ *         description: Invalid body (Zod validation failure), or a `baseUrl` on a port that isn't allowed (REST_API_URL_PORT_NOT_ALLOWED, #1163)
  *       500:
  *         description: Internal server error
  */

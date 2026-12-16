@@ -23,6 +23,22 @@ import ipaddr from "ipaddr.js";
 
 const DEV_HTTP_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
+/**
+ * #1275: IP-literal ranges no toolpack URL may name on any install. Private,
+ * CGNAT and ULA literals pass here: the operator's private-host allow-list
+ * decides them, at the API's guarded registration fetch, which answers
+ * TOOLPACK_URL_PRIVATE_HOST for one it doesn't list.
+ */
+const NEVER_REACHABLE_RANGES = new Set([
+  "loopback",
+  "linkLocal",
+  "unspecified",
+  "multicast",
+  "broadcast",
+  "reserved",
+]);
+const METADATA_ADDRESSES = ["100.100.100.200", "fd00:ec2::254"];
+
 export type UrlSafetyErrorCode =
   | "TOOLPACK_URL_INVALID"
   | "TOOLPACK_URL_NOT_HTTPS"
@@ -68,10 +84,17 @@ export function validateToolpackUrl(raw: string): UrlValidationError | null {
   }
   if (ipaddr.isValid(hostname)) {
     try {
-      if (ipaddr.parse(hostname).range() !== "unicast") {
+      const addr = ipaddr.process(hostname);
+      if (
+        NEVER_REACHABLE_RANGES.has(addr.range()) ||
+        METADATA_ADDRESSES.some(
+          (m) =>
+            addr.toNormalizedString() === ipaddr.parse(m).toNormalizedString()
+        )
+      ) {
         return {
           code: "TOOLPACK_URL_PRIVATE_HOST",
-          message: `IP ${hostname} is not in a public unicast range`,
+          message: `IP ${hostname} can't be reached`,
         };
       }
     } catch {

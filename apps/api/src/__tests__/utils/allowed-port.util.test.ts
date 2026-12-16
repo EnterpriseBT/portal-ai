@@ -39,11 +39,13 @@ describe("assertAllowedPort (#1163)", () => {
       details: {
         url: "https://h.example:8443/x",
         port: 8443,
-        allowedPorts: [80, 443],
       },
     });
+    expect((err as { details: object }).details).not.toHaveProperty(
+      "allowedPorts"
+    );
     expect((err as Error).message).toBe(
-      "Only ports 80 and 443 are allowed; https://h.example:8443/x uses port 8443."
+      "Port 8443 isn't allowed for https://h.example:8443/x. Whoever runs this install can allow this host."
     );
   });
 
