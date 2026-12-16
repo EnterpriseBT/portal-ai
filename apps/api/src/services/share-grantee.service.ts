@@ -7,8 +7,9 @@
  * one the caller can't read.
  *
  * Order: the team, then members, groups and roles, each capped at `limit`,
- * and the whole list capped at `limit`. The base member role is the team and
- * is never listed as a role.
+ * and the whole list capped at `limit`. Built-in roles are never listed: the
+ * base member role is the team, and owner and admin already reach everything
+ * a share could grant.
  */
 
 import type { ShareGranteeOption } from "@portalai/core/contracts";
@@ -16,10 +17,12 @@ import type { ShareGranteeOption } from "@portalai/core/contracts";
 import { DbService } from "./db.service.js";
 import type { PermissionContext } from "./permission.service.js";
 import { RbacObjectSearchService } from "./rbac-object-search.service.js";
-import {
-  PrincipalLabelService,
-  TEAM_LABEL,
-} from "./principal-label.service.js";
+import { TEAM_LABEL } from "./principal-label.service.js";
+
+/** Built-in roles' ids (`sysrole:<org>:<owner|admin|member>`, seed.service). */
+const SYSTEM_ROLE_PREFIX = "sysrole:";
+/** How many built-in roles a role search may return, all of them dropped. */
+const SYSTEM_ROLE_SLACK = 3;
 
 export class ShareGranteeService {
   static async search(
@@ -30,7 +33,6 @@ export class ShareGranteeService {
     const term = q.trim();
     const teamMatches =
       term === "" || TEAM_LABEL.toLowerCase().includes(term.toLowerCase());
-    const teamId = PrincipalLabelService.teamRoleId(caller.organizationId);
 
     const [members, groups, roles] = await Promise.all([
       DbService.repository.organizationUsers.searchMembers(
@@ -39,8 +41,13 @@ export class ShareGranteeService {
         limit
       ),
       RbacObjectSearchService.search(caller, "group", term, limit),
-      // One extra, since the team's role may be among them.
-      RbacObjectSearchService.search(caller, "role", term, limit + 1),
+      // Extra, since built-in roles are among them and get dropped.
+      RbacObjectSearchService.search(
+        caller,
+        "role",
+        term,
+        limit + SYSTEM_ROLE_SLACK
+      ),
     ]);
 
     const options: ShareGranteeOption[] = [
@@ -56,7 +63,7 @@ export class ShareGranteeService {
         label: g.label,
       })),
       ...roles
-        .filter((r) => r.id !== teamId)
+        .filter((r) => !r.id.startsWith(SYSTEM_ROLE_PREFIX))
         .slice(0, limit)
         .map((r) => ({
           grantee: { type: "role" as const, roleId: r.id },

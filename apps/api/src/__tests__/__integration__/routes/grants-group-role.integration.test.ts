@@ -891,12 +891,12 @@ describe("sharing with groups and roles (#845)", () => {
           },
         ])
       );
-      // The base member role is the team, never listed as a role.
+      // No built-in role is listed: the member role is the team, and owner
+      // and admin already reach everything a share could grant.
       expect(
         options.filter(
           (o) =>
-            o.grantee.type === "role" &&
-            o.grantee.roleId === `sysrole:${fx.orgId}:member`
+            o.grantee.type === "role" && o.grantee.roleId.startsWith("sysrole:")
         )
       ).toEqual([]);
     });
@@ -910,6 +910,11 @@ describe("sharing with groups and roles (#845)", () => {
       ]);
       const team = await search(fx.outsider.sub, "?q=team");
       expect(team[0]).toEqual({ grantee: { type: "team" }, label: "The team" });
+      // "admin" and "owner" match by name but are never offered.
+      for (const q of ["admin", "owner", "member"]) {
+        const opts = await search(fx.outsider.sub, `?q=${q}`);
+        expect(opts.filter((o) => o.grantee.type === "role")).toEqual([]);
+      }
       const capped = await search(fx.outsider.sub, "?limit=2");
       expect(capped).toHaveLength(2);
     });
