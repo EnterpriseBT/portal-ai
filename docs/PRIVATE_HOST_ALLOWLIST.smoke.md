@@ -28,7 +28,7 @@ Run **§Preflight** once. After that, each section is independent. A section tha
 
 ### Changing the list
 
-- [ ] Set or remove `OUTBOUND_ALLOWED_PRIVATE_HOSTS=<value>` in `apps/api/.env`, then `touch apps/api/src/index.ts` so nodemon restarts the API. Confirm the boot log's `outboundAllowedPrivateHosts` shows the new value.
+- [ ] Set or remove `OUTBOUND_ALLOWED_PRIVATE_HOSTS=<value>` in `apps/api/.env`, then stop and restart `npm run dev`. Touching a source file isn't enough: the API reads `.env` once, through the `dotenv` wrapper around nodemon, so a nodemon restart keeps the old list. Confirm the boot log's `outboundAllowedPrivateHosts` shows the new value, and that no `EADDRINUSE` follows it (an earlier API still holding `:3001` keeps serving the old list).
 
 ### Reset between runs
 
@@ -67,15 +67,17 @@ In Connectors, add a REST API connector named `smoke-1275` with Base URL `http:/
 
 ## §4 — Shrinking the list
 
-- [ ] With the §3 connection saved under `$IP:8089`, remove the list and restart. Run the sync again. The job fails with `REST_API_URL_BLOCKED`, and its message names the port and carries the hint. The connection and its 2 records are still there.
+- [ ] With the §3 connection saved under `$IP:8089`, remove the list and restart. Run the sync again. The job fails with `REST_API_URL_BLOCKED`: "This connection's URL uses a port that isn't allowed. Whoever runs this install can allow this host." (the fetch-time message doesn't name the port; the save-time one does). The connection and its 2 records are still there.
 - [ ] Put `$IP:8089` back and restart. The sync completes again.
 
 ## §5 — Metadata and unreachable addresses stay refused
 
-- [ ] List `172.16.0.0/12:*,100.64.0.0/10:*`, restart. A REST connection with Base URL `http://169.254.169.254` and Path `/latest/meta-data/` is refused at Preview as not public. Do the same with Base URL `http://100.100.100.200` and `http://[fd00:ec2::254]`.
+- [ ] List `172.16.0.0/12:*,100.64.0.0/10:*,[fd00::/32]:*`, restart (each metadata address below then sits inside a listed range). A REST connection with Base URL `http://169.254.169.254` and Path `/latest/meta-data/` is refused at Preview as not public. Do the same with Base URL `http://100.100.100.200` and `http://[fd00:ec2::254]`.
 - [ ] Unit coverage (no walk): a redirect to `169.254.169.254` under a listed range is refused (`guarded-fetch.util.test.ts`, "refuses a redirect to the metadata address under a listed range"). — backend
 
 ## §6 — Toolpacks
+
+§6 needs an org whose plan includes custom toolpacks; on the `e2e-fixture` org every registration is refused first with `403 TOOLPACK_NOT_ENTITLED`.
 
 - [ ] With no list, open Register toolpack and enter schema URL `https://10.255.255.1/schema`. Registration is refused with `TOOLPACK_URL_PRIVATE_HOST`: "The toolpack URL https://10.255.255.1/schema resolves to an address that isn't public. Whoever runs this install can allow this host." The core form check no longer refuses it first, so this comes from the guarded fetch.
 - [ ] With no list, register with a public schema URL (any reachable one) and runtime URL `https://10.0.0.5/run`. Registration is refused with `400 TOOLPACK_URL_PRIVATE_HOST`: "https://10.0.0.5/run names an address that isn't public. Whoever runs this install can allow this host." No toolpack is stored, and the schema URL isn't fetched.
