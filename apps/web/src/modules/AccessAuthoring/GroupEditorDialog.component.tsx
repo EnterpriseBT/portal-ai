@@ -20,6 +20,7 @@ import {
 
 import { sdk } from "../../api/sdk";
 import { queryKeys } from "../../api/keys";
+import { accessChangeKeys } from "../../utils/access-change-invalidation.util";
 import { useToast } from "../../utils/toast.context";
 import { FormAlert } from "../../components/FormAlert.component";
 import { NameField } from "./NameField.component";
@@ -209,7 +210,8 @@ export const GroupEditorDialog: React.FC<GroupEditorDialogProps> = ({
     // initial [] against the real members and wipe them. Skipping leaves
     // membership untouched; the name/policy update still lands.
     const writeMembers = !group || membersSeededRef.current;
-    const groupKeys = [queryKeys.groups.root];
+    // #845: membership changes who a share to this group reaches.
+    const groupKeys = accessChangeKeys(queryKeys.groups.root);
     let saved;
     try {
       saved = await upsert.mutateAsync(

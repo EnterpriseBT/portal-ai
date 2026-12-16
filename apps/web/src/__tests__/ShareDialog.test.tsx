@@ -9,16 +9,26 @@ import {
 } from "./test-utils";
 import userEvent from "@testing-library/user-event";
 import { ShareDialogUI } from "../components/ShareDialog.component";
-import type { GrantView } from "@portalai/core/contracts";
+import type { GrantView, ShareGranteeOption } from "@portalai/core/contracts";
+
+/** #845: who the picker offers: the team, members, a group and a role. */
+const OPTIONS: ShareGranteeOption[] = [
+  { grantee: { type: "team" }, label: "The team" },
+  { grantee: { type: "user", userId: "u-1" }, label: "a@x.io" },
+  { grantee: { type: "user", userId: "u-2" }, label: "b@x.io" },
+  { grantee: { type: "group", groupId: "g-1" }, label: "Finance analysts" },
+  { grantee: { type: "role", roleId: "r-1" }, label: "Finance lead" },
+];
+const searchGrantees = (q: string) =>
+  Promise.resolve(
+    OPTIONS.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()))
+  );
 
 const baseProps = {
   open: true,
   onClose: jest.fn(),
   resourceLabel: "My Station",
-  memberOptions: [
-    { value: "u-1", label: "a@x.io" },
-    { value: "u-2", label: "b@x.io" },
-  ],
+  onSearchGrantees: searchGrantees,
   grants: [] as GrantView[],
   onShare: jest.fn(),
   onRevoke: jest.fn(),
@@ -77,12 +87,23 @@ describe("ShareDialogUI (#621)", () => {
     expect(onShare).toHaveBeenCalledWith({ type: "team" }, "read", []);
   });
 
+  /** Pick an option from the grantee search by its visible label. */
+  async function pickGrantee(name: RegExp) {
+    const input = screen.getByLabelText("Share with");
+    await userEvent.clear(input);
+    await userEvent.type(input, "fin");
+    await userEvent.click(await screen.findByRole("option", { name }));
+  }
+
   it("shares with a chosen member at read-write", async () => {
     const onShare = jest.fn();
     render(<ShareDialogUI {...baseProps} onShare={onShare} />);
-    // grantee → a@x.io
-    fireEvent.mouseDown(screen.getByLabelText("Share with"));
-    await userEvent.click(screen.getByRole("option", { name: "a@x.io" }));
+    const input = screen.getByLabelText("Share with");
+    await userEvent.clear(input);
+    await userEvent.type(input, "a@");
+    await userEvent.click(
+      await screen.findByRole("option", { name: /a@x\.io/ })
+    );
     // access → read-write
     fireEvent.mouseDown(screen.getByLabelText("Access"));
     await userEvent.click(
@@ -94,6 +115,78 @@ describe("ShareDialogUI (#621)", () => {
       "read-write",
       []
     );
+  });
+
+  it("#845: shares with a group, and with a role", async () => {
+    const onShare = jest.fn();
+    render(<ShareDialogUI {...baseProps} onShare={onShare} />);
+    await pickGrantee(/Finance analysts/);
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenLastCalledWith(
+      { type: "group", groupId: "g-1" },
+      "read",
+      []
+    );
+
+    await pickGrantee(/Finance lead/);
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenLastCalledWith(
+      { type: "role", roleId: "r-1" },
+      "read",
+      []
+    );
+  });
+
+  it("#845: each option says whether it is a member, group, role or the team", async () => {
+    render(<ShareDialogUI {...baseProps} />);
+    const input = screen.getByLabelText("Share with");
+    await userEvent.clear(input);
+    await userEvent.click(input);
+    expect(
+      await screen.findByRole("option", { name: /Finance analysts.*Group/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: /Finance lead.*Role/ })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: /a@x\.io.*Member/ })
+    ).toBeInTheDocument();
+  });
+
+  it("#845: has no axe violations with the grantee list open", async () => {
+    render(<ShareDialogUI {...baseProps} />);
+    const input = screen.getByLabelText("Share with");
+    await userEvent.clear(input);
+    await userEvent.type(input, "fin");
+    await screen.findByRole("option", { name: /Finance analysts/ });
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("#845: a failed search says so on the field", async () => {
+    render(
+      <ShareDialogUI
+        {...baseProps}
+        onSearchGrantees={() => Promise.reject(new Error("boom"))}
+      />
+    );
+    const input = screen.getByLabelText("Share with");
+    await userEvent.clear(input);
+    await userEvent.type(input, "fin");
+    expect(
+      await screen.findByText(/Couldn.t search people, groups and roles/)
+    ).toBeInTheDocument();
+  });
+
+  it("#845: Share is unavailable once the grantee is cleared", async () => {
+    const onShare = jest.fn();
+    render(<ShareDialogUI {...baseProps} onShare={onShare} />);
+    // Remove the selected "The team" chip.
+    await userEvent.click(await screen.findByTestId("CancelIcon"));
+    const share = screen.getByRole("button", { name: "Share" });
+    expect(share).toHaveAttribute("aria-disabled", "true");
+    expect(share).toHaveAccessibleDescription("Choose who to share with");
+    await userEvent.click(share);
+    expect(onShare).not.toHaveBeenCalled();
   });
 
   it("lists current shares and revokes one", async () => {
@@ -118,13 +211,72 @@ describe("ShareDialogUI (#621)", () => {
       <ShareDialogUI {...baseProps} grants={grants} onRevoke={onRevoke} />
     );
     expect(screen.getByText("a@x.io")).toBeInTheDocument();
-    // "The team" also appears as the grantee select's default value, so assert
-    // the shares row by its revoke affordance instead.
+    // "The team" is also the picker's default chip, so assert the shares
+    // row by its revoke affordance instead.
     expect(
       screen.getByLabelText("Revoke share for The team")
     ).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText("Revoke share for a@x.io"));
     expect(onRevoke).toHaveBeenCalledWith("g-1");
+  });
+
+  it("#845: lists group and role shares by name and kind, and revokes one", async () => {
+    const onRevoke = jest.fn();
+    const grants: GrantView[] = [
+      {
+        id: "g-3",
+        principalType: "group",
+        principalId: "g-1",
+        principalLabel: "Finance analysts",
+        access: "read",
+      },
+      {
+        id: "g-4",
+        principalType: "role",
+        principalId: "r-1",
+        principalLabel: "Finance lead",
+        access: "read-write",
+      },
+      {
+        id: "g-5",
+        principalType: "group",
+        principalId: "g-9",
+        principalLabel: "Hidden group",
+        access: "read",
+      },
+    ];
+    render(
+      <ShareDialogUI {...baseProps} grants={grants} onRevoke={onRevoke} />
+    );
+    expect(screen.getByText("Finance analysts")).toBeInTheDocument();
+    expect(screen.getAllByText("Group")).toHaveLength(2);
+    expect(screen.getByText("Role")).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByLabelText("Revoke share for Finance lead")
+    );
+    expect(onRevoke).toHaveBeenCalledWith("g-4");
+    // A hidden group's share can still be revoked.
+    expect(
+      screen.getByLabelText("Revoke share for Hidden group")
+    ).toBeInTheDocument();
+  });
+
+  it("#845: attached views are shared with the same group", async () => {
+    const onShare = jest.fn();
+    render(
+      <ShareDialogUI
+        {...baseProps}
+        attachedViews={[{ id: "v-1", label: "NE Accounts" }]}
+        onShare={onShare}
+      />
+    );
+    await pickGrantee(/Finance analysts/);
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenCalledWith(
+      { type: "group", groupId: "g-1" },
+      "read",
+      ["v-1"]
+    );
   });
 
   it("renders a FormAlert when serverError is set", () => {

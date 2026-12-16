@@ -147,6 +147,25 @@ describe("MultiSearchableSelect", () => {
     expect(handleChange).not.toHaveBeenCalled();
   });
 
+  it("renders an option's description beside its label (#845)", async () => {
+    render(
+      <MultiSearchableSelect
+        label="Fruits"
+        options={[
+          { value: "apple", label: "Apple", description: "Fruit" },
+          { value: "kale", label: "Kale" },
+        ]}
+        value={[]}
+        onChange={() => {}}
+      />
+    );
+    await userEvent.click(screen.getByRole("combobox"));
+    expect(
+      screen.getByRole("option", { name: /Apple.*Fruit/ })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Kale" })).toBeInTheDocument();
+  });
+
   it("renders disabledReason under the label of a disabled option", async () => {
     render(
       <MultiSearchableSelect

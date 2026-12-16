@@ -52,6 +52,8 @@ jest.unstable_mockModule("../api/sdk", () => ({
 }));
 
 const { queryKeys } = await import("../api/keys");
+const { accessChangeKeys } =
+  await import("../utils/access-change-invalidation.util");
 const { QueryClient } = await import("@tanstack/react-query");
 const {
   render,
@@ -122,7 +124,7 @@ describe("GroupEditorDialog (#637)", () => {
     await waitFor(() =>
       expect(mockSetMembers).toHaveBeenCalledWith(
         { id: "g-1", userIds: ["u-1"] },
-        { invalidate: [queryKeys.groups.root] }
+        { invalidate: accessChangeKeys(queryKeys.groups.root) }
       )
     );
     await waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -178,7 +180,7 @@ describe("GroupEditorDialog (#637)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     // With no membership write, the group write carries the refresh.
     expect(mockUpdateMutate).toHaveBeenCalledWith(expect.anything(), {
-      invalidate: [queryKeys.groups.root],
+      invalidate: accessChangeKeys(queryKeys.groups.root),
     });
     expect(mockSetMembers).not.toHaveBeenCalled();
   });
@@ -192,7 +194,7 @@ describe("GroupEditorDialog (#637)", () => {
     await waitFor(() =>
       expect(mockSetMembers).toHaveBeenCalledWith(
         { id: "new-g", userIds: [] },
-        { invalidate: [queryKeys.groups.root] }
+        { invalidate: accessChangeKeys(queryKeys.groups.root) }
       )
     );
   });
