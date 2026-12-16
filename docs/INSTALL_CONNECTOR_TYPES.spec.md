@@ -182,7 +182,7 @@ No contract change: the list returns every definition with `isActive`, and the o
   - `isWriteEnabled` callers pass `isWriteEnabled && isConnectorTypeActive(instance)`.
   - The disable reason is `TYPE_INACTIVE_REASON` when the type is the cause, else `WRITES_DISABLED_REASON`.
   - Call sites: `EntityDetail.view.tsx:759`, `EntityRecordDetail.view.tsx:497`, `ColumnDefinitionDetail.view.tsx:608`, `ConnectorInstance.view.tsx:373`.
-- **`views/ConnectorInstance.view.tsx`**: when the type is inactive, an `Alert severity="info"` above the page body reads "This connector type isn't available on this install. Its data stays readable; syncing and changes are paused until an administrator makes it available again."
+- **New `components/ConnectorTypeInactiveAlert.component.tsx`** (pure UI, no props): an `Alert severity="info"`. `views/ConnectorInstance.view.tsx` renders it above the page body when `!isConnectorTypeActive(ci)`. It reads "This connector type isn't available on this install. Its data stays readable; syncing and changes are paused until an administrator makes it available again."
 - **`ConnectorDefinitionCardUI` stories**: active, inactive and no-permission, for the Storybook sign-off.
 
 ### Docs
@@ -256,7 +256,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (nev
 - `apps/api/src/__tests__/__integration__/routes/connector-instance.router.integration.test.ts`: POST with `enabledCapabilityFlags.write: true` for rest-api → 400 `CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED`, nothing created; PATCH's existing refusals still pass. (1 case)
 - `apps/api/src/__tests__/__integration__/services/wide-table-resync.integration.test.ts`: an inactive type is skipped, not failed. (1 case)
 - `apps/api/src/__tests__/__integration__/services/provisioned-stations.integration.test.ts`: sandbox inactive → no Sandbox instance, Playground has no connector, the rest provisioned. (1 case)
-- `apps/api/src/__tests__/__integration__/tools/entity-record-create.tool.integration.test.ts`: inactive type → item failure with the policy message. (1 case)
+- `apps/api/src/__tests__/tools/entity-record-create.tool.test.ts` (unit): inactive type → item failure with the policy message. (1 case)
 
 ### Web unit
 
@@ -269,14 +269,14 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (nev
 - `apps/web/src/__tests__/connector-instance-actions.util.test.ts`: inactive → the five gates disable with the reason and delete is allowed; non-writer + inactive → hide. (2 cases)
 - `apps/web/src/__tests__/entity-actions.util.test.ts`: the type reason beats the write-flag reason. (1 case)
 - `apps/web/src/__tests__/connector-type.util.test.ts`: `isConnectorTypeActive` for a missing definition, active and inactive. (3 cases)
-- `apps/web/src/__tests__/views/ConnectorInstance.view.test.tsx`: the alert shows for an inactive type and not for an active one. (2 cases)
-- `apps/web/src/__tests__/views/Connector.view.test.tsx`: an inactive definition is listed by default. (1 case)
+- `apps/web/src/__tests__/ConnectorTypeInactiveAlert.test.tsx` (new): renders the copy as a status, and axe. (2 cases)
+- The catalog's filter default (`Connector.view.tsx`, which has no test of its own) is covered by the smoke walk.
 
 ### Core
 
 `help-findability.test.ts` already covers the new troubleshooting entry. Add one alias case: "connector inactive". (1 case)
 
-**Totals ≈ 59 cases.**
+**Totals ≈ 58 cases.**
 
 ## Acceptance criteria
 
@@ -313,6 +313,7 @@ Run from each package with `npm run test:unit` / `npm run test:integration` (nev
   - `apps/api/src/config/connector-types.config.ts`
   - `apps/api/src/services/connector-type-policy.service.ts`
   - `apps/web/src/utils/connector-type.util.ts`
+  - `apps/web/src/components/ConnectorTypeInactiveAlert.component.tsx`
   - the release note
   - the new tests listed above
 - **API edits:**
