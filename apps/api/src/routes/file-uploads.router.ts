@@ -19,6 +19,7 @@ import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { FileUploadAccessService } from "../services/file-upload-access.service.js";
 import { FileUploadSessionService } from "../services/file-upload-session.service.js";
 import { ApiError, HttpService } from "../services/http.service.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 
 import type { Request } from "../types/request.js";
 
@@ -59,6 +60,8 @@ export const fileUploadsRouter = Router();
  *         description: Presigned URLs issued
  *       400:
  *         description: Invalid body, unsupported extension, or too many files
+ *       409:
+ *         description: The install doesn't offer file uploads (`CONNECTOR_TYPE_NOT_OFFERED`, #1276)
  *       413:
  *         description: File size exceeds configured cap
  */
@@ -79,6 +82,8 @@ fileUploadsRouter.post(
           )
         );
       }
+      // #1276: no uploads while the install doesn't offer file uploads.
+      await ConnectorTypePolicy.assertSlugActive("file-upload");
       const payload = await FileUploadSessionService.presign(
         organizationId,
         userId,
@@ -128,7 +133,7 @@ fileUploadsRouter.post(
  *       403:
  *         description: Upload belongs to another organization
  *       409:
- *         description: Upload not in state "pending" or S3 object missing
+ *         description: Upload not in state "pending", S3 object missing, or the install doesn't offer file uploads (`CONNECTOR_TYPE_NOT_OFFERED`)
  */
 fileUploadsRouter.post(
   "/confirm",
@@ -151,6 +156,7 @@ fileUploadsRouter.post(
         req.application!.metadata,
         [parsed.data.uploadId]
       );
+      await ConnectorTypePolicy.assertSlugActive("file-upload");
       const payload = await FileUploadSessionService.confirm(
         organizationId,
         parsed.data.uploadId
@@ -196,6 +202,8 @@ fileUploadsRouter.post(
  *         description: The caller lacks permission on this object or it isn't theirs (#685)
  *       202:
  *         description: Job enqueued; client tracks completion via SSE.
+ *       409:
+ *         description: The install doesn't offer file uploads (`CONNECTOR_TYPE_NOT_OFFERED`, #1276)
  */
 fileUploadsRouter.post(
   "/parse",
@@ -221,6 +229,7 @@ fileUploadsRouter.post(
         req.application!.metadata,
         parsed.data.uploadIds
       );
+      await ConnectorTypePolicy.assertSlugActive("file-upload");
       const payload = await FileUploadSessionService.parseSession(
         organizationId,
         userId,

@@ -59,7 +59,8 @@ describe("wideTableResyncService.resyncAllConnectorInstances", () => {
   });
 
   async function seedDef(
-    capabilityFlags: Record<string, boolean> = { sync: true, read: true }
+    capabilityFlags: Record<string, boolean> = { sync: true, read: true },
+    isActive = true
   ): Promise<string> {
     const defId = generateId();
     await (db as ReturnType<typeof drizzle>)
@@ -72,7 +73,7 @@ describe("wideTableResyncService.resyncAllConnectorInstances", () => {
         authType: "oauth2",
         configSchema: {},
         capabilityFlags,
-        isActive: true,
+        isActive,
         version: "1.0.0",
         created: Date.now(),
         createdBy: userId,
@@ -189,6 +190,32 @@ describe("wideTableResyncService.resyncAllConnectorInstances", () => {
     expect(jobs[0]!.type).toBe("connector_sync");
     const meta = jobs[0]!.metadata as Record<string, unknown>;
     expect(meta.connectorInstanceId).toBe(liveSyncId);
+
+    findSpy.mockRestore();
+  });
+
+  // #1276: a type the install doesn't offer is skipped, not failed.
+  it("skips a connection whose type the install doesn't offer", async () => {
+    const inactiveDefId = await seedDef({ sync: true, read: true }, false);
+    const syncInstance = jest.fn();
+    const findSpy = jest
+      .spyOn(ConnectorAdapterRegistry, "find")
+      .mockReturnValue({ syncInstance } as unknown as ReturnType<
+        typeof ConnectorAdapterRegistry.find
+      >);
+    const inactiveId = await seedInstance(inactiveDefId);
+
+    const report =
+      await wideTableResyncService.resyncAllConnectorInstances(userId);
+
+    expect(report.skippedUnsupported).toContain(inactiveId);
+    expect(report.failed).toEqual([]);
+    expect(report.triggered).toEqual([]);
+    const jobs = await (db as ReturnType<typeof drizzle>)
+      .select()
+      .from(schema.jobs)
+      .where(eq(schema.jobs.organizationId, organizationId));
+    expect(jobs).toHaveLength(0);
 
     findSpy.mockRestore();
   });

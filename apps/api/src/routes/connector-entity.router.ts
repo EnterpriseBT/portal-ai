@@ -31,6 +31,7 @@ import { ObjectAccessService } from "../services/object-access.service.js";
 import { ParentAccessService } from "../services/parent-access.service.js";
 import { AuditService } from "../services/audit.service.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { assertWriteCapability } from "../utils/resolve-capabilities.util.js";
 import { ConnectorEntityValidationService } from "../services/connector-entity-validation.service.js";
 import { JobLockService } from "../services/job-lock.service.js";
@@ -609,6 +610,12 @@ connectorEntityRouter.post(
 
       const { userId, organizationId } = caller;
       set.check("resource.write", { type: "entity", createdBy: userId });
+
+      // #1276: no new entity on a connection whose type isn't offered.
+      const instance = await DbService.repository.connectorInstances.findById(
+        parsed.data.connectorInstanceId
+      );
+      if (instance) await ConnectorTypePolicy.assertInstanceActive(instance);
 
       const factory = new ConnectorEntityModelFactory();
       const model = factory.create(userId);

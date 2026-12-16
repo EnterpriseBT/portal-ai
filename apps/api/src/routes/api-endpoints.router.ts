@@ -17,6 +17,7 @@ import { Router, Response, NextFunction } from "express";
 
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { ApiError, HttpService } from "../services/http.service.js";
 import { DbService } from "../services/db.service.js";
 import { PermissionService } from "../services/permission.service.js";
@@ -187,6 +188,9 @@ async function requireRestApiInstance(
       `Connector instance ${instanceId} is not a rest-api instance`
     );
   }
+  // #1276: endpoints can be read but not changed while the install doesn't
+  // offer REST APIs.
+  if (verb === "write") ConnectorTypePolicy.assertActive(definition);
   return { id: instance.id, organizationId: instance.organizationId };
 }
 

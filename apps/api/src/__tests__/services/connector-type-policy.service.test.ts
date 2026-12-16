@@ -1,10 +1,17 @@
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
 const mockFindBySlug = jest.fn<(slug: string) => Promise<unknown>>();
-jest.unstable_mockModule(
-  "../../db/repositories/connector-definitions.repository.js",
-  () => ({ connectorDefinitionsRepo: { findBySlug: mockFindBySlug } })
-);
+const mockFindById = jest.fn<(id: string) => Promise<unknown>>();
+jest.unstable_mockModule("../../services/db.service.js", () => ({
+  DbService: {
+    repository: {
+      connectorDefinitions: {
+        findBySlug: mockFindBySlug,
+        findById: mockFindById,
+      },
+    },
+  },
+}));
 
 const { ConnectorTypePolicy } =
   await import("../../services/connector-type-policy.service.js");
@@ -54,13 +61,18 @@ describe("ConnectorTypePolicy", () => {
     expect(mockFindBySlug).toHaveBeenCalledWith("microsoft-excel");
   });
 
-  it("assertSlugActive answers 404 when the type is missing", async () => {
+  it("assertSlugActive passes when the type's row is missing", async () => {
     mockFindBySlug.mockResolvedValue(undefined);
     await expect(
       ConnectorTypePolicy.assertSlugActive("file-upload")
-    ).rejects.toMatchObject({
-      status: 404,
-      code: ApiCode.CONNECTOR_DEFINITION_NOT_FOUND,
-    });
+    ).resolves.toBeUndefined();
+  });
+
+  it("assertInstanceActive refuses a connection whose type is inactive", async () => {
+    mockFindById.mockResolvedValue({ isActive: false, display: "REST API" });
+    await expect(
+      ConnectorTypePolicy.assertInstanceActive({ connectorDefinitionId: "d-1" })
+    ).rejects.toMatchObject({ status: 409 });
+    expect(mockFindById).toHaveBeenCalledWith("d-1");
   });
 });

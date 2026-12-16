@@ -64,6 +64,7 @@ import { AI_CALL_ERROR_MESSAGES, AiCallError } from "../services/ai.service.js";
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { assertAllowedPort } from "../utils/allowed-port.util.js";
 import { assertFlagsWithinCeiling } from "../utils/resolve-capabilities.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import type { Request } from "../types/request.js";
 import { createTagAssignmentRouter } from "./tag-assignment.router.js";
 import { TagAssignmentService } from "../services/tag-assignment.service.js";
@@ -933,6 +934,9 @@ connectorInstanceRouter.post(
         );
       }
 
+      // #1276: no new connection of a type the install doesn't offer.
+      ConnectorTypePolicy.assertActive(definition);
+
       // #1276: a flag above the type's ceiling is refused, as on edit.
       assertFlagsWithinCeiling(
         definition.capabilityFlags,
@@ -1794,13 +1798,17 @@ connectorInstanceRouter.patch(
           )
       );
 
+      // #1276: a connection of a type the install doesn't offer can't be
+      // changed (deleting it stays open).
+      const definition =
+        await DbService.repository.connectorDefinitions.findById(
+          existing.connectorDefinitionId
+        );
+      if (definition) ConnectorTypePolicy.assertActive(definition);
+
       // Validate enabledCapabilityFlags against the definition's ceiling
       // (#1276: the same check create runs).
       if (parsed.data.enabledCapabilityFlags) {
-        const definition =
-          await DbService.repository.connectorDefinitions.findById(
-            existing.connectorDefinitionId
-          );
         assertFlagsWithinCeiling(
           definition?.capabilityFlags ?? {},
           parsed.data.enabledCapabilityFlags

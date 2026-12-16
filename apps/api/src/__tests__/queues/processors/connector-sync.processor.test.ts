@@ -79,7 +79,11 @@ beforeEach(() => {
     id: INSTANCE_ID,
     connectorDefinitionId: "def-1",
   });
-  mockDefinitionsFindById.mockResolvedValue({ id: "def-1", slug: "rest-api" });
+  mockDefinitionsFindById.mockResolvedValue({
+    id: "def-1",
+    slug: "rest-api",
+    isActive: true,
+  });
   mockSyncInstance.mockResolvedValue({
     recordCounts: { created: 1, updated: 0, unchanged: 0, deleted: 0 },
   });
@@ -150,6 +154,18 @@ describe("connectorSyncProcessor — a sync that can never run (#774)", () => {
   it("fails a sync whose connector definition is gone", async () => {
     mockDefinitionsFindById.mockResolvedValue(undefined);
     await expectUnrecoverable("Connector definition not found: def-1");
+  });
+
+  // #1276: the install stopped offering the type after the job was queued.
+  it("fails a sync for a connector type the install doesn't offer", async () => {
+    mockDefinitionsFindById.mockResolvedValue({
+      id: "def-1",
+      slug: "rest-api",
+      isActive: false,
+    });
+    await expectUnrecoverable(
+      "Connector type rest-api isn't available on this install"
+    );
   });
 
   it("fails a sync for a connector type with no adapter", async () => {

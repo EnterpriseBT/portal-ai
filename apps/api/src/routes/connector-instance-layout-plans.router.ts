@@ -16,6 +16,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { ConnectorInstanceAccessService } from "../services/connector-instance-access.service.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { PermissionService } from "../services/permission.service.js";
 import { ConnectorInstanceLayoutPlansService } from "../services/connector-instance-layout-plans.service.js";
 import { JobLockService } from "../services/job-lock.service.js";
@@ -107,12 +108,14 @@ connectorInstanceLayoutPlansRouter.post(
       // #685: the caller must be able to write this instance (404 if
       // unreadable, 403 if not writeable). Org scope alone let a member
       // read, re-interpret or recommit another member's plan.
-      await ConnectorInstanceAccessService.load(
+      const { instance } = await ConnectorInstanceAccessService.load(
         req.application!.metadata,
         connectorInstanceId,
         "write",
         ApiCode.LAYOUT_PLAN_CONNECTOR_INSTANCE_NOT_FOUND
       );
+      // #1276: a plan can't change a connection whose type isn't offered.
+      await ConnectorTypePolicy.assertInstanceActive(instance);
       const { organizationId, userId } = req.application!.metadata;
 
       const parsed = InterpretRequestBodySchema.safeParse(req.body);
@@ -444,12 +447,14 @@ connectorInstanceLayoutPlansRouter.patch(
       // #685: the caller must be able to write this instance (404 if
       // unreadable, 403 if not writeable). Org scope alone let a member
       // read, re-interpret or recommit another member's plan.
-      await ConnectorInstanceAccessService.load(
+      const { instance } = await ConnectorInstanceAccessService.load(
         req.application!.metadata,
         connectorInstanceId,
         "write",
         ApiCode.LAYOUT_PLAN_CONNECTOR_INSTANCE_NOT_FOUND
       );
+      // #1276: a plan can't change a connection whose type isn't offered.
+      await ConnectorTypePolicy.assertInstanceActive(instance);
       const { organizationId, userId } = req.application!.metadata;
 
       const parsed = PatchLayoutPlanBodySchema.safeParse(req.body);
@@ -600,12 +605,14 @@ connectorInstanceLayoutPlansRouter.post(
       // #685: the caller must be able to write this instance (404 if
       // unreadable, 403 if not writeable). Org scope alone let a member
       // read, re-interpret or recommit another member's plan.
-      await ConnectorInstanceAccessService.load(
+      const { instance } = await ConnectorInstanceAccessService.load(
         req.application!.metadata,
         connectorInstanceId,
         "write",
         ApiCode.LAYOUT_PLAN_CONNECTOR_INSTANCE_NOT_FOUND
       );
+      // #1276: a plan can't change a connection whose type isn't offered.
+      await ConnectorTypePolicy.assertInstanceActive(instance);
       const { organizationId, userId } = req.application!.metadata;
 
       const parsed = CommitLayoutPlanRequestBodySchema.safeParse(req.body);

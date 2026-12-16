@@ -500,6 +500,8 @@ describe("GoogleSheetsConnectorService.handleCallback", () => {
   const stubDefinition = {
     id: "def-gs",
     slug: "google-sheets",
+    display: "Google Sheets",
+    isActive: true,
     capabilityFlags: { sync: true, read: true, write: false, push: false },
   };
 
@@ -519,6 +521,34 @@ describe("GoogleSheetsConnectorService.handleCallback", () => {
     findByOrgAndDefinitionMock.mockResolvedValue([]);
     updateInstanceMock.mockReset();
     createInstanceMock.mockReset();
+  });
+
+  // #1276: refused before the code exchange, so Google never issues tokens
+  // for a type the install doesn't offer.
+  it("refuses a type the install doesn't offer with 409, before exchanging the code", async () => {
+    verifyStateMock.mockReturnValue({
+      userId: "user-1",
+      organizationId: "org-1",
+      connectorInstanceId: "ci-existing",
+    });
+    findDefinitionBySlugMock.mockResolvedValue({
+      ...stubDefinition,
+      isActive: false,
+    });
+
+    await expect(
+      GoogleSheetsConnectorService.handleCallback({
+        code: "auth-code",
+        state: "signed-state",
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      code: "CONNECTOR_TYPE_NOT_OFFERED",
+      message: "Google Sheets isn't available on this install.",
+    });
+    expect(exchangeCodeMock).not.toHaveBeenCalled();
+    expect(createInstanceMock).not.toHaveBeenCalled();
+    expect(updateInstanceMock).not.toHaveBeenCalled();
   });
 
   it("resets status to 'active' and clears lastErrorMessage when reconnecting an instance currently in error", async () => {

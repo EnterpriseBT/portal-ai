@@ -1,6 +1,6 @@
 import type { ConnectorSlug } from "../config/connector-types.config.js";
-import { connectorDefinitionsRepo } from "../db/repositories/connector-definitions.repository.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
 
 /**
@@ -24,16 +24,27 @@ export class ConnectorTypePolicy {
     }
   }
 
-  /** Loads the type by slug (404 when missing), then {@link assertActive}. */
+  /**
+   * Loads a connection's type, then {@link assertActive}. A missing type is
+   * left to the caller's own handling, as every route already has one.
+   */
+  static async assertInstanceActive(instance: {
+    connectorDefinitionId: string;
+  }): Promise<void> {
+    const definition = await DbService.repository.connectorDefinitions.findById(
+      instance.connectorDefinitionId
+    );
+    if (definition) ConnectorTypePolicy.assertActive(definition);
+  }
+
+  /**
+   * Loads the type by slug, then {@link assertActive}. Only a row marked
+   * inactive is refused: every install's seed writes all five rows, and a
+   * flow that needs the row already reports a missing one its own way.
+   */
   static async assertSlugActive(slug: ConnectorSlug): Promise<void> {
-    const definition = await connectorDefinitionsRepo.findBySlug(slug);
-    if (!definition) {
-      throw new ApiError(
-        404,
-        ApiCode.CONNECTOR_DEFINITION_NOT_FOUND,
-        "Connector definition not found"
-      );
-    }
-    ConnectorTypePolicy.assertActive(definition);
+    const definition =
+      await DbService.repository.connectorDefinitions.findBySlug(slug);
+    if (definition) ConnectorTypePolicy.assertActive(definition);
   }
 }
