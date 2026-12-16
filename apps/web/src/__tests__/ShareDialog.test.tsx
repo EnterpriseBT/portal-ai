@@ -279,6 +279,73 @@ describe("ShareDialogUI (#621)", () => {
     );
   });
 
+  it("#845 smoke: a refetch while open keeps the chosen grantee, access and views", async () => {
+    const onShare = jest.fn();
+    const views = () => [
+      { id: "v-1", label: "NE Accounts" },
+      { id: "v-2", label: "SW Accounts" },
+    ];
+    const { rerender } = render(
+      <ShareDialogUI {...baseProps} attachedViews={views()} onShare={onShare} />
+    );
+    await pickGrantee(/Finance analysts/);
+    fireEvent.mouseDown(screen.getByLabelText("Access"));
+    await userEvent.click(
+      screen.getByRole("option", { name: /read . write/i })
+    );
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Share view SW Accounts" })
+    );
+    // A station refetch hands the dialog an equal but new array.
+    rerender(
+      <ShareDialogUI {...baseProps} attachedViews={views()} onShare={onShare} />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenCalledWith(
+      { type: "group", groupId: "g-1" },
+      "read-write",
+      ["v-1"]
+    );
+  });
+
+  it("#845 smoke: attached views that arrive after opening are preselected", async () => {
+    const onShare = jest.fn();
+    const { rerender } = render(
+      <ShareDialogUI {...baseProps} onShare={onShare} />
+    );
+    rerender(
+      <ShareDialogUI
+        {...baseProps}
+        attachedViews={[{ id: "v-1", label: "NE Accounts" }]}
+        onShare={onShare}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenCalledWith({ type: "team" }, "read", ["v-1"]);
+  });
+
+  it("#845 smoke: the team's share carries no Role caption", () => {
+    const grants: GrantView[] = [
+      {
+        id: "g-6",
+        principalType: "role",
+        principalId: "sysrole:org-1:member",
+        principalLabel: "The team",
+        access: "read",
+      },
+      {
+        id: "g-7",
+        principalType: "role",
+        principalId: "r-1",
+        principalLabel: "Finance lead",
+        access: "read",
+      },
+    ];
+    render(<ShareDialogUI {...baseProps} grants={grants} />);
+    expect(screen.getByText("The team")).toBeInTheDocument();
+    expect(screen.getAllByText("Role")).toHaveLength(1);
+  });
+
   it("renders a FormAlert when serverError is set", () => {
     render(
       <ShareDialogUI

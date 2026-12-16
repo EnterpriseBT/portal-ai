@@ -55,6 +55,10 @@ const KIND_LABEL: Record<ShareGrantee["type"], string> = {
 };
 
 const TEAM: ShareGrantee = { type: "team" };
+/** The team's share is the base member role's (`sysrole:<org>:member`); its
+ *  row says "The team" and carries no Role caption. */
+const isTeamShare = (g: GrantView) =>
+  g.principalType === "role" && /^sysrole:[^:]+:member$/.test(g.principalId);
 const TEAM_OPTION: SelectOption = {
   value: "team",
   label: "The team",
@@ -126,12 +130,25 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
   );
   const granteeRef = useDialogAutoFocus(open);
 
+  // Reset only when the dialog opens. A refetch while it's open hands it a new
+  // attachedViews array; resetting then would swap the chosen grantee for the
+  // team behind a chip that still names the old choice (#845 smoke).
+  const wasOpen = useRef(false);
+  const viewsSeeded = useRef(false);
   React.useEffect(() => {
-    if (open) {
+    if (open && !wasOpen.current) {
       setChosen(TEAM);
       setSearchFailed(false);
       setAccess("read");
-      setSelectedViewIds(new Set((attachedViews ?? []).map((v) => v.id)));
+      viewsSeeded.current = false;
+    }
+    wasOpen.current = open;
+  }, [open]);
+  // Preselect the attached views once per opening, when they first arrive.
+  React.useEffect(() => {
+    if (open && !viewsSeeded.current && attachedViews) {
+      viewsSeeded.current = true;
+      setSelectedViewIds(new Set(attachedViews.map((v) => v.id)));
     }
   }, [open, attachedViews]);
 
@@ -306,7 +323,7 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
                 <Stack direction="row" alignItems="baseline" spacing={1}>
                   <Typography variant="body2">{g.principalLabel}</Typography>
                   {(g.principalType === "group" ||
-                    g.principalType === "role") && (
+                    (g.principalType === "role" && !isTeamShare(g))) && (
                     <Typography variant="caption" color="text.secondary">
                       {KIND_LABEL[g.principalType]}
                     </Typography>
