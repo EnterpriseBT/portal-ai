@@ -8,6 +8,24 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #845: sharing with a group or a role, and its two refusal paths.
+  {
+    query: "share with a group",
+    expect: "faq:can-i-share-with-a-group-or-a-role",
+  },
+  {
+    query: "share with a role",
+    expect: "faq:can-i-share-with-a-group-or-a-role",
+  },
+  {
+    query: "can't find a group to share with",
+    expect: "troubleshooting:a-group-or-role-isn-t-offered-when-i-share",
+  },
+  {
+    query: "lost access after leaving a group",
+    expect:
+      "troubleshooting:i-lost-access-to-an-item-after-leaving-a-group-or-role",
+  },
   // #1276: a connector type the install doesn't offer.
   {
     query: "connector inactive",

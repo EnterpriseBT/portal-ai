@@ -517,7 +517,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Role",
     category: GlossaryCategory.Organization,
     definition:
-      "A named set of policies you assign to members. The three system roles — owner, admin, member — ship with every org; on plans with custom roles, anyone with permission to assign roles can create custom roles that bundle custom policies.",
+      "A named set of policies you assign to members. The three system roles — owner, admin, member — ship with every org; on plans with custom roles, anyone with permission to assign roles can create custom roles that bundle custom policies. You can share an item with a role, which reaches everyone who holds it. Everyone can see every role by default; a policy that denies reading a role hides it.",
     example:
       'A custom "Regional Analyst" role bundling a read-only analytics policy, assigned to several members.',
     relatedTerms: ["Policy", "Group"],
@@ -526,7 +526,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Group",
     category: GlossaryCategory.Organization,
     definition:
-      "A collection of members that policies attach to; every member of the group inherits its policies. Groups make it easy to grant a set of people the same access — for example a region or a team.",
+      "A collection of members that policies attach to; every member of the group inherits its policies. Groups make it easy to grant a set of people the same access — for example a region or a team. You can also share an item with a group, so whoever is in it has access, and whoever leaves loses it. Everyone can see every group by default; a policy that denies reading a group hides it, its members included.",
     example:
       'A "West Region" group whose members all inherit read access to the West sales view.',
     relatedTerms: ["Policy", "Role"],
@@ -544,9 +544,9 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Share",
     category: GlossaryCategory.Organization,
     definition:
-      "Giving someone access to one specific object — a station, a pinned result, or a curated view — without changing their role. A station or pin can be shared read-only or read & write with a teammate or the whole team; a curated view is shared read-only, which gives access to exactly the columns and rows it shows.",
+      "Giving people access to one specific object — a station, a pinned result, or a curated view — without changing their roles. You can share with a member, the whole team, a group or a role, read-only or read & write; a share with a group or role follows who is in it. Sharing a curated view gives access to exactly the columns and rows it shows.",
     example:
-      'Share the "Q3 Pipeline" station read-only with the sales team so they can launch portals on it but not change it.',
+      'Share the "Q3 Pipeline" station read-only with the Sales group so its members can launch portals on it but not change it.',
     relatedTerms: ["Station", "Curated View", "Pinned Result", "Capabilities"],
   },
   {
