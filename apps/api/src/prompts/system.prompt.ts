@@ -1467,14 +1467,31 @@ export function buildSystemPrompt(
           "`transform_entity_records` and `bulk_geocode_records` are"
         : "the entity create, update and delete tools and " +
           "`transform_entity_records` are";
+    // #1276: a connection whose type the install doesn't offer is read-only
+    // for that reason alone, and enabling writes can't change it. Name the
+    // reason with the connection, or the agent only says "read-only".
+    const instances = stationContext.connectorInstances ?? [];
+    const inactive = instances.filter((inst) => !inst.active);
+    const typeReasons = inactive.map(
+      (inst) =>
+        `${inst.name} (${inst.display}) can't be changed because its ` +
+        "connector type isn't available on this install. If the user asks " +
+        "to change it, say that its connector type isn't available on this " +
+        "install, and that whoever runs the install can offer it again. "
+    );
+    const otherAdvice =
+      inactive.length > 0 && inactive.length === instances.length
+        ? ""
+        : "If the user asks to create or change entities, field mappings or " +
+          "records, say that, and that they can enable writes on a " +
+          "connector or attach a write-enabled one to this station. ";
     variable.push(
       "No connector this station reaches, attached directly or through its " +
         `views, allows writes, so ${withheld} ` +
-        "not available in this session. If the user asks to " +
-        "create or change entities, field mappings or records, say that, " +
-        "and that they can enable writes on a connector or attach a " +
-        "write-enabled one to this station. It is not a plan limit: don't " +
-        "point them at their plan or billing."
+        "not available in this session. " +
+        typeReasons.join("") +
+        otherAdvice +
+        "It is not a plan limit: don't point them at their plan or billing."
     );
     variable.push("");
   }

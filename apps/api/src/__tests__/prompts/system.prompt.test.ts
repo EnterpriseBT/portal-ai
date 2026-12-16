@@ -1549,6 +1549,47 @@ describe("buildSystemPrompt — connector types not offered (#1276)", () => {
     );
     expect(prompt).not.toMatch(/isn't available on this install/);
   });
+
+  // The smoke walk found the agent answering "the Sandbox connector is
+  // read-only" and suggesting another connector: the read-only block gave
+  // that advice and never tied the state to the type.
+  it("a read-only station gives the type as the reason and drops the enable-writes advice", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [conn("Budget", false)],
+        stationWritable: false,
+      })
+    );
+    const section = prompt.slice(prompt.indexOf("## Read-only connectors"));
+    expect(section).toContain(
+      "Budget (Google Sheets) can't be changed because its connector type " +
+        "isn't available on this install."
+    );
+    expect(section).toMatch(
+      /say that its connector type isn't available on this install, and that whoever runs the install can offer it again/
+    );
+    expect(section).not.toMatch(/enable writes on a connector/);
+  });
+
+  it("keeps the enable-writes advice for the station's other connectors", () => {
+    const prompt = render(
+      makeContext({
+        effectiveToolPacks: ["data_query", "entity_management"],
+        connectorInstances: [
+          conn("Budget", false),
+          { ...conn("Pipeline", true), writable: false },
+        ],
+        stationWritable: false,
+      })
+    );
+    const section = prompt.slice(prompt.indexOf("## Read-only connectors"));
+    expect(section).toContain(
+      "Budget (Google Sheets) can't be changed because its connector type " +
+        "isn't available on this install."
+    );
+    expect(section).toMatch(/enable writes on a connector/);
+  });
 });
 
 // #824: when no attached connector allows writes, the entity write tools are
