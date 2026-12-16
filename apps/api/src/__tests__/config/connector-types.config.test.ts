@@ -12,6 +12,7 @@ import {
   CONNECTOR_SLUGS,
   ConnectorTypesConfig,
   ConnectorTypesConfigError,
+  connectorTypeDrift,
   parseConnectorTypes,
 } from "../../config/connector-types.config.js";
 
@@ -59,5 +60,48 @@ describe("ConnectorTypesConfig", () => {
       expect(ConnectorTypesConfig.isActive(slug)).toBe(true);
     }
     expect(ConnectorTypesConfig.isActive("not-a-type")).toBe(false);
+  });
+});
+
+// #1276: a setting changed without a reseed leaves the catalog rows behind,
+// and the runtime reads the rows, so boot refuses until they match.
+describe("connectorTypeDrift", () => {
+  const rows = (active: string[]) =>
+    CONNECTOR_SLUGS.map((slug) => ({ slug, isActive: active.includes(slug) }));
+
+  it("is empty when every row matches the setting", () => {
+    expect(
+      connectorTypeDrift(
+        rows(["file-upload"]),
+        parseConnectorTypes("file-upload")
+      )
+    ).toEqual([]);
+  });
+
+  it("names a type the setting leaves out but whose row is still active", () => {
+    expect(
+      connectorTypeDrift(
+        rows([...CONNECTOR_SLUGS]),
+        parseConnectorTypes("file-upload")
+      ).map((d) => d.slug)
+    ).toEqual(["sandbox", "google-sheets", "microsoft-excel", "rest-api"]);
+  });
+
+  it("names a type the setting offers but whose row is inactive", () => {
+    expect(
+      connectorTypeDrift(
+        rows(["sandbox"]),
+        parseConnectorTypes("sandbox,rest-api")
+      )
+    ).toEqual([{ slug: "rest-api", isActive: false, expected: true }]);
+  });
+
+  it("ignores missing rows and rows for types it doesn't know", () => {
+    expect(
+      connectorTypeDrift(
+        [{ slug: "legacy", isActive: true }],
+        parseConnectorTypes("file-upload")
+      )
+    ).toEqual([]);
   });
 });

@@ -1,4 +1,9 @@
-import type { ConnectorSlug } from "../config/connector-types.config.js";
+import {
+  ConnectorTypesConfig,
+  ConnectorTypesOutOfSyncError,
+  connectorTypeDrift,
+  type ConnectorSlug,
+} from "../config/connector-types.config.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
@@ -65,5 +70,17 @@ export class ConnectorTypePolicy {
     const definition =
       await DbService.repository.connectorDefinitions.findBySlug(slug);
     if (definition) ConnectorTypePolicy.assertActive(definition);
+  }
+
+  /**
+   * Boot check: throws `ConnectorTypesOutOfSyncError` when a catalog row's
+   * `isActive` disagrees with CONNECTOR_TYPES. Every check above reads the
+   * row, so a setting changed without a reseed would otherwise keep offering
+   * a type it leaves out while the boot log says it doesn't.
+   */
+  static async assertCatalogMatchesConfig(): Promise<void> {
+    const rows = await DbService.repository.connectorDefinitions.findMany();
+    const drift = connectorTypeDrift(rows, ConnectorTypesConfig.active());
+    if (drift.length > 0) throw new ConnectorTypesOutOfSyncError(drift);
   }
 }

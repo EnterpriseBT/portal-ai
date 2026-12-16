@@ -60,6 +60,10 @@ export enum ApiCode {
    *  type, or names an unknown one. Logged at fatal; the process exits
    *  non-zero. */
   CONNECTOR_TYPES_CONFIG_INVALID = "CONNECTOR_TYPES_CONFIG_INVALID",
+  /** Boot-time guard (#1276): a connector_definitions row's is_active
+   *  disagrees with CONNECTOR_TYPES (the setting changed without
+   *  db:upgrade / db:seed). Logged at fatal; the process exits non-zero. */
+  CONNECTOR_TYPES_OUT_OF_SYNC = "CONNECTOR_TYPES_OUT_OF_SYNC",
   /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
    *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */

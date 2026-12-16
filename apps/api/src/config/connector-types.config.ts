@@ -64,6 +64,54 @@ export function parseConnectorTypes(
   return active;
 }
 
+/** A catalog row whose `is_active` disagrees with the setting. */
+export interface ConnectorTypeDrift {
+  slug: ConnectorSlug;
+  isActive: boolean;
+  expected: boolean;
+}
+
+/**
+ * #1276: the catalog rows that disagree with the setting. The runtime reads
+ * the rows, so a setting changed without `db:seed` / `db:upgrade` would keep
+ * offering a type it leaves out; boot refuses while this is non-empty. A
+ * missing row (the seed hasn't run) and an unknown slug aren't drift.
+ */
+export function connectorTypeDrift(
+  rows: ReadonlyArray<{ slug: string; isActive: boolean }>,
+  active: ReadonlySet<ConnectorSlug>
+): ConnectorTypeDrift[] {
+  const drift: ConnectorTypeDrift[] = [];
+  for (const row of rows) {
+    if (!isConnectorSlug(row.slug)) continue;
+    const expected = active.has(row.slug);
+    if (row.isActive !== expected) {
+      drift.push({ slug: row.slug, isActive: row.isActive, expected });
+    }
+  }
+  return drift.sort(
+    (a, b) => CONNECTOR_SLUGS.indexOf(a.slug) - CONNECTOR_SLUGS.indexOf(b.slug)
+  );
+}
+
+/** #1276: boot refuses while the catalog rows disagree with the setting. */
+export class ConnectorTypesOutOfSyncError extends Error {
+  constructor(readonly drift: ConnectorTypeDrift[]) {
+    super(
+      "The connector catalog doesn't match CONNECTOR_TYPES: " +
+        drift
+          .map((d) =>
+            d.expected
+              ? `${d.slug} is listed but inactive`
+              : `${d.slug} is active but not listed`
+          )
+          .join("; ") +
+        ". Run db:upgrade (or db:seed) to apply the setting."
+    );
+    this.name = "ConnectorTypesOutOfSyncError";
+  }
+}
+
 export const ConnectorTypesConfig = {
   active(): ReadonlySet<ConnectorSlug> {
     return parseConnectorTypes(environment.CONNECTOR_TYPES);

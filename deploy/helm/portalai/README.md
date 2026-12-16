@@ -634,7 +634,10 @@ residency operator most often needs to know about:
   all traffic to Google or Microsoft, and `rest-api` stops calls to
   customer-named hosts. Its existing connections stay readable and resume when
   the type is offered again. Without its OAuth keys a type still shows as
-  offered but can't connect, so leave it out instead.
+  offered but can't connect, so leave it out instead. A change applies
+  through `helm upgrade`, whose upgrade hook writes it to the catalog; an API
+  pod whose setting doesn't match the catalog refuses to start
+  (`CONNECTOR_TYPES_OUT_OF_SYNC`), so edit the value only through an upgrade.
 - **Invitation email (#1184).** Off unless `email.provider` is set. With
   `smtp`, the API connects to your relay (STARTTLS or TLS, never plaintext)
   and checks it can at boot, failing the start if it can't after three

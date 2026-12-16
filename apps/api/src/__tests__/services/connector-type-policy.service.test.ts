@@ -2,6 +2,7 @@ import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
 const mockFindBySlug = jest.fn<(slug: string) => Promise<unknown>>();
 const mockFindById = jest.fn<(id: string) => Promise<unknown>>();
+const mockFindMany = jest.fn<() => Promise<unknown[]>>();
 const mockFindEntity = jest.fn<(id: string) => Promise<unknown>>();
 const mockFindInstance = jest.fn<(id: string) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/db.service.js", () => ({
@@ -10,6 +11,7 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
       connectorDefinitions: {
         findBySlug: mockFindBySlug,
         findById: mockFindById,
+        findMany: mockFindMany,
       },
       connectorEntities: { findById: mockFindEntity },
       connectorInstances: { findById: mockFindInstance },
@@ -112,5 +114,41 @@ describe("ConnectorTypePolicy", () => {
       ConnectorTypePolicy.assertEntitiesActive(["gone"])
     ).resolves.toBeUndefined();
     expect(mockFindInstance).not.toHaveBeenCalled();
+  });
+
+  // #1276: the test env leaves CONNECTOR_TYPES unset, so every type is offered.
+  describe("assertCatalogMatchesConfig", () => {
+    const slugs = [
+      "sandbox",
+      "file-upload",
+      "google-sheets",
+      "microsoft-excel",
+      "rest-api",
+    ];
+
+    it("passes when every row is active, as the unset setting expects", async () => {
+      mockFindMany.mockResolvedValue(
+        slugs.map((slug) => ({ slug, isActive: true }))
+      );
+      await expect(
+        ConnectorTypePolicy.assertCatalogMatchesConfig()
+      ).resolves.toBeUndefined();
+    });
+
+    it("refuses, naming the type, when a row is inactive the setting offers", async () => {
+      mockFindMany.mockResolvedValue(
+        slugs.map((slug) => ({ slug, isActive: slug !== "rest-api" }))
+      );
+      await expect(
+        ConnectorTypePolicy.assertCatalogMatchesConfig()
+      ).rejects.toThrow(/rest-api is listed but inactive.*db:upgrade/);
+    });
+
+    it("passes before the seed has written any row", async () => {
+      mockFindMany.mockResolvedValue([]);
+      await expect(
+        ConnectorTypePolicy.assertCatalogMatchesConfig()
+      ).resolves.toBeUndefined();
+    });
   });
 });
