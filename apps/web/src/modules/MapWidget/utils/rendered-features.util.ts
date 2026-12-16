@@ -1,3 +1,4 @@
+import { ROW_INDEX_PROP } from "./map-config.util";
 import { popupText } from "./tile-source.util";
 
 /** The parts of a `queryRenderedFeatures` result this list reads. */
@@ -32,8 +33,8 @@ export interface CollectOptions {
    *  what the colour shows. */
   colorByForLayer?: Record<string, string | undefined>;
   /** Every source is built from the same rows (an inline map, one source
-   *  per spec layer), so an item is a row: keyed by its properties alone,
-   *  whichever layer, source or per-layer id drew it (#1358). */
+   *  per spec layer), so an item is a row: keyed by its row index, whichever
+   *  layer, source or per-layer id drew it (#1358). */
   sharedRows?: boolean;
 }
 
@@ -113,6 +114,23 @@ function anchorOf(
   return [(minX + maxX) / 2, (minY + maxY) / 2];
 }
 
+/**
+ * A feature's key in "Features in view", which a map click uses too, so the
+ * clicked feature's entry is the one selected. With `sharedRows`, a feature
+ * carrying its row index ({@link ROW_INDEX_PROP}) is keyed by that row
+ * (#1358); otherwise by source, tile layer and id, or a hash of its
+ * properties when it has no id.
+ */
+export function featureListKey(
+  f: Pick<QueriedFeature, "id" | "source" | "sourceLayer" | "properties">,
+  sharedRows = false
+): string {
+  const props = f.properties ?? {};
+  const row = props[ROW_INDEX_PROP];
+  if (sharedRows && typeof row === "number") return `row:${row}`;
+  return `${f.source}:${f.sourceLayer ?? ""}:${f.id ?? stableHash(props)}`;
+}
+
 /** An item's label: the template or the feature's details, plus what the
  *  colour encodes unless the label already shows that value (a template like
  *  "Segment: {{segment}}" does, #796 smoke). */
@@ -140,8 +158,8 @@ function labelFor(
  * A polygon draws as a fill and an outline layer, and a tiled feature can
  * appear once per tile it crosses, so items are keyed by source and feature
  * (its id, or a hash of its properties), never by MapLibre layer. With
- * `sharedRows` (#1358) the key is the row alone: an inline map's layers each
- * have their own source over the same rows, with per-layer index ids. The
+ * `sharedRows` (#1358) the key is the row's index: an inline map's layers
+ * each have their own source over the same rows, with per-layer index ids. The
  * first-queried (topmost) feature is kept as the pick target; a later layer
  * that colours the row lends its colour column to a label that has none.
  * Aggregate bins (`_agg`) are a density summary, not features, and are
@@ -157,9 +175,7 @@ export function collectRenderedFeatures(
   for (const f of features) {
     const props = f.properties ?? {};
     if ("_agg" in props) continue;
-    const key = opts.sharedRows
-      ? stableHash(props)
-      : `${f.source}:${f.sourceLayer ?? ""}:${f.id ?? stableHash(props)}`;
+    const key = featureListKey(f, opts.sharedRows);
     const colorBy = opts.colorByForLayer?.[f.layer.id];
     const prior = seen.get(key);
     if (prior) {

@@ -2,6 +2,7 @@ import {
   anyFeatureInBounds,
   collectRenderedFeatures,
   featureDetailsText,
+  featureListKey,
 } from "../utils/rendered-features.util";
 
 import type { QueriedFeature } from "../utils/rendered-features.util";
@@ -25,10 +26,11 @@ describe("collectRenderedFeatures", () => {
   // rows, with per-layer index ids, so a row drawn by two layers was listed
   // twice. With sharedRows one row is one entry.
   describe("sharedRows (#1358)", () => {
+    // As featuresForLayer builds them: each row carries its index.
     const rows = [
-      { city: "Portland", population: 652000 },
-      { city: "Seattle", population: 737000 },
-      { city: "Boston", population: 675000 },
+      { city: "Portland", population: 652000, _row: 0 },
+      { city: "Seattle", population: 737000, _row: 1 },
+      { city: "Boston", population: 675000, _row: 2 },
     ];
     const pointsLayer = rows.map((r, i) =>
       point(r, { id: i, layer: { id: "layer-1-circle" }, source: "layer-1" })
@@ -76,6 +78,28 @@ describe("collectRenderedFeatures", () => {
         { cap: 200, sharedRows: true, colorByForLayer, template: "{{city}}" }
       );
       expect(templated.items[0].label).toBe("Portland · population: 652000");
+    });
+
+    it("keeps rows with identical values apart by their index", () => {
+      const twins = [0, 1].map((i) =>
+        point(
+          { city: "Twin", _row: i },
+          { id: i, layer: { id: "layer-1-circle" }, source: "layer-1" }
+        )
+      );
+      expect(
+        collectRenderedFeatures(twins, { cap: 200, sharedRows: true }).total
+      ).toBe(2);
+    });
+
+    it("gives a map click the key its list entry has", () => {
+      const { items } = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200, sharedRows: true }
+      );
+      // A click on the heatmap's Seattle (its id 0) selects Seattle's entry.
+      expect(featureListKey(heatLayer[0], true)).toBe(items[1].key);
+      expect(featureListKey(pointsLayer[1], true)).toBe(items[1].key);
     });
 
     it("keeps two different rows apart", () => {

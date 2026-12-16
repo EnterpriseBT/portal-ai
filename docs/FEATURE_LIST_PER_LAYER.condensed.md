@@ -16,17 +16,18 @@
 
 ## Decision — key an inline map's entries by row
 
-- **Chosen:** `collectRenderedFeatures` takes a new option, `sharedRows: boolean`. When true (an inline map, where every source is built from the same rows), an entry is keyed by the hash of its properties alone, ignoring source and id, so one row is one entry whichever layers draw it. The tiled path passes false and keeps today's key. `total` then counts rows, matching the caption.
+- **Chosen:** `featuresForLayer` gives each inline feature its row's index in the result (`_row`, `ROW_INDEX_PROP`; the leading "_" keeps it out of a feature's details). `collectRenderedFeatures` takes a new option, `sharedRows: boolean`. When true (an inline map, where every source is built from the same rows), an entry is keyed by that index, ignoring source and id, so one row is one entry whichever layers draw it. The key comes from one helper, `featureListKey`, which the map's click handler uses too, so a clicked feature selects its entry. The tiled path passes false and keeps today's key. `total` then counts rows, matching the caption.
+  - Code review on this branch replaced a first draft that keyed by a hash of the properties: the click handler still built the old key (a clicked feature selected no entry), a 32-bit hash can merge two different rows, and hashing every feature's properties on each pan is slow for polygons.
 - **The entry kept** is the first `queryRenderedFeatures` returns, the topmost layer, so a pick highlights the mark the user sees on top. If a later layer for the same row encodes a colour (`colorByForLayer`) and the kept entry's label doesn't show one, its label gains that layer's "column: value", so the list doesn't lose the value the colour shows.
 - **Rejected:** keying by id across sources (ids are per-layer indexes and don't line up), and building one source for all layers (a rework of the layer and filter wiring, #1320's legend filters included, for a list bug).
 
-Known limit: two different rows with identical properties merge, as they already do within one layer today.
 
 ## Plan — 1 slice
 
 **Files**
-- Edit: `apps/web/src/modules/MapWidget/utils/rendered-features.util.ts`: `CollectOptions.sharedRows`, the row key, and the label upgrade; doc comment updated.
-- Edit: `apps/web/src/modules/MapWidget/MapWidget.component.tsx`: pass `sharedRows: !isTile`.
+- Edit: `apps/web/src/modules/MapWidget/utils/map-config.util.ts`: `ROW_INDEX_PROP`, set on each inline feature's properties (a copy of the row).
+- Edit: `apps/web/src/modules/MapWidget/utils/rendered-features.util.ts`: `CollectOptions.sharedRows`, `featureListKey`, and the label upgrade; doc comment updated.
+- Edit: `apps/web/src/modules/MapWidget/MapWidget.component.tsx`: pass `sharedRows: !isTile`, and build the click's `listKey` with `featureListKey`.
 - New: `release-notes/unreleased/1358-feature-list-per-layer.md`, `kind: fix`: "A map with more than one layer now lists each feature once under Features in view."
 
 **Tests**
@@ -36,7 +37,9 @@ Known limit: two different rows with identical properties merge, as they already
   - a later layer with a colorBy adds "c_population: 652000" to the kept label;
   - without `sharedRows`, two sources still list separately (the tiled path's key is unchanged);
   - a polygon's fill and outline still merge;
-  - `sharedRows` with two different rows keeps both.
+  - `sharedRows` with two different rows keeps both, and two rows with identical values stay apart by index;
+  - `featureListKey` gives a click on either layer the key of the row's entry.
+- Edit: `apps/web/src/modules/MapWidget/__tests__/map-config.util.test.ts`: each feature carries its row's index, a skipped row included, and the row itself isn't changed.
 - `cd apps/web && npm run test:unit -- --testPathPattern='MapWidget'`, then `npm run lint && npm run type-check`.
 
 ## Smoke (manual, against your dev stack)
@@ -45,7 +48,7 @@ Fixture: a station with the `gis` pack and a small view with coordinates (the e2
 
 1. Ask "Map <view> as points, and a heatmap of population under them". The caption reads "6 features in 2 layers (heatmap, points)", and the "Features in view" heading reads "(6)".
 2. Open Show list: 6 entries, one per city, each showing its population (from the heatmap's colour column).
-3. Pick an entry: its point is highlighted and its details open.
+3. Pick an entry: its point is highlighted and its details open. Click a point on the map: its entry in the list is selected.
 4. A single-layer map still lists 6 entries, and a polygon map still lists each polygon once (fill and outline merge).
 
 ## Out of scope
