@@ -46,7 +46,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What is Portals AI and what can I do with it?",
     answer:
-      "Portals AI is a workspace for connecting your data sources, normalizing them into a shared vocabulary, and asking questions about them in chat-style sessions called portals. You can pull in data from CSV and Excel files, Google Sheets, Excel on OneDrive, and APIs (REST or GraphQL), define how their fields relate, and then explore or analyze the combined data through portals.",
+      "Portals AI is a workspace for connecting your data sources, normalizing them into a shared vocabulary, and asking questions about them in chat-style sessions called portals. You can pull in data from CSV and Excel files, Google Sheets, Excel on OneDrive, and APIs (REST or GraphQL), define how their fields relate, and then explore or analyze the combined data through portals. A self-hosted install may offer only some of these sources; the others show as Inactive in the connector catalog.",
     category: FAQCategory.GettingStarted,
     relatedGlossaryTerms: ["Connector Instance", "Station", "Portal"],
   },

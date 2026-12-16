@@ -166,6 +166,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `config` | `{}` | Non-secret env → ConfigMap. `SYSTEM_ID` is the install's system principal (see *The system principal is write-once* below): set it once at install, a UUID recommended, or leave it out for `SYSTEM`. Others, e.g. `AUTH0_DOMAIN`, `PUBLIC_API_BASE_URL`, `WEB_APP_URL`, `CORS_ORIGIN`. `WEB_APP_URL` (invite links) and `PUBLIC_API_BASE_URL` (where webhook toolpack runtimes call back) default from `ingress.host`. Without the chart's ingress, set them here. A missing `WEB_APP_URL` refuses invitations; a missing `PUBLIC_API_BASE_URL` only stops webhook tools that stream data in, or return results too large to send inline (`WEBHOOK_CALLBACK_UNCONFIGURED`), so an install without custom webhook toolpacks can leave it. The install notes and a startup warning name either one. `AI_MODEL_<ROLE>` (`AI_MODEL_AGENT`, `AI_MODEL_CHART_CODEGEN`, `AI_MODEL_SPREADSHEET_INTERPRET`, `AI_MODEL_API_FIELD_CLASSIFIER`, `AI_MODEL_API_TRANSFORM_SUGGESTER`, `AI_MODEL_VIEW_FILTER_SUGGESTER`) overrides one AI role's default model with another catalog id (`ai.roleDefaults` sets the same keys; a key in `config` wins); an empty value, or one not in the catalog or not listing the role, refuses boot with `AI_MODEL_CONFIG_INVALID`, and the boot log names the model each role resolved to. `AI_PROMPT_CACHING` (`on` by default, or `off`) controls whether the agent and chart codegen ask the provider to cache their prompt prefix; `off` keeps no prefix at the provider and costs more per turn, and any other value refuses boot. |
 | `secrets` | `{}` | Secret env → Secret (e.g. `ENCRYPTION_KEY`, `ANTHROPIC_API_KEY`, `OAUTH_STATE_SECRET`). To rotate `ENCRYPTION_KEY` (#1181), put the old key in `ENCRYPTION_KEYS_PREVIOUS` as JSON `{"<version>": "<base64 key>"}` and raise `ENCRYPTION_KEY_VERSION` in `config` (default 1): stored secrets stay readable, new ones use the new key, and a malformed ring refuses boot. Never `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` on a residency install: the API refuses to boot with them. |
 | `existingSecret` | `""` | Use a pre-created Secret instead of rendering one from `secrets`. |
+| `connectors.active` | `[]` | The connector types the install offers (#1276): any of `sandbox`, `file-upload`, `google-sheets`, `microsoft-excel`, `rest-api`; empty offers all. Others show as Inactive and their connections become read-only until offered again; nothing is deleted. An unknown type refuses the install. The upgrade hook applies a change before the rollout. Rendered as `CONNECTOR_TYPES`; a `config.CONNECTOR_TYPES` wins. See *Egress*. |
 | `email.provider` | `""` | Invitation email (#1184): `""`/`off` sends none (invitations are shared by copying their link), `smtp` sends through your relay, `ses` through Amazon SES with the pod's AWS credentials. |
 | `email.from` | `""` | The From address, required with a provider. |
 | `email.fromName` | `""` | The display name on the From line; empty means "Portals AI". |
@@ -623,8 +624,17 @@ residency operator most often needs to know about:
   Content-Security-Policy. `CSP_MODE=report-only` makes the policy report
   only; the policy reads `AUTH_PROVIDER`/`OIDC_ISSUER`, `UPLOAD_S3_*` and
   `GOOGLE_OAUTH_CLIENT_ID` from the same environment.
-- **Optional tools and connectors.** Web search, geocoding and the Google and
-  Microsoft connectors are off unless their keys are set.
+- **Optional tools and connectors.** Web search and geocoding are off unless
+  their keys are set.
+- **Offering fewer connector types (#1276).** `connectors.active` lists the
+  connector types the install offers (`sandbox`, `file-upload`,
+  `google-sheets`, `microsoft-excel`, `rest-api`); empty offers all of them.
+  A type left out shows as Inactive in the catalog and nothing connects or
+  syncs through it, so leaving out `google-sheets` or `microsoft-excel` stops
+  all traffic to Google or Microsoft, and `rest-api` stops calls to
+  customer-named hosts. Its existing connections stay readable and resume when
+  the type is offered again. Without its OAuth keys a type still shows as
+  offered but can't connect, so leave it out instead.
 - **Invitation email (#1184).** Off unless `email.provider` is set. With
   `smtp`, the API connects to your relay (STARTTLS or TLS, never plaintext)
   and checks it can at boot, failing the start if it can't after three
