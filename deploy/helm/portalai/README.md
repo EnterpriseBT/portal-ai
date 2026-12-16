@@ -167,6 +167,7 @@ host's (`host.docker.internal:80`) for it; a browser on the host needs nothing.
 | `secrets` | `{}` | Secret env → Secret (e.g. `ENCRYPTION_KEY`, `ANTHROPIC_API_KEY`, `OAUTH_STATE_SECRET`). To rotate `ENCRYPTION_KEY` (#1181), put the old key in `ENCRYPTION_KEYS_PREVIOUS` as JSON `{"<version>": "<base64 key>"}` and raise `ENCRYPTION_KEY_VERSION` in `config` (default 1): stored secrets stay readable, new ones use the new key, and a malformed ring refuses boot. Never `STRIPE_SECRET_KEY`/`STRIPE_WEBHOOK_SECRET` on a residency install: the API refuses to boot with them. |
 | `existingSecret` | `""` | Use a pre-created Secret instead of rendering one from `secrets`. |
 | `connectors.active` | `[]` | The connector types the install offers (#1276): any of `sandbox`, `file-upload`, `google-sheets`, `microsoft-excel`, `rest-api`. Empty offers `sandbox`, `file-upload` and `rest-api` plus each OAuth type whose settings are set (#1362); with an `existingSecret`, empty offers all five. A listed OAuth type without its settings refuses the install. Others show as Inactive and their connections become read-only until offered again; nothing is deleted. An unknown type refuses the install. The upgrade hook applies a change before the rollout. Rendered as `CONNECTOR_TYPES`; a `config.CONNECTOR_TYPES` wins. See *Egress*. |
+| `outbound.allowedPrivateHosts` | `[]` | Private hosts and ranges, with ports, that REST connections and webhook toolpacks may reach (#1275): `host[:port\|:*]`, `ipv4[/prefix][:port\|:*]` or `[ipv6[/prefix]][:port\|:*]`; no port means 80 and 443. A range must lie in private space (IPv6 /32 or narrower); a bad entry refuses to start, and cloud metadata addresses stay refused whatever the list says. Install-wide; set it here, not in `config`. See *Private hosts* under *Egress*. |
 | `email.provider` | `""` | Invitation email (#1184): `""`/`off` sends none (invitations are shared by copying their link), `smtp` sends through your relay, `ses` through Amazon SES with the pod's AWS credentials. |
 | `email.from` | `""` | The From address, required with a provider. |
 | `email.fromName` | `""` | The display name on the From line; empty means "Portals AI". |
@@ -399,7 +400,8 @@ OpenAI-compatible server).
   fixed to one set of weights.
 - **Your endpoints bypass the URL guard.** Organization-entered URLs
   (toolpacks, REST sources) go through a guard that refuses private addresses
-  and ports other than 80 and 443. A connection's `baseURL` is yours, not an
+  and ports other than 80 and 443, except what `outbound.allowedPrivateHosts`
+  names (#1275). A connection's `baseURL` is yours, not an
   organization's, so the API calls it directly, in-cluster address and port
   included. Only an operator can set one.
 - **Organizations use each role's default.** On the hosted service, a plan
@@ -608,13 +610,22 @@ residency operator most often needs to know about:
   chart sandbox (`/assets/chart-sandbox-*.html`) carries its own, stricter
   policy: no network at all.
 - **Network egress (opt-in).** `networkPolicy.egress.enabled=true` limits the app's pods (api, migrate, seed, upgrade) to:
-  - TCP 443/80 anywhere, IPv4 and IPv6, including in-cluster pods (an ingress controller in front of the bundled issuer): the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443;
+  - TCP 443/80 anywhere, IPv4 and IPv6, including in-cluster pods (an ingress controller in front of the bundled issuer): the AI provider, the identity provider, and toolpack and REST URLs, which the API also holds to ports 80 and 443 unless `outbound.allowedPrivateHosts` names another;
+  - each `outbound.allowedPrivateHosts` range entry on another port: its range on that port, or every port for `*` (#1275). A hostname entry on another port renders no rule; add it to `extraEgress`;
   - DNS in `dnsNamespace` and at `dnsIpBlocks` (NodeLocal DNSCache);
   - Postgres, Redis, object storage and the bundled issuer: the bundled pods by selector, or the external services' ports read from `postgresql.external.port`, `redis.external.url` and `objectStorage.external.endpoint`.
 
   Anything else on another port goes in `extraEgress`, or that dependency is cut off: an `ANTHROPIC_BASE_URL` proxy on 8080, an in-cluster model server on 8000, an OIDC issuer on 8443, MinIO behind an endpoint with no explicit port. Give each entry its `ports`: Kubernetes reads a rule with none as every port to its destinations, so an entry like `{to: [{ipBlock: {cidr: 0.0.0.0/0}}]}` undoes the restriction. It needs a CNI that enforces `NetworkPolicy` (Calico, Cilium, and others). Off by default.
 
   The policy is an ordinary release resource, so the `pre-install` migrate Job (external DB) and the `pre-upgrade` upgrade Job run before Helm applies it: under the previous release's policy, or none on a first install. To change an external service's port, upgrade twice: first add the new port to `extraEgress`, then change the port.
+- **Private hosts (#1275).** The API refuses a REST connection or webhook toolpack whose host resolves to a non-public address, or that uses a port other than 80 and 443, on every request and every redirect. `outbound.allowedPrivateHosts` opens named private destinations and nothing else:
+  - `erp.corp.internal:8443` lets that hostname (matched exactly) resolve to a private address, on port 8443 only;
+  - `10.20.0.0/16` lets any host resolving inside the range through on 80 and 443; `10.20.0.0/16:*` on any port;
+  - `"[fd12:3456::/48]:9000"`: IPv6 goes in brackets.
+
+  A range must lie inside `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` or `fc00::/7` (IPv6 at /32 or narrower); anything else, or an entry that doesn't parse, refuses to start (`OUTBOUND_ALLOWLIST_CONFIG_INVALID`, naming it). Link-local addresses and the cloud metadata services (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`) are refused whatever the list says. A hostname entry trusts your DNS for that name. A refused request tells the user that whoever runs the install can allow the host; no organization can see or change the list. It is install-wide, so on an install several organizations share, each of them can reach what it names. Shrinking the list takes effect at the next request: a connection to a host no longer listed fails its next sync, and nothing is deleted.
+
+  An internal host whose certificate comes from your own CA needs Node to trust that CA: `NODE_EXTRA_CA_CERTS` pointing at the CA's PEM in the API's pods. The chart has no general way to mount one yet (#1365); until then, build it into the image or mount it with a post-render patch. Toolpack URLs must be https in production; REST connections may use http.
 - **Running the web image without this chart.** The image's own default is
   `BASEMAP_MODE=default` (CARTO + OpenStreetMap), the SaaS behaviour. Set
   `BASEMAP_MODE` (and `BASEMAP_STYLE_URL` for `custom`, `BASEMAP_HOSTS` for
