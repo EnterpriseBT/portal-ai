@@ -17,6 +17,7 @@ import {
   emptyBasemapStyle,
   EMPTY_ROWS,
   featuresForLayer,
+  ROW_INDEX_PROP,
   isTileBoundGeo,
   layerToMapLibre,
   legendFilter,
@@ -56,6 +57,24 @@ const swatchLabels = (l: MapLegend | null): string[] =>
   l && l.kind === "swatches" ? l.entries.map((e) => e.label) : [];
 
 describe("featuresForLayer", () => {
+  // #1358: the list keys an inline map's features by row, across layers.
+  it("gives each feature its row's index, skipped rows included", () => {
+    const layer = {
+      kind: "points",
+      source: { latColumn: "lat", lngColumn: "lng" },
+    } as MapLayer;
+    const rows = [
+      { lat: 1, lng: 2, name: "a" },
+      { lat: null, lng: 3, name: "b" },
+      { lat: 4, lng: 5, name: "c" },
+    ];
+    const { collection } = featuresForLayer(layer, 0, rows);
+    expect(
+      collection.features.map((f) => f.properties[ROW_INDEX_PROP])
+    ).toEqual([0, 2]);
+    expect(rows[0]).not.toHaveProperty(ROW_INDEX_PROP);
+  });
+
   it("reads a geometry column as a GeoJSON geometry object", () => {
     const layer = {
       kind: "polygons",

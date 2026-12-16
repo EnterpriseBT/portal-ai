@@ -117,10 +117,19 @@ const toFiniteNum = (v: unknown): number | null => {
 export const sourceIdFor = (index: number): string => `layer-${index}`;
 
 /**
+ * #1358: the property an inline feature carries with its row's index in the
+ * result. Every layer of an inline map is built from the same rows, so it
+ * names the row whichever layer drew it; "Features in view" keys on it. The
+ * leading "_" keeps it out of a feature's details.
+ */
+export const ROW_INDEX_PROP = "_row";
+
+/**
  * Build a GeoJSON FeatureCollection for one layer from result rows, clamped to
  * `cap`. A `geometryColumn` cell is a GeoJSON geometry object (already so from
  * #316's `ST_AsGeoJSON`); a lat/lng pair becomes a Point. Rows with missing or
- * non-finite geometry are skipped, never rendered at [0,0].
+ * non-finite geometry are skipped, never rendered at [0,0]. Each feature's
+ * properties are its row plus {@link ROW_INDEX_PROP}.
  */
 export function featuresForLayer(
   layer: MapLayer,
@@ -131,7 +140,7 @@ export function featuresForLayer(
   const source = layer.source;
   const features: GeoFeature[] = [];
   let total = 0;
-  for (const row of rows) {
+  for (const [rowIndex, row] of rows.entries()) {
     let geometry: Record<string, unknown> | null = null;
     if ("geometryColumn" in source) {
       const g = row[source.geometryColumn];
@@ -148,7 +157,11 @@ export function featuresForLayer(
     if (geometry == null) continue;
     total += 1;
     if (features.length < cap) {
-      features.push({ type: "Feature", geometry, properties: row });
+      features.push({
+        type: "Feature",
+        geometry,
+        properties: { ...row, [ROW_INDEX_PROP]: rowIndex },
+      });
     }
   }
   return {

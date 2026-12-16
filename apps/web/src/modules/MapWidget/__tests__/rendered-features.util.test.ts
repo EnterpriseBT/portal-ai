@@ -2,6 +2,7 @@ import {
   anyFeatureInBounds,
   collectRenderedFeatures,
   featureDetailsText,
+  featureListKey,
 } from "../utils/rendered-features.util";
 
 import type { QueriedFeature } from "../utils/rendered-features.util";
@@ -21,6 +22,103 @@ const point = (
 });
 
 describe("collectRenderedFeatures", () => {
+  // #1358: an inline map gives each spec layer its own source over the same
+  // rows, with per-layer index ids, so a row drawn by two layers was listed
+  // twice. With sharedRows one row is one entry.
+  describe("sharedRows (#1358)", () => {
+    // As featuresForLayer builds them: each row carries its index.
+    const rows = [
+      { city: "Portland", population: 652000, _row: 0 },
+      { city: "Seattle", population: 737000, _row: 1 },
+      { city: "Boston", population: 675000, _row: 2 },
+    ];
+    const pointsLayer = rows.map((r, i) =>
+      point(r, { id: i, layer: { id: "layer-1-circle" }, source: "layer-1" })
+    );
+    // Ids are per-layer indexes: the heatmap's id 0 is Seattle here.
+    const heatLayer = [rows[1], rows[0], rows[2]].map((r, i) =>
+      point(r, { id: i, layer: { id: "layer-0-heatmap" }, source: "layer-0" })
+    );
+
+    it("lists each row once across layers", () => {
+      const { items, total } = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200, sharedRows: true }
+      );
+      expect(total).toBe(3);
+      expect(items.map((i) => i.properties.city)).toEqual([
+        "Portland",
+        "Seattle",
+        "Boston",
+      ]);
+    });
+
+    it("keeps the first-queried entry as the pick target", () => {
+      const { items } = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200, sharedRows: true }
+      );
+      expect(items[1]).toMatchObject({
+        layerId: "layer-1-circle",
+        source: "layer-1",
+        featureId: 1,
+      });
+    });
+
+    it("labels the kept entry with a later layer's colour column", () => {
+      const colorByForLayer = { "layer-0-heatmap": "population" };
+      const plain = collectRenderedFeatures([...pointsLayer, ...heatLayer], {
+        cap: 200,
+        sharedRows: true,
+        colorByForLayer,
+      });
+      expect(plain.items[0].label).toBe("population: 652000, city: Portland");
+      const templated = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200, sharedRows: true, colorByForLayer, template: "{{city}}" }
+      );
+      expect(templated.items[0].label).toBe("Portland · population: 652000");
+    });
+
+    it("keeps rows with identical values apart by their index", () => {
+      const twins = [0, 1].map((i) =>
+        point(
+          { city: "Twin", _row: i },
+          { id: i, layer: { id: "layer-1-circle" }, source: "layer-1" }
+        )
+      );
+      expect(
+        collectRenderedFeatures(twins, { cap: 200, sharedRows: true }).total
+      ).toBe(2);
+    });
+
+    it("gives a map click the key its list entry has", () => {
+      const { items } = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200, sharedRows: true }
+      );
+      // A click on the heatmap's Seattle (its id 0) selects Seattle's entry.
+      expect(featureListKey(heatLayer[0], true)).toBe(items[1].key);
+      expect(featureListKey(pointsLayer[1], true)).toBe(items[1].key);
+    });
+
+    it("keeps two different rows apart", () => {
+      const { total } = collectRenderedFeatures(pointsLayer.slice(0, 2), {
+        cap: 200,
+        sharedRows: true,
+      });
+      expect(total).toBe(2);
+    });
+
+    it("without sharedRows, two sources still list separately", () => {
+      const { total } = collectRenderedFeatures(
+        [...pointsLayer, ...heatLayer],
+        { cap: 200 }
+      );
+      expect(total).toBe(6);
+    });
+  });
+
   it("dedupes a feature drawn by two layers or split across tiles", () => {
     const poly = {
       type: "Polygon",

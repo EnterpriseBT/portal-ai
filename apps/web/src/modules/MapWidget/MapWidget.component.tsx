@@ -41,6 +41,7 @@ import {
   anyFeatureInBounds,
   collectRenderedFeatures,
   featureDetailsText,
+  featureListKey,
   RENDERED_FEATURE_CAP,
 } from "./utils/rendered-features.util";
 import { MapAttributionUI } from "./MapAttribution.component";
@@ -404,7 +405,13 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           (layers.length > 0
             ? m.queryRenderedFeatures({ layers })
             : []) as unknown as QueriedFeature[],
-          { template, cap: RENDERED_FEATURE_CAP, colorByForLayer }
+          {
+            template,
+            cap: RENDERED_FEATURE_CAP,
+            colorByForLayer,
+            // #1358: an inline map's layers each draw the same rows.
+            sharedRows: !isTile,
+          }
         );
         // Hidden features aren't rendered, so the sources are asked: a
         // feature there in view, with nothing drawn, is one the legend hides.
@@ -668,9 +675,11 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
               text: template
                 ? popupText(template, props)
                 : featureDetailsText(props, colorByForLayer[l.id]),
+              // The same key the list uses (#1358), so the clicked
+              // feature's entry is the one selected.
               listKey:
-                f.id != null
-                  ? `${f.source}:${sourceLayer ?? ""}:${f.id}`
+                f.id != null || !isTile
+                  ? featureListKey(f as unknown as QueriedFeature, !isTile)
                   : null,
             });
           });
