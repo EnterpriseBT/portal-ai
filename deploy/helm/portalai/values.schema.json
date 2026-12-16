@@ -30,7 +30,7 @@
     "config": { "type": "object" },
     "connectors": {
       "type": "object",
-      "description": "#1276: the active connector types. Empty means all; the default leaves out the OAuth types (#1362).",
+      "description": "#1276: the active connector types. Empty means the keyless types plus each OAuth type whose settings are set (#1362).",
       "additionalProperties": false,
       "properties": {
         "active": {

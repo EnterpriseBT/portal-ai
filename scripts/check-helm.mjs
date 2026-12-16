@@ -94,7 +94,7 @@ const rejectScenarios = [
       "connectors.active={google-sheets}",
     ],
     error:
-      /offers google-sheets, but GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, GOOGLE_OAUTH_REDIRECT_URI, GOOGLE_PICKER_API_KEY, GOOGLE_CLOUD_PROJECT_NUMBER, OAUTH_STATE_SECRET are not set/,
+      /offers google-sheets, but config\.GOOGLE_OAUTH_CLIENT_ID, config\.GOOGLE_OAUTH_REDIRECT_URI, config\.GOOGLE_PICKER_API_KEY, config\.GOOGLE_CLOUD_PROJECT_NUMBER, secrets\.GOOGLE_OAUTH_CLIENT_SECRET, secrets\.OAUTH_STATE_SECRET are not set/,
   },
   {
     // #1362: one blank setting is enough; config.CONNECTOR_TYPES is what's
@@ -115,7 +115,35 @@ const rejectScenarios = [
       "secrets.OAUTH_STATE_SECRET=s",
     ],
     error:
-      /offers microsoft-excel, but MICROSOFT_OAUTH_CLIENT_SECRET is not set/,
+      /offers microsoft-excel, but secrets\.MICROSOFT_OAUTH_CLIENT_SECRET is not set/,
+  },
+  {
+    // #1362 review: config renders into a ConfigMap, so an OAuth secret there
+    // would be readable by anyone who can read ConfigMaps.
+    name: "an OAuth secret in config (#1362)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "config.OAUTH_STATE_SECRET=s",
+    ],
+    error: /config\.OAUTH_STATE_SECRET is a secret: set it in secrets/,
+  },
+  {
+    // #1362 review: an unquoted project number is read as a number and
+    // renders in scientific notation, which the Picker can't use.
+    name: "an unquoted GOOGLE_CLOUD_PROJECT_NUMBER (#1362)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "config.GOOGLE_CLOUD_PROJECT_NUMBER=123456789012",
+    ],
+    error: /GOOGLE_CLOUD_PROJECT_NUMBER must be quoted/,
   },
   {
     // #1276: a single string where a list belongs would render nothing and
@@ -987,6 +1015,61 @@ const scenarios = [
     ],
   },
   {
+    // #1362 review: an install on the default that already has its Google
+    // settings keeps Google Sheets on upgrade, rather than losing it.
+    name: "the default keeps an OAuth type whose settings are set (#1362)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "config.GOOGLE_OAUTH_CLIENT_ID=id",
+      "--set",
+      "config.GOOGLE_OAUTH_REDIRECT_URI=https://app.example.com/cb",
+      "--set",
+      "config.GOOGLE_PICKER_API_KEY=k",
+      "--set-string",
+      "config.GOOGLE_CLOUD_PROJECT_NUMBER=123",
+      "--set",
+      "secrets.GOOGLE_OAUTH_CLIENT_SECRET=s",
+      "--set",
+      "secrets.OAUTH_STATE_SECRET=s",
+    ],
+    assertions: [
+      [
+        "offers the keyless types and google-sheets",
+        (out) =>
+          configValues(out, "CONNECTOR_TYPES").join() ===
+            "sandbox,file-upload,google-sheets,rest-api" &&
+          hookConfigValues(out, "CONNECTOR_TYPES").join() ===
+            "sandbox,file-upload,google-sheets,rest-api",
+      ],
+    ],
+  },
+  {
+    // #1362 review: with an existingSecret the chart can't see the keys, so
+    // the default renders nothing: the API offers all five and its boot check
+    // names a missing key, rather than the upgrade quietly dropping a type.
+    name: "the default with an existingSecret renders no CONNECTOR_TYPES (#1362)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "existingSecret=portalai-env",
+    ],
+    assertions: [
+      [
+        "no CONNECTOR_TYPES",
+        (out) =>
+          configValues(out, "CONNECTOR_TYPES").length === 0 &&
+          hookConfigValues(out, "CONNECTOR_TYPES").length === 0,
+      ],
+    ],
+  },
+  {
     // #1362: the chart can't read an existingSecret, so it leaves the check to
     // the API's boot guard rather than refusing keys it can't see.
     name: "an existingSecret skips the chart's settings check (#1362)",
@@ -1057,7 +1140,7 @@ const scenarios = [
     args: ["template", "p", CHART, ...IMAGE_ARGS],
     assertions: [
       [
-        "offers the types that need no third-party keys (#1362)",
+        "with no OAuth settings, offers the keyless types (#1362)",
         (out) =>
           configValues(out, "CONNECTOR_TYPES").join() ===
             "sandbox,file-upload,rest-api" &&
