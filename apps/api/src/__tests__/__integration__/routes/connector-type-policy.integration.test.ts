@@ -1,6 +1,6 @@
 /**
  * #1276: a connector type the install doesn't offer. Its connections stay
- * readable and deletable, but nothing can create, set up, sync or change
+ * readable and deletable (an entity delete is a change, so it's refused), but nothing can create, set up, sync or change
  * them: every such route answers 409 CONNECTOR_TYPE_NOT_OFFERED. Offering the
  * type again restores sync and writes with the stored flags untouched.
  */
@@ -396,6 +396,76 @@ describe("Connector types the install doesn't offer (#1276)", () => {
       .set("Authorization", "Bearer test-token")
       .send({});
     expectNotOffered(res);
+  });
+
+  it.each([
+    "/api/connector-instances/probe-endpoint-draft",
+    "/api/connector-instances/preview-endpoint-page",
+    "/api/connector-instances/suggest-transform",
+  ])(
+    "refuses %s while REST APIs aren't offered, before any call goes out",
+    async (url) => {
+      await seedUserAndOrg(db, AUTH0_ID);
+      const def = definitionRow("rest-api", "REST API");
+      await db.insert(connectorDefinitions).values(def as never);
+      await setActive(def.id, false);
+
+      const res = await request(app)
+        .post(url)
+        .set("Authorization", "Bearer test-token")
+        .send({});
+      expectNotOffered(res, "REST API");
+    }
+  );
+
+  it("refuses to import records", async () => {
+    const { entityId } = await seedConnection();
+    const res = await request(app)
+      .post(`/api/connector-entities/${entityId}/records/import`)
+      .set("Authorization", "Bearer test-token")
+      .send({});
+    expectNotOffered(res);
+  });
+
+  it("refuses to delete an entity, a change to the connection", async () => {
+    const { entityId } = await seedConnection();
+    const res = await request(app)
+      .delete(`/api/connector-entities/${entityId}`)
+      .set("Authorization", "Bearer test-token");
+    expectNotOffered(res);
+  });
+
+  it("leaves the type's connections out of a capability=write list", async () => {
+    const { instanceId, definitionId } = await seedConnection();
+    const list = () =>
+      request(app)
+        .get("/api/connector-instances?capability=write")
+        .set("Authorization", "Bearer test-token");
+    const ids = (res: request.Response) =>
+      (res.body.payload.connectorInstances as { id: string }[]).map(
+        (c) => c.id
+      );
+
+    const inactive = await list();
+    expect(inactive.status).toBe(200);
+    expect(ids(inactive)).not.toContain(instanceId);
+
+    await setActive(definitionId, true);
+    expect(ids(await list())).toContain(instanceId);
+  });
+
+  it("tells a field-mapping list whether the install offers each row's type", async () => {
+    const { entityId } = await seedConnection();
+    const res = await request(app)
+      .get(
+        `/api/field-mappings?connectorEntityId=${entityId}&include=connectorEntity`
+      )
+      .set("Authorization", "Bearer test-token");
+    expect(res.status).toBe(200);
+    const [row] = res.body.payload.fieldMappings;
+    expect(row.connectorEntity.connectorInstance.connectorDefinition).toEqual({
+      isActive: false,
+    });
   });
 
   // ── Still open ────────────────────────────────────────────────────

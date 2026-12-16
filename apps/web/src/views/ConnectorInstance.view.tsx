@@ -40,9 +40,11 @@ import { ConnectorInstanceSyncButtonUI } from "../components/ConnectorInstanceSy
 import { ConnectorInstanceSyncFeedbackUI } from "../components/ConnectorInstanceSyncFeedback.component";
 import { SyncTruncationNoteUI } from "../components/SyncTruncationNote.component";
 import { jobLockReason } from "../utils/running-job-label.util";
-import { connectorInstanceActionGates } from "../utils/connector-instance-actions.util";
+import {
+  connectorInstanceActionGates,
+  endpointTestGate,
+} from "../utils/connector-instance-actions.util";
 import { isConnectorTypeActive } from "../utils/connector-type.util";
-import { decideActionGate } from "../utils/action-gate.util";
 import { isTestableEndpointEntity } from "../utils/endpoint-testability.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { HighlightedCode } from "../components/HighlightedCode.component";
@@ -654,10 +656,10 @@ export const ConnectorInstanceView = ({
                                                 }
                                               : undefined
                                           }
-                                          // The route checks read on the
-                                          // entity as well as the instance.
-                                          testEndpointGate={decideActionGate({
-                                            allowed: entity.capabilities.read,
+                                          testEndpointGate={endpointTestGate({
+                                            canReadEntity:
+                                              entity.capabilities.read,
+                                            isTypeActive,
                                           })}
                                         />
                                       )

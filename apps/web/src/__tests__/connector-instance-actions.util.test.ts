@@ -5,6 +5,7 @@
  */
 import {
   connectorInstanceActionGates,
+  endpointTestGate,
   WRITES_DISABLED_REASON,
 } from "../utils/connector-instance-actions.util";
 import { TYPE_INACTIVE_REASON } from "../utils/connector-type.util";
@@ -141,5 +142,26 @@ describe("connectorInstanceActionGates", () => {
       expect(gate).toEqual({ kind: "hide" });
     }
     expect(g.delete).toEqual({ kind: "allow" });
+  });
+});
+
+// #1276: an endpoint card's Test on a type the install doesn't offer.
+describe("endpointTestGate", () => {
+  it("allows Test to an entity reader on an offered type", () => {
+    expect(
+      endpointTestGate({ canReadEntity: true, isTypeActive: true })
+    ).toEqual({ kind: "allow" });
+  });
+
+  it("disables Test with the type's reason on an inactive type", () => {
+    expect(
+      endpointTestGate({ canReadEntity: true, isTypeActive: false })
+    ).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+  });
+
+  it("hides Test from a caller who can't read the entity", () => {
+    expect(
+      endpointTestGate({ canReadEntity: false, isTypeActive: false })
+    ).toEqual({ kind: "hide" });
   });
 });

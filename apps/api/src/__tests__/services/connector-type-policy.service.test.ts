@@ -2,6 +2,8 @@ import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 
 const mockFindBySlug = jest.fn<(slug: string) => Promise<unknown>>();
 const mockFindById = jest.fn<(id: string) => Promise<unknown>>();
+const mockFindEntity = jest.fn<(id: string) => Promise<unknown>>();
+const mockFindInstance = jest.fn<(id: string) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
@@ -9,6 +11,8 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
         findBySlug: mockFindBySlug,
         findById: mockFindById,
       },
+      connectorEntities: { findById: mockFindEntity },
+      connectorInstances: { findById: mockFindInstance },
     },
   },
 }));
@@ -74,5 +78,39 @@ describe("ConnectorTypePolicy", () => {
       ConnectorTypePolicy.assertInstanceActive({ connectorDefinitionId: "d-1" })
     ).rejects.toMatchObject({ status: 409 });
     expect(mockFindById).toHaveBeenCalledWith("d-1");
+  });
+
+  it("assertEntitiesActive refuses when any entity's connection type is inactive", async () => {
+    mockFindEntity.mockImplementation(async (id) => ({
+      id,
+      connectorInstanceId: id === "e-2" ? "ci-2" : "ci-1",
+    }));
+    mockFindInstance.mockImplementation(async (id) => ({
+      id,
+      connectorDefinitionId: id === "ci-2" ? "d-off" : "d-on",
+    }));
+    mockFindById.mockImplementation(async (id) => ({
+      isActive: id !== "d-off",
+      display: "Google Sheets",
+    }));
+
+    await expect(
+      ConnectorTypePolicy.assertEntitiesActive(["e-1", "e-1"])
+    ).resolves.toBeUndefined();
+    expect(mockFindEntity).toHaveBeenCalledTimes(1);
+    await expect(
+      ConnectorTypePolicy.assertEntitiesActive(["e-1", "e-2"])
+    ).rejects.toMatchObject({
+      status: 409,
+      code: ApiCode.CONNECTOR_TYPE_NOT_OFFERED,
+    });
+  });
+
+  it("assertEntitiesActive leaves a missing entity to the caller", async () => {
+    mockFindEntity.mockResolvedValue(undefined);
+    await expect(
+      ConnectorTypePolicy.assertEntitiesActive(["gone"])
+    ).resolves.toBeUndefined();
+    expect(mockFindInstance).not.toHaveBeenCalled();
   });
 });

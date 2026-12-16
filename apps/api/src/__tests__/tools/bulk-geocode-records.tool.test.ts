@@ -35,6 +35,7 @@ function build(deps: BulkGeocodeToolDeps) {
     "user-1",
     {
       assertEntityInScope: async () => {},
+      assertTypeActive: async () => {},
       loadColumns: async () => PARCEL_COLUMNS,
       ...deps,
     }
@@ -133,6 +134,36 @@ describe("BulkGeocodeRecordsTool (#315)", () => {
     expect(out).toMatchObject({
       success: false,
       code: ApiCode.CONNECTOR_ENTITY_NOT_FOUND,
+    });
+    expect(recordRejection).not.toHaveBeenCalled();
+    expect(createJob).not.toHaveBeenCalled();
+  });
+
+  it("#1276: refuses an entity whose connector type the install doesn't offer, before anything else", async () => {
+    const recordRejection = jest.fn(async () => {});
+    const createJob = jest.fn(async () => ({ id: "job-x" }));
+    const assertTypeActive = jest.fn(async () => {
+      throw new ApiError(
+        409,
+        ApiCode.CONNECTOR_TYPE_NOT_OFFERED,
+        "Google Sheets isn't available on this install."
+      );
+    });
+    const t = build({
+      assertTypeActive,
+      recordRejection,
+      createJob,
+      validateAck: async () => ({ ok: true }),
+      assertUnlocked: async () => {},
+      countRecords: async () => 100,
+    });
+
+    const out = await run(t, { ...baseInput, acknowledgeCost: true });
+
+    expect(assertTypeActive).toHaveBeenCalledWith(["ce_parcels"]);
+    expect(out).toMatchObject({
+      success: false,
+      code: ApiCode.CONNECTOR_TYPE_NOT_OFFERED,
     });
     expect(recordRejection).not.toHaveBeenCalled();
     expect(createJob).not.toHaveBeenCalled();

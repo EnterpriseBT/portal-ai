@@ -74,8 +74,8 @@ describe("entityDetailActionGates", () => {
     expect(g.edit).toEqual(disabled);
     expect(g.createRecord).toEqual(disabled);
     expect(g.clearRecords).toEqual(disabled);
-    // The delete and revalidate routes don't check the flag.
-    expect(g.delete).toEqual({ kind: "allow" });
+    // The delete route checks the flag (validateDelete); revalidate doesn't.
+    expect(g.delete).toEqual(disabled);
     expect(g.revalidate).toEqual({ kind: "allow" });
   });
 
@@ -136,10 +136,10 @@ describe("gates on a type the install doesn't offer (#1276)", () => {
       isTypeActive: false,
       isWriteEnabled: false,
     });
-    for (const gate of [e.edit, e.createRecord, e.clearRecords]) {
+    for (const gate of [e.edit, e.delete, e.createRecord, e.clearRecords]) {
       expect(gate).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
     }
-    expect(e.delete).toEqual({ kind: "allow" });
+    expect(e.revalidate).toEqual({ kind: "allow" });
 
     const r = entityRecordActionGates({
       capabilities: { read: true, write: true, delete: true },
@@ -153,6 +153,27 @@ describe("gates on a type the install doesn't offer (#1276)", () => {
     });
     expect(r.edit).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
     expect(r.delete).toEqual({ kind: "disable", reason: TYPE_INACTIVE_REASON });
+
+    const fm = fieldMappingRowGates({
+      capabilities: { read: true, write: true, delete: true },
+      isWriteEnabled: false,
+      isTypeActive: false,
+      lockedReason: LOCK,
+    });
+    expect(fm).toEqual({
+      edit: { kind: "disable", reason: TYPE_INACTIVE_REASON },
+      delete: { kind: "disable", reason: TYPE_INACTIVE_REASON },
+    });
+  });
+
+  it("still hides a field mapping row's actions from a non-writer", () => {
+    expect(
+      fieldMappingRowGates({
+        capabilities: { read: true, write: false, delete: false },
+        isWriteEnabled: true,
+        isTypeActive: false,
+      })
+    ).toEqual({ edit: { kind: "hide" }, delete: { kind: "hide" } });
   });
 });
 

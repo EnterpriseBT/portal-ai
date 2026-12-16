@@ -244,6 +244,13 @@ connectorInstanceRouter.get(
             filters.push(
               sql`${connectorInstances.enabledCapabilityFlags}->>${sql.raw(`'${cap}'`)} = 'true'`
             );
+            // #1276: an inactive type writes and pushes nothing, whatever
+            // the connection's stored flags say (`resolveCapabilities`).
+            if (cap === "write" || cap === "push") {
+              filters.push(
+                sql`exists (select 1 from ${connectorDefinitions} where ${connectorDefinitions.id} = ${connectorInstances.connectorDefinitionId} and ${connectorDefinitions.isActive} = true)`
+              );
+            }
           }
         }
       }
@@ -1054,6 +1061,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/ProbeEndpointDraftRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1089,6 +1098,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const { organizationId } = req.application!.metadata;
 
       const parsed = ProbeEndpointDraftRequestBodySchema.safeParse(
@@ -1152,6 +1164,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/PreviewEndpointPageRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1187,6 +1201,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const { organizationId } = req.application!.metadata;
 
       const parsed = PreviewEndpointPageRequestBodySchema.safeParse(
@@ -1257,6 +1274,8 @@ connectorInstanceRouter.post(
  *           schema:
  *             $ref: '#/components/schemas/SuggestTransformRequestBody'
  *     responses:
+ *       409:
+ *         description: The install doesn't offer the REST API connector type (CONNECTOR_TYPE_NOT_OFFERED, #1276)
  *       403:
  *         description: The caller can't create connector instances, or the body names an organization other than the caller's (#685)
  *       200:
@@ -1296,6 +1315,9 @@ connectorInstanceRouter.post(
           createdBy: req.application!.metadata.userId,
         }
       );
+      // #1276: drafting reaches the customer's host (and the AI model), so
+      // an install that doesn't offer REST APIs makes no such call.
+      await ConnectorTypePolicy.assertSlugActive("rest-api");
       const parsed = SuggestTransformRequestBodySchema.safeParse(
         req.body ?? {}
       );

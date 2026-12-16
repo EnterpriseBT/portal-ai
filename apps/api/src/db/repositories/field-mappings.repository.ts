@@ -22,6 +22,7 @@ import {
   fieldMappings,
   connectorEntities,
   connectorInstances,
+  connectorDefinitions,
   columnDefinitions,
 } from "../schema/index.js";
 import { db } from "../client.js";
@@ -188,6 +189,8 @@ export class FieldMappingsRepository extends Repository<
           id: connectorInstances.id,
           enabledCapabilityFlags: connectorInstances.enabledCapabilityFlags,
         },
+        // #1276: the row's gates need whether the install offers the type.
+        definitionIsActive: connectorDefinitions.isActive,
       })
       .from(fieldMappings)
       .leftJoin(
@@ -197,6 +200,10 @@ export class FieldMappingsRepository extends Repository<
       .leftJoin(
         connectorInstances,
         eq(connectorEntities.connectorInstanceId, connectorInstances.id)
+      )
+      .leftJoin(
+        connectorDefinitions,
+        eq(connectorInstances.connectorDefinitionId, connectorDefinitions.id)
       )
       .where(conditions)
       .$dynamic();
@@ -213,7 +220,18 @@ export class FieldMappingsRepository extends Repository<
       connectorEntity: row.connectorEntity
         ? {
             ...(row.connectorEntity as ConnectorEntitySelect),
-            connectorInstance: row.connectorInstance ?? null,
+            connectorInstance: row.connectorInstance
+              ? {
+                  ...row.connectorInstance,
+                  ...(row.definitionIsActive === null
+                    ? {}
+                    : {
+                        connectorDefinition: {
+                          isActive: row.definitionIsActive,
+                        },
+                      }),
+                }
+              : null,
           }
         : null,
     }));

@@ -72,3 +72,20 @@ export function connectorInstanceActionGates({
     canEditFlags: capabilities.write && isTypeActive,
   };
 }
+
+/**
+ * An endpoint card's Test: the route checks read on the entity as well as
+ * the connector, and (#1276) refuses a type the install doesn't offer.
+ */
+export function endpointTestGate({
+  canReadEntity,
+  isTypeActive,
+}: {
+  canReadEntity: boolean;
+  isTypeActive: boolean;
+}): ActionGate {
+  return decideActionGate({
+    allowed: canReadEntity,
+    blocked: isTypeActive ? null : TYPE_INACTIVE_REASON,
+  });
+}

@@ -51,6 +51,7 @@ import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import { ParentAccessService } from "../services/parent-access.service.js";
 import { assertWriteCapability } from "../utils/resolve-capabilities.util.js";
+import { ConnectorTypePolicy } from "../services/connector-type-policy.service.js";
 import { assertNoRejectedGeometry } from "../utils/wide-table-rejection.util.js";
 import { JobLockService } from "../services/job-lock.service.js";
 import { NormalizationService } from "../services/normalization.service.js";
@@ -965,6 +966,10 @@ entityRecordRouter.post(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: >
+ *           A job holds the entity (`ENTITY_LOCKED_BY_JOB`), or the install
+ *           doesn't offer its connector type (`CONNECTOR_TYPE_NOT_OFFERED`, #1276)
  *       500:
  *         description: Import failed (`ENTITY_RECORD_IMPORT_FAILED`)
  */
@@ -988,6 +993,9 @@ entityRecordRouter.post(
         entity,
         "write"
       );
+      // #1276: nothing is written into a connection of a type the install
+      // doesn't offer.
+      await ConnectorTypePolicy.assertEntitiesActive([connectorEntityId]);
 
       // #769: refuse a locked entity before parsing and diffing the batch;
       // the write below re-checks atomically.
