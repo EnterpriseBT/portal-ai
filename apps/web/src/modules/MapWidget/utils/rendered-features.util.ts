@@ -31,6 +31,10 @@ export interface CollectOptions {
   /** MapLibre layer id → the column its colour encodes, so the label carries
    *  what the colour shows. */
   colorByForLayer?: Record<string, string | undefined>;
+  /** Every source is built from the same rows (an inline map, one source
+   *  per spec layer), so an item is a row: keyed by its properties alone,
+   *  whichever layer, source or per-layer id drew it (#1358). */
+  sharedRows?: boolean;
 }
 
 /** Items listed under a map at most (#796). */
@@ -109,55 +113,82 @@ function anchorOf(
   return [(minX + maxX) / 2, (minY + maxY) / 2];
 }
 
+/** An item's label: the template or the feature's details, plus what the
+ *  colour encodes unless the label already shows that value (a template like
+ *  "Segment: {{segment}}" does, #796 smoke). */
+function labelFor(
+  props: Record<string, unknown>,
+  template: string | undefined,
+  colorBy: string | undefined
+): string {
+  let label = template
+    ? popupText(template, props)
+    : featureDetailsText(props, colorBy);
+  const shown = colorBy != null ? props[colorBy] : null;
+  if (
+    colorBy &&
+    shown != null &&
+    !label.toLowerCase().includes(String(shown).toLowerCase())
+  ) {
+    label += `${label ? " · " : ""}${colorBy}: ${String(shown)}`;
+  }
+  return label || "Feature";
+}
+
 /**
  * The features a map is drawing, as a deduplicated, capped list (#796).
  * A polygon draws as a fill and an outline layer, and a tiled feature can
  * appear once per tile it crosses, so items are keyed by source and feature
- * (its id, or a hash of its properties), never by MapLibre layer. Aggregate
- * bins (`_agg`) are a density summary, not features, and are skipped.
+ * (its id, or a hash of its properties), never by MapLibre layer. With
+ * `sharedRows` (#1358) the key is the row alone: an inline map's layers each
+ * have their own source over the same rows, with per-layer index ids. The
+ * first-queried (topmost) feature is kept as the pick target; a later layer
+ * that colours the row lends its colour column to a label that has none.
+ * Aggregate bins (`_agg`) are a density summary, not features, and are
+ * skipped.
  */
 export function collectRenderedFeatures(
   features: QueriedFeature[],
   opts: CollectOptions
 ): { items: RenderedFeature[]; total: number } {
-  const seen = new Set<string>();
+  const seen = new Map<string, { item?: RenderedFeature; coloured: boolean }>();
   const items: RenderedFeature[] = [];
   let total = 0;
   for (const f of features) {
     const props = f.properties ?? {};
     if ("_agg" in props) continue;
-    const key = `${f.source}:${f.sourceLayer ?? ""}:${f.id ?? stableHash(props)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const key = opts.sharedRows
+      ? stableHash(props)
+      : `${f.source}:${f.sourceLayer ?? ""}:${f.id ?? stableHash(props)}`;
+    const colorBy = opts.colorByForLayer?.[f.layer.id];
+    const prior = seen.get(key);
+    if (prior) {
+      if (prior.item && !prior.coloured && colorBy) {
+        prior.item.label = labelFor(props, opts.template, colorBy);
+        prior.coloured = true;
+      }
+      continue;
+    }
     total += 1;
+    const entry: { item?: RenderedFeature; coloured: boolean } = {
+      coloured: colorBy != null,
+    };
+    seen.set(key, entry);
     if (items.length >= opts.cap) continue;
     const lngLat = anchorOf(f.geometry);
     if (!lngLat) continue;
 
-    const colorBy = opts.colorByForLayer?.[f.layer.id];
-    let label = opts.template
-      ? popupText(opts.template, props)
-      : featureDetailsText(props, colorBy);
-    // What the colour encodes, unless the label already shows that value
-    // (a template like "Segment: {{segment}}" does, #796 smoke).
-    const shown = colorBy != null ? props[colorBy] : null;
-    if (
-      colorBy &&
-      shown != null &&
-      !label.toLowerCase().includes(String(shown).toLowerCase())
-    ) {
-      label += `${label ? " · " : ""}${colorBy}: ${String(shown)}`;
-    }
-    items.push({
+    entry.item = {
       key,
       layerId: f.layer.id,
       source: f.source,
       sourceLayer: f.sourceLayer,
       featureId: f.id,
-      label: label || "Feature",
+      label: labelFor(props, opts.template, colorBy),
       properties: props,
       lngLat,
-    });
+    };
+    items.push(entry.item);
   }
   return { items, total };
 }

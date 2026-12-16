@@ -404,7 +404,13 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
           (layers.length > 0
             ? m.queryRenderedFeatures({ layers })
             : []) as unknown as QueriedFeature[],
-          { template, cap: RENDERED_FEATURE_CAP, colorByForLayer }
+          {
+            template,
+            cap: RENDERED_FEATURE_CAP,
+            colorByForLayer,
+            // #1358: an inline map's layers each draw the same rows.
+            sharedRows: !isTile,
+          }
         );
         // Hidden features aren't rendered, so the sources are asked: a
         // feature there in view, with nothing drawn, is one the legend hides.
