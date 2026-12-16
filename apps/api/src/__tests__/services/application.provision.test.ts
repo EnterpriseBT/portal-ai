@@ -138,6 +138,8 @@ const { SystemUtilities } = await import("../../utils/system.util.js");
 const SANDBOX = {
   id: "def-sandbox",
   capabilityFlags: { read: true, write: true },
+  // #1276: provisioning creates the Sandbox only while the install offers it.
+  isActive: true,
 };
 
 const wireHappyPath = () => {
