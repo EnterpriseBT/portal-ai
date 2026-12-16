@@ -756,6 +756,11 @@ export const SEED_SYSTEM_POLICIES: {
     description:
       "Read and write the objects you create; read system-provisioned defaults.",
     statements: [
+      // #845: every member may see and share with any group or role; an
+      // admin hides one with `deny read group:<id>` / `role:<id>`. Existing
+      // orgs get these from 0154.
+      { effect: "allow", verb: "read", resourceType: "group", condition: null },
+      { effect: "allow", verb: "read", resourceType: "role", condition: null },
       // A member fully controls the data objects they create — read + write +
       // **delete** their own (#630 extends delete from the shareable subset to
       // every data type), plus read of system-provisioned defaults. The

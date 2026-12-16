@@ -867,3 +867,41 @@ describe("PermissionSet — personal types (#1127)", () => {
     });
   });
 });
+
+describe("PermissionSet — group / role read (#845)", () => {
+  const cols = {
+    createdByCol: stations.createdBy,
+    idCol: stations.id,
+  };
+  it("a member reads every group except one an instance deny hides", () => {
+    const set = new PermissionSet(ctx("member"), [
+      S({ verb: "read", resourceType: "group" }),
+      S({
+        effect: "deny",
+        verb: "read",
+        resourceType: "group",
+        resourceId: "g1",
+      }),
+    ]);
+    expect(set.can("resource.read", { type: "group", id: "g1" })).toBe(false);
+    expect(set.can("resource.read", { type: "group", id: "g2" })).toBe(true);
+    const text = render(set.visibilityPredicate("group", cols));
+    expect(text?.sql).toMatch(/not in/i);
+    expect(text?.params).toEqual(["g1"]);
+  });
+
+  it("a role read is independent of group read, and absent means unreadable", () => {
+    const set = new PermissionSet(ctx("member"), [
+      S({ verb: "read", resourceType: "group" }),
+    ]);
+    expect(set.can("resource.read", { type: "role", id: "r1" })).toBe(false);
+    expect(set.visibilityPredicate("role", cols)).toBeDefined();
+  });
+
+  it("an owner's `* *` reads a group a member-role deny hides from members", () => {
+    const owner = new PermissionSet(ctx("owner"), [
+      S({ verb: "*", resourceType: "*" }),
+    ]);
+    expect(owner.can("resource.read", { type: "group", id: "g1" })).toBe(true);
+  });
+});

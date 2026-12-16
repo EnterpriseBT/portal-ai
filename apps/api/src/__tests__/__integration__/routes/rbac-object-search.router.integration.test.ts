@@ -327,6 +327,125 @@ describe("GET /api/rbac/objects (#622 slice 5)", () => {
     }
   });
 
+  async function addGroup(orgId: string, name: string, createdBy: string) {
+    const id = generateId();
+    await db.insert(schema.groups).values({
+      id,
+      organizationId: orgId,
+      name,
+      description: null,
+      sourcePortalId: null,
+      ...baseRow(createdBy),
+    } as never);
+    return id;
+  }
+
+  async function addCustomRole(orgId: string, name: string, createdBy: string) {
+    const id = generateId();
+    await db.insert(schema.roles).values({
+      id,
+      organizationId: orgId,
+      name,
+      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      kind: "custom",
+      sourcePortalId: null,
+      ...baseRow(createdBy),
+    } as never);
+    return id;
+  }
+
+  /** An admin's policy on the member role: `deny read <type>:<id>`. */
+  async function denyForMembers(
+    orgId: string,
+    resourceType: "group" | "role",
+    resourceId: string
+  ) {
+    const policyId = generateId();
+    await db.insert(schema.permissionPolicies).values({
+      id: policyId,
+      organizationId: orgId,
+      name: `Hide ${resourceId}`,
+      kind: "custom",
+      description: null,
+      sourcePortalId: null,
+      ...baseRow(SystemUtilities.id.system),
+    } as never);
+    await db.insert(schema.permissionStatements).values({
+      id: generateId(),
+      organizationId: orgId,
+      policyId,
+      effect: "deny",
+      verb: "read",
+      resourceType,
+      resourceId,
+      condition: null,
+      ...baseRow(SystemUtilities.id.system),
+    } as never);
+    await db.insert(schema.policyAttachments).values({
+      id: generateId(),
+      organizationId: orgId,
+      policyId,
+      principalType: "role",
+      principalId: `sysrole:${orgId}:member`,
+      ...baseRow(SystemUtilities.id.system),
+    } as never);
+  }
+
+  it("#845: a member finds every group and role by name, never another org's", async () => {
+    const { orgId, callerId, ownerId } = await seedOrg("member");
+    const other = await addOtherOrg();
+    await addGroup(orgId, "Finance analysts", ownerId);
+    await addGroup(orgId, "Field sales", ownerId);
+    await addGroup(other.orgId, "Finance foreign", other.ownerId);
+    await addCustomRole(orgId, "Finance lead", ownerId);
+    const member = {
+      userId: callerId,
+      organizationId: orgId,
+      roles: ["member" as const],
+    };
+
+    const groups = await RbacObjectSearchService.search(member, "group", "fin");
+    expect(groups.map((o) => o.label)).toEqual(["Finance analysts"]);
+    const roles = await RbacObjectSearchService.search(member, "role", "");
+    expect(roles.map((o) => o.label).sort()).toEqual(
+      ["Finance lead", "admin", "member", "owner"].sort()
+    );
+  });
+
+  it("#845: a `deny read` on one group or role hides it from members only", async () => {
+    const { orgId, callerId, ownerId } = await seedOrg("member");
+    const hidden = await addGroup(orgId, "Layoff planning", ownerId);
+    await addGroup(orgId, "Field sales", ownerId);
+    const hiddenRole = await addCustomRole(orgId, "Board", ownerId);
+    await denyForMembers(orgId, "group", hidden);
+    await denyForMembers(orgId, "role", hiddenRole);
+
+    const member = {
+      userId: callerId,
+      organizationId: orgId,
+      roles: ["member" as const],
+    };
+    const groups = await RbacObjectSearchService.search(member, "group", "");
+    expect(groups.map((o) => o.label)).toEqual(["Field sales"]);
+    const roles = await RbacObjectSearchService.search(member, "role", "");
+    expect(roles.map((o) => o.label)).not.toContain("Board");
+
+    const owner = {
+      userId: ownerId,
+      organizationId: orgId,
+      roles: ["owner" as const],
+    };
+    const ownerGroups = await RbacObjectSearchService.search(
+      owner,
+      "group",
+      ""
+    );
+    expect(ownerGroups.map((o) => o.label).sort()).toEqual([
+      "Field sales",
+      "Layoff planning",
+    ]);
+  });
+
   it("refuses an org without the customRbac entitlement", async () => {
     const { orgId } = await seedOrg("owner");
     await entitleOrg(orgId, false);

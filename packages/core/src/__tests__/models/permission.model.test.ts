@@ -38,6 +38,7 @@ import {
   PERMISSION_CONDITIONS,
   OBJECT_CONTAINERS,
   isContainedType,
+  OWNERSHIPLESS_RESOURCE_TYPES,
 } from "../../models/permission.model.js";
 import { highestRole } from "../../models/organization-user.model.js";
 
@@ -743,5 +744,36 @@ describe("ai_credential permission (#1181)", () => {
     expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain(
       "ai_credential"
     );
+  });
+});
+
+describe("group / role read (#845)", () => {
+  it.each(["group", "role"] as const)(
+    "%s is an instance-scoped, ownerless type with only read",
+    (t) => {
+      expect(PERMISSION_RESOURCE_TYPES).toContain(t);
+      expect(RESOURCE_CAPABILITIES[t]).toEqual({
+        verbs: ["read"],
+        instanceScope: true,
+        ownership: false,
+      });
+      expect(verbsForResource(t)).toEqual(["read"]);
+      expect(OWNERSHIPLESS_RESOURCE_TYPES as readonly string[]).toContain(t);
+    }
+  );
+
+  it("a deny on one group or role parses, and neither is a data or shareable type", () => {
+    for (const t of ["group", "role"] as const) {
+      expect(
+        validateStatement({
+          verb: "read",
+          resourceType: t,
+          resourceId: "x1",
+          condition: null,
+        })
+      ).toEqual({ valid: true });
+      expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain(t);
+      expect(SHAREABLE_RESOURCE_TYPES as readonly string[]).not.toContain(t);
+    }
   });
 });
