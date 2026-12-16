@@ -1551,6 +1551,40 @@ describe("Connector Instance Router", () => {
       expect(res.body.code).toBe(ApiCode.CONNECTOR_DEFINITION_NOT_FOUND);
     });
 
+    // #1276: create refuses a flag above the type's ceiling, like edit.
+    it("refuses write: true on a type that can't write (400) and creates nothing", async () => {
+      const def = createConnectorDefinition({
+        capabilityFlags: { sync: true, read: true, write: false },
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(connectorDefinitions)
+        .values(def as never);
+
+      const res = await request(app)
+        .post("/api/connector-instances")
+        .set("Authorization", "Bearer test-token")
+        .send({
+          connectorDefinitionId: def.id,
+          organizationId: callerOrgId,
+          name: "Over the ceiling",
+          status: "active",
+          enabledCapabilityFlags: { read: true, write: true, sync: true },
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(
+        ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED
+      );
+      expect(res.body.message).toBe(
+        "This connector type does not support writes"
+      );
+      const rows = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(connectorInstances)
+        .where(eqRaw(connectorInstances.connectorDefinitionId, def.id));
+      expect(rows).toHaveLength(0);
+    });
+
     it("refuses a body organizationId that isn't the caller's org (403) and writes nothing (#685)", async () => {
       const def = createConnectorDefinition();
       await (db as ReturnType<typeof drizzle>)
@@ -1755,7 +1789,7 @@ describe("Connector Instance Router", () => {
           organizationId: orgId,
           name: "Configured Instance",
           status: "active",
-          enabledCapabilityFlags: { read: true, write: true, sync: false },
+          enabledCapabilityFlags: { read: true, write: false, sync: false },
           config: { endpoint: "https://api.example.com" },
           credentials: { apiKey: "secret-key-123" },
         });

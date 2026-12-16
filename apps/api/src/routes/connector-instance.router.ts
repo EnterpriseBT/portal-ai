@@ -63,6 +63,7 @@ import { AI_CALL_ERROR_MESSAGES, AiCallError } from "../services/ai.service.js";
 
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { assertAllowedPort } from "../utils/allowed-port.util.js";
+import { assertFlagsWithinCeiling } from "../utils/resolve-capabilities.util.js";
 import type { Request } from "../types/request.js";
 import { createTagAssignmentRouter } from "./tag-assignment.router.js";
 import { TagAssignmentService } from "../services/tag-assignment.service.js";
@@ -932,6 +933,12 @@ connectorInstanceRouter.post(
         );
       }
 
+      // #1276: a flag above the type's ceiling is refused, as on edit.
+      assertFlagsWithinCeiling(
+        definition.capabilityFlags,
+        enabledCapabilityFlags
+      );
+
       // Inherit capability flags from the definition by default. Callers
       // can opt out of one or more capabilities by sending an explicit
       // `enabledCapabilityFlags` object — anything they omit then falls
@@ -1788,49 +1795,16 @@ connectorInstanceRouter.patch(
       );
 
       // Validate enabledCapabilityFlags against the definition's ceiling
+      // (#1276: the same check create runs).
       if (parsed.data.enabledCapabilityFlags) {
         const definition =
           await DbService.repository.connectorDefinitions.findById(
             existing.connectorDefinitionId
           );
-        const defFlags = definition?.capabilityFlags;
-
-        if (parsed.data.enabledCapabilityFlags.read && !defFlags?.read) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support reads"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.write && !defFlags?.write) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support writes"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.sync && !defFlags?.sync) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support sync"
-            )
-          );
-        }
-        if (parsed.data.enabledCapabilityFlags.push && !defFlags?.push) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.CONNECTOR_INSTANCE_CAPABILITY_NOT_SUPPORTED,
-              "This connector type does not support push"
-            )
-          );
-        }
+        assertFlagsWithinCeiling(
+          definition?.capabilityFlags ?? {},
+          parsed.data.enabledCapabilityFlags
+        );
       }
 
       const updateData: Record<string, unknown> = {
