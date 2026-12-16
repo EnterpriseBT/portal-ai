@@ -204,6 +204,11 @@ export function parseAllowedPrivateHosts(
   return parts.map(parseEntry);
 }
 
+/** Whether `addr` lies in private address space (RFC1918, CGNAT, ULA). */
+export function isPrivateSpace(addr: ipaddr.IPv4 | ipaddr.IPv6): boolean {
+  return PRIVATE_SPACE_RANGES.some((range) => inRange(addr, range));
+}
+
 /** Whether `ip` is in the always-refused set, an IPv4-mapped form included. */
 export function isAlwaysRefused(ip: string): boolean {
   if (!ipaddr.isValid(ip)) return false;

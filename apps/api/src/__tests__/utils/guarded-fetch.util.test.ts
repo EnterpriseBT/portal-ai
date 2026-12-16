@@ -19,8 +19,11 @@ import {
   jest,
 } from "@jest/globals";
 
+import { parseAllowedPrivateHosts } from "../../config/outbound-allowlist.config.js";
 import { environment } from "../../environment.js";
 import {
+  ALLOWLIST_AGENT_CACHE_MAX,
+  allowlistAgent,
   guardedFetch,
   createGuardedLookup,
   disallowedPort,
@@ -459,5 +462,249 @@ describe("guardedFetch (#931)", () => {
     });
     const res = await guardedFetch(urlA("/"), {}, { redirects: "refuse" });
     expect(res.status).toBe(304);
+  });
+});
+
+// #1275: the operator's private-host allow-list, matched by host, port and
+// address together, with the always-refused set winning over every entry.
+describe("guardedFetch with an allow-list (#1275)", () => {
+  let a: Awaited<ReturnType<typeof startServer>>;
+  let restores: Array<() => void> = [];
+
+  beforeAll(async () => {
+    a = await startServer();
+  });
+  afterAll(async () => {
+    await new Promise((r) => a.server.close(r));
+  });
+  afterEach(() => {
+    for (const r of restores) r();
+    restores = [];
+  });
+
+  function setEnv<K extends "NODE_ENV" | "OUTBOUND_ALLOWED_PRIVATE_HOSTS">(
+    key: K,
+    value: (typeof environment)[K]
+  ): void {
+    const replaced = jest.replaceProperty(environment, key, value);
+    restores.push(() => replaced.restore());
+  }
+
+  const listing = (raw: string) =>
+    setEnv("OUTBOUND_ALLOWED_PRIVATE_HOSTS", raw);
+
+  /** A fetch that got past the guard and failed to connect (or timed out). */
+  async function attempted(url: string): Promise<void> {
+    let err: unknown;
+    try {
+      await guardedFetch(
+        url,
+        { signal: AbortSignal.timeout(300) },
+        { redirects: { max: 5 } }
+      );
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeDefined();
+    expect(findOutboundBlock(err)).toBeNull();
+  }
+
+  describe("the lookup with a policy", () => {
+    function run(
+      addresses: string[],
+      entries: string,
+      port = 443,
+      host = "erp.internal",
+      allowLoopback = false
+    ): Promise<{ err: unknown; address: unknown }> {
+      const all = parseAllowedPrivateHosts(entries);
+      const lookup = createGuardedLookup(
+        async () =>
+          addresses.map((address) => ({
+            address,
+            family: address.includes(":") ? 6 : 4,
+          })),
+        () => allowLoopback,
+        { candidates: all, host, port }
+      );
+      return new Promise((resolve) =>
+        lookup(host, { all: true }, (err, address) => resolve({ err, address }))
+      );
+    }
+    const reason = (err: unknown) => (err as OutboundFetchBlockedError).reason;
+
+    it("lets a host entry reach a private address", async () => {
+      const { err } = await run(["10.0.0.5"], "erp.internal");
+      expect(err).toBeNull();
+    });
+
+    it("lets a range entry reach an address inside it", async () => {
+      const { err } = await run(["10.20.1.2"], "10.20.0.0/16");
+      expect(err).toBeNull();
+    });
+
+    it("refuses a private address outside every range", async () => {
+      const { err } = await run(["10.30.1.2"], "10.20.0.0/16");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses a metadata address even when a host entry names the host", async () => {
+      const { err } = await run(["169.254.169.254"], "erp.internal");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses Alibaba's metadata address inside a listed CGNAT range", async () => {
+      const { err } = await run(["100.100.100.200"], "100.64.0.0/10");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses AWS's IPv6 metadata address inside a listed ULA range", async () => {
+      const { err } = await run(["fd00:ec2::254"], "[fd00:ec2::/32]");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses loopback under a host entry in production", async () => {
+      const { err } = await run(["127.0.0.1"], "erp.internal");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses an IPv4-mapped address under a host entry", async () => {
+      const { err } = await run(["::ffff:10.0.0.5"], "erp.internal");
+      expect(reason(err)).toBe("private-address");
+    });
+
+    it("refuses a public address on a port only a range opened", async () => {
+      const { err } = await run(["93.184.216.34"], "10.20.0.0/16:8443", 8443);
+      expect(reason(err)).toBe("disallowed-port");
+    });
+
+    it("lets a public address through on 443 with a range entry", async () => {
+      const { err } = await run(["93.184.216.34"], "10.20.0.0/16");
+      expect(err).toBeNull();
+    });
+
+    it("refuses when one address of several is outside the list", async () => {
+      const { err } = await run(["10.20.1.2", "10.30.1.2"], "10.20.0.0/16");
+      expect(reason(err)).toBe("private-address");
+    });
+  });
+
+  describe("ports", () => {
+    it("allows a port a host entry names, for that host only", () => {
+      setEnv("NODE_ENV", "production");
+      listing("erp.internal:8443");
+      expect(disallowedPort(new URL("https://erp.internal:8443/"))).toBeNull();
+      expect(disallowedPort(new URL("https://wiki.internal:8443/"))).toBe(8443);
+      expect(disallowedPort(new URL("https://erp.internal:9000/"))).toBe(9000);
+    });
+
+    it("lets a range entry's port through for any hostname, to be checked at connect", () => {
+      setEnv("NODE_ENV", "production");
+      listing("10.20.0.0/16:8443");
+      expect(
+        disallowedPort(new URL("https://anything.example:8443/"))
+      ).toBeNull();
+    });
+
+    it("refuses another port with no list, as before", () => {
+      setEnv("NODE_ENV", "production");
+      expect(disallowedPort(new URL("https://erp.internal:8443/"))).toBe(8443);
+    });
+  });
+
+  describe("IP-literal hops", () => {
+    it("lets a listed literal and port through", async () => {
+      setEnv("NODE_ENV", "production");
+      listing("10.255.255.0/24:8443");
+      await attempted("http://10.255.255.1:8443/");
+    });
+
+    it("refuses a listed literal on a port its entry doesn't name", async () => {
+      setEnv("NODE_ENV", "production");
+      listing("10.255.255.0/24");
+      const err = await blocked(
+        guardedFetch("http://10.255.255.1:8443/", {}, { redirects: "refuse" })
+      );
+      expect(err.reason).toBe("disallowed-port");
+    });
+
+    it("refuses an unlisted private literal", async () => {
+      setEnv("NODE_ENV", "production");
+      listing("10.255.255.0/24");
+      const err = await blocked(
+        guardedFetch("http://10.1.1.1/", {}, { redirects: "refuse" })
+      );
+      expect(err.reason).toBe("private-address");
+    });
+
+    it("refuses the metadata address whatever the list says", async () => {
+      setEnv("NODE_ENV", "production");
+      listing("10.0.0.0/8:*,100.64.0.0/10:*");
+      for (const url of [
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.100.100.200/",
+        "http://[fd00:ec2::254]/",
+      ]) {
+        const err = await blocked(
+          guardedFetch(url, {}, { redirects: "refuse" })
+        );
+        expect(err.reason).toBe("private-address");
+      }
+    });
+  });
+
+  describe("redirects", () => {
+    it("follows a redirect to a listed private host", async () => {
+      listing("10.255.255.0/24");
+      a.handle(redirect(302, "http://10.255.255.1/"));
+      await attempted(`http://127.0.0.1:${a.port}/r`);
+    });
+
+    it("refuses a redirect to an unlisted private host", async () => {
+      listing("10.255.255.0/24");
+      a.handle(redirect(302, "http://10.1.1.1/"));
+      const err = await blocked(
+        guardedFetch(
+          `http://127.0.0.1:${a.port}/r`,
+          {},
+          { redirects: { max: 5 } }
+        )
+      );
+      expect(err.reason).toBe("private-address");
+    });
+
+    it("refuses a redirect to the metadata address under a listed range", async () => {
+      listing("10.0.0.0/8:*");
+      a.handle(redirect(302, "http://169.254.169.254/"));
+      const err = await blocked(
+        guardedFetch(
+          `http://127.0.0.1:${a.port}/r`,
+          {},
+          { redirects: { max: 5 } }
+        )
+      );
+      expect(err.reason).toBe("private-address");
+    });
+  });
+
+  describe("allowlistAgent", () => {
+    const entries = parseAllowedPrivateHosts("10.20.0.0/16");
+
+    it("reuses the agent for the same entries, host and port", () => {
+      expect(allowlistAgent(entries, "erp.internal", 443)).toBe(
+        allowlistAgent(entries, "erp.internal", 443)
+      );
+      expect(allowlistAgent(entries, "erp.internal", 443)).not.toBe(
+        allowlistAgent(entries, "erp.internal", 80)
+      );
+    });
+
+    it(`keeps at most ${ALLOWLIST_AGENT_CACHE_MAX}, dropping the least recently used`, () => {
+      const first = allowlistAgent(entries, "evict-0.internal", 443);
+      for (let i = 1; i <= ALLOWLIST_AGENT_CACHE_MAX; i++) {
+        allowlistAgent(entries, `evict-${i}.internal`, 443);
+      }
+      expect(allowlistAgent(entries, "evict-0.internal", 443)).not.toBe(first);
+    });
   });
 });

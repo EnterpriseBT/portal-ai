@@ -32,7 +32,18 @@ import type { LookupFunction } from "node:net";
 import ipaddr from "ipaddr.js";
 import { Agent } from "undici";
 
+import {
+  OutboundAllowlist,
+  candidateEntries,
+  isAlwaysRefused,
+  isPrivateSpace,
+  literalAddress,
+  normalizeHost,
+  rangeEntryContains,
+  type PrivateHostEntry,
+} from "../config/outbound-allowlist.config.js";
 import { environment } from "../environment.js";
+import { logger } from "./logger.util.js";
 
 export type RedirectPolicy = "refuse" | { max: number };
 
@@ -79,9 +90,19 @@ export const OUTBOUND_BLOCK_REASONS: ReadonlySet<string> =
 /** The only ports an org-supplied URL may use (#1163). */
 export const ALLOWED_PORTS: ReadonlySet<number> = new Set([80, 443]);
 
+/** The port `url` connects to: the written one, else the scheme's default. */
+function effectivePort(url: URL): number {
+  return url.port !== ""
+    ? Number(url.port)
+    : url.protocol === "http:"
+      ? 80
+      : 443;
+}
+
 /**
- * The port `url` uses when it isn't 80 or 443, else `null`. The effective
- * port is the scheme's default when none is written. Loopback hosts are
+ * The port `url` uses when it isn't allowed, else `null`: 80 and 443 always
+ * are, and another port is when an allow-list entry names it for this host
+ * (#1275; the addresses are checked at connect time). Loopback hosts are
  * exempt, as for the address check.
  */
 export function disallowedPort(url: URL): number | null {
@@ -89,9 +110,11 @@ export function disallowedPort(url: URL): number | null {
   if (host === "localhost" || (ipaddr.isValid(host) && isLoopbackIp(host))) {
     return null;
   }
-  const port =
-    url.port !== "" ? Number(url.port) : url.protocol === "http:" ? 80 : 443;
-  return ALLOWED_PORTS.has(port) ? null : port;
+  const port = effectivePort(url);
+  if (ALLOWED_PORTS.has(port)) return null;
+  return candidateEntries(host, port, OutboundAllowlist.entries()).length > 0
+    ? null
+    : port;
 }
 
 function isLoopbackIp(ip: string): boolean {
@@ -120,7 +143,7 @@ function describe(
     case "unreplayable-body":
       return `${url} redirected a request whose body can't be resent`;
     case "disallowed-port":
-      return `${url} uses port ${portOf(url)}; only ports 80 and 443 are allowed`;
+      return `${url} uses port ${portOf(url)}, which isn't allowed`;
   }
 }
 
@@ -157,14 +180,17 @@ export async function guardedFetch(
   let hopInit: RequestInit = init;
 
   for (let hop = 0; ; hop++) {
-    assertHopAllowed(current);
+    const { host, port, candidates } = assertHopAllowed(current);
 
     let response: Response;
     try {
       response = await fetch(current, {
         ...hopInit,
         redirect: "manual",
-        dispatcher: guardedAgent(),
+        dispatcher:
+          candidates.length === 0
+            ? guardedAgent()
+            : allowlistAgent(candidates, host, port),
       } as RequestInit);
     } catch (err) {
       const block = findOutboundBlock(err);
@@ -244,7 +270,8 @@ export function createGuardedLookup(
   resolve: (
     host: string
   ) => Promise<Array<{ address: string; family: number }>>,
-  allowLoopback: () => boolean
+  allowLoopback: () => boolean,
+  policy?: LookupPolicy
 ): LookupFunction {
   return (hostname, options, callback) => {
     const opts = typeof options === "object" && options !== null ? options : {};
@@ -267,12 +294,19 @@ export function createGuardedLookup(
           );
         }
         const loopback = allowLoopback();
-        if (addresses.some((a) => !isAllowedIp(a.address, loopback))) {
-          return callback(
-            new OutboundFetchBlockedError("private-address", hostname) as never,
-            "",
-            0
-          );
+        for (const a of addresses) {
+          const refusal = policy
+            ? policyRefusal(a.address, loopback, policy)
+            : isAllowedIp(a.address, loopback)
+              ? null
+              : "private-address";
+          if (refusal) {
+            return callback(
+              new OutboundFetchBlockedError(refusal, hostname) as never,
+              "",
+              0
+            );
+          }
         }
         // Every address was checked above; answer with the family asked for.
         const usable =
@@ -316,6 +350,62 @@ export function isAllowedIp(ip: string, allowLoopback: boolean): boolean {
   }
 }
 
+/**
+ * #1275: what the lookup checks a hop against when allow-list entries could
+ * apply to it: the entries `candidateEntries` found for its host and port.
+ */
+export interface LookupPolicy {
+  candidates: readonly PrivateHostEntry[];
+  host: string;
+  port: number;
+}
+
+/**
+ * Why `ip` may not be reached under `policy`, or `null` when it may. The
+ * first rule that applies decides:
+ *   1. always-refused (link-local, the metadata addresses) → refused;
+ *   2. IPv4-mapped → refused (no entry matches the mapped form);
+ *   3. loopback, where allowed → allowed;
+ *   4. a host entry named this host, and the address is public or private
+ *      space (never loopback, unspecified or reserved) → allowed;
+ *   5. a range entry contains it → allowed;
+ *   6. public, on 80 or 443 → allowed;
+ *   7. public, on another port → `disallowed-port`;
+ *   8. anything else → refused.
+ * Logs the entry that allowed a private address at debug, never the address.
+ */
+function policyRefusal(
+  ip: string,
+  allowLoopback: boolean,
+  policy: LookupPolicy
+): OutboundBlockReason | null {
+  if (!ipaddr.isValid(ip) || isAlwaysRefused(ip)) return "private-address";
+  const addr = ipaddr.parse(ip);
+  const range = addr.range();
+  if (range === "ipv4Mapped") return "private-address";
+  if (allowLoopback && range === "loopback") return null;
+  const unicast = range === "unicast";
+  const hostEntry = policy.candidates.find((e) => e.kind === "host");
+  if (hostEntry && (unicast || isPrivateSpace(addr))) {
+    if (!unicast) logAllowed(policy.host, hostEntry);
+    return null;
+  }
+  const rangeEntry = policy.candidates.find((e) => rangeEntryContains(e, addr));
+  if (rangeEntry) {
+    logAllowed(policy.host, rangeEntry);
+    return null;
+  }
+  if (unicast) return ALLOWED_PORTS.has(policy.port) ? null : "disallowed-port";
+  return "private-address";
+}
+
+function logAllowed(host: string, entry: PrivateHostEntry): void {
+  logger.debug(
+    { host, entry: entry.raw },
+    "Outbound request allowed by a private-host entry"
+  );
+}
+
 // ── Internals ──────────────────────────────────────────────────────
 
 let agent: Agent | null = null;
@@ -332,8 +422,59 @@ function guardedAgent(): Agent {
   return agent;
 }
 
-/** The static half of the per-hop check: scheme, and an IP-literal host. */
-function assertHopAllowed(raw: string): void {
+/** Agents for hops allow-list entries apply to, oldest first (#1275). */
+export const ALLOWLIST_AGENT_CACHE_MAX = 512;
+const allowlistAgents = new Map<string, Agent>();
+
+/**
+ * The dispatcher for a hop that allow-list entries could apply to: its
+ * lookup checks every address against those entries, this host and port.
+ * Memoized by all three, at most `ALLOWLIST_AGENT_CACHE_MAX`, closing the
+ * least recently used.
+ */
+export function allowlistAgent(
+  candidates: readonly PrivateHostEntry[],
+  host: string,
+  port: number
+): Agent {
+  const key = `${host}|${port}|${candidates.map((e) => e.raw).join(",")}`;
+  const cached = allowlistAgents.get(key);
+  if (cached) {
+    allowlistAgents.delete(key);
+    allowlistAgents.set(key, cached);
+    return cached;
+  }
+  const created = new Agent({
+    connect: {
+      lookup: createGuardedLookup(
+        (h) => dns.lookup(h, { all: true, verbatim: true }),
+        () => environment.NODE_ENV !== "production",
+        { candidates, host, port }
+      ),
+    },
+  });
+  allowlistAgents.set(key, created);
+  if (allowlistAgents.size > ALLOWLIST_AGENT_CACHE_MAX) {
+    const [oldestKey, oldest] = allowlistAgents.entries().next().value as [
+      string,
+      Agent,
+    ];
+    allowlistAgents.delete(oldestKey);
+    oldest.close().catch(() => undefined);
+  }
+  return created;
+}
+
+/**
+ * The static half of the per-hop check: scheme, port and an IP-literal host.
+ * Returns the allow-list entries that could apply to the hop (#1275), which
+ * pick its dispatcher.
+ */
+function assertHopAllowed(raw: string): {
+  host: string;
+  port: number;
+  candidates: readonly PrivateHostEntry[];
+} {
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -346,13 +487,19 @@ function assertHopAllowed(raw: string): void {
   if (disallowedPort(parsed) !== null) {
     throw new OutboundFetchBlockedError("disallowed-port", raw);
   }
-  const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
-  if (
-    ipaddr.isValid(host) &&
-    !isAllowedIp(host, environment.NODE_ENV !== "production")
-  ) {
-    throw new OutboundFetchBlockedError("private-address", raw);
+  const host = normalizeHost(parsed.hostname);
+  const port = effectivePort(parsed);
+  const candidates = candidateEntries(host, port, OutboundAllowlist.entries());
+  if (ipaddr.isValid(host)) {
+    const literal = literalAddress(host);
+    const allowed =
+      !isAlwaysRefused(host) &&
+      (isAllowedIp(host, environment.NODE_ENV !== "production") ||
+        (literal !== null &&
+          candidates.some((e) => rangeEntryContains(e, literal))));
+    if (!allowed) throw new OutboundFetchBlockedError("private-address", raw);
   }
+  return { host, port, candidates };
 }
 
 /** Fetch's method rules for a followed redirect. */
