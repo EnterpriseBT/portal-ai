@@ -147,13 +147,23 @@ config: {}
 # Connector types (#1276): the data sources this install offers. List the
 # active ones; every other type stays in the catalog as Inactive, and its
 # existing connections become read-only (readable and deletable, never
-# synced or changed) until it's active again. Nothing is deleted. Empty (the
-# default) means all of them. Change it through `helm upgrade`: the upgrade
-# hook seeds the catalog from it before the rollout. An unknown type refuses
-# the install.
+# synced or changed) until it's active again. Nothing is deleted. Empty
+# means all of them. Change it through `helm upgrade`: the upgrade hook seeds
+# the catalog from it before the rollout. An unknown type refuses the install.
 #   sandbox, file-upload, google-sheets, microsoft-excel, rest-api
+# The default offers the types that need no third-party keys (#1362). An
+# offered google-sheets needs GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_REDIRECT_URI,
+# GOOGLE_PICKER_API_KEY and GOOGLE_CLOUD_PROJECT_NUMBER in `config`, and
+# GOOGLE_OAUTH_CLIENT_SECRET and OAUTH_STATE_SECRET in `secrets`;
+# microsoft-excel needs MICROSOFT_OAUTH_CLIENT_ID and
+# MICROSOFT_OAUTH_REDIRECT_URI in `config`, and MICROSOFT_OAUTH_CLIENT_SECRET
+# and OAUTH_STATE_SECRET in `secrets`. Without them the chart (or, with an
+# existingSecret, the API at boot) refuses the install, naming what's missing.
 connectors:
-  active: []
+  active:
+    - sandbox
+    - file-upload
+    - rest-api
 
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,
 # OAUTH_STATE_SECRET). Rotating ENCRYPTION_KEY (#1181): move the old key into

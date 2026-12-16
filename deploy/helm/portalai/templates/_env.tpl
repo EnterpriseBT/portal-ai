@@ -37,6 +37,7 @@ UPLOAD_S3_REGION: {{ if .Values.objectStorage.enabled }}"us-east-1"{{ else }}{{ 
 UPLOAD_S3_FORCE_PATH_STYLE: {{ if .Values.objectStorage.enabled }}"true"{{ else }}{{ .Values.objectStorage.external.forcePathStyle | quote }}{{ end }}
 # The install's active connector types (#1276); none listed means all. The
 # upgrade hook seeds the catalog from it. A config value wins.
+{{- include "portalai.assertConnectorTypeSettings" . }}
 {{- if and .Values.connectors.active (not (hasKey .Values.config "CONNECTOR_TYPES")) }}
 CONNECTOR_TYPES: {{ join "," .Values.connectors.active | quote }}
 {{- end }}

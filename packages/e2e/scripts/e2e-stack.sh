@@ -91,6 +91,11 @@ up)
   export SYSTEM_ID="${SYSTEM_ID:-SYSTEM}"
   # A throwaway key: nothing this stack encrypts outlives its database.
   export ENCRYPTION_KEY="${ENCRYPTION_KEY:-$(openssl rand -base64 32)}"
+  # #1362: an offered connector type needs its settings or the API refuses to
+  # start. CI has no Google or Microsoft OAuth keys and no spec connects one,
+  # so the stack offers the types that need none beyond the bucket above. An
+  # exported CONNECTOR_TYPES wins.
+  export CONNECTOR_TYPES="${CONNECTOR_TYPES:-sandbox,file-upload,rest-api}"
 
   setsid npm run --prefix "$ROOT/packages/e2e" e2e:stub:anthropic \
     >"$STATE/stub.log" 2>&1 & echo $! >"$STATE/stub.pid"

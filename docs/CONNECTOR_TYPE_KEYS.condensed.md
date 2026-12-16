@@ -34,9 +34,8 @@
   - `e2e-stack.sh` defaults `CONNECTOR_TYPES` to `sandbox,file-upload,rest-api`. No e2e spec touches an OAuth type, and an exported `CONNECTOR_TYPES` still wins.
   - The unit test setup sets placeholder values for every required setting. Tests run the check with an injected env, so the real one never matters.
   - Integration tests run the seed against the test env, so they use the same placeholders.
-- **Helm:** the chart can't see an `existingSecret`. With chart-managed `secrets`/`config`, a template `fail` refuses an install whose offered types lack a setting, with the same message. With an `existingSecret`, the API's boot check is the only one.
-  - The README says the default `connectors.active: []` offers all five types and therefore needs every setting. An install without the Google or Microsoft keys must list its types.
-- **Release note:** `kind: none`. Users see nothing new; operators get the refusal, which the README and the Helm upgrade path document.
+- **Helm (revised in slice 2):** the default `connectors.active: []` offered all five types with no OAuth keys, so after slice 1 the chart's defaults no longer booted. The default is now `[sandbox, file-upload, rest-api]`, and an install opts into `google-sheets` / `microsoft-excel` by listing them with their keys. Without an `existingSecret`, a template `fail` refuses an offered OAuth type missing a setting from `config`/`secrets`, naming it; `config.CONNECTOR_TYPES` wins as the offered list. With an `existingSecret`, the API's boot check is the only one. The README spells out each type's settings, and notes that an install relying on `[]` must list all five to keep them.
+- **Release note:** `kind: update`: on a self-hosted install, Google Sheets and Microsoft 365 Excel are offered only once the install has their sign-in keys.
 
 ## Plan — 2 slices
 
@@ -69,7 +68,7 @@
 4. Same blank value, `npm run db:upgrade`: `UPGRADE FAILED`, with the same message. `connector_definitions.is_active` is unchanged.
 5. Blank `UPLOAD_S3_BUCKET`: boot refuses, naming `file-upload`.
 6. `npm run --workspace @portalai/e2e e2e:stack:up` with the dev stack stopped: the stack comes up, and its API log lists `sandbox,file-upload,rest-api`. — backend
-7. `helm template` with `connectors.active: [google-sheets]` and no Google secrets fails with the message. Adding the secrets, or setting an `existingSecret`, renders. — backend
+7. `helm template` with the defaults renders `CONNECTOR_TYPES: "sandbox,file-upload,rest-api"`. With `connectors.active: [google-sheets]` and no Google settings it fails with the message; adding the settings, or setting an `existingSecret`, renders (`npm run lint:helm` covers all four). — backend
 8. Before the next release, `npx portalops vars describe --env app-dev` and `--env prod` show every required setting present. A blank one would stop the deploy. — manual
 
 ## Out of scope

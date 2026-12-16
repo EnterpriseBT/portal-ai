@@ -335,3 +335,42 @@ only a trailing ":digits", so an IPv6 literal ("[fd00::5]") isn't misread.
 {{- $m := regexFind ":[0-9]+$" $host -}}
 {{- if $m }}{{ trimPrefix ":" $m }}{{ else }}0{{ end -}}
 {{- end -}}
+
+{{/*
+#1362: an offered OAuth connector type needs its settings, or the API refuses
+to start. The chart checks what it can see: the effective offered list
+(config.CONNECTOR_TYPES wins, then connectors.active, empty = all five)
+against config and secrets. With an existingSecret the chart can't read the
+secrets, so the API's boot check is the only one. File Upload's bucket is
+composed by portalai.s3Bucket, so it isn't checked here.
+*/}}
+{{- define "portalai.assertConnectorTypeSettings" -}}
+{{- if not .Values.existingSecret -}}
+{{- $offered := list "sandbox" "file-upload" "google-sheets" "microsoft-excel" "rest-api" -}}
+{{- if hasKey .Values.config "CONNECTOR_TYPES" -}}
+{{- $offered = list -}}
+{{- range splitList "," (toString (get .Values.config "CONNECTOR_TYPES")) -}}
+{{- $offered = append $offered (trim .) -}}
+{{- end -}}
+{{- else if .Values.connectors.active -}}
+{{- $offered = .Values.connectors.active -}}
+{{- end -}}
+{{- $required := dict
+  "google-sheets" (list "GOOGLE_OAUTH_CLIENT_ID" "GOOGLE_OAUTH_CLIENT_SECRET" "GOOGLE_OAUTH_REDIRECT_URI" "GOOGLE_PICKER_API_KEY" "GOOGLE_CLOUD_PROJECT_NUMBER" "OAUTH_STATE_SECRET")
+  "microsoft-excel" (list "MICROSOFT_OAUTH_CLIENT_ID" "MICROSOFT_OAUTH_CLIENT_SECRET" "MICROSOFT_OAUTH_REDIRECT_URI" "OAUTH_STATE_SECRET") -}}
+{{- $set := merge (dict) (.Values.secrets | default dict) (.Values.config | default dict) -}}
+{{- range $slug := list "google-sheets" "microsoft-excel" -}}
+{{- if has $slug $offered -}}
+{{- $missing := list -}}
+{{- range $key := get $required $slug -}}
+{{- if not (trim (toString (get $set $key))) -}}
+{{- $missing = append $missing $key -}}
+{{- end -}}
+{{- end -}}
+{{- if $missing -}}
+{{- fail (printf "connectors.active offers %s, but %s %s not set: set %s in config or secrets, or leave %s out of connectors.active" $slug (join ", " $missing) (ternary "is" "are" (eq (len $missing) 1)) (ternary "it" "them" (eq (len $missing) 1)) $slug) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

@@ -1,4 +1,4 @@
 ---
-kind: none
+kind: update
 ---
-An install now refuses to start when a connector type it offers is missing a setting it needs; nothing changes for users.
+On a self-hosted install, Google Sheets and Microsoft 365 Excel are offered only once the install has their sign-in keys; until then they show as Inactive in the connector catalog.
