@@ -32,6 +32,31 @@ export const ShareGranteeSchema = z.discriminatedUnion("type", [
 ]);
 export type ShareGrantee = z.infer<typeof ShareGranteeSchema>;
 
+/** `GET /api/grants/grantees` — who the caller may share with (#845): the
+ *  team, members, and the groups and roles they can read, matched by name. */
+export const ShareGranteeSearchRequestQuerySchema = z.object({
+  q: z.string().max(120).default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type ShareGranteeSearchRequestQuery = z.infer<
+  typeof ShareGranteeSearchRequestQuerySchema
+>;
+
+/** One grantee the caller may pick. */
+export const ShareGranteeOptionSchema = z.object({
+  grantee: ShareGranteeSchema,
+  /** "The team", a member's email (else name), or a group's or role's name. */
+  label: z.string(),
+});
+export type ShareGranteeOption = z.infer<typeof ShareGranteeOptionSchema>;
+
+export const ShareGranteeSearchResponseSchema = z.object({
+  options: z.array(ShareGranteeOptionSchema),
+});
+export type ShareGranteeSearchResponse = z.infer<
+  typeof ShareGranteeSearchResponseSchema
+>;
+
 /** `GET /api/grants` — who `resourceId` is shared with (#745: one schema, so
  *  a missing id and a bad type fail the same way). */
 export const GrantListRequestQuerySchema = z.object({

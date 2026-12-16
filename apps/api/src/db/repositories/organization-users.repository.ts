@@ -5,8 +5,9 @@
  * many-to-many relationship between organizations and users.
  */
 
-import { eq, and } from "drizzle-orm";
-import { organizationUsers } from "../schema/index.js";
+import { eq, and, asc, isNull, or } from "drizzle-orm";
+import { organizationUsers, users } from "../schema/index.js";
+import { ilikeContains } from "../../utils/filter-sql.util.js";
 import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
 import type {
@@ -41,6 +42,42 @@ export class OrganizationUsersRepository extends Repository<
     client: DbClient = db
   ): Promise<OrganizationUserSelect[]> {
     return this.findMany(eq(organizationUsers.userId, userId), {}, client);
+  }
+
+  /**
+   * #845: live members whose email or name contains `q`, as id + label, for
+   * the share picker. Ordered by email then id; at most `limit`.
+   */
+  async searchMembers(
+    organizationId: string,
+    q: string,
+    limit: number,
+    client: DbClient = db
+  ): Promise<{ userId: string; label: string }[]> {
+    const term = q.trim();
+    const rows = await (client as typeof db)
+      .select({ userId: users.id, email: users.email, name: users.name })
+      .from(this.table)
+      .innerJoin(users, eq(users.id, organizationUsers.userId))
+      .where(
+        and(
+          eq(organizationUsers.organizationId, organizationId),
+          this.notDeleted(),
+          isNull(users.deleted),
+          term
+            ? or(
+                ilikeContains(users.email, term),
+                ilikeContains(users.name, term)
+              )
+            : undefined
+        )
+      )
+      .orderBy(asc(users.email), asc(users.id))
+      .limit(limit);
+    return rows.map((r) => ({
+      userId: r.userId,
+      label: r.email || r.name || r.userId,
+    }));
   }
 
   /** The membership row for a specific user in a specific org, or undefined. */

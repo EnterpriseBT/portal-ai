@@ -368,6 +368,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "GrantService.list: object in org + readable (404) + resource.share (#621, #692)",
   },
+  "GET /api/grants/grantees": {
+    kind: "authorized",
+    by: "org membership (like the member list, #621); groups and roles filtered by read group / read role through visibilityPredicate (#845)",
+  },
   "GET /api/groups": {
     kind: "authorized",
     by: "GroupService gate (customRbac entitlement + member.role.assign) + org-scoped list",

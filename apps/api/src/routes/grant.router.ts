@@ -1,8 +1,9 @@
 import type { Request } from "../types/request.js";
 /**
  * RBAC object grants + sharing (#621) — the `/api/grants` surface. Share a
- * station/pin with a member or the team (`POST`), list who it's shared with
- * (`GET`), revoke (`DELETE`). All authorization (share-authority, permissions
+ * station, pin or curated view with a member, the team, a group or a role
+ * (`POST`), list who it's shared with (`GET`), revoke (`DELETE`), and search
+ * who the caller may share with (`GET /grantees`, #845). All authorization (share-authority, permissions
  * boundary, grantee-membership) lives in {@link GrantService}; this router
  * intakes + validates + shapes the response.
  */
@@ -12,6 +13,7 @@ import { HttpService } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { GrantService } from "../services/grant.service.js";
+import { ShareGranteeService } from "../services/share-grantee.service.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
 import {
@@ -19,6 +21,8 @@ import {
   GrantListRequestQuerySchema,
   type ShareGrantResponse,
   type GrantListResponse,
+  ShareGranteeSearchRequestQuerySchema,
+  type ShareGranteeSearchResponse,
 } from "@portalai/core/contracts";
 
 export const grantRouter = Router();
@@ -27,14 +31,16 @@ export const grantRouter = Router();
  * @openapi
  * /api/grants:
  *   post:
- *     summary: Share a station or pin with a member or the team (#621)
+ *     summary: Share a station, pin or curated view with a member, the team, a group or a role (#621, #845)
  *     description: >
- *       Grants `read` or `read-write` on one station/pin to a user or the team
- *       (role:member). Requires `resource.share` on the object (the seeded
- *       policies give it to its creator, and to any holder of `* *`); rejects
- *       a grant beyond the granter's own allow-set
- *       (`RBAC_GRANT_EXCEEDS_BOUNDARY`) or a non-member grantee
- *       (`RBAC_GRANTEE_NOT_MEMBER`). Re-sharing replaces the prior access.
+ *       Grants `read` or `read-write` on one object to a user, the team
+ *       (role:member), a group or a role. Requires `resource.share` on the
+ *       object (the seeded policies give it to its creator, and to any
+ *       holder of `* *`); rejects a grant beyond the granter's own allow-set
+ *       (`RBAC_GRANT_EXCEEDS_BOUNDARY`), a non-member user
+ *       (`RBAC_GRANTEE_NOT_MEMBER`), or a group or role that doesn't exist
+ *       or that the caller can't read (`RBAC_GRANTEE_NOT_FOUND`).
+ *       Re-sharing replaces the prior access.
  *     tags: [Grants]
  *     security:
  *       - bearerAuth: []
@@ -107,9 +113,78 @@ grantRouter.post(
 
 /**
  * @openapi
+ * /api/grants/grantees:
+ *   get:
+ *     summary: Who the caller may share with (#845)
+ *     description: >
+ *       The team, then members, groups and roles matched by name, each capped
+ *       at `limit` and the whole list capped at `limit`. A group or role
+ *       appears only when the caller holds `read` on it (members do by
+ *       default; a `deny read group:<id>` hides one). Needs only org
+ *       membership, like the member list.
+ *     tags: [Grants]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *           maxLength: 120
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: The grantees the caller may pick
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ShareGranteeSearchResponse'
+ *       400:
+ *         description: Malformed query (GRANT_INVALID_QUERY)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+grantRouter.get(
+  "/grantees",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      const parsed = ShareGranteeSearchRequestQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.GRANT_INVALID_QUERY,
+            "Invalid grantee search",
+            parsed.error
+          )
+        );
+      }
+      const options = await ShareGranteeService.search(
+        ctx,
+        parsed.data.q,
+        parsed.data.limit
+      );
+      return HttpService.success<ShareGranteeSearchResponse>(res, { options });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
  * /api/grants:
  *   get:
- *     summary: List who a station or pin is shared with (#621)
+ *     summary: List who a station, pin or curated view is shared with (#621)
  *     description: >
  *       Every share on the object, grouped per principal (verb-rows collapsed
  *       into `read` / `read-write`). Requires `resource.share` on the object.
@@ -122,7 +197,7 @@ grantRouter.post(
  *         required: true
  *         schema:
  *           type: string
- *           enum: [station, pin]
+ *           enum: [station, pin, curated_view]
  *       - in: query
  *         name: resourceId
  *         required: true

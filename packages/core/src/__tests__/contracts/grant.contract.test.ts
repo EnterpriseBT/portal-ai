@@ -5,6 +5,8 @@ import {
   GrantListResponseSchema,
   ShareGrantResponseSchema,
   GrantShareChangedDetailsSchema,
+  ShareGranteeSearchRequestQuerySchema,
+  ShareGranteeSearchResponseSchema,
 } from "../../contracts/grant.contract.js";
 
 describe("ShareGrantRequestSchema (#621)", () => {
@@ -206,6 +208,47 @@ describe("group and role grantees (#845)", () => {
       ShareGrantRequestSchema.safeParse({
         ...base,
         grantee: { type: "everyone" },
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe("share grantee search (#845)", () => {
+  it("defaults q to empty and limit to 20, and coerces a query-string limit", () => {
+    expect(ShareGranteeSearchRequestQuerySchema.parse({})).toEqual({
+      q: "",
+      limit: 20,
+    });
+    expect(
+      ShareGranteeSearchRequestQuerySchema.parse({ q: "fin", limit: "5" })
+    ).toEqual({ q: "fin", limit: 5 });
+  });
+
+  it("bounds limit to 1–50 and q to 120 characters", () => {
+    for (const bad of [
+      { limit: "0" },
+      { limit: "51" },
+      { limit: "abc" },
+      { q: "x".repeat(121) },
+    ]) {
+      expect(ShareGranteeSearchRequestQuerySchema.safeParse(bad).success).toBe(
+        false
+      );
+    }
+  });
+
+  it("each option carries a grantee and a label", () => {
+    expect(
+      ShareGranteeSearchResponseSchema.safeParse({
+        options: [
+          { grantee: { type: "team" }, label: "The team" },
+          { grantee: { type: "group", groupId: "g" }, label: "Finance" },
+        ],
+      }).success
+    ).toBe(true);
+    expect(
+      ShareGranteeSearchResponseSchema.safeParse({
+        options: [{ grantee: { type: "group" }, label: "x" }],
       }).success
     ).toBe(false);
   });

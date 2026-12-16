@@ -849,6 +849,129 @@ describe("sharing with groups and roles (#845)", () => {
     });
   });
 
+  describe("GET /api/grants/grantees", () => {
+    type Option = { grantee: Record<string, string>; label: string };
+    const search = async (sub: string, query = "") => {
+      const res = await as(sub).get(`/api/grants/grantees${query}`);
+      expect(res.status).toBe(200);
+      return res.body.payload.options as Option[];
+    };
+
+    it("lists the team, then members, groups and roles, for any member", async () => {
+      const fx = await seed();
+      const options = await search(fx.outsider.sub);
+      const kinds = options.map((o) => o.grantee.type);
+      expect(kinds[0]).toBe("team");
+      // Kinds come in order: team, users, groups, roles.
+      const order = ["team", "user", "group", "role"];
+      expect(
+        [...kinds].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      ).toEqual(kinds);
+      expect(options).toEqual(
+        expect.arrayContaining([
+          { grantee: { type: "team" }, label: "The team" },
+          {
+            grantee: { type: "group", groupId: fx.groupId },
+            label: "Finance analysts",
+          },
+          {
+            grantee: { type: "role", roleId: fx.roleId },
+            label: "Finance lead",
+          },
+          {
+            grantee: { type: "user", userId: fx.inGroup.id },
+            label: expect.any(String),
+          },
+        ])
+      );
+      // The base member role is the team, never listed as a role.
+      expect(
+        options.filter(
+          (o) =>
+            o.grantee.type === "role" &&
+            o.grantee.roleId === `sysrole:${fx.orgId}:member`
+        )
+      ).toEqual([]);
+    });
+
+    it("searches by name, omits the team when it doesn't match, and caps", async () => {
+      const fx = await seed();
+      const fin = await search(fx.outsider.sub, "?q=finance");
+      expect(fin.map((o) => o.label).sort()).toEqual([
+        "Finance analysts",
+        "Finance lead",
+      ]);
+      const team = await search(fx.outsider.sub, "?q=team");
+      expect(team[0]).toEqual({ grantee: { type: "team" }, label: "The team" });
+      const capped = await search(fx.outsider.sub, "?limit=2");
+      expect(capped).toHaveLength(2);
+    });
+
+    it("finds a member by email", async () => {
+      const fx = await seed();
+      await db
+        .update(schema.users)
+        .set({ email: "pat.finance@example.com" } as never)
+        .where(eq(schema.users.id, fx.inGroup.id));
+      const options = await search(fx.outsider.sub, "?q=pat.fin");
+      expect(options).toEqual([
+        {
+          grantee: { type: "user", userId: fx.inGroup.id },
+          label: "pat.finance@example.com",
+        },
+      ]);
+    });
+
+    it("omits a group or role a deny hides from the caller", async () => {
+      const fx = await seed();
+      for (const [type, id] of [
+        ["group", fx.groupId],
+        ["role", fx.roleId],
+      ] as const) {
+        const policyId = generateId();
+        await db.insert(schema.permissionPolicies).values({
+          id: policyId,
+          organizationId: fx.orgId,
+          name: `Hide ${id}`,
+          kind: "custom",
+          description: null,
+          sourcePortalId: null,
+          ...base(SYSTEM),
+        } as never);
+        await db.insert(schema.permissionStatements).values({
+          id: generateId(),
+          organizationId: fx.orgId,
+          policyId,
+          effect: "deny",
+          verb: "read",
+          resourceType: type,
+          resourceId: id,
+          condition: null,
+          ...base(SYSTEM),
+        } as never);
+        await db.insert(schema.policyAttachments).values({
+          id: generateId(),
+          organizationId: fx.orgId,
+          policyId,
+          principalType: "role",
+          principalId: `sysrole:${fx.orgId}:member`,
+          ...base(SYSTEM),
+        } as never);
+      }
+      const options = await search(fx.outsider.sub, "?q=finance");
+      expect(options).toEqual([]);
+      const ownerOptions = await search(OWNER_AUTH0, "?q=finance");
+      expect(ownerOptions).toHaveLength(2);
+    });
+
+    it("refuses a malformed query", async () => {
+      await seed();
+      const res = await owner.get("/api/grants/grantees?limit=500");
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GRANT_INVALID_QUERY);
+    });
+  });
+
   describe("an unusable group or role is refused like a missing one", () => {
     async function refusal(
       fx: Fixture,
