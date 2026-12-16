@@ -5,7 +5,8 @@
  *   1. `GET /api/portals/:id/running-jobs` — initial state on mount.
  *   2. `/api/sse/portals/:id/events` — Pub/Sub events flip the lock
  *      in real time. On `bulk_job_terminal`, the query is invalidated
- *      so the input unlocks without polling.
+ *      so the input unlocks without polling. On `access-revoked` (#845)
+ *      the stream is closed for good.
  *
  * Returns `{ locked, reason }`. When `locked` is true, the chat input
  * owner disables its submit affordance and shows a tooltip.
@@ -45,6 +46,10 @@ export function usePortalChatLock(portalId: string): PortalChatLockState {
         es.close();
         return;
       }
+      // #845: the server ends the stream once the caller can't read the
+      // portal; close it rather than reconnect into a 404.
+      const source = es;
+      source.addEventListener("access-revoked", () => source.close());
       es.onmessage = (event) => {
         try {
           const payload = JSON.parse(event.data);

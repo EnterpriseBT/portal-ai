@@ -21,7 +21,10 @@ import { SseUtil } from "../utils/sse.util.js";
 import { sseAuth } from "../middleware/sse-auth.middleware.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { PortalAccessService } from "../services/portal-access.service.js";
-import { PermissionService } from "../services/permission.service.js";
+import {
+  PermissionService,
+  type PermissionContext,
+} from "../services/permission.service.js";
 import { ObjectAccessService } from "../services/object-access.service.js";
 import type { OrgRole } from "@portalai/core/models";
 
@@ -424,6 +427,41 @@ portalEventsRouter.get(
   }
 );
 
+/**
+ * The portal-events stream's heartbeat, which also re-authorizes (#845).
+ * A mutable object so integration tests can shorten it.
+ */
+export const PORTAL_EVENTS_TIMING = { heartbeatMs: 25_000 };
+
+/**
+ * #845: can the caller still read the portal? Roles are resolved afresh,
+ * since the request's were fixed when it arrived. A 403/404 means no; any
+ * other failure is infra, logged, and answered "unknown" so the stream stays
+ * (availability only: REST requests check access on their own).
+ */
+async function stillReadable(
+  caller: PermissionContext,
+  portalId: string
+): Promise<"yes" | "no" | "unknown"> {
+  try {
+    const roles = (await DbService.repository.userRole.findEffectiveRoleNames(
+      caller.userId,
+      caller.organizationId
+    )) as OrgRole[];
+    await PortalAccessService.load({ ...caller, roles }, portalId);
+    return "yes";
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      return "no";
+    }
+    logger.warn(
+      { err, portalId },
+      "Portal-events re-authorization failed; keeping the stream"
+    );
+    return "unknown";
+  }
+}
+
 // ── GET /api/sse/portals/:portalId/events ────────────────────────────────
 //
 // Portal-level Pub/Sub channel for events that aren't bound to a single
@@ -443,7 +481,10 @@ portalEventsRouter.get(
  *       SSE channel for events bound to a portal (rather than a single job).
  *       Today emits `bulk_job_terminal` when a bulk_transform job tied to
  *       this portal reaches terminal status (#85 Phase 2). Heartbeats every
- *       25s. Query-param auth via the `token` parameter.
+ *       25s, and each heartbeat re-checks that the caller can still read the
+ *       portal (#845): once they can't, the stream sends
+ *       `event: access-revoked` with `data: {}` and ends, and the client
+ *       should not reconnect. Query-param auth via the `token` parameter.
  *     parameters:
  *       - in: path
  *         name: portalId
@@ -478,7 +519,8 @@ portalEventsRouter.get(
       const { portalId } = req.params;
 
       // #685: readable by the caller, else 404.
-      await PortalAccessService.load(req.application!.metadata, portalId);
+      const caller = req.application!.metadata;
+      await PortalAccessService.load(caller, portalId);
 
       const { PORTAL_EVENTS_CHANNEL_PREFIX } =
         await import("../services/portal.service.js");
@@ -497,16 +539,15 @@ portalEventsRouter.get(
       res.flushHeaders?.();
 
       await subscriber.subscribe(channel);
+      let closed = false;
       subscriber.on("message", (_chan, message) => {
-        res.write(`data: ${message}\n\n`);
+        if (!closed) res.write(`data: ${message}\n\n`);
       });
 
-      // Heartbeat every 25s to keep proxies from idling out.
-      const heartbeat = setInterval(() => {
-        res.write(`: heartbeat ${Date.now()}\n\n`);
-      }, 25_000);
-
-      req.on("close", async () => {
+      let checking = false;
+      const cleanup = async () => {
+        if (closed) return;
+        closed = true;
         clearInterval(heartbeat);
         try {
           await subscriber.unsubscribe(channel);
@@ -514,6 +555,28 @@ portalEventsRouter.get(
         } catch {
           // ignore
         }
+      };
+
+      // A heartbeat keeps proxies from idling out, and re-authorizes (#845)
+      // so a caller who lost read stops receiving events within one beat.
+      const heartbeat = setInterval(() => {
+        res.write(`: heartbeat ${Date.now()}\n\n`);
+        if (checking) return;
+        checking = true;
+        void stillReadable(caller, portalId)
+          .then(async (answer) => {
+            if (answer !== "no" || closed) return;
+            res.write("event: access-revoked\ndata: {}\n\n");
+            await cleanup();
+            res.end();
+          })
+          .finally(() => {
+            checking = false;
+          });
+      }, PORTAL_EVENTS_TIMING.heartbeatMs);
+
+      req.on("close", () => {
+        void cleanup();
       });
     } catch (error) {
       logger.error({ error }, "Failed to subscribe to portal events");
