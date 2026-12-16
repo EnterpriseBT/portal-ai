@@ -20,6 +20,8 @@ const idleDataQuery = () => ({
 let currentDataQuery = idleDataQuery();
 let renamePending = false;
 
+const mockGranteeSearch = jest.fn(async () => ({ options: [] }));
+
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     // #1115: the Tags dialog's picker.
@@ -72,6 +74,8 @@ jest.unstable_mockModule("../api/sdk", () => ({
         error: null,
       }),
       revoke: () => ({ mutate: jest.fn(), isPending: false, error: null }),
+      // #845: the Share dialog's grantee search (stable, like the real one).
+      grantees: () => ({ mutateAsync: mockGranteeSearch }),
     },
     // #599: ShareDialog also instantiates this (enabled only for stations).
     curatedViews: { list: () => ({ data: undefined, isLoading: false }) },

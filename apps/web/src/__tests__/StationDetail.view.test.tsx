@@ -64,6 +64,8 @@ jest.unstable_mockModule("../utils/portal-launcher.context", () => ({
   }),
 }));
 
+const mockGranteeSearch = jest.fn(async () => ({ options: [] }));
+
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     // #1115: the Tags dialog's picker.
@@ -105,6 +107,8 @@ jest.unstable_mockModule("../api/sdk", () => ({
       list: () => result({ grants: [] }),
       share: mutation,
       revoke: mutation,
+      // #845: the Share dialog's grantee search (stable, like the real one).
+      grantees: () => ({ mutateAsync: mockGranteeSearch }),
     },
     curatedViews: {
       list: () => result({ curatedViews: [], total: 0 }),
