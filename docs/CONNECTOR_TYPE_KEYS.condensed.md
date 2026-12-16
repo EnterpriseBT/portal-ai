@@ -64,7 +64,7 @@
 
 1. With `apps/api/.env` as it is (every key set), `npm run dev` boots and the log shows "Connector types resolved" with all five.
 2. Blank `MICROSOFT_OAUTH_CLIENT_SECRET` inline (`MICROSOFT_OAUTH_CLIENT_SECRET= npx dotenv -e .env -- npx tsx src/index.ts`). The API exits 1 with "Connector types config is invalid — refusing to start", naming `microsoft-excel` and `MICROSOFT_OAUTH_CLIENT_SECRET`.
-3. Same blank value with `CONNECTOR_TYPES=sandbox,file-upload,google-sheets,rest-api`: it boots.
+3. Same blank value with `CONNECTOR_TYPES=sandbox,file-upload,google-sheets,rest-api`: run `db:seed` with both first (#1276's catalog check refuses a boot whose setting the catalog doesn't match), then boot. It passes every startup check.
 4. Same blank value, `npm run db:upgrade`: `UPGRADE FAILED`, with the same message. `connector_definitions.is_active` is unchanged.
 5. Blank `UPLOAD_S3_BUCKET`: boot refuses, naming `file-upload`.
 6. `npm run --workspace @portalai/e2e e2e:stack:up` with the dev stack stopped: the stack comes up, and its API log lists `sandbox,file-upload,rest-api`. — backend
