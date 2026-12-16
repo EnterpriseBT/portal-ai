@@ -299,12 +299,15 @@ export class GrantService {
    * already reveals it: the user is a member, or holds share rows here (which
    * the share list shows anyway). Any other id is "That user", whether or not
    * it exists, so stopping a share can't read another org's user's email or
-   * probe which ids exist.
+   * probe which ids exist. Every lookup runs on `tx`: it is called inside
+   * `unshare`'s transaction, and a second pool connection there can stall
+   * the pool under concurrent unshares.
    */
   private static async shareeLabel(
     caller: PermissionContext,
     grantee: ShareGrantee,
-    hasShareRows: boolean
+    hasShareRows: boolean,
+    tx: DbClient
   ): Promise<string> {
     const { organizationId } = caller;
     if (grantee.type === "team") return "The team";
@@ -318,12 +321,13 @@ export class GrantService {
       if (principalId === GrantService.teamRoleId(organizationId)) {
         return "The team";
       }
-      const set = await PermissionService.loadSet(caller);
+      const set = await PermissionService.loadSet(caller, tx);
       const row = await GrantService.loadGranteeRow(
         caller,
         set,
         principalType as "group" | "role",
-        principalId
+        principalId,
+        tx
       );
       return (
         row?.name ?? (grantee.type === "group" ? "That group" : "That role")
@@ -333,10 +337,11 @@ export class GrantService {
       hasShareRows ||
       !!(await DbService.repository.organizationUsers.findByOrganizationAndUser(
         organizationId,
-        grantee.userId
+        grantee.userId,
+        tx
       ));
     if (!known) return "That user";
-    const user = await DbService.repository.users.findById(grantee.userId);
+    const user = await DbService.repository.users.findById(grantee.userId, tx);
     return user?.email ?? user?.name ?? "That user";
   }
 
@@ -579,7 +584,8 @@ export class GrantService {
       const label = await GrantService.shareeLabel(
         caller,
         grantee,
-        shareRowsOf(existing).length > 0
+        shareRowsOf(existing).length > 0,
+        tx
       );
       if (expectedAccess && expectedAccess !== current) {
         throw GrantService.shareChanged(label, expectedAccess, current);

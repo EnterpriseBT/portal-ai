@@ -257,7 +257,12 @@ describe("rbac_management tools (#629)", () => {
 
   it("grant_share routes to GrantService.share with the caller ctx", async () => {
     grantShare.mockResolvedValue({
-      grant: { id: "g_1", principalLabel: "The team" },
+      grant: {
+        id: "g_1",
+        principalType: "role",
+        principalId: "sysrole:org-1:member",
+        principalLabel: "The team",
+      },
       replaced: null,
     });
     const input = {
@@ -280,7 +285,12 @@ describe("rbac_management tools (#629)", () => {
       items: [{ entityId: "st_1", label: "st_1", summary: { access: "read" } }],
       target: { entity: "the team" },
       replaced: null,
-      grant: { id: "g_1", principalLabel: "The team" },
+      grant: {
+        id: "g_1",
+        principalType: "role",
+        principalId: "sysrole:org-1:member",
+        principalLabel: "The team",
+      },
     });
   });
 
@@ -291,7 +301,12 @@ describe("rbac_management tools (#629)", () => {
     "#845: a share with %j names the group or role on the card",
     async (grantee, principalId, entity) => {
       grantShare.mockResolvedValue({
-        grant: { id: "g_2", principalId, principalLabel: "Finance" },
+        grant: {
+          id: "g_2",
+          principalType: entity,
+          principalId,
+          principalLabel: "Finance",
+        },
         replaced: null,
       });
       const r = (await exec(new GrantShareTool().build(ctx), {

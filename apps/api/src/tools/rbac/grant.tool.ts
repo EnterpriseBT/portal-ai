@@ -9,7 +9,7 @@ import {
 import { Tool } from "../../types/tools.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, TEAM_TARGET, runRbac } from "./rbac-tool.util.js";
+import { AGENT_AUDIT, runRbac, shareTarget } from "./rbac-tool.util.js";
 import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 /** #1156: how a shared resource reads on a card. */
@@ -70,16 +70,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
                   : { access: req.access },
               },
             ],
-            target:
-              // A role grantee naming the base member role is the team.
-              req.grantee.type === "team" ||
-              grant.principalId === `sysrole:${ctx.organizationId}:member`
-                ? { ...TEAM_TARGET }
-                : {
-                    entity:
-                      req.grantee.type === "user" ? "member" : req.grantee.type,
-                    label: grant.principalLabel,
-                  },
+            target: shareTarget(ctx.organizationId, grant),
             // The grant stays for the agent: its id feeds grant_revoke.
             grant,
             // #1161: what this share replaced (null if nothing). Undoing it

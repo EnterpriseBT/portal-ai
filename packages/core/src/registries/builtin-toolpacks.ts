@@ -1705,7 +1705,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.",
+        "Shares a curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,

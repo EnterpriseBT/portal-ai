@@ -55,6 +55,7 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { GrantService } = await import("../../../services/grant.service.js");
 
 const SYSTEM = SystemUtilities.id.system;
 
@@ -305,6 +306,12 @@ describe("sharing with groups and roles (#845)", () => {
     post: (path: string, body: object) =>
       request(app)
         .post(path)
+        .set("Authorization", "Bearer t")
+        .set("x-test-sub", sub)
+        .send(body),
+    put: (path: string, body: object) =>
+      request(app)
+        .put(path)
         .set("Authorization", "Bearer t")
         .set("x-test-sub", sub)
         .send(body),
@@ -971,6 +978,200 @@ describe("sharing with groups and roles (#845)", () => {
       expect(res.body.code).toBe(ApiCode.GRANT_INVALID_QUERY);
     });
   });
+
+  describe("a group or role hidden from the editor (code review)", () => {
+    /** Deny the owner read on one group or role; deny beats their `* *`. */
+    async function hideFromOwner(
+      orgId: string,
+      resourceType: "group" | "role",
+      resourceId: string
+    ) {
+      const policyId = generateId();
+      await db.insert(schema.permissionPolicies).values({
+        id: policyId,
+        organizationId: orgId,
+        name: `Hide ${resourceId}`,
+        kind: "custom",
+        description: null,
+        sourcePortalId: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.permissionStatements).values({
+        id: generateId(),
+        organizationId: orgId,
+        policyId,
+        effect: "deny",
+        verb: "read",
+        resourceType,
+        resourceId,
+        condition: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.policyAttachments).values({
+        id: generateId(),
+        organizationId: orgId,
+        policyId,
+        principalType: "role",
+        principalId: `sysrole:${orgId}:owner`,
+        ...base(SYSTEM),
+      } as never);
+    }
+
+    const liveGroupIds = async (userId: string) =>
+      (
+        await db
+          .select({ groupId: schema.userGroup.groupId })
+          .from(schema.userGroup)
+          .where(
+            and(
+              eq(schema.userGroup.userId, userId),
+              isNull(schema.userGroup.deleted)
+            )
+          )
+      )
+        .map((r) => r.groupId)
+        .sort();
+
+    const liveRoleIds = async (userId: string) =>
+      (
+        await db
+          .select({ roleId: schema.userRole.roleId })
+          .from(schema.userRole)
+          .where(
+            and(
+              eq(schema.userRole.userId, userId),
+              isNull(schema.userRole.deleted)
+            )
+          )
+      ).map((r) => r.roleId);
+
+    it("saving a member's groups keeps the ones the editor can't see", async () => {
+      const fx = await seed();
+      await entitle(fx.orgId);
+      const other = generateId();
+      await db.insert(schema.groups).values({
+        id: other,
+        organizationId: fx.orgId,
+        name: "Ops",
+        description: null,
+        sourcePortalId: null,
+        ...base(fx.ownerId),
+      } as never);
+      await hideFromOwner(fx.orgId, "group", fx.groupId);
+
+      const res = await owner.put(
+        `/api/organization/members/${fx.inGroup.id}/groups`,
+        { groupIds: [other] }
+      );
+      expect(res.status).toBe(200);
+      expect(await liveGroupIds(fx.inGroup.id)).toEqual(
+        [fx.groupId, other].sort()
+      );
+    });
+
+    it("saving a member's roles keeps the custom roles the editor can't see", async () => {
+      const fx = await seed();
+      await hideFromOwner(fx.orgId, "role", fx.roleId);
+
+      const res = await owner.put(
+        `/api/organization/members/${fx.withRole.id}/roles`,
+        { roleSlugs: ["member"] }
+      );
+      expect(res.status).toBe(200);
+      expect(await liveRoleIds(fx.withRole.id)).toContain(fx.roleId);
+
+      // Naming the hidden role is refused like an unknown one.
+      const named = await owner.put(
+        `/api/organization/members/${fx.withRole.id}/roles`,
+        { roleSlugs: ["member", "finance-lead"] }
+      );
+      expect(named.status).toBe(400);
+    });
+
+    it("the Access lists and routes treat a hidden group or role as absent", async () => {
+      const fx = await seed();
+      await entitle(fx.orgId);
+      await hideFromOwner(fx.orgId, "group", fx.groupId);
+      await hideFromOwner(fx.orgId, "role", fx.roleId);
+
+      const groups = await owner.get("/api/groups");
+      expect(groups.status).toBe(200);
+      expect(
+        (groups.body.payload.groups as { id: string }[]).map((g) => g.id)
+      ).not.toContain(fx.groupId);
+      const roles = await owner.get("/api/roles");
+      expect(
+        (roles.body.payload.roles as { id: string }[]).map((r) => r.id)
+      ).not.toContain(fx.roleId);
+
+      expect((await owner.get(`/api/groups/${fx.groupId}`)).status).toBe(404);
+      expect((await owner.get(`/api/roles/${fx.roleId}`)).status).toBe(404);
+      expect(
+        (
+          await owner.put(`/api/groups/${fx.groupId}/members`, {
+            userIds: [fx.outsider.id],
+          })
+        ).status
+      ).toBe(404);
+      // The hidden group's members are untouched.
+      expect(await liveGroupIds(fx.inGroup.id)).toEqual([fx.groupId]);
+    });
+
+    it("member lists keep everyone's system roles", async () => {
+      const fx = await seed();
+      const ownerRoleId = `sysrole:${fx.orgId}:owner`;
+      // Even a deny on the owner role leaves owners visible as owners.
+      await hideFromOwner(fx.orgId, "role", ownerRoleId);
+      const res = await owner.get("/api/organization/members");
+      const row = (
+        res.body.payload.members as {
+          userId: string;
+          roles: string[];
+          roleSlugs: string[];
+        }[]
+      ).find((m) => m.userId === fx.ownerId);
+      expect(row?.roles).toContain("owner");
+      expect(row?.roleSlugs).toContain("owner");
+    });
+  });
+
+  it("concurrent unshares of group shares don't stall the pool (code review)", async () => {
+    const fx = await seed();
+    const ctx = {
+      userId: fx.ownerId,
+      organizationId: fx.orgId,
+      roles: ["owner" as const],
+    };
+    const stations = [];
+    for (let i = 0; i < 12; i++) {
+      const id = await addStation(fx.orgId, fx.ownerId);
+      await owner.post("/api/grants", {
+        resourceType: "station",
+        resourceId: id,
+        grantee: { type: "group", groupId: fx.groupId },
+        access: "read",
+      });
+      stations.push(id);
+    }
+    // More than the pool's 10 connections, all at once: each unshare holds
+    // one for its transaction and must not need a second.
+    const results = await Promise.all(
+      stations.map((id) =>
+        GrantService.unshare(
+          ctx,
+          {
+            resourceType: "station",
+            resourceId: id,
+            grantee: { type: "group", groupId: fx.groupId },
+          },
+          { sourceIp: null, userAgent: null }
+        )
+      )
+    );
+    expect(results.map((r) => r.revoked?.principalLabel)).toEqual(
+      Array(12).fill("Finance analysts")
+    );
+  }, 30_000);
 
   describe("an unusable group or role is refused like a missing one", () => {
     async function refusal(

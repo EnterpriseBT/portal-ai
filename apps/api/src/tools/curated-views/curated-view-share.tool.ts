@@ -10,7 +10,7 @@ import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, TEAM_TARGET } from "../rbac/rbac-tool.util.js";
+import { AGENT_AUDIT, shareTarget } from "../rbac/rbac-tool.util.js";
 import { runViewTool, viewCardItems } from "./curated-view-tool.util.js";
 
 const InputSchema = z
@@ -40,7 +40,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
   slug = "curated_view_share";
   name = "curated_view_share";
   description =
-    "Shares a curated view with one member or the whole team at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.";
+    "Shares a curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.";
 
   get schema() {
     return InputSchema;
@@ -56,10 +56,6 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
             this.validate(input);
           // #1156: the view and the grantee, for the change card.
           const items = await viewCardItems(ctx, [curatedViewId]);
-          const targetFor = (principalLabel: string) =>
-            grantee.type === "team"
-              ? { ...TEAM_TARGET }
-              : { entity: "member", label: principalLabel };
           if (access !== "none") {
             const { grant, replaced } = await GrantService.share(
               ctx,
@@ -83,7 +79,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
                   ? { access, previously: replaced.access }
                   : { access },
               })),
-              target: targetFor(grant.principalLabel),
+              target: shareTarget(ctx.organizationId, grant),
               grant,
               // #1161: what this share replaced (null if nothing).
               replaced,
@@ -107,7 +103,7 @@ export class CuratedViewShareTool extends Tool<typeof InputSchema> {
             operation: "revoked" as const,
             entity: "curated view",
             items,
-            target: targetFor(revoked.principalLabel),
+            target: shareTarget(ctx.organizationId, revoked),
             revoked: true,
           };
         }),

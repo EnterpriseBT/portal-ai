@@ -428,10 +428,15 @@ portalEventsRouter.get(
 );
 
 /**
- * The portal-events stream's heartbeat, which also re-authorizes (#845).
- * A mutable object so integration tests can shorten it.
+ * The portal-events stream's heartbeat, and how many beats pass between
+ * re-authorizations (#845): every 4th beat, about every 100s, since each
+ * check is a full permission load on the shared pool (code review). A
+ * mutable object so integration tests can shorten both.
  */
-export const PORTAL_EVENTS_TIMING = { heartbeatMs: 25_000 };
+export const PORTAL_EVENTS_TIMING = {
+  heartbeatMs: 25_000,
+  reauthEveryBeats: 4,
+};
 
 /**
  * #845: can the caller still read the portal? Roles are resolved afresh,
@@ -481,8 +486,8 @@ async function stillReadable(
  *       SSE channel for events bound to a portal (rather than a single job).
  *       Today emits `bulk_job_terminal` when a bulk_transform job tied to
  *       this portal reaches terminal status (#85 Phase 2). Heartbeats every
- *       25s, and each heartbeat re-checks that the caller can still read the
- *       portal (#845): once they can't, the stream sends
+ *       25s, and about every 100s it re-checks that the caller can still read
+ *       the portal (#845): once they can't, the stream sends
  *       `event: access-revoked` with `data: {}` and ends, and the client
  *       should not reconnect. Query-param auth via the `token` parameter.
  *     parameters:
@@ -515,12 +520,29 @@ portalEventsRouter.get(
   sseAuth,
   getApplicationMetadata,
   async (req: Request, res: Response, next: NextFunction) => {
+    // Registered before the first await, so a client that leaves during
+    // setup is never missed (code review): everything below checks `closed`
+    // after each await and releases what it made.
+    let closed = false;
+    let heartbeat: ReturnType<typeof setInterval> | null = null;
+    let release: () => Promise<void> = async () => {};
+    const cleanup = async () => {
+      if (closed) return;
+      closed = true;
+      if (heartbeat) clearInterval(heartbeat);
+      await release();
+    };
+    req.on("close", () => {
+      void cleanup();
+    });
+
     try {
       const { portalId } = req.params;
 
       // #685: readable by the caller, else 404.
       const caller = req.application!.metadata;
       await PortalAccessService.load(caller, portalId);
+      if (closed) return;
 
       const { PORTAL_EVENTS_CHANNEL_PREFIX } =
         await import("../services/portal.service.js");
@@ -532,23 +554,7 @@ portalEventsRouter.get(
       subscriber.on("error", (err) => {
         logger.warn({ err }, "Portal-events SSE subscriber error (staying up)");
       });
-
-      res.setHeader("Content-Type", "text/event-stream");
-      res.setHeader("Cache-Control", "no-cache, no-transform");
-      res.setHeader("Connection", "keep-alive");
-      res.flushHeaders?.();
-
-      await subscriber.subscribe(channel);
-      let closed = false;
-      subscriber.on("message", (_chan, message) => {
-        if (!closed) res.write(`data: ${message}\n\n`);
-      });
-
-      let checking = false;
-      const cleanup = async () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(heartbeat);
+      release = async () => {
         try {
           await subscriber.unsubscribe(channel);
           await subscriber.quit();
@@ -556,12 +562,41 @@ portalEventsRouter.get(
           // ignore
         }
       };
+      if (closed) {
+        await release();
+        return;
+      }
 
-      // A heartbeat keeps proxies from idling out, and re-authorizes (#845)
-      // so a caller who lost read stops receiving events within one beat.
-      const heartbeat = setInterval(() => {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+
+      await subscriber.subscribe(channel);
+      if (closed) {
+        await release();
+        return;
+      }
+      subscriber.on("message", (_chan, message) => {
+        if (!closed) res.write(`data: ${message}\n\n`);
+      });
+
+      // A heartbeat keeps proxies from idling out. Every few beats it also
+      // re-authorizes (#845), so a caller who lost read stops receiving
+      // events; starting at a random beat spreads the checks across streams
+      // instead of every tab loading permissions at once.
+      const every = Math.max(1, PORTAL_EVENTS_TIMING.reauthEveryBeats);
+      let beat = Math.floor(Math.random() * every);
+      let checking = false;
+      heartbeat = setInterval(() => {
+        // A socket that died without a close event stops here.
+        if (res.destroyed || res.writableEnded) {
+          void cleanup();
+          return;
+        }
         res.write(`: heartbeat ${Date.now()}\n\n`);
-        if (checking) return;
+        beat += 1;
+        if (beat % every !== 0 || checking) return;
         checking = true;
         void stillReadable(caller, portalId)
           .then(async (answer) => {
@@ -574,10 +609,6 @@ portalEventsRouter.get(
             checking = false;
           });
       }, PORTAL_EVENTS_TIMING.heartbeatMs);
-
-      req.on("close", () => {
-        void cleanup();
-      });
     } catch (error) {
       logger.error({ error }, "Failed to subscribe to portal events");
       return next(error);

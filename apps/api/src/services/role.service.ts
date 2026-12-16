@@ -42,12 +42,21 @@ export class RoleService {
     await PermissionService.check(caller, "member.role.assign");
   }
 
+  /**
+   * A role in the caller's org that they can read (#845: a
+   * `deny read role:<id>` makes it absent here too), else 404.
+   */
   private static async load(
     caller: PermissionContext,
     id: string
   ): Promise<RoleSelect> {
     const role = await DbService.repository.roles.findById(id);
-    if (!role || role.organizationId !== caller.organizationId) {
+    const set = role ? await PermissionService.loadSet(caller) : null;
+    if (
+      !role ||
+      role.organizationId !== caller.organizationId ||
+      !set?.can("resource.read", { type: "role", id: role.id })
+    ) {
       throw new ApiError(404, ApiCode.ROLE_NOT_FOUND, "Role not found");
     }
     return role;
@@ -206,9 +215,13 @@ export class RoleService {
 
   static async list(caller: PermissionContext): Promise<RoleView[]> {
     await RoleService.gate(caller);
-    const roles = await DbService.repository.roles.findByOrganizationId(
-      caller.organizationId
-    );
+    const set = await PermissionService.loadSet(caller);
+    // #845: a role the caller can't read is absent.
+    const roles = (
+      await DbService.repository.roles.findByOrganizationId(
+        caller.organizationId
+      )
+    ).filter((r) => set.can("resource.read", { type: "role", id: r.id }));
     const attachments =
       await DbService.repository.policyAttachments.findByPrincipals(
         roles.map((r) => ({

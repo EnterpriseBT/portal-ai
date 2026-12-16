@@ -67,6 +67,27 @@ export async function runRbac<T>(
 export const TEAM_TARGET = { entity: "the team" } as const;
 
 /**
+ * #845: how a share card names its grantee, from the share's own row: the
+ * team (the base member role), or a member, group or role by its label.
+ * `grant_share` and `curated_view_share` both use it.
+ */
+export function shareTarget(
+  organizationId: string,
+  row: { principalType: string; principalId: string; principalLabel: string }
+): { entity: string; label?: string } {
+  if (
+    row.principalType === "role" &&
+    row.principalId === `sysrole:${organizationId}:member`
+  ) {
+    return { ...TEAM_TARGET };
+  }
+  return {
+    entity: row.principalType === "user" ? "member" : row.principalType,
+    label: row.principalLabel,
+  };
+}
+
+/**
  * #1156: the standard result for a create, update or delete of a named
  * control-plane object, which the portal renders as a `mutation-result` card.
  * Roles, policies and groups have no detail page, so the item carries no ref.
