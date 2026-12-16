@@ -33,7 +33,9 @@ const exec = (input: unknown) =>
   );
 
 describe("share_grantee_search (#845)", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
 
   it("searches as the caller and returns the options", async () => {
     const options = [
