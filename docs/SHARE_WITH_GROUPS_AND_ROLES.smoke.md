@@ -36,7 +36,7 @@ The `e2e-fixture` org (`npm run e2e:seed --workspace @portalai/e2e`) has three i
 
 ### Reset between runs
 
-- [ ] As owner, open Share on the station, view and pin and revoke every share these steps added. Delete "Smoke 845 Readers" and "Smoke 845 Lead" in Settings → Access, along with any deny policy §6 created. Re-create them from Fixtures for a fresh run.
+- [ ] As owner, open Share on the station, view and pin and revoke every share these steps added. Delete "Smoke 845 Readers", "Smoke 845 Hiders" and "Smoke 845 Lead" in Settings → Access, along with the "Smoke 845 Hide" policy from §6. Re-create them from Fixtures for a fresh run.
 
 ---
 
@@ -83,13 +83,13 @@ The `e2e-fixture` org (`npm run e2e:seed --workspace @portalai/e2e`) has three i
 
 ## §6 — Hiding a group or role with a deny
 
-- [ ] As owner, Settings → Access → Policies: create a policy **"Smoke 845 Hide"** with one statement: **Deny**, **read**, **group**, object **Smoke 845 Readers** (the object picker finds it by name). Attach it to the **member** and **admin** roles.
+- [ ] As owner, Settings → Access → Policies: create a policy **"Smoke 845 Hide"** with one statement: **Deny**, **read**, **group**, object **Smoke 845 Readers** (the object picker finds it by name). System roles can't take policies, so in Settings → Access → Groups create a group **"Smoke 845 Hiders"** with the **member** and **admin** identities in it and attach **Smoke 845 Hide** to it.
 - [ ] As **member**, create a station of your own and open its Share dialog. Typing **"smoke 845"** lists **Smoke 845 Lead** but not **Smoke 845 Readers**.
 - [ ] As **member**, Settings → Members: the member row's groups no longer show **Smoke 845 Readers**.
 - [ ] As owner, share "Smoke 845 Station" with **Smoke 845 Readers**. As **admin** (who can share anything, but is now denied reading the group), open the station's Share dialog: the row reads **Hidden group**, captioned **Group**, and **Revoke share for Hidden group** removes it.
 - [ ] As **admin**, Settings → Access → Groups doesn't list **Smoke 845 Readers**, and its URL `/api/groups/<id>` answers 404. `— backend` for the API half.
 - [ ] `— backend` As **member**, `POST /api/grants` on your own station with `{ "grantee": { "type": "group", "groupId": "<Smoke 845 Readers id>" }, "access": "read", "resourceType": "station", "resourceId": "<your station>" }` answers **404 `RBAC_GRANTEE_NOT_FOUND`**, the same as for a made-up group id. (Walk in-page with the auth0spajs token.)
-- [ ] As owner, delete the **Smoke 845 Hide** policy. As **member**, the Share dialog finds **Smoke 845 Readers** again.
+- [ ] As owner, delete the **Smoke 845 Hiders** group, then the **Smoke 845 Hide** policy. As **member**, the Share dialog finds **Smoke 845 Readers** again.
 
 ## §7 — The assistant
 
