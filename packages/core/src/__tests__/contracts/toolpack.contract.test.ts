@@ -348,13 +348,23 @@ describe("ToolpackEndpointsSchema URL refinement (phase 6)", () => {
     });
     expect(devResult.success).toBe(true);
 
-    // Raw IP literal in private range — rejected regardless of env.
+    // #1275: a private literal is the install's allow-list to decide (the
+    // API refuses an unlisted one); the metadata address is refused here.
     process.env.NODE_ENV = "production";
+    expect(
+      RegisterToolpackBodySchema.safeParse({
+        name: "customer_intel",
+        endpoints: {
+          schema: "https://10.0.0.5/schema",
+          runtime: "https://10.0.0.5/runtime",
+        },
+      }).success
+    ).toBe(true);
     const privateIp = RegisterToolpackBodySchema.safeParse({
       name: "customer_intel",
       endpoints: {
-        schema: "https://10.0.0.5/schema",
-        runtime: "https://10.0.0.5/runtime",
+        schema: "https://169.254.169.254/schema",
+        runtime: "https://169.254.169.254/runtime",
       },
     });
     expect(privateIp.success).toBe(false);

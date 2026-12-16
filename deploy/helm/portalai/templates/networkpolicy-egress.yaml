@@ -90,6 +90,7 @@ spec:
     {{- if .Values.bundledIssuer.enabled }}
     {{- include "portalai.egressToComponent" (dict "root" . "component" "keycloak" "port" 8080) | nindent 4 }}
     {{- end }}
+    {{- include "portalai.allowlistEgress" . | nindent 4 }}
     {{- with $egress.extraEgress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

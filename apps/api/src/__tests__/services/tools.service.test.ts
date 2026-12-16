@@ -121,7 +121,7 @@ jest.unstable_mockModule("../../environment.js", () => ({
     LOG_LEVEL: "silent",
     LOG_FORMAT: "json",
     TOOLPACK_RUNTIME_MAX_RESPONSE_BYTES: 1024 * 1024,
-    DISABLE_OUTBOUND_URL_GUARD: false,
+    OUTBOUND_ALLOWED_PRIVATE_HOSTS: undefined,
     TOOLPACK_DISABLE_SIGNING: false,
   },
 }));

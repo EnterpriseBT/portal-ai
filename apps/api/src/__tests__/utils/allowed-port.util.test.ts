@@ -7,13 +7,16 @@ import { describe, it, expect, afterEach, jest } from "@jest/globals";
 
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { environment } from "../../environment.js";
-import { assertAllowedPort } from "../../utils/allowed-port.util.js";
+import {
+  assertAllowedPort,
+  assertReachableLiteral,
+} from "../../utils/allowed-port.util.js";
 
 const restores: Array<() => void> = [];
 afterEach(() => {
   for (const r of restores.splice(0)) r();
 });
-function setEnv<K extends "NODE_ENV" | "DISABLE_OUTBOUND_URL_GUARD">(
+function setEnv<K extends "NODE_ENV" | "OUTBOUND_ALLOWED_PRIVATE_HOSTS">(
   key: K,
   value: (typeof environment)[K]
 ): void {
@@ -39,11 +42,13 @@ describe("assertAllowedPort (#1163)", () => {
       details: {
         url: "https://h.example:8443/x",
         port: 8443,
-        allowedPorts: [80, 443],
       },
     });
+    expect((err as { details: object }).details).not.toHaveProperty(
+      "allowedPorts"
+    );
     expect((err as Error).message).toBe(
-      "Only ports 80 and 443 are allowed; https://h.example:8443/x uses port 8443."
+      "Port 8443 isn't allowed for https://h.example:8443/x. Whoever runs this install can allow this host."
     );
   });
 
@@ -59,15 +64,65 @@ describe("assertAllowedPort (#1163)", () => {
       assertAllowedPort(url, ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED)
     ).not.toThrow();
   });
+});
 
-  it("is off with the guard disabled", () => {
+describe("assertReachableLiteral (#1275)", () => {
+  const code = ApiCode.TOOLPACK_URL_PRIVATE_HOST;
+
+  it("refuses an unlisted private literal with 400 and the hint", () => {
     setEnv("NODE_ENV", "production");
-    setEnv("DISABLE_OUTBOUND_URL_GUARD", true);
+    let err: unknown;
+    try {
+      assertReachableLiteral("https://10.0.0.5/run", code);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toMatchObject({
+      status: 400,
+      code,
+      details: { url: "https://10.0.0.5/run" },
+    });
+    expect((err as Error).message).toBe(
+      "https://10.0.0.5/run names an address that isn't public. Whoever runs this install can allow this host."
+    );
+  });
+
+  it("passes a literal inside a listed range on its port", () => {
+    setEnv("NODE_ENV", "production");
+    setEnv("OUTBOUND_ALLOWED_PRIVATE_HOSTS", "10.0.0.0/24:8443");
     expect(() =>
-      assertAllowedPort(
-        "https://h.example:8443/",
-        ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED
-      )
+      assertReachableLiteral("https://10.0.0.5:8443/run", code)
+    ).not.toThrow();
+    expect(() =>
+      assertReachableLiteral("https://10.0.0.5/run", code)
+    ).toThrow();
+  });
+
+  it("refuses the metadata address whatever the list says", () => {
+    setEnv("NODE_ENV", "production");
+    setEnv("OUTBOUND_ALLOWED_PRIVATE_HOSTS", "100.64.0.0/10:*");
+    expect(() =>
+      assertReachableLiteral("https://169.254.169.254/", code)
+    ).toThrow();
+    expect(() =>
+      assertReachableLiteral("https://100.100.100.200/", code)
+    ).toThrow();
+  });
+
+  it.each([
+    "https://example.com/run",
+    "https://internal.corp/run",
+    "https://93.184.216.34/run",
+    "not a url",
+  ])("passes %s (hostnames are checked when a request is made)", (url) => {
+    setEnv("NODE_ENV", "production");
+    expect(() => assertReachableLiteral(url, code)).not.toThrow();
+  });
+
+  it("passes loopback outside production, for local mock servers", () => {
+    setEnv("NODE_ENV", "development");
+    expect(() =>
+      assertReachableLiteral("http://127.0.0.1:4100/run", code)
     ).not.toThrow();
   });
 });

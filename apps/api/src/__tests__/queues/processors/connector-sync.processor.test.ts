@@ -206,7 +206,7 @@ describe("connectorSyncProcessor — a refused outbound request (#931)", () => {
     const refused = new ApiError(
       502,
       "REST_API_URL_BLOCKED" as never,
-      "This connection's URL resolves to an address that isn't public.",
+      "This connection's URL resolves to an address that isn't public. Whoever runs this install can allow this host.",
       { url: "http://10.255.255.1/users", reason: "private-address" }
     );
     mockSyncInstance.mockRejectedValue(refused);
@@ -237,7 +237,7 @@ describe("connectorSyncProcessor — a refused outbound request (#931)", () => {
     const refused = new ApiError(
       502,
       "REST_API_URL_BLOCKED" as never,
-      "This connection's URL uses a port other than 80 or 443, which aren't allowed.",
+      "This connection's URL uses a port that isn't allowed. Whoever runs this install can allow this host.",
       { url: "https://example.test:8443/users", reason: "disallowed-port" }
     );
     mockSyncInstance.mockRejectedValue(refused);

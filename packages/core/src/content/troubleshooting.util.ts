@@ -280,12 +280,29 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    // #1275: a private host is refused unless the install's operator lists it.
+    symptom: "A toolpack or connection URL is refused because it isn't public",
+    cause:
+      "Toolpack and API connection URLs must reach a public address. A URL whose host resolves to a private address, such as a server on your internal network, is refused when you register or test it, and on every tool call and sync, with a message saying its address isn't public. Cloud metadata addresses are refused on every install.",
+    fix: "On a self-hosted install, whoever runs the install can allow the host (and its port), after which the same URL works. Otherwise, put the endpoint behind a public, authenticated reverse proxy or tunnel and use that URL.",
+    related: [{ surface: "glossary", title: "Custom Toolpack" }],
+    aliases: [
+      "address isn't public",
+      "private address",
+      "private ip",
+      "internal server",
+      "intranet",
+      "vpn",
+      "allow this host",
+    ],
+  },
+  {
     // #1163: org URLs must use port 80 or 443, the only ports the service
     // reaches out on.
     symptom: "A toolpack or connection URL is refused because of its port",
     cause:
-      "Toolpack and API connection URLs must use port 80 or 443. A URL on any other port (for example https://api.example.com:8443) is refused when you register it or save it, with a message naming the allowed ports. A toolpack or connection saved before this rule fails its next tool call, refresh, test or sync, with a message saying its port isn't allowed.",
-    fix: "Serve the endpoint on port 443 (or 80 for http), for example behind a reverse proxy or load balancer, then update the URL to drop the port.",
+      "Toolpack and API connection URLs must use port 80 or 443, unless a self-hosted install allows the host on another port. A URL on any other port (for example https://api.example.com:8443) is refused when you register it or save it, with a message naming the port. A toolpack or connection saved before this rule fails its next tool call, refresh, test or sync, with a message saying its port isn't allowed.",
+    fix: "Serve the endpoint on port 443 (or 80 for http), for example behind a reverse proxy or load balancer, then update the URL to drop the port. On a self-hosted install, whoever runs the install can instead allow the host on its port.",
     related: [{ surface: "glossary", title: "Custom Toolpack" }],
     aliases: [
       "port not allowed",

@@ -22,6 +22,7 @@ import {
 } from "../../utils/guarded-fetch.util.js";
 import { networkFailure } from "./cause.util.js";
 import { extractUserMessage, readErrorBody } from "./error-body.util.js";
+import { ALLOWLIST_HINT } from "../../utils/allowed-port.util.js";
 
 export const MAX_RESPONSE_BYTES = 500 * 1024 * 1024; // 500 MB
 
@@ -49,16 +50,14 @@ export const restFetch: typeof globalThis.fetch = (input, init) => {
 };
 
 const BLOCKED_MESSAGES: Record<string, string> = {
-  "private-address":
-    "This connection's URL resolves to an address that isn't public.",
+  "private-address": `This connection's URL resolves to an address that isn't public. ${ALLOWLIST_HINT}`,
   "too-many-redirects": `The endpoint redirected more than ${MAX_REST_REDIRECTS} times.`,
   "unsupported-scheme":
     "The endpoint redirected to a URL that isn't http or https.",
   "unreplayable-body":
     "The endpoint redirected a request whose body can't be resent.",
   unresolvable: "This connection's host could not be resolved.",
-  "disallowed-port":
-    "This connection's URL uses a port other than 80 or 443, which aren't allowed.",
+  "disallowed-port": `This connection's URL uses a port that isn't allowed. ${ALLOWLIST_HINT}`,
 };
 
 /**

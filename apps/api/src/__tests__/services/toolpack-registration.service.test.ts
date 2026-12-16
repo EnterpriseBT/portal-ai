@@ -579,6 +579,9 @@ describe("ToolpackRegistrationService", () => {
         await expect(call()).rejects.toMatchObject({
           status: 502,
           code: ApiCode.TOOLPACK_URL_PRIVATE_HOST,
+          message: expect.stringMatching(
+            /isn't public\. Whoever runs this install can allow this host\.$/
+          ),
         });
       }
     });
@@ -601,7 +604,9 @@ describe("ToolpackRegistrationService", () => {
         code: ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED,
         details: { reason: "disallowed-port" },
       });
-      expect((err as Error).message).toMatch(/port other than 80 or 443/);
+      expect((err as Error).message).toMatch(
+        /port that isn't allowed\. Whoever runs this install can allow this host\./
+      );
     });
 
     it("still registers without metadata when the metadata host doesn't resolve", async () => {

@@ -282,13 +282,36 @@ describe("Toolpacks Router", () => {
           });
         expect(res.status).toBe(400);
         expect(res.body.code).toBe(ApiCode.TOOLPACK_URL_PORT_NOT_ALLOWED);
-        expect(res.body.message).toMatch(/80 and 443/);
+        expect(res.body.message).toMatch(/isn't allowed/);
         expect(res.body.message).toContain("8443");
         expect(mockFetch).not.toHaveBeenCalled();
         const list = await request(app).get("/api/toolpacks");
         expect(
           JSON.stringify(list.body.payload ?? {}).includes("customer_intel")
         ).toBe(false);
+      }
+    );
+
+    // #1275 review: the runtime URL isn't fetched at registration, so an
+    // unreachable private literal there is refused before anything is stored.
+    it.each(["schema", "runtime", "metadata"] as const)(
+      "refuses a %s URL naming an unlisted private address with 400, fetching and storing nothing (#1275)",
+      async (key) => {
+        const res = await request(app)
+          .post("/api/toolpacks")
+          .send({
+            ...VALID_REGISTER_BODY,
+            endpoints: {
+              ...VALID_REGISTER_BODY.endpoints,
+              [key]: "https://10.0.0.5/" + key,
+            },
+          });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.TOOLPACK_URL_PRIVATE_HOST);
+        expect(res.body.message).toContain(
+          "Whoever runs this install can allow this host."
+        );
+        expect(mockFetch).not.toHaveBeenCalled();
       }
     );
 

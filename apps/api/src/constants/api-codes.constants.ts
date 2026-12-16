@@ -64,6 +64,10 @@ export enum ApiCode {
    *  disagrees with CONNECTOR_TYPES (the setting changed without
    *  db:upgrade / db:seed). Logged at fatal; the process exits non-zero. */
   CONNECTOR_TYPES_OUT_OF_SYNC = "CONNECTOR_TYPES_OUT_OF_SYNC",
+  /** Boot-time guard (#1275): OUTBOUND_ALLOWED_PRIVATE_HOSTS has an entry
+   *  that doesn't parse or lies outside private address space. Logged at
+   *  fatal; the process exits non-zero. */
+  OUTBOUND_ALLOWLIST_CONFIG_INVALID = "OUTBOUND_ALLOWLIST_CONFIG_INVALID",
   /** Boot-time AI model guard (#1172, #1176): the connections, catalog,
    *  role overrides, BYO policy or caching setting are invalid. Logged at fatal; the process
    *  exits non-zero. No HTTP surface. */
@@ -510,7 +514,7 @@ export enum ApiCode {
   TOOLPACK_CAPABILITY_INVALID = "TOOLPACK_CAPABILITY_INVALID",
   TOOLPACK_URL_NOT_HTTPS = "TOOLPACK_URL_NOT_HTTPS",
   TOOLPACK_URL_PRIVATE_HOST = "TOOLPACK_URL_PRIVATE_HOST",
-  /** #1163: a toolpack URL on a port other than 80 or 443. */
+  /** #1163: a toolpack URL on a port that isn't 80, 443 or one the install's private-host allow-list names. */
   TOOLPACK_URL_PORT_NOT_ALLOWED = "TOOLPACK_URL_PORT_NOT_ALLOWED",
   TOOLPACK_RUNTIME_TOO_LARGE = "TOOLPACK_RUNTIME_TOO_LARGE",
   TOOLPACK_RUNTIME_INVALID = "TOOLPACK_RUNTIME_INVALID",
@@ -794,7 +798,7 @@ export enum ApiCode {
    * `details.reason` says which. 502, never retried.
    */
   REST_API_URL_BLOCKED = "REST_API_URL_BLOCKED",
-  /** #1163: a REST base URL on a port other than 80 or 443. */
+  /** #1163: a REST base URL on a port that isn't 80, 443 or one the install's private-host allow-list names. */
   REST_API_URL_PORT_NOT_ALLOWED = "REST_API_URL_PORT_NOT_ALLOWED",
   /** Response body isn't valid JSON. */
   REST_API_INVALID_JSON = "REST_API_INVALID_JSON",

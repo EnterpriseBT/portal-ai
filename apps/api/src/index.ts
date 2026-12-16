@@ -37,6 +37,7 @@ import {
   ConnectorTypesConfig,
   assertOfferedTypesConfigured,
 } from "./config/connector-types.config.js";
+import { OutboundAllowlist } from "./config/outbound-allowlist.config.js";
 import { ConnectorTypePolicy } from "./services/connector-type-policy.service.js";
 import { assertEmailConfig } from "./config/email.config.js";
 import { classifyEmailError } from "./services/mailer.service.js";
@@ -122,6 +123,22 @@ async function start() {
     logger.fatal(
       { err, code: ApiCode.CONNECTOR_TYPES_CONFIG_INVALID },
       "Connector types config is invalid — refusing to start"
+    );
+    process.exit(1);
+  }
+
+  // #1275: a malformed or too-broad private-host entry refuses boot, so a
+  // typo never opens more of the network than the operator meant.
+  try {
+    const entries = OutboundAllowlist.entries();
+    logger.info(
+      { outboundAllowedPrivateHosts: entries.map((e) => e.raw) },
+      "Outbound private-host allow-list resolved"
+    );
+  } catch (err) {
+    logger.fatal(
+      { err, code: ApiCode.OUTBOUND_ALLOWLIST_CONFIG_INVALID },
+      "Outbound private-host allow-list is invalid — refusing to start"
     );
     process.exit(1);
   }
