@@ -251,7 +251,7 @@ describe("probe-endpoint-draft / preview-endpoint-page — port rule (#1163)", (
         .send({ ...validBody, baseUrl: "https://api.example.com:8443" });
       expect(res.status).toBe(400);
       expect(res.body.code).toBe("REST_API_URL_PORT_NOT_ALLOWED");
-      expect(res.body.message).toMatch(/80 and 443/);
+      expect(res.body.message).toMatch(/Port 8443 isn't allowed/);
       expect(fetchSpy).not.toHaveBeenCalled();
     }
   );

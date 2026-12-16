@@ -194,6 +194,8 @@ describe("BasicsStepUI — accessibility", () => {
 describe("BasicsStepUI — base URL port hint (#1163)", () => {
   it("says only ports 80 and 443 are allowed, until a field error replaces it", () => {
     render(<BasicsStepUI {...makeProps()} />);
-    expect(screen.getByText("Port 80 or 443 only.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Port 80 or 443, unless this install allows another.")
+    ).toBeInTheDocument();
   });
 });

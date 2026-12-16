@@ -8,7 +8,7 @@
  */
 import type { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "../services/http.service.js";
-import { disallowedPort } from "./guarded-fetch.util.js";
+import { disallowedPort, unreachableLiteral } from "./guarded-fetch.util.js";
 
 /** #1275: where a refused host or port can be opened, on every install. */
 export const ALLOWLIST_HINT = "Whoever runs this install can allow this host.";
@@ -28,5 +28,27 @@ export function assertAllowedPort(raw: string, code: ApiCode): void {
     code,
     `Port ${port} isn't allowed for ${raw}.${HINT}`,
     { url: raw, port }
+  );
+}
+
+/**
+ * #1275 review: the form-time half of the address check for an IP literal.
+ * A submitted URL naming a private or always-refused address the install's
+ * allow-list doesn't cover is a 400, before any request or write; a
+ * hostname is left to the connect-time check.
+ */
+export function assertReachableLiteral(raw: string, code: ApiCode): void {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return;
+  }
+  if (!unreachableLiteral(url)) return;
+  throw new ApiError(
+    400,
+    code,
+    `${raw} names an address that isn't public.${HINT}`,
+    { url: raw }
   );
 }

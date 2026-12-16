@@ -492,16 +492,43 @@ function assertHopAllowed(raw: string): {
   const host = normalizeHost(parsed.hostname);
   const port = effectivePort(parsed);
   const candidates = candidateEntries(host, port, OutboundAllowlist.entries());
-  if (ipaddr.isValid(host)) {
-    const literal = literalAddress(host);
-    const allowed =
-      !isAlwaysRefused(host) &&
-      (isAllowedIp(host, environment.NODE_ENV !== "production") ||
-        (literal !== null &&
-          candidates.some((e) => rangeEntryContains(e, literal))));
-    if (!allowed) throw new OutboundFetchBlockedError("private-address", raw);
+  if (literalRefused(host, candidates)) {
+    throw new OutboundFetchBlockedError("private-address", raw);
   }
   return { host, port, candidates };
+}
+
+/**
+ * Whether `host`, when it's an IP literal, may not be reached: it's
+ * always-refused, or neither allowed as an address (public, or loopback
+ * outside production) nor inside a candidate range entry (#1275). A
+ * hostname is `false` here; its addresses are checked at connect time.
+ */
+function literalRefused(
+  host: string,
+  candidates: readonly PrivateHostEntry[]
+): boolean {
+  if (!ipaddr.isValid(host)) return false;
+  if (isAlwaysRefused(host)) return true;
+  if (isAllowedIp(host, environment.NODE_ENV !== "production")) return false;
+  const literal = literalAddress(host);
+  return !(
+    literal !== null && candidates.some((e) => rangeEntryContains(e, literal))
+  );
+}
+
+/**
+ * #1275 review: whether `url` names an IP literal the guard would refuse at
+ * its first hop. The save-time half of the address check, for a URL that
+ * isn't fetched when it's saved (a toolpack's runtime URL). `false` for an
+ * unparseable URL or a hostname, which resolve only when a request is made.
+ */
+export function unreachableLiteral(url: URL): boolean {
+  const host = normalizeHost(url.hostname);
+  return literalRefused(
+    host,
+    candidateEntries(host, effectivePort(url), OutboundAllowlist.entries())
+  );
 }
 
 /** Fetch's method rules for a followed redirect. */
