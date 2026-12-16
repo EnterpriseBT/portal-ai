@@ -614,9 +614,10 @@ export const PACK_PROMPT_SECTIONS: Record<
         "**Discover ids before you change anything.** Ids, slugs, and userIds are " +
           "not guessable — call `policy_list`, `role_list`, `group_list`, " +
           "`grant_list`, or `member_list` first to find the target's id (or a " +
-          "role's `slug`, or a person's `userId`), then act. To act on a person " +
-          "(assign roles/groups, share with a specific user), resolve their " +
-          "email/name to a `userId` with `member_list`. Never invent an id."
+          "role's `slug`, or a person's `userId`), then act. To assign roles " +
+          "or groups, resolve a person's email/name to a `userId` with " +
+          "`member_list`; to share, find the grantee with " +
+          "`share_grantee_search`. Never invent an id."
       );
       lines.push("");
       // #1232: the set-semantics rule (read the current set, send the whole
@@ -727,10 +728,10 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
-        "To share with a person, resolve their name or email to a `userId` " +
-          'with `member_list`, then share with { "type": "user", "userId": … }. ' +
-          'If several members match, ask which one. "The org" or "the ' +
-          'team" is { "type": "team" }. Never guess a `userId`.'
+        "To share, find the person, group or role with " +
+          "`share_grantee_search` and pass its `grantee`. " +
+          'If several match, ask which one. "The org" or "the ' +
+          'team" is { "type": "team" }. Never guess an id.'
       );
       lines.push("");
       // #1232: attaching (same-turn querying, stationId, permission) is

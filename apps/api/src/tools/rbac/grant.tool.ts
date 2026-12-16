@@ -32,7 +32,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
   slug = "grant_share";
   name = "grant_share";
   description =
-    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.";
+    "Shares a station, pin, or curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.";
 
   get schema() {
     return ShareInput;

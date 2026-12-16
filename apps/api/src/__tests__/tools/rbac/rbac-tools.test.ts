@@ -51,9 +51,9 @@ jest.unstable_mockModule("../../../tools/control-plane-labels.util.js", () => ({
     resource: async (_org: string, _type: string, id: string) => ({
       label: id,
     }),
-    principal: async (_org: string, _type: string, id: string) => ({
-      entity: "member",
-      label: id,
+    principal: async (_ctx: unknown, type: string, id: string) => ({
+      entity: type === "user" ? "member" : type,
+      label: `${type}:${id}`,
     }),
     grant: async () => null,
     invitationEmail: async () => "alice@example.com",
@@ -283,6 +283,26 @@ describe("rbac_management tools (#629)", () => {
       grant: { id: "g_1", principalLabel: "The team" },
     });
   });
+
+  it.each([
+    [{ type: "group" as const, groupId: "g-9" }, "g-9", "group"],
+    [{ type: "role" as const, roleId: "r-9" }, "r-9", "role"],
+  ])(
+    "#845: a share with %j names the group or role on the card",
+    async (grantee, principalId, entity) => {
+      grantShare.mockResolvedValue({
+        grant: { id: "g_2", principalId, principalLabel: "Finance" },
+        replaced: null,
+      });
+      const r = (await exec(new GrantShareTool().build(ctx), {
+        resourceType: "curated_view",
+        resourceId: "cv_1",
+        grantee,
+        access: "read",
+      })) as { target: unknown };
+      expect(r.target).toEqual({ entity, label: "Finance" });
+    }
+  );
 
   it("member_list routes to SeatService.listMembers and returns the roster", async () => {
     listMembers.mockResolvedValue([

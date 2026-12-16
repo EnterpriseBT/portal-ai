@@ -61,7 +61,8 @@ export async function runRbac<T>(
 
 /**
  * How a change card names the whole team as a share's grantee: "Shared view X
- * with the team". A share's role principal is always the team (#1156).
+ * with the team". The base member role's principal is the team (#1156);
+ * another role is named as itself (#845).
  */
 export const TEAM_TARGET = { entity: "the team" } as const;
 
