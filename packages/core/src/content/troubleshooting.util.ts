@@ -78,8 +78,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A group or role isn't offered when I share",
     cause:
-      "The Share dialog offers only the groups and roles you have permission to read. Everyone can read every group and role by default, but a policy can deny reading a particular one, which hides it from you everywhere, including its members. A group or role that was deleted isn't offered either.",
-    fix: "Check the name in Settings → Access. If it's there for others but not for you, ask for permission to read that group or role. A share someone else made to it still shows in the Share dialog's list as a hidden group or role, and you can still revoke it if you can share the item.",
+      "The Share dialog offers only the groups and roles you have permission to read. Everyone can read every group and role by default, but a policy can deny reading a particular one, which hides it from you everywhere: the Share dialog, Settings → Access and member lists. A group or role that was deleted isn't offered either.",
+    fix: "Ask whoever manages access in your organization whether the group or role exists, and for permission to read it if a policy hides it from you. A share someone else made to it still shows in the Share dialog's list as a hidden group or role, and you can still revoke it if you can share the item.",
     related: [
       { surface: "faq", title: "Can I share with a group or a role?" },
       { surface: "glossary", title: "Group" },
