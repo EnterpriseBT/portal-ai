@@ -324,6 +324,22 @@ describe("ShareDialogUI (#621)", () => {
     expect(onShare).toHaveBeenCalledWith({ type: "team" }, "read", ["v-1"]);
   });
 
+  it("#845 adversarial: views that load after an empty list are preselected", async () => {
+    const onShare = jest.fn();
+    const { rerender } = render(
+      <ShareDialogUI {...baseProps} attachedViews={[]} onShare={onShare} />
+    );
+    rerender(
+      <ShareDialogUI
+        {...baseProps}
+        attachedViews={[{ id: "v-1", label: "NE Accounts" }]}
+        onShare={onShare}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(onShare).toHaveBeenCalledWith({ type: "team" }, "read", ["v-1"]);
+  });
+
   it("#845 smoke: the team's share carries no Role caption", () => {
     const grants: GrantView[] = [
       {

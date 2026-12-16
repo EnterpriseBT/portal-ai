@@ -145,8 +145,10 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
     wasOpen.current = open;
   }, [open]);
   // Preselect the attached views once per opening, when they first arrive.
+  // The container passes [] while its views query loads, so an empty list
+  // doesn't count as arrived (a station with none has nothing to preselect).
   React.useEffect(() => {
-    if (open && !viewsSeeded.current && attachedViews) {
+    if (open && !viewsSeeded.current && attachedViews?.length) {
       viewsSeeded.current = true;
       setSelectedViewIds(new Set(attachedViews.map((v) => v.id)));
     }
