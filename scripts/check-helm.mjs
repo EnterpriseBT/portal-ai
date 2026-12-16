@@ -118,6 +118,33 @@ const rejectScenarios = [
       /offers microsoft-excel, but secrets\.MICROSOFT_OAUTH_CLIENT_SECRET is not set/,
   },
   {
+    // #1275: one source for the list, so the egress NetworkPolicy can't open
+    // different ports from the ones the API allows.
+    name: "the private-host list in config (#1275)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set",
+      "config.OUTBOUND_ALLOWED_PRIVATE_HOSTS=10.0.0.0/8",
+    ],
+    error:
+      /set outbound\.allowedPrivateHosts, not config\.OUTBOUND_ALLOWED_PRIVATE_HOSTS/,
+  },
+  {
+    name: "a non-string private-host entry (#1275)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      "--set-json",
+      "outbound.allowedPrivateHosts=[8443]",
+    ],
+    error: /allowedPrivateHosts|string/,
+  },
+  {
     // #1362 review: config renders into a ConfigMap, so an OAuth secret there
     // would be readable by anyone who can read ConfigMaps.
     name: "an OAuth secret in config (#1362)",
@@ -635,6 +662,72 @@ function egressPolicy(out) {
 const EGRESS_ON = ["--set", "networkPolicy.egress.enabled=true"];
 
 const scenarios = [
+  {
+    name: "no private-host list by default (#1275)",
+    args: ["template", "p", CHART, ...IMAGE_ARGS, ...EGRESS_ON],
+    assertions: [
+      [
+        "renders no OUTBOUND_ALLOWED_PRIVATE_HOSTS",
+        (out) =>
+          configValues(out, "OUTBOUND_ALLOWED_PRIVATE_HOSTS").length === 0 &&
+          hookConfigValues(out, "OUTBOUND_ALLOWED_PRIVATE_HOSTS").length === 0,
+      ],
+    ],
+  },
+  {
+    name: "a private-host list and its egress rules (#1275)",
+    args: [
+      "template",
+      "p",
+      CHART,
+      ...IMAGE_ARGS,
+      ...EGRESS_ON,
+      "--set-json",
+      'outbound.allowedPrivateHosts=["erp.corp.internal:8443","10.20.0.0/16:8443","10.20.0.5:*","[fd12:3456::/48]:9000","10.30.0.0/16","192.168.1.0/24:443"]',
+    ],
+    assertions: [
+      [
+        "renders the list into both ConfigMaps",
+        (out) =>
+          [
+            configValues(out, "OUTBOUND_ALLOWED_PRIVATE_HOSTS").join(),
+            hookConfigValues(out, "OUTBOUND_ALLOWED_PRIVATE_HOSTS").join(),
+          ].every(
+            (v) =>
+              v ===
+              "erp.corp.internal:8443,10.20.0.0/16:8443,10.20.0.5:*,[fd12:3456::/48]:9000,10.30.0.0/16,192.168.1.0/24:443"
+          ),
+      ],
+      [
+        "an IPv4 range on its port",
+        (out) =>
+          egressPolicy(out).includes(
+            "- to: - ipBlock: cidr: 10.20.0.0/16 ports: - protocol: TCP port: 8443"
+          ),
+      ],
+      [
+        "a bare address on any port, as /32 with no ports",
+        (out) =>
+          / - to: - ipBlock: cidr: 10\.20\.0\.5\/32 (?!ports)/.test(
+            egressPolicy(out)
+          ),
+      ],
+      [
+        "an IPv6 range on its port",
+        (out) =>
+          egressPolicy(out).includes(
+            "- to: - ipBlock: cidr: fd12:3456::/48 ports: - protocol: TCP port: 9000"
+          ),
+      ],
+      [
+        "nothing for a hostname, a default-port range or 443",
+        (out) =>
+          !/erp\.corp\.internal|10\.30\.0\.0|192\.168\.1\.0/.test(
+            egressPolicy(out)
+          ),
+      ],
+    ],
+  },
   {
     name: "egress NetworkPolicy off by default (#1163)",
     args: ["template", "p", CHART, ...IMAGE_ARGS],

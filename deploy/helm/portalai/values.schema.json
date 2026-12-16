@@ -49,6 +49,17 @@
         }
       }
     },
+    "outbound": {
+      "type": "object",
+      "description": "#1275: private hosts org-supplied URLs may reach: hostnames or private ranges, each with an optional port (none = 80 and 443, * = any). The API validates every entry at boot.",
+      "additionalProperties": false,
+      "properties": {
+        "allowedPrivateHosts": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "secrets": { "type": "object" },
     "existingSecret": { "type": "string" },
     "email": {

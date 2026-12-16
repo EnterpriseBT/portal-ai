@@ -315,6 +315,50 @@ app's own DATABASE_URL. Call with the root context; `name` is fixed.
 {{/*
 #1163: one egress rule to an external service's port, anywhere.
 */}}
+{{/*
+#1275: the private-host list has one source, so the egress NetworkPolicy
+can't open different ports from the ones the API allows.
+*/}}
+{{- define "portalai.assertOutboundConfig" -}}
+{{- if hasKey (.Values.config | default dict) "OUTBOUND_ALLOWED_PRIVATE_HOSTS" }}
+{{- fail "set outbound.allowedPrivateHosts, not config.OUTBOUND_ALLOWED_PRIVATE_HOSTS: the egress NetworkPolicy reads the list from there" }}
+{{- end }}
+{{- end -}}
+
+{{/*
+#1275: an egress rule for each outbound.allowedPrivateHosts range entry on a
+port other than 80 and 443 (those are open anywhere already): its range on
+that port, or every port for `*`. A bare address is its /32 or /128.
+Hostname entries render nothing (a NetworkPolicy can't name a host); the
+API validates every entry at boot.
+*/}}
+{{- define "portalai.allowlistEgress" -}}
+{{- $v6 := "^\\[([^\\]]+)\\](?::(\\*|[0-9]+))?$" }}
+{{- $v4 := "^([0-9]{1,3}(?:\\.[0-9]{1,3}){3}(?:/[0-9]{1,2})?)(?::(\\*|[0-9]+))?$" }}
+{{- range .Values.outbound.allowedPrivateHosts }}
+{{- $entry := trim . }}
+{{- $re := "" }}{{- $host := "/32" }}
+{{- if regexMatch $v6 $entry }}{{- $re = $v6 }}{{- $host = "/128" }}
+{{- else if regexMatch $v4 $entry }}{{- $re = $v4 }}
+{{- end }}
+{{- if $re }}
+{{- $cidr := regexReplaceAll $re $entry "${1}" }}
+{{- if not (contains "/" $cidr) }}{{- $cidr = printf "%s%s" $cidr $host }}{{- end }}
+{{- $port := regexReplaceAll $re $entry "${2}" }}
+{{- if and $port (not (has $port (list "80" "443"))) }}
+- to:
+    - ipBlock:
+        cidr: {{ $cidr }}
+{{- if ne $port "*" }}
+  ports:
+    - protocol: TCP
+      port: {{ int $port }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
 {{- define "portalai.egressToPort" -}}
 - to:
     - ipBlock:

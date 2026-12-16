@@ -43,6 +43,11 @@ UPLOAD_S3_FORCE_PATH_STYLE: {{ if .Values.objectStorage.enabled }}"true"{{ else 
 {{- if $connectorTypes }}
 CONNECTOR_TYPES: {{ $connectorTypes | quote }}
 {{- end }}
+# Private hosts REST connections and webhook toolpacks may reach (#1275).
+{{- include "portalai.assertOutboundConfig" . }}
+{{- with .Values.outbound.allowedPrivateHosts }}
+OUTBOUND_ALLOWED_PRIVATE_HOSTS: {{ join "," . | quote }}
+{{- end }}
 # The public URLs default from the ingress host, where the app and /api
 # share one origin (#889, #891). WEB_APP_URL builds invite links;
 # PUBLIC_API_BASE_URL is where webhook runtimes call back. An explicit

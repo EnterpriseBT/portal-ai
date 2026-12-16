@@ -164,6 +164,26 @@ config: {}
 connectors:
   active: []
 
+# Private hosts org-supplied URLs may reach (#1275). The API refuses REST
+# connections and webhook toolpacks that resolve to a non-public address, or
+# use a port other than 80 and 443; each entry here opens one named private
+# destination, and the guard stays on for everything else. An entry is a
+# hostname (matched exactly) or an address range inside 10/8, 172.16/12,
+# 192.168/16, 100.64/10 or fc00::/7 (IPv6 in brackets, /32 or narrower),
+# with an optional port: none means 80 and 443, * means any port.
+#   allowedPrivateHosts:
+#     - erp.corp.internal:8443
+#     - 10.20.0.0/16
+#     - "[fd12:3456::/48]:*"
+# Cloud metadata addresses stay refused whatever the list says, and a bad
+# entry refuses to start. The list is install-wide: on an install shared by
+# several organizations, every one of them can reach what it names. With the
+# egress NetworkPolicy on, a range entry's other port is opened there too; a
+# hostname entry on another port needs an extraEgress rule. Set it here, not
+# in config.
+outbound:
+  allowedPrivateHosts: []
+
 # Secret env → Secret (e.g. ENCRYPTION_KEY, ANTHROPIC_API_KEY,
 # OAUTH_STATE_SECRET). Rotating ENCRYPTION_KEY (#1181): move the old key into
 # ENCRYPTION_KEYS_PREVIOUS as JSON {"<version>": "<base64 key>"} and raise
