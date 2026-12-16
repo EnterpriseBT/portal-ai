@@ -17,6 +17,7 @@ import { PermissionGrantModelFactory } from "@portalai/core/models";
 import * as schema from "../../../db/schema/index.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { SystemUtilities } from "../../../utils/system.util.js";
+import { entityLockKey } from "../../../db/advisory-lock.util.js";
 import {
   createUser,
   createOrganization,
@@ -68,6 +69,7 @@ describe("sharing with groups and roles (#845)", () => {
   afterEach(async () => {
     await new Promise((r) => setTimeout(r, 150)); // let fail-open audits land
     await teardownOrg(db);
+    await db.delete(schema.tiers).where(eq(schema.tiers.createdBy, "GR_TEST"));
   });
   afterAll(async () => {
     await connection.end();
@@ -603,6 +605,248 @@ describe("sharing with groups and roles (#845)", () => {
     expect(byPrincipal[`role:sysrole:${fx.orgId}:member`]).toBe("The team");
     expect(byPrincipal["group:deleted-group"]).toBe("Removed group");
     expect(byPrincipal[`user:${fx.outsider.id}`]).toBeDefined();
+  });
+
+  /** Group and role authoring needs the custom-RBAC entitlement. */
+  async function entitle(orgId: string) {
+    const slug = `gr-tier-${generateId()}`;
+    await db.insert(schema.tiers).values({
+      id: generateId(),
+      created: Date.now(),
+      createdBy: "GR_TEST",
+      slug,
+      displayName: "GR Test Tier",
+      customRbac: true,
+    } as never);
+    await db
+      .update(schema.organizations)
+      .set({ tier: slug })
+      .where(eq(schema.organizations.id, orgId));
+  }
+
+  const grantsNaming = (orgId: string, principalId: string) =>
+    db
+      .select()
+      .from(schema.permissionGrants)
+      .where(
+        and(
+          eq(schema.permissionGrants.organizationId, orgId),
+          eq(schema.permissionGrants.principalId, principalId)
+        )
+      );
+
+  describe("deleting a group or role removes its shares", () => {
+    it("a group delete clears its grants, so the share list no longer shows it", async () => {
+      const fx = await seed();
+      await entitle(fx.orgId);
+      const station = await addStation(fx.orgId, fx.ownerId);
+      const view = await addCuratedView(fx.orgId, fx.ownerId);
+      for (const [type, id] of [
+        ["station", station],
+        ["curated_view", view],
+      ]) {
+        await owner.post("/api/grants", {
+          resourceType: type,
+          resourceId: id,
+          grantee: { type: "group", groupId: fx.groupId },
+          access: "read",
+        });
+      }
+      expect(await grantsNaming(fx.orgId, fx.groupId)).toHaveLength(2);
+
+      const del = await owner.delete(`/api/groups/${fx.groupId}`);
+      expect(del.status).toBe(200);
+      expect(await grantsNaming(fx.orgId, fx.groupId)).toHaveLength(0);
+      const list = await owner.get(
+        `/api/grants?resourceType=station&resourceId=${station}`
+      );
+      expect(list.body.payload.grants).toEqual([]);
+
+      await new Promise((r) => setTimeout(r, 150)); // the audit is fail-open
+      const [entry] = await db
+        .select()
+        .from(schema.auditLog)
+        .where(
+          and(
+            eq(schema.auditLog.organizationId, fx.orgId),
+            eq(schema.auditLog.action, "group.delete")
+          )
+        );
+      expect(entry?.metadata).toMatchObject({ grantsRemoved: 2 });
+    });
+
+    it("a custom role delete clears its grants; the team's share stays", async () => {
+      const fx = await seed();
+      await entitle(fx.orgId);
+      const station = await addStation(fx.orgId, fx.ownerId);
+      await owner.post("/api/grants", {
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "role", roleId: fx.roleId },
+        access: "read-write",
+      });
+      await owner.post("/api/grants", {
+        resourceType: "station",
+        resourceId: station,
+        grantee: { type: "team" },
+        access: "read",
+      });
+
+      const del = await owner.delete(`/api/roles/${fx.roleId}`);
+      expect(del.status).toBe(200);
+      expect(await grantsNaming(fx.orgId, fx.roleId)).toHaveLength(0);
+      const list = await owner.get(
+        `/api/grants?resourceType=station&resourceId=${station}`
+      );
+      expect(
+        (list.body.payload.grants as { principalLabel: string }[]).map(
+          (g) => g.principalLabel
+        )
+      ).toEqual(["The team"]);
+    });
+
+    it("a share waiting on a group's delete is refused once the delete commits", async () => {
+      const fx = await seed();
+      const station = await addStation(fx.orgId, fx.ownerId);
+      // A second connection plays the delete: it holds the group's principal
+      // lock, deletes the group, and commits only after the share has begun.
+      const other = postgres(process.env.DATABASE_URL as string, { max: 1 });
+      try {
+        let release!: () => void;
+        const held = new Promise<void>((r) => (release = r));
+        let locked!: () => void;
+        const isLocked = new Promise<void>((r) => (locked = r));
+        const deleting = other.begin(async (tx) => {
+          const key = entityLockKey(
+            ["grant-principal", fx.orgId, "group", fx.groupId].join(":")
+          );
+          await tx`SELECT pg_advisory_xact_lock(${key.toString()}::bigint)`;
+          await tx`UPDATE groups SET deleted = ${Date.now()} WHERE id = ${fx.groupId}`;
+          locked();
+          await held;
+        });
+        await isLocked;
+        const sharing = owner.post("/api/grants", {
+          resourceType: "station",
+          resourceId: station,
+          grantee: { type: "group", groupId: fx.groupId },
+          access: "read",
+        });
+        const response = sharing.then((r) => r);
+        await new Promise((r) => setTimeout(r, 300));
+        release();
+        await deleting;
+        const res = await response;
+        expect(res.status).toBe(404);
+        expect(res.body.code).toBe(ApiCode.RBAC_GRANTEE_NOT_FOUND);
+        expect(await grantsNaming(fx.orgId, fx.groupId)).toHaveLength(0);
+      } finally {
+        await other.end();
+      }
+    });
+  });
+
+  describe("member lists reveal only the groups and roles a caller can read", () => {
+    async function hideFromMembers(
+      orgId: string,
+      resourceType: "group" | "role",
+      resourceId: string
+    ) {
+      const policyId = generateId();
+      await db.insert(schema.permissionPolicies).values({
+        id: policyId,
+        organizationId: orgId,
+        name: `Hide ${resourceId}`,
+        kind: "custom",
+        description: null,
+        sourcePortalId: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.permissionStatements).values({
+        id: generateId(),
+        organizationId: orgId,
+        policyId,
+        effect: "deny",
+        verb: "read",
+        resourceType,
+        resourceId,
+        condition: null,
+        ...base(SYSTEM),
+      } as never);
+      await db.insert(schema.policyAttachments).values({
+        id: generateId(),
+        organizationId: orgId,
+        policyId,
+        principalType: "role",
+        principalId: `sysrole:${orgId}:member`,
+        ...base(SYSTEM),
+      } as never);
+    }
+
+    it("by default a member reads a group's members and everyone's groups", async () => {
+      const fx = await seed();
+      const roster = await as(fx.outsider.sub).get(
+        `/api/groups/${fx.groupId}/members`
+      );
+      expect(roster.status).toBe(200);
+      const members = await as(fx.outsider.sub).get(
+        "/api/organization/members"
+      );
+      const row = (
+        members.body.payload.members as {
+          userId: string;
+          groupIds: string[];
+          roleSlugs: string[];
+        }[]
+      ).find((m) => m.userId === fx.inGroup.id);
+      expect(row?.groupIds).toEqual([fx.groupId]);
+      const holder = (
+        members.body.payload.members as {
+          userId: string;
+          roleSlugs: string[];
+        }[]
+      ).find((m) => m.userId === fx.withRole.id);
+      expect(holder?.roleSlugs).toEqual(
+        expect.arrayContaining(["finance-lead"])
+      );
+    });
+
+    it("a denied group's members answer 404 and it leaves every member's groupIds", async () => {
+      const fx = await seed();
+      await hideFromMembers(fx.orgId, "group", fx.groupId);
+      await hideFromMembers(fx.orgId, "role", fx.roleId);
+
+      const roster = await as(fx.outsider.sub).get(
+        `/api/groups/${fx.groupId}/members`
+      );
+      expect(roster.status).toBe(404);
+      const missing = await as(fx.outsider.sub).get(`/api/groups/nope/members`);
+      expect(roster.body.code).toBe(missing.body.code);
+
+      const members = await as(fx.outsider.sub).get(
+        "/api/organization/members"
+      );
+      const rows = members.body.payload.members as {
+        userId: string;
+        groupIds: string[];
+        roleSlugs: string[];
+      }[];
+      expect(rows.find((m) => m.userId === fx.inGroup.id)?.groupIds).toEqual(
+        []
+      );
+      const holder = rows.find((m) => m.userId === fx.withRole.id);
+      expect(holder?.roleSlugs).not.toContain("finance-lead");
+
+      // The owner still sees both.
+      const ownerView = await owner.get("/api/organization/members");
+      const ownerRow = (
+        ownerView.body.payload.members as {
+          userId: string;
+          groupIds: string[];
+        }[]
+      ).find((m) => m.userId === fx.inGroup.id);
+      expect(ownerRow?.groupIds).toEqual([fx.groupId]);
+    });
   });
 
   describe("an unusable group or role is refused like a missing one", () => {

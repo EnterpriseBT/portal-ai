@@ -23,6 +23,7 @@ import {
 import { EntitlementService } from "./entitlement.service.js";
 import { RbacPolicyRefsService } from "./rbac-policy-refs.service.js";
 import { AuditService } from "./audit.service.js";
+import { GrantService } from "./grant.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { RoleSelect } from "../db/schema/zod.js";
@@ -329,7 +330,24 @@ export class RoleService {
     const role = await RoleService.load(caller, id);
     RoleService.assertMutable(role);
 
+    // #845: the role's shares go with it, under the principal lock a share
+    // takes, so a share can't land after they are cleared.
+    let grantsRemoved = 0;
     await DbService.transaction(async (tx) => {
+      await GrantService.lockPrincipal(
+        tx,
+        caller.organizationId,
+        "role",
+        id,
+        "exclusive"
+      );
+      grantsRemoved =
+        await DbService.repository.permissionGrants.hardDeleteByPrincipal(
+          caller.organizationId,
+          "role",
+          id,
+          tx
+        );
       await DbService.repository.policyAttachments.softDeleteByPrincipal(
         "role",
         id,
@@ -352,7 +370,7 @@ export class RoleService {
       targetId: id,
       sourceIp: audit.sourceIp,
       userAgent: audit.userAgent,
-      metadata: { name: role.name },
+      metadata: { name: role.name, grantsRemoved },
     });
     return { id, name: role.name };
   }

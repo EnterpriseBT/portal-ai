@@ -228,7 +228,37 @@ export class SeatService {
     // rule: invite/remove/role changes stay capability-gated on their own
     // routes). `getApplicationMetadata` already proved the caller belongs to
     // `caller.organizationId`, which is the boundary here.
-    return SeatService.loadMembers(caller.organizationId);
+    const members = await SeatService.loadMembers(caller.organizationId);
+    return SeatService.readableGroupsAndRoles(caller, members);
+  }
+
+  /**
+   * #845: a member list names only the groups and roles the caller can read,
+   * so `deny read group:<id>` hides a group's membership as well as its name.
+   * The base member role is the team, which everyone knows, and always stays.
+   */
+  static async readableGroupsAndRoles(
+    caller: PermissionContext,
+    members: Member[]
+  ): Promise<Member[]> {
+    const set = await PermissionService.loadSet(caller);
+    const orgRoles = await DbService.repository.roles.findByOrganizationId(
+      caller.organizationId
+    );
+    const idBySlug = new Map(orgRoles.map((r) => [r.slug, r.id]));
+    const readableRole = (slug: string) => {
+      if (slug === "member") return true;
+      const id = idBySlug.get(slug);
+      return !!id && set.can("resource.read", { type: "role", id });
+    };
+    const readableGroup = (id: string) =>
+      set.can("resource.read", { type: "group", id });
+    return members.map((m) => ({
+      ...m,
+      roles: m.roles.filter(readableRole),
+      roleSlugs: m.roleSlugs.filter(readableRole),
+      groupIds: m.groupIds.filter(readableGroup),
+    }));
   }
 
   /**

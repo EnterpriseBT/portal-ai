@@ -20,6 +20,7 @@ import {
 import { EntitlementService } from "./entitlement.service.js";
 import { RbacPolicyRefsService } from "./rbac-policy-refs.service.js";
 import { AuditService } from "./audit.service.js";
+import { GrantService } from "./grant.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { GroupSelect } from "../db/schema/zod.js";
@@ -44,9 +45,13 @@ export class GroupService {
   ): Promise<GroupSelect> {
     const group = await DbService.repository.groups.findById(id);
     if (!group || group.organizationId !== caller.organizationId) {
-      throw new ApiError(404, ApiCode.GROUP_NOT_FOUND, "Group not found");
+      throw GroupService.notFound();
     }
     return group;
+  }
+
+  private static notFound(): ApiError {
+    return new ApiError(404, ApiCode.GROUP_NOT_FOUND, "Group not found");
   }
 
   private static async assertNameFree(
@@ -158,6 +163,12 @@ export class GroupService {
     id: string
   ): Promise<string[]> {
     const group = await GroupService.load(caller, id);
+    // #845: a group the caller can't read (`deny read group:<id>`) is absent,
+    // its members included.
+    const set = await PermissionService.loadSet(caller);
+    if (!set.can("resource.read", { type: "group", id: group.id })) {
+      throw GroupService.notFound();
+    }
     return DbService.repository.userGroups.findUserIdsByGroup(group.id);
   }
 
@@ -301,7 +312,24 @@ export class GroupService {
     await GroupService.gate(caller);
     const group = await GroupService.load(caller, id);
 
+    // #845: the group's shares go with it, under the principal lock a share
+    // takes, so a share can't land after they are cleared.
+    let grantsRemoved = 0;
     await DbService.transaction(async (tx) => {
+      await GrantService.lockPrincipal(
+        tx,
+        caller.organizationId,
+        "group",
+        id,
+        "exclusive"
+      );
+      grantsRemoved =
+        await DbService.repository.permissionGrants.hardDeleteByPrincipal(
+          caller.organizationId,
+          "group",
+          id,
+          tx
+        );
       await DbService.repository.userGroups.softDeleteByGroup(
         id,
         caller.userId,
@@ -324,7 +352,7 @@ export class GroupService {
       targetId: id,
       sourceIp: audit.sourceIp,
       userAgent: audit.userAgent,
-      metadata: { name: group.name },
+      metadata: { name: group.name, grantsRemoved },
     });
     return { id, name: group.name };
   }
