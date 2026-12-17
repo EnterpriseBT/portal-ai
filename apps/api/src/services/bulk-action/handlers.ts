@@ -12,6 +12,7 @@ import {
 import { RecordBatchWriteService } from "../record-batch-write.service.js";
 import { SeatService, type SeatAuditContext } from "../seat.service.js";
 import { assertWriteCapability } from "../../utils/resolve-capabilities.util.js";
+import type { DbClient } from "../../db/repositories/base.repository.js";
 
 export interface BulkSkip {
   id: string;
@@ -31,6 +32,13 @@ export interface BulkHandlerContext {
   caller: PermissionContext;
   jobId: string;
   auditCtx: SeatAuditContext;
+  /**
+   * Saves the job's checkpoint for this batch. A record handler calls it in
+   * the batch's own transaction, so the batch and its counts commit together
+   * and a retry never re-counts or loses a batch. A handler that doesn't call
+   * it (a seat row, a batch skipped whole) leaves the save to the runner.
+   */
+  checkpoint?: (tx: DbClient, applied: BatchApplied) => Promise<void>;
 }
 
 export type BulkActionHandler = (
@@ -98,23 +106,26 @@ const recordHandler =
         skipped: ids.map((id) => skip(id, e)),
       };
     }
-    const out = await DbService.transaction((tx) =>
-      write(tx, {
+    const applied = await DbService.transaction(async (tx) => {
+      const out = await write(tx, {
         connectorEntityId,
         ids,
         userId: ctx.caller.userId,
         input,
-      })
-    );
+      });
+      const batch: BatchApplied = {
+        succeeded: out.done,
+        invalid: out.invalid,
+        skipped: notFound(out.missing),
+      };
+      await ctx.checkpoint?.(tx, batch);
+      return batch;
+    });
     // After the commit, so a count read can't cache the old total (#1232).
     if (opts.invalidateAfterCommit) {
       await EntityRecordCountCache.invalidate(connectorEntityId);
     }
-    return {
-      succeeded: out.done,
-      invalid: out.invalid,
-      skipped: notFound(out.missing),
-    };
+    return applied;
   };
 
 /** A seat action, one row at a time through its single-row method. */

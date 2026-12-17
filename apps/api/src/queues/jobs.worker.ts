@@ -64,6 +64,21 @@ const getDbService = async () => {
  * empty reason, which is its own debugging dead end. Points at
  * `partialFailures`, which carries the per-row cause.
  */
+/**
+ * #1304: how a job's terminal status is written. A `bulk_action` can be
+ * cancelled while it runs and stops at its next batch: the guarded write
+ * keeps the user's `cancelled` instead of overwriting it with `completed`.
+ * Every other type keeps the unconditional write it has always had.
+ */
+type JobEvents = Awaited<ReturnType<typeof getJobEventsService>>;
+function terminalTransition(events: JobEvents, type: JobType) {
+  return type === "bulk_action"
+    ? async (...args: Parameters<JobEvents["transitionIfNonTerminal"]>) => {
+        await events.transitionIfNonTerminal(...args);
+      }
+    : events.transition.bind(events);
+}
+
 function totalFailureMessage(result: unknown): string {
   const failed = (result as { recordsFailed?: unknown } | null)?.recordsFailed;
   const count = typeof failed === "number" ? failed : 0;
@@ -243,7 +258,7 @@ export const createJobsWorker = (
         // job types are unaffected and a future batch type is covered without
         // registering anything here.
         const outcome = classifyBatchOutcome(result);
-        await JobEventsService.transition(jobId, outcome, {
+        await terminalTransition(JobEventsService, type)(jobId, outcome, {
           progress: 100,
           // The result is persisted on BOTH outcomes: a failed batch's
           // `partialFailures` is the only record of WHY each row failed, and
@@ -289,7 +304,13 @@ export const createJobsWorker = (
             ? "Job failed — retry budget spent"
             : "Job attempt failed — retrying"
         );
-        await JobEventsService.transition(jobId, status, { error: message });
+        await (
+          status === "failed"
+            ? terminalTransition(JobEventsService, type)
+            : JobEventsService.transition.bind(JobEventsService)
+        )(jobId, status, {
+          error: message,
+        });
         // The hook releases the portal's chat-input lock and posts the
         // assistant message, so it is genuinely terminal-only — firing it on
         // an attempt that is about to retry would unlock the input mid-run.
