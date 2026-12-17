@@ -39,7 +39,7 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
   slug = "entity_record_update";
   name = "Entity Record Update Tool";
   description =
-    "Updates entity records (1–100). A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the record's entity, whoever created the record.";
+    "Updates entity records (1–100); to set the same values on more, or on every record matching a filter, use bulk_action_start. A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the record's entity, whoever created the record.";
 
   get schema() {
     return InputSchema;

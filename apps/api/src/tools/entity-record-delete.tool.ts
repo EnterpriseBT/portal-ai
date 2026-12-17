@@ -31,7 +31,7 @@ export class EntityRecordDeleteTool extends Tool<typeof InputSchema> {
   slug = "entity_record_delete";
   name = "Entity Record Delete Tool";
   description =
-    "Deletes entity records (1–100). Needs write permission on the record's entity, whoever created the record.";
+    "Deletes entity records (1–100); for more, or every record matching a filter, use bulk_action_start. Needs write permission on the record's entity, whoever created the record.";
 
   get schema() {
     return InputSchema;

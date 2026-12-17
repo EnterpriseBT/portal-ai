@@ -44,6 +44,8 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 
 const { app } = await import("../../../app.js");
 const { SeatService } = await import("../../../services/seat.service.js");
+const { BulkActionStartTool } =
+  await import("../../../tools/bulk-action-start.tool.js");
 
 const OWNER_SUB = "auth0|bulk-route-owner";
 const AUDIT = { sourceIp: null, userAgent: "test" };
@@ -307,5 +309,70 @@ describe("POST /api/bulk-actions (#1304)", () => {
     expect(res.status).toBe(200);
     const job = res.body.payload.job ?? res.body.payload;
     expect(job.metadata).toEqual({});
+  });
+
+  // Slice 8: bulk_action_start runs the route's service, so the agent starts
+  // the same job under the same refusals.
+  describe("the agent tool", () => {
+    type Built = {
+      execute: (input: unknown) => Promise<Record<string, unknown>>;
+    };
+    const tool = (caller: { userId: string; organizationId: string }) =>
+      new BulkActionStartTool().build(
+        "portal-x",
+        "station-x",
+        caller as never,
+        {
+          // The fixture attaches no station; scope is the tool's own unit test.
+          assertEntityInScope: async () => {},
+        }
+      ) as unknown as Built;
+
+    it("starts the route's job, recording the session", async () => {
+      await seed();
+      const ids = await f.insertRecords([{ data: { label: "A" } }]);
+      const out = await tool(owner()).execute(deleteRecords(ids));
+      expect(out).toMatchObject({
+        expectedRows: 1,
+        blockKind: "bulk-job-progress",
+      });
+      const [job] = await db
+        .select()
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, out.jobId as string));
+      expect(job).toMatchObject({ type: "bulk_action", createdBy: f.userId });
+      expect(job.lockScopes).toEqual([`entity:${f.connectorEntityId}`]);
+      expect((job.metadata as { portalId: string }).portalId).toBe("portal-x");
+    });
+
+    it("relays the lock refusal while a job holds the entity", async () => {
+      await seed();
+      const [id] = await f.insertRecords([{ data: { label: "A" } }]);
+      expect((await post(deleteRecords([id]))).status).toBe(202);
+      const out = await tool(owner()).execute(deleteRecords([id]));
+      expect(out).toMatchObject({
+        success: false,
+        code: ApiCode.ENTITY_LOCKED_BY_JOB,
+      });
+    });
+
+    it("relays a member action's missing permission", async () => {
+      await seed();
+      const memberId = await addOrgMember(db, f.organizationId);
+      const out = await tool({
+        userId: memberId,
+        organizationId: f.organizationId,
+        roles: ["member"],
+      } as never).execute({
+        actionId: "member.remove",
+        target: { kind: "member" },
+        selection: { kind: "ids", ids: [f.userId] },
+        input: {},
+      });
+      expect(out).toMatchObject({
+        success: false,
+        code: ApiCode.PERMISSION_DENIED,
+      });
+    });
   });
 });

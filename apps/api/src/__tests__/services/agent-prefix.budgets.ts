@@ -62,6 +62,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   member_invite: 1_250, // #1184 email delivery (sendEmail, emailDelivery.status), merged after the trim
   member_list: 350, // trimmed (slice 6)
   member_remove: 450, // trimmed (slice 6)
+  bulk_action_start: 3_700, // #1304: 3,323 measured; the filter expression schema is most of it
   member_set_groups: 700, // trimmed (slice 6)
   member_set_roles: 800, // trimmed (slice 6)
   npv: 500,

@@ -907,6 +907,73 @@ const HELP_PACK: BuiltinToolpackSpec = {
   ],
 };
 
+/**
+ * Starting a bulk action (#1304), shared by `entity_management` (records) and
+ * `member_management` (members and invitations): one definition, so a
+ * session with both gets a single `bulk_action_start`. It runs the service
+ * `POST /api/bulk-actions` runs, which checks the action's own permission.
+ */
+const BULK_ACTION_START_TOOL: ToolpackToolSpec = {
+  name: "bulk_action_start",
+  description:
+    "Starts a background job applying one action to many rows: delete or edit records (by ids, up to 500, or every record matching a filter), add or remove a role for members, remove members, or revoke or resend invitations. Use it for more than 100 records, a filtered set, or several members or invitations; entity_record_update/delete stay for a few named records. Confirm with the user first, stating the action and the count. It returns a jobId and a progress widget at once; rows it may not change are skipped and counted, not failed. Needs the action's own permission (write on the entity; member.role.assign, member.remove or member.invite).",
+  parameterSchema: objectSchema(
+    {
+      actionId: enumField(
+        [
+          "entity_record.delete",
+          "entity_record.edit",
+          "member.add_role",
+          "member.remove_role",
+          "member.remove",
+          "invitation.revoke",
+          "invitation.resend",
+        ],
+        "The action; each takes its own input"
+      ),
+      target: objectSchema(
+        {
+          kind: enumField(
+            ["entity_record", "member", "invitation"],
+            "What the action runs over; it must match the action"
+          ),
+          connectorEntityId: stringField(
+            "entity_record only: the entity whose records change"
+          ),
+        },
+        ["kind"]
+      ),
+      selection: objectSchema(
+        {
+          kind: enumField(
+            ["ids", "filter"],
+            "Named ids, or (records only) every record matching a filter"
+          ),
+          ids: stringArrayField(
+            "ids: 1–500 record ids, member user ids or invitation ids"
+          ),
+          filter: {
+            type: "object",
+            description:
+              "filter: a filter expression over normalizedKeys; omit for every record",
+          },
+          search: stringField("filter: a text search, as the records list's"),
+          isValid: booleanField(
+            "filter: only valid (true) or invalid (false) records"
+          ),
+        },
+        ["kind"]
+      ),
+      input: {
+        type: "object",
+        description:
+          "The action's input: edit takes { data: { normalizedKey: value } }, add/remove role { roleSlug }, resend { sendEmail }; the rest {}",
+      },
+    },
+    ["actionId", "target", "selection"]
+  ),
+};
+
 const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
   slug: "entity_management",
   name: "Entity Management",
@@ -959,7 +1026,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "entity_record_update",
       description:
-        "Updates entity records (1–100). A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the record's entity, whoever created the record.",
+        "Updates entity records (1–100); to set the same values on more, or on every record matching a filter, use bulk_action_start. A geometry field takes a GeoJSON geometry or null; anything else fails the whole call. Needs write permission on the record's entity, whoever created the record.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -987,7 +1054,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "entity_record_delete",
       description:
-        "Deletes entity records (1–100). Needs write permission on the record's entity, whoever created the record.",
+        "Deletes entity records (1–100); for more, or every record matching a filter, use bulk_action_start. Needs write permission on the record's entity, whoever created the record.",
       parameterSchema: objectSchema(
         {
           items: {
@@ -1198,6 +1265,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
         ["sourceConnectorEntityId", "expression", "keyField"]
       ),
     },
+    BULK_ACTION_START_TOOL,
   ],
 };
 
@@ -2044,6 +2112,7 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
         "Returns the organization's seat usage: used (members plus pending invitations) and max (the plan's limit; null means unlimited).",
       parameterSchema: objectSchema({}),
     },
+    BULK_ACTION_START_TOOL,
   ],
 };
 
@@ -2453,6 +2522,12 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   invitation_revoke: rbacWrite(),
   member_remove: rbacWrite(),
   seat_usage: rbacRead(),
+  // #1304: starts a bulk_action job through BulkActionService, which checks
+  // the action's own permission and takes the job lock itself (records lock
+  // their entity through enqueueExclusive; a refusal is the typed 409). So,
+  // like the member tools, `writes:[]`: no TOOL_AUTHORIZATION gate (member
+  // actions have no entity to gate on), and free.
+  bulk_action_start: { ...rbacWrite(), resultKind: "progress" },
   // view_management (#645) — control-plane over curated views, like RBAC.
   curated_view_list: rbacRead(),
   curated_view_entity_list: rbacRead(),

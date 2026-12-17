@@ -518,6 +518,14 @@ export const PACK_PROMPT_SECTIONS: Record<
       );
       lines.push("");
       lines.push(
+        // #1304: the bulk tool's description holds how to call it; this
+        // only routes past the per-record tools' 100-item limit.
+        "To delete or set the same values on more than 100 records, or on " +
+          "every record matching a filter, use `bulk_action_start` instead " +
+          "of looping a per-record tool."
+      );
+      lines.push("");
+      lines.push(
         "Each field mapping has a `normalizedKey`: the key the " +
           "entity_record_* tools' `data` payload uses. It is not a SQL " +
           "column name."
