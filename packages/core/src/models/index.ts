@@ -21,6 +21,8 @@ export * from "./connector-instance.model.js";
 
 /** Async job model schema & type */
 export * from "./job.model.js";
+/** Bulk action targets, selections and ids (#1304) */
+export * from "./bulk-action.model.js";
 
 /** Batch job outcome accounting + terminal-status classifier (#410) */
 export * from "./batch-outcome.util.js";

@@ -5,12 +5,12 @@ import { JOB_LOCK_KEYS, jobTypesLocking } from "../../models/job.model.js";
 // registry only says which jobs lock a portal's chat input.
 
 describe("JOB_LOCK_KEYS / jobTypesLocking (portal chat lock)", () => {
-  it("portalId locks == bulk_transform + bulk_geocode", () => {
+  it("portalId locks == bulk_action + bulk_transform + bulk_geocode", () => {
     expect(
       jobTypesLocking("portalId")
         .map((t) => t.type)
         .sort()
-    ).toEqual(["bulk_geocode", "bulk_transform"]);
+    ).toEqual(["bulk_action", "bulk_geocode", "bulk_transform"]);
   });
 
   it("exposes the metadata key each locking type uses", () => {
