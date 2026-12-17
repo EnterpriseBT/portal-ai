@@ -41,9 +41,10 @@ describe("SelectAllMatchingBanner (#1304)", () => {
     expect(
       screen.getByText("All 12,408 matching are selected.")
     ).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Clear selection" })
-    );
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    // The X is decorative: the button is still named by its text.
+    expect(clear.querySelector("svg")).not.toBeNull();
+    await userEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 

@@ -4,6 +4,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 
 import { Button } from "./Button.js";
+import { Icon, IconName } from "./Icon.js";
 
 export interface SelectAllMatchingBannerProps {
   /** Selectable rows on the loaded page. */
@@ -50,7 +51,12 @@ export const SelectAllMatchingBanner: React.FC<
           : `All ${countFormat.format(pageCount)} on this page are selected.`}
       </Typography>
       {allMatching ? (
-        <Button size="small" variant="text" onClick={onClear}>
+        <Button
+          size="small"
+          variant="text"
+          startIcon={<Icon name={IconName.Close} fontSize="small" />}
+          onClick={onClear}
+        >
           Clear selection
         </Button>
       ) : (
