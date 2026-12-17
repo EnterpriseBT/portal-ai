@@ -543,50 +543,6 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
                             columns={records.columns}
                             setColumns={setColumnDefs}
                           >
-                            {selectable && (
-                              <Stack spacing={1} sx={{ mb: 1 }}>
-                                <BulkActionBar
-                                  count={bulkCount}
-                                  allMatching={tableSelection.allMatching}
-                                  onClear={tableSelection.clear}
-                                >
-                                  {(bar) => (
-                                    <>
-                                      <GatedButton
-                                        size="small"
-                                        variant="outlined"
-                                        startIcon={<EditIcon />}
-                                        gate={bar.gate(bulkGate)}
-                                        onClick={() => openBulkDialog("edit")}
-                                      >
-                                        Edit fields
-                                      </GatedButton>
-                                      <GatedButton
-                                        size="small"
-                                        variant="outlined"
-                                        color="error"
-                                        startIcon={<DeleteIcon />}
-                                        gate={bar.gate(bulkGate)}
-                                        onClick={() => openBulkDialog("delete")}
-                                      >
-                                        Delete
-                                      </GatedButton>
-                                    </>
-                                  )}
-                                </BulkActionBar>
-                                {(pageSelected ||
-                                  tableSelection.allMatching) && (
-                                  <SelectAllMatchingBanner
-                                    pageCount={rows.length}
-                                    totalMatching={records.total}
-                                    allMatching={tableSelection.allMatching}
-                                    onSelectAllMatching={
-                                      tableSelection.selectAllMatching
-                                    }
-                                  />
-                                )}
-                              </Stack>
-                            )}
                             <EntityRecordDataTableUI
                               connectorEntityId={entity.id}
                               rows={rows}
@@ -596,6 +552,56 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
                               sortDirection={pagination.sortOrder}
                               onSort={handleSort}
                               rowHref={recordHref}
+                              toolbar={
+                                selectable ? (
+                                  <Stack spacing={1}>
+                                    <BulkActionBar
+                                      count={bulkCount}
+                                      allMatching={tableSelection.allMatching}
+                                      onClear={tableSelection.clear}
+                                    >
+                                      {(bar) => (
+                                        <>
+                                          <GatedButton
+                                            size="small"
+                                            variant="outlined"
+                                            startIcon={<EditIcon />}
+                                            gate={bar.gate(bulkGate)}
+                                            onClick={() =>
+                                              openBulkDialog("edit")
+                                            }
+                                          >
+                                            Edit fields
+                                          </GatedButton>
+                                          <GatedButton
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            startIcon={<DeleteIcon />}
+                                            gate={bar.gate(bulkGate)}
+                                            onClick={() =>
+                                              openBulkDialog("delete")
+                                            }
+                                          >
+                                            Delete
+                                          </GatedButton>
+                                        </>
+                                      )}
+                                    </BulkActionBar>
+                                    {(pageSelected ||
+                                      tableSelection.allMatching) && (
+                                      <SelectAllMatchingBanner
+                                        pageCount={rows.length}
+                                        totalMatching={records.total}
+                                        allMatching={tableSelection.allMatching}
+                                        onSelectAllMatching={
+                                          tableSelection.selectAllMatching
+                                        }
+                                      />
+                                    )}
+                                  </Stack>
+                                ) : undefined
+                              }
                               {...(selectable
                                 ? {
                                     getRowId: recordId,

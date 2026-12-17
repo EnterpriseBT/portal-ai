@@ -560,16 +560,21 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
     return (
       <Box ref={ref} sx={{ minWidth: 0 }}>
         {(header || (columnConfig && onColumnConfigChange)) && (
+          // #1304: one row, the header's content and the column settings at
+          // its end, so a toolbar passed as the header (a bulk action bar)
+          // sits directly above the table.
           <Box
             sx={{
               display: "flex",
-              flexDirection: "column",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 1,
               mb: 1,
             }}
           >
-            <Box sx={{ flex: 1 }}>{header}</Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>{header}</Box>
             {columnConfig && onColumnConfigChange && (
-              <Box alignSelf={"flex-end"}>
+              <Box sx={{ ml: "auto" }}>
                 <ColumnConfigMenu
                   columns={columns}
                   config={columnConfig}

@@ -167,6 +167,9 @@ export interface EntityRecordDataTableUIProps {
   getRowId?: (row: Record<string, unknown>) => string;
   /** #1304: row selection for bulk actions. Omitted = no checkbox column. */
   selection?: DataTableSelection;
+  /** #1304: what sits directly above the table, at the start of its header
+   *  row (the bulk action bar); the source chip stays at the row's end. */
+  toolbar?: React.ReactNode;
 }
 
 export const EntityRecordDataTableUI: React.FC<
@@ -184,6 +187,7 @@ export const EntityRecordDataTableUI: React.FC<
   rowHref,
   getRowId,
   selection,
+  toolbar,
 }) => {
   const theme = useTheme();
   const isSmallScreen = useMediaQuery(theme.breakpoints.down("md"));
@@ -226,13 +230,25 @@ export const EntityRecordDataTableUI: React.FC<
       <DataTable
         label="Records"
         header={
-          source ? (
-            <Chip
-              label={source === "cache" ? "Cached" : "Live"}
-              size="small"
-              variant="outlined"
-              color={source === "live" ? "success" : "default"}
-            />
+          toolbar || source ? (
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="space-between"
+              spacing={1}
+              useFlexGap
+              flexWrap="wrap"
+            >
+              <Box sx={{ minWidth: 0 }}>{toolbar}</Box>
+              {source && (
+                <Chip
+                  label={source === "cache" ? "Cached" : "Live"}
+                  size="small"
+                  variant="outlined"
+                  color={source === "live" ? "success" : "default"}
+                />
+              )}
+            </Stack>
           ) : undefined
         }
         columns={dataTableColumns}
