@@ -228,7 +228,40 @@ export class SeatService {
     // rule: invite/remove/role changes stay capability-gated on their own
     // routes). `getApplicationMetadata` already proved the caller belongs to
     // `caller.organizationId`, which is the boundary here.
-    return SeatService.loadMembers(caller.organizationId);
+    const members = await SeatService.loadMembers(caller.organizationId);
+    return SeatService.readableGroupsAndRoles(caller, members);
+  }
+
+  /**
+   * #845: a member list names only the groups and custom roles the caller
+   * can read, so `deny read group:<id>` hides a group's membership as well as
+   * its name. System roles (owner, admin, member) always stay: everyone knows
+   * them, and the Members tab's owner rules read them.
+   */
+  static async readableGroupsAndRoles(
+    caller: PermissionContext,
+    members: Member[]
+  ): Promise<Member[]> {
+    const set = await PermissionService.loadSet(caller);
+    const orgRoles = await DbService.repository.roles.findByOrganizationId(
+      caller.organizationId
+    );
+    const bySlug = new Map(orgRoles.map((r) => [r.slug, r]));
+    const readableRole = (slug: string) => {
+      const role = bySlug.get(slug);
+      if (!role) return false;
+      return (
+        role.kind === "system" ||
+        set.can("resource.read", { type: "role", id: role.id })
+      );
+    };
+    const readableGroup = (id: string) =>
+      set.can("resource.read", { type: "group", id });
+    return members.map((m) => ({
+      ...m,
+      roleSlugs: m.roleSlugs.filter(readableRole),
+      groupIds: m.groupIds.filter(readableGroup),
+    }));
   }
 
   /**
@@ -821,9 +854,15 @@ export class SeatService {
         await DbService.repository.roles.findByOrganizationId(orgId);
       const bySlug = new Map(orgRoles.map((r) => [r.slug, r]));
       const byId = new Map(orgRoles.map((r) => [r.id, r]));
+      // #845: a custom role the caller can't read is absent to them: naming
+      // it is an unknown slug, and a member who holds it keeps it.
+      const set = await PermissionService.loadSet(caller);
+      const hiddenRole = (r: { id: string; kind: string }) =>
+        r.kind === "custom" &&
+        !set.can("resource.read", { type: "role", id: r.id });
       const desiredRoles = desiredSlugSet.map((slug) => {
         const role = bySlug.get(slug);
-        if (!role) {
+        if (!role || hiddenRole(role)) {
           throw new ApiError(
             400,
             ApiCode.ORGANIZATION_INVALID_PAYLOAD,
@@ -859,7 +898,13 @@ export class SeatService {
         orgId
       );
       const baseSet = new Set(baselineIds);
-      const desiredIds = desiredRoles.map((r) => r.id);
+      const keptHidden = baselineIds.filter((id) => {
+        const role = byId.get(id);
+        return !!role && hiddenRole(role);
+      });
+      const desiredIds = [
+        ...new Set([...desiredRoles.map((r) => r.id), ...keptHidden]),
+      ];
       const wantSet = new Set(desiredIds);
       const toAdd = desiredIds.filter((id) => !baseSet.has(id));
       const toRemove = baselineIds.filter((id) => !wantSet.has(id));

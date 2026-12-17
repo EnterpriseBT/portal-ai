@@ -11,6 +11,11 @@ export interface SelectOption {
    */
   disabledReason?: string;
   /**
+   * A short secondary caption after the label, such as what kind of thing
+   * the option is ("Group", "Role", #845). Not part of the selected chip.
+   */
+  description?: string;
+  /**
    * Optional leading icon rendered next to the label in dropdown options
    * and (where supported) in selected-value chips.
    */

@@ -23,6 +23,7 @@ import {
 import { EntitlementService } from "./entitlement.service.js";
 import { RbacPolicyRefsService } from "./rbac-policy-refs.service.js";
 import { AuditService } from "./audit.service.js";
+import { GrantService } from "./grant.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { RoleSelect } from "../db/schema/zod.js";
@@ -41,12 +42,21 @@ export class RoleService {
     await PermissionService.check(caller, "member.role.assign");
   }
 
+  /**
+   * A role in the caller's org that they can read (#845: a
+   * `deny read role:<id>` makes it absent here too), else 404.
+   */
   private static async load(
     caller: PermissionContext,
     id: string
   ): Promise<RoleSelect> {
     const role = await DbService.repository.roles.findById(id);
-    if (!role || role.organizationId !== caller.organizationId) {
+    const set = role ? await PermissionService.loadSet(caller) : null;
+    if (
+      !role ||
+      role.organizationId !== caller.organizationId ||
+      !set?.can("resource.read", { type: "role", id: role.id })
+    ) {
       throw new ApiError(404, ApiCode.ROLE_NOT_FOUND, "Role not found");
     }
     return role;
@@ -205,9 +215,13 @@ export class RoleService {
 
   static async list(caller: PermissionContext): Promise<RoleView[]> {
     await RoleService.gate(caller);
-    const roles = await DbService.repository.roles.findByOrganizationId(
-      caller.organizationId
-    );
+    const set = await PermissionService.loadSet(caller);
+    // #845: a role the caller can't read is absent.
+    const roles = (
+      await DbService.repository.roles.findByOrganizationId(
+        caller.organizationId
+      )
+    ).filter((r) => set.can("resource.read", { type: "role", id: r.id }));
     const attachments =
       await DbService.repository.policyAttachments.findByPrincipals(
         roles.map((r) => ({
@@ -329,7 +343,24 @@ export class RoleService {
     const role = await RoleService.load(caller, id);
     RoleService.assertMutable(role);
 
+    // #845: the role's shares go with it, under the principal lock a share
+    // takes, so a share can't land after they are cleared.
+    let grantsRemoved = 0;
     await DbService.transaction(async (tx) => {
+      await GrantService.lockPrincipal(
+        tx,
+        caller.organizationId,
+        "role",
+        id,
+        "exclusive"
+      );
+      grantsRemoved =
+        await DbService.repository.permissionGrants.hardDeleteByPrincipal(
+          caller.organizationId,
+          "role",
+          id,
+          tx
+        );
       await DbService.repository.policyAttachments.softDeleteByPrincipal(
         "role",
         id,
@@ -352,7 +383,7 @@ export class RoleService {
       targetId: id,
       sourceIp: audit.sourceIp,
       userAgent: audit.userAgent,
-      metadata: { name: role.name },
+      metadata: { name: role.name, grantsRemoved },
     });
     return { id, name: role.name };
   }

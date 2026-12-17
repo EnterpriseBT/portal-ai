@@ -66,6 +66,13 @@ export const PERMISSION_RESOURCE_TYPES = [
   /** #1181: the org's own AI provider credentials; class-only, verb
    *  `manage`. */
   "ai_credential",
+  /** #845: an org group, as a share grantee. Instance-scoped, verb `read`
+   *  only: reading one lets the caller see its name and members and share
+   *  with it. Members read every group by default; an admin hides one with
+   *  `deny read group:<id>`. */
+  "group",
+  /** #845: a role, as a share grantee; the same rules as `group`. */
+  "role",
   "*",
 ] as const;
 export const PermissionResourceTypeSchema = z.enum(PERMISSION_RESOURCE_TYPES);
@@ -263,6 +270,9 @@ export const RESOURCE_PERMISSION_TYPES = [
  */
 export const OWNERSHIPLESS_RESOURCE_TYPES = [
   "page",
+  // #845: read by id, never by creator.
+  "group",
+  "role",
 ] as const satisfies readonly PermissionResourceType[];
 
 /**
@@ -341,6 +351,9 @@ const INSTANCE_SEARCHABLE_TYPES = [
   // #638: the global connector catalog — a catalog-subset grant
   // (`read connector_definition:<id>`).
   "connector_definition",
+  // #845: the share grantees an admin can hide one by one.
+  "group",
+  "role",
 ] as const satisfies readonly PermissionResourceType[];
 
 const objectCapability = (t: PermissionResourceType): ResourceCapability => ({
@@ -391,6 +404,9 @@ export const RESOURCE_CAPABILITIES: Record<
     instanceScope: false,
     ownership: false,
   },
+  // #845: share grantees. `read` only, per instance, no ownership.
+  group: { verbs: ["read"], instanceScope: true, ownership: false },
+  role: { verbs: ["read"], instanceScope: true, ownership: false },
   // Wildcard resource — any concrete verb (or `*`), never the page-only `view`.
   "*": {
     verbs: ["read", "write", "delete", "share", "manage", "invite", "*"],

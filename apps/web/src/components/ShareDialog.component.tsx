@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
@@ -8,6 +8,7 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Divider from "@mui/material/Divider";
 
 import {
+  AsyncSearchableSelect,
   GatedButton,
   GatedIconButton,
   IconName,
@@ -16,10 +17,12 @@ import {
   Stack,
   Typography,
 } from "@portalai/core/ui";
+import type { ActionGate, SelectOption } from "@portalai/core/ui";
 import type {
   GrantView,
   GrantAccess,
   ShareGrantee,
+  ShareGranteeOption,
 } from "@portalai/core/contracts";
 
 import { sdk } from "../api/sdk";
@@ -29,7 +32,43 @@ import { FormAlert } from "./FormAlert.component";
 import { toServerError, type ServerError } from "../utils/api.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 
-const TEAM_VALUE = "__team__";
+/** The picker's value for a grantee: `team`, or `<kind>:<id>`. */
+const granteeValue = (g: ShareGrantee): string => {
+  switch (g.type) {
+    case "team":
+      return "team";
+    case "user":
+      return `user:${g.userId}`;
+    case "group":
+      return `group:${g.groupId}`;
+    case "role":
+      return `role:${g.roleId}`;
+  }
+};
+
+/** What kind of grantee an option or share is, said beside its name. */
+const KIND_LABEL: Record<ShareGrantee["type"], string> = {
+  team: "Everyone",
+  user: "Member",
+  group: "Group",
+  role: "Role",
+};
+
+const TEAM: ShareGrantee = { type: "team" };
+/** The team's share is the base member role's (`sysrole:<org>:member`); its
+ *  row says "The team" and carries no Role caption. */
+const isTeamShare = (g: GrantView) =>
+  g.principalType === "role" && /^sysrole:[^:]+:member$/.test(g.principalId);
+const TEAM_OPTION: SelectOption = {
+  value: "team",
+  label: "The team",
+  description: KIND_LABEL.team,
+};
+const SEARCH_FAILED = "Couldn't search people, groups and roles. Try again.";
+const NO_GRANTEE: ActionGate = {
+  kind: "disable",
+  reason: "Choose who to share with",
+};
 
 // ── UI (pure) ────────────────────────────────────────────────────────────
 
@@ -38,8 +77,11 @@ export interface ShareDialogUIProps {
   onClose: () => void;
   /** Human name of the object being shared (dialog title context). */
   resourceLabel: string;
-  /** Selectable member grantees — `{ value: userId, label: email/name }`. */
-  memberOptions: { value: string; label: string }[];
+  /**
+   * #845: who the caller may share with, matched by name: the team,
+   * members, and the groups and roles they can read.
+   */
+  onSearchGrantees: (q: string) => Promise<ShareGranteeOption[]>;
   /** Current shares (grouped per principal). */
   grants: GrantView[];
   grantsLoading?: boolean;
@@ -65,7 +107,7 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
   open,
   onClose,
   resourceLabel,
-  memberOptions,
+  onSearchGrantees,
   grants,
   grantsLoading = false,
   attachedViews,
@@ -74,7 +116,12 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
   isPending = false,
   serverError,
 }) => {
-  const [grantee, setGrantee] = useState<string>(TEAM_VALUE);
+  const [chosen, setChosen] = useState<ShareGrantee | null>(TEAM);
+  const [searchFailed, setSearchFailed] = useState(false);
+  // The grantee behind each value the search has offered.
+  const granteesByValue = useRef(
+    new Map<string, ShareGrantee>([["team", TEAM]])
+  );
   const [access, setAccess] = useState<GrantAccess>("read");
   // #599: which attached views to also share (station only). Preselect all —
   // "share the station's data" — but every one stays reviewable/deselectable.
@@ -83,11 +130,27 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
   );
   const granteeRef = useDialogAutoFocus(open);
 
+  // Reset only when the dialog opens. A refetch while it's open hands it a new
+  // attachedViews array; resetting then would swap the chosen grantee for the
+  // team behind a chip that still names the old choice (#845 smoke).
+  const wasOpen = useRef(false);
+  const viewsSeeded = useRef(false);
   React.useEffect(() => {
-    if (open) {
-      setGrantee(TEAM_VALUE);
+    if (open && !wasOpen.current) {
+      setChosen(TEAM);
+      setSearchFailed(false);
       setAccess("read");
-      setSelectedViewIds(new Set((attachedViews ?? []).map((v) => v.id)));
+      viewsSeeded.current = false;
+    }
+    wasOpen.current = open;
+  }, [open]);
+  // Preselect the attached views once per opening, when they first arrive.
+  // The container passes [] while its views query loads, so an empty list
+  // doesn't count as arrived (a station with none has nothing to preselect).
+  React.useEffect(() => {
+    if (open && !viewsSeeded.current && attachedViews?.length) {
+      viewsSeeded.current = true;
+      setSelectedViewIds(new Set(attachedViews.map((v) => v.id)));
     }
   }, [open, attachedViews]);
 
@@ -109,18 +172,40 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
       return next;
     });
 
+  const handleSearch = useCallback(
+    async (q: string): Promise<SelectOption[]> => {
+      const options = await onSearchGrantees(q);
+      setSearchFailed(false);
+      return options.map((o) => {
+        const value = granteeValue(o.grantee);
+        granteesByValue.current.set(value, o.grantee);
+        return {
+          value,
+          label: o.label,
+          description: KIND_LABEL[o.grantee.type],
+        };
+      });
+    },
+    [onSearchGrantees]
+  );
+  const handleSearchError = useCallback(() => setSearchFailed(true), []);
+  const loadSelected = useCallback(
+    async (value: string) => (value === "team" ? TEAM_OPTION : null),
+    []
+  );
+
+  // Read in an event handler, never during render.
+  const handleGranteeChange = (value: string | null) =>
+    setChosen(value ? (granteesByValue.current.get(value) ?? null) : null);
   const handleShare = () => {
-    const g: ShareGrantee =
-      grantee === TEAM_VALUE
-        ? { type: "team" }
-        : { type: "user", userId: grantee };
-    onShare(g, access, Array.from(selectedViewIds));
+    if (!chosen) return;
+    onShare(chosen, access, Array.from(selectedViewIds));
   };
 
   return (
     <Modal
       pending={isPending}
-      submitDisabled={isPending}
+      submitDisabled={isPending || !chosen}
       open={open}
       onClose={onClose}
       title={`Share “${resourceLabel}”`}
@@ -141,7 +226,7 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
             type="button"
             variant="contained"
             onClick={handleShare}
-            gate={pendingGate(isPending)}
+            gate={chosen ? pendingGate(isPending) : NO_GRANTEE}
           >
             {isPending ? "Sharing..." : "Share"}
           </GatedButton>
@@ -150,22 +235,20 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
     >
       <Stack spacing={2.5} sx={{ pt: 1 }}>
         <Stack direction="row" spacing={1.5}>
-          <TextField
-            select
+          <AsyncSearchableSelect
             inputRef={granteeRef}
             label="Share with"
-            value={grantee}
-            onChange={(e) => setGrantee(e.target.value)}
+            placeholder="Search people, groups and roles"
+            value={chosen ? granteeValue(chosen) : null}
+            onChange={handleGranteeChange}
+            onSearch={handleSearch}
+            onSearchError={handleSearchError}
+            loadSelectedOption={loadSelected}
+            error={searchFailed}
+            helperText={searchFailed ? SEARCH_FAILED : undefined}
+            noOptionsText="No one matches"
             fullWidth
-            slotProps={{ htmlInput: { "aria-label": "Share with" } }}
-          >
-            <MenuItem value={TEAM_VALUE}>The team</MenuItem>
-            {memberOptions.map((m) => (
-              <MenuItem key={m.value} value={m.value}>
-                {m.label}
-              </MenuItem>
-            ))}
-          </TextField>
+          />
           <TextField
             select
             label="Access"
@@ -239,7 +322,15 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
                 justifyContent="space-between"
                 spacing={1}
               >
-                <Typography variant="body2">{g.principalLabel}</Typography>
+                <Stack direction="row" alignItems="baseline" spacing={1}>
+                  <Typography variant="body2">{g.principalLabel}</Typography>
+                  {(g.principalType === "group" ||
+                    (g.principalType === "role" && !isTeamShare(g))) && (
+                    <Typography variant="caption" color="text.secondary">
+                      {KIND_LABEL[g.principalType]}
+                    </Typography>
+                  )}
+                </Stack>
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <Chip size="small" label={g.access} />
                   <GatedIconButton
@@ -271,7 +362,7 @@ export interface ShareDialogProps {
 }
 
 /**
- * Object-sharing dialog (#621) — wires `sdk.grants` + the member picker and
+ * Object-sharing dialog (#621) — wires `sdk.grants` + the grantee search (#845) and
  * delegates rendering to {@link ShareDialogUI}. Share failures surface in the
  * dialog's `FormAlert` (it stays open to retry); a success toasts and
  * invalidates the object's grant list + the object's own query (so its `capabilities.share`
@@ -284,7 +375,12 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({
   resourceId,
   resourceLabel,
 }) => {
-  const membersQuery = sdk.members.list({ enabled: open });
+  const { mutateAsync: searchGranteesMutate } = sdk.grants.grantees();
+  // Stable (mutateAsync is), so the picker doesn't re-run its search.
+  const searchGrantees = useCallback(
+    async (q: string) => (await searchGranteesMutate({ q })).options,
+    [searchGranteesMutate]
+  );
   const grantsQuery = sdk.grants.list(resourceType, resourceId, {
     enabled: open,
   });
@@ -299,11 +395,6 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({
   const share = sdk.grants.share();
   const revoke = sdk.grants.revoke();
   const toast = useToast();
-
-  const memberOptions = (membersQuery.data?.members ?? []).map((m) => ({
-    value: m.userId,
-    label: m.email ?? m.name ?? m.userId,
-  }));
 
   const attachedViews =
     resourceType === "station"
@@ -379,7 +470,7 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({
         onClose();
       }}
       resourceLabel={resourceLabel}
-      memberOptions={memberOptions}
+      onSearchGrantees={searchGrantees}
       grants={grantsQuery.data?.grants ?? []}
       grantsLoading={grantsQuery.isLoading}
       attachedViews={attachedViews}

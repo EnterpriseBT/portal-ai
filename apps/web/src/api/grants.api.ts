@@ -2,8 +2,10 @@ import type {
   ShareGrantRequest,
   ShareGrantResponse,
   GrantListResponse,
+  ShareGranteeSearchResponse,
 } from "@portalai/core/contracts";
 import { useAuthQuery, useAuthMutation } from "../utils/api.util";
+import { buildUrl } from "../utils/url.util";
 import { queryKeys } from "./keys";
 import type { QueryOptions } from "./types";
 
@@ -26,18 +28,33 @@ export const grants = {
       options
     ),
 
-  /** Share an object with a member or the team. */
+  /**
+   * #845: who the caller may share with (the team, members, and the groups
+   * and roles they can read), matched by `q`. An imperative read for the
+   * Share dialog's async picker: each call fetches, nothing is frontloaded.
+   */
+  grantees: () =>
+    useAuthMutation<ShareGranteeSearchResponse, { q: string }>({
+      url: (v) => buildUrl("/api/grants/grantees", v.q ? { q: v.q } : {}),
+      method: "GET",
+      body: () => undefined,
+    }),
+
+  /** Share an object with a member, the team, a group or a role. */
   share: () =>
     useAuthMutation<ShareGrantResponse, ShareGrantRequest>({
       url: "/api/grants",
       method: "POST",
     }),
 
-  /** Revoke a share by a representative grant-row id. */
+  /** Revoke a share by a representative grant-row id. A 404 means the share
+   *  is already gone (its group or role was deleted, or another tab revoked
+   *  it), so every share list refetches and the dead row leaves (#845). */
   revoke: () =>
     useAuthMutation<{ id: string }, { id: string }>({
       url: (v) => `/api/grants/${encodeURIComponent(v.id)}`,
       method: "DELETE",
       body: () => undefined,
+      onPermissionDenied: { invalidate: () => [queryKeys.grants.root] },
     }),
 };

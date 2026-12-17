@@ -1079,6 +1079,13 @@
       "when": 1797133594198,
       "tag": "0153_drop-connector-icon-url",
       "breakpoints": true
+    },
+    {
+      "idx": 154,
+      "version": "7",
+      "when": 1797451982701,
+      "tag": "0154_backfill-member-group-role-read",
+      "breakpoints": true
     }
   ]
 }

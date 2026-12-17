@@ -6,7 +6,7 @@ import { PolicyPrincipalTypeSchema } from "../models/permission.model.js";
  * as one or two `permission_grants` rows (`read` → `{read}`, `read-write` →
  * `{read, write}`); the API groups those verb-rows back into one
  * {@link GrantView} per (principal, resource). Grants are only ever over
- * shareable objects (`station` | `pin`).
+ * shareable objects (`station` | `pin` | `curated_view`).
  */
 
 /** The two share levels the dialog offers. `read-write` never conveys delete. */
@@ -21,12 +21,41 @@ export const ShareResourceTypeSchema = z.enum([
 ]);
 export type ShareResourceType = z.infer<typeof ShareResourceTypeSchema>;
 
-/** Who a share targets: a specific org member, or "the team" (→ role:member). */
+/** Who a share targets: a specific org member, "the team" (→ role:member),
+ *  an org group, or a role (#845). A group or role must be one the sharer
+ *  can read. */
 export const ShareGranteeSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("user"), userId: z.string() }),
-  z.object({ type: z.literal("team") }),
+  z.object({ type: z.literal("user"), userId: z.string() }).strict(),
+  z.object({ type: z.literal("team") }).strict(),
+  z.object({ type: z.literal("group"), groupId: z.string().min(1) }).strict(),
+  z.object({ type: z.literal("role"), roleId: z.string().min(1) }).strict(),
 ]);
 export type ShareGrantee = z.infer<typeof ShareGranteeSchema>;
+
+/** `GET /api/grants/grantees` — who the caller may share with (#845): the
+ *  team, members, and the groups and roles they can read, matched by name. */
+export const ShareGranteeSearchRequestQuerySchema = z.object({
+  q: z.string().max(120).default(""),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+export type ShareGranteeSearchRequestQuery = z.infer<
+  typeof ShareGranteeSearchRequestQuerySchema
+>;
+
+/** One grantee the caller may pick. */
+export const ShareGranteeOptionSchema = z.object({
+  grantee: ShareGranteeSchema,
+  /** "The team", a member's email (else name), or a group's or role's name. */
+  label: z.string(),
+});
+export type ShareGranteeOption = z.infer<typeof ShareGranteeOptionSchema>;
+
+export const ShareGranteeSearchResponseSchema = z.object({
+  options: z.array(ShareGranteeOptionSchema),
+});
+export type ShareGranteeSearchResponse = z.infer<
+  typeof ShareGranteeSearchResponseSchema
+>;
 
 /** `GET /api/grants` — who `resourceId` is shared with (#745: one schema, so
  *  a missing id and a bad type fail the same way). */
@@ -74,7 +103,9 @@ export const GrantViewSchema = z.object({
   id: z.string(),
   principalType: PolicyPrincipalTypeSchema,
   principalId: z.string(),
-  /** Display label — the member's name/email, or "The team". */
+  /** Display label: the member's email or name, "The team", a group's or
+   *  role's name, "Hidden group"/"Hidden role" when the caller can't read
+   *  it, or "Removed group"/"Removed role" when it no longer exists (#845). */
   principalLabel: z.string(),
   access: GrantAccessSchema,
 });

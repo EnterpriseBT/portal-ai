@@ -554,7 +554,17 @@ describe("view_management pack (#645)", () => {
       "curated_view_attach",
       "curated_view_detach",
       "member_list",
+      "share_grantee_search",
     ]);
+  });
+
+  it("#845: shares share_grantee_search with rbac_management as the same definition", () => {
+    const fromViews = pack.tools.find((t) => t.name === "share_grantee_search");
+    const fromRbac = BUILTIN_TOOLPACK_BY_SLUG.rbac_management.tools.find(
+      (t) => t.name === "share_grantee_search"
+    );
+    expect(fromViews).toBeDefined();
+    expect(fromViews).toBe(fromRbac);
   });
 
   it("shares member_list with rbac_management as the same definition", () => {

@@ -371,9 +371,25 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "How do I control who can see and change things?",
     answer:
-      "Two ways. Share an individual station, pinned result, or curated view from its Share action — read-only or read & write for stations and pins, read-only for views. Or, on a plan with custom roles, use Settings → Access to build policies, bundle them into roles, and grant them to members or groups. The server checks every request against the same rules, so hiding something in the app and refusing it are the same decision.",
+      "Two ways. Share an individual station, pinned result, or curated view from its Share action, read-only or read & write, with a member, the whole team, a group or a role. Or, on a plan with custom roles, use Settings → Access to build policies, bundle them into roles, and grant them to members or groups. The server checks every request against the same rules, so hiding something in the app and refusing it are the same decision.",
     category: FAQCategory.Organization,
     relatedGlossaryTerms: ["Share", "Policy", "Role", "Group"],
+  },
+  {
+    question: "Can I share with a group or a role?",
+    answer:
+      "Yes. In an item's Share dialog, search for the group or role by name and pick it, the same way you pick a member. Everyone in the group, or everyone who holds the role, gets the access you chose, and that follows membership: someone who joins gets it, someone who leaves loses it. You can share only access you have yourself. If the group or role is later deleted, its shares go with it. You can see and share with every group and role unless a policy hides one from you.",
+    category: FAQCategory.Organization,
+    relatedGlossaryTerms: ["Share", "Group", "Role"],
+    aliases: [
+      "share with a group",
+      "share with a role",
+      "share with a team",
+      "share with everyone in a group",
+      "share with a department",
+      "group share",
+      "role share",
+    ],
   },
   {
     question: "Why is an action missing or greyed out for me?",

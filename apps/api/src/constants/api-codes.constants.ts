@@ -160,6 +160,9 @@ export enum ApiCode {
   RBAC_GRANT_EXCEEDS_BOUNDARY = "RBAC_GRANT_EXCEEDS_BOUNDARY",
   /** The share grantee is not an active member of the organization (#621). 400. */
   RBAC_GRANTEE_NOT_MEMBER = "RBAC_GRANTEE_NOT_MEMBER",
+  /** #845: a group or role grantee that doesn't exist in the org, or that the
+   *  caller can't read (the same answer, so a deny reveals nothing). */
+  RBAC_GRANTEE_NOT_FOUND = "RBAC_GRANTEE_NOT_FOUND",
   /** No grant with the given id in the caller's org (#621). 404. */
   GRANT_NOT_FOUND = "GRANT_NOT_FOUND",
   GRANT_SHARE_CHANGED = "GRANT_SHARE_CHANGED",

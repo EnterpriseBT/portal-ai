@@ -5,7 +5,7 @@
  * **hard-delete** — authz rows carry no soft-delete tombstones.
  */
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type {
   PolicyPrincipalType,
   PermissionResourceType,
@@ -36,20 +36,23 @@ export class PermissionGrantsRepository extends Repository<
     client: DbClient = db
   ): Promise<PermissionGrantSelect[]> {
     if (principals.length === 0) return [];
-    const results = await Promise.all(
-      principals.map((p) =>
-        this.findMany(
-          and(
-            eq(permissionGrants.organizationId, organizationId),
-            eq(permissionGrants.principalType, p.principalType),
-            eq(permissionGrants.principalId, p.principalId)
-          ),
-          {},
-          client
+    // #845: one query however many groups and roles the caller has, since
+    // every request runs this gather.
+    return this.findMany(
+      and(
+        eq(permissionGrants.organizationId, organizationId),
+        or(
+          ...principals.map((p) =>
+            and(
+              eq(permissionGrants.principalType, p.principalType),
+              eq(permissionGrants.principalId, p.principalId)
+            )
+          )
         )
-      )
+      ),
+      {},
+      client
     );
-    return results.flat();
   }
 
   /** Every grant on a specific object — the share list + the hard-delete

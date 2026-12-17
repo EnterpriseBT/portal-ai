@@ -106,6 +106,7 @@ import {
   MemberRemoveTool,
   SeatUsageTool,
 } from "../tools/rbac/member.tool.js";
+import { ShareGranteeSearchTool } from "../tools/rbac/share-grantee.tool.js";
 import {
   GrantShareTool,
   GrantRevokeTool,
@@ -288,6 +289,7 @@ export const BUILTIN_TOOL_NAMES = new Set<string>([
   "group_delete",
   "group_set_members",
   "member_list",
+  "share_grantee_search",
   "member_set_roles",
   "member_set_groups",
   "grant_share",
@@ -932,6 +934,17 @@ export class ToolService {
       enabledPacks.has("member_management")
     ) {
       tools.member_list = new MemberListTool().build(permissionContext);
+    }
+
+    // #845: who to share with (members, the team, groups, roles), one tool
+    // listed in both sharing packs, built once when either is on.
+    if (
+      enabledPacks.has("rbac_management") ||
+      enabledPacks.has("view_management")
+    ) {
+      tools.share_grantee_search = new ShareGranteeSearchTool().build(
+        permissionContext
+      );
     }
 
     // #847: setting a member's roles is shared by rbac_management and

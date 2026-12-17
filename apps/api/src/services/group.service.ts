@@ -17,9 +17,11 @@ import {
   PermissionService,
   type PermissionContext,
 } from "./permission.service.js";
+import type { PermissionSet } from "./permission-set.js";
 import { EntitlementService } from "./entitlement.service.js";
 import { RbacPolicyRefsService } from "./rbac-policy-refs.service.js";
 import { AuditService } from "./audit.service.js";
+import { GrantService } from "./grant.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { GroupSelect } from "../db/schema/zod.js";
@@ -40,13 +42,24 @@ export class GroupService {
 
   private static async load(
     caller: PermissionContext,
-    id: string
+    id: string,
+    set?: PermissionSet
   ): Promise<GroupSelect> {
     const group = await DbService.repository.groups.findById(id);
     if (!group || group.organizationId !== caller.organizationId) {
-      throw new ApiError(404, ApiCode.GROUP_NOT_FOUND, "Group not found");
+      throw GroupService.notFound();
+    }
+    // #845: a group the caller can't read (`deny read group:<id>`) is
+    // absent, on every group route.
+    const readable = set ?? (await PermissionService.loadSet(caller));
+    if (!readable.can("resource.read", { type: "group", id: group.id })) {
+      throw GroupService.notFound();
     }
     return group;
+  }
+
+  private static notFound(): ApiError {
+    return new ApiError(404, ApiCode.GROUP_NOT_FOUND, "Group not found");
   }
 
   private static async assertNameFree(
@@ -135,9 +148,13 @@ export class GroupService {
 
   static async list(caller: PermissionContext): Promise<GroupView[]> {
     await GroupService.gate(caller);
-    const groups = await DbService.repository.groups.findByOrganizationId(
-      caller.organizationId
-    );
+    const set = await PermissionService.loadSet(caller);
+    // #845: a group the caller can't read is absent.
+    const groups = (
+      await DbService.repository.groups.findByOrganizationId(
+        caller.organizationId
+      )
+    ).filter((g) => set.can("resource.read", { type: "group", id: g.id }));
     return Promise.all(groups.map((g) => GroupService.toView(g)));
   }
 
@@ -157,6 +174,8 @@ export class GroupService {
     caller: PermissionContext,
     id: string
   ): Promise<string[]> {
+    // #845: `load` makes a group the caller can't read absent, its members
+    // included.
     const group = await GroupService.load(caller, id);
     return DbService.repository.userGroups.findUserIdsByGroup(group.id);
   }
@@ -301,7 +320,24 @@ export class GroupService {
     await GroupService.gate(caller);
     const group = await GroupService.load(caller, id);
 
+    // #845: the group's shares go with it, under the principal lock a share
+    // takes, so a share can't land after they are cleared.
+    let grantsRemoved = 0;
     await DbService.transaction(async (tx) => {
+      await GrantService.lockPrincipal(
+        tx,
+        caller.organizationId,
+        "group",
+        id,
+        "exclusive"
+      );
+      grantsRemoved =
+        await DbService.repository.permissionGrants.hardDeleteByPrincipal(
+          caller.organizationId,
+          "group",
+          id,
+          tx
+        );
       await DbService.repository.userGroups.softDeleteByGroup(
         id,
         caller.userId,
@@ -324,7 +360,7 @@ export class GroupService {
       targetId: id,
       sourceIp: audit.sourceIp,
       userAgent: audit.userAgent,
-      metadata: { name: group.name },
+      metadata: { name: group.name, grantsRemoved },
     });
     return { id, name: group.name };
   }
@@ -362,14 +398,23 @@ export class GroupService {
   ): Promise<{ userId: string; groupIds: string[] }> {
     await GroupService.gate(caller);
     await GroupService.assertMembers(caller, [userId]);
-    // Every target group must belong to the caller's org.
-    for (const gid of groupIds) await GroupService.load(caller, gid);
+    // Every target group must belong to the caller's org and be readable.
+    const set = await PermissionService.loadSet(caller);
+    for (const gid of groupIds) await GroupService.load(caller, gid, set);
+    // #845: the caller saw only the groups they can read, so the member keeps
+    // any group hidden from the caller rather than being removed from it.
+    const hidden = (
+      await DbService.repository.userGroups.findGroupIdsByUser(
+        userId,
+        caller.organizationId
+      )
+    ).filter((gid) => !set.can("resource.read", { type: "group", id: gid }));
 
     const diff = await DbService.transaction((tx) =>
       DbService.repository.userGroups.setUserGroups(
         caller.organizationId,
         userId,
-        groupIds,
+        [...new Set([...groupIds, ...hidden])],
         caller.userId,
         tx
       )

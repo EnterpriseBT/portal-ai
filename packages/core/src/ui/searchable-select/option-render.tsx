@@ -17,7 +17,7 @@ export const optionChipIcon = (
 
 /**
  * One option row for every searchable select's `renderOption`: its icon,
- * then its label (a tag's colour dot, #1115). A disabled option stays
+ * then its label (a tag's colour dot, #1115), then its description, if any. A disabled option stays
  * visible and states why, since filtering it out is a silent absence the
  * user can't act on.
  */
@@ -44,6 +44,15 @@ export const renderOptionRow = (
         </Box>
       ) : (
         <span>{option.label}</span>
+      )}
+      {option.description && (
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={{ ml: "auto", pl: 1 }}
+        >
+          {option.description}
+        </Typography>
       )}
     </Box>
   );

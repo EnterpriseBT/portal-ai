@@ -125,6 +125,7 @@ describe("costHint pin (#184)", () => {
     group_delete: "free",
     group_set_members: "free",
     member_list: "free",
+    share_grantee_search: "free",
     member_set_roles: "free",
     member_set_groups: "free",
     // member_management (#847): roster admin is never metered.

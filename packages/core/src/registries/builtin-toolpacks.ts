@@ -1223,10 +1223,12 @@ const statementItemSchema = {
 const granteeSchema = {
   type: "object",
   description:
-    'Who to share with: { type: "user", userId } or { type: "team" }',
+    "Who to share with: a member, the team, a group or a role; find them with share_grantee_search",
   properties: {
-    type: { type: "string", enum: ["user", "team"] },
+    type: { type: "string", enum: ["user", "team", "group", "role"] },
     userId: stringField("Required when type is 'user'"),
+    groupId: stringField("Required when type is 'group'"),
+    roleId: stringField("Required when type is 'role'"),
   },
   required: ["type"],
 };
@@ -1242,6 +1244,25 @@ const MEMBER_LIST_TOOL: ToolpackToolSpec = {
   description:
     "Lists the members with userId, email, name, system roles, role slugs and group ids. Use it to resolve a person to a userId, and to read a member's current roles or groups before replacing them.",
   parameterSchema: objectSchema({}),
+};
+
+/**
+ * Who to share with (#845), shared by `rbac_management` and
+ * `view_management`: one definition, so a session with both gets a single
+ * `share_grantee_search`. Needs only org membership; a group or role the
+ * caller can't read is absent (`ShareGranteeService`).
+ */
+const SHARE_GRANTEE_SEARCH_TOOL: ToolpackToolSpec = {
+  name: "share_grantee_search",
+  description:
+    "Finds who to share with by name or email: the team, members, groups and roles. Pass an option's `grantee` as-is to grant_share or curated_view_share. If several match, ask which one.",
+  parameterSchema: objectSchema(
+    {
+      query: stringField("A name or email to match; empty lists the first few"),
+      limit: { type: "integer", minimum: 1, maximum: 50 },
+    },
+    ["query"]
+  ),
 };
 
 /**
@@ -1462,6 +1483,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
       ),
     },
     MEMBER_LIST_TOOL,
+    SHARE_GRANTEE_SEARCH_TOOL,
     MEMBER_SET_ROLES_TOOL,
     {
       name: "member_set_groups",
@@ -1478,7 +1500,7 @@ const RBAC_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "grant_share",
       description:
-        "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.",
+        "Shares a station, pin, or curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.",
       parameterSchema: objectSchema(
         {
           resourceType: {
@@ -1683,7 +1705,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "curated_view_share",
       description:
-        "Shares a curated view with one member or the whole team at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.",
+        "Shares a curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access, replacing that grantee's share (the result's `replaced` names the access it replaced, or is null), or stops sharing with access \"none\". To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The user must be allowed to share the view, and can't give access they don't have.",
       parameterSchema: objectSchema(
         {
           curatedViewId: curatedViewIdField,
@@ -1742,6 +1764,7 @@ const VIEW_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     },
     // Shared with rbac_management, to resolve "share with Jane" to a userId.
     MEMBER_LIST_TOOL,
+    SHARE_GRANTEE_SEARCH_TOOL,
   ],
 };
 
@@ -2416,6 +2439,7 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   group_delete: rbacWrite(),
   group_set_members: rbacWrite(),
   member_list: rbacRead(),
+  share_grantee_search: rbacRead(),
   member_set_roles: rbacWrite(),
   member_set_groups: rbacWrite(),
   grant_share: rbacWrite(),

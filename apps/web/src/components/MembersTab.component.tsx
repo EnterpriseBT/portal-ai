@@ -22,6 +22,7 @@ import type {
 
 import { sdk } from "../api/sdk";
 import { queryKeys } from "../api/keys";
+import { accessChangeKeys } from "../utils/access-change-invalidation.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useActionGate } from "../utils/use-action-gate.util";
 import { useCustomRbacEntitled } from "../utils/use-custom-rbac-entitled.util";
@@ -280,7 +281,10 @@ export const MembersTab: React.FC = () => {
       { userId, roleSlugs },
       {
         // A caller changing their own roles changes their capabilities.
-        invalidate: [queryKeys.members.root, queryKeys.organizations.root],
+        invalidate: accessChangeKeys(
+          queryKeys.members.root,
+          queryKeys.organizations.root
+        ),
         toast: { success: "Roles updated", error: "Failed to set roles" },
       }
     );
@@ -292,7 +296,10 @@ export const MembersTab: React.FC = () => {
       {
         // A member's group set changes their effective access; refresh the
         // groups list too so memberCount stays accurate.
-        invalidate: [queryKeys.members.root, queryKeys.groups.root],
+        invalidate: accessChangeKeys(
+          queryKeys.members.root,
+          queryKeys.groups.root
+        ),
         toast: { success: "Groups updated", error: "Failed to set groups" },
       }
     );

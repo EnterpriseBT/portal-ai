@@ -1024,6 +1024,8 @@ describe("view_management change cards (#1156)", () => {
     grantShare.mockResolvedValue({
       grant: {
         id: "g-1",
+        principalType: "user",
+        principalId: "u-2",
         principalLabel: "bo@example.com",
       },
       replaced: null,
@@ -1060,6 +1062,46 @@ describe("view_management change cards (#1156)", () => {
       target: { entity: "member", label: "bo@example.com" },
     });
   });
+
+  it.each([
+    [
+      { type: "group", groupId: "g-9" },
+      { principalType: "group", principalId: "g-9", principalLabel: "Finance" },
+      { entity: "group", label: "Finance" },
+    ],
+    [
+      { type: "role", roleId: "r-9" },
+      {
+        principalType: "role",
+        principalId: "r-9",
+        principalLabel: "Finance lead",
+      },
+      { entity: "role", label: "Finance lead" },
+    ],
+    [
+      { type: "role", roleId: `sysrole:${ctx.organizationId}:member` },
+      {
+        principalType: "role",
+        principalId: `sysrole:${ctx.organizationId}:member`,
+        principalLabel: "The team",
+      },
+      { entity: "the team" },
+    ],
+  ])(
+    "#845: a share with %j names the grantee by kind",
+    async (grantee, row, target) => {
+      grantShare.mockResolvedValue({
+        grant: { id: "g-2", ...row },
+        replaced: null,
+      });
+      const r = (await exec(new CuratedViewShareTool().build(ctx), {
+        curatedViewId: "cv-1",
+        grantee,
+        access: "read",
+      })) as { target: unknown };
+      expect(r.target).toEqual(target);
+    }
+  );
 
   it("attach lists added views, the station as target, already-attached as no change", async () => {
     attachViews.mockResolvedValue({

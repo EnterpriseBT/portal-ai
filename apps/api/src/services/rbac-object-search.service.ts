@@ -28,6 +28,8 @@ import {
   connectorEntities,
   connectorDefinitions,
   curatedViews,
+  groups,
+  roles,
 } from "../db/schema/index.js";
 import {
   PermissionService,
@@ -108,6 +110,23 @@ const SEARCH_CONFIG: Record<string, TypeConfig> = {
     labelCol: connectorDefinitions.display,
     createdByCol: connectorDefinitions.createdBy,
     deletedCol: connectorDefinitions.deleted,
+  },
+  // #845: share grantees an admin can hide one by one (`deny read group:<id>`).
+  group: {
+    table: groups,
+    idCol: groups.id,
+    labelCol: groups.name,
+    createdByCol: groups.createdBy,
+    orgCol: groups.organizationId,
+    deletedCol: groups.deleted,
+  },
+  role: {
+    table: roles,
+    idCol: roles.id,
+    labelCol: roles.name,
+    createdByCol: roles.createdBy,
+    orgCol: roles.organizationId,
+    deletedCol: roles.deleted,
   },
 };
 

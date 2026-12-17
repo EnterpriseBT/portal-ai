@@ -19,6 +19,7 @@ import type { PolicyView, RoleView, GroupView } from "@portalai/core/contracts";
 
 import { sdk } from "../../api/sdk";
 import { queryKeys } from "../../api/keys";
+import { accessChangeKeys } from "../../utils/access-change-invalidation.util";
 import { toServerError } from "../../utils/api.util";
 import { SessionGeneratedChipUI } from "../../components/SessionGeneratedChip.component";
 import { PolicyEditorDialog } from "./PolicyEditorDialog.component";
@@ -296,7 +297,8 @@ export const AccessAuthoring: React.FC = () => {
     removeMutationFor(target.kind).mutate(
       { id: target.id },
       {
-        invalidate: [key],
+        // #845: deleting a group or role removes its shares.
+        invalidate: target.kind === "policy" ? [key] : accessChangeKeys(key),
         toast: {
           success: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} deleted`,
         },

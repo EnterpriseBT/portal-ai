@@ -843,9 +843,9 @@ describe("buildSystemPrompt — curated view notes (#645)", () => {
     expect(p).toContain("Pass `expectedAccess` only when undoing");
   });
 
-  it("resolves a person with member_list and shares with the team for the org", () => {
+  it("#845: finds a grantee with share_grantee_search and shares with the team for the org", () => {
     const p = prompt();
-    expect(p).toContain("`member_list`");
+    expect(p).toContain("`share_grantee_search`");
     expect(p).toContain('{ "type": "team" }');
     expect(p).toContain("ask which one");
   });

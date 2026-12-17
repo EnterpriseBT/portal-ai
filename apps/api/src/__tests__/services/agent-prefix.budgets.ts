@@ -32,7 +32,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_entity_list: 850, // trimmed (slice 6)
   curated_view_get: 550, // trimmed (slice 6)
   curated_view_list: 850,
-  curated_view_share: 1_800, // trimmed (slice 6)
+  curated_view_share: 2_150, // #845 group and role grantees in the input schema
   curated_view_update: 2_150, // trimmed (slice 6)
   current_time: 450, // trimmed (slice 7)
   depreciation: 1_150, // trimmed (slice 5)
@@ -47,7 +47,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   geocode: 500, // trimmed (slice 7)
   grant_list: 550,
   grant_revoke: 700, // trimmed (slice 6)
-  grant_share: 1_550, // trimmed (slice 6)
+  grant_share: 2_000, // #845 group and role grantees in the input schema
   group_create: 600, // trimmed (slice 6)
   group_delete: 300, // trimmed (slice 6)
   group_list: 300,
@@ -79,6 +79,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   role_list: 350,
   role_update: 550, // trimmed (slice 6)
   seat_usage: 300,
+  share_grantee_search: 550, // #845
   sql_query: 1_500, // trimmed (slice 4)
   station_context: 1_950, // trimmed (slice 4); readOnlyReason (#1276)
   station_list: 900, // trimmed (slice 7)

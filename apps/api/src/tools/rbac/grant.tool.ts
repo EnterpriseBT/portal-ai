@@ -9,7 +9,7 @@ import {
 import { Tool } from "../../types/tools.js";
 import { GrantService } from "../../services/grant.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
-import { AGENT_AUDIT, TEAM_TARGET, runRbac } from "./rbac-tool.util.js";
+import { AGENT_AUDIT, runRbac, shareTarget } from "./rbac-tool.util.js";
 import { ControlPlaneLabels } from "../control-plane-labels.util.js";
 
 /** #1156: how a shared resource reads on a card. */
@@ -32,7 +32,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
   slug = "grant_share";
   name = "grant_share";
   description =
-    "Shares a station, pin, or curated view with an org member (or the whole team) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.";
+    "Shares a station, pin, or curated view with a member, the whole team, a group or a role (find them with share_grantee_search) at read or read-write access; read-write never conveys delete. It replaces that principal's share on the object: the result's `replaced` names the access it replaced, or is null. To undo, share again at `replaced`, passing `expectedAccess` set to the access your share set, only when undoing. A refusal with `GRANT_SHARE_CHANGED` means the share changed since: tell the person, don't retry. The caller must be able to share the object.";
 
   get schema() {
     return ShareInput;
@@ -70,10 +70,7 @@ export class GrantShareTool extends Tool<typeof ShareInput> {
                   : { access: req.access },
               },
             ],
-            target:
-              req.grantee.type === "team"
-                ? { ...TEAM_TARGET }
-                : { entity: "member", label: grant.principalLabel },
+            target: shareTarget(ctx.organizationId, grant),
             // The grant stays for the agent: its id feeds grant_revoke.
             grant,
             // #1161: what this share replaced (null if nothing). Undoing it
@@ -116,7 +113,7 @@ export class GrantRevokeTool extends Tool<typeof RevokeInput> {
               sides.resourceId
             ),
             ControlPlaneLabels.principal(
-              ctx.organizationId,
+              ctx,
               sides.principalType,
               sides.principalId
             ),
