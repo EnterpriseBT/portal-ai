@@ -8,7 +8,10 @@ import { SystemUtilities } from "../../utils/system.util.js";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 import { portals, stations } from "../../db/schema/index.js";
-import type { PermissionContext } from "../../services/permission.service.js";
+import type {
+  PermissionContext,
+  PermissionSetContext,
+} from "../../services/permission.service.js";
 import type { PermissionStatementSelect } from "../../db/schema/zod.js";
 
 const SYSTEM = SystemUtilities.id.system;
@@ -903,5 +906,112 @@ describe("PermissionSet — group / role read (#845)", () => {
       S({ verb: "*", resourceType: "*" }),
     ]);
     expect(owner.can("resource.read", { type: "group", id: "g1" })).toBe(true);
+  });
+});
+
+describe("PermissionSet — a group principal, no caller (#1248)", () => {
+  const groupCtx: PermissionSetContext = {
+    userId: null,
+    organizationId: "org-1",
+    roles: [],
+    principal: { type: "group", id: "grp-1" },
+  };
+  const cols = { createdByCol: stations.createdBy, idCol: stations.id };
+
+  it("never matches created_by_caller, whoever created the object", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_caller",
+      }),
+    ]);
+    expect(set.can("resource.read", obj("user-1"))).toBe(false);
+    expect(set.can("resource.read", obj(SYSTEM))).toBe(false);
+  });
+
+  it("never matches an object with no creator through created_by_caller", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_caller",
+      }),
+    ]);
+    expect(
+      set.can("resource.read", { type: "station", id: "st-1", createdBy: null })
+    ).toBe(false);
+  });
+
+  it("still matches created_by_system", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_system",
+      }),
+    ]);
+    expect(set.can("resource.read", obj(SYSTEM))).toBe(true);
+    expect(set.can("resource.read", obj("user-1"))).toBe(false);
+  });
+
+  it("narrows a wildcard on a personal type to system-created objects only", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({ verb: "*", resourceType: "*" }),
+    ]);
+    expect(set.can("resource.read", portalOf(SYSTEM))).toBe(true);
+    expect(set.can("resource.read", portalOf("user-1"))).toBe(false);
+  });
+
+  it("emits no caller branch in the visibility predicate", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_caller",
+      }),
+    ]);
+    expect(render(set.visibilityPredicate("station", cols))?.sql).toBe("false");
+
+    const mixed = new PermissionSet(groupCtx, [
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_caller",
+      }),
+      S({
+        verb: "read",
+        resourceType: "station",
+        condition: "created_by_system",
+      }),
+    ]);
+    const q = render(mixed.visibilityPredicate("station", cols));
+    expect(q?.params).toEqual([SYSTEM]);
+  });
+
+  it("keeps deny over allow", () => {
+    const set = new PermissionSet(groupCtx, [
+      S({ verb: "read", resourceType: "station" }),
+      S({
+        effect: "deny",
+        verb: "read",
+        resourceType: "station",
+        resourceId: "st-1",
+      }),
+    ]);
+    expect(set.can("resource.read", obj("user-1", "st-1"))).toBe(false);
+    expect(set.can("resource.read", obj("user-1", "st-2"))).toBe(true);
+  });
+
+  it("refuses to check an authoring boundary (nothing is authored as a group)", async () => {
+    const set = new PermissionSet(groupCtx, [
+      S({ verb: "*", resourceType: "*" }),
+    ]);
+    await expect(
+      set.assertStatementsWithinBoundary(
+        [S({ verb: "read" })],
+        async () => null
+      )
+    ).rejects.toMatchObject({ status: 500 });
   });
 });

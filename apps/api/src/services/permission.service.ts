@@ -29,6 +29,38 @@ export interface PermissionContext {
 }
 
 /**
+ * #1248: who a permission set is evaluated for. A `user` is a signed-in
+ * caller; a `group` is evaluated with no person present (a pin that runs as a
+ * group), so nothing in it is "the caller's".
+ */
+export type PermissionPrincipal =
+  | { type: "user"; id: string }
+  | { type: "group"; id: string };
+
+/**
+ * #1248: the context a {@link PermissionSet} evaluates with. Unlike the
+ * request's {@link PermissionContext}, `userId` may be `null`: a group set has
+ * no caller, so `created_by_caller` never matches and contributes no rows.
+ * Only the set itself reads it, so the null is handled in one place.
+ */
+export interface PermissionSetContext {
+  userId: string | null;
+  organizationId: string;
+  roles: OrgRole[];
+  principal?: PermissionPrincipal;
+}
+
+/** #1248: the group a principal set was asked for is missing, deleted or in
+ *  another org. Callers map it to their own refusal (a pin's unavailable
+ *  state); it never falls back to anyone else's access. */
+export class GroupNotFoundForPrincipalError extends Error {
+  constructor(readonly groupId: string) {
+    super(`Group ${groupId} not found for permission principal`);
+    this.name = "GroupNotFoundForPrincipalError";
+  }
+}
+
+/**
  * The actions the guard understands (dotted form; the engine normalizes each to
  * a canonical `(verb, resourceType)` — see `permission-set.ts`).
  * - `billing.manage` / `org.delete` — owner-only.
@@ -172,6 +204,58 @@ export class PermissionService {
       client
     );
     return new PermissionSet(ctx, [...statements, ...grants]);
+  }
+
+  /**
+   * #1248: the {@link PermissionSet} of a principal. A `user` resolves their
+   * effective roles and loads exactly as {@link loadSet}. A `group` loads only
+   * the policies attached to the group and the grants made to it, never the
+   * org member role, with no caller (`userId: null`), so ownership conditions
+   * on the caller grant nothing. A group that is missing, deleted or in another
+   * org throws {@link GroupNotFoundForPrincipalError}.
+   */
+  static async loadSetForPrincipal(
+    principal: PermissionPrincipal,
+    organizationId: string,
+    client: DbClient = db
+  ): Promise<PermissionSet> {
+    const repo = DbService.repository;
+    if (principal.type === "user") {
+      const roles = (await repo.userRole.findEffectiveRoleNames(
+        principal.id,
+        organizationId,
+        client
+      )) as OrgRole[];
+      return PermissionService.loadSet(
+        { userId: principal.id, organizationId, roles },
+        client
+      );
+    }
+    const group = await repo.groups.findById(principal.id, client);
+    if (!group || group.organizationId !== organizationId) {
+      throw new GroupNotFoundForPrincipalError(principal.id);
+    }
+    const principals = [
+      { principalType: "group" as const, principalId: principal.id },
+    ];
+    const attachments = (
+      await repo.policyAttachments.findByPrincipals(principals, client)
+    ).filter((a) => a.organizationId === organizationId);
+    const policyIds = [...new Set(attachments.map((a) => a.policyId))];
+    const statements = await repo.permissionStatements.findByPolicyIds(
+      organizationId,
+      policyIds,
+      client
+    );
+    const grants = await repo.permissionGrants.findByPrincipals(
+      principals,
+      organizationId,
+      client
+    );
+    return new PermissionSet(
+      { userId: null, organizationId, roles: [], principal },
+      [...statements, ...grants]
+    );
   }
 
   /**

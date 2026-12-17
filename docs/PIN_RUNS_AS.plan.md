@@ -53,13 +53,8 @@ Sequencing rationale:
 
 **Files**
 
-- Edit: `apps/api/src/services/permission.service.ts`:
-  - `PermissionPrincipal`, `PermissionContext.userId: string | null` and `principal`;
-  - a `userContext()` helper;
-  - `loadSetForPrincipal`;
-  - `GroupNotFoundForPrincipalError`.
-- Edit: `apps/api/src/services/permission-set.ts`: `matches`, `visibilityPredicate`, and `assertStatementsWithinBoundary` for a null user.
-- Edit: every `PermissionContext` construction site (metadata middleware, `portal-sql.service.ts`, the services tsc flags). Each goes through `userContext()`; no behaviour change.
+- Edit: `apps/api/src/services/permission.service.ts`: `PermissionPrincipal`, `PermissionSetContext` (nullable `userId`), `loadSetForPrincipal`, `GroupNotFoundForPrincipalError`. The request `PermissionContext` is unchanged (amended in this slice; see the spec).
+- Edit: `apps/api/src/services/permission-set.ts`: takes `PermissionSetContext`; `matches`, `visibilityPredicate` and `assertStatementsWithinBoundary` handle a null caller.
 - New: `release-notes/unreleased/1248-pin-runs-as.md`, `kind: feature`, worded for the finished feature. It's the first slice to touch shipped source, so it carries the note.
 
 **Steps**

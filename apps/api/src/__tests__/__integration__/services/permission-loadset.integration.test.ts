@@ -16,13 +16,17 @@ import {
   type OrgRole,
 } from "@portalai/core/models";
 import { SeedService } from "../../../services/seed.service.js";
-import { PermissionService } from "../../../services/permission.service.js";
+import {
+  PermissionService,
+  GroupNotFoundForPrincipalError,
+} from "../../../services/permission.service.js";
 import { SystemUtilities } from "../../../utils/system.util.js";
 import {
   generateId,
   teardownOrg,
   createUser,
   createOrganization,
+  createOrganizationUser,
 } from "../utils/application.util.js";
 
 describe("PermissionService.loadSet — data-driven engine (#598 slice 3, case 9)", () => {
@@ -468,5 +472,179 @@ describe("PermissionService.loadSet — data-driven engine (#598 slice 3, case 9
     expect(
       set.can("resource.read", { type: "station", createdBy: memberId })
     ).toBe(true);
+  });
+
+  // ── #1248: a group's own access, with no person present ───────────
+  describe("loadSetForPrincipal", () => {
+    const seedGroupWithAuditRead = async (
+      opts: { deleted?: boolean; org?: string } = {}
+    ) => {
+      const org = opts.org ?? orgId;
+      const drizzleDb = db as ReturnType<typeof drizzle>;
+      const group = new GroupModelFactory()
+        .create("system")
+        .update({
+          organizationId: org,
+          name: `G-${generateId().slice(0, 6)}`,
+          description: null,
+        })
+        .parse();
+      const policy = new PolicyModelFactory()
+        .create("system")
+        .update({
+          organizationId: org,
+          name: `P-${generateId().slice(0, 6)}`,
+          kind: "custom",
+          description: null,
+        })
+        .parse();
+      const statement = new PermissionStatementModelFactory()
+        .create("system")
+        .update({
+          organizationId: org,
+          policyId: policy.id,
+          effect: "allow",
+          verb: "read",
+          resourceType: "audit",
+          resourceId: null,
+          condition: null,
+        })
+        .parse();
+      const attachment = new PolicyAttachmentModelFactory()
+        .create("system")
+        .update({
+          organizationId: org,
+          policyId: policy.id,
+          principalType: "group",
+          principalId: group.id,
+        })
+        .parse();
+      await drizzleDb
+        .insert(schema.groups)
+        .values({
+          ...group,
+          ...(opts.deleted ? { deleted: Date.now(), deletedBy: "system" } : {}),
+        } as never);
+      await drizzleDb.insert(schema.permissionPolicies).values(policy as never);
+      await drizzleDb
+        .insert(schema.permissionStatements)
+        .values(statement as never);
+      await drizzleDb
+        .insert(schema.policyAttachments)
+        .values(attachment as never);
+      return group;
+    };
+
+    it("loads only the group's own policies, not the member role's", async () => {
+      const group = await seedGroupWithAuditRead();
+      const set = await PermissionService.loadSetForPrincipal(
+        { type: "group", id: group.id },
+        orgId,
+        db
+      );
+      expect(set.can("org.audit.read")).toBe(true);
+      // MemberAccess (the member role) would allow reading a system station.
+      expect(
+        set.can("resource.read", {
+          type: "station",
+          createdBy: SystemUtilities.id.system,
+        })
+      ).toBe(false);
+    });
+
+    it("includes grants made to the group", async () => {
+      const group = await seedGroupWithAuditRead();
+      const stationId = await insertStation(memberId);
+      const grant = new PermissionGrantModelFactory()
+        .create("system")
+        .update({
+          organizationId: orgId,
+          principalType: "group",
+          principalId: group.id,
+          effect: "allow",
+          verb: "read",
+          resourceType: "station",
+          resourceId: stationId,
+          condition: null,
+        })
+        .parse();
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.permissionGrants)
+        .values(grant as never);
+      const set = await PermissionService.loadSetForPrincipal(
+        { type: "group", id: group.id },
+        orgId,
+        db
+      );
+      expect(
+        set.can("resource.read", {
+          type: "station",
+          id: stationId,
+          createdBy: memberId,
+        })
+      ).toBe(true);
+    });
+
+    it("refuses a deleted group", async () => {
+      const group = await seedGroupWithAuditRead({ deleted: true });
+      await expect(
+        PermissionService.loadSetForPrincipal(
+          { type: "group", id: group.id },
+          orgId,
+          db
+        )
+      ).rejects.toBeInstanceOf(GroupNotFoundForPrincipalError);
+    });
+
+    it("refuses a group from another org", async () => {
+      const otherOwner = createUser(`auth0|${generateId()}`);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.users)
+        .values(otherOwner as never);
+      const other = createOrganization(otherOwner.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.organizations)
+        .values(other as never);
+      const group = await seedGroupWithAuditRead({ org: other.id });
+      await expect(
+        PermissionService.loadSetForPrincipal(
+          { type: "group", id: group.id },
+          orgId,
+          db
+        )
+      ).rejects.toBeInstanceOf(GroupNotFoundForPrincipalError);
+    });
+
+    it("resolves a user principal exactly as loadSet does", async () => {
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.organizationUsers)
+        .values(createOrganizationUser(orgId, memberId) as never);
+      const viaPrincipal = await PermissionService.loadSetForPrincipal(
+        { type: "user", id: memberId },
+        orgId,
+        db
+      );
+      const viaLoadSet = await PermissionService.loadSet(
+        {
+          userId: memberId,
+          organizationId: orgId,
+          roles: ["member"] as OrgRole[],
+        },
+        db
+      );
+      for (const createdBy of [
+        memberId,
+        "someone-else",
+        SystemUtilities.id.system,
+      ]) {
+        const o = { type: "station" as const, createdBy };
+        expect(viaPrincipal.can("resource.read", o)).toBe(
+          viaLoadSet.can("resource.read", o)
+        );
+      }
+      expect(viaPrincipal.can("org.audit.read")).toBe(
+        viaLoadSet.can("org.audit.read")
+      );
+    });
   });
 });

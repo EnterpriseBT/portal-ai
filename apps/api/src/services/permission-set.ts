@@ -32,7 +32,7 @@ export type EffectiveStatement = Pick<
   "effect" | "verb" | "resourceType" | "resourceId" | "condition"
 >;
 import type {
-  PermissionContext,
+  PermissionSetContext,
   PermissionAction,
   PermissionObject,
 } from "./permission.service.js";
@@ -92,7 +92,7 @@ const ACTION_MAP: Record<string, { verb: string; resourceType: string }> = {
  */
 export class PermissionSet {
   constructor(
-    private readonly ctx: PermissionContext,
+    private readonly ctx: PermissionSetContext,
     private readonly statements: EffectiveStatement[]
   ) {}
 
@@ -210,6 +210,16 @@ export class PermissionSet {
       resourceId: string
     ) => Promise<string | null>
   ): Promise<void> {
+    // #1248: an authoring boundary is the author's; nothing is authored as a
+    // group, so a set with no caller has no boundary to check against.
+    const callerId = this.ctx.userId;
+    if (callerId === null) {
+      throw new ApiError(
+        500,
+        ApiCode.RBAC_POLICY_EXCEEDS_BOUNDARY,
+        "An authoring boundary needs a caller"
+      );
+    }
     const CONCRETE_VERBS = PERMISSION_VERBS.filter((v) => v !== "*");
     const CONCRETE_TYPES = PERMISSION_RESOURCE_TYPES.filter((t) => t !== "*");
     const SENTINEL_ID = " rbac-boundary-instance";
@@ -276,7 +286,7 @@ export class PermissionSet {
           s.resourceType === "*" ? CONCRETE_TYPES : [s.resourceType];
         const createdBy =
           s.condition === "created_by_caller"
-            ? this.ctx.userId
+            ? callerId
             : s.condition === "created_by_system"
               ? SystemUtilities.id.system
               : SENTINEL_UID;
@@ -345,7 +355,10 @@ export class PermissionSet {
     const classAllow = (cond: EffectiveCondition) =>
       allows.some((s) => s.resourceId === null && s.condition === cond);
     const narrowed = classAllow("created_by_caller_or_system");
-    if (narrowed || classAllow("created_by_caller")) {
+    if (
+      this.ctx.userId !== null &&
+      (narrowed || classAllow("created_by_caller"))
+    ) {
       orParts.push(eq(createdByCol, this.ctx.userId));
     }
     if (narrowed || classAllow("created_by_system")) {
@@ -425,7 +438,9 @@ export class PermissionSet {
       s.resourceType === "*" || s.resourceType === norm.resourceType;
     const idOk = s.resourceId === null || s.resourceId === norm.resourceId;
     const condition = this.effectiveCondition(s, norm.resourceType, mode);
-    const ownedByCaller = norm.createdBy === this.ctx.userId;
+    // #1248: a set with no caller (a group) owns nothing.
+    const ownedByCaller =
+      this.ctx.userId !== null && norm.createdBy === this.ctx.userId;
     const ownedBySystem = norm.createdBy === SystemUtilities.id.system;
     const condOk =
       condition === null ||

@@ -6,7 +6,7 @@ This spec covers the permission engine's group principal, the `publish` verb, th
 
 ## Key decisions (confirmed in discovery)
 
-1. **Principal-typed context (D1).** `PermissionContext.userId` becomes `string | null`, with a `principal` discriminant. For a group set, caller conditions (`created_by_caller`, the caller half of `created_by_caller_or_system`) never match and emit SQL `false`.
+1. **Principal-typed context (D1).** `PermissionSetContext.userId` is `string | null`, with a `principal` discriminant (amended in slice 1: the request `PermissionContext` is unchanged). For a group set, caller conditions (`created_by_caller`, the caller half of `created_by_caller_or_system`) never match and emit SQL `false`.
 2. **A group's own access only (D2).** The org's member role isn't added.
 3. **Publish as a group (D3)** requires all four:
    - `publish pin:<id>`;
@@ -39,17 +39,18 @@ Base-edit rules (#1265); running workflows or recomputes as a group; pin sources
 
 ### Engine — `apps/api/src/services/permission.service.ts`, `permission-set.ts`
 
+> **Amended in slice 1.** The request's `PermissionContext` keeps `userId: string`. The nullable id lives on a separate `PermissionSetContext` that only `PermissionSet` accepts, because it's the only reader of caller conditions (three sites). That keeps the type checker's null handling where caller conditions are evaluated, without touching the 122 request-context readers that always have a signed-in user.
+
 ```ts
 export type PermissionPrincipal =
   | { type: "user"; id: string }
   | { type: "group"; id: string };
 
-export interface PermissionContext {
-  /** null for a non-user principal: no caller, so caller conditions never match. */
-  userId: string | null;
+export interface PermissionSetContext {
+  userId: string | null;           // null: no caller (a group)
   organizationId: string;
-  roles: OrgRole[];              // [] for a group
-  principal: PermissionPrincipal; // user → { type: "user", id: userId }
+  roles: OrgRole[];
+  principal?: PermissionPrincipal;
 }
 
 static async loadSetForPrincipal(
@@ -59,12 +60,12 @@ static async loadSetForPrincipal(
 ): Promise<PermissionSet>
 ```
 
-- **`loadSetForPrincipal`.** A `user` principal resolves roles through `findEffectiveRoleNames`, then calls `loadSet`. A `group` principal loads attachments and grants for `[{group, id}]` only (org-filtered as today), and builds `new PermissionSet({ userId: null, organizationId, roles: [], principal }, …)`. A group that's missing or soft-deleted in that org throws `GroupNotFoundForPrincipalError`.
-- **`loadSet(ctx)`** keeps its signature. Every existing caller adds `principal: { type: "user", id: userId }` through one helper, `userContext(userId, organizationId, roles)`, which the metadata middleware uses too.
-- **`PermissionSet.matches`.** `ownedByCaller = this.ctx.userId !== null && norm.createdBy === this.ctx.userId`.
-- **`PermissionSet.visibilityPredicate`.** The caller branch pushes `eq(createdByCol, userId)` only when `userId !== null`.
-- **`assertStatementsWithinBoundary`** throws `500` for a null-user context, since nothing is authored as a group.
-- **`PermissionAction`** gains `"resource.publish"`.
+- **`loadSetForPrincipal`.** A `user` principal resolves roles through `findEffectiveRoleNames`, then calls `loadSet`. A `group` principal loads attachments and grants for `[{group, id}]` only (org-filtered), and builds `new PermissionSet({ userId: null, organizationId, roles: [], principal }, …)`. A missing, deleted or foreign-org group throws `GroupNotFoundForPrincipalError`.
+- **`PermissionSet`** takes a `PermissionSetContext`:
+  - `matches` treats `ownedByCaller` as false when `userId` is null;
+  - `visibilityPredicate` emits no caller branch;
+  - `assertStatementsWithinBoundary` throws `500` with no caller.
+- **`PermissionAction`** gains `"resource.publish"` (slice 2).
 
 ### RBAC vocabulary — `packages/core/src/models/permission.model.ts`
 
