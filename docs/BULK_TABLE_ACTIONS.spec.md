@@ -164,7 +164,7 @@ export interface SelectAllMatchingBannerProps {
 ```ts
 static async patchMany(tx: DbClient, args: {
   connectorEntityId: string;
-  patches: { recordId: string; data: Data }[];   // ≤ BULK_ACTION_BATCH_SIZE
+  patches: { recordId: string; patch: { data?: Data; normalizedData?: Data } }[];   // ≤ BULK_ACTION_BATCH_SIZE; one record's patches apply in order
   userId: string;
 }): Promise<{ updated: string[]; invalid: string[]; missing: string[] }>;
 

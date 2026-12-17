@@ -1086,6 +1086,13 @@
       "when": 1797451982701,
       "tag": "0154_backfill-member-group-role-read",
       "breakpoints": true
+    },
+    {
+      "idx": 155,
+      "version": "7",
+      "when": 1797488287443,
+      "tag": "0155_add-bulk-action-job-type",
+      "breakpoints": true
     }
   ]
 }

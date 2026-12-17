@@ -1,13 +1,11 @@
 import { ApiCode } from "../constants/api-codes.constants.js";
-import { DbService } from "./db.service.js";
 import {
   NormalizationService,
   type MappingWithColumnDef,
   type NormalizationResult,
 } from "./normalization.service.js";
-import { EntityRecordCountCache } from "./entity-record-count.cache.js";
+import { RecordBatchWriteService } from "./record-batch-write.service.js";
 import { ApiError } from "./http.service.js";
-import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import { assertNoRejectedGeometry } from "../utils/wide-table-rejection.util.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 import type { WideTableRejection } from "../db/repositories/wide-table.repository.js";
@@ -103,13 +101,10 @@ export class RecordWriteService {
   }
 
   /**
-   * Apply a PATCH to one record inside `tx`. The row is locked before its
-   * `data` is read, so two concurrent edits can't overwrite each other; the
-   * mappings are read in the same transaction. Writes the merged `data`, the
-   * normalized values (every mapped column, as a revalidation would) and the
-   * validity to both `entity_records` and the wide row. Throws `ApiError` 404
-   * when the record is gone and 400 on a refused geometry; either way nothing
-   * is written.
+   * Apply a PATCH to one record inside `tx`: `RecordBatchWriteService.patchMany`
+   * over that record (#1304), so a single edit and a bulk edit share every
+   * step. Throws `ApiError` 404 when the record is gone and 400 on a refused
+   * geometry; either way nothing is written.
    */
   static async patchRecord(
     tx: DbClient,
@@ -119,57 +114,19 @@ export class RecordWriteService {
       patch: { data?: Data; normalizedData?: Data };
       userId: string;
     }
-  ): Promise<NormalizationResult> {
+  ): Promise<void> {
     const { connectorEntityId, recordId, patch, userId } = args;
-    const row = await DbService.repository.entityRecords.findByIdForUpdate(
-      recordId,
-      tx
-    );
-    if (!row || row.connectorEntityId !== connectorEntityId) {
+    const { missing } = await RecordBatchWriteService.patchMany(tx, {
+      connectorEntityId,
+      patches: [{ recordId, patch }],
+      userId,
+    });
+    if (missing.length > 0) {
       throw new ApiError(
         404,
         ApiCode.ENTITY_RECORD_NOT_FOUND,
         "Entity record not found"
       );
     }
-    const mappings = await NormalizationService.loadMappings(
-      connectorEntityId,
-      tx
-    );
-    const merged = RecordWriteService.mergePatch(
-      mappings,
-      (row.data ?? {}) as Data,
-      patch
-    );
-    const [result] = RecordWriteService.normalize(mappings, [
-      { sourceId: row.sourceId, input: merged },
-    ]);
-
-    await DbService.repository.entityRecords.update(
-      recordId,
-      {
-        data: merged,
-        isValid: result.isValid,
-        validationErrors: result.validationErrors,
-        updated: Date.now(),
-        updatedBy: userId,
-      },
-      tx
-    );
-    // Before the reconciler has run there is no wide row to write; the
-    // reconcile fills it from `entity_records`.
-    const stmt = await wideTableStatementCache.get(connectorEntityId, tx);
-    if (stmt.columns.length > 0) {
-      await DbService.repository.wideTable.updatePartial(
-        connectorEntityId,
-        recordId,
-        result.normalizedData,
-        { isValid: result.isValid },
-        tx
-      );
-    }
-    // `isValid` is part of the count fingerprint.
-    await EntityRecordCountCache.invalidate(connectorEntityId);
-    return result;
   }
 }

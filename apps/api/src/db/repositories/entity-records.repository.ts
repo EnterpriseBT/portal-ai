@@ -245,6 +245,74 @@ export class EntityRecordsRepository extends Repository<
   }
 
   /**
+   * #1304: lock a batch of an entity's live records for a write, in id order
+   * (so two batch writers can't deadlock), returning what a patch merges into.
+   * An id that isn't a live record of this entity is simply absent.
+   */
+  async findLiveByIdsForUpdate(
+    connectorEntityId: string,
+    ids: ReadonlyArray<string>,
+    client: DbClient
+  ): Promise<Array<{ id: string; sourceId: string; data: unknown }>> {
+    const out: Array<{ id: string; sourceId: string; data: unknown }> = [];
+    for (let i = 0; i < ids.length; i += BULK_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + BULK_CHUNK_SIZE) as string[];
+      const rows = await (client as typeof db)
+        .select({
+          id: entityRecords.id,
+          sourceId: entityRecords.sourceId,
+          data: entityRecords.data,
+        })
+        .from(entityRecords)
+        .where(
+          and(
+            inArray(entityRecords.id, chunk),
+            eq(entityRecords.connectorEntityId, connectorEntityId),
+            isNull(entityRecords.deleted)
+          )
+        )
+        .orderBy(entityRecords.id)
+        .for("update");
+      out.push(...rows);
+    }
+    return out;
+  }
+
+  /**
+   * #1304: write `data`, `validation_errors` and `is_valid` for many records
+   * with one `UPDATE … FROM (VALUES …)` per chunk, stamped `updated` /
+   * `updated_by`. A soft-deleted record is left alone. The caller invalidates
+   * `EntityRecordCountCache` (validity is in its fingerprint).
+   */
+  async bulkUpdateData(
+    rows: ReadonlyArray<{
+      id: string;
+      data: unknown;
+      validationErrors: EntityRecordSelect["validationErrors"];
+      isValid: boolean;
+    }>,
+    updatedBy: string,
+    client: DbClient = db,
+    at: number = Date.now()
+  ): Promise<number> {
+    let total = 0;
+    const col = (c: { name: string }) => sql.identifier(c.name);
+    for (let i = 0; i < rows.length; i += BULK_CHUNK_SIZE) {
+      const tuples = rows
+        .slice(i, i + BULK_CHUNK_SIZE)
+        .map(
+          (r) =>
+            sql`(${r.id}, CAST(${JSON.stringify(r.data ?? {})} AS jsonb), CAST(${r.validationErrors === null ? null : JSON.stringify(r.validationErrors)} AS jsonb), CAST(${r.isValid} AS boolean))`
+        );
+      const result = await (client as typeof db).execute(
+        sql`UPDATE ${entityRecords} SET ${col(entityRecords.data)} = v.d, ${col(entityRecords.validationErrors)} = v.ve, ${col(entityRecords.isValid)} = v.iv, ${col(entityRecords.updated)} = ${at}, ${col(entityRecords.updatedBy)} = ${updatedBy} FROM (VALUES ${sql.join(tuples, sql`, `)}) AS v(id, d, ve, iv) WHERE ${entityRecords.id} = v.id AND ${entityRecords.deleted} IS NULL`
+      );
+      total += Number(result.count);
+    }
+    return total;
+  }
+
+  /**
    * Write `validation_errors` and `is_valid` for many records (#764): one
    * `UPDATE … FROM (VALUES …)` per `BULK_CHUNK_SIZE` chunk, instead of one
    * `update()` per record. Revalidation calls it once per batch.
