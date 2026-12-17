@@ -12,6 +12,7 @@ const actions = (onDelete = jest.fn()) => [
     id: "delete",
     label: "Delete",
     icon: IconName.Delete,
+    color: "error" as const,
     gate: { kind: "allow" } as const,
     onSelect: onDelete,
   },
@@ -81,6 +82,23 @@ describe("BulkActionBar (#1304)", () => {
     );
     edit.focus();
     expect(edit).toHaveFocus();
+  });
+
+  it("colours an action as its item says, primary by default", () => {
+    render(
+      <BulkActionBar
+        count={2}
+        allMatching={false}
+        actions={actions()}
+        onClear={jest.fn()}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Delete" }).className).toMatch(
+      /MuiButton-colorError/
+    );
+    expect(screen.getByRole("button", { name: "Edit" }).className).toMatch(
+      /MuiButton-colorPrimary/
+    );
   });
 
   it("hides an action whose gate is hide", () => {

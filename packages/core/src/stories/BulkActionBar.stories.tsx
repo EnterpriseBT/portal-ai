@@ -87,6 +87,7 @@ const meta = {
       {
         id: "delete",
         label: "Delete",
+        color: "error",
         icon: IconName.Delete,
         gate: args.deleteGate,
         onSelect: () => console.log("Delete", count),

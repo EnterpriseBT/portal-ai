@@ -1,6 +1,7 @@
 import React from "react";
 
 import Box from "@mui/material/Box";
+import type { ButtonProps as MuiButtonProps } from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
 import type { ActionGate } from "./ActionGate.js";
@@ -12,6 +13,8 @@ export interface BulkActionBarItem {
   id: string;
   label: string;
   icon: IconName;
+  /** MUI button colour, as `ActionSuiteItem` takes it: "error" for a delete. Default "primary". */
+  color?: MuiButtonProps["color"];
   /** Permission, plan or state, decided by the app (#688). */
   gate: ActionGate;
   onSelect: () => void;
@@ -79,6 +82,7 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
               key={a.id}
               size="small"
               variant="outlined"
+              color={a.color ?? "primary"}
               startIcon={<Icon name={a.icon} fontSize="small" />}
               gate={pending ? { kind: "disable", reason: "Starting…" } : a.gate}
               onClick={a.onSelect}
