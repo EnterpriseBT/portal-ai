@@ -14,6 +14,7 @@ import {
   PortalSqlService,
   resolveScopeHash,
   openSqlSession,
+  userPrincipal,
 } from "../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../services/portal-sql-reader-role.service.js";
 import {
@@ -200,7 +201,7 @@ async function runDissolve(
   const build = await PortalSqlService.resolveViewsForSession(
     stationId,
     organizationId,
-    userId
+    userPrincipal(userId)
   );
   const scopeHash = resolveScopeHash(build);
 

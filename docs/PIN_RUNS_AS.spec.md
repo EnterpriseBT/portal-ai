@@ -133,6 +133,11 @@ principalKey(p): string // "user:<id>" | "group:<id>"
 - **Aliases replace, never add.** An aliased view is built under the alias key only if the principal can read it. Station attachment isn't required for an aliased view (Q3), but the original station view with that key is dropped.
 - **Projection check.** If the aliased view's projection lacks a column the SQL reads, planning fails with the existing `STALE_REFERENCE`.
 
+> **Amended in slice 3.**
+> - `runSqlQuery` / `explainSqlQuery` keep `userId` (the caller, for logs and cost) and gain optional `principal` and `session`; the principal defaults to `{type: "user", userId}`.
+> - `sessionExecutionKey(principal, opts)` (`principalKey` plus an order-free alias hash) is the one execution key. The memo key is `views:${stationId}:${orgId}:${executionKey}`.
+> - A query handle stores `_principal`, `_aliases` and `_executionKey` beside `_userId`, and every re-run of its SQL (cursor pages, keyset stream, aggregate, derived views) passes them on. Storing the key alone would re-run a group's or viewer's handle with the caller's access.
+
 ### Definer service — `apps/api/src/services/pin-definer.service.ts`
 
 ```ts

@@ -38,6 +38,10 @@ import { createLogger } from "../utils/logger.util.js";
 import {
   PortalSqlService,
   type PortalSqlParams,
+  type SessionOptions,
+  type SessionPrincipal,
+  sessionExecutionKey,
+  userPrincipal,
 } from "./portal-sql.service.js";
 import {
   applyViewToRows,
@@ -87,6 +91,11 @@ export interface ProduceOptions {
    *  derived handle of `viewOf` (its parent). */
   view?: NonNullable<PortalSqlParams["view"]>;
   viewOf?: string;
+  /** #1248: whose access `sql` runs with when it isn't `userId`'s (a pin
+   *  that runs as a group, or as its creator for another reader). */
+  principal?: SessionPrincipal;
+  /** #1248: viewer-mode aliases the session is built with. */
+  session?: SessionOptions;
 }
 
 export interface SnapshotResult {
@@ -131,6 +140,42 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
    *  a build is charged. `schema` comes from the first row, so it can't say
    *  either. Absent on handles staged without a query. */
   _columns?: string[];
+  /** #1248: the principal `sql` re-executes with, when not `_userId`. */
+  _principal?: SessionPrincipal;
+  /** #1248: the viewer-mode aliases `sql` re-executes with. */
+  _aliases?: SessionOptions["aliases"];
+  /** #1248: whose access and which aliases produced these rows
+   *  (`sessionExecutionKey`). A pin read checks it against the execution
+   *  the reader resolves to, so a handle never serves another's rows. */
+  _executionKey?: string;
+}
+
+/** #1248: the execution fields a re-run of `meta.sql` passes on. */
+type HandleExecution = Pick<
+  StoredHandleMeta,
+  "_principal" | "_aliases" | "_executionKey"
+>;
+
+function executionOf(meta: StoredHandleMeta): HandleExecution {
+  return {
+    ...(meta._principal ? { _principal: meta._principal } : {}),
+    ...(meta._aliases ? { _aliases: meta._aliases } : {}),
+    ...(meta._executionKey ? { _executionKey: meta._executionKey } : {}),
+  };
+}
+
+/** #1248: the session arguments a re-run of `meta.sql` passes to
+ *  `runSqlQuery`: the stored user, principal and aliases. */
+function handleSession(meta: StoredHandleMeta): {
+  userId: string;
+  principal?: SessionPrincipal;
+  session?: SessionOptions;
+} {
+  return {
+    userId: requireHandleUser(meta),
+    ...(meta._principal ? { principal: meta._principal } : {}),
+    ...(meta._aliases ? { session: { aliases: meta._aliases } } : {}),
+  };
 }
 
 function metaKey(handleId: string): string {
@@ -217,6 +262,8 @@ export class PortalSqlHandleService {
       stationId: opts.stationId,
       organizationId: opts.organizationId,
       userId: opts.userId,
+      ...(opts.principal ? { principal: opts.principal } : {}),
+      ...(opts.session ? { session: opts.session } : {}),
       sql: opts.sql,
       rowCap: HANDLE_ROW_CAP,
       cellCap: Number.MAX_SAFE_INTEGER,
@@ -307,6 +354,14 @@ export class PortalSqlHandleService {
           ? { _viewOf: opts.viewOf, _viewScope: "result" as const }
           : {}),
         ...(resultColumns ? { _columns: resultColumns } : {}),
+        ...(opts.principal ? { _principal: opts.principal } : {}),
+        ...(opts.session?.aliases?.length
+          ? { _aliases: opts.session.aliases }
+          : {}),
+        _executionKey: sessionExecutionKey(
+          opts.principal ?? userPrincipal(opts.userId),
+          opts.session
+        ),
       }
     );
   }
@@ -366,6 +421,7 @@ export class PortalSqlHandleService {
       parent._portalResultId,
       null,
       {
+        ...executionOf(parent),
         _viewOf: parentId,
         _viewScope: parent.truncated ? "saved" : "result",
       }
@@ -572,7 +628,8 @@ export class PortalSqlHandleService {
     transform?: TransformDescriptor,
     portalResultId?: string,
     order?: HandleOrder | null,
-    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope" | "_columns">
+    derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope" | "_columns"> &
+      HandleExecution
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const redis = getRedisClient();
     const ttlSeconds = Math.ceil(READ_HANDLE_TTL_MS / 1000);
@@ -833,7 +890,7 @@ export class PortalSqlHandleService {
       sql,
       stationId: meta._stationId,
       organizationId: meta._organizationId,
-      userId: requireHandleUser(meta),
+      ...handleSession(meta),
       rowCap: limit + 1,
       cellCap: Number.MAX_SAFE_INTEGER,
       payloadCap: Number.MAX_SAFE_INTEGER,
@@ -877,7 +934,7 @@ export class PortalSqlHandleService {
       sql: wrapped,
       stationId: meta._stationId,
       organizationId: meta._organizationId,
-      userId: requireHandleUser(meta),
+      ...handleSession(meta),
       rowCap: 1,
       cellCap: Number.MAX_SAFE_INTEGER,
       payloadCap: Number.MAX_SAFE_INTEGER,
@@ -936,6 +993,10 @@ export class PortalSqlHandleService {
               stationId: parent._stationId,
               organizationId: parent._organizationId,
               userId: requireHandleUser(parent),
+              ...(parent._principal ? { principal: parent._principal } : {}),
+              ...(parent._aliases
+                ? { session: { aliases: parent._aliases } }
+                : {}),
               sql: parent.sql,
               ...(parent._portalResultId
                 ? { portalResultId: parent._portalResultId }
@@ -1185,7 +1246,7 @@ export class PortalSqlHandleService {
         sql: wrapped,
         stationId: meta._stationId,
         organizationId: meta._organizationId,
-        userId: requireHandleUser(meta),
+        ...handleSession(meta),
         rowCap: BATCH_SIZE,
         cellCap: Number.MAX_SAFE_INTEGER,
         payloadCap: Number.MAX_SAFE_INTEGER,

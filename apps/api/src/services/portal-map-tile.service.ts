@@ -42,6 +42,7 @@ import {
   PortalSqlService,
   openSqlSession,
   resolveScopeHash,
+  userPrincipal,
 } from "./portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
@@ -1165,7 +1166,7 @@ export class PortalMapTileService {
     const build = await PortalSqlService.resolveViewsForSession(
       stationId,
       organizationId,
-      userId
+      userPrincipal(userId)
     );
     try {
       const { cleaned, relations } = validatePortalSql(pipelineSql);
@@ -1215,7 +1216,7 @@ export class PortalMapTileService {
     const build = await PortalSqlService.resolveViewsForSession(
       stationId,
       organizationId,
-      userId
+      userPrincipal(userId)
     );
     // #660: the pipeline may reference only this caller's session views.
     if (
@@ -1598,7 +1599,7 @@ export class PortalMapTileService {
       deps.resolveTileScopeHash ??
       (async (s: string, o: string, u: string) =>
         resolveScopeHash(
-          await PortalSqlService.resolveViewsForSession(s, o, u)
+          await PortalSqlService.resolveViewsForSession(s, o, userPrincipal(u))
         ));
     const scopeHash = await resolveScope(
       pipeline.stationId,

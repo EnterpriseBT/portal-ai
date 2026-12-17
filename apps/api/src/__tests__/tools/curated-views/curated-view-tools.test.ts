@@ -65,6 +65,12 @@ const forgetSessionViews = jest.fn<(...args: unknown[]) => void>();
 const resolveGrantedViewColumns =
   jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/portal-sql.service.js", () => ({
+  userPrincipal: (userId: string) => ({ type: "user", userId }),
+  sessionExecutionKey: (p: {
+    type: string;
+    userId?: string;
+    groupId?: string;
+  }) => `${p.type}:${p.userId ?? p.groupId}`,
   PortalSqlService: { forgetSessionViews, resolveGrantedViewColumns },
 }));
 
@@ -638,15 +644,14 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
       { stationId: "st-session", curatedViewIds: ["v1"] },
       AUDIT
     );
-    expect(forgetSessionViews).toHaveBeenCalledWith(
-      "st-session",
-      "org-1",
-      "u-1"
-    );
+    expect(forgetSessionViews).toHaveBeenCalledWith("st-session", "org-1", {
+      type: "user",
+      userId: "u-1",
+    });
     expect(resolveGrantedViewColumns).toHaveBeenCalledWith(
       "st-session",
       "org-1",
-      "u-1"
+      { type: "user", userId: "u-1" }
     );
     expect(r).toMatchObject({
       success: true,
@@ -680,11 +685,10 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
     const r = (await exec(new CuratedViewAttachTool().build(ctx, SESSION), {
       curatedViewIds: ["v1"],
     })) as { views: { id: string }[] };
-    expect(forgetSessionViews).toHaveBeenCalledWith(
-      "st-session",
-      "org-1",
-      "u-1"
-    );
+    expect(forgetSessionViews).toHaveBeenCalledWith("st-session", "org-1", {
+      type: "user",
+      userId: "u-1",
+    });
     expect(r.views.map((v) => v.id)).toEqual(["v1"]);
   });
 
@@ -737,11 +741,10 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
       { stationId: "st-session", curatedViewIds: ["v1", "v9"] },
       AUDIT
     );
-    expect(forgetSessionViews).toHaveBeenCalledWith(
-      "st-session",
-      "org-1",
-      "u-1"
-    );
+    expect(forgetSessionViews).toHaveBeenCalledWith("st-session", "org-1", {
+      type: "user",
+      userId: "u-1",
+    });
     expect(r).toMatchObject({
       success: true,
       stationId: "st-session",

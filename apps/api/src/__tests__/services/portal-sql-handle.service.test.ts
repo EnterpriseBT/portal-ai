@@ -60,6 +60,12 @@ const mockRunSqlQuery = jest
   .mockResolvedValue({ rows: [] });
 
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  userPrincipal: (userId: string) => ({ type: "user", userId }),
+  sessionExecutionKey: (p: {
+    type: string;
+    userId?: string;
+    groupId?: string;
+  }) => `${p.type}:${p.userId ?? p.groupId}`,
   PortalSqlService: {
     runSqlQuery: mockRunSqlQuery,
   },
@@ -667,6 +673,91 @@ describe("produce for a pin (#640)", () => {
       sql: "SELECT id FROM parcels",
     });
     expect(storedMeta()).not.toHaveProperty("_portalResultId");
+  });
+});
+
+// #1248: a handle remembers whose access produced it, and re-runs with it.
+describe("a handle's execution (#1248)", () => {
+  const storedMeta = () =>
+    mockRedisSet.mock.calls
+      .map((c) => (c as unknown as [string, string])[1])
+      .map((v) => JSON.parse(v) as unknown)
+      .find(
+        (v): v is Record<string, unknown> =>
+          !!v && !Array.isArray(v) && "_organizationId" in (v as object)
+      );
+  const group = { type: "group" as const, groupId: "g-1" };
+  const aliases = [{ key: "deals", curatedViewId: "v-9" }];
+
+  it("records the caller's execution key for an ordinary handle", async () => {
+    mockRunSqlQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] });
+    await PortalSqlHandleService.produce({
+      stationId: "s",
+      organizationId: "o",
+      userId: "user-1",
+      sql: "SELECT id FROM t",
+    });
+    expect(storedMeta()).toMatchObject({ _executionKey: "user:user-1" });
+    expect(storedMeta()).not.toHaveProperty("_principal");
+    expect(storedMeta()).not.toHaveProperty("_aliases");
+  });
+
+  it("runs as, and records, a group principal and its aliases", async () => {
+    mockRunSqlQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] });
+    await PortalSqlHandleService.produce({
+      stationId: "s",
+      organizationId: "o",
+      userId: "reader-1",
+      sql: "SELECT id FROM deals",
+      principal: group,
+      session: { aliases },
+    });
+    expect(mockRunSqlQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "reader-1",
+        principal: group,
+        session: { aliases },
+      })
+    );
+    expect(storedMeta()).toMatchObject({
+      _userId: "reader-1",
+      _principal: group,
+      _aliases: aliases,
+      _executionKey: "group:g-1",
+    });
+  });
+
+  it("re-executes past the saved copy with the stored principal and aliases", async () => {
+    const meta = {
+      queryHandle: "qh-x",
+      rowCount: 100_001,
+      truncated: true,
+      schema: [
+        { name: "id", type: "integer" },
+        { name: "ts", type: "integer" },
+      ],
+      samplePeek: [],
+      sql: "SELECT id, ts FROM deals",
+      _stationId: "s",
+      _organizationId: "o",
+      _userId: "reader-1",
+      _principal: group,
+      _aliases: aliases,
+      _executionKey: "group:g-1",
+    };
+    mockRedisGet.mockImplementation(async (key: string) =>
+      key.endsWith(":meta") ? JSON.stringify(meta) : null
+    );
+    mockRunSqlQuery.mockResolvedValueOnce({ rows: [{ id: 1, ts: 1 }] });
+    const it = PortalSqlHandleService.streamHandle("qh-x", "ts");
+    for await (const _ of it) void _;
+    expect(mockRunSqlQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "reader-1",
+        principal: group,
+        session: { aliases },
+      })
+    );
   });
 });
 

@@ -602,7 +602,7 @@ describe("buildAnalyticsTools()", () => {
     expect(mockResolveGrantedViewColumns).toHaveBeenCalledWith(
       STATION_ID,
       ORG_ID,
-      "user-001"
+      { type: "user", userId: "user-001" }
     );
   });
 

@@ -6,7 +6,10 @@ import { DbService } from "../services/db.service.js";
 import { EntitlementService } from "../services/entitlement.service.js";
 import { loadConnectorInstanceContexts } from "../services/portal.service.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
-import { PortalSqlService } from "../services/portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+} from "../services/portal-sql.service.js";
 import {
   StationDiagnosticsService,
   type StationSituation,
@@ -329,7 +332,7 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           ? await PortalSqlService.resolveGrantedViewColumns(
               stationId,
               organizationId,
-              userId
+              userPrincipal(userId)
             )
           : null;
 
