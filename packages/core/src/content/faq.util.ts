@@ -216,7 +216,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What is a view?",
     answer:
-      "A view is a named, filtered window onto one entity's records: a chosen set of its columns and an optional row filter. You attach views to a station, and a portal session queries the station's views to answer your questions, so a view decides exactly which data the assistant can see. Create a view on the Views page, or from an entity's page with Create view in its actions menu, which opens the new view once it's saved. Views are attached to a station, and a view can be shared, so the views you see include any shared with you.",
+      "A view is a named, filtered window onto one entity's records: a chosen set of its columns and an optional row filter. You attach views to a station, and a portal session queries the station's views to answer your questions, so a view decides exactly which data the assistant can see. Create a view on the Views page, or from an entity's page with Create view in its actions menu, which opens the new view once it's saved. A view can be shared, so the views you see include any shared with you.",
     category: FAQCategory.Data,
     relatedGlossaryTerms: ["Curated View", "Station"],
   },
