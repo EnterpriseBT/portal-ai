@@ -81,7 +81,13 @@ const makePinnedResult = (
   updatedBy: null,
   deleted: null,
   deletedBy: null,
-  capabilities: { read: true, write: true, delete: true, share: true },
+  capabilities: {
+    read: true,
+    write: true,
+    delete: true,
+    share: true,
+    publish: true,
+  },
   ...overrides,
 });
 

@@ -519,12 +519,10 @@ describe("PermissionService.loadSet — data-driven engine (#598 slice 3, case 9
           principalId: group.id,
         })
         .parse();
-      await drizzleDb
-        .insert(schema.groups)
-        .values({
-          ...group,
-          ...(opts.deleted ? { deleted: Date.now(), deletedBy: "system" } : {}),
-        } as never);
+      await drizzleDb.insert(schema.groups).values({
+        ...group,
+        ...(opts.deleted ? { deleted: Date.now(), deletedBy: "system" } : {}),
+      } as never);
       await drizzleDb.insert(schema.permissionPolicies).values(policy as never);
       await drizzleDb
         .insert(schema.permissionStatements)

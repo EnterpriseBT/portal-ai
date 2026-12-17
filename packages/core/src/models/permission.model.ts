@@ -28,6 +28,8 @@ export const PERMISSION_VERBS = [
   "write",
   "delete",
   "share",
+  // #1248: choose whose access a pin's data runs with (a person or a group).
+  "publish",
   "manage",
   "invite",
   "view",
@@ -144,6 +146,16 @@ export const SHAREABLE_RESOURCE_TYPES = [
   // #599: a curated view is shared to grant a member a pre-curated data slice.
   "curated_view",
 ] as const satisfies readonly PermissionResourceType[];
+
+/**
+ * #1248: the types whose data can run with someone else's access, chosen by
+ * the `publish` verb: a pin runs as a person, a group or each viewer. A subset
+ * of {@link SHAREABLE_RESOURCE_TYPES}; the policy editor offers `publish` on
+ * these only.
+ */
+export const PUBLISHABLE_RESOURCE_TYPES = [
+  "pin",
+] as const satisfies readonly (typeof SHAREABLE_RESOURCE_TYPES)[number][];
 
 /**
  * The bounded, SQL-translatable condition vocabulary (#598 D6). Ownership is a
@@ -357,11 +369,22 @@ const INSTANCE_SEARCHABLE_TYPES = [
 ] as const satisfies readonly PermissionResourceType[];
 
 const objectCapability = (t: PermissionResourceType): ResourceCapability => ({
-  verbs: (
-    SHAREABLE_RESOURCE_TYPES as readonly PermissionResourceType[]
-  ).includes(t)
-    ? ["read", "write", "delete", "share", "*"]
-    : ["read", "write", "delete", "*"],
+  verbs: [
+    "read",
+    "write",
+    "delete",
+    ...((
+      SHAREABLE_RESOURCE_TYPES as readonly PermissionResourceType[]
+    ).includes(t)
+      ? (["share"] as const)
+      : []),
+    ...((
+      PUBLISHABLE_RESOURCE_TYPES as readonly PermissionResourceType[]
+    ).includes(t)
+      ? (["publish"] as const)
+      : []),
+    "*",
+  ],
   instanceScope: (
     INSTANCE_SEARCHABLE_TYPES as readonly PermissionResourceType[]
   ).includes(t),
@@ -409,7 +432,16 @@ export const RESOURCE_CAPABILITIES: Record<
   role: { verbs: ["read"], instanceScope: true, ownership: false },
   // Wildcard resource — any concrete verb (or `*`), never the page-only `view`.
   "*": {
-    verbs: ["read", "write", "delete", "share", "manage", "invite", "*"],
+    verbs: [
+      "read",
+      "write",
+      "delete",
+      "share",
+      "publish",
+      "manage",
+      "invite",
+      "*",
+    ],
     instanceScope: false,
     ownership: true,
   },

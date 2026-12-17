@@ -81,10 +81,11 @@ describe("RBAC system-policy seed + backfill (#598 slice 2)", () => {
     // + MemberAccess(6 data types × {read,write,delete,read-system} = 24
     //   + station/pin/curated_view × share = 3 + read job (1) + view page × 4
     //   + read column_definition created_by_system (1)
-    //   + read group + read role (2) = 35) = 39
+    //   + read group + read role (2) + publish pin (1) = 36) = 40
     //   (#621, #630, #599; #829 retired records and field mappings as types;
-    //   #832 added the column-definition read; #845 group/role read)
-    expect(statements).toHaveLength(39);
+    //   #832 added the column-definition read; #845 group/role read;
+    //   #1248 publish pin)
+    expect(statements).toHaveLength(40);
     expect(policies.every((p) => p.kind === "system")).toBe(true);
 
     // Second call: no duplication (idempotent via the owner-role early return).
@@ -98,7 +99,7 @@ describe("RBAC system-policy seed + backfill (#598 slice 2)", () => {
       .from(schema.permissionStatements)
       .where(eq(schema.permissionStatements.organizationId, orgId));
     expect(rolesAfter).toHaveLength(3);
-    expect(stmtsAfter).toHaveLength(39);
+    expect(stmtsAfter).toHaveLength(40);
   });
 
   // ── #630: the member nav-view + job-read grants ─────────────────────

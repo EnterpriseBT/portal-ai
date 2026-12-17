@@ -11,6 +11,7 @@ import {
   PermissionGrantSchema,
   PermissionGrantModelFactory,
   SHAREABLE_RESOURCE_TYPES,
+  PUBLISHABLE_RESOURCE_TYPES,
   PERSONAL_RESOURCE_TYPES,
   DATA_RESOURCE_TYPES,
   POLICY_PRINCIPAL_TYPES,
@@ -775,5 +776,41 @@ describe("group / role read (#845)", () => {
       expect(DATA_RESOURCE_TYPES as readonly string[]).not.toContain(t);
       expect(SHAREABLE_RESOURCE_TYPES as readonly string[]).not.toContain(t);
     }
+  });
+});
+
+// ── #1248: the `publish` verb (whose access a pin runs with) ─────────
+describe("publish verb (#1248)", () => {
+  it("is a permission verb, published on pins only", () => {
+    expect(PERMISSION_VERBS).toContain("publish");
+    expect(PUBLISHABLE_RESOURCE_TYPES).toEqual(["pin"]);
+  });
+
+  it("is valid on pin and the wildcard, and nowhere else", () => {
+    for (const t of PERMISSION_RESOURCE_TYPES) {
+      expect(isVerbValidForResource("publish", t)).toBe(
+        t === "pin" || t === "*"
+      );
+    }
+  });
+
+  it("is offered on a pin alongside share", () => {
+    expect(verbsForResource("pin")).toEqual(
+      expect.arrayContaining(["read", "write", "delete", "share", "publish"])
+    );
+    expect(verbsForResource("station")).not.toContain("publish");
+  });
+
+  it("refuses a publish statement on another type", () => {
+    expect(
+      validateStatement({ verb: "publish", resourceType: "station" }).valid
+    ).toBe(false);
+    expect(
+      validateStatement({
+        verb: "publish",
+        resourceType: "pin",
+        condition: "created_by_caller",
+      }).valid
+    ).toBe(true);
   });
 });

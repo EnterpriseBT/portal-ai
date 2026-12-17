@@ -86,6 +86,7 @@ export type PermissionAction =
   | "resource.write"
   | "resource.delete"
   | "resource.share"
+  | "resource.publish"
   | "resource.view";
 
 /**

@@ -77,6 +77,7 @@ interface Caps {
   write: boolean;
   delete: boolean;
   share?: boolean;
+  publish?: boolean;
 }
 
 /** A seeded row and, for child types, its parent's id. */
@@ -443,14 +444,17 @@ const writesFor = (t: TypeCase): WriteRoute[] => {
   }
 };
 
-const ALL = (shareable: boolean): Caps =>
-  shareable
-    ? { read: true, write: true, delete: true, share: true }
-    : { read: true, write: true, delete: true };
-const READ_ONLY = (shareable: boolean): Caps =>
-  shareable
-    ? { read: true, write: false, delete: false, share: false }
-    : { read: true, write: false, delete: false };
+/** #1248: a pin also carries `publish` (whose access its data runs with),
+ *  which follows `share`: a member holds both on their own pins. */
+const matrix = (t: TypeCase, all: boolean): Caps => ({
+  read: true,
+  write: all,
+  delete: all,
+  ...(t.shareable ? { share: all } : {}),
+  ...(t.name === "pin" ? { publish: all } : {}),
+});
+const ALL = (t: TypeCase): Caps => matrix(t, true);
+const READ_ONLY = (t: TypeCase): Caps => matrix(t, false);
 
 describe("Object capabilities agree with the mutation routes (#688)", () => {
   let connection: ReturnType<typeof postgres>;
@@ -500,12 +504,10 @@ describe("Object capabilities agree with the mutation routes (#688)", () => {
         ? [owners, systems]
         : [owners, members, systems];
       for (const s of ownerReaches) {
-        expect((await listRow(t, s))?.capabilities).toEqual(ALL(t.shareable));
+        expect((await listRow(t, s))?.capabilities).toEqual(ALL(t));
         const one = await request(app).get(t.getPath(s));
         expect(one.status).toBe(200);
-        expect(t.getRow(one.body.payload).capabilities).toEqual(
-          ALL(t.shareable)
-        );
+        expect(t.getRow(one.body.payload).capabilities).toEqual(ALL(t));
       }
       if (personal) {
         expect(await listRow(t, members)).toBeUndefined();
@@ -515,23 +517,17 @@ describe("Object capabilities agree with the mutation routes (#688)", () => {
       currentSub = MEMBER_SUB;
       expect(await listRow(t, owners)).toBeUndefined();
       if (t.member === "data") {
-        expect((await listRow(t, members))?.capabilities).toEqual(
-          ALL(t.shareable)
-        );
-        expect((await listRow(t, systems))?.capabilities).toEqual(
-          READ_ONLY(t.shareable)
-        );
+        expect((await listRow(t, members))?.capabilities).toEqual(ALL(t));
+        expect((await listRow(t, systems))?.capabilities).toEqual(READ_ONLY(t));
         const sys = await request(app).get(t.getPath(systems));
-        expect(t.getRow(sys.body.payload).capabilities).toEqual(
-          READ_ONLY(t.shareable)
-        );
+        expect(t.getRow(sys.body.payload).capabilities).toEqual(READ_ONLY(t));
       } else {
         // Owner/admin-only: a member sees no row, not even one they made.
         expect(await listRow(t, members)).toBeUndefined();
         if (t.name === "column_definition") {
           // #832: except the system-seeded catalog, which members read.
           expect((await listRow(t, systems))?.capabilities).toEqual(
-            READ_ONLY(t.shareable)
+            READ_ONLY(t)
           );
         } else {
           expect(await listRow(t, systems)).toBeUndefined();

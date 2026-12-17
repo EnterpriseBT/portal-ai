@@ -4,7 +4,7 @@ import { nameField, portalMessageField } from "./text-limits.contract.js";
 
 import { withCapabilities } from "./capabilities.contract.js";
 
-import { withShareableCapabilities } from "./capabilities.contract.js";
+import { withPublishableCapabilities } from "./capabilities.contract.js";
 
 import { PortalSchema } from "../models/portal.model.js";
 import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
@@ -225,7 +225,7 @@ export type PortalResultListItem = z.infer<typeof PortalResultListItemSchema>;
 export const PortalResultListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     portalResults: z.array(
-      withShareableCapabilities(PortalResultListItemSchema)
+      withPublishableCapabilities(PortalResultListItemSchema)
     ),
   });
 export type PortalResultListResponsePayload = z.infer<
@@ -235,7 +235,7 @@ export type PortalResultListResponsePayload = z.infer<
 /** #688: one pin with the caller's capabilities on it (replaces the #621
  *  canShare/canWrite/canDelete flags). */
 export const PortalResultGetResponsePayloadSchema = z.object({
-  portalResult: withShareableCapabilities(
+  portalResult: withPublishableCapabilities(
     PortalResultSchema.extend(PinDefinerFieldsSchema.shape)
       .extend(FavoriteRowFields)
       .extend({

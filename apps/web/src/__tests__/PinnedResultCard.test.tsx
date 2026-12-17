@@ -31,7 +31,13 @@ const makePinnedResult = (
   updatedBy: null,
   deleted: null,
   deletedBy: null,
-  capabilities: { read: true, write: true, delete: true, share: true },
+  capabilities: {
+    read: true,
+    write: true,
+    delete: true,
+    share: true,
+    publish: true,
+  },
   ...overrides,
 });
 
@@ -208,6 +214,7 @@ describe("PinnedResultCardUI gates (#690)", () => {
             write: false,
             delete: false,
             share: false,
+            publish: false,
           },
         })}
         onUnpin={jest.fn()}
@@ -257,6 +264,7 @@ describe("PinnedResultCardUI accessibility", () => {
             write: false,
             delete: false,
             share: false,
+            publish: false,
           },
         })}
         onUnpin={jest.fn()}

@@ -12,6 +12,7 @@ import {
 import type { ColumnDataType, GeoRole } from "@portalai/core/models";
 import {
   DATA_RESOURCE_TYPES,
+  PUBLISHABLE_RESOURCE_TYPES,
   SHAREABLE_RESOURCE_TYPES,
   MEMBER_VIEW_PAGE_IDS,
   type PermissionEffect,
@@ -804,6 +805,16 @@ export const SEED_SYSTEM_POLICIES: {
           condition: "created_by_caller",
         },
       ]),
+      // #1248: and choose whose access the pins they create run with.
+      // Existing orgs get it from the member-publish-pin backfill.
+      ...PUBLISHABLE_RESOURCE_TYPES.map(
+        (rt): SeedStatement => ({
+          effect: "allow",
+          verb: "publish",
+          resourceType: rt,
+          condition: "created_by_caller",
+        })
+      ),
       // #630: jobs are readable by everyone (indirectly triggered, never directly
       // edited) — unconditional class-level read so a member's Jobs list shows
       // every job, not just their own.

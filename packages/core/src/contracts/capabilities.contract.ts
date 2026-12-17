@@ -21,9 +21,19 @@ export const ShareableObjectCapabilitiesSchema =
     share: z.boolean(),
   });
 
+/** #1248: capabilities for a publishable type (pin): `publish` chooses whose
+ *  access its data runs with. */
+export const PublishableObjectCapabilitiesSchema =
+  ShareableObjectCapabilitiesSchema.extend({
+    publish: z.boolean(),
+  });
+
 export type ObjectCapabilities = z.infer<typeof ObjectCapabilitiesSchema>;
 export type ShareableObjectCapabilities = z.infer<
   typeof ShareableObjectCapabilitiesSchema
+>;
+export type PublishableObjectCapabilities = z.infer<
+  typeof PublishableObjectCapabilitiesSchema
 >;
 
 /** A row schema plus its required `capabilities` (non-shareable types). */
@@ -35,3 +45,9 @@ export const withCapabilities = <T extends z.ZodRawShape>(
 export const withShareableCapabilities = <T extends z.ZodRawShape>(
   row: z.ZodObject<T>
 ) => row.extend({ capabilities: ShareableObjectCapabilitiesSchema });
+
+/** #1248: a row schema plus its required `capabilities`, including `share`
+ *  and `publish` (pins). */
+export const withPublishableCapabilities = <T extends z.ZodRawShape>(
+  row: z.ZodObject<T>
+) => row.extend({ capabilities: PublishableObjectCapabilitiesSchema });
