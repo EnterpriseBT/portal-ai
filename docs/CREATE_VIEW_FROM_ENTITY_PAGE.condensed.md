@@ -39,12 +39,14 @@ The dialog is rendered by the **container** (it fetches entities and fields itse
 **Files**
 - Edit `apps/web/src/components/CuratedViewEditorDialog.component.tsx`: `onSaved: (view?: CuratedView) => void`; create's `onSuccess: (data) => onSaved(data.curatedView)`.
 - Edit `apps/web/src/views/EntityDetail.view.tsx`: UI props `createViewGate?: ActionGate`, `onOpenCreateView?: () => void`; a `Create view` secondary action (view icon) shown when the prop is given and the gate isn't `hide`. Container: `useCreateGate`, `createViewOpen` state, `<CuratedViewEditorDialog … connectorEntityId={entity.id} onSaved={(v) => { close; if (v) navigate(...) }} />`.
-- New `apps/web/src/stories/EntityDetailView.stories.tsx`: renders `EntityDetailViewUI` in three states, with Create view allowed, disabled with its reason, and hidden.
+- New `apps/web/src/components/EntityDetailHeader.component.tsx` (`EntityDetailHeaderUI`): the page's `PageHeader` (breadcrumbs, Edit, actions menu, metadata) moved out of `EntityDetailViewUI`. That view renders SDK-backed record tables, so a story of the whole view would need the API; the header alone is pure.
+- New `apps/web/src/stories/EntityDetailHeader.component.stories.tsx`: Create view shown, disabled with its reason, hidden, and on a read-only entity.
 - Edit `packages/core/src/content/faq.util.ts:219` ("…created on the Views page, or from an entity's page with Create view…") and the glossary's Curated View entry (one sentence).
 - New `release-notes/unreleased/1368-create-view-from-entity-page.md`: `kind: feature`.
 
 **Tests** (test first)
-- `__tests__/EntityDetailView.test.tsx`: new `describe("EntityDetailViewUI — Create view (#1368)")` covering: shown and calls `onOpenCreateView` when allowed; `aria-disabled` with "Ask for access to create views" as its description when disabled; absent when hidden or when the prop is omitted; axe on the header with the action shown.
+- `__tests__/EntityDetailView.test.tsx`: the page passes Create view through to its menu and opens it.
+- New `__tests__/EntityDetailHeader.test.tsx`: header render + axe, Edit/Delete, and Create view: shown and calls `onOpenCreateView` when allowed; `aria-disabled` with "Ask for access to create views" as its description when disabled; absent when hidden or when the prop is omitted; axe on the header with the action shown.
 - `__tests__/CuratedViewEditorDialog.test.tsx`: create success calls `onSaved` with the created view (SDK mock resolves `{ curatedView }`).
 - Run: `npm run test:unit -- --testPathPattern 'EntityDetailView|CuratedViewEditorDialog'` (web), `test:unit` for core content (`help-findability`, glossary/FAQ pins), then `type-check`, `lint`, `lint:release-notes`.
 
