@@ -171,7 +171,6 @@ const meta = {
             totalMatching={TOTAL_MATCHING}
             allMatching={allMatching}
             onSelectAllMatching={() => setAllMatching(true)}
-            onClear={clear}
           />
         )}
         <DataTable

@@ -15,7 +15,6 @@ describe("SelectAllMatchingBanner (#1304)", () => {
         totalMatching={12408}
         allMatching={false}
         onSelectAllMatching={onSelectAllMatching}
-        onClear={jest.fn()}
       />
     );
     expect(
@@ -27,25 +26,19 @@ describe("SelectAllMatchingBanner (#1304)", () => {
     expect(onSelectAllMatching).toHaveBeenCalledTimes(1);
   });
 
-  it("says when every matching row is selected and clears", async () => {
-    const onClear = jest.fn();
+  it("only says so when every matching row is selected: the bar clears", () => {
     render(
       <SelectAllMatchingBanner
         pageCount={50}
         totalMatching={12408}
         allMatching
         onSelectAllMatching={jest.fn()}
-        onClear={onClear}
       />
     );
     expect(
       screen.getByText("All 12,408 matching are selected.")
     ).toBeInTheDocument();
-    const clear = screen.getByRole("button", { name: "Clear selection" });
-    // The X is decorative: the button is still named by its text.
-    expect(clear.querySelector("svg")).not.toBeNull();
-    await userEvent.click(clear);
-    expect(onClear).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("renders nothing when the page holds every match", () => {
@@ -55,7 +48,6 @@ describe("SelectAllMatchingBanner (#1304)", () => {
         totalMatching={20}
         allMatching={false}
         onSelectAllMatching={jest.fn()}
-        onClear={jest.fn()}
       />
     );
     expect(container).toBeEmptyDOMElement();
@@ -68,7 +60,6 @@ describe("SelectAllMatchingBanner (#1304)", () => {
         totalMatching={12408}
         allMatching={false}
         onSelectAllMatching={jest.fn()}
-        onClear={jest.fn()}
       />
     );
     await expectNoAxeViolations(container);

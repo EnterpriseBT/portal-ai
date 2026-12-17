@@ -144,12 +144,12 @@ export interface BulkActionBarRenderProps {
 }
 export interface SelectAllMatchingBannerProps {
   pageCount: number; totalMatching: number; allMatching: boolean;
-  onSelectAllMatching: () => void; onClear: () => void;
+  onSelectAllMatching: () => void;
 }
 ```
 
 - The bar renders only when `count > 0`; its count ("3 selected", "All 12,408 selected") is a `StatusMessage` (`role="status"`), so changes are announced. Each action is the page's own `GatedButton` (its label, icon, colour, red for a delete, and gate), so a `disable` gate keeps the control focusable with its reason. With nothing selected the bar renders only its live region, so the first selection is announced.
-- The banner shows when the whole page is selected and `totalMatching > pageCount`: "All 50 on this page are selected. Select all 12,408 matching" / "All 12,408 matching are selected. Clear selection".
+- The banner shows when the whole page is selected and `totalMatching > pageCount`: "All 50 on this page are selected. Select all 12,408 matching" / "All 12,408 matching are selected." (no clear of its own: the bar's Clear selection undoes it).
 
 ### API — migration
 
