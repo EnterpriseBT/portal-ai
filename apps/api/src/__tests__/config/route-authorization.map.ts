@@ -33,6 +33,11 @@ export type RouteAuthorization = (
 ) & { locks?: RouteLocks };
 
 export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
+  "POST /api/bulk-actions": {
+    kind: "authorized",
+    by: "records: entity in org + readable, else 404, + write on the entity (#829) + connector write capability, re-checked per batch; members/invitations: the action's permission (member.role.assign / member.remove / member.invite), and each row through its own SeatService method (#1304)",
+    locks: { enqueues: "bulk_action" },
+  },
   "DELETE /api/column-definitions/{id}": {
     kind: "authorized",
     by: "org scope + read, else 404 (#713) + per-object resource.write/delete column_definition",

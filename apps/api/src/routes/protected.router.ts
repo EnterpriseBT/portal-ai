@@ -37,6 +37,7 @@ import { googleSheetsConnectorRouter } from "./google-sheets-connector.router.js
 import { microsoftExcelConnectorRouter } from "./microsoft-excel-connector.router.js";
 import { portalSqlHandleRouter } from "./portal-sql-handle.router.js";
 import { portalMapRouter } from "./portal-map.router.js";
+import { bulkActionRouter } from "./bulk-action.router.js";
 
 export const protectedRouter = Router();
 
@@ -86,6 +87,7 @@ protectedRouter.use(
 protectedRouter.use("/organization", organizationRouter);
 protectedRouter.use("/billing", billingRouter);
 protectedRouter.use("/grants", grantRouter);
+protectedRouter.use("/bulk-actions", bulkActionRouter);
 protectedRouter.use("/policies", policyRouter);
 protectedRouter.use("/roles", roleRouter);
 protectedRouter.use("/groups", groupRouter);

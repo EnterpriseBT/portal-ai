@@ -375,6 +375,7 @@ export enum ApiCode {
   REVALIDATION_ENQUEUE_FAILED = "REVALIDATION_ENQUEUE_FAILED",
 
   // Bulk actions (#1304)
+  BULK_ACTION_START_FAILED = "BULK_ACTION_START_FAILED",
   BULK_ACTION_INVALID_PAYLOAD = "BULK_ACTION_INVALID_PAYLOAD",
   /** A row the action would leave as it is (a role already held or not held). */
   BULK_ACTION_ROW_UNCHANGED = "BULK_ACTION_ROW_UNCHANGED",

@@ -57,6 +57,8 @@ import {
   ShareGrantResponseSchema,
   GrantListResponseSchema,
   ShareGranteeSearchResponseSchema,
+  BulkActionStartRequestSchema,
+  BulkActionStartResponseSchema,
   PolicyUpsertRequestSchema,
   PolicyResponseSchema,
   PolicyListResponseSchema,
@@ -528,6 +530,14 @@ const orgDeleteSchemas: Record<string, unknown> = {
     JSON_SCHEMA_OPTS
   ),
   GrantListResponse: z.toJSONSchema(GrantListResponseSchema, JSON_SCHEMA_OPTS),
+  BulkActionStartRequest: z.toJSONSchema(
+    BulkActionStartRequestSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  BulkActionStartResponse: z.toJSONSchema(
+    BulkActionStartResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
   ShareGranteeSearchResponse: z.toJSONSchema(
     ShareGranteeSearchResponseSchema,
     JSON_SCHEMA_OPTS
