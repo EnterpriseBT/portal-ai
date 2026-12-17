@@ -43,6 +43,8 @@ export * from "./PageGrid.js";
 export * from "./EmptyState.js";
 export * from "./MetadataList.js";
 export * from "./DataTable.js";
+export * from "./BulkActionBar.js";
+export * from "./SelectAllMatchingBanner.js";
 export * from "./use-grid-navigation.js";
 export * from "./ColorPicker.js";
 export * from "./ContentBlockRenderer.js";
