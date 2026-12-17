@@ -42,6 +42,7 @@ import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 import { curatedViewUpdateBody } from "../utils/curated-view-update-body.util";
 import { useActionGate } from "../utils/use-action-gate.util";
 import { ModelAttributionLabel } from "./ModelAttributionLabel.component";
+import type { CuratedView } from "@portalai/core/models";
 import type { AiModelAttribution } from "@portalai/core/registries";
 
 /** A FilterExpression carries a real predicate only when it has conditions. */
@@ -300,7 +301,9 @@ export interface CuratedViewEditorDialogProps {
   /** Preselected entity for create mode (e.g. from an entity's page). */
   connectorEntityId?: string;
   onClose: () => void;
-  onSaved: () => void;
+  /** After a save. A create passes the new view (#1368: the entity page
+   *  opens it); an edit passes nothing. */
+  onSaved: (created?: CuratedView) => void;
 }
 
 export const CuratedViewEditorDialog: React.FC<
@@ -324,7 +327,7 @@ const EditorContainer: React.FC<{
   view?: CuratedViewWithProjection;
   connectorEntityId?: string;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (created?: CuratedView) => void;
 }> = ({ mode, view, connectorEntityId, onClose, onSaved }) => {
   const [label, setLabel] = useState(view?.label ?? "");
   const [keyValue, setKeyValue] = useState(view?.key ?? "");
@@ -493,7 +496,7 @@ const EditorContainer: React.FC<{
       }
       createMut.mutate(body, {
         invalidate: [queryKeys.curatedViews.root],
-        onSuccess: () => onSaved(),
+        onSuccess: (data) => onSaved(data.curatedView),
       });
       return;
     }

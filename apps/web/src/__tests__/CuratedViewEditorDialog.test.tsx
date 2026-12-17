@@ -351,6 +351,28 @@ describe("CuratedViewEditorDialog SQL mode (#644)", () => {
     expect(body).not.toHaveProperty("filterSql");
   });
 
+  // #1368: the entity page lands on the view it just created.
+  it("hands the created view to onSaved", async () => {
+    const created = { id: "view-9", label: "Adults" };
+    mockCreateMutate.mockImplementation((_body, opts) =>
+      (opts as { onSuccess: (data: unknown) => void }).onSuccess({
+        curatedView: created,
+      })
+    );
+    const onSaved = jest.fn();
+    open({ mode: "create", connectorEntityId: "ent-1", onSaved });
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /^label/i }),
+      "Adults"
+    );
+    await userEvent.type(
+      screen.getByRole("textbox", { name: /^key/i }),
+      "adults"
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSaved).toHaveBeenCalledWith(created);
+  });
+
   it("refuses to save an empty SQL filter, marking the field", async () => {
     open({ view: sqlView });
     const field = screen.getByRole("textbox", { name: /sql filter/i });

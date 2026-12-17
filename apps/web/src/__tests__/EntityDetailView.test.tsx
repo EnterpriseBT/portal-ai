@@ -594,6 +594,32 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
   });
 });
 
+describe("EntityDetailViewUI — Create view (#1368)", () => {
+  beforeEach(() => {
+    mockRecordsList.mockReturnValue(emptyRecordsList);
+    mockRecordsCount.mockReturnValue(emptyQueryResult);
+    mockFieldMappingsValidate.mockReturnValue(emptyQueryResult);
+  });
+
+  // The header's gate states are EntityDetailHeader.test's; this holds the
+  // page passing the action through.
+  it("offers Create view in the page's actions and opens it", async () => {
+    const onOpenCreateView = jest.fn();
+    render(
+      <EntityDetailViewUI
+        entity={stubEntity}
+        createViewGate={{ kind: "allow" }}
+        onOpenCreateView={onOpenCreateView}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /create view/i })
+    );
+    expect(onOpenCreateView).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("EntityDetailViewUI — bulk actions (#1304)", () => {
   const manyRecords = {
     ...stubRecordsList,
