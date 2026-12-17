@@ -1,9 +1,44 @@
-import { GlossaryEntry } from "@portalai/core/content";
+import type { GlossaryEntry } from "@portalai/core/content";
 
 import { AI_MODELS_SETTINGS_HREF, ApplicationRoute } from "./routes.util";
 
+/** A page a glossary term is found on: where it goes and what it's called. */
+export interface GlossaryPage {
+  href: string;
+  /** The page's name as the app shows it: the sidebar's label, or the
+   *  page and section for a link into one (#1393). */
+  label: string;
+}
+
 /**
- * Glossary term → in-app route (#311).
+ * Every page a glossary term links to (#1393). A label for a sidebar page is
+ * the sidebar's own label (`NAV_ITEMS`, held equal by a test), so a renamed
+ * page renames its glossary link.
+ */
+export const GLOSSARY_PAGES = {
+  Connectors: { href: ApplicationRoute.Connectors, label: "Connectors" },
+  Entities: { href: ApplicationRoute.Entities, label: "Entities" },
+  ColumnDefinitions: {
+    href: ApplicationRoute.ColumnDefinitions,
+    label: "Column Definitions",
+  },
+  EntityGroups: { href: ApplicationRoute.EntityGroups, label: "Entity Groups" },
+  Tags: { href: ApplicationRoute.Tags, label: "Tags" },
+  Stations: { href: ApplicationRoute.Stations, label: "Stations" },
+  Views: { href: ApplicationRoute.CuratedViews, label: "Views" },
+  Toolpacks: { href: ApplicationRoute.Toolpacks, label: "Toolpacks" },
+  PinnedResults: {
+    href: ApplicationRoute.PortalResults,
+    label: "Pinned Results",
+  },
+  Jobs: { href: ApplicationRoute.Jobs, label: "Jobs" },
+  Settings: { href: ApplicationRoute.Settings, label: "Settings" },
+  // #1180: the section itself, not just the page.
+  AiModels: { href: AI_MODELS_SETTINGS_HREF, label: "Settings → AI models" },
+} as const satisfies Record<string, GlossaryPage>;
+
+/**
+ * Glossary term → in-app page (#311).
  *
  * The glossary itself moved to `@portalai/core/content` so the public
  * marketing site can render the same vocabulary. Routes could not go with
@@ -15,68 +50,74 @@ import { AI_MODELS_SETTINGS_HREF, ApplicationRoute } from "./routes.util";
  * from this map simply renders without a link — adding a glossary entry
  * never requires touching this file.
  */
-export const GLOSSARY_PAGE_ROUTES: Partial<
-  Record<string, ApplicationRoute | typeof AI_MODELS_SETTINGS_HREF>
-> = {
+export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, GlossaryPage>> = {
   // Data Sources
-  "Connector Definition": ApplicationRoute.Connectors,
-  "Connector Instance": ApplicationRoute.Connectors,
-  "Connector Entity": ApplicationRoute.Entities,
-  "Entity Record": ApplicationRoute.Entities,
-  Sync: ApplicationRoute.Connectors,
+  "Connector Definition": GLOSSARY_PAGES.Connectors,
+  "Connector Instance": GLOSSARY_PAGES.Connectors,
+  "Connector Entity": GLOSSARY_PAGES.Entities,
+  "Entity Record": GLOSSARY_PAGES.Entities,
+  Sync: GLOSSARY_PAGES.Connectors,
   // Data Modeling
-  "Column Definition": ApplicationRoute.ColumnDefinitions,
-  "Field Mapping": ApplicationRoute.Entities,
-  "Data Types": ApplicationRoute.ColumnDefinitions,
-  Geometry: ApplicationRoute.ColumnDefinitions,
-  "Validation Pattern": ApplicationRoute.ColumnDefinitions,
-  "Canonical Format": ApplicationRoute.ColumnDefinitions,
-  "Primary Key": ApplicationRoute.Entities,
-  "Normalized Data": ApplicationRoute.Entities,
+  "Column Definition": GLOSSARY_PAGES.ColumnDefinitions,
+  "Field Mapping": GLOSSARY_PAGES.Entities,
+  "Data Types": GLOSSARY_PAGES.ColumnDefinitions,
+  Geometry: GLOSSARY_PAGES.ColumnDefinitions,
+  "Validation Pattern": GLOSSARY_PAGES.ColumnDefinitions,
+  "Canonical Format": GLOSSARY_PAGES.ColumnDefinitions,
+  "Primary Key": GLOSSARY_PAGES.Entities,
+  "Normalized Data": GLOSSARY_PAGES.Entities,
   // Organization
-  "Entity Group": ApplicationRoute.EntityGroups,
-  "Entity Group Member": ApplicationRoute.EntityGroups,
-  "Link Field": ApplicationRoute.EntityGroups,
-  Tag: ApplicationRoute.Tags,
-  "Overlap Preview": ApplicationRoute.EntityGroups,
+  "Entity Group": GLOSSARY_PAGES.EntityGroups,
+  "Entity Group Member": GLOSSARY_PAGES.EntityGroups,
+  "Link Field": GLOSSARY_PAGES.EntityGroups,
+  Tag: GLOSSARY_PAGES.Tags,
+  "Overlap Preview": GLOSSARY_PAGES.EntityGroups,
   // Analytics
-  Station: ApplicationRoute.Stations,
-  "Curated View": ApplicationRoute.CuratedViews,
-  "Advanced Filter": ApplicationRoute.CuratedViews,
-  "Map Visualization": ApplicationRoute.Stations,
-  "Tool Pack": ApplicationRoute.Toolpacks,
-  "Plan Entitlement": ApplicationRoute.Toolpacks,
-  "Custom Toolpack": ApplicationRoute.Toolpacks,
-  "Signing Secret": ApplicationRoute.Toolpacks,
-  "Pinned Result": ApplicationRoute.PortalResults,
+  Station: GLOSSARY_PAGES.Stations,
+  "Curated View": GLOSSARY_PAGES.Views,
+  "Advanced Filter": GLOSSARY_PAGES.Views,
+  "Map Visualization": GLOSSARY_PAGES.Stations,
+  "Tool Pack": GLOSSARY_PAGES.Toolpacks,
+  "Plan Entitlement": GLOSSARY_PAGES.Toolpacks,
+  "Custom Toolpack": GLOSSARY_PAGES.Toolpacks,
+  "Signing Secret": GLOSSARY_PAGES.Toolpacks,
+  "Pinned Result": GLOSSARY_PAGES.PinnedResults,
   // System
-  Job: ApplicationRoute.Jobs,
-  "Job Status": ApplicationRoute.Jobs,
-  "Data Lock": ApplicationRoute.Jobs,
-  Organization: ApplicationRoute.Settings,
-  "Subscription Plan": ApplicationRoute.Settings,
-  // #1180: the section itself, not just the page.
-  "AI Model": AI_MODELS_SETTINGS_HREF,
-  "Provider Account": AI_MODELS_SETTINGS_HREF,
-  "Billing Portal": ApplicationRoute.Settings,
+  Job: GLOSSARY_PAGES.Jobs,
+  "Job Status": GLOSSARY_PAGES.Jobs,
+  "Data Lock": GLOSSARY_PAGES.Jobs,
+  Organization: GLOSSARY_PAGES.Settings,
+  "Subscription Plan": GLOSSARY_PAGES.Settings,
+  "AI Model": GLOSSARY_PAGES.AiModels,
+  "Provider Account": GLOSSARY_PAGES.AiModels,
+  "Billing Portal": GLOSSARY_PAGES.Settings,
   // Access (#615): roles, policies, groups, invitations and the audit log
   // all live under Settings (Access, Members and Activity tabs).
-  Policy: ApplicationRoute.Settings,
-  Role: ApplicationRoute.Settings,
-  Group: ApplicationRoute.Settings,
-  "Permission Boundary": ApplicationRoute.Settings,
-  Invitation: ApplicationRoute.Settings,
-  "Activity Log": ApplicationRoute.Settings,
+  Policy: GLOSSARY_PAGES.Settings,
+  Role: GLOSSARY_PAGES.Settings,
+  Group: GLOSSARY_PAGES.Settings,
+  "Permission Boundary": GLOSSARY_PAGES.Settings,
+  Invitation: GLOSSARY_PAGES.Settings,
+  "Activity Log": GLOSSARY_PAGES.Settings,
 };
 
+/** A glossary entry with its page attached: the route and the page's name. */
+export type RoutedGlossaryEntry = GlossaryEntry & { pageLabel?: string };
+
 /**
- * Re-attach in-app routes to the shared glossary. Returns a new array of new
- * objects — the imported `GLOSSARY_ENTRIES` are shared module state and must
- * never be mutated. Entries with no mapped route pass through unchanged.
+ * Re-attach in-app pages to the shared glossary: each mapped term gets its
+ * page's route (`pageRoute`) and name (`pageLabel`, #1393). Returns a new
+ * array of new objects — the imported `GLOSSARY_ENTRIES` are shared module
+ * state and must never be mutated. Entries with no mapped page pass through
+ * unchanged.
  */
-export function withPageRoutes(entries: GlossaryEntry[]): GlossaryEntry[] {
+export function withPageRoutes(
+  entries: GlossaryEntry[]
+): RoutedGlossaryEntry[] {
   return entries.map((entry) => {
-    const pageRoute = GLOSSARY_PAGE_ROUTES[entry.term];
-    return pageRoute ? { ...entry, pageRoute } : entry;
+    const page = GLOSSARY_PAGE_ROUTES[entry.term];
+    return page
+      ? { ...entry, pageRoute: page.href, pageLabel: page.label }
+      : entry;
   });
 }

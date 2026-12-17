@@ -40,7 +40,6 @@ import {
   GlossaryCategory,
   contentEntrySlug,
   filterGlossary,
-  type GlossaryEntry,
   FAQ_CATEGORY_LABELS,
   FAQ_ENTRIES,
   FAQCategory,
@@ -53,7 +52,10 @@ import {
   releaseVersionSlug,
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
-import { withPageRoutes } from "../utils/glossary-routes.util";
+import {
+  withPageRoutes,
+  type RoutedGlossaryEntry,
+} from "../utils/glossary-routes.util";
 import { useUpdateNotice } from "../utils/update-notice.context";
 import { orderBySearch } from "../utils/help-search-order.util";
 import {
@@ -84,7 +86,7 @@ const GLOSSARY_ENTRIES_WITH_ROUTES = withPageRoutes(GLOSSARY_ENTRIES);
 
 export interface HelpViewUIProps {
   steps: GettingStartedStep[];
-  glossaryEntries: GlossaryEntry[];
+  glossaryEntries: RoutedGlossaryEntry[];
   faqEntries: FAQEntry[];
   /** #1049: Help's Troubleshooting tab. */
   troubleshootingEntries: TroubleshootingEntry[];

@@ -10,10 +10,12 @@
 import { GLOSSARY_ENTRIES } from "@portalai/core/content";
 
 import {
+  GLOSSARY_PAGES,
   GLOSSARY_PAGE_ROUTES,
   withPageRoutes,
 } from "../utils/glossary-routes.util";
 import { ApplicationRoute } from "../utils/routes.util";
+import { NAV_ITEMS } from "../components/SidebarNav.component";
 
 describe("GLOSSARY_PAGE_ROUTES", () => {
   it("maps only terms that actually exist in the shared glossary", () => {
@@ -27,7 +29,7 @@ describe("GLOSSARY_PAGE_ROUTES", () => {
   });
 
   it("#674: links Curated View to the Views page", () => {
-    expect(GLOSSARY_PAGE_ROUTES["Curated View"]).toBe(
+    expect(GLOSSARY_PAGE_ROUTES["Curated View"]?.href).toBe(
       ApplicationRoute.CuratedViews
     );
   });
@@ -35,7 +37,7 @@ describe("GLOSSARY_PAGE_ROUTES", () => {
   // #615: Sync is started from the connector page, and the access-model
   // terms link to Settings, where their tabs live.
   it("#615: links Sync to Connectors and the access terms to Settings", () => {
-    expect(GLOSSARY_PAGE_ROUTES.Sync).toBe(ApplicationRoute.Connectors);
+    expect(GLOSSARY_PAGE_ROUTES.Sync?.href).toBe(ApplicationRoute.Connectors);
     for (const term of [
       "Policy",
       "Role",
@@ -43,18 +45,32 @@ describe("GLOSSARY_PAGE_ROUTES", () => {
       "Invitation",
       "Activity Log",
     ]) {
-      expect(GLOSSARY_PAGE_ROUTES[term]).toBe(ApplicationRoute.Settings);
+      expect(GLOSSARY_PAGE_ROUTES[term]?.href).toBe(ApplicationRoute.Settings);
     }
-    expect(GLOSSARY_PAGE_ROUTES["Advanced Filter"]).toBe(
+    expect(GLOSSARY_PAGE_ROUTES["Advanced Filter"]?.href).toBe(
       ApplicationRoute.CuratedViews
     );
   });
 
   it("maps every route to an in-app path, never an absolute URL", () => {
-    for (const route of Object.values(GLOSSARY_PAGE_ROUTES)) {
-      expect(route!.startsWith("/")).toBe(true);
-      expect(route!.startsWith("http")).toBe(false);
+    for (const page of Object.values(GLOSSARY_PAGE_ROUTES)) {
+      expect(page!.href.startsWith("/")).toBe(true);
+      expect(page!.href.startsWith("http")).toBe(false);
     }
+  });
+
+  // #1393: a link is named as the app names its page, so a sidebar rename
+  // can't leave the glossary on the old name.
+  it("names each sidebar page as the sidebar does", () => {
+    const navLabel = new Map(
+      NAV_ITEMS.map((i) => [i.route as string, i.label])
+    );
+    for (const page of Object.values(GLOSSARY_PAGES)) {
+      if (navLabel.has(page.href)) {
+        expect(page.label).toBe(navLabel.get(page.href));
+      }
+    }
+    expect(GLOSSARY_PAGES.Settings.label).toBe("Settings");
   });
 });
 
@@ -69,8 +85,9 @@ describe("withPageRoutes", () => {
     const byTerm = new Map(
       withPageRoutes(GLOSSARY_ENTRIES).map((e) => [e.term, e])
     );
-    for (const [term, route] of Object.entries(GLOSSARY_PAGE_ROUTES)) {
-      expect(byTerm.get(term)?.pageRoute).toBe(route);
+    for (const [term, page] of Object.entries(GLOSSARY_PAGE_ROUTES)) {
+      expect(byTerm.get(term)?.pageRoute).toBe(page!.href);
+      expect(byTerm.get(term)?.pageLabel).toBe(page!.label);
     }
   });
 
@@ -79,6 +96,7 @@ describe("withPageRoutes", () => {
       (e) => e.term === "AI Model"
     );
     expect(entry?.pageRoute).toBe("/settings?tab=organization#ai-models");
+    expect(entry?.pageLabel).toBe("Settings → AI models");
   });
 
   it("leaves unmapped terms without a pageRoute", () => {
@@ -86,6 +104,7 @@ describe("withPageRoutes", () => {
       (e) => !(e.term in GLOSSARY_PAGE_ROUTES)
     );
     expect(unmapped.every((e) => e.pageRoute === undefined)).toBe(true);
+    expect(unmapped.every((e) => e.pageLabel === undefined)).toBe(true);
   });
 
   it("does not mutate the shared module-level dataset", () => {
