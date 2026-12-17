@@ -1,0 +1,298 @@
+# Bulk actions on data tables — Spec
+
+Pins the contract for #1304: row selection and a bulk-action bar in core's `DataTable`, a registry of bulk actions over three targets, one `bulk_action` job that applies an action to a selection in batches, the route and agent tool that start it, and the batched record writer the editable grid (#1352) reuses. Decisions come from `docs/BULK_TABLE_ACTIONS.discovery.md`.
+
+## Key decisions (flag for review)
+
+1. **Three targets, seven actions.** `entity_record`: delete, edit. `member`: add role, remove role, remove from organization. `invitation`: revoke, resend. Every other table is unchanged.
+2. **Selection** is `{kind:"ids", ids}` (1–500 unique) or, for `entity_record` only, `{kind:"filter", search?, filters?, isValid?}`, the fields the record list query sends. Members and invitations lists are unpaginated, so their "all" is the whole list and travels as ids.
+3. **Bulk edit stores what the single-row edit stores.** The record PATCH path doesn't refuse an invalid value: it saves it and marks the record invalid (`RecordWriteService.patchRecord`, `isValid` + `validationErrors`). Bulk edit does the same through the shared writer, and the result counts `recordsInvalid`. The bulk edit form validates in the browser with the edit dialog's rules (`validateRequiredFields`), so a bad value is caught before it's sent. (This replaces discovery's "400 up front": a server-side refusal the single-row path doesn't have would break parity.)
+4. **Writable only.** Record actions need entity write (`ParentAccessService.assertOwner(…,"write")`) and a writable connector (`assertWriteCapability`, 422 `CONNECTOR_INSTANCE_WRITE_DISABLED`). Synced entities show the actions disabled with that reason.
+5. **One `bulk_action` job**, resumable: it saves a checkpoint (cursor and counts) after every committed batch, a retry resumes from it, and a stall re-delivery can't run two passes (session advisory lock on the job id).
+6. **Locks.** A record job takes its entity's scope exclusively at enqueue (`enqueueExclusive`; 409 `ENTITY_LOCKED_BY_JOB` on overlap). Seat jobs lock no scope; each row runs under the seat lock the single-row method already takes.
+7. **Skips, not failures.** A row the single-row path would refuse is skipped with that path's code; the job reports `recordsSkipped` and `skippedByReason` (code, message, count, up to 50 sample ids). Skips never undo committed rows.
+8. **Confirmation.** Destructive actions confirm with the row count. A delete over a filter selection ("all N matching") asks the user to type the entity's name, as Delete all records does.
+9. **Agent parity** through one `bulk_action_start` tool, listed in `entity_management` and `member_management`, that runs the same service as the route.
+10. **Every tier**, `costHint: "free"`.
+
+## Scope
+
+### In scope
+- Core: `DataTable` selection props, `BulkActionBar`, `SelectAllMatchingBanner`, stories; the bulk-action contract and registry; the `bulk_action` job schemas.
+- API: migration for the job type, `RecordBatchWriteService`, the record filter extraction, `BulkActionService`, targets and handlers, the processor, `POST /api/bulk-actions`, audit actions, the agent tool.
+- Web: selection wiring and bulk actions on EntityDetail's records table, `MemberList` and `PendingInvitationList`; the edit form, confirm dialogs, SDK, invalidation, toasts.
+- Docs: glossary, FAQ, troubleshooting, tool description and mirror, system prompt, release note.
+
+### Out of scope
+- Other tables (field mappings first, as a follow-up ticket); excluded ids in a filter selection; export (#912) beyond the bar's slot; bulk set groups; undo; toolpack tools from the bar; bulk transform; a CLI surface; the editable grid itself (#1352).
+
+## Surface
+
+### Core — `packages/core/src/contracts/bulk-action.contract.ts` (new)
+
+```ts
+export const BULK_ACTION_MAX_IDS = 500;
+
+export const BulkTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("entity_record"), connectorEntityId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal("member") }).strict(),
+  z.object({ kind: z.literal("invitation") }).strict(),
+]);
+
+export const BulkSelectionSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("ids"),
+    ids: z.array(z.string().min(1)).min(1).max(BULK_ACTION_MAX_IDS)
+      .refine((a) => new Set(a).size === a.length, "Duplicate ids"),
+  }).strict(),
+  z.object({
+    kind: z.literal("filter"),
+    search: z.string().max(200).optional(),
+    filters: z.string().optional(),          // base64 FilterExpression, as the list query
+    isValid: z.boolean().optional(),
+  }).strict(),
+]);
+
+export const BulkActionStartRequestSchema = z.object({
+  actionId: BulkActionIdSchema,
+  target: BulkTargetSchema,
+  selection: BulkSelectionSchema,
+  input: z.unknown(),                         // parsed against the action's inputSchema
+}).strict()
+  .refine((b) => BULK_ACTIONS[b.actionId].target === b.target.kind, { path: ["actionId"], message: "Action doesn't apply to this target" })
+  .refine((b) => b.selection.kind === "ids" || b.target.kind === "entity_record", { path: ["selection"], message: "Only records can be selected by filter" });
+
+export const BulkActionStartResponseSchema = z.object({
+  jobId: z.string(),
+  expectedRows: z.number().int().nonnegative(),
+});
+```
+
+### Core — `packages/core/src/registries/bulk-actions.ts` (new)
+
+```ts
+export const BulkActionIdSchema = z.enum([
+  "entity_record.delete", "entity_record.edit",
+  "member.add_role", "member.remove_role", "member.remove",
+  "invitation.revoke", "invitation.resend",
+]);
+export type BulkActionId = z.infer<typeof BulkActionIdSchema>;
+
+export interface BulkActionDefinition<I extends z.ZodTypeAny = z.ZodTypeAny> {
+  id: BulkActionId;
+  target: BulkTarget["kind"];
+  label: string;                 // "Delete", "Edit", "Add role", …
+  icon: IconName;
+  destructive: boolean;
+  /** "typed-for-filter": typed confirmation when the selection is a filter. */
+  confirm: "none" | "count" | "typed-for-filter";
+  inputSchema: I;                // strict
+  /** The permission a refusal names (#711); the web gates on it. */
+  permission: "entity.write" | "member.role.assign" | "member.remove" | "member.invite";
+}
+
+export const BULK_ACTIONS: { [A in BulkActionId]: BulkActionDefinition } = { … };
+```
+
+Inputs: `entity_record.delete` `{}`; `entity_record.edit` `{ data: Record<string, unknown> }` (≥ 1 key; keys are field-mapping keys, values as the record edit dialog sends them); `member.add_role` / `member.remove_role` `{ roleSlug: string }`; `member.remove` `{}`; `invitation.revoke` `{}`; `invitation.resend` `{ sendEmail: boolean }`. Delete and remove confirm `count` (`entity_record.delete`: `typed-for-filter`); revoke confirms `count`; the rest `none`.
+
+### Core — `packages/core/src/models/job.model.ts`
+
+- `JobTypeEnum` gains `"bulk_action"`; `JOB_TYPE_LABELS.bulk_action = "Bulk action"`.
+- `BulkActionMetadataSchema = z.object({ actionId, target: BulkTargetSchema, selection: BulkSelectionSchema, input: z.unknown(), organizationId: z.string(), userId: z.string(), portalId: z.string().nullable(), expectedRows: z.number().int().nonnegative(), fenceCreatedAt: z.number().int() })`. `portalId` is set when the agent started it (and feeds `JOB_LOCK_KEYS`, as bulk transform does).
+- `BulkActionResultSchema = BatchOutcomeFieldsSchema.extend({ recordsSkipped, recordsInvalid, skippedByReason: z.array(z.object({ code: z.string(), message: z.string(), count: z.number().int().nonnegative(), sampleIds: z.array(z.string()).max(50) })), cursor: z.string().nullable(), complete: z.boolean() })`. `recordsProcessed` = rows visited; `recordsSucceeded` = rows changed; `recordsFailed` = 0 unless the job failed mid-batch (then the failed batch's rows are neither succeeded nor skipped; the counts stay what was committed). The same shape is the checkpoint (`complete: false`).
+- `JOB_LOCK_SCOPES.bulk_action = (m) => target.kind === "entity_record" ? entities(target.connectorEntityId) : []`.
+- `JobTypeMap`, `JOB_TYPE_SCHEMAS` entries.
+
+### Core — `packages/core/src/ui/DataTable.tsx`
+
+```ts
+export interface DataTableSelection {
+  selectedIds: ReadonlySet<string>;
+  /** Every row matching the list's current filter, not just the loaded page. */
+  allMatching: boolean;
+  onChange: (next: { selectedIds: ReadonlySet<string>; allMatching: boolean }) => void;
+  isRowSelectable?: (row: Record<string, unknown>) => boolean;
+}
+// DataTableBaseProps gains:
+getRowId?: (row: Record<string, unknown>) => string;   // required when `selection` is set; also the row key
+selection?: DataTableSelection;
+rowSelectLabel?: (row: Record<string, unknown>) => string; // checkbox name: "Select <row>"
+```
+
+- A leading checkbox column (native and `variant="grid"`); a header checkbox ("Select all on this page") that is checked, unchecked or indeterminate for the page. While `allMatching`, every row shows checked; unchecking one sets `allMatching: false` with the page's other ids selected.
+- The checkbox counts as a control for `rowHref` (`isControlClick`), and in the grid it is a cell the arrow keys reach; Space toggles it.
+- Without `selection`, the table renders exactly as today (no column).
+
+### Core — `packages/core/src/ui/BulkActionBar.tsx`, `SelectAllMatchingBanner.tsx` (new)
+
+```ts
+export interface BulkActionBarProps {
+  count: number;                       // rows selected (the total when allMatching)
+  allMatching: boolean;
+  actions: { id: string; label: string; icon: IconName; gate: ActionGate; onSelect: () => void }[];
+  trailing?: React.ReactNode;          // "Export selected" slot (#912)
+  onClear: () => void;
+  pending?: boolean;                   // an action is starting: gates show pendingGate
+}
+export interface SelectAllMatchingBannerProps {
+  pageCount: number; totalMatching: number; allMatching: boolean;
+  onSelectAllMatching: () => void; onClear: () => void;
+}
+```
+
+- The bar renders only when `count > 0`; its count ("3 selected", "All 12,408 selected") is a `StatusMessage` (`role="status"`), so changes are announced. Actions render through `GatedButton`, so a `disable` gate keeps the control focusable with its reason.
+- The banner shows when the whole page is selected and `totalMatching > pageCount`: "All 50 on this page are selected. Select all 12,408 matching" / "All 12,408 matching are selected. Clear selection".
+
+### API — migration
+
+`npm run db:generate -- --name add-bulk-action-job-type`: `ALTER TYPE "job_type" ADD VALUE 'bulk_action';` (the value is never named elsewhere in the same migration). Journal and snapshot committed with it.
+
+### API — `apps/api/src/services/entity-record-filter.service.ts` (new)
+
+`EntityRecordFilterService.buildWhere(connectorEntityId, q: { search?, filters?, isValid? }, tx?) → Promise<SQL>`: the WHERE the list route builds today (`entity-record.router.ts:267-326`: `isValid`, ILIKE `search` over text columns, `parseFilterPayload` + `buildFilterSqlForEntity`), moved verbatim; the list route calls it. Errors unchanged (the route's existing filter codes).
+
+### API — `apps/api/src/services/record-batch-write.service.ts` (new)
+
+```ts
+static async patchMany(tx: DbClient, args: {
+  connectorEntityId: string;
+  patches: { recordId: string; data: Data }[];   // ≤ BULK_ACTION_BATCH_SIZE
+  userId: string;
+}): Promise<{ updated: string[]; invalid: string[]; missing: string[] }>;
+
+static async deleteMany(tx: DbClient, args: {
+  connectorEntityId: string; recordIds: string[]; userId: string;
+}): Promise<{ deleted: string[]; missing: string[] }>;
+```
+
+- `patchMany` locks the rows (`FOR UPDATE`), merges and normalizes with `RecordWriteService.mergePatch` / `normalize` (one `loadMappings` per call), updates `entity_records` and the wide table, and invalidates `EntityRecordCountCache` once. `invalid` lists records saved with `isValid: false`. `RecordWriteService.patchRecord` becomes `patchMany` over one record, so single-row and bulk share every line.
+- `deleteMany` soft-deletes and `wideTable.markDeletedByEntityRecordIds` with one timestamp, as the single-row DELETE does (`entity-record.router.ts:1541-1573`), which then calls it.
+- A record not on the entity, or already deleted, is in `missing`.
+
+### API — `apps/api/src/services/bulk-action/` (new)
+
+- `targets.ts` — `BULK_TARGETS: { [K in BulkTarget["kind"]]: BulkTargetResolver }`:
+  ```ts
+  interface BulkTargetResolver {
+    authorizeStart(caller: PermissionContext, target, action: BulkActionDefinition): Promise<void>;
+    count(caller, target, selection, fenceCreatedAt): Promise<number>;
+    nextBatch(caller, target, selection, fenceCreatedAt, cursor: string | null, size: number):
+      Promise<{ ids: string[]; cursor: string | null }>;
+  }
+  ```
+  `entity_record`: `authorizeStart` = `resolveEntityOrThrow` (org-scoped, 404) + `ParentAccessService.assertOwner(…,"write")` + `assertWriteCapability`; batches are `entity_record_id > cursor ORDER BY entity_record_id LIMIT size` over the entity's live records, `created <= fenceCreatedAt`, AND `buildWhere(…)` for a filter, or `id = ANY(batch of ids)` for ids. `member` / `invitation`: `authorizeStart` = `PermissionService.check(caller, action.permission)`; ids only, batches of the given ids in order, each verified to be in the caller's org (else skipped as not found).
+- `handlers.ts` — `BULK_ACTION_HANDLERS: { [A in BulkActionId]: BulkActionHandler<A> }`:
+  ```ts
+  type BulkActionHandler<A> = (ctx: { caller: PermissionContext; jobId: string; auditCtx: SeatAuditContext },
+    target, ids: string[], input: Input<A>) => Promise<BatchApplied>;
+  interface BatchApplied { succeeded: string[]; invalid: string[]; skipped: { id: string; code: string; message: string }[] }
+  ```
+  Record handlers run one transaction per batch under `JobLockService.withUnlocked({kind:"record", connectorEntityId}, …)`, re-check entity write first (a refusal skips the batch with `PERMISSION_DENIED`), then `patchMany` / `deleteMany` (missing → skipped `ENTITY_RECORD_NOT_FOUND`). Seat handlers call the single-row `SeatService` method per id (`setMemberRoles` with current slugs ± `roleSlug`; `removeMember`; `revoke`; `resend`) and turn a 4xx `ApiError` into a skip with its code; a role already present (add) or absent (remove) is skipped `BULK_ACTION_ROW_UNCHANGED`. `auditCtx` is `{ sourceIp: null, userAgent: "bulk-action" }` (`"portal-agent"` when the agent started it).
+- `bulk-action.service.ts` — `BulkActionService.start(caller, body: BulkActionStartRequest, opts: { portalId: string | null }) → BulkActionStartResponse`: parses `input` against the action's `inputSchema` (400 `BULK_ACTION_INVALID_PAYLOAD`), runs `authorizeStart`, decodes a filter early (its 400), sets `fenceCreatedAt = Date.now()`, counts `expectedRows`, then enqueues: record targets through `JobLockService.enqueueExclusive` (`onSameJob: "refuse"`), seat targets through `JobsService.create`.
+
+### API — `apps/api/src/queues/processors/bulk-action.processor.ts` (new)
+
+- Runs under `SyncLockService.withAdvisoryLock(BULK_ACTION_LOCK_NAMESPACE, jobId, …)`; a pass that can't acquire returns the stored checkpoint as `superseded` without work.
+- Reads the checkpoint from `jobs.result` (absent → zero counts, `cursor: null`), then loops: check cancellation (`bullJob.getState()`), rebuild the actor's `PermissionContext` (`resolveJobPermissionContext(userId, organizationId)`, new in `job-actor.util.ts`, as `tools.service.ts:595-604` builds one), `nextBatch`, the handler, then persist the merged checkpoint (`JobsService.updateResult`) and `updateProgress({processed, total: expectedRows})`. Batch size `BULK_ACTION_BATCH_SIZE = 1_000` for records, `50` for seats; seat checkpoints after every row. A `maxIterations` guard as in bulk transform.
+- The worker keeps a stored checkpoint when the processor throws (the failed job's result is the last checkpoint), so "processed N before failing" is exact.
+- On completion: `complete: true`; record jobs write one audit entry (`data.bulk_delete` / `data.bulk_update`, metadata `{connectorEntityId, jobId, actionId, succeeded, skipped, invalid}`); outcome via `classifyBatchOutcome` (all skipped = completed).
+
+### API — route `apps/api/src/routes/bulk-action.router.ts` (new)
+
+`POST /api/bulk-actions` (protected) → `202 { success, payload: BulkActionStartResponse }`. Body: `BulkActionStartRequestSchema`, strict (`invalidPayload(BULK_ACTION_INVALID_PAYLOAD, …)`). Refusals: 400 `BULK_ACTION_INVALID_PAYLOAD`; 400 the filter's existing code; 404 `CONNECTOR_ENTITY_NOT_FOUND`; 403 `PERMISSION_DENIED` (names the permission); 422 `CONNECTOR_INSTANCE_WRITE_DISABLED`; 409 `ENTITY_LOCKED_BY_JOB`. `@openapi` with registered `BulkActionStartRequest` / `BulkActionStartResponse` components. Route map: `authorization` per target as above, `locks: { enqueues: "bulk_action" }`.
+
+### API — codes and audit
+
+- `ApiCode`: `BULK_ACTION_INVALID_PAYLOAD`, `BULK_ACTION_ROW_UNCHANGED`.
+- `AuditActionSchema`: `data.bulk_delete`, `data.bulk_update`.
+
+### API — agent tool `apps/api/src/tools/bulk-action-start.tool.ts` (new)
+
+Input: `{ actionId, target, selection, input }` where a filter selection takes `filter: FilterExpressionSchema` (object, from `contracts/filter.contract.ts`) instead of base64 `filters`; the tool serializes it and calls `BulkActionService.start` with the session's `portalId`. Returns `{ jobId, expectedRows, blockKind: "bulk-job-progress", blockContent }`. Capability: `resultKind: "progress"`, `costHint: "free"`, listed in `entity_management` and `member_management` (mirror in `builtin-toolpacks.ts`). Authorization: service-level (like the seat tools); `TOOL_AUTHORIZATION.lock = { enqueues: "bulk_action", entityIdArgs: ["target.connectorEntityId"] }`. Description: use it for more than 100 records, a filtered set, or several members or invitations; `entity_record_delete/update` stay for small explicit edits. Budget entry in `agent-prefix.budgets.ts`; `system.prompt.ts` routing line.
+
+### Web
+
+- `api/bulk-actions.api.ts`: `sdk.bulkActions.start()` (`useAuthMutation`, POST; `onPermissionDenied` invalidates the target's root: `entityRecords.root` + `connectorEntities.root`, or `organizations` members/invitations keys).
+- `utils/use-table-selection.util.ts`: selection state for a list; clears when `search`, `filters`, `isValid`, the entity or the org changes, and after an action starts.
+- `components/BulkEditRecordsDialog.component.tsx`: the edit dialog's fields, each "Leave unchanged" until set; validates with `validateRequiredFields` on the fields set; `Modal` form contract.
+- `components/ConfirmBulkActionDialog.component.tsx`: count confirmation; typed entity name for `typed-for-filter`.
+- `EntityDetail.view.tsx` (records), `MembersTab` / `MemberList`, `PendingInvitationList`: `selection` + `getRowId`, `BulkActionBar` with each target's actions gated by `useActionGate` (permission → state: a running job's `jobLockReason`, the connector's write capability), `SelectAllMatchingBanner` on records. Starting: toast "Deleting 12,408 records…", then `awaitJobCompletion` raises "Deleted 12,400 records, skipped 8" with a View job action; invalidates the target's keys through the call's `invalidate`.
+- `JobDetail.view.tsx`: a typed summary for `bulk_action` (processed, changed, invalid, skipped by reason).
+
+### Docs
+
+Glossary "Bulk action"; FAQ "How do I change many records, members or invitations at once?"; troubleshooting "Some rows were skipped" (permission named, not role) and "Bulk actions are unavailable on a synced entity"; release note `release-notes/unreleased/1304-bulk-table-actions.md` (`kind: feature`).
+
+## Migration
+
+One: `add-bulk-action-job-type` (enum value only). Expand-only, no backfill.
+
+## Seed
+
+No seed change.
+
+## TDD test plan
+
+Run per package: `cd packages/core && npm run test:unit`; `cd apps/api && npm run test:unit` / `npm run test:integration`; `cd apps/web && npm run test:unit`.
+
+### Core
+- `__tests__/contracts/bulk-action.contract.test.ts`: strict body; ids 1–500, duplicates refused; filter only for records; action/target mismatch refused; each action's input schema (≈ 12).
+- `__tests__/models/job.model.test.ts`: `bulk_action` schemas parse a checkpoint and a final result; lock scopes per target (≈ 4).
+- `__tests__/ui/DataTable.test.tsx`: no selection column by default; row and header checkboxes; indeterminate; all-matching then uncheck one; checkbox doesn't follow `rowHref`; grid keyboard Space; axe (≈ 9).
+- `__tests__/ui/BulkActionBar.test.tsx`, `SelectAllMatchingBanner.test.tsx`: count announced; disabled gate keeps focus and reason; trailing slot; pending; banner states; axe (≈ 9).
+
+### API
+- `__tests__/services/record-batch-write.service.test.ts` (unit, mocked repo) and `__integration__/services/record-batch-write.integration.test.ts`: patch saves invalid values marked invalid, missing ids, wide table and count cache, delete marks wide rows, `patchRecord` unchanged behaviour (≈ 10).
+- `__integration__/services/entity-record-filter.integration.test.ts`: the list route's existing filter tests still pass through the extracted service (≈ 3 new).
+- `__integration__/routes/bulk-actions.integration.test.ts`: 202 + job per action; 400s; cross-org entity 404; read-only 403; synced 422; running job 409; seat permission 403 naming it (≈ 16).
+- `__integration__/queues/bulk-action.processor.integration.test.ts`: filter delete over 2,500 rows in 3 batches; fence excludes rows created after enqueue; edit stores invalid and counts it; permission lost mid-job skips the rest; resume from a checkpoint gives exact totals; a thrown batch leaves the previous checkpoint; superseded second pass; member add/remove role with last-owner and restricted-role skips; revoke a non-pending skip; resend; audit entries (≈ 16).
+- `__tests__/tools/bulk-action-start.tool.test.ts` and the pack/mirror parity, budget and prompt tests (≈ 6).
+- `route-authorization.map.ts` entry; job-type exhaustiveness and processor registry are type-checked.
+
+### Web
+- `__tests__/api/bulk-actions.api.test.ts` (≈ 2), `use-table-selection.util.test.ts` (clears on filter/search/org/start, ≈ 5).
+- `BulkEditRecordsDialog.test.tsx`, `ConfirmBulkActionDialog.test.tsx`: the Dialog & Form checklist, typed confirm, leave-unchanged fields (≈ 20).
+- `EntityDetail.view.test.tsx`, `MembersTab.test.tsx`: bar gated by permission and lock, start sends ids or filter, toast and invalidation, synced entity disabled with reason (≈ 10).
+- `JobDetail.view.test.tsx`: bulk summary (≈ 2).
+
+**Totals ≈ 124 cases.**
+
+## Acceptance criteria
+
+- [ ] Records, members and pending invitations can be selected one by one, by page, and (records) all matching; every other table renders without a selection column.
+- [ ] Starting any bulk action answers 202 at once with a job; the toast and the Jobs list show it and its progress.
+- [ ] A filter delete over a million-row entity completes in bounded batches without a request timeout, an in-memory selection or one long transaction, and the table stays usable.
+- [ ] The result reports processed, changed, invalid and skipped with reasons; skips never undo changed rows; a failed job reports exactly what it committed.
+- [ ] While a record job runs, writes to its entity return 409 and the controls are disabled with the job named.
+- [ ] Each seat row is checked as the single-row action checks it (last owner, restricted roles, not pending), and a refusal is a reported skip.
+- [ ] Bulk edit stores values exactly as the record edit does, invalid values marked invalid.
+- [ ] Synced entities show the record actions disabled with the write-capability reason.
+- [ ] Destructive actions confirm with the count; an all-matching delete asks for the entity's name.
+- [ ] After starting, the selection clears and affected queries refresh; changing filter, search or org clears the selection.
+- [ ] Selection is keyboard-operable and announced; axe passes on the new components and dialogs.
+- [ ] Adding an action is a registry entry, a handler and a table's action list; nothing else changes.
+- [ ] The agent starts the same actions through `bulk_action_start` under the same rules and reports skips.
+- [ ] Storybook stories (nothing / some / page / all matching / disabled with reason / pending) are signed off before wiring.
+
+## Risks & rollback
+
+- **A long job and the retry budget.** Three attempts with a resume checkpoint; a crash mid-batch rolls that batch back (records) and resumes. Fail-closed on authorization: a refused batch is skipped, never applied.
+- **Filter extraction drift.** Moving the list route's WHERE into a service could change list results; the existing list tests run through it unchanged.
+- **Count cache churn** at one invalidation per batch: bounded by batch count.
+- **Seat fan-out.** Resend sends one email per row through the existing per-org email limit (#1184), which reports `rate_limited` rows as skipped.
+- **Rollback:** the route and tool can be removed and the web bar hidden; the enum value stays (expand-only), and no data shape changed.
+
+## Files touched
+
+- New core: `contracts/bulk-action.contract.ts`, `registries/bulk-actions.ts`, `ui/BulkActionBar.tsx`, `ui/SelectAllMatchingBanner.tsx`, their stories and tests.
+- Edit core: `ui/DataTable.tsx`, `stories/DataTable.stories.tsx`, `models/job.model.ts`, `models/audit-log.model.ts`, `registries/builtin-toolpacks.ts`, `content/glossary.util.ts`, `faq.util.ts`, `troubleshooting.util.ts`, contract/registry barrels.
+- New api: `drizzle/0155_add-bulk-action-job-type.sql` (+ journal, snapshot), `services/entity-record-filter.service.ts`, `services/record-batch-write.service.ts`, `services/bulk-action/{targets,handlers,bulk-action.service}.ts`, `queues/processors/bulk-action.processor.ts`, `routes/bulk-action.router.ts`, `tools/bulk-action-start.tool.ts`, tests.
+- Edit api: `routes/entity-record.router.ts`, `services/record-write.service.ts`, `queues/processors/index.ts`, `queues/processors/job-actor.util.ts`, `queues/jobs.worker.ts` (keep checkpoint on failure), `db/schema/jobs.table.ts`, `constants/api-codes.constants.ts`, `config/swagger.config.ts`, `routes/protected.router.ts`, `services/tools.service.ts`, `prompts/system.prompt.ts`, `__tests__/config/route-authorization.map.ts`, `__tests__/services/agent-prefix.budgets.ts`.
+- New web: `api/bulk-actions.api.ts`, `utils/use-table-selection.util.ts`, `components/BulkEditRecordsDialog.component.tsx`, `components/ConfirmBulkActionDialog.component.tsx`, tests.
+- Edit web: `api/sdk.ts`, `views/EntityDetail.view.tsx`, `components/EntityRecordDataTable.component.tsx`, `components/MembersTab.component.tsx`, `components/MemberList.component.tsx`, `components/PendingInvitationList.component.tsx`, `views/JobDetail.view.tsx`.
+- `release-notes/unreleased/1304-bulk-table-actions.md`.
+
+## Next step
+
+`docs/BULK_TABLE_ACTIONS.plan.md` sequences this in about eight slices: core selection, bar and banner in Storybook (product sign-off); the contract, registry and job schemas; the migration and `RecordBatchWriteService` with the filter extraction; targets, handlers and the processor; the route; web wiring (records, then members and invitations, with the dialogs); the agent tool; Help and the release note.
