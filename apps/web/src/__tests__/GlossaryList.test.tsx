@@ -1,6 +1,6 @@
 import { jest } from "@jest/globals";
 import React from "react";
-import type { GlossaryEntry } from "@portalai/core/content";
+import type { RoutedGlossaryEntry } from "../utils/glossary-routes.util";
 
 const { render, screen, within, expectNoAxeViolations } =
   await import("./test-utils");
@@ -9,7 +9,7 @@ const { GlossaryList } = await import("../components/GlossaryList.component");
 const { GlossaryCategory, contentEntrySlug } =
   await import("@portalai/core/content");
 
-const fixture: GlossaryEntry[] = [
+const fixture: RoutedGlossaryEntry[] = [
   {
     term: "Connector Instance",
     category: GlossaryCategory.DataSources,
@@ -17,6 +17,7 @@ const fixture: GlossaryEntry[] = [
     example: "Upload a CSV file to create a connector instance.",
     relatedTerms: ["Connector Definition"],
     pageRoute: "/connectors",
+    pageLabel: "Connectors",
   },
   {
     term: "Field Mapping",
@@ -30,6 +31,14 @@ const fixture: GlossaryEntry[] = [
     example: "Create a Sales station.",
     relatedTerms: ["Connector Instance"],
     pageRoute: "/stations",
+    pageLabel: "Stations",
+  },
+  {
+    term: "AI Model",
+    category: GlossaryCategory.System,
+    definition: "The model a role in the organization uses.",
+    pageRoute: "/settings?tab=organization#ai-models",
+    pageLabel: "Settings → AI models",
   },
 ];
 
@@ -40,7 +49,7 @@ const fixture: GlossaryEntry[] = [
  * tests still read as a user clicking accordions.
  */
 const ControlledGlossaryList: React.FC<{
-  entries?: GlossaryEntry[];
+  entries?: RoutedGlossaryEntry[];
   initialExpanded?: string[];
   onSelectTerm?: (term: string) => void;
   registerEntryRef?: (slug: string, el: HTMLElement | null) => void;
@@ -110,7 +119,33 @@ describe("GlossaryList", () => {
     expect(within(entry).getByText("Related")).toBeInTheDocument();
     expect(within(entry).getByText("Connector Definition")).toBeInTheDocument();
     expect(within(entry).getByText("Found on")).toBeInTheDocument();
-    expect(within(entry).getByText("/connectors")).toBeInTheDocument();
+    // #1393: the page by name, as a link to it.
+    const link = within(entry).getByRole("link", { name: "Connectors" });
+    expect(link).toHaveAttribute("href", "/connectors");
+    expect(within(entry).queryByText("/connectors")).not.toBeInTheDocument();
+  });
+
+  it("#1393: following 'Found on' navigates to the page", async () => {
+    const user = userEvent.setup();
+    const { router } = render(
+      <ControlledGlossaryList initialExpanded={["connector-instance"]} />
+    );
+    const entry = screen.getByTestId("glossary-entry-connector-instance");
+    await user.click(within(entry).getByRole("link", { name: "Connectors" }));
+    expect(router.state.location.pathname).toBe("/connectors");
+  });
+
+  it("#1393: a section link names the page and section and keeps its tab and anchor", async () => {
+    render(<ControlledGlossaryList initialExpanded={["ai-model"]} />);
+    const entry = screen.getByTestId("glossary-entry-ai-model");
+    const link = within(entry).getByRole("link", {
+      name: "Settings → AI models",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "/settings?tab=organization#ai-models"
+    );
+    await expectNoAxeViolations(entry);
   });
 
   it("omits 'Example' section when entry has no example", () => {

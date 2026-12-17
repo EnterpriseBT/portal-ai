@@ -11,11 +11,14 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import {
   GLOSSARY_CATEGORY_LABELS,
   contentEntrySlug,
-  type GlossaryEntry,
 } from "@portalai/core/content";
 
+import { RouterLink } from "./RouterLink.component";
+
+import type { RoutedGlossaryEntry } from "../utils/glossary-routes.util";
+
 export interface GlossaryListProps {
-  entries: GlossaryEntry[];
+  entries: RoutedGlossaryEntry[];
   onSelectTerm?: (term: string) => void;
   /** Slugs whose accordion is open. Controlled — the consumer owns it (#365). */
   expandedSlugs: ReadonlySet<string>;
@@ -139,7 +142,13 @@ export const GlossaryList: React.FC<GlossaryListProps> = ({
                     >
                       Found on
                     </Typography>
-                    <Typography variant="body2">{entry.pageRoute}</Typography>
+                    <Link
+                      component={RouterLink}
+                      href={entry.pageRoute}
+                      variant="body2"
+                    >
+                      {entry.pageLabel ?? entry.pageRoute}
+                    </Link>
                   </Box>
                 )}
               </Stack>
