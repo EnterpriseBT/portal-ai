@@ -6,7 +6,9 @@ import { useNavigate } from "@tanstack/react-router";
 import type { BulkActionStartRequest } from "@portalai/core/contracts";
 import type { BulkActionResult } from "@portalai/core/models";
 
-import { sdk, queryKeys } from "../api/sdk";
+import { sdk } from "../api/sdk";
+// From keys, not the sdk barrel: tests that mock the sdk keep the real keys.
+import { queryKeys } from "../api/keys";
 import { sse } from "../api/sse.api";
 import { awaitJobCompletion } from "./job-stream.util";
 import { useToast } from "./toast.context";
