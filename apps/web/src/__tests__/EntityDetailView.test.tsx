@@ -651,6 +651,11 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
     expect(
       within(dialog).getByText(/Delete 1 record from Contacts/)
     ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        /it stops between batches, so some records may still be deleted/
+      )
+    ).toBeInTheDocument();
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Delete 1 record" })
     );

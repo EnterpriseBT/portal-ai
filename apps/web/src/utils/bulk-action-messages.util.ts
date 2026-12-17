@@ -33,6 +33,13 @@ const DONE: Record<BulkActionId, string> = {
   "invitation.resend": "Resent",
 };
 
+/**
+ * The record delete confirmation's note on cancelling: a cancel stops the job
+ * between batches, so a batch already under way still commits.
+ */
+export const BULK_DELETE_CANCEL_NOTE =
+  "If you cancel the job, it stops between batches, so some records may still be deleted.";
+
 /** #1304: the toast as a bulk action starts: "Deleting 12,408 records…". */
 export function bulkActionStartedMessage(
   actionId: BulkActionId,

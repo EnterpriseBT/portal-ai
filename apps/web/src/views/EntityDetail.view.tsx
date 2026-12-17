@@ -51,6 +51,7 @@ import DataResult from "../components/DataResult.component";
 import { ClearEntityRecordsDialog } from "../components/ClearEntityRecordsDialog.component";
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
 import { jobLockReason } from "../utils/running-job-label.util";
+import { BULK_DELETE_CANCEL_NOTE } from "../utils/bulk-action-messages.util";
 import { entityDetailActionGates } from "../utils/entity-actions.util";
 import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { useToast } from "../utils/toast.context";
@@ -665,8 +666,8 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
               title="Delete records"
               message={
                 tableSelection.allMatching
-                  ? `Delete all ${recordsNoun} matching this list from ${entity.label}? Records added after you start aren't included.`
-                  : `Delete ${recordsNoun} from ${entity.label}?`
+                  ? `Delete all ${recordsNoun} matching this list from ${entity.label}? Records added after you start aren't included. ${BULK_DELETE_CANCEL_NOTE}`
+                  : `Delete ${recordsNoun} from ${entity.label}? ${BULK_DELETE_CANCEL_NOTE}`
               }
               confirmLabel={`Delete ${recordsNoun}`}
               pendingLabel="Starting…"

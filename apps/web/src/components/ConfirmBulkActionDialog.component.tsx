@@ -81,11 +81,9 @@ export const ConfirmBulkActionDialog: React.FC<
   const validate = (candidate: string): FormErrors => {
     if (!typed) return {};
     const schema = z.object({
-      confirmation: z
-        .string()
-        .refine((v) => v.trim() === typedConfirmation.trim(), {
-          message: `Enter "${typedConfirmation}" exactly to confirm`,
-        }),
+      confirmation: z.string().refine((v) => v === typedConfirmation, {
+        message: `Enter "${typedConfirmation}" exactly to confirm`,
+      }),
     });
     const result = validateWithSchema(schema, { confirmation: candidate });
     return result.success ? {} : result.errors;

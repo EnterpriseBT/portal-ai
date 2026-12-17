@@ -86,6 +86,27 @@ describe("ConfirmBulkActionDialog (#1304)", () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
+  it("refuses the name with a different case or a trailing space", async () => {
+    const onConfirm = jest.fn();
+    render(
+      <ConfirmBulkActionDialog
+        {...props}
+        typedConfirmation="Contacts"
+        onConfirm={onConfirm}
+      />
+    );
+    await waitFor(() => expect(typedField()).toHaveFocus());
+    await userEvent.type(typedField(), "contacts");
+    fireEvent.click(confirm());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByText(/exactly to confirm/)).toBeInTheDocument();
+    await userEvent.clear(typedField());
+    await userEvent.type(typedField(), "Contacts ");
+    fireEvent.click(confirm());
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(typedField()).toHaveAttribute("aria-invalid", "true");
+  });
+
   it("Cancel closes, even with an empty required field, showing no error", () => {
     const onClose = jest.fn();
     render(
