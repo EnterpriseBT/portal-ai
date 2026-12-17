@@ -10,6 +10,8 @@ import { invalidPayload } from "../../utils/zod-issue.util.js";
 import { JobLockService } from "../job-lock.service.js";
 import { JobsService } from "../jobs.service.js";
 import type { PermissionContext } from "../permission.service.js";
+import { NormalizationService } from "../normalization.service.js";
+import { RecordWriteService } from "../record-write.service.js";
 import { BULK_TARGETS } from "./targets.js";
 
 /**
@@ -36,6 +38,30 @@ export class BulkActionService {
     }
     const resolver = BULK_TARGETS[body.target.kind];
     await resolver.authorizeStart(caller, body.target, action);
+    // An edit's own values are normalized as a record edit would normalize
+    // them, so a geometry that can't be parsed is refused here (400), not
+    // by every batch of a queued job.
+    if (
+      body.actionId === "entity_record.edit" &&
+      body.target.kind === "entity_record"
+    ) {
+      const mappings = await NormalizationService.loadMappings(
+        body.target.connectorEntityId
+      );
+      RecordWriteService.normalize(mappings, [
+        {
+          sourceId: "bulk-edit",
+          input: RecordWriteService.mergePatch(
+            mappings,
+            {},
+            {
+              normalizedData: (input.data as { data: Record<string, unknown> })
+                .data,
+            }
+          ),
+        },
+      ]);
+    }
 
     const fenceCreatedAt = Date.now();
     // Counting decodes a filter too, so a malformed one is refused here.

@@ -10,6 +10,7 @@ import {
 } from "../utils/resolve-capabilities.util.js";
 import { Repository } from "../db/repositories/base.repository.js";
 import { ApiError } from "../services/http.service.js";
+import { EntityRecordCountCache } from "../services/entity-record-count.cache.js";
 import { RecordWriteService } from "../services/record-write.service.js";
 import { NormalizationService } from "../services/normalization.service.js";
 import { toolFailure } from "./tool-error.util.js";
@@ -153,6 +154,11 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
               }
             }
           });
+          // After the commit, so a count read can't cache the old validity
+          // totals (#1232, #1304).
+          for (const id of new Set(items.map((i) => i.connectorEntityId))) {
+            await EntityRecordCountCache.invalidate(id);
+          }
 
           return {
             success: true,

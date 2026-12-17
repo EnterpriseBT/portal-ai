@@ -58,7 +58,9 @@ export interface RecordEntityFixture {
  */
 export async function seedRecordEntity(
   db: Db,
-  auth0Id: string
+  auth0Id: string,
+  /** Adds an optional geometry column, `location`. */
+  opts: { geometry?: boolean } = {}
 ): Promise<RecordEntityFixture> {
   const { userId, organizationId } = await seedUserAndOrg(db, auth0Id);
   const defId = generateId();
@@ -97,17 +99,19 @@ export async function seedRecordEntity(
     label: "Bulk",
     ...audit(),
   } as never);
-  for (const [key, required] of [
-    ["label", true],
-    ["region", false],
-  ] as const) {
+  const columns: Array<readonly [string, boolean, "string" | "geometry"]> = [
+    ["label", true, "string"],
+    ["region", false, "string"],
+    ...(opts.geometry ? [["location", false, "geometry"] as const] : []),
+  ];
+  for (const [key, required, type] of columns) {
     const colId = generateId();
     await db.insert(columnDefinitions).values({
       id: colId,
       organizationId,
       key: `${key}_${generateId().replace(/-/g, "").slice(0, 8)}`,
       label: key,
-      type: "string",
+      type,
       description: null,
       validationPattern: null,
       validationMessage: null,

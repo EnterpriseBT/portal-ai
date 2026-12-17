@@ -1,7 +1,11 @@
 import { z } from "zod";
 import { tool } from "ai";
 
-import { BULK_ACTION_MAX_IDS, BulkActionIdSchema } from "@portalai/core/models";
+import {
+  BULK_ACTION_MAX_IDS,
+  BulkActionIdSchema,
+  type BulkTargetKind,
+} from "@portalai/core/models";
 import {
   BulkActionStartRequestSchema,
   FilterExpressionSchema,
@@ -65,6 +69,18 @@ const InputSchema = z.object({
     .describe("The action's input; {} or omitted when it takes none"),
 });
 type Input = z.infer<typeof InputSchema>;
+
+/** Which pack brings each target's actions: records with Entity
+ *  Management, members and invitations with Members. */
+export const BULK_TARGET_PACK: Record<BulkTargetKind, string> = {
+  entity_record: "entity_management",
+  member: "member_management",
+  invitation: "member_management",
+};
+const PACK_NAMES: Record<string, string> = {
+  entity_management: "Entity Management",
+  member_management: "Members",
+};
 
 export interface BulkActionStartToolDeps {
   /** The entity must exist and be in the station's scope. */
@@ -131,6 +147,9 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
     portalId: string | null,
     stationId: string,
     caller: PermissionContext,
+    /** The station's enabled packs: an action whose pack isn't on is
+     *  refused, so one pack never brings the other's actions. */
+    enabledPacks: ReadonlySet<string>,
     deps: BulkActionStartToolDeps = {}
   ) {
     const assertEntityInScope = deps.assertEntityInScope ?? assertStationScope;
@@ -148,6 +167,14 @@ export class BulkActionStartTool extends Tool<typeof InputSchema> {
       execute: async (raw) => {
         try {
           const input = this.validate(raw);
+          const pack = BULK_TARGET_PACK[input.target.kind];
+          if (!enabledPacks.has(pack)) {
+            return {
+              success: false,
+              code: ApiCode.STATION_TOOLPACK_NOT_ENTITLED,
+              message: `This station doesn't have the ${PACK_NAMES[pack]} toolpack, which ${input.target.kind === "entity_record" ? "record" : "member and invitation"} actions need.`,
+            };
+          }
           if (input.target.kind === "entity_record") {
             await assertEntityInScope(
               stationId,

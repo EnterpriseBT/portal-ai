@@ -20,17 +20,26 @@ const caller = {
   userId: "user-1",
 } as unknown as PermissionContext;
 
+const BOTH = new Set(["entity_management", "member_management"]);
+
 function build(
   deps: BulkActionStartToolDeps = {},
-  portalId: string | null = "portal-1"
+  portalId: string | null = "portal-1",
+  packs: ReadonlySet<string> = BOTH
 ) {
   const start = jest.fn(async () => ({ jobId: "job-1", expectedRows: 42 }));
   const assertEntityInScope = jest.fn(async () => {});
-  const t = new BulkActionStartTool().build(portalId, "station-1", caller, {
-    start,
-    assertEntityInScope,
-    ...deps,
-  });
+  const t = new BulkActionStartTool().build(
+    portalId,
+    "station-1",
+    caller,
+    packs,
+    {
+      start,
+      assertEntityInScope,
+      ...deps,
+    }
+  );
   return { t, start, assertEntityInScope };
 }
 
@@ -153,6 +162,36 @@ describe("BulkActionStartTool (#1304)", () => {
         message: err.message,
       });
     }
+  });
+
+  // Code review: one pack must not bring the other's actions.
+  it.each([
+    [
+      "a record action without Entity Management",
+      new Set(["member_management"]),
+      {
+        actionId: "entity_record.delete",
+        target: records,
+        selection: { kind: "filter" },
+      },
+    ],
+    [
+      "a member action without Members",
+      new Set(["entity_management"]),
+      {
+        actionId: "member.remove",
+        target: { kind: "member" },
+        selection: { kind: "ids", ids: ["u1"] },
+      },
+    ],
+  ])("refuses %s, starting nothing", async (_l, packs, input) => {
+    const { t, start } = build({}, "portal-1", packs);
+    const out = await run(t, input);
+    expect(out).toMatchObject({
+      success: false,
+      code: ApiCode.STATION_TOOLPACK_NOT_ENTITLED,
+    });
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("hides an unexpected failure's text", async () => {

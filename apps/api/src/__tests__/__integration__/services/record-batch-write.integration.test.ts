@@ -100,7 +100,8 @@ describe("RecordBatchWriteService (#1304)", () => {
       expect(
         rows.find((r) => r["entity_record_id"] === ids[1])?.["is_valid"]
       ).toBe(false);
-      expect(invalidate).toHaveBeenCalledTimes(1);
+      // The caller invalidates after its commit (#1232), as for deletes.
+      expect(invalidate).not.toHaveBeenCalled();
     });
 
     it("lists a record that's gone, deleted or on another entity as missing", async () => {

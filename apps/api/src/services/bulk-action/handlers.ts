@@ -82,8 +82,7 @@ const recordHandler =
         userId: string;
         input: Record<string, unknown>;
       }
-    ) => Promise<{ done: string[]; invalid: string[]; missing: string[] }>,
-    opts: { invalidateAfterCommit: boolean }
+    ) => Promise<{ done: string[]; invalid: string[]; missing: string[] }>
   ): BulkActionHandler =>
   async (ctx, target, ids, input) => {
     if (target.kind !== "entity_record") {
@@ -106,25 +105,49 @@ const recordHandler =
         skipped: ids.map((id) => skip(id, e)),
       };
     }
-    const applied = await DbService.transaction(async (tx) => {
-      const out = await write(tx, {
-        connectorEntityId,
-        ids,
-        userId: ctx.caller.userId,
-        input,
+    const userId = ctx.caller.userId;
+    let applied: BatchApplied;
+    try {
+      applied = await DbService.transaction(async (tx) => {
+        const out = await write(tx, { connectorEntityId, ids, userId, input });
+        const batch: BatchApplied = {
+          succeeded: out.done,
+          invalid: out.invalid,
+          skipped: notFound(out.missing),
+        };
+        await ctx.checkpoint?.(tx, batch);
+        return batch;
       });
-      const batch: BatchApplied = {
-        succeeded: out.done,
-        invalid: out.invalid,
-        skipped: notFound(out.missing),
-      };
-      await ctx.checkpoint?.(tx, batch);
-      return batch;
-    });
-    // After the commit, so a count read can't cache the old total (#1232).
-    if (opts.invalidateAfterCommit) {
-      await EntityRecordCountCache.invalidate(connectorEntityId);
+    } catch (e) {
+      // A row the write refuses (a stored geometry that no longer parses)
+      // rolled back the whole batch. Redo it row by row, so only the refused
+      // rows are skipped instead of the job failing on every retry. The
+      // processor checkpoints the merged batch afterwards; a crash between
+      // those row commits and that checkpoint redoes them, which an edit
+      // repeats harmlessly and a delete reports as not found.
+      if (!isRowRefusal(e) || ids.length === 1) {
+        if (isRowRefusal(e)) {
+          applied = { succeeded: [], invalid: [], skipped: [skip(ids[0], e)] };
+        } else throw e;
+      } else {
+        applied = { succeeded: [], invalid: [], skipped: [] };
+        for (const id of ids) {
+          try {
+            const out = await DbService.transaction((tx) =>
+              write(tx, { connectorEntityId, ids: [id], userId, input })
+            );
+            applied.succeeded.push(...out.done);
+            applied.invalid.push(...out.invalid);
+            applied.skipped.push(...notFound(out.missing));
+          } catch (rowError) {
+            if (!isRowRefusal(rowError)) throw rowError;
+            applied.skipped.push(skip(id, rowError));
+          }
+        }
+      }
     }
+    // After the commit, so a count read can't cache the old total (#1232).
+    await EntityRecordCountCache.invalidate(connectorEntityId);
     return applied;
   };
 
@@ -185,8 +208,7 @@ export const BULK_ACTION_HANDLERS: Record<BulkActionId, BulkActionHandler> = {
         { connectorEntityId, recordIds: ids, userId }
       );
       return { done: deleted, invalid: [], missing };
-    },
-    { invalidateAfterCommit: true }
+    }
   ),
 
   "entity_record.edit": recordHandler(
@@ -204,9 +226,7 @@ export const BULK_ACTION_HANDLERS: Record<BulkActionId, BulkActionHandler> = {
           userId,
         });
       return { done: updated, invalid, missing };
-    },
-    // patchMany invalidates the count itself, as a single edit does.
-    { invalidateAfterCommit: false }
+    }
   ),
 
   "member.add_role": seatHandler(async (ctx, id, input) => {
@@ -241,6 +261,11 @@ export const BULK_ACTION_HANDLERS: Record<BulkActionId, BulkActionHandler> = {
   }),
 
   "member.remove": seatHandler(async (ctx, id) => {
+    // The confirmation says you're skipped: a bulk remove never removes the
+    // person running it (the last owner is refused by removeMember itself).
+    if (id === ctx.caller.userId) {
+      return unchanged(id, "You can't remove yourself");
+    }
     await SeatService.removeMember(ctx.caller, id, ctx.auditCtx);
     return null;
   }),

@@ -49,8 +49,8 @@ describe("bulk-action handlers (#1304)", () => {
     await connection.end();
   });
 
-  async function seed(sub: string) {
-    f = await seedRecordEntity(db, sub);
+  async function seed(sub: string, opts: { geometry?: boolean } = {}) {
+    f = await seedRecordEntity(db, sub, opts);
     owner = {
       userId: f.userId,
       organizationId: f.organizationId,
@@ -131,6 +131,36 @@ describe("bulk-action handlers (#1304)", () => {
       );
     });
 
+    // Code review: one stored geometry the normalizer refuses used to roll
+    // back, and fail, the whole batch on every retry.
+    it("edit skips only a record whose stored geometry no longer parses, then refreshes the count", async () => {
+      await seed("auth0|handlers-bad-geometry", { geometry: true });
+      const [good, bad] = await f.insertRecords([
+        { data: { label: "A" } },
+        { data: { label: "B", location: "n/a" } },
+      ]);
+      const invalidate = jest.spyOn(EntityRecordCountCache, "invalidate");
+      const out = await BULK_ACTION_HANDLERS["entity_record.edit"](
+        ctx(),
+        recordTarget(),
+        [good, bad],
+        { data: { region: "EMEA" } }
+      );
+      expect(out.succeeded).toEqual([good]);
+      expect(out.skipped).toEqual([
+        expect.objectContaining({
+          id: bad,
+          code: ApiCode.GEOMETRY_INVALID_ON_IMPORT,
+        }),
+      ]);
+      const rows = await recordRows([good, bad]);
+      expect(rows.find((r) => r.id === good)?.data).toMatchObject({
+        region: "EMEA",
+      });
+      expect(rows.find((r) => r.id === bad)?.data).not.toHaveProperty("region");
+      expect(invalidate).toHaveBeenCalledWith(f.connectorEntityId);
+    });
+
     it("a caller who lost write skips the whole batch and writes nothing", async () => {
       await seed("auth0|handlers-lost-write");
       const ids = await f.insertRecords([{ data: { label: "A" } }]);
@@ -159,6 +189,32 @@ describe("bulk-action handlers (#1304)", () => {
   describe("members", () => {
     const roleSlugs = async (userId: string) =>
       (await SeatService.getMember(f.organizationId, userId))?.roleSlugs.sort();
+
+    // Code review: the confirmation says you're skipped; nothing did.
+    it("remove skips the caller and removes the rest", async () => {
+      await seed("auth0|handlers-remove-self");
+      const a = await addOrgMember(db, f.organizationId);
+      const admin = await addOrgMember(db, f.organizationId, "admin");
+      const out = await BULK_ACTION_HANDLERS["member.remove"](
+        ctx({
+          userId: admin,
+          organizationId: f.organizationId,
+          roles: ["admin"],
+        }),
+        { kind: "member" },
+        [admin, a],
+        {}
+      );
+      expect(out.succeeded).toEqual([a]);
+      expect(out.skipped).toEqual([
+        expect.objectContaining({
+          id: admin,
+          code: ApiCode.BULK_ACTION_ROW_UNCHANGED,
+          message: "You can't remove yourself",
+        }),
+      ]);
+      expect(await SeatService.getMember(f.organizationId, admin)).toBeTruthy();
+    });
 
     it("add role: adds it, skips a member who has it and one who isn't a member", async () => {
       await seed("auth0|handlers-add-role");

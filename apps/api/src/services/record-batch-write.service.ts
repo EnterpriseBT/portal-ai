@@ -1,6 +1,5 @@
 import { DbService } from "./db.service.js";
 import { NormalizationService } from "./normalization.service.js";
-import { EntityRecordCountCache } from "./entity-record-count.cache.js";
 import { RecordWriteService } from "./record-write.service.js";
 import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
@@ -90,9 +89,9 @@ export class RecordBatchWriteService {
         tx
       );
     }
-    // `isValid` is part of the count fingerprint.
-    await EntityRecordCountCache.invalidate(connectorEntityId);
-
+    // `isValid` is part of the count fingerprint: the caller invalidates
+    // `EntityRecordCountCache` after its transaction commits, as a delete's
+    // does, so a count read can't cache the pre-edit totals (#1232).
     return {
       updated: merged.map((m) => m.row.id),
       invalid: merged

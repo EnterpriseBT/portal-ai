@@ -211,6 +211,19 @@ describe("bulk_action processor (#1304)", () => {
     });
     // The failed batch's deletes rolled back with its checkpoint.
     expect(await liveCount()).toBe(500);
+    // Code review: the attempt's committed deletions are audited.
+    await new Promise((r) => setTimeout(r, 150));
+    const interrupted = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "data.bulk_delete"));
+    expect(interrupted.map((e) => e.metadata)).toEqual([
+      expect.objectContaining({
+        jobId: j.id,
+        outcome: "interrupted",
+        succeeded: 1_000,
+      }),
+    ]);
 
     spy.mockRestore();
     expect(await j.run()).toMatchObject({
@@ -247,6 +260,18 @@ describe("bulk_action processor (#1304)", () => {
     expect(result).toMatchObject({ recordsProcessed: 1_000, complete: false });
     expect(await liveCount()).toBe(500);
     expect((await JobsService.findById(j.id)).status).toBe("cancelled");
+    // Code review: the 1,000 deletions it committed are audited.
+    await new Promise((r) => setTimeout(r, 150));
+    const entries = await db
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.action, "data.bulk_delete"));
+    expect(entries).toHaveLength(1);
+    expect(entries[0].metadata).toMatchObject({
+      jobId: j.id,
+      outcome: "cancelled",
+      succeeded: 1_000,
+    });
   });
 
   it("writes one audit entry for a record action", async () => {
@@ -262,7 +287,11 @@ describe("bulk_action processor (#1304)", () => {
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
       targetId: f.connectorEntityId,
-      metadata: expect.objectContaining({ jobId: j.id, succeeded: 1_100 }),
+      metadata: expect.objectContaining({
+        jobId: j.id,
+        outcome: "completed",
+        succeeded: 1_100,
+      }),
     });
   });
 

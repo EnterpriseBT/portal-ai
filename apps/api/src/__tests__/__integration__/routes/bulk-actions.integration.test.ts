@@ -241,6 +241,29 @@ describe("POST /api/bulk-actions (#1304)", () => {
   });
 
   describe("refuses as the single-row action would", () => {
+    // Code review: a value no record could store is refused before a job
+    // is queued, not by every batch of it.
+    it("an edit with a geometry that can't be parsed: 400, no job", async () => {
+      f = await seedRecordEntity(db, OWNER_SUB, { geometry: true });
+      await f.insertRecords([{ data: { label: "A" } }]);
+      const res = await post({
+        actionId: "entity_record.edit",
+        target: {
+          kind: "entity_record",
+          connectorEntityId: f.connectorEntityId,
+        },
+        selection: { kind: "filter" },
+        input: { data: { location: "nope" } },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.GEOMETRY_INVALID_ON_IMPORT);
+      const jobs = await db
+        .select()
+        .from(schema.jobs)
+        .where(eq(schema.jobs.organizationId, f.organizationId));
+      expect(jobs).toEqual([]);
+    });
+
     it("an entity in another org: 404", async () => {
       await seed();
       const other = await seedRecordEntity(db, "auth0|bulk-route-other");
@@ -322,6 +345,7 @@ describe("POST /api/bulk-actions (#1304)", () => {
         "portal-x",
         "station-x",
         caller as never,
+        new Set(["entity_management", "member_management"]),
         {
           // The fixture attaches no station; scope is the tool's own unit test.
           assertEntityInScope: async () => {},

@@ -154,91 +154,115 @@ async function run(
   // counted at the start (later rows are fenced out).
   const maxBatches = Math.ceil(Math.max(meta.expectedRows, 1) / size) * 2 + 10;
 
-  for (let n = 0; ; n++) {
-    if (n >= maxBatches) {
-      throw new Error(
-        `bulk_action ${jobId}: ran ${n} batches for ${meta.expectedRows} expected rows; stopping`
+  try {
+    for (let n = 0; ; n++) {
+      if (n >= maxBatches) {
+        throw new Error(
+          `bulk_action ${jobId}: ran ${n} batches for ${meta.expectedRows} expected rows; stopping`
+        );
+      }
+      if (await isCancelled(jobId)) {
+        logger.info({ jobId, ...counts(checkpoint) }, "bulk_action cancelled");
+        auditRecordAction(jobId, meta, checkpoint, "cancelled");
+        return checkpoint;
+      }
+      const caller = await resolveJobPermissionContext(
+        meta.userId,
+        meta.organizationId
       );
-    }
-    if (await isCancelled(jobId)) {
-      logger.info({ jobId, ...counts(checkpoint) }, "bulk_action cancelled");
-      return checkpoint;
-    }
-    const caller = await resolveJobPermissionContext(
-      meta.userId,
-      meta.organizationId
-    );
-    const batch = await resolver.nextBatch(
-      caller,
-      meta.target,
-      meta.selection,
-      meta.fenceCreatedAt,
-      checkpoint.cursor,
-      size
-    );
-    if (batch.ids.length === 0) {
-      checkpoint = { ...checkpoint, cursor: null, complete: true };
-      await JobsService.updateResult(jobId, checkpoint);
-      break;
-    }
+      const batch = await resolver.nextBatch(
+        caller,
+        meta.target,
+        meta.selection,
+        meta.fenceCreatedAt,
+        checkpoint.cursor,
+        size
+      );
+      if (batch.ids.length === 0) {
+        checkpoint = { ...checkpoint, cursor: null, complete: true };
+        await JobsService.updateResult(jobId, checkpoint);
+        break;
+      }
 
-    let saved = false;
-    const save = async (tx: DbClient | undefined, applied: BatchApplied) => {
-      const next = mergeBatch(checkpoint, applied, {
-        size: batch.ids.length,
-        cursor: batch.cursor,
-      });
-      await JobsService.updateResult(jobId, next, tx);
-      checkpoint = next;
-      saved = true;
-    };
-    const applied = await handler(
-      { caller, jobId, auditCtx, checkpoint: save },
-      meta.target,
-      batch.ids,
-      input.data as Record<string, unknown>
-    );
-    if (!saved) await save(undefined, applied);
+      let saved = false;
+      const save = async (tx: DbClient | undefined, applied: BatchApplied) => {
+        const next = mergeBatch(checkpoint, applied, {
+          size: batch.ids.length,
+          cursor: batch.cursor,
+        });
+        await JobsService.updateResult(jobId, next, tx);
+        checkpoint = next;
+        saved = true;
+      };
+      const applied = await handler(
+        { caller, jobId, auditCtx, checkpoint: save },
+        meta.target,
+        batch.ids,
+        input.data as Record<string, unknown>
+      );
+      if (!saved) await save(undefined, applied);
 
-    const percent =
-      meta.expectedRows > 0
-        ? Math.min(
-            99,
-            Math.round((checkpoint.recordsProcessed / meta.expectedRows) * 100)
-          )
-        : 99;
-    await updateProgress(percent);
-    await JobEventsService.publishCustomEvent(jobId, "batch", {
-      recordsProcessed: checkpoint.recordsProcessed,
-      totalRecords: meta.expectedRows,
-    }).catch(() => undefined);
-    if (checkpoint.complete) break;
+      const percent =
+        meta.expectedRows > 0
+          ? Math.min(
+              99,
+              Math.round(
+                (checkpoint.recordsProcessed / meta.expectedRows) * 100
+              )
+            )
+          : 99;
+      await updateProgress(percent);
+      await JobEventsService.publishCustomEvent(jobId, "batch", {
+        recordsProcessed: checkpoint.recordsProcessed,
+        totalRecords: meta.expectedRows,
+      }).catch(() => undefined);
+      if (checkpoint.complete) break;
+    }
+  } catch (e) {
+    auditRecordAction(jobId, meta, checkpoint, "interrupted");
+    throw e;
   }
-
-  if (isRecord && meta.target.kind === "entity_record") {
-    void AuditService.record({
-      organizationId: meta.organizationId,
-      userId: meta.userId,
-      action:
-        meta.actionId === "entity_record.delete"
-          ? "data.bulk_delete"
-          : "data.bulk_update",
-      targetType: "connector_entity",
-      targetId: meta.target.connectorEntityId,
-      sourceIp: null,
-      userAgent: auditCtx.userAgent,
-      metadata: {
-        connectorEntityId: meta.target.connectorEntityId,
-        jobId,
-        actionId: meta.actionId,
-        succeeded: checkpoint.recordsSucceeded,
-        skipped: checkpoint.recordsSkipped,
-        invalid: checkpoint.recordsInvalid,
-      },
-    });
-  }
+  auditRecordAction(jobId, meta, checkpoint, "completed");
   logger.info({ jobId, ...counts(checkpoint) }, "bulk_action completed");
   return checkpoint;
+}
+
+/**
+ * One audit entry per record action (#1304), written however the run ends:
+ * completed, cancelled, or interrupted by an error, since batches already
+ * committed are changes either way. Seat actions audit row by row through
+ * their own methods. An interrupted attempt that is retried writes again,
+ * with the job id and the counts so far.
+ */
+function auditRecordAction(
+  jobId: string,
+  meta: BulkActionMetadata,
+  checkpoint: BulkActionResult,
+  outcome: "completed" | "cancelled" | "interrupted"
+): void {
+  if (meta.target.kind !== "entity_record") return;
+  if (outcome !== "completed" && checkpoint.recordsProcessed === 0) return;
+  void AuditService.record({
+    organizationId: meta.organizationId,
+    userId: meta.userId,
+    action:
+      meta.actionId === "entity_record.delete"
+        ? "data.bulk_delete"
+        : "data.bulk_update",
+    targetType: "connector_entity",
+    targetId: meta.target.connectorEntityId,
+    sourceIp: null,
+    userAgent: meta.portalId ? "portal-agent" : "bulk-action",
+    metadata: {
+      connectorEntityId: meta.target.connectorEntityId,
+      jobId,
+      actionId: meta.actionId,
+      outcome,
+      succeeded: checkpoint.recordsSucceeded,
+      skipped: checkpoint.recordsSkipped,
+      invalid: checkpoint.recordsInvalid,
+    },
+  });
 }
 
 const counts = (r: BulkActionResult) => ({

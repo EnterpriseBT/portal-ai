@@ -1368,6 +1368,9 @@ entityRecordRouter.patch(
           error instanceof Error ? error.message : "Failed to update record"
         );
       });
+      // After the commit, so a count read can't cache the old validity
+      // totals (#1232, #1304).
+      await EntityRecordCountCache.invalidate(connectorEntityId);
 
       logger.info({ connectorEntityId, recordId }, "Entity record updated");
 

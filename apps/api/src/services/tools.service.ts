@@ -973,7 +973,8 @@ export class ToolService {
       tools.bulk_action_start = new BulkActionStartTool().build(
         portalId ?? null,
         stationId,
-        permissionContext
+        permissionContext,
+        enabledPacks
       );
     }
 
