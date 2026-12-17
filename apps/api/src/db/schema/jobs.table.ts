@@ -32,6 +32,7 @@ export const jobTypeEnum = pgEnum("job_type", [
   "sql_query",
   "dissolve_precompute",
   "entity_data_delete",
+  "bulk_action",
 ]);
 
 /**

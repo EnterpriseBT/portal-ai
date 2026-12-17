@@ -28,6 +28,27 @@ const base: EntityDetailActionGateInput = {
 };
 
 describe("entityDetailActionGates", () => {
+  // #1304: bulk delete/edit follow a record edit: entity write, the write
+  // flag, then the lock.
+  it("gates bulk record actions as a record edit", () => {
+    expect(entityDetailActionGates(base).bulkRecords).toEqual({
+      kind: "allow",
+    });
+    expect(
+      entityDetailActionGates({ ...base, isWriteEnabled: false }).bulkRecords
+        .kind
+    ).toBe("disable");
+    expect(
+      entityDetailActionGates({ ...base, lockedReason: "Locked" }).bulkRecords
+    ).toEqual({ kind: "disable", reason: "Locked" });
+    expect(
+      entityDetailActionGates({
+        ...base,
+        capabilities: { read: true, write: false, delete: false },
+      }).bulkRecords.kind
+    ).toBe("hide");
+  });
+
   it("allows everything for a writer on an idle, write-enabled connector", () => {
     const g = entityDetailActionGates(base);
     for (const gate of [

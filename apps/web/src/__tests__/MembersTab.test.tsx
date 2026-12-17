@@ -1,5 +1,11 @@
 import { jest } from "@jest/globals";
-import { expectNoAxeViolations, render, screen, fireEvent } from "./test-utils";
+import {
+  expectNoAxeViolations,
+  render,
+  screen,
+  fireEvent,
+  within,
+} from "./test-utils";
 import { MembersTabUI } from "../components/MembersTab.component";
 import type { Member, SeatUsage } from "@portalai/core/contracts";
 
@@ -260,6 +266,131 @@ describe("MembersTabUI accessibility", () => {
           },
         ]}
       />
+    );
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe("MembersTabUI bulk actions (#1304)", () => {
+  const alice: Member = {
+    userId: "u-alice",
+    email: "alice@x.com",
+    name: "Alice",
+    roles: ["member"],
+    roleSlugs: ["member"],
+    groupIds: [],
+    joinedAt: 1_784_000_000_000,
+  };
+  const invitation = {
+    id: "inv-1",
+    email: "new@x.com",
+    role: "member",
+    status: "pending",
+    expiresAt: 4_102_444_800_000,
+    created: 1_784_000_000_000,
+  } as never;
+  const bulk = (over: Record<string, unknown> = {}) => ({
+    ...base,
+    members: [owner, alice],
+    invitations: [invitation],
+    seatUsage: { used: 2, max: null },
+    onBulkAction: jest.fn(async () => ({ jobId: "j", expectedRows: 1 })),
+    isBulkStarting: false,
+    bulkServerError: null,
+    onBulkDialogChange: jest.fn(),
+    ...over,
+  });
+
+  it("offers no member selection without a member permission", () => {
+    render(
+      <MembersTabUI {...bulk({ canManageRoles: false, canRemove: false })} />
+    );
+    expect(
+      screen.queryByRole("checkbox", { name: "Select alice@x.com" })
+    ).toBeNull();
+    // Invitations stay selectable: the tab itself needs member.invite.
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Select the invitation to new@x.com",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("removes the selected members after confirming", async () => {
+    const props = bulk();
+    render(<MembersTabUI {...props} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select alice@x.com" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove 1 member" })
+    );
+    expect(props.onBulkAction).toHaveBeenCalledWith({
+      actionId: "member.remove",
+      ids: ["u-alice"],
+      input: {},
+    });
+  });
+
+  it("hides the role actions without member.role.assign", () => {
+    render(<MembersTabUI {...bulk({ canManageRoles: false })} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select alice@x.com" })
+    );
+    expect(screen.queryByRole("button", { name: "Add role" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+  });
+
+  it("resends the selected invitations, emailing the links when email is on", async () => {
+    const props = bulk({ emailEnabled: true });
+    render(<MembersTabUI {...props} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Select the invitation to new@x.com",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Resend" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByRole("checkbox", { name: "Email the new links" })
+    ).toBeChecked();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resend 1 invitation" })
+    );
+    expect(props.onBulkAction).toHaveBeenCalledWith({
+      actionId: "invitation.resend",
+      ids: ["inv-1"],
+      input: { sendEmail: true },
+    });
+  });
+
+  it("revokes the selected invitations", async () => {
+    const props = bulk();
+    render(<MembersTabUI {...props} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Select the invitation to new@x.com",
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    fireEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Revoke 1 invitation",
+      })
+    );
+    expect(props.onBulkAction).toHaveBeenCalledWith({
+      actionId: "invitation.revoke",
+      ids: ["inv-1"],
+      input: {},
+    });
+  });
+
+  it("has no axe violations with rows selected", async () => {
+    const { container } = render(<MembersTabUI {...bulk()} />);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select alice@x.com" })
     );
     await expectNoAxeViolations(container);
   });

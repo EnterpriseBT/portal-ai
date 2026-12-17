@@ -51,8 +51,13 @@ describe("enablement/enforcement projections reproduce current behavior", () => 
     // entity_management tools plus bulk_geocode_records (#315), which writes
     // GeoJSON Points into a geometry column, are the write-gated set.
     const em = BUILTIN_TOOLPACKS.find((p) => p.slug === "entity_management")!;
+    // bulk_action_start (#1304) is listed in entity_management but
+    // self-authorized (writes:[]), like the member tools it also serves.
     expect(writeGatedToolNames()).toEqual(
-      [...em.tools.map((t) => t.name), "bulk_geocode_records"].sort()
+      [
+        ...em.tools.map((t) => t.name).filter((n) => n !== "bulk_action_start"),
+        "bulk_geocode_records",
+      ].sort()
     );
   });
 
@@ -110,6 +115,7 @@ describe("costHint pin (#184)", () => {
     reverse_geocode: "metered",
     // expensive — async bulk-column geocode job; bills on success (#315).
     bulk_geocode_records: "expensive",
+    bulk_action_start: "free",
     // free — rbac_management control-plane admin tools; never metered (#629).
     policy_list: "free",
     policy_create: "free",

@@ -1,11 +1,21 @@
 import React, { useState } from "react";
 
-import { CircularProgress, Divider, Alert } from "@mui/material";
+import {
+  CircularProgress,
+  Divider,
+  Alert,
+  Checkbox,
+  FormControlLabel,
+} from "@mui/material";
 
 import {
+  ALLOW,
   Box,
+  BulkActionBar,
   Button,
   GatedButton,
+  Icon,
+  IconName,
   Stack,
   Typography,
   StatusMessage,
@@ -38,6 +48,34 @@ import {
   invitationOutcomeMessage,
   invitationOutcomeSeverity,
 } from "../utils/invitation-delivery.util";
+import { ConfirmBulkActionDialog } from "./ConfirmBulkActionDialog.component";
+import { BulkMemberRoleDialog } from "./BulkMemberRoleDialog.component";
+import {
+  OVER_CAP_REASON,
+  useTableSelection,
+} from "../utils/use-table-selection.util";
+import { useStartBulkAction } from "../utils/use-start-bulk-action.util";
+import type { ServerError } from "../utils/api.util";
+
+/** #1304: a bulk action the members or invitations table starts. */
+export interface BulkSeatActionRequest {
+  actionId:
+    | "member.add_role"
+    | "member.remove_role"
+    | "member.remove"
+    | "invitation.revoke"
+    | "invitation.resend";
+  ids: string[];
+  input: Record<string, unknown>;
+}
+
+type SeatDialog =
+  | "add_role"
+  | "remove_role"
+  | "remove"
+  | "revoke"
+  | "resend"
+  | null;
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
 
@@ -83,6 +121,17 @@ export interface MembersTabUIProps {
   error?: Error | null;
   mutating?: boolean;
   invitesMutating?: boolean;
+  /**
+   * #1304: start a bulk action on the selected members or invitations.
+   * Resolves once the job is enqueued (the dialog closes, the selection
+   * clears); rejects on a refusal, shown in the dialog. Omitted = no
+   * selection columns.
+   */
+  onBulkAction?: (req: BulkSeatActionRequest) => Promise<unknown>;
+  isBulkStarting?: boolean;
+  bulkServerError?: ServerError | null;
+  /** A bulk dialog opened or closed: the container resets the start. */
+  onBulkDialogChange?: () => void;
 }
 
 /** Human seat-usage label: "N / M seats" when a cap is set, else "N members". */
@@ -116,7 +165,54 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
   error = null,
   mutating = false,
   invitesMutating = false,
+  onBulkAction,
+  isBulkStarting = false,
+  bulkServerError = null,
+  onBulkDialogChange,
 }) => {
+  // #1304: one selection per table, and the bulk dialog open on it.
+  const memberSelection = useTableSelection("members");
+  const invitationSelection = useTableSelection("invitations");
+  const [seatDialog, setSeatDialog] = React.useState<SeatDialog>(null);
+  const [sendEmail, setSendEmail] = React.useState(true);
+  const openSeatDialog = (next: SeatDialog) => {
+    onBulkDialogChange?.();
+    if (next === "resend") setSendEmail(true);
+    setSeatDialog(next);
+  };
+  const roleGate = canManageRoles ? ALLOW : ({ kind: "hide" } as const);
+  const removeGate = canRemove ? ALLOW : ({ kind: "hide" } as const);
+  const capped = (gate: ActionGate, over: boolean): ActionGate =>
+    gate.kind === "hide" || !over
+      ? gate
+      : { kind: "disable", reason: OVER_CAP_REASON };
+  const membersSelectable = !!onBulkAction && (canManageRoles || canRemove);
+  const invitationsSelectable = !!onBulkAction;
+  const memberCount = memberSelection.count();
+  const invitationCount = invitationSelection.count();
+  const membersNoun = `${memberCount.toLocaleString()} ${memberCount === 1 ? "member" : "members"}`;
+  const invitationsNoun = `${invitationCount.toLocaleString()} ${invitationCount === 1 ? "invitation" : "invitations"}`;
+  const startBulk = (
+    actionId: BulkSeatActionRequest["actionId"],
+    input: Record<string, unknown>
+  ) => {
+    const selection = actionId.startsWith("member.")
+      ? memberSelection
+      : invitationSelection;
+    onBulkAction?.({
+      actionId,
+      ids: [...selection.selection.selectedIds],
+      input,
+    }).then(
+      () => {
+        setSeatDialog(null);
+        selection.clear();
+      },
+      // Shown in the dialog through bulkServerError.
+      () => {}
+    );
+  };
+
   // The visible heading names the invitations table (#794).
   const pendingHeadingId = React.useId();
   // #1184: an emailed invite keeps its link one click away, not in the way.
@@ -174,26 +270,104 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
           <CircularProgress aria-label="Loading members" />
         </Box>
       ) : (
-        <MemberListUI
-          members={members}
-          canManageRoles={canManageRoles}
-          canRemove={canRemove}
-          callerUserId={callerUserId}
-          assignableRoles={assignableRoles}
-          onSetRoles={onSetRoles}
-          groups={groups}
-          canManageGroups={canManageGroups}
-          onSetGroups={onSetGroups}
-          onRemove={onRemoveClick}
-          isPending={mutating}
-        />
+        <Stack spacing={1}>
+          {membersSelectable && (
+            <BulkActionBar
+              count={memberCount}
+              allMatching={false}
+              onClear={memberSelection.clear}
+            >
+              {(bar) => (
+                <>
+                  <GatedButton
+                    size="small"
+                    variant="outlined"
+                    startIcon={<Icon name={IconName.Add} />}
+                    gate={bar.gate(capped(roleGate, memberSelection.overCap))}
+                    onClick={() => openSeatDialog("add_role")}
+                  >
+                    Add role
+                  </GatedButton>
+                  <GatedButton
+                    size="small"
+                    variant="outlined"
+                    gate={bar.gate(capped(roleGate, memberSelection.overCap))}
+                    onClick={() => openSeatDialog("remove_role")}
+                  >
+                    Remove role
+                  </GatedButton>
+                  <GatedButton
+                    size="small"
+                    variant="outlined"
+                    color="error"
+                    startIcon={<Icon name={IconName.Delete} />}
+                    gate={bar.gate(capped(removeGate, memberSelection.overCap))}
+                    onClick={() => openSeatDialog("remove")}
+                  >
+                    Remove
+                  </GatedButton>
+                </>
+              )}
+            </BulkActionBar>
+          )}
+          <MemberListUI
+            members={members}
+            canManageRoles={canManageRoles}
+            canRemove={canRemove}
+            callerUserId={callerUserId}
+            assignableRoles={assignableRoles}
+            onSetRoles={onSetRoles}
+            groups={groups}
+            canManageGroups={canManageGroups}
+            onSetGroups={onSetGroups}
+            onRemove={onRemoveClick}
+            isPending={mutating}
+            selection={
+              membersSelectable ? memberSelection.selection : undefined
+            }
+          />
+        </Stack>
       )}
 
       <Divider />
       <Typography variant="subtitle2" id={pendingHeadingId}>
         Pending invitations
       </Typography>
+      {invitationsSelectable && (
+        <BulkActionBar
+          count={invitationCount}
+          allMatching={false}
+          onClear={invitationSelection.clear}
+        >
+          {(bar) => (
+            <>
+              <GatedButton
+                size="small"
+                variant="outlined"
+                startIcon={<Icon name={IconName.Refresh} />}
+                gate={bar.gate(capped(ALLOW, invitationSelection.overCap))}
+                onClick={() => openSeatDialog("resend")}
+              >
+                Resend
+              </GatedButton>
+              <GatedButton
+                size="small"
+                variant="outlined"
+                color="error"
+                startIcon={<Icon name={IconName.Block} />}
+                gate={bar.gate(capped(ALLOW, invitationSelection.overCap))}
+                onClick={() => openSeatDialog("revoke")}
+              >
+                Revoke
+              </GatedButton>
+            </>
+          )}
+        </BulkActionBar>
+      )}
       <PendingInvitationListUI
+        selection={
+          invitationsSelectable ? invitationSelection.selection : undefined
+        }
         invitations={invitations}
         onResend={onResend}
         onRevoke={onRevoke}
@@ -201,6 +375,80 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
         showDelivery={emailEnabled}
         aria-labelledby={pendingHeadingId}
       />
+
+      {onBulkAction && (
+        <>
+          <BulkMemberRoleDialog
+            open={seatDialog === "add_role" || seatDialog === "remove_role"}
+            mode={seatDialog === "remove_role" ? "remove" : "add"}
+            count={memberCount}
+            roles={assignableRoles}
+            isPending={isBulkStarting}
+            serverError={bulkServerError}
+            onSubmit={(roleSlug) =>
+              startBulk(
+                seatDialog === "remove_role"
+                  ? "member.remove_role"
+                  : "member.add_role",
+                { roleSlug }
+              )
+            }
+            onClose={() => openSeatDialog(null)}
+          />
+          <ConfirmBulkActionDialog
+            open={seatDialog === "remove"}
+            title="Remove members"
+            message={`Remove ${membersNoun} from the organization? They lose access immediately and can be re-invited later. You, and the last owner, are skipped.`}
+            confirmLabel={`Remove ${membersNoun}`}
+            pendingLabel="Starting…"
+            destructive
+            isPending={isBulkStarting}
+            serverError={bulkServerError}
+            onConfirm={() => startBulk("member.remove", {})}
+            onClose={() => openSeatDialog(null)}
+          />
+          <ConfirmBulkActionDialog
+            open={seatDialog === "revoke"}
+            title="Revoke invitations"
+            message={`Revoke ${invitationsNoun}? Their links stop working.`}
+            confirmLabel={`Revoke ${invitationsNoun}`}
+            pendingLabel="Starting…"
+            destructive
+            isPending={isBulkStarting}
+            serverError={bulkServerError}
+            onConfirm={() => startBulk("invitation.revoke", {})}
+            onClose={() => openSeatDialog(null)}
+          />
+          <ConfirmBulkActionDialog
+            open={seatDialog === "resend"}
+            title="Resend invitations"
+            message={`Resend ${invitationsNoun}? Each gets a new link, and its old link stops working.`}
+            confirmLabel={`Resend ${invitationsNoun}`}
+            pendingLabel="Starting…"
+            isPending={isBulkStarting}
+            serverError={bulkServerError}
+            onConfirm={() =>
+              startBulk("invitation.resend", {
+                sendEmail: emailEnabled && sendEmail,
+              })
+            }
+            onClose={() => openSeatDialog(null)}
+          >
+            {emailEnabled && (
+              <FormControlLabel
+                label="Email the new links"
+                control={
+                  <Checkbox
+                    checked={sendEmail}
+                    disabled={isBulkStarting}
+                    onChange={(e) => setSendEmail(e.target.checked)}
+                  />
+                }
+              />
+            )}
+          </ConfirmBulkActionDialog>
+        </>
+      )}
     </Stack>
   );
 };
@@ -233,6 +481,7 @@ export const MembersTab: React.FC = () => {
   const inviteCreate = sdk.invitations.create();
   const invitationResend = sdk.invitations.resend();
   const invitationRevoke = sdk.invitations.revoke();
+  const bulk = useStartBulkAction();
   const toast = useToast();
 
   const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
@@ -392,6 +641,29 @@ export const MembersTab: React.FC = () => {
     );
   };
 
+  const handleBulkAction = (req: BulkSeatActionRequest) =>
+    bulk.start(
+      {
+        actionId: req.actionId,
+        target: {
+          kind: req.actionId.startsWith("member.") ? "member" : "invitation",
+        },
+        selection: { kind: "ids", ids: req.ids },
+        input: req.input,
+      },
+      {
+        refreshKeys: req.actionId.startsWith("member.")
+          ? // A caller changing their own roles changes their capabilities;
+            // a freed seat changes pending-invite affordances.
+            accessChangeKeys(
+              queryKeys.members.root,
+              queryKeys.organizations.root,
+              queryKeys.invitations.root
+            )
+          : [queryKeys.invitations.root, queryKeys.members.root],
+      }
+    );
+
   const handleCopyLink = (url: string) => {
     navigator.clipboard.writeText(url).then(
       () => toast.success("Link copied"),
@@ -428,6 +700,10 @@ export const MembersTab: React.FC = () => {
         invitesMutating={
           invitationResend.isPending || invitationRevoke.isPending
         }
+        onBulkAction={handleBulkAction}
+        isBulkStarting={bulk.isPending}
+        bulkServerError={toServerError(bulk.error)}
+        onBulkDialogChange={() => bulk.reset()}
       />
       <RemoveMemberDialog
         open={removeTarget !== null}

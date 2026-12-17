@@ -138,3 +138,5 @@ export * from "./invitation-block.contract.js";
 
 // #1076: the command palette search.
 export * from "./search.contract.js";
+// #1304: start a bulk action over a selection.
+export * from "./bulk-action.contract.js";

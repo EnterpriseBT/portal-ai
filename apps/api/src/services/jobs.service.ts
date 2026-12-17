@@ -200,6 +200,24 @@ export class JobsService {
    * Find a single job by ID.
    * Throws JOB_NOT_FOUND if not found.
    */
+  /**
+   * #1304: store a job's result while it runs, without a status change or an
+   * event: a batch job's checkpoint, which a retry resumes from and which
+   * stays on the row if a later attempt fails. Pass the batch's transaction
+   * to commit the checkpoint with the batch.
+   */
+  static async updateResult(
+    jobId: string,
+    result: Record<string, unknown>,
+    client: DbClient = db
+  ) {
+    await DbService.repository.jobs.update(
+      jobId,
+      { result, updated: Date.now() } as never,
+      client
+    );
+  }
+
   static async findById(jobId: string) {
     const job = await DbService.repository.jobs.findById(jobId);
     if (!job) {

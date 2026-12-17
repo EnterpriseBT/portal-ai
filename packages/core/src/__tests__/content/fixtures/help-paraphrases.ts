@@ -8,6 +8,23 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1304: bulk actions on tables.
+  {
+    query: "delete many records at once",
+    expect: "faq:how-do-i-change-many-records-members-or-invitations-at-once",
+  },
+  {
+    query: "remove several members",
+    expect: "faq:how-do-i-change-many-records-members-or-invitations-at-once",
+  },
+  {
+    query: "bulk delete skipped some records",
+    expect: "troubleshooting:a-bulk-action-skipped-some-rows",
+  },
+  {
+    query: "can't select records to delete",
+    expect: "troubleshooting:the-bulk-action-buttons-are-unavailable",
+  },
   // #845: sharing with a group or a role, and its two refusal paths.
   {
     query: "share with a group",

@@ -19,3 +19,5 @@ export * from "./station-data-packs.js";
 // #1172: the AI model roles (one per AI feature), their user-facing names
 // and the attribution shape every model call returns.
 export * from "./ai-model-roles.js";
+// #1304: the bulk actions a table can offer over a selection.
+export * from "./bulk-actions.js";

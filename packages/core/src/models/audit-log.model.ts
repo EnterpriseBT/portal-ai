@@ -70,6 +70,8 @@ export const AUDIT_ACTIONS = [
   "station.attachments.change",
   "data.export",
   "data.delete",
+  "data.bulk_delete",
+  "data.bulk_update",
 ] as const;
 
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS);

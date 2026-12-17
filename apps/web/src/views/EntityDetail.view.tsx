@@ -17,10 +17,12 @@ import type {
   RunningJobSummary,
   ConnectorEntityImpactResponsePayload,
 } from "@portalai/core/contracts";
-import { isSessionGenerated } from "@portalai/core/models";
+import { isSessionGenerated, type BulkSelection } from "@portalai/core/models";
 import {
   Box,
+  BulkActionBar,
   GatedButton,
+  SelectAllMatchingBanner,
   Icon,
   IconName,
   MetadataList,
@@ -49,6 +51,7 @@ import DataResult from "../components/DataResult.component";
 import { ClearEntityRecordsDialog } from "../components/ClearEntityRecordsDialog.component";
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
 import { jobLockReason } from "../utils/running-job-label.util";
+import { BULK_DELETE_CANCEL_NOTE } from "../utils/bulk-action-messages.util";
 import { entityDetailActionGates } from "../utils/entity-actions.util";
 import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { useToast } from "../utils/toast.context";
@@ -77,6 +80,21 @@ import {
   EntityRecordDataTable,
   EntityRecordDataTableUI,
 } from "../components/EntityRecordDataTable.component";
+import { ConfirmBulkActionDialog } from "../components/ConfirmBulkActionDialog.component";
+import { BulkEditRecordsDialog } from "../components/BulkEditRecordsDialog.component";
+import {
+  OVER_CAP_REASON,
+  useTableSelection,
+  type TableFilterQuery,
+} from "../utils/use-table-selection.util";
+import { useStartBulkAction } from "../utils/use-start-bulk-action.util";
+
+/** #1304: a bulk action the records table starts. */
+export interface BulkRecordActionRequest {
+  actionId: "entity_record.delete" | "entity_record.edit";
+  selection: BulkSelection;
+  input: Record<string, unknown>;
+}
 
 // ── Pure UI ─────────────────────────────────────────────────────────
 
@@ -144,6 +162,17 @@ export interface EntityDetailViewUIProps {
   onClearRecords?: () => void;
   isClearingRecords?: boolean;
   clearRecordsServerError?: ServerError | null;
+  /**
+   * #1304: start a bulk delete or edit on the selected records. Resolves
+   * once the job is enqueued (the dialog closes, the selection clears);
+   * rejects on a refusal, which `bulkServerError` shows in the dialog.
+   * Omitted = no selection column.
+   */
+  onBulkRecordAction?: (req: BulkRecordActionRequest) => Promise<unknown>;
+  isBulkStarting?: boolean;
+  bulkServerError?: ServerError | null;
+  /** A bulk dialog opened or closed: the container resets the start. */
+  onBulkDialogChange?: () => void;
 }
 
 export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
@@ -184,6 +213,10 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   onClearRecords,
   isClearingRecords,
   clearRecordsServerError,
+  onBulkRecordAction,
+  isBulkStarting = false,
+  bulkServerError = null,
+  onBulkDialogChange,
 }) => {
   const navigate = useNavigate();
 
@@ -263,6 +296,47 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
       pagination.setSortOrder("asc");
     }
   };
+
+  // #1304: the list's search and filter, which an all-matching selection
+  // replays; changing either (or the entity) clears the selection.
+  const qp = pagination.queryParams;
+  const filterQuery: TableFilterQuery = {
+    search: typeof qp.search === "string" ? qp.search : undefined,
+    filters: typeof qp.filters === "string" ? qp.filters : undefined,
+  };
+  const tableSelection = useTableSelection(
+    JSON.stringify([entity.id, filterQuery])
+  );
+  const bulkCount = tableSelection.count(pagination.total);
+  const bulkGate = tableSelection.overCap
+    ? ({ kind: "disable", reason: OVER_CAP_REASON } as const)
+    : gates.bulkRecords;
+  const selectable = !!onBulkRecordAction && gates.bulkRecords.kind !== "hide";
+  const [bulkDialog, setBulkDialog] = React.useState<"delete" | "edit" | null>(
+    null
+  );
+  const openBulkDialog = (kind: "delete" | "edit" | null) => {
+    onBulkDialogChange?.();
+    setBulkDialog(kind);
+  };
+  const startBulk = (
+    actionId: BulkRecordActionRequest["actionId"],
+    input: Record<string, unknown>
+  ) => {
+    onBulkRecordAction?.({
+      actionId,
+      selection: tableSelection.toBulkSelection(filterQuery),
+      input,
+    }).then(
+      () => {
+        setBulkDialog(null);
+        tableSelection.clear();
+      },
+      // Shown in the dialog through bulkServerError.
+      () => {}
+    );
+  };
+  const recordsNoun = `${bulkCount.toLocaleString()} ${bulkCount === 1 ? "record" : "records"}`;
 
   return (
     <Box>
@@ -456,6 +530,15 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
                             ? `/entities/${entity.id}/records/${recordId}`
                             : "";
                         };
+                        const recordId = (row: Record<string, unknown>) =>
+                          rowRecordId.get(row) ?? "";
+                        const pageSelected =
+                          rows.length > 0 &&
+                          rows.every((r) =>
+                            tableSelection.selection.selectedIds.has(
+                              recordId(r)
+                            )
+                          );
                         return (
                           <SyncColumns
                             columns={records.columns}
@@ -470,6 +553,62 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
                               sortDirection={pagination.sortOrder}
                               onSort={handleSort}
                               rowHref={recordHref}
+                              toolbar={
+                                selectable ? (
+                                  <Stack spacing={1}>
+                                    <BulkActionBar
+                                      count={bulkCount}
+                                      allMatching={tableSelection.allMatching}
+                                      onClear={tableSelection.clear}
+                                    >
+                                      {(bar) => (
+                                        <>
+                                          <GatedButton
+                                            size="small"
+                                            variant="outlined"
+                                            startIcon={<EditIcon />}
+                                            gate={bar.gate(bulkGate)}
+                                            onClick={() =>
+                                              openBulkDialog("edit")
+                                            }
+                                          >
+                                            Edit fields
+                                          </GatedButton>
+                                          <GatedButton
+                                            size="small"
+                                            variant="outlined"
+                                            color="error"
+                                            startIcon={<DeleteIcon />}
+                                            gate={bar.gate(bulkGate)}
+                                            onClick={() =>
+                                              openBulkDialog("delete")
+                                            }
+                                          >
+                                            Delete
+                                          </GatedButton>
+                                        </>
+                                      )}
+                                    </BulkActionBar>
+                                    {(pageSelected ||
+                                      tableSelection.allMatching) && (
+                                      <SelectAllMatchingBanner
+                                        pageCount={rows.length}
+                                        totalMatching={records.total}
+                                        allMatching={tableSelection.allMatching}
+                                        onSelectAllMatching={
+                                          tableSelection.selectAllMatching
+                                        }
+                                      />
+                                    )}
+                                  </Stack>
+                                ) : undefined
+                              }
+                              {...(selectable
+                                ? {
+                                    getRowId: recordId,
+                                    selection: tableSelection.selection,
+                                  }
+                                : {})}
                             />
                           </SyncColumns>
                         );
@@ -519,6 +658,39 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
               onClose={onCloseClearRecordsDialog}
             />
           )}
+
+        {selectable && (
+          <>
+            <ConfirmBulkActionDialog
+              open={bulkDialog === "delete"}
+              title="Delete records"
+              message={
+                tableSelection.allMatching
+                  ? `Delete all ${recordsNoun} matching this list from ${entity.label}? Records added after you start aren't included. ${BULK_DELETE_CANCEL_NOTE}`
+                  : `Delete ${recordsNoun} from ${entity.label}? ${BULK_DELETE_CANCEL_NOTE}`
+              }
+              confirmLabel={`Delete ${recordsNoun}`}
+              pendingLabel="Starting…"
+              destructive
+              typedConfirmation={
+                tableSelection.allMatching ? entity.label : null
+              }
+              isPending={isBulkStarting}
+              serverError={bulkServerError}
+              onConfirm={() => startBulk("entity_record.delete", {})}
+              onClose={() => openBulkDialog(null)}
+            />
+            <BulkEditRecordsDialog
+              open={bulkDialog === "edit"}
+              columns={columnDefs}
+              count={bulkCount}
+              isPending={isBulkStarting}
+              serverError={bulkServerError}
+              onSubmit={(data) => startBulk("entity_record.edit", { data })}
+              onClose={() => openBulkDialog(null)}
+            />
+          </>
+        )}
 
         {deleteDialogOpen !== undefined && onCloseDeleteDialog && onDelete && (
           <DeleteConnectorEntityDialog
@@ -576,6 +748,28 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
     [runningJobsQuery.data?.runningJobs]
   );
   const revalidateMutation = sdk.entityRecords.revalidate(entityId);
+  const bulk = useStartBulkAction();
+  const { start: startBulkAction } = bulk;
+  const handleBulkRecordAction = useCallback(
+    (req: BulkRecordActionRequest) =>
+      startBulkAction(
+        {
+          actionId: req.actionId,
+          target: { kind: "entity_record", connectorEntityId: entityId },
+          selection: req.selection,
+          input: req.input,
+        },
+        {
+          // The lock alert shows as the job starts.
+          lockKeys: [queryKeys.connectorEntities.runningJobs(entityId)],
+          refreshKeys: [
+            queryKeys.entityRecords.root,
+            queryKeys.connectorEntities.root,
+          ],
+        }
+      ),
+    [startBulkAction, entityId]
+  );
   const createRecordMutation = sdk.entityRecords.create(entityId);
   const updateMutation = sdk.connectorEntities.update(entityId);
   const deleteMutation = sdk.connectorEntities.delete(entityId);
@@ -825,6 +1019,10 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
               clearRecordsServerError={toServerError(
                 clearRecordsMutation.error
               )}
+              onBulkRecordAction={handleBulkRecordAction}
+              isBulkStarting={bulk.isPending}
+              bulkServerError={toServerError(bulk.error)}
+              onBulkDialogChange={() => bulk.reset()}
             />
             <TagsDialogUI {...entityTags.dialogProps(entity.label)} />
           </>

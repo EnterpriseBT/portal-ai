@@ -502,4 +502,63 @@ describe("JobDetailView", () => {
       expect(screen.queryByText("Sync summary")).not.toBeInTheDocument();
     });
   });
+
+  // #1304: a bulk action's counts and skip reasons, when the caller sees
+  // its payload.
+  describe("bulk action summary", () => {
+    const show = (job: Job & { capabilities: Capabilities }) => {
+      currentGetQuery = {
+        data: { job },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+      } as Partial<GetQuery>;
+      render(<JobDetailView jobId="job-1" />);
+    };
+    const bulkResult = {
+      recordsProcessed: 3,
+      recordsSucceeded: 2,
+      recordsFailed: 0,
+      recordsSkipped: 1,
+      recordsInvalid: 0,
+      skippedByReason: [
+        {
+          code: "BULK_ACTION_ROW_UNCHANGED",
+          message: "Already a member of the role",
+          count: 1,
+          sampleIds: ["u1"],
+        },
+      ],
+      cursor: null,
+      complete: true,
+    };
+
+    it("summarises what changed and why rows were skipped", () => {
+      show(
+        makeJob({
+          type: "bulk_action" as Job["type"],
+          metadata: { actionId: "member.add_role" },
+          result: bulkResult,
+        })
+      );
+      expect(screen.getByText("Bulk action summary")).toBeInTheDocument();
+      expect(
+        screen.getByText("Added the role to 2 members, skipped 1")
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("Already a member of the role")
+      ).toBeInTheDocument();
+    });
+
+    it("shows none when the payload is withheld", () => {
+      show(
+        makeJob({
+          type: "bulk_action" as Job["type"],
+          metadata: {},
+          result: null,
+        })
+      );
+      expect(screen.queryByText("Bulk action summary")).toBeNull();
+    });
+  });
 });

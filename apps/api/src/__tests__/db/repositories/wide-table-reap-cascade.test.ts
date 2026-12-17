@@ -98,8 +98,12 @@ describe("reap mark — call sites use the right variant (#441 / #456 / #450)", 
     "services/layout-plan-draft.service.ts",
   ];
 
-  /** The request path: a failure here SHOULD reach the caller. */
-  const STRICT_SITES = ["routes/entity-record.router.ts"];
+  /**
+   * The request path: a failure here SHOULD reach the caller. The router's
+   * deletes go through `RecordBatchWriteService.deleteMany` (#1304), which
+   * holds the strict mark inside the caller's transaction.
+   */
+  const STRICT_SITES = ["services/record-batch-write.service.ts"];
 
   it.each(BEST_EFFORT_SITES)(
     "%s uses the self-healing best-effort mark",

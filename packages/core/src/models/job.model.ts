@@ -6,6 +6,11 @@ import { DEFAULT_BULK_BATCH } from "../constants/large-data-ops.constants.js";
 import { BatchOutcomeFieldsSchema } from "./batch-outcome.util.js";
 import { SyncTruncationSchema } from "./api-connector.model.js";
 import {
+  BulkActionIdSchema,
+  BulkSelectionSchema,
+  BulkTargetSchema,
+} from "./bulk-action.model.js";
+import {
   REPLAY_WARNINGS_MAX,
   ReplayWarningSchema,
 } from "../contracts/spreadsheet-parsing.contract.js";
@@ -53,6 +58,7 @@ export const JobTypeEnum = z.enum([
   "sql_query",
   "dissolve_precompute",
   "entity_data_delete",
+  "bulk_action",
 ]);
 export type JobType = z.infer<typeof JobTypeEnum>;
 
@@ -702,6 +708,57 @@ export type DissolvePrecomputeResult = z.infer<
   typeof DissolvePrecomputeResultSchema
 >;
 
+/**
+ * bulk_action (#1304) — one registered bulk action applied to a selection in
+ * keyset batches, each re-authorized and committed on its own. A row its
+ * single-row action would refuse is skipped with that action's code.
+ *
+ * LOCKS: an `entity_record` target locks its entity (enqueued exclusively);
+ * member and invitation targets lock nothing (each row takes the seat lock
+ * its single-row method takes).
+ *
+ * `fenceCreatedAt` bounds a filter selection to records created before the
+ * job was enqueued. `portalId` is set when the agent started it.
+ */
+export const BulkActionMetadataSchema = z.object({
+  actionId: BulkActionIdSchema,
+  target: BulkTargetSchema,
+  selection: BulkSelectionSchema,
+  input: z.unknown(),
+  organizationId: z.string(),
+  userId: z.string(),
+  portalId: z.string().nullable(),
+  expectedRows: z.number().int().nonnegative(),
+  fenceCreatedAt: z.number().int(),
+});
+export type BulkActionMetadata = z.infer<typeof BulkActionMetadataSchema>;
+
+/**
+ * The job's result, and its checkpoint while it runs (`complete: false`),
+ * saved after every committed batch so a retry resumes exactly.
+ *
+ * `recordsProcessed` counts rows visited, `recordsSucceeded` rows changed,
+ * `recordsSkipped` rows the single-row action would refuse, `recordsInvalid`
+ * edited records saved invalid (as a single edit saves them). `recordsFailed`
+ * stays 0: a batch that throws rolls back, and the job fails with the counts
+ * of what was committed before it.
+ */
+export const BulkActionResultSchema = BatchOutcomeFieldsSchema.extend({
+  recordsSkipped: z.number().int().nonnegative(),
+  recordsInvalid: z.number().int().nonnegative(),
+  skippedByReason: z.array(
+    z.object({
+      code: z.string(),
+      message: z.string(),
+      count: z.number().int().nonnegative(),
+      sampleIds: z.array(z.string()).max(50),
+    })
+  ),
+  cursor: z.string().nullable(),
+  complete: z.boolean(),
+});
+export type BulkActionResult = z.infer<typeof BulkActionResultSchema>;
+
 // --- Type Map ---
 
 /**
@@ -750,6 +807,10 @@ export interface JobTypeMap {
   dissolve_precompute: {
     metadata: DissolvePrecomputeMetadata;
     result: DissolvePrecomputeResult;
+  };
+  bulk_action: {
+    metadata: BulkActionMetadata;
+    result: BulkActionResult;
   };
 }
 
@@ -807,6 +868,10 @@ export const JOB_TYPE_SCHEMAS: {
     metadata: DissolvePrecomputeMetadataSchema,
     result: DissolvePrecomputeResultSchema,
   },
+  bulk_action: {
+    metadata: BulkActionMetadataSchema,
+    result: BulkActionResultSchema,
+  },
 };
 
 // --- Portal chat lock (#121 child F, gate 4) ---
@@ -823,6 +888,7 @@ export interface JobLockKeys {
 export const JOB_LOCK_KEYS: Partial<Record<JobType, JobLockKeys>> = {
   bulk_transform: { portalId: "portalId" },
   bulk_geocode: { portalId: "portalId" },
+  bulk_action: { portalId: "portalId" },
 };
 
 /** Job types that declare a lock under the given `JobLockKeys` field, with
@@ -854,6 +920,7 @@ export const JOB_TYPE_LABELS: Record<JobType, string> = {
   bulk_geocode: "Geocoding",
   sql_query: "Query",
   dissolve_precompute: "Map precompute",
+  bulk_action: "Bulk action",
 };
 
 // --- Lock scopes (#769) ---
@@ -936,6 +1003,13 @@ export const JOB_LOCK_SCOPES: {
   // #802: its entities are soft-deleted before it's enqueued; nothing can
   // target them, and lock resolution skips deleted entities.
   entity_data_delete: () => [],
+  bulk_action: (m) => {
+    const t = m.target as { kind?: unknown; connectorEntityId?: unknown };
+    return t?.kind === "entity_record" &&
+      typeof t.connectorEntityId === "string"
+      ? entities([t.connectorEntityId])
+      : [];
+  },
 };
 
 export function jobLockScopes(type: JobType, metadata: unknown): LockScope[] {

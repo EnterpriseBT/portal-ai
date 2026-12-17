@@ -912,3 +912,163 @@ describe("DataTable accessibility (#794)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// ── Row selection (#1304) ───────────────────────────────────────────
+
+describe("DataTable row selection (#1304)", () => {
+  type Sel = { selectedIds: ReadonlySet<string>; allMatching: boolean };
+  const people = [
+    { id: "p1", name: "Alice" },
+    { id: "p2", name: "Bob" },
+    { id: "p3", name: "Cara" },
+  ];
+  const cols: DataTableColumn[] = [{ key: "name", label: "Name" }];
+
+  /** A controlled harness: selection state lives here, as in a page. */
+  function Harness({
+    initial = { selectedIds: new Set<string>(), allMatching: false },
+    onChange,
+    isRowSelectable,
+    rowHref,
+    variant,
+  }: {
+    initial?: Sel;
+    onChange?: (s: Sel) => void;
+    isRowSelectable?: (row: Record<string, unknown>) => boolean;
+    rowHref?: (row: Record<string, unknown>) => string;
+    variant?: "table" | "grid";
+  }) {
+    const [sel, setSel] = React.useState<Sel>(initial);
+    return (
+      <DataTable
+        label="People"
+        columns={cols}
+        rows={people}
+        variant={variant}
+        rowHref={rowHref}
+        getRowId={(r) => String(r.id)}
+        rowSelectLabel={(r) => `Select ${r.name}`}
+        selection={{
+          ...sel,
+          isRowSelectable,
+          onChange: (next) => {
+            setSel(next);
+            onChange?.(next);
+          },
+        }}
+      />
+    );
+  }
+
+  const lastCall = (fn: jest.Mock) =>
+    fn.mock.calls[fn.mock.calls.length - 1][0] as Sel;
+
+  it("renders no selection column without `selection`", () => {
+    render(<DataTable label="People" columns={cols} rows={people} />);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("toggles one row", async () => {
+    const onChange = jest.fn();
+    render(<Harness onChange={onChange} />);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Bob" }));
+    expect([...lastCall(onChange).selectedIds]).toEqual(["p2"]);
+    expect(screen.getByRole("checkbox", { name: "Select Bob" })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Bob" }));
+    expect([...lastCall(onChange).selectedIds]).toEqual([]);
+  });
+
+  it("the header checkbox selects and clears the page, indeterminate in between", async () => {
+    const onChange = jest.fn();
+    render(<Harness onChange={onChange} />);
+    const header = screen.getByRole("checkbox", {
+      name: "Select all on this page",
+    });
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Select Alice" })
+    );
+    expect(header).toHaveAttribute("data-indeterminate", "true");
+    await userEvent.click(header);
+    expect([...lastCall(onChange).selectedIds].sort()).toEqual([
+      "p1",
+      "p2",
+      "p3",
+    ]);
+    expect(header).toBeChecked();
+    await userEvent.click(header);
+    expect([...lastCall(onChange).selectedIds]).toEqual([]);
+  });
+
+  it("skips rows that can't be selected", async () => {
+    const onChange = jest.fn();
+    render(
+      <Harness onChange={onChange} isRowSelectable={(r) => r.id !== "p3"} />
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "Select Cara" })
+    ).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Select all on this page" })
+    );
+    expect([...lastCall(onChange).selectedIds].sort()).toEqual(["p1", "p2"]);
+  });
+
+  it("shows every row checked while all matching, and unchecking one keeps the rest of the page", async () => {
+    const onChange = jest.fn();
+    render(
+      <Harness
+        onChange={onChange}
+        initial={{ selectedIds: new Set(), allMatching: true }}
+      />
+    );
+    for (const n of ["Alice", "Bob", "Cara"])
+      expect(
+        screen.getByRole("checkbox", { name: `Select ${n}` })
+      ).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Bob" }));
+    const next = lastCall(onChange);
+    expect(next.allMatching).toBe(false);
+    expect([...next.selectedIds].sort()).toEqual(["p1", "p3"]);
+  });
+
+  it("a checkbox click doesn't follow the row link", async () => {
+    const onChange = jest.fn();
+    const assign = jest.fn();
+    render(
+      <Harness
+        onChange={onChange}
+        rowHref={(r) => {
+          assign(r.id);
+          return `#/people/${r.id}`;
+        }}
+      />
+    );
+    const before = window.location.hash;
+    await userEvent.click(screen.getByRole("checkbox", { name: "Select Bob" }));
+    expect(window.location.hash).toBe(before);
+    expect([...lastCall(onChange).selectedIds]).toEqual(["p2"]);
+  });
+
+  it("in a grid, Enter reaches the checkbox and Space toggles it", async () => {
+    const user = userEvent.setup();
+    const onChange = jest.fn();
+    render(<Harness variant="grid" onChange={onChange} />);
+    screen.getByRole("columnheader", { name: "Name" }).focus();
+    await user.keyboard("{ArrowLeft}{ArrowDown}{Enter}");
+    expect(
+      screen.getByRole("checkbox", { name: "Select Alice" })
+    ).toHaveFocus();
+    await user.keyboard(" ");
+    expect([...lastCall(onChange).selectedIds]).toEqual(["p1"]);
+  });
+
+  it("has no axe violations with a selection, in both variants", async () => {
+    const { container, unmount } = render(
+      <Harness initial={{ selectedIds: new Set(["p1"]), allMatching: false }} />
+    );
+    await expectNoAxeViolations(container);
+    unmount();
+    const grid = render(<Harness variant="grid" />);
+    await expectNoAxeViolations(grid.container);
+  });
+});

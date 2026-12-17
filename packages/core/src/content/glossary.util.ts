@@ -472,10 +472,19 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Job",
     category: GlossaryCategory.System,
     definition:
-      "A background task the platform runs on your behalf — a sync, a file import, a revalidation, a bulk geocode or transform, a long query, or deleting an entity's data. While a job runs, the data it works on is locked from edits.",
+      "A background task the platform runs on your behalf — a sync, a file import, a revalidation, a bulk geocode or transform, a bulk action, a long query, or deleting an entity's data. While a job runs, the data it works on is locked from edits.",
     example:
       "Re-validating an entity definition spawns a revalidation job that runs in the background while you keep working.",
     relatedTerms: ["Job Status", "Sync", "Data Lock"],
+  },
+  {
+    term: "Bulk Action",
+    category: GlossaryCategory.System,
+    definition:
+      "One action applied to many selected rows at once: deleting or editing records, adding or removing a role for members, removing members, or revoking or resending invitations. Select rows with the table's checkboxes, a whole page, or every record matching the list's search and filters. It runs as a background job and needs the same permission as the action on one row; a row it may not change is skipped and counted, not failed. The assistant can start one too.",
+    example:
+      "Filter a contacts entity to one region, select all matching records, and set their owner field in one edit.",
+    relatedTerms: ["Job", "Data Lock", "Entity Record"],
   },
   {
     term: "Data Lock",

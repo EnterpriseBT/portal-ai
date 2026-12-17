@@ -12,7 +12,12 @@ import {
   Typography,
 } from "@portalai/core/ui";
 import CancelIcon from "@mui/icons-material/Cancel";
-import { ConnectorSyncResultSchema, JobModel } from "@portalai/core/models";
+import {
+  BulkActionMetadataSchema,
+  BulkActionResultSchema,
+  ConnectorSyncResultSchema,
+  JobModel,
+} from "@portalai/core/models";
 import { DateFactory } from "@portalai/core/utils";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -21,6 +26,7 @@ import DataResult from "../components/DataResult.component";
 import { JobDataItem } from "../components/Job.component";
 import { HighlightedCode } from "../components/HighlightedCode.component";
 import { SyncResultSummaryUI } from "../components/SyncResultSummary.component";
+import { BulkActionSummaryUI } from "../components/BulkActionSummary.component";
 import { sdk } from "../api/sdk";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { runningJobLabel } from "../utils/running-job-label.util";
@@ -74,6 +80,24 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                   !!syncNotes &&
                   (syncNotes.truncations.length > 0 ||
                     syncNotes.repeatedSourceIds.length > 0);
+                // #1304: a bulk action's counts and skip reasons. A caller
+                // who isn't the job's creator gets no metadata or result.
+                const bulkAction =
+                  job.type === "bulk_action"
+                    ? {
+                        meta: BulkActionMetadataSchema.pick({
+                          actionId: true,
+                        }).safeParse(job.metadata),
+                        result: BulkActionResultSchema.safeParse(result),
+                      }
+                    : null;
+                const bulkSummary =
+                  bulkAction?.meta.success && bulkAction.result.success
+                    ? {
+                        actionId: bulkAction.meta.data.actionId,
+                        result: bulkAction.result.data,
+                      }
+                    : null;
                 const startedAt = hasStreamData
                   ? stream.startedAt
                   : job.startedAt;
@@ -193,6 +217,15 @@ export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
                     {hasSyncNotes && syncNotes && (
                       <PageSection title="Sync summary" variant="outlined">
                         <SyncResultSummaryUI {...syncNotes} />
+                      </PageSection>
+                    )}
+
+                    {bulkSummary && (
+                      <PageSection
+                        title="Bulk action summary"
+                        variant="outlined"
+                      >
+                        <BulkActionSummaryUI {...bulkSummary} />
                       </PageSection>
                     )}
 

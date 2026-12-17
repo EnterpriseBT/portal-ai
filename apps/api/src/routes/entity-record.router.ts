@@ -7,7 +7,7 @@ import type { Request } from "../types/request.js";
  */
 
 import { Router, Response, NextFunction } from "express";
-import { eq, and, sql, type SQL } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 
 import { resolveColumns } from "../utils/resolve-columns.util.js";
 
@@ -30,13 +30,7 @@ import {
 } from "@portalai/core/contracts";
 import { createLogger } from "../utils/logger.util.js";
 import { isPgDataException, unwrapPgError } from "../utils/pg-error.util.js";
-import {
-  parseFilterPayload,
-  buildFilterSqlForEntity,
-  buildSortExpression,
-  isFilterError,
-  ilikeContains,
-} from "../utils/filter-sql.util.js";
+import { buildSortExpression } from "../utils/filter-sql.util.js";
 import { HttpService, ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
@@ -56,6 +50,8 @@ import { assertNoRejectedGeometry } from "../utils/wide-table-rejection.util.js"
 import { JobLockService } from "../services/job-lock.service.js";
 import { NormalizationService } from "../services/normalization.service.js";
 import { RecordWriteService } from "../services/record-write.service.js";
+import { RecordBatchWriteService } from "../services/record-batch-write.service.js";
+import { EntityRecordFilterService } from "../services/entity-record-filter.service.js";
 import { RevalidationService } from "../services/revalidation.service.js";
 import { EntityRecordCountCache } from "../services/entity-record-count.cache.js";
 import {
@@ -264,72 +260,28 @@ entityRecordRouter.get(
       const columnDefs = await resolveColumns(connectorEntityId);
       const stmt = await wideTableStatementCache.get(connectorEntityId);
 
-      const conditions: SQL[] = [
-        eq(entityRecords.connectorEntityId, connectorEntityId),
-      ];
-
-      if (isValid !== undefined) {
-        conditions.push(eq(entityRecords.isValid, isValid === "true"));
-      }
-
-      if (search) {
-        // #821: a case-insensitive **literal** substring across the entity's
-        // text columns (string/enum/reference), as curated-view search does
-        // (#649). Each column is matched on its own with no cast, so its
-        // trigram index serves the branch; one unindexed branch (an array or
-        // json cell cast to text) would scan the table anyway, so those are
-        // reached through typed filters instead. `\ % _` are escaped so the
-        // term matches literally. With no text column a search matches
-        // nothing rather than being silently ignored.
-        const clauses = stmt.columns
-          .filter((c) => c.pgType === "text")
-          .map((c) =>
-            ilikeContains(
-              sql.raw(`"w"."${c.columnName.replace(/"/g, '""')}"`),
-              search
-            )
-          );
-        conditions.push(
-          clauses.length > 0
-            ? sql`(${sql.join(clauses, sql` OR `)})`
-            : sql`FALSE`
+      // #1304: the same WHERE a bulk action's "all matching" selection
+      // uses, so the two can't match different records. A filter it can't
+      // apply is the client's 400, handed on as is.
+      const filterQuery = {
+        search,
+        filters,
+        isValid: isValid === undefined ? undefined : isValid === "true",
+      };
+      let where: SQL;
+      try {
+        where = await EntityRecordFilterService.buildWhere(
+          connectorEntityId,
+          filterQuery,
+          { columnDefs, stmt }
         );
-      }
-
-      // Parse + validate advanced filters; build typed-column WHERE.
-      if (filters) {
-        const parsed = parseFilterPayload(filters, columnDefs);
-        if ("message" in parsed) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.ENTITY_RECORD_INVALID_FILTER,
-              parsed.message
-            )
-          );
-        }
-        const built = buildFilterSqlForEntity(
-          parsed.expression,
-          stmt,
-          parsed.columnTypes
-        );
-        if (isFilterError(built)) {
-          return next(
-            new ApiError(
-              400,
-              ApiCode.ENTITY_RECORD_INVALID_FILTER,
-              built.message
-            )
-          );
-        }
-        conditions.push(built.where);
+      } catch (error) {
+        return next(error);
       }
 
       // #829: a record is part of its entity, so reading the entity (checked
       // by resolveEntityOrThrow) reads every record in it.
       const set = await PermissionService.loadSet(req.application!.metadata);
-
-      const where = and(...conditions)!;
 
       // Sort: transactional fields → entity_records column; normalized
       // keys → typed wide-table column. Unknown sort keys fall back to
@@ -415,7 +367,8 @@ entityRecordRouter.get(
 
       // Only search and the advanced filters reference the wide table; an
       // unfiltered count doesn't need the JOIN at all.
-      const countRequiresWideTable = Boolean(search || filters);
+      const countRequiresWideTable =
+        EntityRecordFilterService.requiresWideTable(filterQuery);
 
       const findPage = (keyset: typeof keysetAnchor) =>
         DbService.repository.entityRecords.findHydratedMany(connectorEntityId, {
@@ -1415,6 +1368,9 @@ entityRecordRouter.patch(
           error instanceof Error ? error.message : "Failed to update record"
         );
       });
+      // After the commit, so a count read can't cache the old validity
+      // totals (#1232, #1304).
+      await EntityRecordCountCache.invalidate(connectorEntityId);
 
       logger.info({ connectorEntityId, recordId }, "Entity record updated");
 
@@ -1542,23 +1498,13 @@ entityRecordRouter.delete(
         { kind: "record", connectorEntityId },
         { organizationId: req.application!.metadata.organizationId },
         async (tx) => {
-          // One stamp for the record and its wide row (#1232).
-          const deletedAt = Date.now();
-          await DbService.repository.entityRecords.softDelete(
-            recordId,
-            userId,
-            tx,
-            deletedAt
-          );
-          // #450: mark the wide row deleted (not physically delete) in the SAME
-          // tx as the record soft-delete, so the session view can filter locally
-          // and no orphan window exists.
-          await DbService.repository.wideTable.markDeletedByEntityRecordIds(
+          // #1304: the bulk delete over one record: the record and its wide
+          // row get one stamp in this transaction (#450, #1232).
+          await RecordBatchWriteService.deleteMany(tx, {
             connectorEntityId,
-            [recordId],
-            deletedAt,
-            tx
-          );
+            recordIds: [recordId],
+            userId,
+          });
         }
       ).catch((error) => {
         if (error instanceof ApiError) throw error;

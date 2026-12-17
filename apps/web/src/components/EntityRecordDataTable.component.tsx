@@ -13,6 +13,7 @@ import {
   useColumnConfig,
   type DataTableColumn,
   type ColumnConfig,
+  type DataTableSelection,
 } from "@portalai/core/ui";
 import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -162,6 +163,13 @@ export interface EntityRecordDataTableUIProps {
   onSort?: (column: string) => void;
   /** Where a row leads (#794): its first cell links there, through the router. */
   rowHref?: (row: Record<string, unknown>) => string;
+  /** #1304: a row's record id, required with `selection`. */
+  getRowId?: (row: Record<string, unknown>) => string;
+  /** #1304: row selection for bulk actions. Omitted = no checkbox column. */
+  selection?: DataTableSelection;
+  /** #1304: what sits directly above the table, at the start of its header
+   *  row (the bulk action bar); the source chip stays at the row's end. */
+  toolbar?: React.ReactNode;
 }
 
 export const EntityRecordDataTableUI: React.FC<
@@ -177,6 +185,9 @@ export const EntityRecordDataTableUI: React.FC<
   sortDirection,
   onSort,
   rowHref,
+  getRowId,
+  selection,
+  toolbar,
 }) => {
   const theme = useTheme();
   const isSmallScreen = useMediaQuery(theme.breakpoints.down("md"));
@@ -219,13 +230,25 @@ export const EntityRecordDataTableUI: React.FC<
       <DataTable
         label="Records"
         header={
-          source ? (
-            <Chip
-              label={source === "cache" ? "Cached" : "Live"}
-              size="small"
-              variant="outlined"
-              color={source === "live" ? "success" : "default"}
-            />
+          toolbar || source ? (
+            <Stack
+              direction="row"
+              alignItems="center"
+              justifyContent="space-between"
+              spacing={1}
+              useFlexGap
+              flexWrap="wrap"
+            >
+              <Box sx={{ minWidth: 0 }}>{toolbar}</Box>
+              {source && (
+                <Chip
+                  label={source === "cache" ? "Cached" : "Live"}
+                  size="small"
+                  variant="outlined"
+                  color={source === "live" ? "success" : "default"}
+                />
+              )}
+            </Stack>
           ) : undefined
         }
         columns={dataTableColumns}
@@ -238,6 +261,12 @@ export const EntityRecordDataTableUI: React.FC<
         onColumnConfigChange={setColumnConfig}
         rowHref={rowHref}
         rowLinkLabel={recordLinkLabel}
+        getRowId={getRowId}
+        selection={selection}
+        // #1304: the checkbox names its record as the link does.
+        rowSelectLabel={(row) =>
+          recordLinkLabel(row).replace(/^Open record/, "Select record")
+        }
         linkComponent={RouterLink}
       />
     </Stack>

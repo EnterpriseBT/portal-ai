@@ -174,7 +174,9 @@ describe("BUILTIN_TOOLPACKS", () => {
   // Case 12 — privilege sanity per pack.
   it("entity_management tools write + lock; pure-math financial tools are pure", () => {
     const em = BUILTIN_TOOLPACK_BY_SLUG.entity_management;
-    for (const tool of em.tools) {
+    // bulk_action_start (#1304) is self-authorized: its service checks the
+    // permission and takes the lock (writes:[], like the member tools).
+    for (const tool of em.tools.filter((t) => t.name !== "bulk_action_start")) {
       expect(tool.capability.writes.length).toBeGreaterThan(0);
       expect(tool.capability.locks.length).toBeGreaterThan(0);
     }
@@ -500,6 +502,7 @@ describe("member_management pack (#847)", () => {
       "invitation_revoke",
       "member_remove",
       "seat_usage",
+      "bulk_action_start",
     ]);
   });
 

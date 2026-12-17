@@ -218,7 +218,9 @@ describe("ToolCapabilitySchema — writes", () => {
     ).toBe(false);
   });
 
-  it("still rejects progress with writes:[] on a mutating tool (#1156)", () => {
+  // #1156 kept this rejected while no control-plane job existed; #1304's
+  // bulk_action_start is one (its service authorizes and locks it).
+  it("accepts progress with writes:[] on a mutating tool (#1304)", () => {
     expect(
       ToolCapabilitySchema.safeParse({
         ...reader,
@@ -228,7 +230,7 @@ describe("ToolCapabilitySchema — writes", () => {
         resultKind: "progress" as const,
         production: { kind: "value" as const },
       }).success
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("rejects progress resultKind without writes", () => {

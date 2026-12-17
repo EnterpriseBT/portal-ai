@@ -85,6 +85,22 @@ export type DataTableName =
 
 export type DataTableProps = DataTableBaseProps & DataTableName;
 
+/**
+ * Row selection (#1304), controlled by the caller. `allMatching` means every
+ * row matching the list's current filter, not only the loaded page: the
+ * caller sends a filter, not ids, for it.
+ */
+export interface DataTableSelection {
+  selectedIds: ReadonlySet<string>;
+  allMatching: boolean;
+  onChange: (next: {
+    selectedIds: ReadonlySet<string>;
+    allMatching: boolean;
+  }) => void;
+  /** A row that can't be selected renders a disabled checkbox. Default: all can. */
+  isRowSelectable?: (row: Record<string, unknown>) => boolean;
+}
+
 export interface DataTableBaseProps {
   /** Column definitions. */
   columns: DataTableColumn[];
@@ -128,6 +144,15 @@ export interface DataTableBaseProps {
    * F2 enters a cell's control and Escape returns. Default `"table"`.
    */
   variant?: "table" | "grid";
+  /**
+   * A row's stable id (#1304): its React key, and what `selection` holds.
+   * Required with `selection`; rows are keyed by index without it.
+   */
+  getRowId?: (row: Record<string, unknown>) => string;
+  /** Opt-in row selection: a leading checkbox column. Omitted = no column. */
+  selection?: DataTableSelection;
+  /** A row checkbox's name ("Select Alice"). Default: "Select row N". */
+  rowSelectLabel?: (row: Record<string, unknown>) => string;
 }
 
 export interface ColumnConfig {
@@ -429,10 +454,16 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
       label,
       "aria-labelledby": ariaLabelledBy,
       variant = "table",
+      getRowId,
+      selection,
+      rowSelectLabel,
     },
     ref
   ) => {
     const isGrid = variant === "grid";
+    // #1304: the selection column, when there is one, is column 0.
+    const selecting = !!selection && !!getRowId;
+    const offset = selecting ? 1 : 0;
     // Resolve visible columns in config order
     const visibleColumns = React.useMemo(() => {
       if (!columnConfig) return columns;
@@ -445,8 +476,50 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
 
     const grid = useGridNavigation({
       rowCount: Math.max(rows.length, 1) + 1,
-      colCount: Math.max(visibleColumns.length, 1),
+      colCount: Math.max(visibleColumns.length, 1) + offset,
     });
+
+    // ── Selection (#1304) ──
+    const selectableIds = selecting
+      ? rows
+          .filter((r) => selection!.isRowSelectable?.(r) ?? true)
+          .map((r) => getRowId!(r))
+      : [];
+    const isSelected = (id: string) =>
+      !!selection &&
+      (selection.allMatching
+        ? selectableIds.includes(id)
+        : selection.selectedIds.has(id));
+    const pageSelectedCount = selectableIds.filter(isSelected).length;
+    const pageAllSelected =
+      selectableIds.length > 0 && pageSelectedCount === selectableIds.length;
+    const pageSomeSelected = pageSelectedCount > 0 && !pageAllSelected;
+
+    const togglePage = () => {
+      if (!selection) return;
+      if (pageAllSelected) {
+        const next = new Set(
+          selection.allMatching ? [] : selection.selectedIds
+        );
+        for (const id of selectableIds) next.delete(id);
+        selection.onChange({ selectedIds: next, allMatching: false });
+      } else {
+        const next = new Set(selection.selectedIds);
+        for (const id of selectableIds) next.add(id);
+        selection.onChange({ selectedIds: next, allMatching: false });
+      }
+    };
+    const toggleRow = (id: string) => {
+      if (!selection) return;
+      // Unchecking a row of an "all matching" selection narrows it to the
+      // page's other rows: a filter selection can't exclude one row.
+      const next = new Set(
+        selection.allMatching ? selectableIds : selection.selectedIds
+      );
+      if (isSelected(id)) next.delete(id);
+      else next.add(id);
+      selection.onChange({ selectedIds: next, allMatching: false });
+    };
     // Grid roles and keyboard only for variant="grid"; a plain table keeps
     // its native semantics.
     const gridTableProps = isGrid ? { role: "grid", ...grid.gridProps } : {};
@@ -487,16 +560,21 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
     return (
       <Box ref={ref} sx={{ minWidth: 0 }}>
         {(header || (columnConfig && onColumnConfigChange)) && (
+          // #1304: one row, the header's content and the column settings at
+          // its end, so a toolbar passed as the header (a bulk action bar)
+          // sits directly above the table.
           <Box
             sx={{
               display: "flex",
-              flexDirection: "column",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: 1,
               mb: 1,
             }}
           >
-            <Box sx={{ flex: 1 }}>{header}</Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>{header}</Box>
             {columnConfig && onColumnConfigChange && (
-              <Box alignSelf={"flex-end"}>
+              <Box sx={{ ml: "auto" }}>
                 <ColumnConfigMenu
                   columns={columns}
                   config={columnConfig}
@@ -515,10 +593,27 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
             {label && <caption style={visuallyHidden}>{label}</caption>}
             <TableHead>
               <TableRow sx={{ backgroundColor: "action.hover" }} {...rowRole}>
+                {selecting && (
+                  <TableCell
+                    padding="checkbox"
+                    {...cellOf(0, 0, "columnheader")}
+                  >
+                    <Checkbox
+                      size="small"
+                      checked={pageAllSelected}
+                      indeterminate={pageSomeSelected}
+                      disabled={selectableIds.length === 0}
+                      onChange={togglePage}
+                      slotProps={{
+                        input: { "aria-label": "Select all on this page" },
+                      }}
+                    />
+                  </TableCell>
+                )}
                 {visibleColumns.map((col, ci) => (
                   <TableCell
                     key={col.key}
-                    {...cellOf(0, ci, "columnheader")}
+                    {...cellOf(0, ci + offset, "columnheader")}
                     sx={{ fontWeight: 600 }}
                     // MUI renders this as aria-sort on the header (#794).
                     sortDirection={
@@ -563,7 +658,7 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
                 <TableRow {...rowRole}>
                   <TableCell
                     {...cellOf(1, 0, "gridcell")}
-                    colSpan={visibleColumns.length}
+                    colSpan={visibleColumns.length + offset}
                     sx={{ textAlign: "center", py: 4 }}
                   >
                     <Typography variant="body1" color="text.secondary">
@@ -574,7 +669,8 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
               ) : (
                 rows.map((row, idx) => (
                   <TableRow
-                    key={idx}
+                    key={getRowId ? getRowId(row) : idx}
+                    selected={selecting && isSelected(getRowId!(row))}
                     {...rowRole}
                     onClick={
                       rowHref
@@ -598,10 +694,32 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
                         : undefined
                     }
                   >
+                    {selecting && (
+                      <TableCell
+                        padding="checkbox"
+                        {...cellOf(idx + 1, 0, "gridcell")}
+                      >
+                        <Checkbox
+                          size="small"
+                          checked={isSelected(getRowId!(row))}
+                          disabled={
+                            !(selection!.isRowSelectable?.(row) ?? true)
+                          }
+                          onChange={() => toggleRow(getRowId!(row))}
+                          slotProps={{
+                            input: {
+                              "aria-label":
+                                rowSelectLabel?.(row) ??
+                                `Select row ${idx + 1}`,
+                            },
+                          }}
+                        />
+                      </TableCell>
+                    )}
                     {visibleColumns.map((col, ci) => (
                       <TableCell
                         key={col.key}
-                        {...cellOf(idx + 1, ci, "gridcell")}
+                        {...cellOf(idx + 1, ci + offset, "gridcell")}
                         onClick={
                           col.onCellClick
                             ? (e) => {

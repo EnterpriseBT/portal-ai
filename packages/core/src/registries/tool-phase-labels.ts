@@ -115,6 +115,7 @@ export const TOOL_PHASE_LABELS: Record<string, string> = {
   invitation_show: "Showing the invitation",
   invitation_revoke: "Revoking the invitation",
   member_remove: "Removing the member",
+  bulk_action_start: "Starting the bulk action",
   seat_usage: "Checking seats",
   // view_management (#645)
   curated_view_list: "Listing views",

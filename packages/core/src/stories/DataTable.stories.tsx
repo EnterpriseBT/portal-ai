@@ -273,3 +273,36 @@ export const CellClick: Story = {
       console.log(`Row ${index} clicked (non-clickable cell):`, row),
   },
 };
+
+// #1304: opt-in row selection. The bar and banner that go with it are in
+// Components/BulkActionBar.
+export const WithSelection: Story = {
+  render: function Render(args) {
+    const [selectedIds, setSelectedIds] = React.useState<ReadonlySet<string>>(
+      new Set()
+    );
+    const withIds = (args.rows as Record<string, unknown>[]).map((r, i) => ({
+      ...r,
+      id: `row-${i}`,
+    }));
+    return (
+      <DataTable
+        {...(args as DataTableBaseProps & DataTableName)}
+        rows={withIds}
+        getRowId={(r) => String(r.id)}
+        rowSelectLabel={(r) => `Select ${String(r.name)}`}
+        selection={{
+          selectedIds,
+          allMatching: false,
+          onChange: (next) => setSelectedIds(next.selectedIds),
+        }}
+      />
+    );
+  },
+  args: { label: "People", columns, rows },
+};
+
+export const WithSelectionGrid: Story = {
+  ...WithSelection,
+  args: { label: "People", columns, rows, variant: "grid" },
+};

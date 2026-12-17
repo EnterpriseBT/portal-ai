@@ -93,6 +93,15 @@ export const VIEW_DEPS_LOCK_NAMESPACE = 0x5644_4550;
  */
 export const BILLING_CHECKOUT_LOCK_NAMESPACE = 0x4243_484b;
 
+/**
+ * Namespace for one `bulk_action` job's runner (#1304), keyed on the job id.
+ * A BullMQ stall re-delivery starts a second pass of the same job; it waits
+ * here for the first, then resumes from the checkpoint the first saved, so
+ * the two never apply a batch twice or race the checkpoint. `0x424c_4b41` is
+ * ASCII "BLKA".
+ */
+export const BULK_ACTION_LOCK_NAMESPACE = 0x424c_4b41;
+
 export type SyncLockOutcome<T> =
   | { acquired: true; value: T }
   | { acquired: false };
@@ -105,10 +114,12 @@ export type SyncLockOutcome<T> =
  * still alive and still writing the very rows that cleanup would delete.
  */
 export class SyncLockWaitTimeoutError extends Error {
-  constructor(timeoutMs: number, connectorInstanceId: string) {
-    super(
-      `Timed out after ${timeoutMs}ms waiting for the sync lock on connector instance ${connectorInstanceId}`
-    );
+  constructor(
+    timeoutMs: number,
+    key: string,
+    lock = "the sync lock on connector instance"
+  ) {
+    super(`Timed out after ${timeoutMs}ms waiting for ${lock} ${key}`);
     this.name = "SyncLockWaitTimeoutError";
   }
 }
@@ -221,6 +232,26 @@ export class SyncLockService {
     fn: () => Promise<T>,
     opts: { timeoutMs: number; pollMs?: number }
   ): Promise<T> {
+    return SyncLockService.withAdvisoryLockWait(
+      SYNC_LOCK_NAMESPACE,
+      connectorInstanceId,
+      fn,
+      opts
+    );
+  }
+
+  /**
+   * {@link withInstanceLockWait} on any namespace (#1304): wait for the
+   * session lock on `(namespace, hashtext(key))`, polling, then run `fn`
+   * holding it. Throws `SyncLockWaitTimeoutError` when `timeoutMs` passes
+   * first, so the attempt goes back to BullMQ.
+   */
+  static async withAdvisoryLockWait<T>(
+    namespace: number,
+    key: string,
+    fn: () => Promise<T>,
+    opts: { timeoutMs: number; pollMs?: number; lock?: string }
+  ): Promise<T> {
     const pollMs = opts.pollMs ?? 5_000;
     const deadline = Date.now() + opts.timeoutMs;
     const reserved = await reserveConnection();
@@ -230,20 +261,17 @@ export class SyncLockService {
       for (;;) {
         const rows = (await reserved.unsafe(
           `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
-          [SYNC_LOCK_NAMESPACE, connectorInstanceId]
+          [namespace, key]
         )) as unknown as Array<{ locked: boolean }>;
         held = rows[0]?.locked === true;
         if (held) break;
 
         if (Date.now() + pollMs > deadline) {
           logger.warn(
-            { event: "sync-lock.wait-timeout", connectorInstanceId },
+            { event: "sync-lock.wait-timeout", namespace, key },
             "Advisory lock not released within the wait budget — returning this attempt to the queue"
           );
-          throw new SyncLockWaitTimeoutError(
-            opts.timeoutMs,
-            connectorInstanceId
-          );
+          throw new SyncLockWaitTimeoutError(opts.timeoutMs, key, opts.lock);
         }
         await new Promise((resolve) => setTimeout(resolve, pollMs));
       }
@@ -253,14 +281,14 @@ export class SyncLockService {
       if (held) {
         try {
           await reserved.unsafe(`SELECT pg_advisory_unlock($1, hashtext($2))`, [
-            SYNC_LOCK_NAMESPACE,
-            connectorInstanceId,
+            namespace,
+            key,
           ]);
         } catch (err) {
           // Same rationale as withAdvisoryLock: never mask fn's error, and the
           // lock dies with the session — losing the connection would be worse.
           logger.error(
-            { event: "sync-lock.unlock-failed", connectorInstanceId, err },
+            { event: "sync-lock.unlock-failed", namespace, key, err },
             "Advisory unlock failed; the lock will be released when this session ends"
           );
         }

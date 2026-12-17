@@ -28,6 +28,7 @@ import {
   type PermissionContext,
 } from "./permission.service.js";
 import { wrapWithLockGate } from "./lock-gate.service.js";
+import { BulkActionStartTool } from "../tools/bulk-action-start.tool.js";
 import { wrapWithInputCharacterGate } from "./input-character-gate.service.js";
 import { wrapWithHandleAccessGate } from "./handle-access-gate.service.js";
 import { wrapWithPermissionGate } from "./permission-gate.service.js";
@@ -274,6 +275,8 @@ export const BUILTIN_TOOL_NAMES = new Set<string>([
   "field_mapping_update",
   "field_mapping_delete",
   "transform_entity_records",
+  // entity_management + member_management (#1304)
+  "bulk_action_start",
   // rbac_management (#629)
   "policy_list",
   "policy_create",
@@ -956,6 +959,22 @@ export class ToolService {
     ) {
       tools.member_set_roles = new MemberSetRolesTool().build(
         permissionContext
+      );
+    }
+
+    // #1304: bulk actions over records (entity_management) and over members
+    // and invitations (member_management) are one tool, built once when
+    // either is on. BulkActionService checks the action's own permission and
+    // the job lock, as POST /api/bulk-actions does.
+    if (
+      enabledPacks.has("entity_management") ||
+      enabledPacks.has("member_management")
+    ) {
+      tools.bulk_action_start = new BulkActionStartTool().build(
+        portalId ?? null,
+        stationId,
+        permissionContext,
+        enabledPacks
       );
     }
 

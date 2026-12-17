@@ -102,7 +102,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   },
 }));
 
-const { render, screen, within } = await import("./test-utils");
+const { render, screen, within, waitFor } = await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { EntityDetailViewUI } = await import("../views/EntityDetail.view");
 const { BidirectionalConsistencyBannerUI } =
@@ -591,5 +591,192 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
     );
     expect(screen.getByText("Delete All Records")).toBeInTheDocument();
     expect(screen.getByText(/locked by an in-flight job/)).toBeInTheDocument();
+  });
+});
+
+describe("EntityDetailViewUI — bulk actions (#1304)", () => {
+  const manyRecords = {
+    ...stubRecordsList,
+    data: { ...stubRecordsList.data, total: 30 },
+  };
+  beforeEach(() => {
+    mockRecordsList.mockReturnValue(stubRecordsList);
+    mockRecordsCount.mockReturnValue(emptyQueryResult);
+    mockRecordsSync.mockReturnValue({ mutate: jest.fn(), isPending: false });
+    mockEntityGet.mockReturnValue(emptyQueryResult);
+    mockFieldMappingsValidate.mockReturnValue({ data: undefined });
+  });
+
+  const bulkProps = (over: Record<string, unknown> = {}) => ({
+    entity: stubEntity,
+    isWriteEnabled: true,
+    runningJobs: [],
+    onBulkRecordAction: jest.fn(async () => ({ jobId: "j1", expectedRows: 1 })),
+    isBulkStarting: false,
+    bulkServerError: null,
+    onBulkDialogChange: jest.fn(),
+    ...over,
+  });
+  const rowBox = () =>
+    screen.getByRole("checkbox", { name: /Select record Jane/ });
+
+  it("offers no selection without the bulk handler, or without write on the entity", () => {
+    const { unmount } = render(<EntityDetailViewUI entity={stubEntity} />);
+    expect(
+      screen.queryByRole("checkbox", { name: /Select record/ })
+    ).toBeNull();
+    unmount();
+    render(
+      <EntityDetailViewUI
+        {...bulkProps()}
+        entity={{
+          ...stubEntity,
+          capabilities: { read: true, write: false, delete: false },
+        }}
+      />
+    );
+    expect(
+      screen.queryByRole("checkbox", { name: /Select record/ })
+    ).toBeNull();
+  });
+
+  it("deletes the selected records: confirm with the count, send the ids, clear the selection", async () => {
+    const props = bulkProps();
+    render(<EntityDetailViewUI {...props} />);
+    await userEvent.click(rowBox());
+    expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(props.onBulkDialogChange).toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/Delete 1 record from Contacts/)
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        /it stops between batches, so some records may still be deleted/
+      )
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete 1 record" })
+    );
+    expect(props.onBulkRecordAction).toHaveBeenCalledWith({
+      actionId: "entity_record.delete",
+      selection: { kind: "ids", ids: ["rec-1"] },
+      input: {},
+    });
+    await waitFor(() => expect(rowBox()).not.toBeChecked());
+  });
+
+  it("all matching sends the list's filter and asks for the entity's name", async () => {
+    mockRecordsList.mockReturnValue(manyRecords);
+    const props = bulkProps();
+    render(<EntityDetailViewUI {...props} />);
+    await userEvent.click(rowBox());
+    await userEvent.click(
+      screen.getByRole("button", { name: "Select all 30 matching" })
+    );
+    expect(screen.getAllByText("All 30 selected").length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(
+      within(dialog).getByLabelText(/Type "Contacts" to confirm/),
+      "Contacts"
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Delete 30 records" })
+    );
+    expect(props.onBulkRecordAction).toHaveBeenCalledWith({
+      actionId: "entity_record.delete",
+      selection: { kind: "filter" },
+      input: {},
+    });
+  });
+
+  it("edit sends the fields set", async () => {
+    const props = bulkProps();
+    render(<EntityDetailViewUI {...props} />);
+    await userEvent.click(rowBox());
+    await userEvent.click(screen.getByRole("button", { name: "Edit fields" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "Set First Name" })
+    );
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: /First Name/ }),
+      "Ann"
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Update 1" })
+    );
+    expect(props.onBulkRecordAction).toHaveBeenCalledWith({
+      actionId: "entity_record.edit",
+      selection: { kind: "ids", ids: ["rec-1"] },
+      input: { data: { first_name: "Ann" } },
+    });
+  });
+
+  it("disables the actions, naming the reason, when the connector's writes are off or a job runs", async () => {
+    const { unmount } = render(
+      <EntityDetailViewUI {...bulkProps({ isWriteEnabled: false })} />
+    );
+    await userEvent.click(rowBox());
+    expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    unmount();
+    render(
+      <EntityDetailViewUI
+        {...bulkProps({
+          runningJobs: [
+            {
+              id: "job-1",
+              type: "revalidation",
+              status: "active",
+              startedAt: Date.now(),
+              created: Date.now(),
+              lockScopes: ["entity:ent-1"],
+            },
+          ],
+        })}
+      />
+    );
+    await userEvent.click(rowBox());
+    expect(screen.getByRole("button", { name: "Edit fields" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+  });
+
+  it("keeps the dialog open with the refusal when the start fails", async () => {
+    const props = bulkProps({
+      onBulkRecordAction: jest.fn(async () => {
+        throw new Error("refused");
+      }),
+    });
+    const { rerender } = render(<EntityDetailViewUI {...props} />);
+    await userEvent.click(rowBox());
+    await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "Delete 1 record",
+      })
+    );
+    rerender(
+      <EntityDetailViewUI
+        {...props}
+        bulkServerError={{
+          message: "A job is running",
+          code: "ENTITY_LOCKED_BY_JOB",
+        }}
+      />
+    );
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "A job is running"
+    );
+    // The page sits behind the open dialog, hidden from the role query.
+    expect(
+      screen.getByRole("checkbox", { name: /Select record Jane/, hidden: true })
+    ).toBeChecked();
   });
 });

@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "measuredAt": "2026-12-11",
-  "totalBrotli": 341386,
+  "measuredAt": "2026-12-17",
+  "totalBrotli": 346901,
   "chunks": {
-    "index.js": 340766,
+    "index.js": 346281,
     "index.css": 620
   },
   "allowSignatures": []
