@@ -2,27 +2,12 @@
  * The product FAQ — shared by the in-app Help view and the public marketing
  * site (#311), where the entries also become `FAQPage` JSON-LD.
  *
- * Moved verbatim from `apps/web/src/utils`. Like the glossary, it imports
- * nothing: pure data, no bundler assumptions.
+ * Moved verbatim from `apps/web/src/utils`. Pure data, no bundler assumptions:
+ * like the glossary, it imports only its categories from
+ * `help-categories.util` (#1369).
  */
 
-// ── Categories ──────────────────────────────────────────────────────
-
-export enum FAQCategory {
-  GettingStarted = "getting-started",
-  Data = "data",
-  Organization = "organization",
-  Analytics = "analytics",
-  Jobs = "jobs",
-}
-
-export const FAQ_CATEGORY_LABELS: Record<FAQCategory, string> = {
-  [FAQCategory.GettingStarted]: "Getting Started",
-  [FAQCategory.Data]: "Working with Data",
-  [FAQCategory.Organization]: "Organization & Grouping",
-  [FAQCategory.Analytics]: "Analytics & Portals",
-  [FAQCategory.Jobs]: "Jobs & Background Tasks",
-};
+import { FAQCategory } from "./help-categories.util.js";
 
 // ── Entry shape ─────────────────────────────────────────────────────
 

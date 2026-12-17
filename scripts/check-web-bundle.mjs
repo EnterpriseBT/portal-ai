@@ -61,6 +61,10 @@ export const SIGNATURES = {
   highlightjs: {
     markers: ["did you forget to load/include a language module"],
   },
+  // The glossary and FAQ text (#1369): it loads with the Help page, not the
+  // entry chunk. The marker opens the "Connector Definition" definition; if
+  // that copy changes, repoint it at another definition's opening words.
+  helpText: { markers: ["A blueprint describing a type of data source"] },
 };
 
 // ── Pure helpers ─────────────────────────────────────────────────────────────

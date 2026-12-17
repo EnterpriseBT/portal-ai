@@ -5,10 +5,8 @@ import {
   filterTroubleshooting,
 } from "../../content/troubleshooting.util";
 import { FAQ_ENTRIES } from "../../content/faq.util";
-import {
-  GLOSSARY_ENTRIES,
-  contentEntrySlug,
-} from "../../content/glossary.util";
+import { GLOSSARY_ENTRIES } from "../../content/glossary.util";
+import { contentEntrySlug } from "../../content/help-categories.util";
 
 describe("TROUBLESHOOTING_ENTRIES (#1049)", () => {
   it("has a symptom, a cause and a fix on every entry", () => {

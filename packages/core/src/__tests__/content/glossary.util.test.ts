@@ -1,11 +1,13 @@
 import {
-  GLOSSARY_CATEGORY_LABELS,
   GLOSSARY_ENTRIES,
-  GlossaryCategory,
-  contentEntrySlug,
   filterGlossary,
   type GlossaryEntry,
 } from "../../content/glossary.util.js";
+import {
+  GLOSSARY_CATEGORY_LABELS,
+  GlossaryCategory,
+  contentEntrySlug,
+} from "../../content/help-categories.util.js";
 
 // ── 1.1 — Type and category enum ────────────────────────────────────
 
