@@ -140,9 +140,10 @@ describe("BulkActionBar (#1304)", () => {
   it("clears", async () => {
     const onClear = jest.fn();
     render(<BulkActionBar count={2} allMatching={false} onClear={onClear} />);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Clear selection" })
-    );
+    const clear = screen.getByRole("button", { name: "Clear selection" });
+    // The X is decorative: the button is still named by its text.
+    expect(clear.querySelector("svg")).not.toBeNull();
+    await userEvent.click(clear);
     expect(onClear).toHaveBeenCalledTimes(1);
   });
 

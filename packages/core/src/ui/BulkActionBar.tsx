@@ -5,6 +5,7 @@ import Typography from "@mui/material/Typography";
 
 import { ALLOW, type ActionGate } from "./ActionGate.js";
 import { GatedButton } from "./GatedButton.js";
+import { Icon, IconName } from "./Icon.js";
 import { StatusMessage } from "./StatusMessage.js";
 
 /** What the bar hands a render-function child (#1304). */
@@ -128,7 +129,12 @@ export const BulkActionBar: React.FC<BulkActionBarProps> = ({
                 run,
               })
             : children}
-          <GatedButton size="small" variant="text" onClick={onClear}>
+          <GatedButton
+            size="small"
+            variant="text"
+            startIcon={<Icon name={IconName.Close} fontSize="small" />}
+            onClick={onClear}
+          >
             Clear selection
           </GatedButton>
         </Box>
