@@ -130,10 +130,17 @@ rowSelectLabel?: (row: Record<string, unknown>) => string; // checkbox name: "Se
 export interface BulkActionBarProps {
   count: number;                       // rows selected (the total when allMatching)
   allMatching: boolean;
-  actions: { id: string; label: string; icon: IconName; gate: ActionGate; onSelect: () => void }[];
-  trailing?: React.ReactNode;          // "Export selected" slot (#912)
   onClear: () => void;
-  pending?: boolean;                   // an action is starting: gates show pendingGate
+  // The actions: any controls, or a render function. The bar knows no actions,
+  // so a new one (Export selected, #912) is a button the page renders.
+  children?: React.ReactNode | ((bar: BulkActionBarRenderProps) => React.ReactNode);
+}
+export interface BulkActionBarRenderProps {
+  count: number; allMatching: boolean;
+  clear: () => void;                   // the bar's onClear
+  pending: boolean;                    // an action passed through run is starting
+  gate: (gate?: ActionGate) => ActionGate; // held at disable "Starting…" while pending; hide stays hide
+  run: (action: () => unknown) => () => void; // pending until the action's promise settles; refuses a second run
 }
 export interface SelectAllMatchingBannerProps {
   pageCount: number; totalMatching: number; allMatching: boolean;
@@ -141,7 +148,7 @@ export interface SelectAllMatchingBannerProps {
 }
 ```
 
-- The bar renders only when `count > 0`; its count ("3 selected", "All 12,408 selected") is a `StatusMessage` (`role="status"`), so changes are announced. Actions render through `GatedButton`, so a `disable` gate keeps the control focusable with its reason.
+- The bar renders only when `count > 0`; its count ("3 selected", "All 12,408 selected") is a `StatusMessage` (`role="status"`), so changes are announced. Each action is the page's own `GatedButton` (its label, icon, colour, red for a delete, and gate), so a `disable` gate keeps the control focusable with its reason. With nothing selected the bar renders only its live region, so the first selection is announced.
 - The banner shows when the whole page is selected and `totalMatching > pageCount`: "All 50 on this page are selected. Select all 12,408 matching" / "All 12,408 matching are selected. Clear selection".
 
 ### API — migration
@@ -240,7 +247,7 @@ Run per package: `cd packages/core && npm run test:unit`; `cd apps/api && npm ru
 - `__tests__/contracts/bulk-action.contract.test.ts`: strict body; ids 1–500, duplicates refused; filter only for records; action/target mismatch refused; each action's input schema (≈ 12).
 - `__tests__/models/job.model.test.ts`: `bulk_action` schemas parse a checkpoint and a final result; lock scopes per target (≈ 4).
 - `__tests__/ui/DataTable.test.tsx`: no selection column by default; row and header checkboxes; indeterminate; all-matching then uncheck one; checkbox doesn't follow `rowHref`; grid keyboard Space; axe (≈ 9).
-- `__tests__/ui/BulkActionBar.test.tsx`, `SelectAllMatchingBanner.test.tsx`: count announced; disabled gate keeps focus and reason; trailing slot; pending; banner states; axe (≈ 9).
+- `__tests__/ui/BulkActionBar.test.tsx`, `SelectAllMatchingBanner.test.tsx`: count announced; plain children as given; the render function's selection and clear; `run` holds every gate at Starting… until it settles, refuses a second run, releases on failure, leaves `hide` hidden; banner states; axe (≈ 11).
 
 ### API
 - `__tests__/services/record-batch-write.service.test.ts` (unit, mocked repo) and `__integration__/services/record-batch-write.integration.test.ts`: patch saves invalid values marked invalid, missing ids, wide table and count cache, delete marks wide rows, `patchRecord` unchanged behaviour (≈ 10).

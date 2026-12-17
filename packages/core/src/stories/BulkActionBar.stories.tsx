@@ -3,10 +3,11 @@ import type { Meta, StoryObj } from "@storybook/react";
 import Box from "@mui/material/Box";
 
 import { DataTable, type DataTableColumn } from "../ui/DataTable";
-import { BulkActionBar, type BulkActionBarItem } from "../ui/BulkActionBar";
+import { BulkActionBar } from "../ui/BulkActionBar";
+import { GatedButton } from "../ui/GatedButton";
 import { SelectAllMatchingBanner } from "../ui/SelectAllMatchingBanner";
 import type { ActionGate } from "../ui/ActionGate";
-import { IconName } from "../ui/Icon";
+import { Icon, IconName } from "../ui/Icon";
 
 // #1304: a records table with selection, the bulk-action bar and the
 // "select all matching" banner, as a page wires them. Selection state lives
@@ -42,12 +43,18 @@ const rows = Array.from({ length: 10 }, (_, i) => ({
 
 const TOTAL_MATCHING = 12408;
 
+/** Stands in for starting a job: resolves after 2s, so Starting… shows. */
+const startAction = (name: string, count: number) =>
+  new Promise<void>((resolve) => {
+    console.log(name, count);
+    setTimeout(resolve, 2000);
+  });
+
 interface DemoArgs {
   initialIds: string[];
   initialAllMatching: boolean;
   deleteGate: ActionGate;
   editGate: ActionGate;
-  pending: boolean;
   withExportSlot: boolean;
 }
 
@@ -59,7 +66,6 @@ const meta = {
     initialAllMatching: false,
     deleteGate: { kind: "allow" },
     editGate: { kind: "allow" },
-    pending: false,
     withExportSlot: true,
   },
   render: function Render(args: DemoArgs) {
@@ -76,42 +82,43 @@ const meta = {
       setSelectedIds(new Set());
       setAllMatching(false);
     };
-    const actions: BulkActionBarItem[] = [
-      {
-        id: "edit",
-        label: "Edit",
-        icon: IconName.Edit,
-        gate: args.editGate,
-        onSelect: () => console.log("Edit", count),
-      },
-      {
-        id: "delete",
-        label: "Delete",
-        color: "error",
-        icon: IconName.Delete,
-        gate: args.deleteGate,
-        onSelect: () => console.log("Delete", count),
-      },
-    ];
     return (
       <Box>
-        <BulkActionBar
-          count={count}
-          allMatching={allMatching}
-          actions={actions}
-          pending={args.pending}
-          onClear={clear}
-          trailing={
-            args.withExportSlot ? (
-              <Box
-                component="span"
-                sx={{ color: "text.secondary", typography: "body2" }}
+        <BulkActionBar count={count} allMatching={allMatching} onClear={clear}>
+          {(bar) => (
+            <>
+              <GatedButton
+                size="small"
+                variant="outlined"
+                startIcon={<Icon name={IconName.Edit} fontSize="small" />}
+                gate={bar.gate(args.editGate)}
+                onClick={bar.run(() => startAction("Edit", bar.count))}
               >
-                (Export selected slot, #912)
-              </Box>
-            ) : undefined
-          }
-        />
+                Edit
+              </GatedButton>
+              <GatedButton
+                size="small"
+                variant="outlined"
+                color="error"
+                startIcon={<Icon name={IconName.Delete} fontSize="small" />}
+                gate={bar.gate(args.deleteGate)}
+                onClick={bar.run(() => startAction("Delete", bar.count))}
+              >
+                Delete
+              </GatedButton>
+              {args.withExportSlot && (
+                <GatedButton
+                  size="small"
+                  variant="outlined"
+                  gate={bar.gate()}
+                  onClick={bar.run(() => startAction("Export", bar.count))}
+                >
+                  Export selected
+                </GatedButton>
+              )}
+            </>
+          )}
+        </BulkActionBar>
         {pageAllSelected && count > 0 && (
           <SelectAllMatchingBanner
             pageCount={rows.length}
@@ -186,6 +193,7 @@ export const DisabledByLock: Story = {
   },
 };
 
+/** Click any action: every action reads Starting… for 2s, as while a job starts. */
 export const Starting: Story = {
-  args: { initialIds: ["rec-1", "rec-2", "rec-3"], pending: true },
+  args: { initialIds: ["rec-1", "rec-2", "rec-3"] },
 };
