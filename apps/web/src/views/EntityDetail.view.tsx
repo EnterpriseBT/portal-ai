@@ -17,7 +17,7 @@ import type {
   RunningJobSummary,
   ConnectorEntityImpactResponsePayload,
 } from "@portalai/core/contracts";
-import { isSessionGenerated, type BulkSelection } from "@portalai/core/models";
+import type { BulkSelection } from "@portalai/core/models";
 import {
   Box,
   BulkActionBar,
@@ -25,12 +25,10 @@ import {
   SelectAllMatchingBanner,
   Icon,
   IconName,
-  MetadataList,
-  PageHeader,
   PageSection,
   Stack,
 } from "@portalai/core/ui";
-import type { MetadataItem } from "@portalai/core/ui";
+import type { ActionGate, MetadataItem } from "@portalai/core/ui";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
@@ -44,7 +42,6 @@ import { connectorEntityDeleteKeys } from "../utils/delete-invalidation.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { useObjectTags } from "../utils/use-object-tags.util";
 import { TagsDialogUI } from "../components/TagsDialog.component";
-import { SessionGeneratedChipUI } from "../components/SessionGeneratedChip.component";
 import { toServerError } from "../utils/api.util";
 import type { ServerError } from "../utils/api.util";
 import DataResult from "../components/DataResult.component";
@@ -60,6 +57,9 @@ import { awaitJobCompletion } from "../utils/job-stream.util";
 import { DeleteConnectorEntityDialog } from "../components/DeleteConnectorEntityDialog.component";
 import { EditConnectorEntityDialog } from "../components/EditConnectorEntityDialog.component";
 import { CreateEntityRecordDialog } from "../components/CreateEntityRecordDialog.component";
+import { CuratedViewEditorDialog } from "../components/CuratedViewEditorDialog.component";
+import { EntityDetailHeaderUI } from "../components/EntityDetailHeader.component";
+import { useCreateGate } from "../utils/use-create-gate.util";
 import type { EntityRecordCreateRequestBody } from "@portalai/core/contracts";
 import { BidirectionalConsistencyBanner } from "../components/BidirectionalConsistencyBanner.component";
 import { SyncTotal } from "../components/SyncTotal.component";
@@ -112,6 +112,13 @@ export interface EntityDetailViewUIProps {
   bidirectionalFieldMappings?: BidirectionalFieldMappingRef[];
   /** #1115: the entity's Tags row, appended last to its metadata list. */
   tagsItem?: MetadataItem;
+  /**
+   * #1368: Create view, gated like the Views page's Create (a view is a new
+   * object, not a change to the entity, so no entity lock or flag applies).
+   * No `onOpenCreateView` = no Create view action.
+   */
+  createViewGate?: ActionGate;
+  onOpenCreateView?: () => void;
   /** Whether the connector instance has write capability. */
   isWriteEnabled?: boolean;
   /** #1276: the install offers the connector's type. Omitted = yes. */
@@ -182,6 +189,8 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   lastSyncAt,
   bidirectionalFieldMappings,
   tagsItem,
+  createViewGate,
+  onOpenCreateView,
   isWriteEnabled,
   isTypeActive = true,
   onDelete,
@@ -341,68 +350,20 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   return (
     <Box>
       <Stack spacing={4}>
-        <PageHeader
-          breadcrumbs={[
-            { label: "Dashboard", href: "/" },
-            { label: "Entities", href: "/entities" },
-            { label: entity.label },
-          ]}
+        <EntityDetailHeaderUI
+          entity={entity}
+          connectorInstanceName={connectorInstanceName}
+          recordCount={recordCount}
+          lastSyncAt={lastSyncAt}
+          tagsItem={tagsItem}
+          editGate={gates.edit}
+          deleteGate={gates.delete}
+          createViewGate={createViewGate}
+          onOpenCreateView={onOpenCreateView}
+          onOpenEditDialog={onOpenEditDialog}
+          onOpenDeleteDialog={onOpenDeleteDialog}
           onNavigate={(href) => navigate({ to: href })}
-          title={entity.label}
-          icon={<Icon name={IconName.DataObject} />}
-          primaryAction={
-            gates.edit.kind === "hide" ? undefined : (
-              <GatedButton
-                variant="contained"
-                startIcon={<EditIcon />}
-                onClick={() => onOpenEditDialog?.()}
-                gate={gates.edit}
-              >
-                Edit
-              </GatedButton>
-            )
-          }
-          secondaryActions={[
-            {
-              label: "Delete",
-              icon: <DeleteIcon />,
-              onClick: () => onOpenDeleteDialog?.(),
-              color: "error" as const,
-              gate: gates.delete,
-            },
-          ]}
-        >
-          <MetadataList
-            direction="vertical"
-            layout="responsive"
-            items={[
-              { label: "Key", value: entity.key, variant: "mono" },
-              {
-                label: "Connector",
-                value: connectorInstanceName ?? "",
-                hidden: !connectorInstanceName,
-              },
-              {
-                label: "Records",
-                value: recordCount != null ? recordCount.toLocaleString() : "",
-                hidden: recordCount == null,
-              },
-              {
-                label: "Last sync",
-                value: lastSyncAt ? new Date(lastSyncAt).toLocaleString() : "",
-                hidden: !lastSyncAt,
-              },
-              {
-                // #641: provenance only; the entity is still its creator's.
-                label: "Provenance",
-                value: <SessionGeneratedChipUI />,
-                variant: "chip",
-                hidden: !isSessionGenerated(entity),
-              },
-              ...(tagsItem ? [tagsItem] : []),
-            ]}
-          />
-        </PageHeader>
+        />
 
         {/* Bidirectional consistency warnings */}
         {bidirectionalFieldMappings &&
@@ -728,6 +689,12 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [createRecordDialogOpen, setCreateRecordDialogOpen] = useState(false);
   const [clearRecordsDialogOpen, setClearRecordsDialogOpen] = useState(false);
+  const [createViewOpen, setCreateViewOpen] = useState(false);
+  // #1368: the Views page's own Create check (#708).
+  const createViewGate = useCreateGate(
+    "curated_view",
+    "Ask for access to create views"
+  );
 
   const entityResult = sdk.connectorEntities.get(entityId);
   // #1076: the palette's Recent.
@@ -1023,8 +990,26 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
               isBulkStarting={bulk.isPending}
               bulkServerError={toServerError(bulk.error)}
               onBulkDialogChange={() => bulk.reset()}
+              createViewGate={createViewGate}
+              onOpenCreateView={() => setCreateViewOpen(true)}
             />
             <TagsDialogUI {...entityTags.dialogProps(entity.label)} />
+            <CuratedViewEditorDialog
+              open={createViewOpen}
+              mode="create"
+              connectorEntityId={entity.id}
+              onClose={() => setCreateViewOpen(false)}
+              // The dialog's save refreshes the views itself (#985).
+              onSaved={(created) => {
+                setCreateViewOpen(false);
+                if (created) {
+                  navigate({
+                    to: "/views/$viewId",
+                    params: { viewId: created.id },
+                  });
+                }
+              }}
+            />
           </>
         );
       }}
