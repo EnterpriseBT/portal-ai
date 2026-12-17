@@ -290,6 +290,23 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     category: FAQCategory.Data,
     relatedGlossaryTerms: ["Advanced Filter", "Curated View"],
   },
+  {
+    question: "How do I change many records, members or invitations at once?",
+    answer:
+      "Tick the rows in the table, or the header checkbox for the whole page; on an entity's records you can then select every record matching the list's search and filters. A bar above the table offers the actions: edit fields or delete for records, add a role, remove a role or remove for members, and resend or revoke for invitations. Up to 500 rows can be ticked one by one; past that, select by filter. You confirm with the count, and deleting every matching record asks you to type the entity's name. The action runs as a background job: a notice reports what changed and what was skipped, with a link to the job. You can also ask the assistant to do it.",
+    category: FAQCategory.Data,
+    relatedGlossaryTerms: ["Bulk Action", "Job"],
+    aliases: [
+      "bulk delete",
+      "bulk edit",
+      "delete many records",
+      "select all records",
+      "edit multiple records",
+      "remove several members",
+      "revoke all invitations",
+      "mass update",
+    ],
+  },
 
   // Organization & Grouping
   {
@@ -519,7 +536,7 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What are jobs?",
     answer:
-      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. The dashboard's Needs attention section shows your own jobs that are running, stalled or waiting on you, and those that failed in the last 24 hours, each naming the connector or entity it ran on and linking to the job; a job that finishes leaves the section on its own, and a failure leaves once a later run of the same work succeeds. While a job runs, the data it works on is locked from edits, and it unlocks when the job finishes.",
+      "A job is a background task the platform runs for you: a sync, a file import, a revalidation, a bulk geocode or transform, a bulk action, a long query, or deleting an entity's data. The Jobs page lists them with their status and progress. The dashboard's Needs attention section shows your own jobs that are running, stalled or waiting on you, and those that failed in the last 24 hours, each naming the connector or entity it ran on and linking to the job; a job that finishes leaves the section on its own, and a failure leaves once a later run of the same work succeeds. While a job runs, the data it works on is locked from edits, and it unlocks when the job finishes.",
     category: FAQCategory.Jobs,
     relatedGlossaryTerms: ["Job", "Job Status"],
   },

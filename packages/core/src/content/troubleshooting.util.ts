@@ -783,6 +783,35 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "daily invitation limit",
     ],
   },
+  {
+    symptom: "A bulk action skipped some rows",
+    cause:
+      "A bulk action changes each row as the same action on that one row would, and leaves a row it may not change. Records skip when they were already deleted or changed by someone else first; members skip when changing them isn't allowed, such as removing yourself or the last owner, giving a role you may not give, or a role they already have; invitations skip when they were already accepted or revoked. An edit that leaves a record failing its fields' rules still saves it, marked invalid.",
+    fix: "Open the job from the notice's View job link: it lists how many rows were skipped for each reason, with some of their ids. Act on those rows one by one, or ask for the permission the reason names.",
+    related: [{ surface: "glossary", title: "Bulk Action" }],
+    aliases: [
+      "bulk action skipped",
+      "rows were skipped",
+      "bulk delete didn't delete everything",
+      "some members weren't removed",
+    ],
+  },
+  {
+    symptom: "The bulk action buttons are unavailable",
+    cause:
+      "Record actions need permission to edit the entity, a connector that allows writes, and no job running on the entity. Member actions need member.role.assign or member.remove, and invitation actions member.invite. Ticking more than 500 rows one by one also disables them.",
+    fix: "Hover the disabled button to see which applies. Wait for the running job to finish, ask for the permission it names, turn on writes for the connector, or select every matching record by filter instead of ticking more than 500.",
+    related: [
+      { surface: "glossary", title: "Bulk Action" },
+      { surface: "glossary", title: "Data Lock" },
+    ],
+    aliases: [
+      "can't bulk delete",
+      "bulk actions disabled",
+      "no checkboxes on records",
+      "select rows greyed out",
+    ],
+  },
 ];
 
 /**
