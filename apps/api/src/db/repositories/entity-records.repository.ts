@@ -917,6 +917,42 @@ export class EntityRecordsRepository extends Repository<
   }
 
   /**
+   * #1304: the next page of an entity's live record ids matching `where`
+   * (built for `findHydratedMany`, the wide table aliased `w`), in
+   * `(created, id)` order after the `after` anchor, so each page walks the
+   * `(connector_entity_id, created, id)` index. A bulk action's "all
+   * matching" selection pages through it.
+   */
+  async findIdPage(
+    connectorEntityId: string,
+    where: SQL,
+    opts: {
+      after: { created: number; id: string } | null;
+      limit: number;
+      requiresWideTable: boolean;
+    },
+    client: DbClient = db
+  ): Promise<Array<{ id: string; created: number }>> {
+    const tableName = `er__${connectorEntityId}`;
+    const joinClause = opts.requiresWideTable
+      ? sql`JOIN ${sql.raw(`"${tableName}"`)} w
+        ON w."entity_record_id" = "entity_records".id`
+      : sql``;
+    const anchor = opts.after
+      ? sql`AND (${entityRecords.created}, ${entityRecords.id}) > (${opts.after.created}, ${opts.after.id})`
+      : sql``;
+    const rows = (await (client as typeof db).execute(sql`
+      SELECT ${entityRecords.id} AS id, ${entityRecords.created} AS created
+      FROM ${entityRecords}
+      ${joinClause}
+      WHERE ${and(where, this.notDeleted())} ${anchor}
+      ORDER BY ${entityRecords.created}, ${entityRecords.id}
+      LIMIT ${opts.limit}
+    `)) as unknown as Array<{ id: string; created: number | string }>;
+    return rows.map((r) => ({ id: r.id, created: Number(r.created) }));
+  }
+
+  /**
    * Count records matching `where`, with the same wide-table JOIN
    * `findHydratedMany` uses. Required because `where` may reference
    * the `w` alias (typed wide-table columns) for filter / search,

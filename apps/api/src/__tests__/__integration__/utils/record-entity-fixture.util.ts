@@ -9,7 +9,12 @@ import {
   buildMappingsForProjection,
   projectToWideRow,
 } from "../../../services/wide-table-projection.util.js";
-import { generateId, seedUserAndOrg } from "./application.util.js";
+import {
+  createOrganizationUser,
+  createUser,
+  generateId,
+  seedUserAndOrg,
+} from "./application.util.js";
 
 type Db = ReturnType<typeof drizzle>;
 
@@ -35,9 +40,14 @@ export interface RecordEntityFixture {
   userId: string;
   organizationId: string;
   connectorEntityId: string;
+  connectorInstanceId: string;
   /** Inserts records (raw `data` = `normalizedData`) and their wide rows. */
   insertRecords: (
-    rows: Array<{ data: Record<string, unknown>; isValid?: boolean }>
+    rows: Array<{
+      data: Record<string, unknown>;
+      isValid?: boolean;
+      created?: number;
+    }>
   ) => Promise<string[]>;
 }
 
@@ -136,6 +146,7 @@ export async function seedRecordEntity(
       validationErrors: null,
       isValid: r.isValid ?? true,
       ...audit(),
+      ...(r.created !== undefined ? { created: r.created } : {}),
       createdBy: userId,
     }));
     await db.insert(entityRecords).values(records as never);
@@ -161,5 +172,25 @@ export async function seedRecordEntity(
     return records.map((r) => r.id);
   };
 
-  return { userId, organizationId, connectorEntityId, insertRecords };
+  return {
+    userId,
+    organizationId,
+    connectorEntityId,
+    connectorInstanceId: instId,
+    insertRecords,
+  };
+}
+
+/** Adds a user to the org as a plain member and returns their id. */
+export async function addOrgMember(
+  db: Db,
+  organizationId: string,
+  role: "member" | "admin" | "owner" = "member"
+): Promise<string> {
+  const user = createUser(`auth0|${generateId()}`);
+  await db.insert(schema.users).values(user as never);
+  await db
+    .insert(schema.organizationUsers)
+    .values(createOrganizationUser(organizationId, user.id, { role }) as never);
+  return user.id;
 }
