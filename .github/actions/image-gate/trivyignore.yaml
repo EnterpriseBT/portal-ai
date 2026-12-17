@@ -8,4 +8,23 @@
 # scoped to one package's purl (the gate is shared by both images), a
 # concrete reason the vulnerable code isn't reachable, the tracking issue,
 # and an expiry no later than the severity's patch SLA.
-vulnerabilities: []
+#
+# #1390: Alpine v3.24 `main` publishes the fixes below for x86_64 but its
+# aarch64 index still serves the vulnerable builds, so the web image's arm64
+# `apk upgrade` can't pick them up (the amd64 image already has them, so these
+# purls match nothing there). When the aarch64 builds publish (busybox
+# >= 1.37.0-r33, sqlite-libs >= 3.54.1-r1), delete these entries.
+# Expiry: 2026-12-31, inside the 30-day High SLA from detection on 2026-12-17.
+vulnerabilities:
+  - id: CVE-2026-38754
+    purls:
+      - "pkg:apk/alpine/busybox@1.37.0-r32"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r32"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r32"
+    statement: "#1390: ash word-splitting heap overflow. The image's shell runs only the entrypoint scripts at container start, over operator-set environment variables; no request reaches a shell, and nginx spawns none."
+    expired_at: 2026-12-31
+  - id: CVE-2026-119586
+    purls:
+      - "pkg:apk/alpine/sqlite-libs@3.54.1-r0"
+    statement: "#1390: command execution through the sqlite3 shell's .recover command. Only the library ships (a dependency of nodejs); the sqlite3 command-line shell isn't installed and nothing opens a database."
+    expired_at: 2026-12-31
