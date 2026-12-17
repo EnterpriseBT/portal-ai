@@ -195,7 +195,12 @@ export const BULK_ACTION_HANDLERS: Record<BulkActionId, BulkActionHandler> = {
       const { updated, invalid, missing } =
         await RecordBatchWriteService.patchMany(tx, {
           connectorEntityId,
-          patches: ids.map((recordId) => ({ recordId, patch: { data } })),
+          // Keyed by normalized key, as the record edit dialog sends its
+          // `normalizedData`, so both store a value the same way.
+          patches: ids.map((recordId) => ({
+            recordId,
+            patch: { normalizedData: data },
+          })),
           userId,
         });
       return { done: updated, invalid, missing };

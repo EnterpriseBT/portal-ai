@@ -25,6 +25,7 @@ import { jobs } from "./jobs.api";
 import { organizations } from "./organizations.api";
 import { members } from "./members.api";
 import { grants } from "./grants.api";
+import { bulkActions } from "./bulk-actions.api";
 import { policies } from "./policies.api";
 import { roles } from "./roles.api";
 import { groups } from "./groups.api";
@@ -73,6 +74,7 @@ export interface Sdk {
   readonly organizations: typeof organizations;
   readonly members: typeof members;
   readonly grants: typeof grants;
+  readonly bulkActions: typeof bulkActions;
   readonly policies: typeof policies;
   readonly roles: typeof roles;
   readonly groups: typeof groups;
@@ -115,6 +117,7 @@ export const sdk: Sdk = {
   organizations,
   members,
   grants,
+  bulkActions,
   policies,
   roles,
   groups,

@@ -33,6 +33,8 @@ export interface EntityDetailActionGates {
   createRecord: ActionGate;
   clearRecords: ActionGate;
   revalidate: ActionGate;
+  /** #1304: bulk delete and edit on the selected records, as a record edit. */
+  bulkRecords: ActionGate;
 }
 
 /** The first transient reason that applies, in order; null when none. */
@@ -86,6 +88,10 @@ export function entityDetailActionGates({
     revalidate: decideActionGate({
       allowed: capabilities.write,
       blocked: firstReason(lockedReason, isRevalidating && "Re-validating…"),
+    }),
+    bulkRecords: decideActionGate({
+      allowed: capabilities.write,
+      blocked: firstReason(flag, lockedReason),
     }),
   };
 }

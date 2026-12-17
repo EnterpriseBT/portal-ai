@@ -15,6 +15,7 @@ import {
   Icon,
   IconName,
   type DataTableColumn,
+  type DataTableSelection,
 } from "@portalai/core/ui";
 import type { Member, RoleRef } from "@portalai/core/contracts";
 
@@ -50,6 +51,8 @@ export interface MemberListUIProps {
   canManageGroups?: boolean;
   /** Set a member's complete group set (#622 member-centric set-the-set). */
   onSetGroups?: (userId: string, groupIds: string[]) => void;
+  /** #1304: row selection for bulk actions, by user id. Omitted = none. */
+  selection?: DataTableSelection;
 }
 
 /**
@@ -71,6 +74,7 @@ export const MemberListUI: React.FC<MemberListUIProps> = ({
   groups = [],
   canManageGroups = false,
   onSetGroups,
+  selection,
 }) => {
   const ownerCount = members.filter((m) => m.roles.includes("owner")).length;
   const groupNameById = new Map(groups.map((g) => [g.id, g.name]));
@@ -247,6 +251,14 @@ export const MemberListUI: React.FC<MemberListUIProps> = ({
       columns={visibleColumns}
       rows={members as unknown as Record<string, unknown>[]}
       emptyMessage="No members yet."
+      {...(selection
+        ? {
+            selection,
+            getRowId: (row: Record<string, unknown>) => String(row.userId),
+            rowSelectLabel: (row: Record<string, unknown>) =>
+              `Select ${String(row.email ?? row.name ?? row.userId)}`,
+          }
+        : {})}
     />
   );
 };

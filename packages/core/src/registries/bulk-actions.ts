@@ -55,7 +55,8 @@ export const BULK_ACTIONS: { [A in BulkActionId]: BulkActionDefinition } = {
     label: "Edit",
     destructive: false,
     confirm: "none",
-    // Field-mapping keys to the values the record edit dialog would send.
+    // Normalized keys to values, as the record edit dialog sends its
+    // `normalizedData`: applied to each record as that edit applies them.
     inputSchema: z
       .object({
         data: z

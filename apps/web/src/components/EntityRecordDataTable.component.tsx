@@ -13,6 +13,7 @@ import {
   useColumnConfig,
   type DataTableColumn,
   type ColumnConfig,
+  type DataTableSelection,
 } from "@portalai/core/ui";
 import CancelIcon from "@mui/icons-material/Cancel";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -162,6 +163,10 @@ export interface EntityRecordDataTableUIProps {
   onSort?: (column: string) => void;
   /** Where a row leads (#794): its first cell links there, through the router. */
   rowHref?: (row: Record<string, unknown>) => string;
+  /** #1304: a row's record id, required with `selection`. */
+  getRowId?: (row: Record<string, unknown>) => string;
+  /** #1304: row selection for bulk actions. Omitted = no checkbox column. */
+  selection?: DataTableSelection;
 }
 
 export const EntityRecordDataTableUI: React.FC<
@@ -177,6 +182,8 @@ export const EntityRecordDataTableUI: React.FC<
   sortDirection,
   onSort,
   rowHref,
+  getRowId,
+  selection,
 }) => {
   const theme = useTheme();
   const isSmallScreen = useMediaQuery(theme.breakpoints.down("md"));
@@ -238,6 +245,12 @@ export const EntityRecordDataTableUI: React.FC<
         onColumnConfigChange={setColumnConfig}
         rowHref={rowHref}
         rowLinkLabel={recordLinkLabel}
+        getRowId={getRowId}
+        selection={selection}
+        // #1304: the checkbox names its record as the link does.
+        rowSelectLabel={(row) =>
+          recordLinkLabel(row).replace(/^Open record/, "Select record")
+        }
         linkComponent={RouterLink}
       />
     </Stack>

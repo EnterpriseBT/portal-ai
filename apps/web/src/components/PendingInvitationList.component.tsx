@@ -7,6 +7,7 @@ import {
   Icon,
   IconName,
   type DataTableColumn,
+  type DataTableSelection,
 } from "@portalai/core/ui";
 import type { InvitationResponse } from "@portalai/core/contracts";
 
@@ -25,6 +26,8 @@ export interface PendingInvitationListUIProps {
   showDelivery?: boolean;
   /** A visible heading that names the table (#794); else it's "Pending invitations". */
   "aria-labelledby"?: string;
+  /** #1304: row selection for bulk actions, by invitation id. Omitted = none. */
+  selection?: DataTableSelection;
 }
 
 /**
@@ -44,6 +47,7 @@ export const PendingInvitationListUI: React.FC<
   now,
   showDelivery = false,
   "aria-labelledby": labelledBy,
+  selection,
 }) => {
   const columns: DataTableColumn[] = [
     { key: "email", label: "Email", render: (v) => (v ? String(v) : "—") },
@@ -138,6 +142,14 @@ export const PendingInvitationListUI: React.FC<
       columns={columns}
       rows={invitations as unknown as Record<string, unknown>[]}
       emptyMessage="No pending invitations."
+      {...(selection
+        ? {
+            selection,
+            getRowId: (row: Record<string, unknown>) => String(row.id),
+            rowSelectLabel: (row: Record<string, unknown>) =>
+              `Select the invitation to ${String(row.email)}`,
+          }
+        : {})}
     />
   );
 };
