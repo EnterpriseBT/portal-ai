@@ -56,7 +56,38 @@ interface DemoArgs {
   deleteGate: ActionGate;
   editGate: ActionGate;
   withExportSlot: boolean;
+  /** Extra mock actions, to see how the bar holds many. */
+  withMockActions: boolean;
 }
+
+/**
+ * Made-up actions, none of them real: they show the bar holding whatever a
+ * page renders, with different icons, gates and colours.
+ */
+const MOCK_ACTIONS: Array<{
+  label: string;
+  icon: IconName;
+  gate: ActionGate;
+  color?: "error" | "warning";
+}> = [
+  { label: "Add tag", icon: IconName.Label, gate: { kind: "allow" } },
+  { label: "Add to group", icon: IconName.Layers, gate: { kind: "allow" } },
+  { label: "Revalidate", icon: IconName.Refresh, gate: { kind: "allow" } },
+  { label: "Pin", icon: IconName.PushPin, gate: { kind: "allow" } },
+  {
+    label: "Geocode",
+    icon: IconName.SatelliteAlt,
+    gate: { kind: "disable", reason: "Geocoding is running on this entity." },
+  },
+  { label: "Send to webhook", icon: IconName.Send, gate: { kind: "allow" } },
+  {
+    label: "Archive",
+    icon: IconName.Block,
+    gate: { kind: "allow" },
+    color: "warning",
+  },
+  { label: "Change owner", icon: IconName.Person, gate: { kind: "hide" } },
+];
 
 const meta = {
   title: "Components/BulkActionBar",
@@ -67,6 +98,7 @@ const meta = {
     deleteGate: { kind: "allow" },
     editGate: { kind: "allow" },
     withExportSlot: true,
+    withMockActions: false,
   },
   render: function Render(args: DemoArgs) {
     const [selectedIds, setSelectedIds] = React.useState<ReadonlySet<string>>(
@@ -116,6 +148,20 @@ const meta = {
                   Export selected
                 </GatedButton>
               )}
+              {args.withMockActions &&
+                MOCK_ACTIONS.map((a) => (
+                  <GatedButton
+                    key={a.label}
+                    size="small"
+                    variant="outlined"
+                    color={a.color}
+                    startIcon={<Icon name={a.icon} fontSize="small" />}
+                    gate={bar.gate(a.gate)}
+                    onClick={bar.run(() => startAction(a.label, bar.count))}
+                  >
+                    {a.label}
+                  </GatedButton>
+                ))}
             </>
           )}
         </BulkActionBar>
@@ -196,4 +242,13 @@ export const DisabledByLock: Story = {
 /** Click any action: every action reads Starting… for 2s, as while a job starts. */
 export const Starting: Story = {
   args: { initialIds: ["rec-1", "rec-2", "rec-3"] },
+};
+
+/**
+ * Many made-up actions (Add tag, Revalidate, Archive…) beside the real ones:
+ * the bar wraps them, Geocode shows a disabled reason, and Change owner is
+ * hidden by its gate. Click one to see every action read Starting….
+ */
+export const ManyActions: Story = {
+  args: { initialIds: ["rec-1", "rec-2", "rec-3"], withMockActions: true },
 };
