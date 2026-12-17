@@ -9,10 +9,8 @@ import {
   type HelpDocument,
 } from "../../content/help-search.util";
 import { FAQ_ENTRIES } from "../../content/faq.util";
-import {
-  GLOSSARY_ENTRIES,
-  contentEntrySlug,
-} from "../../content/glossary.util";
+import { GLOSSARY_ENTRIES } from "../../content/glossary.util";
+import { contentEntrySlug } from "../../content/help-categories.util";
 import { TROUBLESHOOTING_ENTRIES } from "../../content/troubleshooting.util";
 import { buildHelpUrl, HELP_TAB } from "../../content/help-url.util";
 

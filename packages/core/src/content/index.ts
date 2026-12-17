@@ -10,6 +10,7 @@
  * degrade.
  */
 
+export * from "./help-categories.util.js";
 export * from "./glossary.util.js";
 export * from "./faq.util.js";
 export * from "./help-url.util.js";

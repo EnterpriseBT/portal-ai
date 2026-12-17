@@ -1,13 +1,10 @@
+import { FAQ_ENTRIES, filterFAQ } from "../../content/faq.util.js";
+import { GLOSSARY_ENTRIES } from "../../content/glossary.util.js";
 import {
   FAQ_CATEGORY_LABELS,
-  FAQ_ENTRIES,
   FAQCategory,
-  filterFAQ,
-} from "../../content/faq.util.js";
-import {
-  GLOSSARY_ENTRIES,
   contentEntrySlug,
-} from "../../content/glossary.util.js";
+} from "../../content/help-categories.util.js";
 
 // ── 2.1 — Type and category enum ────────────────────────────────────
 

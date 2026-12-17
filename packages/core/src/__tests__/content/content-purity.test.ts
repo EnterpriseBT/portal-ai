@@ -29,6 +29,10 @@ describe("content module purity", () => {
     expect(sourceFiles.sort()).toEqual([
       "faq.util.ts",
       "glossary.util.ts",
+      // #1369 — the glossary and FAQ categories and the entry slug, apart
+      // from their text so the web entry chunk can use them without it.
+      // Imports nothing.
+      "help-categories.util.ts",
       // #1049 — the help ranker. Imports its sibling content modules only.
       "help-search.util.ts",
       // #367 — the writer for the #365 Help URL grammar. Pure string

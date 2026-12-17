@@ -16,7 +16,8 @@
  */
 
 import { FAQ_ENTRIES } from "./faq.util.js";
-import { GLOSSARY_ENTRIES, contentEntrySlug } from "./glossary.util.js";
+import { GLOSSARY_ENTRIES } from "./glossary.util.js";
+import { contentEntrySlug } from "./help-categories.util.js";
 import { HELP_TAB, buildHelpUrl } from "./help-url.util.js";
 import { TROUBLESHOOTING_ENTRIES } from "./troubleshooting.util.js";
 
