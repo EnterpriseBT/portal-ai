@@ -110,6 +110,8 @@ jest.unstable_mockModule("../api/sdk", () => ({
       // #845: the Share dialog's grantee search (stable, like the real one).
       grantees: () => ({ mutateAsync: mockGranteeSearch }),
     },
+    // #1248: the Share dialog's exposure line (enabled only for a pin).
+    portalResults: { exposure: () => result(undefined) },
     curatedViews: {
       list: () => result({ curatedViews: [], total: 0 }),
       search: mutation,
