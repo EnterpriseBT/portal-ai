@@ -1,5 +1,6 @@
 import React, { useId } from "react";
 
+import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import type { PinViewerSourceState } from "@portalai/core/contracts";
 import { Icon, IconName, Select, Stack, Typography } from "@portalai/core/ui";
@@ -34,44 +35,56 @@ export const ViewerSourcePickerUI: React.FC<ViewerSourcePickerUIProps> = ({
         Only views you can read that have every column this pin uses are
         offered.
       </Typography>
-      {sources.map((source) => {
-        const nameId = `${ids}-${source.key}`;
-        const testId = `viewer-source-${source.key}`;
-        return (
-          <Stack
-            key={source.key}
-            direction="row"
-            flexWrap="wrap"
-            alignItems="center"
-            columnGap={1.5}
-            rowGap={0.5}
-          >
-            {source.views.length > 1 ? (
-              <Select
-                label={source.entityLabel}
-                value={source.effectiveViewId ?? ""}
-                options={source.views.map((v) => ({
-                  value: v.id,
-                  label: v.label,
-                }))}
-                disabled={pendingKey === source.key}
-                onChange={(event) =>
-                  onChoose(source.key, String(event.target.value))
-                }
-                helperText={pendingKey === source.key ? "Saving…" : undefined}
-                sx={{ width: 320, maxWidth: "100%" }}
-                data-testid={testId}
-              />
-            ) : (
-              <>
-                <Typography variant="body2" id={nameId}>
-                  {source.entityLabel}
-                </Typography>
-                {source.views.length === 1 ? (
+      {/* One grid, so every source's name and view line up: the name,
+          then its view as a dropdown, a chip, or a warning chip. */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: "max-content minmax(0, 320px)",
+          columnGap: 1.5,
+          rowGap: 1,
+          alignItems: "center",
+        }}
+      >
+        {sources.map((source) => {
+          const nameId = `${ids}-${source.key}`;
+          const testId = `viewer-source-${source.key}`;
+          return (
+            <React.Fragment key={source.key}>
+              <Typography variant="body2" id={nameId}>
+                {source.entityLabel}
+              </Typography>
+              <Box>
+                {source.views.length > 1 ? (
+                  <Select
+                    fullWidth
+                    value={source.effectiveViewId ?? ""}
+                    options={source.views.map((v) => ({
+                      value: v.id,
+                      label: v.label,
+                      icon: (
+                        <Icon
+                          name={IconName.Layers}
+                          fontSize="small"
+                          aria-hidden
+                        />
+                      ),
+                    }))}
+                    disabled={pendingKey === source.key}
+                    onChange={(event) =>
+                      onChoose(source.key, String(event.target.value))
+                    }
+                    helperText={
+                      pendingKey === source.key ? "Saving…" : undefined
+                    }
+                    slotProps={{ select: { labelId: nameId } }}
+                    data-testid={testId}
+                  />
+                ) : source.views.length === 1 ? (
                   <Chip
                     size="small"
                     variant="outlined"
-                    icon={<Icon name={IconName.ViewColumn} />}
+                    icon={<Icon name={IconName.Layers} />}
                     label={source.views[0]!.label}
                     aria-describedby={nameId}
                     data-testid={testId}
@@ -87,11 +100,11 @@ export const ViewerSourcePickerUI: React.FC<ViewerSourcePickerUIProps> = ({
                     data-testid={testId}
                   />
                 )}
-              </>
-            )}
-          </Stack>
-        );
-      })}
+              </Box>
+            </React.Fragment>
+          );
+        })}
+      </Box>
     </Stack>
   );
 };
