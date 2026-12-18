@@ -45,6 +45,9 @@ const {
   organizationToolpacks,
   organizationAiModels,
   organizationAiCredentials,
+  periodSetReferences,
+  periodSetPeriods,
+  periodSets,
   stationInstances,
   wideTableColumns,
   apiEndpointConfigs,
@@ -354,6 +357,10 @@ const BEFORE_AUDIT = [
   organizationAiModels,
   // #1181: after the selections that reference it.
   organizationAiCredentials,
+  // #1350: references hold a RESTRICT FK on their set; periods cascade.
+  periodSetReferences,
+  periodSetPeriods,
+  periodSets,
   stationInstances,
   portalResults,
   portalMessages,

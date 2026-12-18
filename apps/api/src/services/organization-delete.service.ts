@@ -46,6 +46,9 @@ import {
   jobs,
   organizationAiCredentials,
   organizationAiModels,
+  periodSetPeriods,
+  periodSetReferences,
+  periodSets,
   organizationToolpacks,
   organizationUsers,
   organizations,
@@ -275,6 +278,17 @@ export class OrganizationDeleteService {
         .delete(columnDefinitions)
         .where(eq(columnDefinitions.organizationId, organizationId));
 
+      // #1350: references first (their RESTRICT FK guards the sets), then
+      // the derived periods (which would cascade anyway) and the sets.
+      await tx
+        .delete(periodSetReferences)
+        .where(eq(periodSetReferences.organizationId, organizationId));
+      await tx
+        .delete(periodSetPeriods)
+        .where(eq(periodSetPeriods.organizationId, organizationId));
+      await tx
+        .delete(periodSets)
+        .where(eq(periodSets.organizationId, organizationId));
       await tx
         .delete(organizationToolpacks)
         .where(eq(organizationToolpacks.organizationId, organizationId));

@@ -44,6 +44,9 @@ import { stationToolpacks } from "./station-toolpacks.table.js";
 import { organizationToolpacks } from "./organization-toolpacks.table.js";
 import { organizationAiModels } from "./organization-ai-models.table.js";
 import { organizationAiCredentials } from "./organization-ai-credentials.table.js";
+import { periodSets } from "./period-sets.table.js";
+import { periodSetPeriods } from "./period-set-periods.table.js";
+import { periodSetReferences } from "./period-set-references.table.js";
 import { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import { fileUploads } from "./file-uploads.table.js";
 import { wideTableColumns } from "./wide-table-columns.table.js";
@@ -534,6 +537,29 @@ export type OrganizationAiCredentialSelect = z.infer<
 >;
 export type OrganizationAiCredentialInsert = z.infer<
   typeof OrganizationAiCredentialInsertSchema
+>;
+
+// ── Period sets (#1350) ──────────────────────────────────────────────
+
+export const PeriodSetSelectSchema = createSelectSchema(periodSets);
+export const PeriodSetInsertSchema = createInsertSchema(periodSets);
+export type PeriodSetSelect = z.infer<typeof PeriodSetSelectSchema>;
+export type PeriodSetInsert = z.infer<typeof PeriodSetInsertSchema>;
+
+export const PeriodSetPeriodSelectSchema = createSelectSchema(periodSetPeriods);
+export const PeriodSetPeriodInsertSchema = createInsertSchema(periodSetPeriods);
+export type PeriodSetPeriodSelect = z.infer<typeof PeriodSetPeriodSelectSchema>;
+export type PeriodSetPeriodInsert = z.infer<typeof PeriodSetPeriodInsertSchema>;
+
+export const PeriodSetReferenceSelectSchema =
+  createSelectSchema(periodSetReferences);
+export const PeriodSetReferenceInsertSchema =
+  createInsertSchema(periodSetReferences);
+export type PeriodSetReferenceSelect = z.infer<
+  typeof PeriodSetReferenceSelectSchema
+>;
+export type PeriodSetReferenceInsert = z.infer<
+  typeof PeriodSetReferenceInsertSchema
 >;
 
 // ── Connector Instance Layout Plans ──────────────────────────────────
