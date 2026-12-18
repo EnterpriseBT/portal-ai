@@ -440,7 +440,9 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
     enabled: portalResult != null && portalResult.type !== "text",
   });
   const dataRefusal = pinDataRefusal(pinData.error);
-  const access = payload ? pinAccessLabel(payload.portalResult) : null;
+  const access = payload
+    ? pinAccessLabel(payload.portalResult, { includeOwn: true })
+    : null;
   const canChangeAccess =
     portalResult?.type !== "text" &&
     ((capabilities?.publish ?? false) || (capabilities?.write ?? false));

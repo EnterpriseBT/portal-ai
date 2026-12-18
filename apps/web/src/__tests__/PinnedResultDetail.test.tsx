@@ -681,11 +681,12 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     );
   });
 
-  it("doesn't name the definer to the definer", async () => {
+  it("tells the definer the pin runs with their own access", async () => {
     currentGetQuery = sharedPin(true);
     renderView();
-    await screen.findByTestId("result-content");
-    expect(screen.queryByTestId("pin-access-label")).toBeNull();
+    expect(await screen.findByTestId("pin-access-label")).toHaveTextContent(
+      "Yours"
+    );
   });
 
   // #1248
