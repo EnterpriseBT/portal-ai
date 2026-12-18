@@ -20,24 +20,38 @@ const PRESENCE_KEY = "__pinPreviewPresence";
 const PRESENCE: Record<
   PreviewPresence,
   {
-    /** Says the row's visibility under the pending access, by its name. */
+    /** The legend's words: the row's visibility under the pending access,
+     *  by its name. */
     label: (newName: string) => string;
+    /** The row's own words, short under the Visibility column. */
+    rowLabel: (newName: string) => string;
     tone: DataTableRowTone;
     color: "success" | "info" | "error";
   }
 > = {
   after: {
     label: (newName) => `Visible to ${newName} only`,
+    rowLabel: (newName) => `${capitalize(newName)} only`,
     tone: "success",
     color: "success",
   },
-  both: { label: () => "Visible to both", tone: "info", color: "info" },
+  both: {
+    label: () => "Visible to both",
+    rowLabel: () => "Both",
+    tone: "info",
+    color: "info",
+  },
   now: {
     label: (newName) => `Not visible to ${newName}`,
+    rowLabel: (newName) => `Not visible to ${newName}`,
     tone: "error",
     color: "error",
   },
 };
+
+/** "you only" starts a cell, so it reads "You only". */
+const capitalize = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
 
 const ORDER: PreviewPresence[] = ["after", "both", "now"];
 
@@ -155,7 +169,7 @@ export const PinDefinerPreviewDiffUI: React.FC<
                         fontSize="inherit"
                         color={p.color}
                       />
-                      <span>{p.label(newName)}</span>
+                      <span>{p.rowLabel(newName)}</span>
                     </Stack>
                   );
                 },

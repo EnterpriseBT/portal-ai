@@ -29,8 +29,8 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
       "error",
     ]);
     expect(rows.map((r) => r.textContent)).toEqual([
-      "Visible to bothWest",
-      "Visible to West region sales onlyNorth",
+      "BothWest",
+      "West region sales onlyNorth",
       "Not visible to West region salesEast",
     ]);
     await expectNoAxeViolations(container);
@@ -115,5 +115,20 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
     expect(
       screen.getByRole("progressbar", { name: "Loading the preview" })
     ).toBeInTheDocument();
+  });
+
+  it("starts a row label for the caller with a capital", () => {
+    render(
+      <PinDefinerPreviewDiffUI
+        now={side([])}
+        after={side([{ r: 1 }])}
+        toEachViewer
+        newName="you"
+      />
+    );
+    expect(screen.getByText("You only")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Legend" })).toHaveTextContent(
+      "Visible to you only (1)"
+    );
   });
 });
