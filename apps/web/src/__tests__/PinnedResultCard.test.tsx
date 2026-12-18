@@ -273,4 +273,37 @@ describe("PinnedResultCardUI accessibility", () => {
     );
     await expectNoAxeViolations(container);
   });
+
+  // #1248: whose access the data runs with.
+  it("labels a group pin and a pin that runs as each viewer", () => {
+    const { unmount } = render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "group",
+          viewerIsDefiner: false,
+          definer: { id: "g-1", displayName: "Finance analysts" },
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
+      "Published as Finance analysts"
+    );
+    unmount();
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "viewer",
+          viewerIsDefiner: true,
+          definer: undefined,
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
+      "Your data"
+    );
+  });
 });

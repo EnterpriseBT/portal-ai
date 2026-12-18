@@ -13,6 +13,7 @@ import PushPinIcon from "@mui/icons-material/PushPin";
 import { RouterLink } from "./RouterLink.component";
 import { TagChipListUI } from "./TagChipList.component";
 import { decideActionGate } from "../utils/action-gate.util";
+import { definerLabel } from "../utils/pin-definer-label.util";
 
 /** A pin list row, with the caller's capabilities on it (#688). */
 type PinnedResultRow = PortalResultListResponsePayload["portalResults"][number];
@@ -78,18 +79,16 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
         <Typography variant="caption" color="text.secondary">
           {DateFactory.relativeTime(result.created)}
         </Typography>
-        {/* #640: a shared pin shows its definer's data, not the viewer's. */}
-        {!result.viewerIsDefiner &&
-          result.definer &&
-          result.type !== "text" && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              data-testid="pinned-result-definer"
-            >
-              Data as {result.definer.displayName} sees it
-            </Typography>
-          )}
+        {/* #640/#1248: whose access the pin's data runs with. */}
+        {definerLabel(result) && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            data-testid="pinned-result-definer"
+          >
+            {definerLabel(result)}
+          </Typography>
+        )}
       </Stack>
       {/* #1070: labelled like the other cards' Tags row. */}
       <MetadataList
