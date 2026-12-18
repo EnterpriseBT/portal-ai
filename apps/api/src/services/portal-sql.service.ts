@@ -199,6 +199,13 @@ export const sessionExecutionKey = (
   opts?: SessionOptions
 ): string => `${principalKey(principal)}${aliasHash(opts)}`;
 
+/** #1248: whose access a SQL call runs with when it isn't the caller's own,
+ *  carried by the helpers between a pin read and `runSqlQuery`. */
+export interface SqlExecutionScope {
+  principal?: SessionPrincipal;
+  session?: SessionOptions;
+}
+
 export interface SessionViewBuild {
   /** CREATE TEMP VIEW DDL strings, one per read-capable entity. */
   views: ReadonlyArray<string>;

@@ -33,6 +33,7 @@ export * from "./station-views.repository.js";
 export * from "./portals.repository.js";
 export * from "./portal-messages.repository.js";
 export * from "./portal-results.repository.js";
+export * from "./pin-viewer-sources.repository.js";
 export * from "./station-toolpacks.repository.js";
 export * from "./organization-toolpacks.repository.js";
 export * from "./organization-ai-models.repository.js";

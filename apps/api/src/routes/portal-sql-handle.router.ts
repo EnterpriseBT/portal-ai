@@ -21,6 +21,10 @@ import { HttpService } from "../services/http.service.js";
 import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js";
 import { viewFromQuery } from "../services/portal-sql-view.util.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
+import {
+  sessionExecutionKey,
+  userPrincipal,
+} from "../services/portal-sql.service.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { incrementRateWindow } from "../utils/rate-limit.util.js";
 import { authenticatedRateLimit } from "../middleware/authenticated-rate-limit.middleware.js";
@@ -176,10 +180,19 @@ portalSqlHandleRouter.get(
         );
       }
       if (meta._portalResultId) {
-        // #640: a pin's handle holds its definer's data; anyone who can read
-        // the pin may page it, re-checked on every read.
+        // #640: a pin's handle holds the data its execution read; anyone who
+        // can read the pin may page it, re-checked on every read, and only
+        // while the pin still runs that way (#1248). A handle staged before
+        // #1248 carries no key, and ran as its stored user.
         await PinDefinerService.authorizeHandleRead(
-          { portalResultId: meta._portalResultId, userId: meta._userId },
+          {
+            portalResultId: meta._portalResultId,
+            executionKey:
+              meta._executionKey ??
+              (meta._userId
+                ? sessionExecutionKey(userPrincipal(meta._userId))
+                : undefined),
+          },
           ctx
         );
       } else if (meta._userId !== undefined && meta._userId !== userId) {

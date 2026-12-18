@@ -581,8 +581,12 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
     }) as never;
   const sharee = { userId: "sharee-1", canWrite: false };
   const manager = { userId: "admin-1", canWrite: true };
+  const DEFINER = { type: "user" as const, userId: "definer-1" };
   const activeDefiner = () =>
-    jest.fn(async () => ({ userId: "definer-1" })) as never;
+    jest.fn(async () => ({
+      principal: DEFINER,
+      key: "user:definer-1",
+    })) as never;
   const lostDefiner = () =>
     jest.fn(async () => {
       const { DefinerAccessLostError } =
@@ -590,11 +594,11 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
       throw new DefinerAccessLostError("pin-1");
     }) as never;
 
-  it("executes as the definer, not the viewer, in the pin's own org", async () => {
+  it("executes with the definer's access, for the reader, in the pin's own org", async () => {
     const resolveSqlDelivery = jest.fn(async () => inlineDelivery);
     const out = await PortalVizRefreshService.executePin(pinRow(), sharee, {
       resolveSqlDelivery: resolveSqlDelivery as never,
-      assertDefinerActive: activeDefiner(),
+      resolveExecution: activeDefiner(),
     });
     expect(out).toEqual({
       kind: "inline",
@@ -605,16 +609,62 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
       {
         stationId: "st-1",
         organizationId: "org-1",
-        userId: "definer-1",
+        userId: "sharee-1",
         portalResultId: "pin-1",
+        execution: { principal: DEFINER },
       }
+    );
+  });
+
+  // #1248: a pin that runs as a group.
+  it("executes a group pin with the group's access", async () => {
+    const group = { type: "group" as const, groupId: "grp-1" };
+    const resolveSqlDelivery = jest.fn(async () => inlineDelivery);
+    await PortalVizRefreshService.executePin(pinRow(), sharee, {
+      resolveSqlDelivery: resolveSqlDelivery as never,
+      resolveExecution: jest.fn(async () => ({
+        principal: group,
+        key: "group:grp-1",
+      })) as never,
+    });
+    expect(resolveSqlDelivery).toHaveBeenCalledWith(
+      { sql: PIPELINE.sql },
+      expect.objectContaining({
+        userId: "sharee-1",
+        execution: { principal: group },
+      })
+    );
+  });
+
+  it("a deleted group: the reason only for a caller who can publish", async () => {
+    const deleted = () =>
+      jest.fn(async () => {
+        const { DefinerGroupDeletedError } =
+          await import("../../services/pin-definer.service.js");
+        throw new DefinerGroupDeletedError("pin-1");
+      }) as never;
+    await expectApiCode(
+      PortalVizRefreshService.executePin(pinRow(), manager, {
+        resolveExecution: deleted(),
+      }),
+      ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+      422
+    );
+    await expectApiCode(
+      PortalVizRefreshService.executePin(
+        pinRow(),
+        { ...manager, canPublish: true },
+        { resolveExecution: deleted() }
+      ),
+      ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED,
+      422
     );
   });
 
   it("returns a large result as a handle that belongs to the pin", async () => {
     const out = await PortalVizRefreshService.executePin(pinRow(), sharee, {
       resolveSqlDelivery: jest.fn(async () => handleDelivery) as never,
-      assertDefinerActive: activeDefiner(),
+      resolveExecution: activeDefiner(),
     });
     expect(out).toMatchObject({ kind: "handle", queryHandle: "qh-fresh" });
   });
@@ -625,7 +675,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
         kind: "inline",
         result: { rows: [] },
       })) as never,
-      assertDefinerActive: activeDefiner(),
+      resolveExecution: activeDefiner(),
     });
     expect(out).toEqual({ kind: "inline", rows: [] });
   });
@@ -638,7 +688,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
         manager,
         {
           resolveSqlDelivery: resolveSqlDelivery as never,
-          assertDefinerActive: activeDefiner(),
+          resolveExecution: activeDefiner(),
         }
       ),
       ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE,
@@ -652,7 +702,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
     await expectApiCode(
       PortalVizRefreshService.executePin(pinRow(), sharee, {
         resolveSqlDelivery: resolveSqlDelivery as never,
-        assertDefinerActive: lostDefiner(),
+        resolveExecution: lostDefiner(),
       }),
       ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
       422
@@ -660,7 +710,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
     await expectApiCode(
       PortalVizRefreshService.executePin(pinRow(), manager, {
         resolveSqlDelivery: resolveSqlDelivery as never,
-        assertDefinerActive: lostDefiner(),
+        resolveExecution: lostDefiner(),
       }),
       ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST,
       422
@@ -677,7 +727,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
     await expectApiCode(
       PortalVizRefreshService.executePin(pinRow(), sharee, {
         resolveSqlDelivery: stale as never,
-        assertDefinerActive: activeDefiner(),
+        resolveExecution: activeDefiner(),
       }),
       ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
       422
@@ -692,7 +742,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
         content: { spec: {}, tiled: true, pipeline: PIPELINE },
       }) as never;
 
-    it("plans the query as the definer and answers tiles, without running it", async () => {
+    it("plans the query with the definer's access and answers tiles, without running it", async () => {
       const resolveSqlDelivery = jest.fn();
       const explainSqlQuery = jest.fn(async () => ({
         totalCost: 1,
@@ -701,14 +751,15 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
       const out = await PortalVizRefreshService.executePin(tiledPin(), sharee, {
         resolveSqlDelivery: resolveSqlDelivery as never,
         explainSqlQuery: explainSqlQuery as never,
-        assertDefinerActive: activeDefiner(),
+        resolveExecution: activeDefiner(),
       });
       expect(out).toEqual({ kind: "tiles" });
       expect(explainSqlQuery).toHaveBeenCalledWith({
         sql: PIPELINE.sql,
         stationId: PIPELINE.stationId,
         organizationId: "org-1",
-        userId: "definer-1",
+        userId: "sharee-1",
+        principal: DEFINER,
       });
       expect(resolveSqlDelivery).not.toHaveBeenCalled();
     });
@@ -727,7 +778,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
       await expectApiCode(
         PortalVizRefreshService.executePin(tiledPin(), manager, {
           explainSqlQuery: explainSqlQuery as never,
-          assertDefinerActive: activeDefiner(),
+          resolveExecution: activeDefiner(),
         }),
         ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST,
         422
@@ -739,7 +790,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
       await expectApiCode(
         PortalVizRefreshService.executePin(tiledPin(), sharee, {
           explainSqlQuery: explainSqlQuery as never,
-          assertDefinerActive: lostDefiner(),
+          resolveExecution: lostDefiner(),
         }),
         ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
         422
@@ -762,7 +813,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
         resolveSqlDelivery: resolveSqlDelivery as never,
         explainSqlQuery: explainSqlQuery as never,
         sqlQuery: jest.fn() as never,
-        assertDefinerActive: activeDefiner(),
+        resolveExecution: activeDefiner(),
       });
       expect(resolveSqlDelivery).toHaveBeenCalled();
       expect(explainSqlQuery).not.toHaveBeenCalled();
@@ -776,7 +827,7 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
     await expectApiCode(
       PortalVizRefreshService.executePin(pinRow(), sharee, {
         resolveSqlDelivery: boom as never,
-        assertDefinerActive: activeDefiner(),
+        resolveExecution: activeDefiner(),
       }),
       ApiCode.PORTAL_SQL_UNAVAILABLE,
       503

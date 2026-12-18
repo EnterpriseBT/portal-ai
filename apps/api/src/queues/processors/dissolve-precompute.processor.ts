@@ -2,7 +2,10 @@ import { sql } from "drizzle-orm";
 import { UnrecoverableError } from "bullmq";
 
 import { DISSOLVE_ZOOM_BANDS } from "@portalai/core/constants";
-import type { DissolvePrecomputeResult } from "@portalai/core/models";
+import type {
+  DissolvePrecomputeResult,
+  PinDefinerPrincipalType,
+} from "@portalai/core/models";
 
 import type { TypedJobProcessor } from "../jobs.worker.js";
 import { db } from "../../db/client.js";
@@ -15,7 +18,10 @@ import {
   resolveScopeHash,
   openSqlSession,
   userPrincipal,
+  type SessionOptions,
+  type SessionPrincipal,
 } from "../../services/portal-sql.service.js";
+import { PinDefinerService } from "../../services/pin-definer.service.js";
 import { PortalSqlReaderRoleService } from "../../services/portal-sql-reader-role.service.js";
 import {
   tileSimplifyTolerance,
@@ -142,20 +148,44 @@ async function runDissolve(
   // (a message's station lives in the block's pipeline, not a message column).
   let content: Record<string, unknown>;
   let stationId: string;
+  // Whose access the coverage is computed with: the job's user for a message
+  // block, the pin's execution for a pin (#1248: its definer or group).
+  let principal: SessionPrincipal = userPrincipal(userId);
+  let session: SessionOptions | undefined;
   if (owner.kind === "pin") {
     const rows = (await db.execute(
-      sql`SELECT content, station_id AS "stationId", organization_id AS "organizationId"
+      sql`SELECT id, content, station_id AS "stationId", organization_id AS "organizationId",
+                 definer_principal_type AS "definerPrincipalType",
+                 definer_principal_id AS "definerPrincipalId"
           FROM portal_results WHERE id = ${owner.portalResultId} AND deleted IS NULL`
     )) as unknown as Array<{
+      id: string;
       content: Record<string, unknown> | null;
       stationId: string;
       organizationId: string;
+      definerPrincipalType: PinDefinerPrincipalType;
+      definerPrincipalId: string | null;
     }>;
     const row = rows[0];
     if (!row || row.organizationId !== organizationId)
       return skip("non-polygon");
     content = (row.content ?? {}) as Record<string, unknown>;
     stationId = row.stationId;
+    let execution;
+    try {
+      execution = await PinDefinerService.resolveExecution(row, { userId });
+    } catch (err) {
+      // A lost definer, a deleted group or no viewer source: no retry can
+      // change it, and the tiles serve nothing meanwhile.
+      if (PinDefinerService.isUnavailable(err)) {
+        throw new UnrecoverableError(
+          `pin ${row.id} has no execution to dissolve under (${(err as Error).name})`
+        );
+      }
+      throw err;
+    }
+    principal = execution.principal;
+    session = execution.aliases ? { aliases: execution.aliases } : undefined;
   } else {
     const rows = (await db.execute(
       sql`SELECT blocks, organization_id AS "organizationId"
@@ -201,7 +231,9 @@ async function runDissolve(
   const build = await PortalSqlService.resolveViewsForSession(
     stationId,
     organizationId,
-    userPrincipal(userId)
+    principal,
+    db,
+    session
   );
   const scopeHash = resolveScopeHash(build);
 

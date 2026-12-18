@@ -36,6 +36,7 @@ export {
   portalMessageRoleEnum,
 } from "./portal-messages.table.js";
 export { portalResults, portalResultTypeEnum } from "./portal-results.table.js";
+export { pinViewerSources } from "./pin-viewer-sources.table.js";
 export { stationToolpacks } from "./station-toolpacks.table.js";
 export { organizationToolpacks } from "./organization-toolpacks.table.js";
 export { organizationAiModels } from "./organization-ai-models.table.js";

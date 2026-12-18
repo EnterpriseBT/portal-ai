@@ -583,20 +583,23 @@ describe("PortalMapTileService.renderTile (#316)", () => {
     ...base,
   };
 
-  it("#640: a pin tile resolves the definer's scope and runs as the definer", async () => {
-    const scopeUsers: string[] = [];
-    const runAs: string[] = [];
+  it("#640: a pin tile resolves the definer's scope and runs with their access", async () => {
+    const scopeUsers: unknown[] = [];
+    const runAs: unknown[] = [];
     await PortalMapTileService.renderTile(
       pinRef,
       deps({
         findPortalResultById: async () => pinRow,
-        assertDefinerActive: async () => ({ userId: "definer-1" }),
-        resolveTileScopeHash: async (_s, _o, u) => {
-          scopeUsers.push(u);
+        resolveExecution: async () => ({
+          principal: { type: "user" as const, userId: "definer-1" },
+          key: "user:definer-1",
+        }),
+        resolveTileScopeHash: async (_s, _o, e) => {
+          scopeUsers.push(e.principal);
           return "scope-definer";
         },
         runTileQuery: async (args) => {
-          runAs.push(args.userId);
+          runAs.push(args.execution.principal);
           return {
             mvt: Buffer.from([1]),
             featureCount: 1,
@@ -606,8 +609,62 @@ describe("PortalMapTileService.renderTile (#316)", () => {
         },
       })
     );
-    expect(scopeUsers).toEqual(["definer-1"]);
-    expect(runAs).toEqual(["definer-1"]);
+    const definer = { type: "user", userId: "definer-1" };
+    expect(scopeUsers).toEqual([definer]);
+    expect(runAs).toEqual([definer]);
+  });
+
+  // #1248: a pin that runs as a group reads the group's views, whoever
+  // looks, and fills its dissolve for the caller.
+  it("a group pin's tile resolves the group's scope", async () => {
+    const group = { type: "group" as const, groupId: "grp-1" };
+    const seen: unknown[] = [];
+    let dissolveUser: string | undefined;
+    await PortalMapTileService.renderTile(
+      pinRef,
+      deps({
+        findPortalResultById: async () => pinRow,
+        resolveExecution: async () => ({
+          principal: group,
+          key: "group:grp-1",
+        }),
+        resolveTileScopeHash: async (_s, _o, e) => {
+          seen.push(e.principal);
+          return "scope-group";
+        },
+        runTileQuery: async (args) => {
+          seen.push(args.execution.principal);
+          dissolveUser = args.userId;
+          return {
+            mvt: Buffer.from([1]),
+            featureCount: 1,
+            truncated: false,
+            aggregated: false,
+          };
+        },
+      })
+    );
+    expect(seen).toEqual([group, group]);
+    expect(dissolveUser).toBe(base.userId);
+  });
+
+  it("a group pin whose group was deleted refuses every tile, neutrally (422)", async () => {
+    const { DefinerGroupDeletedError } =
+      await import("../../services/pin-definer.service.js");
+    await expect(
+      PortalMapTileService.renderTile(
+        pinRef,
+        deps({
+          findPortalResultById: async () => pinRow,
+          resolveExecution: async () => {
+            throw new DefinerGroupDeletedError("pin-1");
+          },
+        })
+      )
+    ).rejects.toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+    });
   });
 
   it("#640: a pin's ETag turns over with the freshness window; a message block's doesn't", async () => {
@@ -616,7 +673,10 @@ describe("PortalMapTileService.renderTile (#316)", () => {
         ref,
         deps({
           findPortalResultById: async () => pinRow,
-          assertDefinerActive: async () => ({ userId: "definer-1" }),
+          resolveExecution: async () => ({
+            principal: { type: "user" as const, userId: "definer-1" },
+            key: "user:definer-1",
+          }),
           now: () => ms,
         })
       );
@@ -642,7 +702,7 @@ describe("PortalMapTileService.renderTile (#316)", () => {
         pinRef,
         deps({
           findPortalResultById: async () => pinRow,
-          assertDefinerActive: async () => {
+          resolveExecution: async () => {
             throw new DefinerAccessLostError("pin-1");
           },
         })

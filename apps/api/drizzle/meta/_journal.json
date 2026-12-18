@@ -1100,6 +1100,13 @@
       "when": 1797548779537,
       "tag": "0156_backfill-member-publish-pin",
       "breakpoints": true
+    },
+    {
+      "idx": 157,
+      "version": "7",
+      "when": 1797551694165,
+      "tag": "0157_pin-definer-group-viewer",
+      "breakpoints": true
     }
   ]
 }

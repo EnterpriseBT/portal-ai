@@ -1,4 +1,5 @@
 import {
+  check,
   index,
   integer,
   pgTable,
@@ -47,13 +48,19 @@ export const portalResults = pgTable(
     content: jsonb("content").$type<Record<string, unknown>>().notNull(),
     /** Whose access the pin's data executes under (#640). Queryable, not
      *  in `content`, so offboarding and revocation can find a definer's
-     *  pins. */
+     *  pins. #1248: a user, a group, or `viewer` (each reader's own access,
+     *  with no id). */
     definerPrincipalType: text("definer_principal_type", {
       enum: PIN_DEFINER_PRINCIPAL_TYPES,
     }).notNull(),
-    definerPrincipalId: text("definer_principal_id").notNull(),
+    definerPrincipalId: text("definer_principal_id"),
   },
   (table) => [
+    // #1248: an id names the user or group, and only `viewer` has none.
+    check(
+      "portal_results_definer_id_chk",
+      sql`(${table.definerPrincipalType} = 'viewer') = (${table.definerPrincipalId} IS NULL)`
+    ),
     index("portal_results_definer_idx")
       .on(
         table.organizationId,

@@ -130,6 +130,27 @@ describe("VizPipelineSchema (#270)", () => {
     expect(parsed.organizationId).toBe("org-1");
   });
 
+  // #1248: the views a pin's SQL names, recorded for viewer mode.
+  it("accepts recorded sources", () => {
+    const sources = [{ key: "deals", viewId: "v-1", connectorEntityId: "e-1" }];
+    expect(VizPipelineSchema.parse({ ...pipeline, sources }).sources).toEqual(
+      sources
+    );
+    expect(VizPipelineSchema.parse(pipeline).sources).toBeUndefined();
+  });
+
+  it("rejects a source missing its key, view or entity", () => {
+    for (const bad of [
+      { key: "", viewId: "v-1", connectorEntityId: "e-1" },
+      { key: "deals", viewId: "", connectorEntityId: "e-1" },
+      { key: "deals", viewId: "v-1" },
+    ]) {
+      expect(
+        VizPipelineSchema.safeParse({ ...pipeline, sources: [bad] }).success
+      ).toBe(false);
+    }
+  });
+
   it("accepts an optional transform descriptor", () => {
     const parsed = VizPipelineSchema.parse({
       ...pipeline,

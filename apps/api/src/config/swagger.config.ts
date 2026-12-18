@@ -2386,20 +2386,30 @@ const options: swaggerJsdoc.Options = {
             { $ref: "#/components/schemas/PortalResult" },
             {
               type: "object",
-              required: ["definer", "viewerIsDefiner"],
+              required: ["mode", "viewerIsDefiner"],
               properties: {
                 portalName: { type: ["string", "null"] },
+                mode: {
+                  type: "string",
+                  enum: ["user", "group", "viewer"],
+                  description:
+                    "#1248: whose access the pin's data runs with: a person, a group, or each reader's own.",
+                },
                 definer: {
                   type: "object",
                   required: ["id", "displayName"],
                   description:
-                    "#640: who the pin's data shows, as a reader sees them.",
+                    "#640: the person or group the pin's data shows, as a reader sees them. Absent when it runs as each viewer.",
                   properties: {
                     id: { type: "string" },
                     displayName: { type: "string" },
                   },
                 },
-                viewerIsDefiner: { type: "boolean" },
+                viewerIsDefiner: {
+                  type: "boolean",
+                  description:
+                    "The reader sees their own access: they're the definer, or the pin runs as each viewer.",
+                },
                 portalReadable: {
                   type: "boolean",
                   description:

@@ -22,12 +22,11 @@ export const PortalResultTypeSchema = z.enum([
 export type PortalResultType = z.infer<typeof PortalResultTypeSchema>;
 
 /**
- * Who a pin's data is executed as (#640): the pin shows its data as the
- * definer sees it, now. `user` is the only definer written today; `role`
- * is admitted so a team-shared pin can later rebind to a role without a
- * schema change.
+ * Whose access a pin's data runs with (#640, #1248): a `user` (its creator by
+ * default) or a `group`, named by `definerPrincipalId`; or `viewer`, each
+ * reader's own access, with no id. #1248 dropped `role`, which nothing wrote.
  */
-export const PIN_DEFINER_PRINCIPAL_TYPES = ["user", "role"] as const;
+export const PIN_DEFINER_PRINCIPAL_TYPES = ["user", "group", "viewer"] as const;
 export const PinDefinerPrincipalTypeSchema = z.enum(
   PIN_DEFINER_PRINCIPAL_TYPES
 );
@@ -45,8 +44,16 @@ export const PortalResultSchema = CoreSchema.extend({
   type: PortalResultTypeSchema,
   content: z.record(z.string(), z.unknown()),
   definerPrincipalType: PinDefinerPrincipalTypeSchema,
-  definerPrincipalId: z.string(),
-});
+  /** The user or group; `null` exactly when the pin runs as each viewer. */
+  definerPrincipalId: z.string().nullable(),
+}).refine(
+  (v) =>
+    (v.definerPrincipalType === "viewer") === (v.definerPrincipalId === null),
+  {
+    message: "A pin names its definer unless it runs as each viewer",
+    path: ["definerPrincipalId"],
+  }
+);
 
 export type PortalResult = z.infer<typeof PortalResultSchema>;
 

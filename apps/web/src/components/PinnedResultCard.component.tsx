@@ -79,15 +79,17 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
           {DateFactory.relativeTime(result.created)}
         </Typography>
         {/* #640: a shared pin shows its definer's data, not the viewer's. */}
-        {!result.viewerIsDefiner && result.type !== "text" && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            data-testid="pinned-result-definer"
-          >
-            Data as {result.definer.displayName} sees it
-          </Typography>
-        )}
+        {!result.viewerIsDefiner &&
+          result.definer &&
+          result.type !== "text" && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              data-testid="pinned-result-definer"
+            >
+              Data as {result.definer.displayName} sees it
+            </Typography>
+          )}
       </Stack>
       {/* #1070: labelled like the other cards' Tags row. */}
       <MetadataList

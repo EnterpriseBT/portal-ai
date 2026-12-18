@@ -313,8 +313,9 @@ portalResultsRouter.post(
  *     summary: A pinned result's data, live, as its definer sees it
  *     description: >
  *       #640: a pin stores no rows. This executes its stored query on every
- *       read, read-only and under the **definer's** current access (the user
- *       who pinned it), not the caller's and not the org's. Any caller who can
+ *       read, read-only and under the **definer's** current access (#1248:
+ *       a user, by default the one who pinned it; a group; or each reader's
+ *       own), never the org's. Any caller who can
  *       read the pin may call it. Nothing is persisted. A large result is a
  *       query handle that belongs to the pin, so the pin's readers can page it.
  *       Free and unmetered; shares the per-org widget-refresh rate window.
@@ -352,7 +353,10 @@ portalResultsRouter.post(
  *           `PORTAL_RESULT_NOT_REEXECUTABLE` when the pin has no stored query;
  *           when its definer can no longer reach the data,
  *           `PORTAL_RESULT_DEFINER_ACCESS_LOST` for a caller who manages the
- *           pin and `PORTAL_RESULT_DATA_UNAVAILABLE` otherwise
+ *           pin and `PORTAL_RESULT_DATA_UNAVAILABLE` otherwise; when the group
+ *           it runs as was deleted, `PORTAL_RESULT_DEFINER_GROUP_DELETED` for
+ *           a caller who can choose whose access it runs with and
+ *           `PORTAL_RESULT_DATA_UNAVAILABLE` otherwise
  *         content:
  *           application/json:
  *             schema:
@@ -397,6 +401,7 @@ portalResultsRouter.get(
       const payload = await PortalVizRefreshService.executePin(row, {
         userId,
         canWrite: set.can("resource.write", object),
+        canPublish: set.can("resource.publish", object),
       });
       return HttpService.success(res, payload);
     } catch (err) {

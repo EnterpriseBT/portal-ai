@@ -39,6 +39,7 @@ import { stationViews } from "./station-views.table.js";
 import { portals } from "./portals.table.js";
 import { portalMessages } from "./portal-messages.table.js";
 import { portalResults } from "./portal-results.table.js";
+import { pinViewerSources } from "./pin-viewer-sources.table.js";
 import { stationToolpacks } from "./station-toolpacks.table.js";
 import { organizationToolpacks } from "./organization-toolpacks.table.js";
 import { organizationAiModels } from "./organization-ai-models.table.js";
@@ -463,6 +464,12 @@ export const PortalResultInsertSchema = createInsertSchema(portalResults);
 /** Inferred types */
 export type PortalResultSelect = z.infer<typeof PortalResultSelectSchema>;
 export type PortalResultInsert = z.infer<typeof PortalResultInsertSchema>;
+
+// #1248: a viewer's chosen source for a pin that runs as each viewer.
+export const PinViewerSourceSelectSchema = createSelectSchema(pinViewerSources);
+export const PinViewerSourceInsertSchema = createInsertSchema(pinViewerSources);
+export type PinViewerSourceSelect = z.infer<typeof PinViewerSourceSelectSchema>;
+export type PinViewerSourceInsert = z.infer<typeof PinViewerSourceInsertSchema>;
 
 // ── Station Toolpacks ────────────────────────────────────────────────
 

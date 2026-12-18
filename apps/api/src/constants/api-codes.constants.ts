@@ -478,11 +478,6 @@ export enum ApiCode {
   /** The requested `blockIndex` is outside the target message's blocks. */
   PORTAL_RESULT_BLOCK_INDEX_INVALID = "PORTAL_RESULT_BLOCK_INDEX_INVALID",
   /**
-   * #640: invariant — a pin's definer has a principal type nothing can execute
-   * as yet (`role`, admitted by the schema for a later rebind).
-   */
-  PORTAL_RESULT_DEFINER_UNSUPPORTED = "PORTAL_RESULT_DEFINER_UNSUPPORTED",
-  /**
    * #640: a data block with no re-executable query — refused at pin time, and
    * answered by the data route for a pin saved before #640 without one.
    */
@@ -493,6 +488,12 @@ export enum ApiCode {
    * can manage the pin; everyone else gets `PORTAL_RESULT_DATA_UNAVAILABLE`.
    */
   PORTAL_RESULT_DEFINER_ACCESS_LOST = "PORTAL_RESULT_DEFINER_ACCESS_LOST",
+  /**
+   * #1248: the group a pin runs as was deleted. Sent only to a caller who can
+   * choose whose access the pin runs with (`publish`); everyone else gets
+   * `PORTAL_RESULT_DATA_UNAVAILABLE`.
+   */
+  PORTAL_RESULT_DEFINER_GROUP_DELETED = "PORTAL_RESULT_DEFINER_GROUP_DELETED",
   /**
    * #640: the neutral form of the above, for a reader who doesn't manage the
    * pin — it says nothing about another user's access.
@@ -1149,6 +1150,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
     "Re-run the prompt and pin the result again with someone who can see this data, or restore their access.",
+  [ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED]:
+    "Choose whose access this pin runs with: yours, another group's, or each viewer's own.",
   [ApiCode.VIZ_WIDGET_NOT_REFRESHABLE]:
     "This chart can't be refreshed: it predates live refresh, or its query no longer matches the data the user can see (#727). Re-run the prompt to regenerate it with current data.",
   [ApiCode.VIZ_WIDGET_DATA_UNAVAILABLE]:

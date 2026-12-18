@@ -31,7 +31,12 @@ import * as financial from "financial";
 
 import { DbService } from "./db.service.js";
 import { createLogger } from "../utils/logger.util.js";
-import { PortalSqlService, userPrincipal } from "./portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+  type SessionOptions,
+  type SessionPrincipal,
+} from "./portal-sql.service.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
 import { PortalSqlHandleService } from "./portal-sql-handle.service.js";
 import type { PortalSqlResponse } from "./portal-sql-response.util.js";
@@ -476,6 +481,9 @@ export class AnalyticsService {
     organizationId: string;
     /** #599: the calling user — the SQL session is per-user view-scoped. */
     userId: string;
+    /** #1248: a pin's execution, when not the caller's own access. */
+    principal?: SessionPrincipal;
+    session?: SessionOptions;
     rowCap?: number;
     cellCap?: number;
     payloadCap?: number;

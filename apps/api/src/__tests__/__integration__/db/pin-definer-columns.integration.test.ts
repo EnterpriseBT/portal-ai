@@ -95,14 +95,21 @@ describe("0124 pin-definer-columns (#640)", () => {
     });
   });
 
-  it("leaves both columns NOT NULL", async () => {
+  // #1248 (0157) made the id nullable for a pin that runs as each viewer;
+  // the CHECK keeps it set for every other type.
+  it("leaves the type NOT NULL, and the id nullable only for a viewer pin", async () => {
     const cols = await connection<
       { column_name: string; is_nullable: string }[]
     >`
       SELECT column_name, is_nullable FROM information_schema.columns
       WHERE table_name = 'portal_results'
         AND column_name IN ('definer_principal_type', 'definer_principal_id')`;
-    expect(cols).toHaveLength(2);
-    expect(cols.every((c) => c.is_nullable === "NO")).toBe(true);
+    expect(
+      Object.fromEntries(cols.map((c) => [c.column_name, c.is_nullable]))
+    ).toEqual({ definer_principal_type: "NO", definer_principal_id: "YES" });
+    const [check] = await connection<{ def: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+      WHERE conname = 'portal_results_definer_id_chk'`;
+    expect(check?.def).toMatch(/viewer/);
   });
 });

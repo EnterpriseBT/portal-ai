@@ -43,6 +43,8 @@ import {
   openSqlSession,
   resolveScopeHash,
   userPrincipal,
+  type SessionOptions,
+  type SessionPrincipal,
 } from "./portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
@@ -52,10 +54,7 @@ import {
 } from "./portal-sql-validation.util.js";
 import { portalMessagesRepo } from "../db/repositories/portal-messages.repository.js";
 import { portalResultsRepo } from "../db/repositories/portal-results.repository.js";
-import {
-  DefinerAccessLostError,
-  PinDefinerService,
-} from "./pin-definer.service.js";
+import { PinDefinerService } from "./pin-definer.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
   AdmissionGate,
@@ -254,6 +253,13 @@ export type TileSource =
   | { kind: "message"; portalId: string }
   | { kind: "pin"; id: string; createdBy: string };
 
+/** #1248: whose access a tile's SQL runs with: the caller for a message
+ *  block, the pin's execution (definer, group or viewer sources) for a pin. */
+export interface TileExecution {
+  principal: SessionPrincipal;
+  session?: SessionOptions;
+}
+
 export interface TileRenderResult {
   status: 200 | 204 | 304;
   /** MVT protobuf bytes; present only for a 200. */
@@ -285,8 +291,8 @@ export interface TileQueryResult {
 export interface RenderTileDeps {
   findMessageById?: (id: string) => Promise<unknown>;
   findPortalResultById?: (id: string) => Promise<unknown>;
-  /** #640: the user a pin's tiles execute as (injectable for tests). */
-  assertDefinerActive?: typeof PinDefinerService.assertDefinerActive;
+  /** #640/#1248: whose access a pin's tiles run with (injectable for tests). */
+  resolveExecution?: typeof PinDefinerService.resolveExecution;
   /** Wall clock (ms), for the pin ETag's freshness bucket (tests). */
   now?: () => number;
   /** #643: resolve the caller's session-view scope hash (injectable for tests).
@@ -294,7 +300,7 @@ export interface RenderTileDeps {
   resolveTileScopeHash?: (
     stationId: string,
     organizationId: string,
-    userId: string
+    execution: TileExecution
   ) => Promise<string>;
   /** #643: does a per-scope dissolve precompute exist for this (owner, column,
    *  band, scope)? Folded into the ETag so a raw→dissolved transition (a lazy
@@ -310,9 +316,11 @@ export interface RenderTileDeps {
     pipeline: VizPipeline;
     propertyColumns: string[];
     organizationId: string;
-    /** #643: the viewing user + their resolved scope hash — thread to the
-     *  per-user session views and the per-scope dissolve serve. */
+    /** #643: the user a lazy dissolve fill is enqueued for, and the resolved
+     *  scope hash keying the per-scope dissolve serve. */
     userId: string;
+    /** #1248: whose access the tile's session views resolve with. */
+    execution: TileExecution;
     scopeHash: string;
     dissolveOwner: DissolveOwner | null;
     z: number;
@@ -596,9 +604,13 @@ export class PortalMapTileService {
     deps: RenderTileDeps
   ): Promise<{
     pipeline: VizPipeline;
-    /** Whose views the tile reads (#640): the caller for a message block, the
-     *  pin's definer for a pin. The caller is authorized either way. */
-    executeAs: string;
+    /** Whose views the tile reads (#640, #1248): the caller for a message
+     *  block, the pin's execution for a pin. The caller is authorized either
+     *  way. */
+    execution: TileExecution;
+    /** The user a lazy dissolve fill is enqueued for: the definer of a user
+     *  pin (so its viewers share one fill), else the caller. */
+    dissolveUserId: string;
     propertyColumns: string[];
     aggregation: TileAggregation;
     /** Persisted total feature count from the query envelope (#532) — drives the
@@ -641,7 +653,8 @@ export class PortalMapTileService {
       if (!parsed.success) throw notFound();
       return {
         pipeline: parsed.data,
-        executeAs: userId,
+        execution: { principal: userPrincipal(userId) },
+        dissolveUserId: userId,
         propertyColumns: propertyColumnsFromSpec(inner.spec),
         aggregation: aggregationFromSpec(inner.spec),
         ...layerCountFromContent(inner),
@@ -668,28 +681,37 @@ export class PortalMapTileService {
     const content = (row.content ?? {}) as Record<string, unknown>;
     const parsed = VizPipelineSchema.safeParse(content.pipeline);
     if (!parsed.success) throw notFound();
-    // #640: a pin's map shows its definer's data, the same as its table. A
-    // definer who can no longer reach it empties every viewer's tiles.
-    const assertDefinerActive =
-      deps.assertDefinerActive ?? PinDefinerService.assertDefinerActive;
-    let executeAs: string;
+    // #640: a pin's map shows the data its execution reads, the same as its
+    // table (#1248: its definer, its group, or this viewer's sources). One
+    // that can no longer resolve empties the tiles, neutrally.
+    const resolveExecution =
+      deps.resolveExecution ?? PinDefinerService.resolveExecution;
+    let execution: TileExecution;
     try {
-      ({ userId: executeAs } = await assertDefinerActive(
-        row as unknown as Parameters<typeof assertDefinerActive>[0]
-      ));
+      const resolved = await resolveExecution(
+        row as unknown as Parameters<typeof resolveExecution>[0],
+        { userId }
+      );
+      execution = {
+        principal: resolved.principal,
+        ...(resolved.aliases ? { session: { aliases: resolved.aliases } } : {}),
+      };
     } catch (err) {
-      if (err instanceof DefinerAccessLostError) {
-        throw new ApiError(
-          422,
-          ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
-          "This pin's data isn't available."
+      if (PinDefinerService.isUnavailable(err)) {
+        throw PinDefinerService.unavailableError(
+          { canWrite: false, isDefiner: false },
+          err
         );
       }
       throw err;
     }
     return {
       pipeline: parsed.data,
-      executeAs,
+      execution,
+      dissolveUserId:
+        execution.principal.type === "user"
+          ? execution.principal.userId
+          : userId,
       propertyColumns: propertyColumnsFromSpec(content.spec),
       aggregation: aggregationFromSpec(content.spec),
       // A pin stores no rows, so no count: every tile takes the per-tile probe,
@@ -865,6 +887,7 @@ export class PortalMapTileService {
     propertyColumns: string[];
     organizationId: string;
     userId: string;
+    execution: TileExecution;
     scopeHash: string;
     dissolveOwner: DissolveOwner | null;
     z: number;
@@ -881,6 +904,7 @@ export class PortalMapTileService {
       propertyColumns,
       organizationId,
       userId,
+      execution,
       scopeHash,
       dissolveOwner,
       z,
@@ -902,7 +926,7 @@ export class PortalMapTileService {
       pipeline.sql,
       pipeline.stationId,
       organizationId,
-      userId
+      execution
     );
     if (pipelineSql === null) {
       return {
@@ -1000,7 +1024,7 @@ export class PortalMapTileService {
           pipelineSql,
           propertyColumns: props,
           organizationId,
-          userId,
+          execution,
           envelope,
           z,
           tolerance,
@@ -1040,7 +1064,7 @@ export class PortalMapTileService {
     pipelineSql: string;
     propertyColumns: string[];
     organizationId: string;
-    userId: string;
+    execution: TileExecution;
     envelope: string;
     z: number;
     tolerance: number;
@@ -1054,7 +1078,7 @@ export class PortalMapTileService {
       pipelineSql,
       propertyColumns,
       organizationId,
-      userId,
+      execution,
       envelope,
       z,
       tolerance,
@@ -1085,7 +1109,7 @@ export class PortalMapTileService {
         probeSql,
         pipeline.stationId,
         organizationId,
-        userId,
+        execution,
         false,
         cap + 1
       );
@@ -1119,7 +1143,7 @@ export class PortalMapTileService {
         ),
         pipeline.stationId,
         organizationId,
-        userId,
+        execution,
         false,
         cap
       );
@@ -1143,7 +1167,7 @@ export class PortalMapTileService {
       aggTileSql,
       pipeline.stationId,
       organizationId,
-      userId,
+      execution,
       true,
       cap
     );
@@ -1161,12 +1185,14 @@ export class PortalMapTileService {
     pipelineSql: string,
     stationId: string,
     organizationId: string,
-    userId: string
+    execution: TileExecution
   ): Promise<string | null> {
     const build = await PortalSqlService.resolveViewsForSession(
       stationId,
       organizationId,
-      userPrincipal(userId)
+      execution.principal,
+      db,
+      execution.session
     );
     try {
       const { cleaned, relations } = validatePortalSql(pipelineSql);
@@ -1207,16 +1233,18 @@ export class PortalMapTileService {
     tileSql: string,
     stationId: string,
     organizationId: string,
-    userId: string,
+    execution: TileExecution,
     aggregate: boolean,
     cap: number
   ): Promise<TileQueryResult> {
-    // #643: per-user session views — the tile only ever sees the rows/columns
-    // this caller's granted curated views expose (was org-wide buildSessionViews).
+    // #643: per-execution session views — the tile only ever sees the
+    // rows/columns this execution's granted curated views expose.
     const build = await PortalSqlService.resolveViewsForSession(
       stationId,
       organizationId,
-      userPrincipal(userId)
+      execution.principal,
+      db,
+      execution.session
     );
     // #660: the pipeline may reference only this caller's session views.
     if (
@@ -1224,7 +1252,7 @@ export class PortalMapTileService {
         pipelineSql,
         stationId,
         organizationId,
-        userId
+        execution
       )) === null
     ) {
       return {
@@ -1578,7 +1606,8 @@ export class PortalMapTileService {
     } = params;
     const {
       pipeline,
-      executeAs,
+      execution,
+      dissolveUserId,
       propertyColumns,
       aggregation,
       layerTotal,
@@ -1597,14 +1626,20 @@ export class PortalMapTileService {
     // here and again in `runSessionViewTile` is one resolution.
     const resolveScope =
       deps.resolveTileScopeHash ??
-      (async (s: string, o: string, u: string) =>
+      (async (s: string, o: string, e: TileExecution) =>
         resolveScopeHash(
-          await PortalSqlService.resolveViewsForSession(s, o, userPrincipal(u))
+          await PortalSqlService.resolveViewsForSession(
+            s,
+            o,
+            e.principal,
+            db,
+            e.session
+          )
         ));
     const scopeHash = await resolveScope(
       pipeline.stationId,
       organizationId,
-      executeAs
+      execution
     );
 
     // #542: both a pin and a message block address a dissolve precompute, keyed
@@ -1703,7 +1738,8 @@ export class PortalMapTileService {
       pipeline,
       propertyColumns,
       organizationId,
-      userId: executeAs,
+      userId: dissolveUserId,
+      execution,
       scopeHash,
       dissolveOwner,
       z,

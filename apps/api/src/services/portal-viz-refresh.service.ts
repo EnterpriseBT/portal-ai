@@ -30,10 +30,8 @@ import type {
   PortalMessageSelect,
   PortalResultSelect,
 } from "../db/schema/zod.js";
-import {
-  DefinerAccessLostError,
-  PinDefinerService,
-} from "./pin-definer.service.js";
+import { PinDefinerService } from "./pin-definer.service.js";
+import type { SqlExecutionScope } from "./portal-sql.service.js";
 
 /** DI seam (test): the message loader + the SQL delivery resolver. `sqlQuery`
  *  is the geometry→GeoJSON display query a `geo` widget needs on the inline
@@ -57,7 +55,7 @@ interface TransformHandles {
 export interface PinDataDeps {
   resolveSqlDelivery?: typeof defaultResolveSqlDelivery;
   sqlQuery?: typeof AnalyticsService.sqlQuery;
-  assertDefinerActive?: typeof PinDefinerService.assertDefinerActive;
+  resolveExecution?: typeof PinDefinerService.resolveExecution;
   explainSqlQuery?: typeof PortalSqlService.explainSqlQuery;
 }
 
@@ -66,6 +64,9 @@ export interface PinViewer {
   userId: string;
   /** May manage the pin (`resource.write`): told why its data is gone. */
   canWrite: boolean;
+  /** #1248: may choose whose access it runs with (`resource.publish`):
+   *  told when its group was deleted. */
+  canPublish?: boolean;
 }
 
 export interface VizRefreshParams {
@@ -171,10 +172,11 @@ export class PortalVizRefreshService {
    * (or in a pin-owned handle, readable by the pin's readers).
    *
    * The caller has already authorized the viewer's read on `row`. Here the
-   * definer must still be an active member of the pin's org, and the query
-   * must still match the views they can read; either failing empties the pin
-   * (a reason for a viewer who manages it, a neutral message otherwise). A
-   * definer whose views simply match no rows gets an ordinary empty result.
+   * pin's execution must still resolve (#1248: an active member, a live
+   * group, or a viewer with a readable source) and the query must still
+   * match the views it reads; either failing empties the pin (a reason for a
+   * viewer who manages it, a neutral message otherwise). Views that simply
+   * match no rows give an ordinary empty result.
    */
   static async executePin(
     row: PortalResultSelect,
@@ -185,8 +187,8 @@ export class PortalVizRefreshService {
       deps.resolveSqlDelivery ?? defaultResolveSqlDelivery;
     const sqlQuery =
       deps.sqlQuery ?? AnalyticsService.sqlQuery.bind(AnalyticsService);
-    const assertDefinerActive =
-      deps.assertDefinerActive ?? PinDefinerService.assertDefinerActive;
+    const resolveExecution =
+      deps.resolveExecution ?? PinDefinerService.resolveExecution;
 
     const content = (row.content ?? {}) as Record<string, unknown>;
     const parsed = VizPipelineSchema.safeParse(content.pipeline);
@@ -198,14 +200,23 @@ export class PortalVizRefreshService {
       );
     }
 
-    const unavailable = () =>
-      PinDefinerService.unavailableError({
-        canWrite: viewer.canWrite,
-        isDefiner: row.definerPrincipalId === viewer.userId,
-      });
+    const reader = {
+      canWrite: viewer.canWrite,
+      canPublish: viewer.canPublish ?? false,
+      isDefiner:
+        row.definerPrincipalType === "user" &&
+        row.definerPrincipalId === viewer.userId,
+      mode: row.definerPrincipalType,
+    };
 
     try {
-      const { userId: definerId } = await assertDefinerActive(row);
+      const execution = await resolveExecution(row, viewer);
+      const scope: SqlExecutionScope = {
+        principal: execution.principal,
+        ...(execution.aliases
+          ? { session: { aliases: execution.aliases } }
+          : {}),
+      };
       // A tiled map draws only from its tile endpoint, which runs the query
       // per tile. Planning it as the definer refuses exactly what running it
       // would (a lost view or column), without the full scan or a handle no
@@ -218,28 +229,27 @@ export class PortalVizRefreshService {
           sql: parsed.data.sql,
           stationId: parsed.data.stationId,
           organizationId: row.organizationId,
-          userId: definerId,
+          userId: viewer.userId,
+          ...scope,
         });
         return { kind: "tiles" };
       }
       return await this.runPipeline(
         parsed.data,
         row.organizationId,
-        definerId,
+        viewer.userId,
         resolveSqlDelivery,
         geometryColumnsFromSpec(content.spec),
         sqlQuery,
-        row.id
+        row.id,
+        undefined,
+        scope
       );
     } catch (err) {
-      if (err instanceof DefinerAccessLostError) throw unavailable();
-      // The query names a view or column the definer no longer exposes.
-      if (
-        err instanceof ApiError &&
-        err.code === ApiCode.PORTAL_SQL_FORBIDDEN &&
-        err.details?.reason === STALE_REFERENCE
-      ) {
-        throw unavailable();
+      // A lost definer, a deleted group, no viewer source, or a query naming
+      // a view or column the execution no longer exposes.
+      if (PinDefinerService.isUnavailable(err)) {
+        throw PinDefinerService.unavailableError(reader, err);
       }
       throw err;
     }
@@ -291,7 +301,9 @@ export class PortalVizRefreshService {
     ),
     /** #640: the pin being delivered; a staged handle then belongs to it. */
     portalResultId?: string,
-    handles?: TransformHandles
+    handles?: TransformHandles,
+    /** #1248: the pin's execution, when not `userId`'s own access. */
+    execution?: SqlExecutionScope
   ): Promise<WidgetRefreshResponse> {
     // #1038: a transform pipeline (technical_indicator) re-runs its source
     // query as the caller, then folds it into a fresh transform handle. A pin
@@ -323,6 +335,7 @@ export class PortalVizRefreshService {
         organizationId,
         userId,
         ...(portalResultId ? { portalResultId } : {}),
+        ...(execution ? { execution } : {}),
       }
     );
 
@@ -342,7 +355,12 @@ export class PortalVizRefreshService {
       pipeline.sql,
       geometryColumns,
       result.rows ?? result.sample ?? [],
-      { stationId: pipeline.stationId, organizationId, userId },
+      {
+        stationId: pipeline.stationId,
+        organizationId,
+        userId,
+        ...(execution ? { execution } : {}),
+      },
       { sqlQuery }
     );
     return { kind: "inline", rows };

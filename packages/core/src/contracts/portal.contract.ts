@@ -9,6 +9,7 @@ import { withPublishableCapabilities } from "./capabilities.contract.js";
 import { PortalSchema } from "../models/portal.model.js";
 import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 import {
+  PinDefinerPrincipalTypeSchema,
   PortalResultSchema,
   PortalResultTypeSchema,
   type PortalResultType,
@@ -206,9 +207,12 @@ export type UpdatePortalResultBody = z.infer<
 /**
  * #640: who a pin's data executes as, named for its readers. `viewerIsDefiner`
  * lets the UI skip "Data as <name> sees it" on the definer's own pins.
+ * #1248: `mode` says whose access it is: a person (`user`), a group, or each
+ * reader's own (`viewer`, which names no `definer`).
  */
 export const PinDefinerFieldsSchema = z.object({
-  definer: z.object({ id: z.string(), displayName: z.string() }),
+  mode: PinDefinerPrincipalTypeSchema,
+  definer: z.object({ id: z.string(), displayName: z.string() }).optional(),
   viewerIsDefiner: z.boolean(),
 });
 export type PinDefinerFields = z.infer<typeof PinDefinerFieldsSchema>;

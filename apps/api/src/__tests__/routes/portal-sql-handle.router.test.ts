@@ -322,8 +322,28 @@ describe("GET /api/portal-sql/handle/:handleId — authorization (#685)", () => 
 
     expect(res.status).toBe(200);
     expect(mockAuthorizePinHandle).toHaveBeenCalledWith(
-      { portalResultId: "pin-1", userId: "the-definer" },
+      { portalResultId: "pin-1", executionKey: "user:the-definer" },
       expect.objectContaining({ organizationId: "org-001", userId: "user-001" })
+    );
+  });
+
+  // #1248: the check compares the execution the handle was produced under.
+  it("passes a pin handle's stored execution key to the pin check", async () => {
+    mockGetMeta.mockResolvedValue({
+      _organizationId: "org-001",
+      _userId: "user-001",
+      _portalResultId: "pin-1",
+      _executionKey: "group:grp-1",
+    });
+    mockAuthorizePinHandle.mockResolvedValue(undefined);
+    mockGetSnapshot.mockResolvedValueOnce({ rows: [], total: 0 });
+
+    const res = await request(app).get("/api/portal-sql/handle/qh-pin");
+
+    expect(res.status).toBe(200);
+    expect(mockAuthorizePinHandle).toHaveBeenCalledWith(
+      { portalResultId: "pin-1", executionKey: "group:grp-1" },
+      expect.anything()
     );
   });
 
@@ -424,7 +444,7 @@ describe("GET /api/portal-sql/handle/:handleId — search and sort (#1305)", () 
     );
     expect(res.status).toBe(200);
     expect(mockAuthorizePinHandle).toHaveBeenCalledWith(
-      { portalResultId: "pin-1", userId: "definer-9" },
+      { portalResultId: "pin-1", executionKey: "user:definer-9" },
       expect.anything()
     );
     expect(mockResolveView).toHaveBeenCalledWith(

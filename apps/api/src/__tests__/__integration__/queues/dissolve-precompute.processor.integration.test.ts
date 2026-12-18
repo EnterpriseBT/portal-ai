@@ -20,6 +20,8 @@ import {
 } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
+import { eq } from "drizzle-orm";
+import { UnrecoverableError } from "bullmq";
 
 import { DISSOLVE_ZOOM_BANDS } from "@portalai/core/constants";
 import { WideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
@@ -38,6 +40,7 @@ import {
   teardownOrg,
   createUser,
   createOrganization,
+  createOrganizationUser,
   attachCuratedView,
 } from "../utils/application.util.js";
 
@@ -73,6 +76,7 @@ describe("dissolve-precompute processor (#472)", () => {
   let reconciler: WideTableReconcilerService;
   let orgId: string;
   let userId: string;
+  let parcelsViewId: string;
   let entityId: string;
   let stationId: string;
 
@@ -147,7 +151,7 @@ describe("dissolve-precompute processor (#472)", () => {
         created: t,
         createdBy: "SYSTEM_TEST",
         definerPrincipalType: "user",
-        definerPrincipalId: "SYSTEM_TEST",
+        definerPrincipalId: userId,
         updated: null,
         updatedBy: null,
         deleted: null,
@@ -185,7 +189,7 @@ describe("dissolve-precompute processor (#472)", () => {
         created: t,
         createdBy: "SYSTEM_TEST",
         definerPrincipalType: "user",
-        definerPrincipalId: "SYSTEM_TEST",
+        definerPrincipalId: userId,
         updated: null,
         updatedBy: null,
         deleted: null,
@@ -218,6 +222,10 @@ describe("dissolve-precompute processor (#472)", () => {
     await dbTyped.insert(schema.organizations).values(org as never);
     orgId = org.id;
     userId = user.id;
+    // #1248: a pin's dissolve runs as its definer, who must be a member.
+    await dbTyped
+      .insert(schema.organizationUsers)
+      .values(createOrganizationUser(org.id, user.id) as never);
 
     const connDefId = generateId();
     await dbTyped.insert(schema.connectorDefinitions).values({
@@ -350,7 +358,7 @@ describe("dissolve-precompute processor (#472)", () => {
     // views (org-wide `buildSessionViews`, → #643), so the entity must be
     // exposed via a `station_views` attachment. Attach-only — the org-wide
     // path ignores grants.
-    await attachCuratedView(dbTyped, {
+    parcelsViewId = await attachCuratedView(dbTyped, {
       stationId,
       organizationId: orgId,
       connectorEntityId: entityId,
@@ -379,7 +387,6 @@ describe("dissolve-precompute processor (#472)", () => {
     // is cast, not re-validated on read, so the processor must fail loudly rather
     // than resolve an empty scope and silently delete the owner's rows.
     // #777: and terminally — a retry can't add the missing userId.
-    const { UnrecoverableError } = await import("bullmq");
     const run = runProcessor(
       "pr-whatever",
       orgId,
@@ -395,7 +402,6 @@ describe("dissolve-precompute processor (#472)", () => {
       `SELECT "c_geom" AS geom, "c_own_type" FROM "er__${entityId}"`,
       "c_own_type"
     );
-    const { UnrecoverableError } = await import("bullmq");
     await expect(runProcessor(pinId, orgId, userId)).rejects.toBeInstanceOf(
       UnrecoverableError
     );
@@ -414,7 +420,6 @@ describe("dissolve-precompute processor (#472)", () => {
       'SELECT "c_geom" AS geom, "c_no_such_column" FROM parcels',
       "c_no_such_column"
     );
-    const { UnrecoverableError } = await import("bullmq");
     await expect(runProcessor(pinId, orgId, userId)).rejects.toBeInstanceOf(
       UnrecoverableError
     );
@@ -703,6 +708,79 @@ describe("dissolve-precompute processor (#472)", () => {
     expect(valuesB.map((r) => r.value)).toEqual(["Private"]); // the filter applied
   });
 
+  // #1248: a pin that runs as a group dissolves the group's scope, whoever's
+  // tile asked for it, and stops for good once the group is deleted.
+  describe("a pin that runs as a group", () => {
+    let groupId: string;
+    const groupPin = async () => {
+      const pinId = await createPin(
+        'SELECT "c_geom" AS geom, "c_own_type" FROM parcels',
+        "c_own_type"
+      );
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.portalResults)
+        .set({
+          definerPrincipalType: "group",
+          definerPrincipalId: groupId,
+        } as never)
+        .where(eq(schema.portalResults.id, pinId));
+      return pinId;
+    };
+
+    beforeEach(async () => {
+      groupId = generateId();
+      const dbTyped = db as ReturnType<typeof drizzle>;
+      const audit = {
+        created: t,
+        createdBy: userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      };
+      await dbTyped.insert(schema.groups).values({
+        ...audit,
+        id: groupId,
+        organizationId: orgId,
+        name: "Mappers",
+        description: null,
+      } as never);
+      await dbTyped.insert(schema.permissionGrants).values({
+        ...audit,
+        id: generateId(),
+        organizationId: orgId,
+        principalType: "group",
+        principalId: groupId,
+        effect: "allow",
+        verb: "read",
+        resourceType: "curated_view",
+        resourceId: parcelsViewId,
+        condition: null,
+        conditionParam: null,
+      } as never);
+    });
+
+    it("dissolves with the group's views for a requester with none of their own", async () => {
+      await insertParcel(0, "Private");
+      const pinId = await groupPin();
+      await runProcessor(pinId, orgId, generateId());
+      expect(await countRows(pinId)).toBeGreaterThan(0);
+    });
+
+    it("fails terminally and writes nothing once the group is deleted", async () => {
+      await insertParcel(0, "Private");
+      const pinId = await groupPin();
+      await (db as ReturnType<typeof drizzle>)
+        .update(schema.groups)
+        .set({ deleted: Date.now(), deletedBy: userId } as never)
+        .where(eq(schema.groups.id, groupId));
+      await expect(runProcessor(pinId, orgId, userId)).rejects.toBeInstanceOf(
+        UnrecoverableError
+      );
+      expect(await countRows(pinId)).toBe(0);
+    });
+  });
+
   it("recompute replaces the pin's rows (no doubling, no zero-row window)", async () => {
     await insertParcel(0, "Private");
     await insertParcel(5, "Federal");
@@ -792,7 +870,7 @@ describe("dissolve-precompute processor (#472)", () => {
         created: t,
         createdBy: "SYSTEM_TEST",
         definerPrincipalType: "user",
-        definerPrincipalId: "SYSTEM_TEST",
+        definerPrincipalId: userId,
         updated: null,
         updatedBy: null,
         deleted: null,
