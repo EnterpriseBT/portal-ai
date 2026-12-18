@@ -61,12 +61,13 @@ export interface PinDealsFixture {
   ): Promise<string>;
   /** Put a user in the group. Returns the membership id. */
   addToGroup(userId: string): Promise<string>;
-  /** A data-table (or geo) pin over `sqlText`, written directly. */
+  /** A data-table (or geo) pin over `sqlText`, written directly; a text pin
+   *  stores no query, so it ignores `sql`. */
   insertPin(args: {
     sql: string;
     createdBy: string;
     definer: { type: "user" | "group" | "viewer"; id: string | null };
-    type?: "data-table" | "geo";
+    type?: "data-table" | "geo" | "text";
   }): Promise<string>;
   /** Drop the wide table. */
   cleanup(): Promise<void>;
@@ -311,9 +312,11 @@ export async function seedPinDealsFixture(
         name: "Deals",
         type: args.type ?? "data-table",
         content:
-          args.type === "geo"
-            ? { spec: { layers: [] }, tiled: true, pipeline }
-            : { columns: ["name"], pipeline },
+          args.type === "text"
+            ? { text: "A note" }
+            : args.type === "geo"
+              ? { spec: { layers: [] }, tiled: true, pipeline }
+              : { columns: ["name"], pipeline },
         definerPrincipalType: args.definer.type,
         definerPrincipalId: args.definer.id,
       } as never);

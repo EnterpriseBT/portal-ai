@@ -283,6 +283,56 @@ describe("choosing whose access a pin runs with (#1248)", () => {
     expect(rows.every((r) => r.userId === fx.memberId)).toBe(true);
   });
 
+  it("writes and audits nothing for the access the pin already has", async () => {
+    const pinId = await memberPin();
+    const res = await put(pinId, { type: "user" }).expect(200);
+    expect(res.body.payload.portalResult).toMatchObject({ mode: "user" });
+    // A real change after it, so the audit write has had its turn.
+    await fx.addToGroup(fx.memberId);
+    await put(pinId, asGroup()).expect(200);
+    const rows = await eventually(
+      () =>
+        typed()
+          .select()
+          .from(schema.auditLog)
+          .where(
+            and(
+              eq(schema.auditLog.action, "pin.definer.change"),
+              eq(schema.auditLog.targetId, pinId)
+            )
+          ),
+      (r) => r.length >= 1
+    );
+    expect(rows.map((r) => r.metadata)).toEqual([
+      {
+        from: { type: "user", id: fx.memberId },
+        to: { type: "group", id: fx.groupId },
+      },
+    ]);
+  });
+
+  it("refuses to change a pin with no query to run, and audits nothing", async () => {
+    const pinId = await fx.insertPin({
+      sql: "",
+      type: "text",
+      createdBy: fx.memberId,
+      definer: { type: "user", id: fx.memberId },
+    });
+    for (const body of [{ type: "user" }, { type: "viewer" }]) {
+      const res = await put(pinId, body).expect(422);
+      expect(res.body.code).toBe(ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE);
+    }
+    await fx.addToGroup(fx.memberId);
+    const res = await put(pinId, asGroup()).expect(422);
+    expect(res.body.code).toBe(ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE);
+    expect(await definerOf(pinId)).toEqual({ type: "user", id: fx.memberId });
+    const rows = await typed()
+      .select()
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.targetId, pinId));
+    expect(rows).toEqual([]);
+  });
+
   describe("against a group delete", () => {
     it("waits for a delete holding the group's lock, then refuses the gone group", async () => {
       const pinId = await memberPin();

@@ -97,6 +97,8 @@ export class PinDefinerChangeService {
   ): Promise<PortalResultSelect> {
     const set = await PermissionService.loadSet(ctx);
     const row = await PinDefinerChangeService.load(ctx, set, pinId, body);
+    // A pin with no query to run (a text pin) has no data to run as anyone.
+    PinDefinerChangeService.pipelineOf(row);
     const target = await PinDefinerChangeService.authorizeTarget(
       ctx,
       row,
@@ -106,6 +108,9 @@ export class PinDefinerChangeService {
       type: row.definerPrincipalType,
       id: row.definerPrincipalId,
     };
+    // The access it already has: checked like a change, but nothing to write
+    // or audit.
+    if (from.type === target.to.type && from.id === target.to.id) return row;
 
     const updated = await DbService.transaction(async (tx) => {
       if (target.to.type === "group") {

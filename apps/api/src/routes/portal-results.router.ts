@@ -754,7 +754,8 @@ const parseDefinerBody = (body: unknown) => {
  *       (`viewer`). A person or a group needs `publish` on the pin; a group
  *       also needs membership, read on the group, and every view the group
  *       reads readable by the caller. Each viewer needs `write`. Audited as
- *       `pin.definer.change`.
+ *       `pin.definer.change`; choosing the access the pin already has is
+ *       checked the same way and writes nothing.
  *     security:
  *       - bearerAuth: []
  *     parameters:
