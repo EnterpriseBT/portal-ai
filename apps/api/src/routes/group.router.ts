@@ -10,11 +10,14 @@ import { HttpService } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { GroupService } from "../services/group.service.js";
+import { DbService } from "../services/db.service.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
 import {
   GroupUpsertRequestSchema,
   GroupMembersSetRequestSchema,
+  MyGroupsRequestQuerySchema,
+  type MyGroupsResponse,
   type GroupResponse,
   type GroupListResponse,
   type GroupMembersResponse,
@@ -87,6 +90,74 @@ groupRouter.get(
     try {
       const groups = await GroupService.list(req.application!.metadata);
       return HttpService.success<GroupListResponse>(res, { groups });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/groups/mine:
+ *   get:
+ *     summary: Search the groups the caller belongs to (#1248)
+ *     description: >
+ *       The caller's own live groups in the organization, matched by name
+ *       and ordered by name: the groups they may publish a pin as. Needs only
+ *       org membership, and never lists a group the caller isn't in.
+ *     tags: [RBAC Authoring]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: q
+ *         schema:
+ *           type: string
+ *           maxLength: 120
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           minimum: 1
+ *           maximum: 50
+ *           default: 20
+ *     responses:
+ *       200:
+ *         description: The caller's groups
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/MyGroupsResponse'
+ *       400:
+ *         description: Malformed query (GROUP_INVALID_QUERY)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+groupRouter.get(
+  "/mine",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = MyGroupsRequestQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.GROUP_INVALID_QUERY,
+            "Invalid group search",
+            parsed.error
+          )
+        );
+      }
+      const { userId, organizationId } = req.application!.metadata;
+      const groups = await DbService.repository.userGroups.searchGroupsByUser(
+        userId,
+        organizationId,
+        parsed.data.q,
+        parsed.data.limit
+      );
+      return HttpService.success<MyGroupsResponse>(res, { groups });
     } catch (error) {
       return next(error);
     }

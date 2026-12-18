@@ -566,4 +566,41 @@ describe("/api/groups (#622 slice 5)", () => {
     );
     expect(after.body.payload.userIds).toEqual([]);
   });
+
+  // ── The caller's own groups (#1248) ─────────────────────────────────────
+
+  it("GET /mine lists only the caller's live groups, by name, without custom RBAC", async () => {
+    const { orgId, ownerId } = await seedOrg();
+    const west = await insertGroup(orgId, "West sales");
+    const east = await insertGroup(orgId, "East sales");
+    const finance = await insertGroup(orgId, "Finance");
+    const gone = await insertGroup(orgId, "Old sales");
+    await insertGroup(orgId, "Sales leads"); // not a member
+    for (const g of [west, east, finance, gone]) {
+      await insertMembership(orgId, ownerId, g);
+    }
+    await db
+      .update(groups)
+      .set({ deleted: Date.now(), deletedBy: "RBAC_TEST" } as never)
+      .where(eq(groups.id, gone));
+    const all = await auth(request(app).get("/api/groups/mine")).expect(200);
+    expect(all.body.payload.groups).toEqual([
+      { id: east, name: "East sales" },
+      { id: finance, name: "Finance" },
+      { id: west, name: "West sales" },
+    ]);
+    const matched = await auth(
+      request(app).get("/api/groups/mine?q=SALES&limit=1")
+    ).expect(200);
+    expect(matched.body.payload.groups).toEqual([
+      { id: east, name: "East sales" },
+    ]);
+  });
+
+  it("GET /mine refuses a malformed query", async () => {
+    await seedOrg();
+    const res = await auth(request(app).get("/api/groups/mine?limit=0"));
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("GROUP_INVALID_QUERY");
+  });
 });

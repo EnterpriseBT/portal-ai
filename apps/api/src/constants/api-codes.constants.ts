@@ -190,6 +190,8 @@ export enum ApiCode {
   ROLE_NOT_FOUND = "ROLE_NOT_FOUND",
   /** No group with the given id in the caller's org (#622). 404. */
   GROUP_NOT_FOUND = "GROUP_NOT_FOUND",
+  /** #1248: a malformed `GET /api/groups/mine` query. 400. */
+  GROUP_INVALID_QUERY = "GROUP_INVALID_QUERY",
 
   // Seats / invitations (#584)
   /** Invite target is already a live member of the org. 409. */

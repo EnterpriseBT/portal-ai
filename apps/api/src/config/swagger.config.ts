@@ -68,6 +68,7 @@ import {
   GroupUpsertRequestSchema,
   GroupResponseSchema,
   GroupListResponseSchema,
+  MyGroupsResponseSchema,
   GroupMembersSetRequestSchema,
   GroupMembersResponseSchema,
   MemberGroupsSetRequestSchema,
@@ -565,6 +566,7 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   GroupResponse: z.toJSONSchema(GroupResponseSchema, JSON_SCHEMA_OPTS),
   GroupListResponse: z.toJSONSchema(GroupListResponseSchema, JSON_SCHEMA_OPTS),
+  MyGroupsResponse: z.toJSONSchema(MyGroupsResponseSchema, JSON_SCHEMA_OPTS),
   GroupMembersSetRequest: z.toJSONSchema(
     GroupMembersSetRequestSchema,
     JSON_SCHEMA_OPTS

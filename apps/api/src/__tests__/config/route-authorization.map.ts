@@ -381,6 +381,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "GroupService gate (customRbac entitlement + member.role.assign) + org-scoped list",
   },
+  "GET /api/groups/mine": {
+    kind: "authorized",
+    by: "org membership; only the caller's own live groups in their org (#1248: the groups they may publish a pin as)",
+  },
   "GET /api/groups/{id}": {
     kind: "authorized",
     by: "GroupService gate (customRbac entitlement + member.role.assign) + org-scoped load (404)",
