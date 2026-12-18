@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  IsoDateSchema,
   PERIOD_SET_KEY_PATTERN,
   PeriodSetDefinitionSchema,
   PeriodSetSchema,
@@ -38,6 +39,19 @@ export const PeriodSetUpdateRequestSchema = z
 export type PeriodSetUpdateRequest = z.infer<
   typeof PeriodSetUpdateRequestSchema
 >;
+
+/** `GET /:id/periods`: the periods overlapping `[from, to]`, at most 500. */
+export const PeriodSetPeriodsQuerySchema = z
+  .object({
+    from: IsoDateSchema.optional(),
+    to: IsoDateSchema.optional(),
+  })
+  .strict()
+  .refine((q) => !q.from || !q.to || q.from <= q.to, {
+    message: "from must be on or before to",
+    path: ["to"],
+  });
+export type PeriodSetPeriodsQuery = z.infer<typeof PeriodSetPeriodsQuerySchema>;
 
 export const GeneratedPeriodSchema = z.object({
   name: z.string(),

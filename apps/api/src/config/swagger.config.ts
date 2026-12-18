@@ -50,6 +50,12 @@ import {
   AiCredentialReplaceBodySchema,
   AiCredentialResponsePayloadSchema,
   AiCredentialsListResponsePayloadSchema,
+  PeriodSetCreateRequestSchema,
+  PeriodSetUpdateRequestSchema,
+  PeriodSetListResponseSchema,
+  PeriodSetGetResponseSchema,
+  PeriodSetPeriodsResponseSchema,
+  PeriodSetInUseDetailsSchema,
   OrganizationUpdateResponseSchema,
   MemberRolesSetRequestSchema,
   MemberRolesSetResponseSchema,
@@ -511,6 +517,31 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   AiCredentialReplaceRequest: z.toJSONSchema(
     AiCredentialReplaceBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1350: period sets.
+  PeriodSetListResponse: z.toJSONSchema(
+    PeriodSetListResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PeriodSetGetResponse: z.toJSONSchema(
+    PeriodSetGetResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PeriodSetPeriodsResponse: z.toJSONSchema(
+    PeriodSetPeriodsResponseSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PeriodSetCreateRequest: z.toJSONSchema(
+    PeriodSetCreateRequestSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PeriodSetUpdateRequest: z.toJSONSchema(
+    PeriodSetUpdateRequestSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PeriodSetInUseDetails: z.toJSONSchema(
+    PeriodSetInUseDetailsSchema,
     JSON_SCHEMA_OPTS
   ),
   // #907: PATCH /api/organization/:id.
