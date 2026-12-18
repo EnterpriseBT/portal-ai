@@ -97,16 +97,37 @@ describe("PinnedResultContentUI", () => {
     );
   });
 
-  it("uses only the built-in text for the other refusals", () => {
+  it("words unavailable in the server's message, which chose what it may say", () => {
+    // #1248: a reader of an each-viewer pin with no view of its data.
     render(
       <PinnedResultContentUI
         result={chartPin}
         dataRefusal="unavailable"
-        dataRefusalMessage="Something the server said"
+        dataRefusalMessage="You can't read any source of this pin's data."
       />
+    );
+    expect(screen.getByTestId("pinned-data-unavailable")).toHaveTextContent(
+      "You can't read any source of this pin's data."
+    );
+  });
+
+  it("falls back to the built-in text for unavailable without a message", () => {
+    render(
+      <PinnedResultContentUI result={chartPin} dataRefusal="unavailable" />
     );
     expect(screen.getByTestId("pinned-data-unavailable")).toHaveTextContent(
       "This pin's data isn't available."
     );
+  });
+
+  it("uses only the built-in text for the other refusals", () => {
+    render(
+      <PinnedResultContentUI
+        result={chartPin}
+        dataRefusal="group-deleted"
+        dataRefusalMessage="Something the server said"
+      />
+    );
+    expect(screen.queryByText("Something the server said")).toBeNull();
   });
 });

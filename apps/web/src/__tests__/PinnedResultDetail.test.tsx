@@ -758,7 +758,10 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     currentGetQuery = sharedPin();
     currentDataQuery = {
       ...idleDataQuery(),
-      error: { code: "PORTAL_RESULT_DATA_UNAVAILABLE", message: "x" },
+      error: {
+        code: "PORTAL_RESULT_DATA_UNAVAILABLE",
+        message: "This pin's data isn't available.",
+      },
     };
     renderView();
     expect(

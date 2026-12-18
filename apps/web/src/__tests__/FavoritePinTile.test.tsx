@@ -105,7 +105,10 @@ describe("FavoritePinTile", () => {
 
   it("shows the detail page's notice for a pin with no data", () => {
     mockInView = true;
-    mockDataError = { code: "PORTAL_RESULT_DATA_UNAVAILABLE", message: "x" };
+    mockDataError = {
+      code: "PORTAL_RESULT_DATA_UNAVAILABLE",
+      message: "This pin's data isn't available.",
+    };
     render(<FavoritePinTile result={chart} />);
     expect(screen.getByTestId("pinned-data-unavailable")).toHaveTextContent(
       "This pin's data isn't available."

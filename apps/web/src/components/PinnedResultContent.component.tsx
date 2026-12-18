@@ -12,12 +12,20 @@ import { sdk } from "../api/sdk";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
 import { REFUSAL_NOTICES, toContentBlock } from "../utils/pin-content.util";
 
+/** The refusals whose wording the server chooses. */
+const SERVER_WORDED: ReadonlySet<PinDataRefusal> = new Set([
+  "access-lost",
+  "unavailable",
+]);
+
 export interface PinnedResultContentUIProps {
   result: Pick<PortalResult, "id" | "type" | "content" | "created">;
   /** #640: why the pin shows no data, or null. Replaces the block when set. */
   dataRefusal?: PinDataRefusal | null;
   /** The server's wording for the refusal, which knows whether the viewer is
-   *  the definer. Used for "access-lost"; the others keep the built-in text. */
+   *  the definer. Used for "access-lost" and "unavailable" (#1248: the server
+   *  words the neutral refusal, telling a reader of an each-viewer pin that
+   *  they can't read any of its sources); the others keep the built-in text. */
   dataRefusalMessage?: string | null;
   /** #1248: an action beside a refusal (the pin page's "Choose access" on
    *  a pin whose group was deleted). */
@@ -39,14 +47,14 @@ export const PinnedResultContentUI: React.FC<PinnedResultContentUIProps> = ({
   headingBase,
 }) => {
   const refusal = dataRefusal ? REFUSAL_NOTICES[dataRefusal] : null;
-  if (refusal) {
+  if (dataRefusal && refusal) {
     return (
       <Alert
         severity={refusal.severity}
         data-testid={refusal.testId}
         action={refusalAction}
       >
-        {(dataRefusal === "access-lost" && dataRefusalMessage) || refusal.text}
+        {(SERVER_WORDED.has(dataRefusal) && dataRefusalMessage) || refusal.text}
       </Alert>
     );
   }
