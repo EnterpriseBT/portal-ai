@@ -147,7 +147,7 @@ describe("PinnedResultCardUI", () => {
       />
     );
     expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
-      "Data as Ada Lovelace sees it"
+      "Ada Lovelace's"
     );
   });
 
@@ -288,7 +288,7 @@ describe("PinnedResultCardUI accessibility", () => {
       />
     );
     expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
-      "Published as Finance analysts"
+      "Finance analysts (group)"
     );
     unmount();
     render(
@@ -303,7 +303,24 @@ describe("PinnedResultCardUI accessibility", () => {
       />
     );
     expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
-      "Your data"
+      "Each viewer"
     );
+  });
+
+  it("warns that a pin whose group was deleted shows no data", () => {
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "group",
+          viewerIsDefiner: false,
+          definer: { id: "g-1", displayName: "", deleted: true },
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    const chip = screen.getByTestId("pinned-result-definer");
+    expect(chip).toHaveTextContent("A deleted group (no data)");
+    expect(chip).toHaveClass("MuiChip-colorWarning");
   });
 });

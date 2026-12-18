@@ -212,7 +212,14 @@ export type UpdatePortalResultBody = z.infer<
  */
 export const PinDefinerFieldsSchema = z.object({
   mode: PinDefinerPrincipalTypeSchema,
-  definer: z.object({ id: z.string(), displayName: z.string() }).optional(),
+  /** `deleted`: the group was deleted, so it has no name to show. */
+  definer: z
+    .object({
+      id: z.string(),
+      displayName: z.string(),
+      deleted: z.boolean().optional(),
+    })
+    .optional(),
   viewerIsDefiner: z.boolean(),
 });
 export type PinDefinerFields = z.infer<typeof PinDefinerFieldsSchema>;

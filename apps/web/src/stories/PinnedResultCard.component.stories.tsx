@@ -60,7 +60,7 @@ export const OwnPin: Story = {
   args: { result: pin({ viewerIsDefiner: true }) },
 };
 
-/** Published as a group. */
+/** Runs with a group's access. */
 export const PublishedAsGroup: Story = {
   args: {
     result: pin({
@@ -81,6 +81,18 @@ export const EachViewer: Story = {
       definerPrincipalId: null,
       definer: undefined,
       viewerIsDefiner: true,
+    }),
+  },
+};
+
+/** Its group was deleted: the pin shows no data. */
+export const GroupDeleted: Story = {
+  args: {
+    result: pin({
+      mode: "group",
+      definerPrincipalType: "group",
+      definerPrincipalId: "g-1",
+      definer: { id: "g-1", displayName: "", deleted: true },
     }),
   },
 };

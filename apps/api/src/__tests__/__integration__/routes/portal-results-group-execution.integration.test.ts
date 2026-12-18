@@ -249,6 +249,19 @@ describe("a pin that runs as a group (#1248)", () => {
         .set({ deleted: Date.now(), deletedBy: ownerId } as never)
         .where(eq(schema.groups.id, groupId));
 
+    it("reports the group as deleted to its readers", async () => {
+      const pinId = await groupPin(BIG);
+      await deleteGroup();
+      currentSub = READER_SUB;
+      const res = await request(app)
+        .get(`/api/portal-results/${pinId}`)
+        .expect(200);
+      expect(res.body.payload.portalResult).toMatchObject({
+        mode: "group",
+        definer: { id: groupId, displayName: "", deleted: true },
+      });
+    });
+
     it("tells a caller who can choose whose access it runs with", async () => {
       const pinId = await groupPin(BIG);
       await deleteGroup();

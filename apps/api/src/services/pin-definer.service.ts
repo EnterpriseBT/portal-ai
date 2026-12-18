@@ -49,7 +49,7 @@ export interface PinDefinerDescription {
   /** #1248: whose access: a person, a group, or each reader's own. */
   mode: PinDefinerPrincipalType;
   /** The person or group; absent when the pin runs as each viewer. */
-  definer?: { id: string; displayName: string };
+  definer?: { id: string; displayName: string; deleted?: boolean };
   /** The reader sees their own access: they're the definer, or the pin runs
    *  as each viewer. Never true for a group. */
   viewerIsDefiner: boolean;
@@ -319,11 +319,16 @@ export class PinDefinerService {
           return [r.id, { mode: "viewer", viewerIsDefiner: true }];
         }
         if (r.definerPrincipalType === "group") {
+          // A deleted group isn't found: the pin shows no data until someone
+          // chooses another access, and readers are told so.
+          const group = groupsById.get(id);
           return [
             r.id,
             {
               mode: "group",
-              definer: { id, displayName: groupsById.get(id)?.name ?? id },
+              definer: group
+                ? { id, displayName: group.name }
+                : { id, displayName: "", deleted: true },
               viewerIsDefiner: false,
             },
           ];
