@@ -34,7 +34,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_list: 850,
   curated_view_share: 2_150, // #845 group and role grantees in the input schema
   curated_view_update: 2_150, // trimmed (slice 6)
-  current_time: 450, // trimmed (slice 7)
+  current_time: 550, // #1350 periods in the result
   depreciation: 1_150, // trimmed (slice 5)
   display_entity_records: 1_300, // trimmed (slice 7)
   entity_record_create: 1_000, // trimmed (slice 5)
@@ -66,6 +66,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   member_set_groups: 700, // trimmed (slice 6)
   member_set_roles: 800, // trimmed (slice 6)
   npv: 500,
+  period_lookup: 850, // #1350
   platform_help: 1_300, // trimmed (slice 7)
   policy_create: 1_400, // trimmed (slice 6)
   policy_delete: 400, // trimmed (slice 6)

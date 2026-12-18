@@ -4,7 +4,18 @@
  * on every write to their set and deleted with it (`ON DELETE CASCADE`).
  */
 
-import { and, asc, count, eq, gte, inArray, lte, max, min } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  gte,
+  inArray,
+  lte,
+  max,
+  min,
+  sql,
+} from "drizzle-orm";
 
 import type { GeneratedPeriod } from "@portalai/core/utils";
 
@@ -105,7 +116,50 @@ export class PeriodSetPeriodsRepository {
     return row ? toPeriod(row) : null;
   }
 
-  /** A set's period by its exact name (names repeat only across years). */
+  /** Every stored set's period containing `date`, keyed by set id. */
+  async findAllAt(
+    organizationId: string,
+    date: string,
+    client: DbClient = db
+  ): Promise<Map<string, GeneratedPeriod>> {
+    const rows = await (client as typeof db)
+      .select()
+      .from(periodSetPeriods)
+      .where(
+        and(
+          eq(periodSetPeriods.organizationId, organizationId),
+          lte(periodSetPeriods.startDate, date),
+          gte(periodSetPeriods.endDate, date)
+        )
+      );
+    return new Map(rows.map((r) => [r.periodSetId, toPeriod(r)]));
+  }
+
+  /** Up to `limit` of a set's periods in one fiscal year, in start order. */
+  async findByFiscalYear(
+    periodSetId: string,
+    fiscalYear: number,
+    limit: number,
+    client: DbClient = db
+  ): Promise<GeneratedPeriod[]> {
+    const rows = await (client as typeof db)
+      .select()
+      .from(periodSetPeriods)
+      .where(
+        and(
+          eq(periodSetPeriods.periodSetId, periodSetId),
+          eq(periodSetPeriods.fiscalYear, fiscalYear)
+        )
+      )
+      .orderBy(asc(periodSetPeriods.startDate))
+      .limit(limit);
+    return rows.map(toPeriod);
+  }
+
+  /**
+   * A set's period by name, ignoring case (names repeat only across years,
+   * so the earliest wins).
+   */
   async findByName(
     periodSetId: string,
     name: string,
@@ -117,7 +171,7 @@ export class PeriodSetPeriodsRepository {
       .where(
         and(
           eq(periodSetPeriods.periodSetId, periodSetId),
-          eq(periodSetPeriods.name, name)
+          sql`lower(${periodSetPeriods.name}) = lower(${name})`
         )
       )
       .orderBy(asc(periodSetPeriods.startDate))

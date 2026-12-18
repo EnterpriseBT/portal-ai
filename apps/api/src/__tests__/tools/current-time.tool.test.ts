@@ -15,6 +15,14 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   },
 }));
 
+const mockResolveDate = jest
+  .fn<(orgId: string, date: string) => Promise<unknown[]>>()
+  .mockResolvedValue([]);
+
+jest.unstable_mockModule("../../services/period-set.service.js", () => ({
+  PeriodSetService: { resolveDate: mockResolveDate },
+}));
+
 jest.unstable_mockModule("../../utils/logger.util.js", () => ({
   createLogger: () => ({
     warn: mockWarn,
@@ -34,7 +42,12 @@ beforeEach(() => {
   });
 });
 
-type Response = { now: string; timezone: string; localTime: string };
+type Response = {
+  now: string;
+  timezone: string;
+  localTime: string;
+  periods: unknown[];
+};
 
 const exec = async (organizationId = "org-1"): Promise<Response> => {
   const result = await new CurrentTimeTool().build(organizationId).execute!(
@@ -91,6 +104,27 @@ describe("CurrentTimeTool", () => {
       badValue: "Mars/Olympus",
     });
     expect(msg).toMatch(/UTC/i);
+  });
+
+  it("resolves periods on the org's local date, not UTC's (#1350)", async () => {
+    jest.useFakeTimers({ now: new Date("2025-03-01T05:00:00Z") });
+    try {
+      const periods = [{ set: "calendar_year", period: { name: "2025" } }];
+      mockResolveDate.mockResolvedValueOnce(periods);
+      const r = await exec();
+      // 05:00 UTC on Mar 1 is still Feb 28 in Los Angeles.
+      expect(r.localTime.startsWith("2025-02-28T21:00:00")).toBe(true);
+      expect(mockResolveDate).toHaveBeenCalledWith("org-1", "2025-02-28");
+      expect(r.periods).toBe(periods);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says what periods means in its description (#1350)", () => {
+    expect(new CurrentTimeTool().description).toContain(
+      "`fiscalYear: true` marks the organization's fiscal year"
+    );
   });
 
   it("falls back to UTC when the org row is missing entirely", async () => {

@@ -12,6 +12,7 @@
 import crypto from "crypto";
 
 import type {
+  PeriodResolution,
   PeriodSetCreateRequest,
   PeriodSetListResponse,
   PeriodSetPeriodsQuery,
@@ -21,6 +22,7 @@ import {
   MAX_PERIOD_SETS,
   RESERVED_PERIOD_SET_KEYS,
   type PeriodSet,
+  type MonthsPattern,
   type PeriodSetDefinition,
 } from "@portalai/core/models";
 import {
@@ -28,6 +30,7 @@ import {
   findOverlap,
   generatePeriods,
   isYearSet,
+  periodAt,
   PeriodSetGenerationError,
   type FiscalYearContext,
   type GeneratedPeriod,
@@ -67,6 +70,18 @@ const setRef = (row: Pick<PeriodSetSelect, "id" | "key" | "name">) => ({
   key: row.key,
   name: row.name,
 });
+
+const short = (p: GeneratedPeriod | null) =>
+  p && { name: p.name, start: p.start, end: p.end };
+
+/** What `lookup` answers: the period, or a miss naming what exists. */
+export type PeriodLookupResult =
+  | {
+      set: string;
+      setName: string;
+      period: { name: string; start: string; end: string };
+    }
+  | { error: "PERIOD_SET_NOT_FOUND" | "PERIOD_NOT_FOUND"; known: string[] };
 
 /** Before and after a write, for the audit entry. */
 export interface PeriodSetWriteResult {
@@ -289,6 +304,129 @@ export class PeriodSetService {
       await repos().periodSets.hardDelete(id, tx);
       return row;
     });
+  }
+
+  /**
+   * The period containing `date` in every set the org can name: the
+   * built-in calendar sets first, then its own sets by name. `fiscalYear`
+   * marks the set that is the organization's fiscal year (`calendar_year`
+   * when none is marked). A gap, or a date outside a set, is `period: null`.
+   */
+  static async resolveDate(
+    organizationId: string,
+    date: string
+  ): Promise<PeriodResolution[]> {
+    const rows = await repos().periodSets.findByOrganizationId(organizationId);
+    const at = await repos().periodSetPeriods.findAllAt(organizationId, date);
+    const marked = rows.some((r) => r.isFiscalYear);
+    const year = Number(date.slice(0, 4));
+    const builtins = Object.entries(BUILTIN_PERIOD_SETS).map(
+      ([key, b]): PeriodResolution => ({
+        set: key,
+        setName: b.name,
+        fiscalYear: key === "calendar_year" && !marked,
+        builtin: true,
+        period: short(
+          periodAt(
+            generatePeriods(b.definition, null, {
+              firstFiscalYear: year - 1,
+              lastFiscalYear: year + 1,
+            }),
+            date
+          )
+        ),
+      })
+    );
+    return [
+      ...builtins,
+      ...rows.map(
+        (r): PeriodResolution => ({
+          set: r.key,
+          setName: r.name,
+          fiscalYear: r.isFiscalYear,
+          builtin: false,
+          period: short(at.get(r.id) ?? null),
+        })
+      ),
+    ];
+  }
+
+  /**
+   * A named period of a set (`fiscal_year` names the marked set, or the
+   * calendar year). A miss says what exists instead: the org's set keys, or
+   * some period names from the fiscal year containing `today`.
+   */
+  static async lookup(
+    organizationId: string,
+    setKey: string,
+    periodName: string,
+    today: string
+  ): Promise<PeriodLookupResult> {
+    const key = setKey.trim().toLowerCase();
+    const rows = await repos().periodSets.findByOrganizationId(organizationId);
+    const stored =
+      key === "fiscal_year"
+        ? rows.find((r) => r.isFiscalYear)
+        : rows.find((r) => r.key === key);
+    const builtinKey = !stored && key === "fiscal_year" ? "calendar_year" : key;
+    const builtins: Record<
+      string,
+      { name: string; definition: MonthsPattern }
+    > = BUILTIN_PERIOD_SETS;
+    const builtin = stored ? undefined : builtins[builtinKey];
+
+    if (!stored && !builtin) {
+      return {
+        error: "PERIOD_SET_NOT_FOUND",
+        known: [
+          ...Object.keys(BUILTIN_PERIOD_SETS),
+          "fiscal_year",
+          ...rows.map((r) => r.key),
+        ],
+      };
+    }
+
+    if (stored) {
+      const period = await repos().periodSetPeriods.findByName(
+        stored.id,
+        periodName.trim()
+      );
+      if (period) {
+        return {
+          set: stored.key,
+          setName: stored.name,
+          period: short(period)!,
+        };
+      }
+      const current = await repos().periodSetPeriods.findAt(stored.id, today);
+      const known = current
+        ? await repos().periodSetPeriods.findByFiscalYear(
+            stored.id,
+            current.fiscalYear,
+            5
+          )
+        : await repos().periodSetPeriods.findForSet(stored.id, { limit: 5 });
+      return { error: "PERIOD_NOT_FOUND", known: known.map((p) => p.name) };
+    }
+
+    const all = generatePeriods(builtin!.definition, null);
+    const wanted = periodName.trim().toLowerCase();
+    const period = all.find((p) => p.name.toLowerCase() === wanted);
+    if (period) {
+      return {
+        set: builtinKey,
+        setName: builtin!.name,
+        period: short(period)!,
+      };
+    }
+    const fy = periodAt(all, today)?.fiscalYear ?? Number(today.slice(0, 4));
+    return {
+      error: "PERIOD_NOT_FOUND",
+      known: all
+        .filter((p) => p.fiscalYear === fy)
+        .slice(0, 5)
+        .map((p) => p.name),
+    };
   }
 
   // ── helpers ────────────────────────────────────────────────────

@@ -1708,6 +1708,13 @@ describe("buildSystemPrompt — Current time (#90)", () => {
     expect(prompt).toMatch(/relative time expression/i);
   });
 
+  it("routes named periods to period_lookup, never a January year (#1350)", () => {
+    const prompt = render(makeContext());
+    expect(prompt).toContain(
+      "resolve them with `period_lookup`, never by assuming a January year"
+    );
+  });
+
   it("renders the date-emission rule referencing canonicalFormat with an ISO 8601 fallback", () => {
     const prompt = render(makeContext());
     expect(prompt).toContain("canonicalFormat");
