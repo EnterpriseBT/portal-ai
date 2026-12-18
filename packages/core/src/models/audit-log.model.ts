@@ -68,6 +68,9 @@ export const AUDIT_ACTIONS = [
   "ai_credential.delete",
   // #674: a station's attached views / connector instances changed (ids only).
   "station.attachments.change",
+  /** #1248: whose access a pin runs with changed; metadata `{ from, to }`,
+   *  each `{ type, id }` (`id` null for each viewer). */
+  "pin.definer.change",
   "data.export",
   "data.delete",
   "data.bulk_delete",

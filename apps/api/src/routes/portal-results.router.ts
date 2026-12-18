@@ -8,6 +8,10 @@ import {
   PINNABLE_BLOCK_TYPES,
   type PortalResultListResponsePayload,
   type PortalResultGetResponsePayload,
+  PinDefinerChangeBodySchema,
+  type PinDefinerChangeResponsePayload,
+  type PinDefinerPreviewResponsePayload,
+  type PinExposureResponsePayload,
 } from "@portalai/core/contracts";
 import type { PortalResultType } from "@portalai/core/models";
 import { createLogger } from "../utils/logger.util.js";
@@ -25,6 +29,11 @@ import { PortalAccessService } from "../services/portal-access.service.js";
 import { PortalResultPinService } from "../services/portal-result-pin.service.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
+import { PinDefinerChangeService } from "../services/pin-definer-change.service.js";
+import type { PermissionContext } from "../services/permission.service.js";
+import type { PermissionSet } from "../services/permission-set.js";
+import type { PortalResultSelect } from "../db/schema/zod.js";
+import { auditContextFromRequest } from "../utils/audit-context.util.js";
 import { DissolvePrecomputeService } from "../services/dissolve-precompute.service.js";
 import { incrementRateWindow } from "../utils/rate-limit.util.js";
 import { SystemUtilities } from "../utils/system.util.js";
@@ -661,33 +670,10 @@ portalResultsRouter.get(
           )
         );
       }
-      const [definer, isFavorite, sourcePortal] = await Promise.all([
-        PinDefinerService.describe(portalResult, ctx.userId),
-        FavoriteService.isFavorite(ctx, "pin", id),
-        portalResult.portalId
-          ? DbService.repository.portals.findById(portalResult.portalId)
-          : Promise.resolve(undefined),
-      ]);
-      // #1127: whether the caller can open the source portal, by the same
-      // check the portal routes run (a shared pin's portal is its creator's).
-      const portalReadable =
-        !!sourcePortal &&
-        sourcePortal.organizationId === organizationId &&
-        set.can("resource.read", {
-          type: "portal",
-          id: sourcePortal.id,
-          createdBy: sourcePortal.createdBy,
-        });
-      // #688: capabilities replace the #621 canShare/canWrite/canDelete flags.
-      return HttpService.success<PortalResultGetResponsePayload>(res, {
-        portalResult: {
-          ...portalResult,
-          ...definer,
-          capabilities: ObjectCapabilitiesService.for(set, "pin", portalResult),
-          isFavorite,
-          portalReadable,
-        } as unknown as PortalResultGetResponsePayload["portalResult"],
-      });
+      return HttpService.success<PortalResultGetResponsePayload>(
+        res,
+        await pinView(ctx, set, portalResult)
+      );
     } catch (error) {
       logger.error({ error }, "Failed to get portal result");
       return next(
@@ -699,6 +685,314 @@ portalResultsRouter.get(
               "Failed to get portal result"
             )
       );
+    }
+  }
+);
+
+/** One pin as the caller sees it: `GET /:id` and `PUT /:id/definer`. */
+async function pinView(
+  ctx: PermissionContext,
+  set: PermissionSet,
+  portalResult: PortalResultSelect
+): Promise<PortalResultGetResponsePayload> {
+  const [definer, isFavorite, sourcePortal] = await Promise.all([
+    PinDefinerService.describe(portalResult, ctx.userId),
+    FavoriteService.isFavorite(ctx, "pin", portalResult.id),
+    portalResult.portalId
+      ? DbService.repository.portals.findById(portalResult.portalId)
+      : Promise.resolve(undefined),
+  ]);
+  // #1127: whether the caller can open the source portal, by the same
+  // check the portal routes run (a shared pin's portal is its creator's).
+  const portalReadable =
+    !!sourcePortal &&
+    sourcePortal.organizationId === ctx.organizationId &&
+    set.can("resource.read", {
+      type: "portal",
+      id: sourcePortal.id,
+      createdBy: sourcePortal.createdBy,
+    });
+  // #688: capabilities replace the #621 canShare/canWrite/canDelete flags.
+  return {
+    portalResult: {
+      ...portalResult,
+      ...definer,
+      capabilities: ObjectCapabilitiesService.for(set, "pin", portalResult),
+      isFavorite,
+      portalReadable,
+    } as unknown as PortalResultGetResponsePayload["portalResult"],
+  };
+}
+
+// ── PUT /api/portal-results/:id/definer (#1248) ───────────────────────────
+
+const parseDefinerBody = (body: unknown) => {
+  const parsed = PinDefinerChangeBodySchema.safeParse(body);
+  if (!parsed.success) {
+    throw invalidPayload(
+      ApiCode.PORTAL_RESULT_DEFINER_INVALID_PAYLOAD,
+      "Invalid pin access payload",
+      parsed.error
+    );
+  }
+  return parsed.data;
+};
+
+/**
+ * @openapi
+ * /api/portal-results/{id}/definer:
+ *   put:
+ *     tags:
+ *       - Portal Results
+ *     summary: Choose whose access a pin runs with
+ *     description: >
+ *       #1248: run the pin's data as the caller (`user`), as a group the
+ *       caller belongs to (`group`), or as each viewer's own access
+ *       (`viewer`). A person or a group needs `publish` on the pin; a group
+ *       also needs membership, read on the group, and every view the group
+ *       reads readable by the caller. Each viewer needs `write`. Audited as
+ *       `pin.definer.change`.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Portal result ID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PinDefinerChangeBody'
+ *     responses:
+ *       200:
+ *         description: The pin, as `GET /api/portal-results/{id}` returns it
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   type: object
+ *                   properties:
+ *                     portalResult:
+ *                       $ref: '#/components/schemas/PortalResultWithCapabilities'
+ *       400:
+ *         description: >-
+ *           PORTAL_RESULT_DEFINER_INVALID_PAYLOAD: the body failed its
+ *           schema, or each viewer was chosen before it is available
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       403:
+ *         description: >-
+ *           PERMISSION_DENIED without `publish` (or `write` for each viewer);
+ *           PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER for a group the caller
+ *           isn't in; PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER when the group
+ *           reads a view the caller can't (`details.views` names them)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: >-
+ *           PORTAL_RESULT_NOT_FOUND for a pin the caller can't read;
+ *           GROUP_NOT_FOUND for a group that is gone or unreadable
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       422:
+ *         description: PORTAL_RESULT_NOT_REEXECUTABLE for a pin with no query to run
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.put(
+  "/:id/definer",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      const body = parseDefinerBody(req.body);
+      const updated = await PinDefinerChangeService.change(
+        ctx,
+        req.params.id,
+        body,
+        auditContextFromRequest(req)
+      );
+      const set = await PermissionService.loadSet(ctx);
+      return HttpService.success<PinDefinerChangeResponsePayload>(
+        res,
+        await pinView(ctx, set, updated)
+      );
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/portal-results/{id}/definer/preview:
+ *   post:
+ *     tags:
+ *       - Portal Results
+ *     summary: Preview a pin with different access
+ *     description: >
+ *       #1248: the pin's data as it shows now (`before`) and as it would
+ *       with the access in the body (`after`), a sample of rows each (a map
+ *       answers `map` once its query plans). An access that can't reach the
+ *       data is `unavailable` with the refusal's code. Same checks as the
+ *       PUT; nothing is written.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Portal result ID
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PinDefinerChangeBody'
+ *     responses:
+ *       200:
+ *         description: Both sides of the preview
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/PinDefinerPreviewResponsePayload'
+ *       400:
+ *         description: PORTAL_RESULT_DEFINER_INVALID_PAYLOAD
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       403:
+ *         description: As for the PUT
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: As for the PUT
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       422:
+ *         description: PORTAL_RESULT_NOT_REEXECUTABLE for a pin with no query to run
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.post(
+  "/:id/definer/preview",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      const body = parseDefinerBody(req.body);
+      // Read-only work, safe to stop mid-statement when the client leaves.
+      setDbCancelPolicy("always");
+      return HttpService.success<PinDefinerPreviewResponsePayload>(
+        res,
+        await PinDefinerChangeService.preview(ctx, req.params.id, body)
+      );
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/portal-results/{id}/exposure:
+ *   get:
+ *     tags:
+ *       - Portal Results
+ *     summary: What sharing a pin shows
+ *     description: >
+ *       #1248: for a pin that runs as a person or a group, each view that
+ *       access reads, with its column count and a row count (null when
+ *       counting ran out of time). A pin that runs as each viewer lists no
+ *       sources: every reader sees only their own access. Needs `share`.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Portal result ID
+ *     responses:
+ *       200:
+ *         description: The pin's exposure
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/PinExposureResponsePayload'
+ *       403:
+ *         description: PERMISSION_DENIED without `share` on the pin
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: No pin the caller can read with this id
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       422:
+ *         description: >-
+ *           The pin's access can no longer reach its data (the codes
+ *           `GET /api/portal-results/{id}/data` answers)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.get(
+  "/:id/exposure",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      setDbCancelPolicy("always");
+      return HttpService.success<PinExposureResponsePayload>(
+        res,
+        await PinDefinerChangeService.exposure(ctx, req.params.id)
+      );
+    } catch (error) {
+      return next(error);
     }
   }
 );

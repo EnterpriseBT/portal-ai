@@ -121,6 +121,9 @@ import {
   UpdateStationBodySchema,
   UpdatePortalBodySchema,
   UpdatePortalResultBodySchema,
+  PinDefinerChangeBodySchema,
+  PinDefinerPreviewResponsePayloadSchema,
+  PinExposureResponsePayloadSchema,
   StationGetResponsePayloadSchema,
   ObjectCapabilitiesSchema,
   ShareableObjectCapabilitiesSchema,
@@ -739,6 +742,19 @@ const stationSchemas: Record<string, unknown> = {
   UpdatePortalBody: z.toJSONSchema(UpdatePortalBodySchema, JSON_SCHEMA_OPTS),
   UpdatePortalResultBody: z.toJSONSchema(
     UpdatePortalResultBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1248: whose access a pin runs with.
+  PinDefinerChangeBody: z.toJSONSchema(
+    PinDefinerChangeBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinDefinerPreviewResponsePayload: z.toJSONSchema(
+    PinDefinerPreviewResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinExposureResponsePayload: z.toJSONSchema(
+    PinExposureResponsePayloadSchema,
     JSON_SCHEMA_OPTS
   ),
   StationInstanceWithConnectorInstance: z.toJSONSchema(

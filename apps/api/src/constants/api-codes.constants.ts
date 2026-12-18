@@ -494,6 +494,16 @@ export enum ApiCode {
    * `PORTAL_RESULT_DATA_UNAVAILABLE`.
    */
   PORTAL_RESULT_DEFINER_GROUP_DELETED = "PORTAL_RESULT_DEFINER_GROUP_DELETED",
+  /** #1248: a pin can run as a group only for one of its members. */
+  PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER = "PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER",
+  /**
+   * #1248: the group reads a view the caller can't, so running the pin as
+   * the group would show its readers data the caller can't see themselves.
+   * `details.views` names those views.
+   */
+  PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER = "PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER",
+  /** #1248: the body of a definer change or preview failed its schema. */
+  PORTAL_RESULT_DEFINER_INVALID_PAYLOAD = "PORTAL_RESULT_DEFINER_INVALID_PAYLOAD",
   /**
    * #640: the neutral form of the above, for a reader who doesn't manage the
    * pin — it says nothing about another user's access.
@@ -1150,6 +1160,10 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
     "Re-run the prompt and pin the result again with someone who can see this data, or restore their access.",
+  [ApiCode.PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER]:
+    "Choose a group you belong to, or ask someone in that group to change it.",
+  [ApiCode.PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER]:
+    "Ask for read access to the views listed, or choose a group that reads only what you can.",
   [ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED]:
     "Choose whose access this pin runs with: yours, another group's, or each viewer's own.",
   [ApiCode.VIZ_WIDGET_NOT_REFRESHABLE]:

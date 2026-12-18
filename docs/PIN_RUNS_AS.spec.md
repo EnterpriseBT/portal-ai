@@ -196,6 +196,11 @@ Every route below is classified in `route-authorization.map.ts`, carries an `@op
 
 **Preview: `POST /api/portal-results/:id/definer/preview`.** Same body and checks, with no write. It runs the pipeline as the current execution and as the proposed one (for `viewer`, as the caller's own viewer execution). It returns `{ before, after }`, each the data route's payload.
 
+> **Amended in slice 5.**
+> - **Preview sides** are `{kind: "rows", rows, truncated}` (a sample of 25), `{kind: "map"}` for a map (its query is planned, not run), or `{kind: "unavailable", code}`, not the data route's payload. The data route's handle belongs to the pin and is checked against its *current* execution, so a handle produced for the proposed side couldn't be paged; a capped sample needs no handle.
+> - **The audit** is written after the change commits, fail-open, like every other `AuditService.record` caller, not in the update's transaction.
+> - **The boundary check** can only refuse through a deny on the publisher: a member inherits their groups' grants, so a group never reads more than its members by allow alone. It is the publisher-deny-bypass guard the risks name.
+
 **Viewer sources:**
 
 - `GET /api/portal-results/:id/viewer-sources` returns `candidates` plus the requester's choices. It needs `read`, and only applies in viewer mode (else `409 PORTAL_RESULT_NOT_VIEWER_MODE`).

@@ -61,7 +61,7 @@ export class ObjectAccessService {
     organizationId: string,
     type: PermissionResourceType,
     row: T | null | undefined,
-    verb: "write" | "delete" | "share",
+    verb: "write" | "delete" | "share" | "publish",
     notFound: () => Error
   ): T {
     if (!ObjectAccessService.readableInOrg(set, organizationId, type, row)) {
