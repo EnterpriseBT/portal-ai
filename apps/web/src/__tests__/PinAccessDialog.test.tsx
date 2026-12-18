@@ -171,8 +171,17 @@ describe("PinAccessDialogUI (#1248)", () => {
       <PinAccessDialogUI {...p} preview={{ before: ROWS, after: ROWS }} />
     );
     expect(
-      screen.getByRole("table", { name: "After, as Finance analysts" })
+      screen.getByRole("table", {
+        name: "Sample rows now and after the change",
+      })
     ).toBeInTheDocument();
+    expect(screen.getByTestId("pin-access-change")).toHaveTextContent(
+      "Current: Yours"
+    );
+    expect(screen.getByTestId("pin-access-change")).toHaveTextContent(
+      "Finance analysts (group)"
+    );
+    expect(screen.getByText(/as Finance analysts sees it/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     expect(p.onConfirm).toHaveBeenCalledWith({ type: "group", groupId: "g-1" });
   });
@@ -277,5 +286,58 @@ describe("PinAccessDialogUI (#1248)", () => {
     expect(
       chip.querySelector('[data-testid="VisibilityOutlinedIcon"]')
     ).not.toBeNull();
+  });
+
+  it("tells a change to each viewer that the sample is the caller's own", async () => {
+    const p = props();
+    const { rerender } = render(<PinAccessDialogUI {...p} />);
+    await toReview();
+    rerender(
+      <PinAccessDialogUI {...p} preview={{ before: ROWS, after: ROWS }} />
+    );
+    expect(
+      screen.getByText(/Each reader will see only the data they can read/)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", {
+        name: "Sample rows now and as you'd see them",
+      })
+    ).toBeInTheDocument();
+  });
+
+  it("holds Confirm when a person or group would show no data, but not each viewer", async () => {
+    const UNAVAILABLE = {
+      kind: "unavailable" as const,
+      code: "PORTAL_RESULT_DATA_UNAVAILABLE",
+    };
+    const p = { ...props(), viewerIsDefiner: false };
+    const { rerender, unmount } = render(<PinAccessDialogUI {...p} />);
+    await toReview("Mine");
+    rerender(
+      <PinAccessDialogUI
+        {...p}
+        preview={{ before: ROWS, after: UNAVAILABLE as never }}
+      />
+    );
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).toHaveAccessibleDescription(/would show no data/);
+    unmount();
+    const q = props();
+    const view = render(<PinAccessDialogUI {...q} />);
+    await toReview("Each viewer");
+    view.rerender(
+      <PinAccessDialogUI
+        {...q}
+        preview={{ before: ROWS, after: UNAVAILABLE as never }}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Confirm" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(screen.getByTestId("preview-note")).toHaveTextContent(
+      /Each reader who can will see theirs/
+    );
   });
 });

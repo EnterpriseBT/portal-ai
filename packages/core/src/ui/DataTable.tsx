@@ -153,7 +153,15 @@ export interface DataTableBaseProps {
   selection?: DataTableSelection;
   /** A row checkbox's name ("Select Alice"). Default: "Select row N". */
   rowSelectLabel?: (row: Record<string, unknown>) => string;
+  /**
+   * #1248: tints a row by a meaning the theme colours (`data-tone`). A tone
+   * is never the only cue: whatever it says is also in the row's text.
+   */
+  rowTone?: (row: Record<string, unknown>) => DataTableRowTone | undefined;
 }
+
+/** A row tint, coloured by the theme's palette of the same name. */
+export type DataTableRowTone = "success" | "info" | "error";
 
 export interface ColumnConfig {
   key: string;
@@ -457,6 +465,7 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
       getRowId,
       selection,
       rowSelectLabel,
+      rowTone,
     },
     ref
   ) => {
@@ -671,6 +680,7 @@ export const DataTable = React.forwardRef<HTMLDivElement, DataTableProps>(
                   <TableRow
                     key={getRowId ? getRowId(row) : idx}
                     selected={selecting && isSelected(getRowId!(row))}
+                    data-tone={rowTone?.(row)}
                     {...rowRole}
                     onClick={
                       rowHref

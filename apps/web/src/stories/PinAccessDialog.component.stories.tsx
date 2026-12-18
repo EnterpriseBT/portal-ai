@@ -28,7 +28,12 @@ const ALL = [
     status: "paid",
   },
 ];
-const WEST = ALL.filter((r) => r.region === "West");
+/** What the new access reads: the West rows both see, plus one only it
+ *  reads, so the table shows all three colours. */
+const WEST = [
+  ...ALL.filter((r) => r.region === "West"),
+  { region: "West", customer: "Elm Inc", invoice_total: 5600, status: "draft" },
+];
 
 const meta = {
   title: "Components/PinAccessDialog",
@@ -115,35 +120,78 @@ const review = (choice: string) => async () => {
   await userEvent.click(screen.getByRole("button", { name: "Review" }));
 };
 
-/** Step two: a sample of the data now and as each viewer. */
-export const Review: Story = {
-  args: {
-    preview: {
-      before: { kind: "rows", rows: ALL, truncated: false },
-      after: { kind: "rows", rows: WEST, truncated: false },
-    },
+const SAMPLES = {
+  before: { kind: "rows" as const, rows: ALL, truncated: false },
+  after: { kind: "rows" as const, rows: WEST, truncated: false },
+};
+
+/** Step two, to a group: one table, each row tinted by where it shows. */
+export const ReviewAsGroup: Story = {
+  args: { preview: SAMPLES },
+  play: async () => {
+    await userEvent.click(
+      await screen.findByRole("radio", { name: "A group" })
+    );
+    await userEvent.type(
+      screen.getByRole("combobox", { name: "Group" }),
+      "West"
+    );
+    await userEvent.click(
+      await screen.findByRole("option", { name: "West region sales" })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Review" }));
   },
+};
+
+/** Step two, to each viewer: the sample is what the caller would see. */
+export const ReviewEachViewer: Story = {
+  args: { preview: SAMPLES },
   play: review("Each viewer"),
 };
 
-/** Step two, loading: Confirm waits for the sample. */
+/** Step two, loading: Confirm waits for the samples. */
 export const ReviewLoading: Story = {
   args: { preview: { before: null, after: null } },
   play: review("Each viewer"),
 };
 
-/** Step two: the new access would read nothing. */
-export const ReviewUnavailable: Story = {
+/** Step two, a big result: each sample is its first rows. */
+export const ReviewTruncated: Story = {
   args: {
     preview: {
-      before: { kind: "rows", rows: ALL, truncated: false },
+      before: { ...SAMPLES.before, truncated: true },
+      after: { ...SAMPLES.after, truncated: true },
+    },
+  },
+  play: review("Each viewer"),
+};
+
+/** Step two: the caller's own access would show no data, so Confirm is
+ *  held. */
+export const ReviewShowsNothing: Story = {
+  args: {
+    viewerIsDefiner: false,
+    preview: {
+      before: SAMPLES.before,
+      after: { kind: "unavailable", code: "PORTAL_RESULT_DATA_UNAVAILABLE" },
+    },
+  },
+  play: review("Mine"),
+};
+
+/** Step two, to each viewer, when the caller reads none of it: readers
+ *  who can still see theirs, so Confirm stays. */
+export const ReviewEachViewerCallerReadsNothing: Story = {
+  args: {
+    preview: {
+      before: SAMPLES.before,
       after: { kind: "unavailable", code: "PORTAL_RESULT_DATA_UNAVAILABLE" },
     },
   },
   play: review("Each viewer"),
 };
 
-/** Step two for a map pin: no table to sample. */
+/** Step two for a map pin: no table to compare. */
 export const ReviewMap: Story = {
   args: { preview: { before: { kind: "map" }, after: { kind: "map" } } },
   play: review("Each viewer"),
@@ -151,13 +199,7 @@ export const ReviewMap: Story = {
 
 /** Saving the change. */
 export const Saving: Story = {
-  args: {
-    preview: {
-      before: { kind: "rows", rows: ALL, truncated: false },
-      after: { kind: "rows", rows: WEST, truncated: false },
-    },
-    isPending: true,
-  },
+  args: { preview: SAMPLES, isPending: true },
   play: review("Each viewer"),
 };
 

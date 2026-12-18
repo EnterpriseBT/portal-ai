@@ -1,16 +1,13 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
+import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import FormLabel from "@mui/material/FormLabel";
 import Radio from "@mui/material/Radio";
 import MuiRadioGroup from "@mui/material/RadioGroup";
-import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
-import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
 import type {
   PinDefinerChangeBody,
   PinDefinerPreviewSide,
@@ -28,8 +25,10 @@ import {
 import type { ActionGate, SelectOption } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
-import { PinDefinerPreviewSideUI } from "./PinDefinerPreviewSide.component";
+import { PinAccessChipUI } from "./PinAccessChip.component";
+import { PinDefinerPreviewDiffUI } from "./PinDefinerPreviewDiff.component";
 import type { ServerError } from "../utils/api.util";
+import { accessIcon, accessName } from "../utils/pin-access.util";
 
 /** The access a caller may choose, before it's confirmed. */
 type Choice = PinDefinerChangeBody["type"];
@@ -78,37 +77,21 @@ const OPTIONS: Array<{
     value: "user",
     label: "Mine",
     help: "Readers see the data as you see it.",
-    icon: <PersonOutlineIcon aria-hidden fontSize="small" />,
+    icon: accessIcon("user"),
   },
   {
     value: "group",
     label: "A group",
     help: "Readers see the data as a group you belong to sees it.",
-    icon: <GroupsOutlinedIcon aria-hidden fontSize="small" />,
+    icon: accessIcon("group"),
   },
   {
     value: "viewer",
     label: "Each viewer",
     help: "Each reader sees only the data they can read themselves.",
-    icon: <VisibilityOutlinedIcon aria-hidden fontSize="small" />,
+    icon: accessIcon("viewer"),
   },
 ];
-
-/** Whose access the pin runs with now, in a few words. */
-function currentAccess(
-  props: Pick<
-    PinAccessDialogUIProps,
-    "mode" | "definerName" | "viewerIsDefiner" | "groupDeleted"
-  >
-): string {
-  if (props.mode === "viewer") return "Each viewer";
-  if (props.mode === "group") {
-    return props.groupDeleted
-      ? "A deleted group (no data)"
-      : `${props.definerName} (group)`;
-  }
-  return props.viewerIsDefiner ? "Yours" : `${props.definerName}'s`;
-}
 
 /**
  * #1248: whose access a pin's data runs with: the caller's, a group's they
@@ -173,12 +156,19 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
       : choice
         ? { type: choice }
         : null;
-  const targetName =
-    choice === "group"
-      ? (group?.label ?? "")
-      : choice === "user"
-        ? "you"
-        : "each viewer";
+  const currentName = accessName({
+    kind: mode,
+    name: definerName,
+    isCaller: viewerIsDefiner,
+    deleted: groupDeleted,
+  });
+  const targetName = choice
+    ? accessName({
+        kind: choice,
+        name: choice === "group" ? (group?.label ?? "") : null,
+        isCaller: true,
+      })
+    : "";
 
   const unchanged =
     (choice === "user" && mode === "user" && viewerIsDefiner) ||
@@ -197,11 +187,21 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
         : { kind: "allow" };
 
   const loading = !preview || preview.before === null || preview.after === null;
+  // A person or group that reads nothing would leave every reader with no
+  // data. Each viewer is different: the caller reading nothing says nothing
+  // about the readers who can.
+  const showsNothing =
+    choice !== "viewer" && preview?.after?.kind === "unavailable";
   const confirmGate: ActionGate = isPending
     ? pendingGate(true, "Saving…")
     : loading
       ? { kind: "disable", reason: "Loading the preview" }
-      : { kind: "allow" };
+      : showsNothing
+        ? {
+            kind: "disable",
+            reason: "With this access, the pin would show no data",
+          }
+        : { kind: "allow" };
 
   const review = () => {
     if (reviewGate.kind !== "allow" || !target) return;
@@ -276,22 +276,34 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
       <Stack spacing={2} sx={{ pt: 1 }}>
         {reviewing ? (
           <>
-            <Typography variant="body2">
-              Everyone who can read this pin will see its data as{" "}
-              <strong>{targetName}</strong>{" "}
-              {choice === "viewer" ? "can read it" : "sees it"}. Here is a
-              sample of each.
-            </Typography>
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-              <PinDefinerPreviewSideUI
-                heading="Now"
-                side={preview?.before ?? null}
+            {/* From the current access to the new one. */}
+            <Stack
+              direction="row"
+              flexWrap="wrap"
+              columnGap={1}
+              rowGap={0.5}
+              alignItems="center"
+              data-testid="pin-access-change"
+            >
+              <PinAccessChipUI
+                kind={mode}
+                prefix="Current:"
+                name={currentName}
+                warning={groupDeleted && mode === "group"}
               />
-              <PinDefinerPreviewSideUI
-                heading={`After, as ${targetName}`}
-                side={preview?.after ?? null}
-              />
+              <ArrowForwardIcon titleAccess="changes to" fontSize="small" />
+              <PinAccessChipUI kind={choice ?? "user"} name={targetName} />
             </Stack>
+            <Typography variant="body2">
+              {choice === "viewer"
+                ? "Each reader will see only the data they can read. Below is what you would see."
+                : `Everyone who can read this pin will see its data as ${group?.label ?? "you"} ${choice === "group" ? "sees" : "see"} it.`}
+            </Typography>
+            <PinDefinerPreviewDiffUI
+              now={preview?.before ?? null}
+              after={preview?.after ?? null}
+              toEachViewer={choice === "viewer"}
+            />
           </>
         ) : (
           <>
@@ -307,28 +319,12 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
                 <FormLabel component="p" id={`${ids}-legend`}>
                   Whose access does this pin run with?
                 </FormLabel>
-                <Chip
-                  component="span"
-                  size="small"
-                  variant="outlined"
-                  color={
-                    groupDeleted && mode === "group" ? "warning" : "default"
-                  }
-                  icon={OPTIONS.find((o) => o.value === mode)!.icon}
+                <PinAccessChipUI
+                  kind={mode}
+                  prefix="Current:"
+                  name={currentName}
+                  warning={groupDeleted && mode === "group"}
                   id={`${ids}-current`}
-                  label={
-                    <span>
-                      Current:{" "}
-                      <strong>
-                        {currentAccess({
-                          mode,
-                          definerName,
-                          viewerIsDefiner,
-                          groupDeleted,
-                        })}
-                      </strong>
-                    </span>
-                  }
                   data-testid="pin-access-current"
                 />
               </Stack>
