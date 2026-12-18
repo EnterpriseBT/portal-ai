@@ -29,6 +29,7 @@ import { PinAccessDialog } from "../components/PinAccessDialog.component";
 import { ViewerSourcePicker } from "../components/ViewerSourcePicker.component";
 import {
   pinAccessLabel,
+  withDataRefusal,
   type PinAccessLabel,
 } from "../utils/pin-access-label.util";
 import { RouterLink } from "../components/RouterLink.component";
@@ -440,9 +441,12 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
     enabled: portalResult != null && portalResult.type !== "text",
   });
   const dataRefusal = pinDataRefusal(pinData.error);
-  const access = payload
-    ? pinAccessLabel(payload.portalResult, { includeOwn: true })
-    : null;
+  // The pin as its data last answered: a group deleted since the pin's own
+  // read shows as deleted here too.
+  const pinRow = payload
+    ? withDataRefusal(payload.portalResult, dataRefusal)
+    : undefined;
+  const access = pinRow ? pinAccessLabel(pinRow, { includeOwn: true }) : null;
   const canChangeAccess =
     portalResult?.type !== "text" &&
     ((capabilities?.publish ?? false) || (capabilities?.write ?? false));
@@ -510,11 +514,11 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
             />
             {/* Mounted while open, like Rename: a reopened dialog starts
                 fresh, and a closed one makes no requests. */}
-            {payload && accessOpen && (
+            {pinRow && accessOpen && (
               <PinAccessDialog
                 open={accessOpen}
                 onClose={() => setAccessOpen(false)}
-                result={payload.portalResult}
+                result={pinRow}
               />
             )}
             <ShareDialog
@@ -524,8 +528,7 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               resourceId={portalResultId}
               resourceLabel={portalResult.name}
               pinAccessName={
-                portalResult.type === "text" ||
-                payload?.portalResult.definer?.deleted
+                portalResult.type === "text" || pinRow?.definer?.deleted
                   ? undefined
                   : payload?.portalResult.viewerIsDefiner
                     ? "you"

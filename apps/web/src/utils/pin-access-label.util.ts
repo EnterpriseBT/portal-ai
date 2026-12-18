@@ -2,6 +2,7 @@ import type { PortalResultListResponsePayload } from "@portalai/core/contracts";
 import type { PinDefinerPrincipalType } from "@portalai/core/models";
 
 import { accessName } from "./pin-access.util";
+import type { PinDataRefusal } from "./pin-data.util";
 
 type PinRow = PortalResultListResponsePayload["portalResults"][number];
 
@@ -47,4 +48,25 @@ export function pinAccessLabel(
     }),
     warning: deleted,
   };
+}
+
+/**
+ * #1248: a pin as its page should describe it once its data has answered.
+ * The data read is newer than the pin's own read, so a group deleted between
+ * the two shows in the refusal first: mark the definer deleted then, so the
+ * Data access row and dialog agree with the notice without a reload.
+ */
+export function withDataRefusal<T extends Pick<PinRow, "mode" | "definer">>(
+  result: T,
+  refusal: PinDataRefusal | null
+): T {
+  if (
+    refusal !== "group-deleted" ||
+    result.mode !== "group" ||
+    !result.definer ||
+    result.definer.deleted
+  ) {
+    return result;
+  }
+  return { ...result, definer: { ...result.definer, deleted: true } };
 }

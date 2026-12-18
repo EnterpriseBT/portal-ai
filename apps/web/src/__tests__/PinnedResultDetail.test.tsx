@@ -743,6 +743,26 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     ).toBeInTheDocument();
   });
 
+  it("says the group is deleted when the data learns it before the pin does", async () => {
+    // The pin was read while its group lived; the data read came after.
+    currentGetQuery = sharedPin(false, {
+      mode: "group",
+      definer: { id: "g-1", displayName: "Finance analysts" },
+      capabilities: ALL_CAPS,
+    });
+    currentDataQuery = {
+      ...idleDataQuery(),
+      error: {
+        code: "PORTAL_RESULT_DEFINER_GROUP_DELETED",
+        message: "The group this pin's data is shown as was deleted.",
+      },
+    };
+    renderView();
+    const label = await screen.findByTestId("pin-access-label");
+    expect(label).toHaveTextContent("A deleted group (no data)");
+    expect(label).not.toHaveTextContent("Finance analysts");
+  });
+
   it("shows a reader the sources of a pin that runs as each viewer", async () => {
     currentGetQuery = sharedPin(true, { mode: "viewer", definer: undefined });
     renderView();
