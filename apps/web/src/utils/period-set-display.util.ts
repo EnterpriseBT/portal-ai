@@ -1,4 +1,5 @@
 import type { PeriodSetDefinition } from "@portalai/core/models";
+import { BUILTIN_PERIOD_SETS, generatePeriods } from "@portalai/core/utils";
 
 /** Plain-language descriptions of period sets for the Calendar tab
  *  (#1350). */
@@ -78,4 +79,49 @@ export function describePeriodSet(def: PeriodSetDefinition): string {
       ? `the last ${WEEKDAY_LABELS[weekday]} of ${MONTH_LABELS[month - 1]}`
       : `the ${WEEKDAY_LABELS[weekday]} nearest the end of ${MONTH_LABELS[month - 1]}`;
   return `${size}, year ending on ${end}`;
+}
+
+export interface PeriodSpan {
+  periodCount: number;
+  firstStart: string | null;
+  lastEnd: string | null;
+}
+
+/**
+ * A compact span for a table cell: "800 periods · 1950 – 2149", or
+ * "1 period · 15 Mar – 14 Sep 2025" inside one year.
+ */
+export function formatPeriodSpan({
+  periodCount,
+  firstStart,
+  lastEnd,
+}: PeriodSpan): string {
+  if (periodCount === 0 || !firstStart || !lastEnd) return "No periods";
+  const count = `${periodCount.toLocaleString("en-US")} ${periodCount === 1 ? "period" : "periods"}`;
+  const [fy, fm, fd] = firstStart.split("-").map(Number);
+  const [ly, lm, ld] = lastEnd.split("-").map(Number);
+  const span =
+    fy === ly
+      ? `${fd} ${MONTH_LABELS[fm - 1].slice(0, 3)} – ${ld} ${MONTH_LABELS[lm - 1].slice(0, 3)} ${ly}`
+      : `${fy} – ${ly}`;
+  return `${count} · ${span}`;
+}
+
+const builtinSpans = new Map<string, PeriodSpan>();
+
+/** A built-in set's span, generated once (built-ins aren't stored). */
+export function builtinPeriodSpan(key: string): PeriodSpan {
+  const cached = builtinSpans.get(key);
+  if (cached) return cached;
+  const builtin = (
+    BUILTIN_PERIOD_SETS as Record<string, { definition: PeriodSetDefinition }>
+  )[key];
+  const periods = builtin ? generatePeriods(builtin.definition, null) : [];
+  const span = {
+    periodCount: periods.length,
+    firstStart: periods[0]?.start ?? null,
+    lastEnd: periods[periods.length - 1]?.end ?? null,
+  };
+  builtinSpans.set(key, span);
+  return span;
 }

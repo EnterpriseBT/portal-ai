@@ -1,5 +1,7 @@
 import React from "react";
 
+import Chip from "@mui/material/Chip";
+
 import type {
   BuiltinPeriodSetSummary,
   PeriodSetSummary,
@@ -18,7 +20,18 @@ import {
 import { isYearSet } from "@portalai/core/utils";
 
 import { FiscalYearMarkerUI } from "./FiscalYearMarker.component";
-import { describePeriodSet } from "../utils/period-set-display.util";
+import {
+  builtinPeriodSpan,
+  describePeriodSet,
+  formatPeriodSpan,
+} from "../utils/period-set-display.util";
+
+/** A row's set, as View periods needs it: built-ins have no id. */
+export interface PeriodSetRef {
+  id: string | null;
+  key: string;
+  name: string;
+}
 
 export interface CalendarTabUIProps {
   /** The calendar sets every organization has. */
@@ -35,6 +48,8 @@ export interface CalendarTabUIProps {
   onAdd: () => void;
   onEdit: (set: PeriodSetSummary) => void;
   onDelete: (set: PeriodSetSummary) => void;
+  /** Anyone who can see the tab can view a set's periods. */
+  onViewPeriods: (set: PeriodSetRef) => void;
 }
 
 const BUILTIN_DESCRIPTIONS: Record<string, string> = {
@@ -42,6 +57,8 @@ const BUILTIN_DESCRIPTIONS: Record<string, string> = {
   calendar_quarter: "Quarters of the calendar year",
   calendar_month: "Calendar months",
 };
+
+const VIEW_GATE: ActionGate = { kind: "allow" };
 
 /**
  * Settings → Calendar (#1350): the organization's fiscal year and its
@@ -58,6 +75,7 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
   onAdd,
   onEdit,
   onDelete,
+  onViewPeriods,
 }) => {
   const markerOptions = [
     ...builtins
@@ -70,39 +88,79 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
   const byKey = new Map(periodSets.map((s) => [s.key, s]));
 
   const columns: DataTableColumn[] = [
-    { key: "name", label: "Name" },
-    { key: "key", label: "Key" },
+    {
+      key: "name",
+      label: "Name",
+      render: (value, row) => {
+        const set = byKey.get(String(row.key));
+        return (
+          <Stack direction="row" spacing={1} alignItems="center">
+            <span>{String(value)}</span>
+            {!set && <Chip label="Built-in" size="small" variant="outlined" />}
+            {set?.isFiscalYear && (
+              <Chip
+                label="Fiscal year"
+                size="small"
+                color="primary"
+                variant="outlined"
+              />
+            )}
+          </Stack>
+        );
+      },
+    },
+    {
+      key: "key",
+      label: "Key",
+      render: (value) => (
+        <Typography component="code" variant="monospace">
+          {String(value)}
+        </Typography>
+      ),
+    },
     { key: "description", label: "Periods" },
+    { key: "span", label: "Span" },
     {
       key: "actions",
       label: "",
       headerLabel: "Actions",
       render: (_value, row) => {
         const set = byKey.get(String(row.key));
-        if (!set) {
-          return (
-            <Typography variant="body2" color="text.secondary">
-              Built in
-            </Typography>
-          );
-        }
+        const name = String(row.name);
         return (
           <Stack direction="row" spacing={0.5}>
             <GatedIconButton
               size="small"
-              aria-label={`Edit ${set.name}`}
-              gate={editGate}
-              onClick={() => onEdit(set)}
-              icon={IconName.Edit}
+              aria-label={`View periods of ${name}`}
+              gate={VIEW_GATE}
+              onClick={() =>
+                onViewPeriods({
+                  id: set?.id ?? null,
+                  key: String(row.key),
+                  name,
+                })
+              }
+              icon={IconName.CalendarMonth}
             />
-            <GatedIconButton
-              size="small"
-              color="error"
-              aria-label={`Delete ${set.name}`}
-              gate={editGate}
-              onClick={() => onDelete(set)}
-              icon={IconName.Delete}
-            />
+            {set && (
+              <>
+                <GatedIconButton
+                  size="small"
+                  aria-label={`Edit ${name}`}
+                  gate={editGate}
+                  onClick={() => onEdit(set)}
+                  icon={IconName.Edit}
+                />
+                <GatedIconButton
+                  size="small"
+                  color="error"
+                  aria-label={`Delete ${name}`}
+                  gate={editGate}
+                  onClick={() => onDelete(set)}
+                  icon={IconName.Delete}
+                />
+              </>
+            )}
           </Stack>
         );
       },
@@ -115,12 +173,14 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
       name: b.name,
       key: b.key,
       description: BUILTIN_DESCRIPTIONS[b.key] ?? "",
+      span: formatPeriodSpan(builtinPeriodSpan(b.key)),
     })),
     ...periodSets.map((s) => ({
       id: s.id,
-      name: s.isFiscalYear ? `${s.name} (fiscal year)` : s.name,
+      name: s.name,
       key: s.key,
       description: describePeriodSet(s.definition),
+      span: formatPeriodSpan(s),
     })),
   ];
 

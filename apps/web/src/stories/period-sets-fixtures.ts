@@ -6,7 +6,7 @@ import {
   PeriodSetDefinitionSchema,
   type PeriodSet,
 } from "@portalai/core/models";
-import type { FiscalYearContext } from "@portalai/core/utils";
+import { generatePeriods, type FiscalYearContext } from "@portalai/core/utils";
 
 /** Period set fixtures (#1350) shared by the Calendar stories and tests. */
 
@@ -30,14 +30,28 @@ const summary = (
   set: Omit<PeriodSet, keyof typeof base | "definition"> & {
     definition: unknown;
   }
-): PeriodSetSummary => ({
-  ...base,
-  ...set,
-  definition: PeriodSetDefinitionSchema.parse(set.definition),
-  periodCount: 0,
-  firstStart: null,
-  lastEnd: null,
-});
+): PeriodSetSummary => {
+  const definition = PeriodSetDefinitionSchema.parse(set.definition);
+  // Anchored sets follow the Feb-1 fiscal year, as they would on the server.
+  const periods = generatePeriods(definition, {
+    definition: {
+      kind: "pattern",
+      unit: "months",
+      anchor: { type: "fixed", startMonth: 2, startDay: 1 },
+      monthsPerPeriod: 12,
+      fiscalYearLabel: "end",
+      nameTemplate: "FY{fy}",
+    },
+  });
+  return {
+    ...base,
+    ...set,
+    definition,
+    periodCount: periods.length,
+    firstStart: periods[0]?.start ?? null,
+    lastEnd: periods[periods.length - 1]?.end ?? null,
+  };
+};
 
 export const FEB_FISCAL_YEAR = summary({
   id: "ps-fy",

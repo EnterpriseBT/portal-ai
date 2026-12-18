@@ -17,6 +17,7 @@ const props = {
   onAdd: jest.fn(),
   onEdit: jest.fn(),
   onDelete: jest.fn(),
+  onViewPeriods: jest.fn(),
 };
 
 describe("CalendarTabUI (#1350)", () => {
@@ -27,8 +28,16 @@ describe("CalendarTabUI (#1350)", () => {
     const { container } = render(<CalendarTabUI {...props} />);
     const table = screen.getByRole("table", { name: "Period sets" });
     expect(within(table).getByText("Calendar quarter")).toBeInTheDocument();
+    const fyRow = within(table).getByText("fiscal_feb").closest("tr")!;
     expect(
-      within(table).getByText("Fiscal year (fiscal year)")
+      within(fyRow).getByText("Fiscal year", { selector: ".MuiChip-label" })
+    ).toBeInTheDocument();
+    expect(
+      within(table).getAllByText("Built-in", { selector: ".MuiChip-label" })
+    ).toHaveLength(3);
+    expect(within(table).getByText("quarters").tagName).toBe("CODE");
+    expect(
+      within(table).getByText("2,400 periods · 1950 – 2149")
     ).toBeInTheDocument();
     expect(
       within(table).getByText("Every 2 weeks from 8 Jan 2025")
@@ -55,11 +64,35 @@ describe("CalendarTabUI (#1350)", () => {
     expect(props.onDelete).toHaveBeenCalledWith(FISCAL_QUARTERS);
   });
 
+  it("views any set's periods, built-ins included", async () => {
+    render(<CalendarTabUI {...props} />);
+    await user.click(
+      screen.getByRole("button", { name: "View periods of Sprints" })
+    );
+    await user.click(
+      screen.getByRole("button", { name: "View periods of Calendar quarter" })
+    );
+    expect(props.onViewPeriods).toHaveBeenNthCalledWith(1, {
+      id: SPRINTS.id,
+      key: "sprints",
+      name: "Sprints",
+    });
+    expect(props.onViewPeriods).toHaveBeenNthCalledWith(2, {
+      id: null,
+      key: "calendar_quarter",
+      name: "Calendar quarter",
+    });
+  });
+
   it("is read-only without permission to change the calendar", () => {
     render(<CalendarTabUI {...props} editGate={{ kind: "hide" }} />);
     expect(screen.queryByRole("button", { name: "Add period set" })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
+    // Viewing a set's periods needs no permission.
+    expect(
+      screen.getByRole("button", { name: "View periods of Sprints" })
+    ).toBeInTheDocument();
   });
 
   it("explains the built-ins when there are no sets of its own", async () => {

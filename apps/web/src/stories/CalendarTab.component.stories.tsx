@@ -27,6 +27,7 @@ const meta = {
     onAdd: fn(),
     onEdit: fn(),
     onDelete: fn(),
+    onViewPeriods: fn(),
   },
 } satisfies Meta<typeof CalendarTabUI>;
 
