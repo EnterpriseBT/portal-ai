@@ -90,6 +90,8 @@ jest.unstable_mockModule("../../services/lock-gate.service.js", () => ({
   wrapWithLockGate: mockWrapWithLockGate,
 }));
 jest.unstable_mockModule("../../services/permission.service.js", () => ({
+  // #1248: reached through the pin definer service's import chain.
+  GroupNotFoundForPrincipalError: class extends Error {},
   PermissionService: {
     loadSet: jest.fn<() => Promise<unknown>>().mockResolvedValue({}),
   },

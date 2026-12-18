@@ -168,6 +168,18 @@ describe("ResetService integration tests (#295)", () => {
       expect(theirs).toHaveLength(1);
     });
 
+    it("deletes the org's viewer source choices and leaves another org's (#1248)", async () => {
+      const count = async (orgId: string) =>
+        (
+          await db
+            .select()
+            .from(schema.pinViewerSources)
+            .where(eq(schema.pinViewerSources.organizationId, orgId))
+        ).length;
+      expect(await count(target.orgId)).toBe(0);
+      expect(await count(control.orgId)).toBe(1);
+    });
+
     it("clears curated views, their dependents and their grants (#802)", async () => {
       for (const table of [
         schema.curatedViews,

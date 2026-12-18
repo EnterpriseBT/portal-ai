@@ -237,6 +237,17 @@ export async function seedPopulatedOrg(
     key: `contacts_view_${suffix}`,
   });
 
+  // #1248: a viewer's choice of view for the pin's source, so a cascade that
+  // hard-deletes pins and views is proven to clear it first.
+  await db.insert(schema.pinViewerSources).values({
+    ...base(now),
+    organizationId: org.id,
+    portalResultId: pin.id,
+    userId: member.id,
+    viewKey: "contacts",
+    curatedViewId,
+  } as never);
+
   await db.insert(schema.organizationToolpacks).values({
     ...base(now),
     organizationId: org.id,
