@@ -204,8 +204,86 @@ describe("PeriodSetEditorDialogUI (#1350)", () => {
     );
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
-      await screen.findByText(/must stay a pattern of whole years/)
+      await screen.findByText(/Your fiscal year must be whole years/)
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "This is our fiscal year" })
+    ).toHaveAttribute("aria-invalid", "true");
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("creates the fiscal year from its preset, marked", async () => {
+    const onSubmit = jest.fn();
+    render(<PeriodSetEditorDialogUI {...props} onSubmit={onSubmit} />);
+    await user.click(
+      await screen.findByRole("combobox", { name: /Start from/ })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Fiscal year" })
+    );
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue(
+      "Fiscal year"
+    );
+    expect(
+      screen.getByRole("checkbox", { name: "This is our fiscal year" })
+    ).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "fiscal_year", isFiscalYear: true })
+    );
+  });
+
+  it("offers the fiscal-year mark only to whole years of their own", async () => {
+    render(<PeriodSetEditorDialogUI {...props} />);
+    const box = await screen.findByRole("checkbox", {
+      name: "This is our fiscal year",
+    });
+    expect(box).toBeDisabled();
+    expect(
+      screen.getByText(/Only whole years with a start of their own/)
+    ).toBeInTheDocument();
+  });
+
+  it("hides the year naming for a set that follows the fiscal year", async () => {
+    render(<PeriodSetEditorDialogUI {...props} />);
+    await screen.findByRole("dialog");
+    expect(
+      screen.queryByRole("combobox", { name: /Name each fiscal year by/ })
+    ).toBeNull();
+    render(<PeriodSetEditorDialogUI {...props} editing={FEB_FISCAL_YEAR} />);
+    expect(
+      await screen.findByRole("combobox", { name: /Name each fiscal year by/ })
+    ).toBeInTheDocument();
+  });
+
+  it("picks a week pattern, or types a custom one", async () => {
+    const onSubmit = jest.fn();
+    render(<PeriodSetEditorDialogUI {...props} onSubmit={onSubmit} />);
+    await user.click(
+      await screen.findByRole("combobox", { name: /Start from/ })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Retail 4-4-5 calendar" })
+    );
+    expect(
+      screen.queryByRole("textbox", { name: /Custom weeks per period/ })
+    ).toBeNull();
+    await user.click(
+      screen.getByRole("combobox", { name: /Weeks per period/ })
+    );
+    await user.click(await screen.findByRole("option", { name: "Custom…" }));
+    const custom = screen.getByRole("textbox", {
+      name: /Custom weeks per period/,
+    });
+    await user.clear(custom);
+    await user.type(custom, "4,4,5,4,4,5");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        definition: expect.objectContaining({
+          periodWeeks: [4, 4, 5, 4, 4, 5],
+        }),
+      })
+    );
   });
 });

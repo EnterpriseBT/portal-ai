@@ -44,7 +44,9 @@ export interface PeriodSetFormValues {
   yearEndWeekday: string;
   yearEndMonth: string;
   yearEndRule: "last" | "nearest";
-  /** Comma-separated week counts, e.g. "4,4,5". */
+  /** A common week pattern, or `custom` to type one into `periodWeeks`. */
+  weeksPattern: WeeksPatternChoice;
+  /** Comma-separated week counts, e.g. "4,4,5", for a custom pattern. */
   periodWeeks: string;
   fiscalYearLabel: "end" | "start";
   nameTemplate: string;
@@ -52,7 +54,31 @@ export interface PeriodSetFormValues {
   lengthDays: string;
   endDate: string;
   periods: PeriodSetFormPeriod[];
+  /** Whether this set is the organization's fiscal year. */
+  isFiscalYear: boolean;
 }
+
+/** The week patterns the editor offers, by the weeks they repeat. */
+export const WEEKS_PATTERNS = [
+  { value: "4,4,5", label: "4-4-5" },
+  { value: "4,5,4", label: "4-5-4" },
+  { value: "5,4,4", label: "5-4-4" },
+  { value: "13", label: "13-week quarters" },
+  { value: "1", label: "Single weeks" },
+  { value: "52", label: "Whole 52/53-week years" },
+] as const;
+
+export type WeeksPatternChoice =
+  | (typeof WEEKS_PATTERNS)[number]["value"]
+  | "custom";
+
+const weeksPatternOf = (weeks: string): WeeksPatternChoice =>
+  WEEKS_PATTERNS.find((p) => p.value === weeks.replace(/\s+/g, ""))?.value ??
+  "custom";
+
+/** The week counts a form's pattern stands for. */
+const periodWeeksOf = (form: PeriodSetFormValues): string =>
+  form.weeksPattern === "custom" ? form.periodWeeks : form.weeksPattern;
 
 export const EMPTY_PERIOD_SET_FORM: PeriodSetFormValues = {
   name: "",
@@ -65,6 +91,7 @@ export const EMPTY_PERIOD_SET_FORM: PeriodSetFormValues = {
   yearEndWeekday: "6",
   yearEndMonth: "1",
   yearEndRule: "nearest",
+  weeksPattern: "4,4,5",
   periodWeeks: "4,4,5",
   fiscalYearLabel: "end",
   nameTemplate: "FY{fy} Q{n}",
@@ -72,7 +99,99 @@ export const EMPTY_PERIOD_SET_FORM: PeriodSetFormValues = {
   lengthDays: "14",
   endDate: "",
   periods: [{ name: "", start: "", end: "" }],
+  isFiscalYear: false,
 };
+
+/** Starting points for a new set; each fills in fields that stay editable. */
+export type PeriodSetPreset =
+  | "fiscal_year"
+  | "fiscal_quarters"
+  | "fiscal_months"
+  | "retail_445"
+  | "sprints"
+  | "list";
+
+export const PERIOD_SET_PRESETS: { value: PeriodSetPreset; label: string }[] = [
+  { value: "fiscal_year", label: "Fiscal year" },
+  { value: "fiscal_quarters", label: "Fiscal quarters" },
+  { value: "fiscal_months", label: "Fiscal months" },
+  { value: "retail_445", label: "Retail 4-4-5 calendar" },
+  { value: "sprints", label: "Two-week sprints" },
+  { value: "list", label: "Custom list of periods" },
+];
+
+const PRESET_NAMES: Record<PeriodSetPreset, string> = {
+  fiscal_year: "Fiscal year",
+  fiscal_quarters: "Fiscal quarters",
+  fiscal_months: "Fiscal months",
+  retail_445: "Retail calendar",
+  sprints: "Sprints",
+  list: "",
+};
+
+/**
+ * The form with a preset's fields filled in. The name and key are kept when
+ * they've been typed; otherwise the preset names the set. `today` starts a
+ * sprint cycle.
+ */
+export function applyPreset(
+  form: PeriodSetFormValues,
+  preset: PeriodSetPreset,
+  today: string
+): PeriodSetFormValues {
+  const shapes: Record<PeriodSetPreset, Partial<PeriodSetFormValues>> = {
+    fiscal_year: {
+      kind: "months",
+      follow: "fixed",
+      startMonth: "1",
+      startDay: "1",
+      monthsPerPeriod: "12",
+      nameTemplate: "FY{fy}",
+      isFiscalYear: true,
+    },
+    fiscal_quarters: {
+      kind: "months",
+      follow: "fiscal_year",
+      monthsPerPeriod: "3",
+      nameTemplate: "FY{fy} Q{n}",
+      isFiscalYear: false,
+    },
+    fiscal_months: {
+      kind: "months",
+      follow: "fiscal_year",
+      monthsPerPeriod: "1",
+      nameTemplate: "FY{fy} P{n}",
+      isFiscalYear: false,
+    },
+    retail_445: {
+      kind: "weeks",
+      follow: "fixed",
+      yearEndWeekday: "6",
+      yearEndMonth: "1",
+      yearEndRule: "nearest",
+      weeksPattern: "4,4,5",
+      periodWeeks: "4,4,5",
+      nameTemplate: "FY{fy} P{n}",
+      isFiscalYear: false,
+    },
+    sprints: {
+      kind: "cycle",
+      startDate: today,
+      lengthDays: "14",
+      endDate: "",
+      nameTemplate: "Sprint {n}",
+      isFiscalYear: false,
+    },
+    list: {
+      kind: "listed",
+      periods: [{ name: "", start: "", end: "" }],
+      isFiscalYear: false,
+    },
+  };
+  const shape = shapes[preset];
+  const name = form.name.trim() === "" ? PRESET_NAMES[preset] : form.name;
+  return { ...form, ...shape, name };
+}
 
 /** The name template a new set starts with, for its shape. */
 export function defaultNameTemplate(form: PeriodSetFormValues): string {
@@ -86,9 +205,9 @@ export function defaultNameTemplate(form: PeriodSetFormValues): string {
         }[form.monthsPerPeriod] ?? "FY{fy} P{n}"
       );
     case "weeks":
-      return form.periodWeeks.trim() === "1"
+      return periodWeeksOf(form).trim() === "1"
         ? "FY{fy} W{n}"
-        : form.periodWeeks.trim() === "52"
+        : periodWeeksOf(form).trim() === "52"
           ? "FY{fy}"
           : "FY{fy} P{n}";
     case "cycle":
@@ -145,7 +264,9 @@ export function definitionFromForm(form: PeriodSetFormValues): unknown {
                   rule: form.yearEndRule,
                 },
               },
-        periodWeeks: form.periodWeeks.split(",").map((w) => num(w)),
+        periodWeeks: periodWeeksOf(form)
+          .split(",")
+          .map((w) => num(w)),
         fiscalYearLabel: form.fiscalYearLabel,
         nameTemplate: form.nameTemplate,
       };
@@ -165,7 +286,12 @@ export function definitionFromForm(form: PeriodSetFormValues): unknown {
 
 /** The form for an existing set, to edit it. */
 export function formFromSet(set: PeriodSet): PeriodSetFormValues {
-  const base = { ...EMPTY_PERIOD_SET_FORM, name: set.name, key: set.key };
+  const base = {
+    ...EMPTY_PERIOD_SET_FORM,
+    name: set.name,
+    key: set.key,
+    isFiscalYear: set.isFiscalYear,
+  };
   const def = set.definition;
   if (def.kind === "listed") {
     return {
@@ -207,6 +333,7 @@ export function formFromSet(set: PeriodSet): PeriodSetFormValues {
     ...base,
     ...shared,
     kind: "weeks",
+    weeksPattern: weeksPatternOf(def.periodWeeks.join(",")),
     periodWeeks: def.periodWeeks.join(","),
     ...(def.anchor.type === "fixed"
       ? {
@@ -240,25 +367,39 @@ export type PeriodSetFormResult =
     }
   | { success: false; errors: FormErrors };
 
+/** Why a set can't be the fiscal year, for the disabled checkbox. */
+export const NOT_A_YEAR_REASON =
+  "Only whole years with a start of their own (12 months, or 52 weeks) can be your fiscal year.";
+
 /**
  * Validate the form against the request contract, plus the two rules the
- * contract can't see: listed periods that overlap, and a fiscal-year set
- * that would stop being a whole year.
+ * contract can't see: listed periods that overlap, and a fiscal year that
+ * isn't a whole year. `wasFiscalYear` is the edited set's mark, so the
+ * update sends `isFiscalYear` only when it changed.
  */
 export function validatePeriodSetForm(
   form: PeriodSetFormValues,
-  options: { editing: boolean; isFiscalYear: boolean }
+  options: { editing: boolean; wasFiscalYear: boolean }
 ): PeriodSetFormResult {
   const definition = definitionFromForm(form);
+  const mark = options.editing
+    ? form.isFiscalYear !== options.wasFiscalYear
+      ? { isFiscalYear: form.isFiscalYear }
+      : {}
+    : form.isFiscalYear
+      ? { isFiscalYear: true }
+      : {};
   const result = options.editing
     ? validateWithSchema(PeriodSetUpdateRequestSchema, {
         name: form.name,
         definition,
+        ...mark,
       })
     : validateWithSchema(PeriodSetCreateRequestSchema, {
         key: form.key,
         name: form.name,
         definition,
+        ...mark,
       });
   if (!result.success) {
     const errors: FormErrors = {};
@@ -278,11 +419,12 @@ export function validatePeriodSetForm(
       };
     }
   }
-  if (options.isFiscalYear && !isYearSet(parsed)) {
+  if (form.isFiscalYear && !isYearSet(parsed)) {
     return {
       success: false,
       errors: {
-        kind: "This set is the fiscal year, so it must stay a pattern of whole years with a start of its own",
+        isFiscalYear:
+          "Your fiscal year must be whole years with a start of its own. Change its periods, or untick this.",
       },
     };
   }

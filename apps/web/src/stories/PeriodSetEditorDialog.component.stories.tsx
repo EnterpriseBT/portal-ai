@@ -46,6 +46,20 @@ export const Retail445: Story = {
   args: { editing: RETAIL_445, previewDate: "2023-06-01" },
 };
 
+/** A week pattern outside the common ones shows as Custom, with its text field. */
+export const CustomWeekPattern: Story = {
+  args: {
+    editing: {
+      ...RETAIL_445,
+      definition: {
+        ...RETAIL_445.definition,
+        periodWeeks: [4, 4, 5, 4, 4, 5],
+      } as typeof RETAIL_445.definition,
+    },
+    previewDate: "2023-06-01",
+  },
+};
+
 export const TwoWeekSprints: Story = { args: { editing: SPRINTS } };
 
 export const SprintsWithEndDate: Story = {

@@ -11,6 +11,7 @@ import {
   type PeriodSet,
 } from "@portalai/core/models";
 import {
+  Checkbox,
   DataTable,
   GatedButton,
   GatedIconButton,
@@ -22,7 +23,7 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
-import type { FiscalYearContext } from "@portalai/core/utils";
+import { isYearSet, type FiscalYearContext } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import type { ServerError } from "../utils/api.util";
@@ -38,6 +39,10 @@ import {
 } from "../utils/period-set-display.util";
 import {
   EMPTY_PERIOD_SET_FORM,
+  NOT_A_YEAR_REASON,
+  PERIOD_SET_PRESETS,
+  WEEKS_PATTERNS,
+  applyPreset,
   defaultNameTemplate,
   definitionFromForm,
   formFromSet,
@@ -45,10 +50,14 @@ import {
   previewPeriods,
   validatePeriodSetForm,
   type PeriodSetFormValues,
+  type PeriodSetPreset,
 } from "../utils/period-set-form.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 
-type ScalarField = Exclude<keyof PeriodSetFormValues, "periods">;
+type ScalarField = Exclude<
+  keyof PeriodSetFormValues,
+  "periods" | "isFiscalYear"
+>;
 
 export interface PeriodSetEditorDialogUIProps {
   open: boolean;
@@ -71,6 +80,10 @@ const KIND_OPTIONS = [
   { value: "weeks", label: "Weeks (4-4-5 and other retail calendars)" },
   { value: "cycle", label: "Repeating cycle (sprints)" },
   { value: "listed", label: "List of periods" },
+];
+const WEEKS_PATTERN_OPTIONS = [
+  ...WEEKS_PATTERNS.map((p) => ({ value: p.value, label: p.label })),
+  { value: "custom", label: "Custom…" },
 ];
 const MONTH_OPTIONS = MONTH_LABELS.map((label, i) => ({
   value: String(i + 1),
@@ -106,6 +119,7 @@ export const PeriodSetEditorDialogUI: React.FC<
   const [errors, setErrors] = useState<FormErrors>({});
   const [keyEdited, setKeyEdited] = useState(false);
   const [templateEdited, setTemplateEdited] = useState(false);
+  const [preset, setPreset] = useState<PeriodSetPreset>("fiscal_quarters");
   const seedKey = open ? `open:${editing?.id ?? "new"}` : "closed";
   const [seededFor, setSeededFor] = useState(seedKey);
   if (seedKey !== seededFor) {
@@ -115,11 +129,12 @@ export const PeriodSetEditorDialogUI: React.FC<
     setErrors({});
     setKeyEdited(!!editing);
     setTemplateEdited(!!editing);
+    setPreset("fiscal_quarters");
   }
   const firstRef = useDialogAutoFocus(open);
   const validateOptions = {
     editing: !!editing,
-    isFiscalYear: editing?.isFiscalYear ?? false,
+    wasFiscalYear: editing?.isFiscalYear ?? false,
   };
 
   const revalidate = (next: PeriodSetFormValues) => {
@@ -143,12 +158,26 @@ export const PeriodSetEditorDialogUI: React.FC<
       !templateEdited &&
       (field === "kind" ||
         field === "monthsPerPeriod" ||
+        field === "weeksPattern" ||
         field === "periodWeeks")
     ) {
       next = { ...next, nameTemplate: defaultNameTemplate(next) };
     }
     apply(next, field);
   };
+
+  const choosePreset = (value: PeriodSetPreset) => {
+    setPreset(value);
+    const next = applyPreset(form, value, previewDate);
+    if (!keyEdited) next.key = keyFromName(next.name);
+    setTemplateEdited(false);
+    setForm(next);
+    revalidate(next);
+    setTouched({});
+  };
+
+  const setFiscalYear = (checked: boolean) =>
+    apply({ ...form, isFiscalYear: checked }, "isFiscalYear");
 
   const updatePeriod = (
     index: number,
@@ -206,6 +235,12 @@ export const PeriodSetEditorDialogUI: React.FC<
   }, [definitionJson, fiscalYear, previewDate]);
 
   const repeating = form.kind === "months" || form.kind === "weeks";
+  const parsedDefinition = PeriodSetDefinitionSchema.safeParse(
+    JSON.parse(definitionJson)
+  );
+  const canBeFiscalYear =
+    parsedDefinition.success && isYearSet(parsedDefinition.data);
+  const fiscalYearInvalid = !!errors.isFiscalYear;
 
   return (
     <Modal
@@ -261,6 +296,18 @@ export const PeriodSetEditorDialogUI: React.FC<
               "key",
               "How queries and the assistant name this set. It can't change later."
             )}
+          />
+        )}
+        {editing ? null : (
+          <Select
+            label="Start from"
+            fullWidth
+            value={preset}
+            options={PERIOD_SET_PRESETS}
+            onChange={(e) =>
+              choosePreset(String(e.target.value) as PeriodSetPreset)
+            }
+            helperText="Fills in the fields below; you can change any of them."
           />
         )}
         <Select
@@ -371,20 +418,29 @@ export const PeriodSetEditorDialogUI: React.FC<
                 />
               </Stack>
             ) : null}
-            <TextField
+            <Select
               label="Weeks per period"
-              required
               fullWidth
-              onChange={(e) => update("periodWeeks", e.target.value)}
+              options={WEEKS_PATTERN_OPTIONS}
+              onChange={(e) => update("weeksPattern", String(e.target.value))}
               {...fieldProps(
-                "periodWeeks",
-                "For example 4,4,5. The pattern repeats to fill 52 weeks; a 53rd week joins the year's last period."
+                "weeksPattern",
+                "The pattern repeats to fill 52 weeks; a 53rd week joins the year's last period."
               )}
             />
+            {form.weeksPattern === "custom" ? (
+              <TextField
+                label="Custom weeks per period"
+                required
+                fullWidth
+                onChange={(e) => update("periodWeeks", e.target.value)}
+                {...fieldProps("periodWeeks", "For example 4,4,5,4,4,5.")}
+              />
+            ) : null}
           </>
         ) : null}
 
-        {repeating ? (
+        {repeating && form.follow === "fixed" ? (
           <Select
             label="Name each fiscal year by"
             fullWidth
@@ -393,12 +449,25 @@ export const PeriodSetEditorDialogUI: React.FC<
               { value: "start", label: "The year it starts in" },
             ]}
             onChange={(e) => update("fiscalYearLabel", String(e.target.value))}
-            {...fieldProps(
-              "fiscalYearLabel",
-              form.follow === "fiscal_year"
-                ? "A set that follows the fiscal year uses the fiscal year's naming."
-                : undefined
-            )}
+            {...fieldProps("fiscalYearLabel")}
+          />
+        ) : null}
+
+        {repeating || form.isFiscalYear ? (
+          <Checkbox
+            label="This is our fiscal year"
+            checked={form.isFiscalYear}
+            disabled={!form.isFiscalYear && !canBeFiscalYear}
+            onChange={(checked) => setFiscalYear(checked)}
+            error={fiscalYearInvalid}
+            helperText={
+              fiscalYearInvalid
+                ? errors.isFiscalYear
+                : !form.isFiscalYear && !canBeFiscalYear
+                  ? NOT_A_YEAR_REASON
+                  : "Sets that follow the fiscal year move with it."
+            }
+            slotProps={{ input: { "aria-invalid": fiscalYearInvalid } }}
           />
         ) : null}
 
@@ -572,9 +641,7 @@ export const PeriodSetEditorDialogUI: React.FC<
             Preview
           </Typography>
           {preview?.error ? (
-            <Typography variant="body2" color="error">
-              {preview.error}
-            </Typography>
+            <StatusMessage variant="error" message={preview.error} />
           ) : preview && preview.periods.length > 0 ? (
             <DataTable
               label="Preview of the periods"

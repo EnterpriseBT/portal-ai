@@ -1,5 +1,6 @@
 import {
   EMPTY_PERIOD_SET_FORM,
+  applyPreset,
   defaultNameTemplate,
   formFieldOf,
   formFromSet,
@@ -18,7 +19,7 @@ import {
   SPRINTS,
 } from "../stories/period-sets-fixtures";
 
-const create = { editing: false, isFiscalYear: false };
+const create = { editing: false, wasFiscalYear: false };
 
 describe("period set form (#1350)", () => {
   it.each([
@@ -31,9 +32,11 @@ describe("period set form (#1350)", () => {
   ])("round-trips $key through the form", (set) => {
     const r = validatePeriodSetForm(formFromSet(set), {
       editing: true,
-      isFiscalYear: set.isFiscalYear,
+      wasFiscalYear: set.isFiscalYear,
     });
     expect(r.success && r.definition).toEqual(set.definition);
+    // An unchanged mark isn't sent.
+    expect(r.success && r.body).not.toHaveProperty("isFiscalYear");
   });
 
   it("derives a key from a name", () => {
@@ -56,6 +59,7 @@ describe("period set form (#1350)", () => {
       {
         ...EMPTY_PERIOD_SET_FORM,
         key: "Bad Key",
+        weeksPattern: "custom",
         periodWeeks: "3",
         kind: "weeks",
       },
@@ -93,10 +97,93 @@ describe("period set form (#1350)", () => {
     const form = { ...formFromSet(FEB_FISCAL_YEAR), monthsPerPeriod: "3" };
     const r = validatePeriodSetForm(form, {
       editing: true,
-      isFiscalYear: true,
+      wasFiscalYear: true,
     });
     expect(r.success).toBe(false);
-    if (!r.success) expect(r.errors.kind).toMatch(/whole years/);
+    if (!r.success) expect(r.errors.isFiscalYear).toMatch(/whole years/);
+    // Unticking it lets the set become quarters, and sends the change.
+    const unmarked = validatePeriodSetForm(
+      { ...form, isFiscalYear: false },
+      { editing: true, wasFiscalYear: true }
+    );
+    expect(unmarked.success && unmarked.body).toMatchObject({
+      isFiscalYear: false,
+    });
+  });
+
+  it("marks a new fiscal year in the create body", () => {
+    const form = applyPreset(
+      EMPTY_PERIOD_SET_FORM,
+      "fiscal_year",
+      "2025-06-01"
+    );
+    const r = validatePeriodSetForm({ ...form, key: "fy" }, create);
+    expect(r.success && r.body).toEqual({
+      key: "fy",
+      name: "Fiscal year",
+      isFiscalYear: true,
+      definition: {
+        kind: "pattern",
+        unit: "months",
+        anchor: { type: "fixed", startMonth: 1, startDay: 1 },
+        monthsPerPeriod: 12,
+        fiscalYearLabel: "end",
+        nameTemplate: "FY{fy}",
+      },
+    });
+  });
+
+  it.each([
+    ["fiscal_quarters", "Fiscal quarters"],
+    ["fiscal_months", "Fiscal months"],
+    ["retail_445", "Retail calendar"],
+    ["sprints", "Sprints"],
+  ] as const)("fills in a valid %s set", (preset, name) => {
+    const form = applyPreset(EMPTY_PERIOD_SET_FORM, preset, "2025-06-01");
+    expect(form.name).toBe(name);
+    expect(form.isFiscalYear).toBe(false);
+    const r = validatePeriodSetForm({ ...form, key: "k" }, create);
+    expect(r.success).toBe(true);
+  });
+
+  it("keeps a typed name when a preset is applied", () => {
+    const form = applyPreset(
+      { ...EMPTY_PERIOD_SET_FORM, name: "Team cadence" },
+      "sprints",
+      "2025-06-01"
+    );
+    expect(form).toMatchObject({
+      name: "Team cadence",
+      kind: "cycle",
+      startDate: "2025-06-01",
+      lengthDays: "14",
+    });
+  });
+
+  it("offers common week patterns and keeps others as custom", () => {
+    expect(formFromSet(RETAIL_445).weeksPattern).toBe("4,4,5");
+    const custom = {
+      ...formFromSet(RETAIL_445),
+      weeksPattern: "custom" as const,
+      periodWeeks: "4,4,5,4,4,5",
+    };
+    const ok = validatePeriodSetForm({ ...custom, key: "retail" }, create);
+    expect(
+      ok.success &&
+        ok.definition.kind === "pattern" &&
+        ok.definition.unit === "weeks"
+        ? ok.definition.periodWeeks
+        : null
+    ).toEqual([4, 4, 5, 4, 4, 5]);
+    expect(
+      formFromSet({
+        ...RETAIL_445,
+        definition: {
+          ...RETAIL_445.definition,
+          periodWeeks: [4, 4, 5, 4, 4, 5],
+        } as typeof RETAIL_445.definition,
+      }).weeksPattern
+    ).toBe("custom");
   });
 
   it("suggests a name template for each shape", () => {
@@ -107,7 +194,7 @@ describe("period set form (#1350)", () => {
       defaultNameTemplate({
         ...EMPTY_PERIOD_SET_FORM,
         kind: "weeks",
-        periodWeeks: "1",
+        weeksPattern: "1",
       })
     ).toBe("FY{fy} W{n}");
     expect(
