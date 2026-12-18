@@ -56,7 +56,39 @@ jest.unstable_mockModule("../api/sdk", () => ({
           error: null,
         }) as Partial<UseMutationResult>,
       data: () => currentDataQuery,
+      // #1248: the Data access dialog, the share line and viewer sources.
+      exposure: () => ({ data: undefined, isLoading: false, error: null }),
+      viewerSources: () => ({
+        data: {
+          sources: [
+            {
+              key: "deals",
+              connectorEntityId: "e-1",
+              entityLabel: "Deals",
+              views: [{ id: "v-1", label: "Big deals" }],
+              chosenViewId: null,
+              effectiveViewId: "v-1",
+            },
+          ],
+        },
+        isLoading: false,
+        error: null,
+      }),
+      chooseViewerSource: () => ({ mutate: jest.fn(), reset: jest.fn() }),
+      previewDefiner: () => ({
+        mutate: jest.fn(),
+        reset: jest.fn(),
+        data: undefined,
+        error: null,
+      }),
+      setDefiner: () => ({
+        mutate: jest.fn(),
+        reset: jest.fn(),
+        isPending: false,
+        error: null,
+      }),
     },
+    groups: { mine: () => ({ mutateAsync: jest.fn() }) },
     // useWidgetRefresh's message-branch endpoint (unused here, but the hook
     // instantiates both).
     portalSql: {
@@ -81,7 +113,12 @@ jest.unstable_mockModule("../api/sdk", () => ({
     curatedViews: { list: () => ({ data: undefined, isLoading: false }) },
   },
   queryKeys: {
-    portalResults: { root: ["portalResults"], get: (id: string) => ["pr", id] },
+    portalResults: {
+      root: ["portalResults"],
+      get: (id: string) => ["pr", id],
+      viewerSources: (id: string) => ["pr", id, "viewerSources"],
+      exposure: (id: string) => ["pr", id, "exposure"],
+    },
     grants: {
       root: ["grants"],
       list: (rt: string, rid: string) => ["grants", rt, rid],
@@ -100,7 +137,7 @@ const mockToast = {
   dismissAll: jest.fn<ToastApi["dismissAll"]>(),
 };
 
-const { render, screen, fireEvent, waitFor, expectNoAxeViolations } =
+const { render, screen, fireEvent, waitFor, within, expectNoAxeViolations } =
   await import("./test-utils");
 const { QueryClient } = await import("@tanstack/react-query");
 const { ToastContext } = await import("../utils/toast.context");
@@ -589,7 +626,10 @@ describe("PinnedResultDetailUI", () => {
 // the SDK mutation, so both paths need container-level coverage.
 
 describe("PinnedResultDetailView container — live data (#640)", () => {
-  const sharedPin = (viewerIsDefiner = false) => ({
+  const sharedPin = (
+    viewerIsDefiner = false,
+    extra: Record<string, unknown> = {}
+  ) => ({
     data: {
       portalResult: {
         ...makePinnedResult({
@@ -604,9 +644,17 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
             },
           },
         }),
+        mode: "user",
         definer: { id: "user-9", displayName: "Ada Lovelace" },
         viewerIsDefiner,
-        capabilities: { read: true, write: false, delete: false, share: false },
+        capabilities: {
+          read: true,
+          write: false,
+          delete: false,
+          share: false,
+          publish: false,
+        },
+        ...extra,
       },
     },
     isLoading: false,
@@ -628,16 +676,81 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
   it("names the definer for a sharee", async () => {
     currentGetQuery = sharedPin();
     renderView();
-    expect(
-      await screen.findByText("As Ada Lovelace sees it")
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("pin-access-label")).toHaveTextContent(
+      "Ada Lovelace's"
+    );
   });
 
   it("doesn't name the definer to the definer", async () => {
     currentGetQuery = sharedPin(true);
     renderView();
     await screen.findByTestId("result-content");
-    expect(screen.queryByText(/sees it/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pin-access-label")).toBeNull();
+  });
+
+  // #1248
+  const ALL_CAPS = {
+    read: true,
+    write: true,
+    delete: true,
+    share: true,
+    publish: true,
+  };
+
+  it("offers Data access only to a caller who may change it", async () => {
+    currentGetQuery = sharedPin();
+    const { unmount } = renderView();
+    await screen.findByTestId("result-content");
+    // With every action hidden there's no menu to open at all.
+    const more = screen.queryByRole("button", { name: /More actions/i });
+    if (more) fireEvent.click(more);
+    expect(screen.queryByRole("menuitem", { name: "Data access" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Data access" })).toBeNull();
+    unmount();
+    currentGetQuery = sharedPin(false, { capabilities: ALL_CAPS });
+    renderView();
+    await screen.findByTestId("result-content");
+    fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Data access" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Data access" })
+    ).toBeInTheDocument();
+  });
+
+  it("warns that a deleted group shows no data, and lets a publisher choose another access", async () => {
+    currentGetQuery = sharedPin(false, {
+      mode: "group",
+      definer: { id: "g-1", displayName: "", deleted: true },
+      capabilities: ALL_CAPS,
+    });
+    currentDataQuery = {
+      ...idleDataQuery(),
+      error: { code: "PORTAL_RESULT_DEFINER_GROUP_DELETED", message: "x" },
+    };
+    renderView();
+    expect(await screen.findByTestId("pin-access-label")).toHaveTextContent(
+      "A deleted group (no data)"
+    );
+    fireEvent.click(
+      within(screen.getByTestId("pinned-definer-group-deleted")).getByRole(
+        "button",
+        { name: "Choose access" }
+      )
+    );
+    expect(
+      await screen.findByRole("dialog", { name: "Data access" })
+    ).toBeInTheDocument();
+  });
+
+  it("shows a reader the sources of a pin that runs as each viewer", async () => {
+    currentGetQuery = sharedPin(true, { mode: "viewer", definer: undefined });
+    renderView();
+    expect(await screen.findByTestId("pin-access-label")).toHaveTextContent(
+      "Each viewer"
+    );
+    expect(screen.getByTestId("viewer-source-deals")).toHaveTextContent(
+      "Big deals"
+    );
   });
 
   it("shows a neutral notice, and no definer, when the data is unavailable", async () => {
@@ -650,7 +763,7 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     expect(
       await screen.findByTestId("pinned-data-unavailable")
     ).toHaveTextContent("This pin's data isn't available.");
-    expect(screen.queryByText(/sees it/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pin-access-label")).toBeNull();
   });
 
   it("tells a caller who manages the pin why, in the server's words", async () => {

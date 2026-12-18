@@ -295,6 +295,8 @@ Sequencing rationale:
 
 **Done when:** publish, unpublish and viewer mode work from the pin page with a preview, and the share dialog says what it exposes.
 
+> **Amended in slice 8b.** The group picker needed an endpoint: `GET /api/groups/mine?q=&limit=` lists the caller's own live groups in the org by name (`/api/groups` needs custom RBAC authoring, and the share grantee search lists every group the caller can read, not only theirs). The Data access dialog mounts only while open. A preview that fails holds Confirm ("The preview didn't load") rather than loading forever. A deleted group's notice carries a "Choose access" action for a caller who can change it. The share line counts per source; a count that ran out of time reads "more rows than could be counted quickly" rather than "about N".
+
 ---
 
 ## Slice 9 — Docs

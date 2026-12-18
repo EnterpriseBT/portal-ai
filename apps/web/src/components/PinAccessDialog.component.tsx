@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import Box from "@mui/material/Box";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
@@ -9,6 +9,7 @@ import FormLabel from "@mui/material/FormLabel";
 import Radio from "@mui/material/Radio";
 import MuiRadioGroup from "@mui/material/RadioGroup";
 import type {
+  PortalResultGetResponsePayload,
   PinDefinerChangeBody,
   PinDefinerPreviewSide,
 } from "@portalai/core/contracts";
@@ -27,7 +28,8 @@ import type { ActionGate, SelectOption } from "@portalai/core/ui";
 import { FormAlert } from "./FormAlert.component";
 import { PinAccessChipUI } from "./PinAccessChip.component";
 import { PinDefinerPreviewDiffUI } from "./PinDefinerPreviewDiff.component";
-import type { ServerError } from "../utils/api.util";
+import { sdk, queryKeys } from "../api/sdk";
+import { toServerError, type ServerError } from "../utils/api.util";
 import { accessIcon, accessName } from "../utils/pin-access.util";
 
 /** The access a caller may choose, before it's confirmed. */
@@ -192,16 +194,20 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
   // about the readers who can.
   const showsNothing =
     choice !== "viewer" && preview?.after?.kind === "unavailable";
+  // A preview that failed says so in the alert below, not as a spinner.
+  const previewFailed = loading && serverError != null && !isPending;
   const confirmGate: ActionGate = isPending
     ? pendingGate(true, "Saving…")
-    : loading
-      ? { kind: "disable", reason: "Loading the preview" }
-      : showsNothing
-        ? {
-            kind: "disable",
-            reason: "With this access, the pin would show no data",
-          }
-        : { kind: "allow" };
+    : previewFailed
+      ? { kind: "disable", reason: "The preview didn't load" }
+      : loading
+        ? { kind: "disable", reason: "Loading the preview" }
+        : showsNothing
+          ? {
+              kind: "disable",
+              reason: "With this access, the pin would show no data",
+            }
+          : { kind: "allow" };
 
   const review = () => {
     if (reviewGate.kind !== "allow" || !target) return;
@@ -299,12 +305,14 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
                 ? "Each reader will see only the data they can read. Below is what you would see."
                 : `Everyone who can read this pin will see its data as ${group?.label ?? "you"} ${choice === "group" ? "sees" : "see"} it.`}
             </Typography>
-            <PinDefinerPreviewDiffUI
-              now={preview?.before ?? null}
-              after={preview?.after ?? null}
-              toEachViewer={choice === "viewer"}
-              newName={choice === "group" ? (group?.label ?? "") : "you"}
-            />
+            {!previewFailed && (
+              <PinDefinerPreviewDiffUI
+                now={preview?.before ?? null}
+                after={preview?.after ?? null}
+                toEachViewer={choice === "viewer"}
+                newName={choice === "group" ? (group?.label ?? "") : "you"}
+              />
+            )}
           </>
         ) : (
           <>
@@ -412,5 +420,94 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
         <FormAlert serverError={serverError ?? null} />
       </Stack>
     </Modal>
+  );
+};
+
+// ── Container ────────────────────────────────────────────────────────────
+
+export interface PinAccessDialogProps {
+  open: boolean;
+  onClose: () => void;
+  /** The pin, as `GET /:id` returns it. */
+  result: PortalResultGetResponsePayload["portalResult"];
+}
+
+/**
+ * #1248: wires `PinAccessDialogUI` to the pin: the caller's groups, the
+ * before-and-after preview, and saving the change. A save that succeeds
+ * closes the dialog and refreshes every pin query (the data, labels and
+ * capabilities all change with the access).
+ */
+export const PinAccessDialog: React.FC<PinAccessDialogProps> = ({
+  open,
+  onClose,
+  result,
+}) => {
+  const { mutateAsync: searchMine } = sdk.groups.mine();
+  const previewMutation = sdk.portalResults.previewDefiner(result.id);
+  const saveMutation = sdk.portalResults.setDefiner(result.id);
+  const [previewOf, setPreviewOf] = useState<string | null>(null);
+
+  const searchGroups = useCallback(
+    async (q: string): Promise<SelectOption[]> =>
+      (await searchMine({ q })).groups.map((g) => ({
+        value: g.id,
+        label: g.name,
+      })),
+    [searchMine]
+  );
+
+  const handleClose = () => {
+    previewMutation.reset();
+    saveMutation.reset();
+    setPreviewOf(null);
+    onClose();
+  };
+
+  const handleReview = (target: PinDefinerChangeBody) => {
+    saveMutation.reset();
+    previewMutation.reset();
+    setPreviewOf(JSON.stringify(target));
+    previewMutation.mutate(target);
+  };
+
+  const handleConfirm = (target: PinDefinerChangeBody) => {
+    saveMutation.mutate(target, {
+      invalidate: [queryKeys.portalResults.root],
+      toast: { success: "Data access changed" },
+      onSuccess: handleClose,
+    });
+  };
+
+  const preview = previewOf
+    ? {
+        before: previewMutation.data?.before ?? null,
+        after: previewMutation.data?.after ?? null,
+      }
+    : null;
+
+  return (
+    <PinAccessDialogUI
+      open={open}
+      onClose={handleClose}
+      mode={result.mode}
+      definerName={result.definer?.displayName ?? null}
+      viewerIsDefiner={result.viewerIsDefiner}
+      definerGroupId={
+        result.mode === "group" ? (result.definer?.id ?? null) : null
+      }
+      groupDeleted={result.definer?.deleted === true}
+      canPublish={result.capabilities.publish}
+      canWrite={result.capabilities.write}
+      onSearchGroups={searchGroups}
+      onReview={handleReview}
+      preview={preview}
+      onConfirm={handleConfirm}
+      isPending={saveMutation.isPending}
+      serverError={
+        toServerError(saveMutation.error) ??
+        toServerError(previewMutation.error)
+      }
+    />
   );
 };

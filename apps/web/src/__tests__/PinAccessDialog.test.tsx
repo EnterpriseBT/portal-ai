@@ -346,4 +346,27 @@ describe("PinAccessDialogUI (#1248)", () => {
       /Each reader who can will see theirs/
     );
   });
+
+  it("holds Confirm with a reason when the preview fails, instead of loading forever", async () => {
+    const p = props();
+    const { rerender } = render(<PinAccessDialogUI {...p} />);
+    await toReview();
+    rerender(
+      <PinAccessDialogUI
+        {...p}
+        preview={{ before: null, after: null }}
+        serverError={{
+          message: "Couldn't read this pin's sources.",
+          code: "PORTAL_RESULT_SOURCES_UNRESOLVED",
+        }}
+      />
+    );
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Couldn't read this pin's sources."
+    );
+    const confirm = screen.getByRole("button", { name: "Confirm" });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).toHaveAccessibleDescription("The preview didn't load");
+  });
 });

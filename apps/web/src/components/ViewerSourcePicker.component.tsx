@@ -1,9 +1,11 @@
-import React, { useId } from "react";
+import React, { useId, useState } from "react";
 
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
 import type { PinViewerSourceState } from "@portalai/core/contracts";
 import { Icon, IconName, Select, Stack, Typography } from "@portalai/core/ui";
+
+import { sdk, queryKeys } from "../api/sdk";
 
 export interface ViewerSourcePickerUIProps {
   /** Each source of the pin, with the caller's views of it. */
@@ -106,5 +108,48 @@ export const ViewerSourcePickerUI: React.FC<ViewerSourcePickerUIProps> = ({
         })}
       </Box>
     </Stack>
+  );
+};
+
+// ── Container ────────────────────────────────────────────────────────────
+
+export interface ViewerSourcePickerProps {
+  /** A pin that runs as each viewer. */
+  pinId: string;
+}
+
+/**
+ * #1248: the caller's sources for a pin that runs as each viewer, and
+ * saving their choice of view for one. A choice changes what the pin shows
+ * them, so it refreshes every pin query; a failure raises a toast, since
+ * there's no dialog to hold it.
+ */
+export const ViewerSourcePicker: React.FC<ViewerSourcePickerProps> = ({
+  pinId,
+}) => {
+  const sourcesQuery = sdk.portalResults.viewerSources(pinId);
+  const chooseMutation = sdk.portalResults.chooseViewerSource(pinId);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
+
+  const handleChoose = (key: string, curatedViewId: string) => {
+    setPendingKey(key);
+    chooseMutation.mutate(
+      { key, curatedViewId },
+      {
+        invalidate: [queryKeys.portalResults.root],
+        toast: { error: "Couldn't change the view this pin reads." },
+        onSettled: () => setPendingKey(null),
+      }
+    );
+  };
+
+  const sources = sourcesQuery.data?.sources ?? [];
+  if (sources.length === 0) return null;
+  return (
+    <ViewerSourcePickerUI
+      sources={sources}
+      onChoose={handleChoose}
+      pendingKey={pendingKey}
+    />
   );
 };

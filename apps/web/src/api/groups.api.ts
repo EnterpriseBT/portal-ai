@@ -4,8 +4,10 @@ import type {
   GroupListResponse,
   GroupMembersSetRequest,
   GroupMembersResponse,
+  MyGroupsResponse,
 } from "@portalai/core/contracts";
 import { useAuthQuery, useAuthMutation } from "../utils/api.util";
+import { buildUrl } from "../utils/url.util";
 import { queryKeys } from "./keys";
 import type { QueryOptions } from "./types";
 
@@ -21,6 +23,15 @@ export const groups = {
       undefined,
       options
     ),
+
+  /** #1248: the groups the caller belongs to, matched by name: the groups
+   *  they may publish a pin as. Needs only org membership. */
+  mine: () =>
+    useAuthMutation<MyGroupsResponse, { q: string }>({
+      url: (v) => buildUrl("/api/groups/mine", v.q ? { q: v.q } : {}),
+      method: "GET",
+      body: () => undefined,
+    }),
 
   /** A group's member ids (#637) — fetched only when the editor opens one group
    *  (never on the list). Gated by the normal members-read permission. */

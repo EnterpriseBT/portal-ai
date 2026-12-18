@@ -19,6 +19,9 @@ export interface PinnedResultContentUIProps {
   /** The server's wording for the refusal, which knows whether the viewer is
    *  the definer. Used for "access-lost"; the others keep the built-in text. */
   dataRefusalMessage?: string | null;
+  /** #1248: an action beside a refusal (the pin page's "Choose access" on
+   *  a pin whose group was deleted). */
+  refusalAction?: React.ReactNode;
   /** #1138: where a text pin's markdown headings start (default h2). */
   headingBase?: MarkdownHeadingBase;
 }
@@ -32,12 +35,17 @@ export const PinnedResultContentUI: React.FC<PinnedResultContentUIProps> = ({
   result,
   dataRefusal = null,
   dataRefusalMessage = null,
+  refusalAction,
   headingBase,
 }) => {
   const refusal = dataRefusal ? REFUSAL_NOTICES[dataRefusal] : null;
   if (refusal) {
     return (
-      <Alert severity={refusal.severity} data-testid={refusal.testId}>
+      <Alert
+        severity={refusal.severity}
+        data-testid={refusal.testId}
+        action={refusalAction}
+      >
         {(dataRefusal === "access-lost" && dataRefusalMessage) || refusal.text}
       </Alert>
     );

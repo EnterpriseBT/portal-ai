@@ -419,4 +419,22 @@ describe("ShareDialogUI (#621)", () => {
       expect(onShare).toHaveBeenCalledWith({ type: "team" }, "read", ["v-2"]);
     });
   });
+
+  // #1248
+  it("says what sharing a pin exposes, and nothing without it", async () => {
+    const { unmount } = render(
+      <ShareDialogUI
+        {...baseProps}
+        exposure="Everyone you share this pin with sees its data as you see it: 3 rows and 2 columns of Deals."
+      />
+    );
+    expect(await screen.findByTestId("share-exposure")).toHaveTextContent(
+      "3 rows and 2 columns of Deals"
+    );
+    await expectNoAxeViolations(await screen.findByRole("dialog"));
+    unmount();
+    render(<ShareDialogUI {...baseProps} />);
+    await screen.findByRole("dialog");
+    expect(screen.queryByTestId("share-exposure")).toBeNull();
+  });
 });

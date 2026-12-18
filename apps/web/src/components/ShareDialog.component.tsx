@@ -31,6 +31,7 @@ import { useToast } from "../utils/toast.context";
 import { FormAlert } from "./FormAlert.component";
 import { toServerError, type ServerError } from "../utils/api.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
+import { exposureLine } from "../utils/pin-exposure.util";
 
 /** The picker's value for a grantee: `team`, or `<kind>:<id>`. */
 const granteeValue = (g: ShareGrantee): string => {
@@ -99,6 +100,9 @@ export interface ShareDialogUIProps {
     selectedViewIds: string[]
   ) => void;
   onRevoke: (id: string) => void;
+  /** #1248: what sharing a pin exposes ("Everyone you share this pin with
+   *  sees its data as Finance analysts sees it: …"). */
+  exposure?: string | null;
   isPending?: boolean;
   serverError: ServerError | null;
 }
@@ -113,6 +117,7 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
   attachedViews,
   onShare,
   onRevoke,
+  exposure = null,
   isPending = false,
   serverError,
 }) => {
@@ -234,6 +239,15 @@ export const ShareDialogUI: React.FC<ShareDialogUIProps> = ({
       }
     >
       <Stack spacing={2.5} sx={{ pt: 1 }}>
+        {exposure && (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            data-testid="share-exposure"
+          >
+            {exposure}
+          </Typography>
+        )}
         <Stack direction="row" spacing={1.5}>
           <AsyncSearchableSelect
             inputRef={granteeRef}
@@ -359,6 +373,10 @@ export interface ShareDialogProps {
   resourceType: "station" | "pin" | "curated_view";
   resourceId: string;
   resourceLabel: string;
+  /** #1248: a data pin's access, named as "as <name> sees it" reads (a
+   *  person's or group's name, or "you"). Given, the dialog says what
+   *  sharing the pin exposes. */
+  pinAccessName?: string;
 }
 
 /**
@@ -374,8 +392,13 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({
   resourceType,
   resourceId,
   resourceLabel,
+  pinAccessName,
 }) => {
   const { mutateAsync: searchGranteesMutate } = sdk.grants.grantees();
+  // #1248: what sharing a data pin exposes, counted as its access.
+  const exposureQuery = sdk.portalResults.exposure(resourceId, {
+    enabled: open && resourceType === "pin" && pinAccessName !== undefined,
+  });
   // Stable (mutateAsync is), so the picker doesn't re-run its search.
   const searchGrantees = useCallback(
     async (q: string) => (await searchGranteesMutate({ q })).options,
@@ -476,6 +499,11 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({
       attachedViews={attachedViews}
       onShare={handleShare}
       onRevoke={handleRevoke}
+      exposure={
+        pinAccessName === undefined
+          ? null
+          : exposureLine(exposureQuery.data, pinAccessName)
+      }
       isPending={share.isPending || revoke.isPending}
       serverError={toServerError(share.error)}
     />
