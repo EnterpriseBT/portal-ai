@@ -20,10 +20,11 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, linking
 
 ### Fixtures
 
-The `e2e-fixture` org (`npm run --workspace @portalai/e2e e2e:seed`) has the demo **Customers** entity (152 West, 93 Midwest, 64 Northeast, 91 South rows) and the Playground station. Build the rest as the **owner**, labelled `smoke-1248` so it's easy to clean up:
+The `e2e-fixture` org (`npm run --workspace @portalai/e2e e2e:seed`) has the Playground station but no demo dataset. Build the rest as the **owner**, labelled `smoke-1248` so it's easy to clean up:
 
 | Alias | What | How |
 |---|---|---|
+| **Customers** | Upload `apps/api/fixtures/demo/customers.csv` (500 rows: 152 West, 93 Midwest, 64 Northeast, 91 South) as a CSV connector named "smoke-1248 customers"; its entity is "Customers" with a `region` column | Connectors → Add → File upload |
 | **West view** | View "smoke-1248 West customers" on Customers, filtered to `region = West`, every column | Customers page → Create view |
 | **All view** | View "smoke-1248 All customers" on Customers, no filter, every column | Customers page → Create view |
 | Station | Attach both views to the **Playground** station | Station page → Views |
@@ -35,7 +36,7 @@ The `e2e-fixture` org (`npm run --workspace @portalai/e2e e2e:seed`) has the dem
 ### Reset between runs
 
 - [ ] Set **Region pin** back to "Mine" from its Data access dialog. Restore any group you deleted (§5) by recreating it as above.
-- [ ] Clean-up at the end: unpin the `smoke-1248` pins, delete both groups and both views.
+- [ ] Clean-up at the end: unpin the `smoke-1248` pins, delete both groups, both views and the "smoke-1248 customers" connector.
 
 ---
 
