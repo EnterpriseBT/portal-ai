@@ -1,0 +1,394 @@
+import React, { useEffect, useId, useRef, useState } from "react";
+
+import Box from "@mui/material/Box";
+import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import FormHelperText from "@mui/material/FormHelperText";
+import FormLabel from "@mui/material/FormLabel";
+import Radio from "@mui/material/Radio";
+import MuiRadioGroup from "@mui/material/RadioGroup";
+import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
+import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import type {
+  PinDefinerChangeBody,
+  PinDefinerPreviewSide,
+} from "@portalai/core/contracts";
+import type { PinDefinerPrincipalType } from "@portalai/core/models";
+import {
+  AsyncSearchableSelect,
+  GatedButton,
+  Modal,
+  pendingGate,
+  Stack,
+  Typography,
+  visuallyHidden,
+} from "@portalai/core/ui";
+import type { ActionGate, SelectOption } from "@portalai/core/ui";
+
+import { FormAlert } from "./FormAlert.component";
+import { PinDefinerPreviewSideUI } from "./PinDefinerPreviewSide.component";
+import type { ServerError } from "../utils/api.util";
+
+/** The access a caller may choose, before it's confirmed. */
+type Choice = PinDefinerChangeBody["type"];
+
+export interface PinAccessDialogUIProps {
+  open: boolean;
+  onClose: () => void;
+  /** Whose access the pin runs with now. */
+  mode: PinDefinerPrincipalType;
+  /** The person or group it runs as; null in viewer mode. */
+  definerName: string | null;
+  /** The pin runs as the caller themselves. */
+  viewerIsDefiner: boolean;
+  /** The id of the group it runs as, so choosing it again changes nothing. */
+  definerGroupId?: string | null;
+  /** The group it runs as was deleted. */
+  groupDeleted?: boolean;
+  /** `publish` on the pin: run it as the caller or a group they're in. */
+  canPublish: boolean;
+  /** `write` on the pin: run it as each viewer. */
+  canWrite: boolean;
+  /** Why each viewer can't be chosen, when it can't. */
+  viewerUnavailableReason?: string | null;
+  /** Searches the groups the caller belongs to. */
+  onSearchGroups: (query: string) => Promise<SelectOption[]>;
+  /** Asks for the before-and-after sample of a change. */
+  onReview: (target: PinDefinerChangeBody) => void;
+  /** The sample, once asked for: each side null while it loads. */
+  preview: {
+    before: PinDefinerPreviewSide | null;
+    after: PinDefinerPreviewSide | null;
+  } | null;
+  /** Saves the reviewed change. */
+  onConfirm: (target: PinDefinerChangeBody) => void;
+  isPending?: boolean;
+  serverError?: ServerError | null;
+}
+
+const OPTIONS: Array<{
+  value: Choice;
+  label: string;
+  help: string;
+  icon: React.ReactNode;
+}> = [
+  {
+    value: "user",
+    label: "Mine",
+    help: "Readers see the data as you see it.",
+    icon: <PersonOutlineIcon aria-hidden fontSize="small" />,
+  },
+  {
+    value: "group",
+    label: "A group",
+    help: "Readers see the data as a group you belong to sees it.",
+    icon: <GroupsOutlinedIcon aria-hidden fontSize="small" />,
+  },
+  {
+    value: "viewer",
+    label: "Each viewer",
+    help: "Each reader sees only the data they can read themselves.",
+    icon: <VisibilityOutlinedIcon aria-hidden fontSize="small" />,
+  },
+];
+
+/** How the pin runs now, in a line. */
+function currentLine(
+  props: Pick<
+    PinAccessDialogUIProps,
+    "mode" | "definerName" | "viewerIsDefiner" | "groupDeleted"
+  >
+): string {
+  if (props.mode === "viewer") return "Now: each viewer's own access.";
+  if (props.mode === "group") {
+    return props.groupDeleted
+      ? "Now: a group that was deleted, so it shows no data."
+      : `Now: published as ${props.definerName}.`;
+  }
+  return props.viewerIsDefiner
+    ? "Now: your access."
+    : `Now: ${props.definerName}'s access.`;
+}
+
+/**
+ * #1248: whose access a pin's data runs with: the caller's, a group's they
+ * belong to, or each reader's own. Opened from the pin's Data access
+ * action, only for a caller who may change it. Step one stages a choice;
+ * Review shows a sample of the data before and after; Confirm saves it.
+ * Without `publish` the Mine and A group choices are hidden, and without
+ * `write` Each viewer is.
+ */
+export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
+  open,
+  onClose,
+  mode,
+  definerName,
+  viewerIsDefiner,
+  definerGroupId = null,
+  groupDeleted = false,
+  canPublish,
+  canWrite,
+  viewerUnavailableReason = null,
+  onSearchGroups,
+  onReview,
+  preview,
+  onConfirm,
+  isPending = false,
+  serverError,
+}) => {
+  const ids = useId();
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [group, setGroup] = useState<SelectOption | null>(null);
+  const [reviewing, setReviewing] = useState(false);
+  // The picker reports only an id; the labels it was offered name it.
+  const offered = useRef(new Map<string, SelectOption>());
+  const firstRadio = useRef<HTMLInputElement>(null);
+
+  // Each opening starts from the choice step (reset during render, when
+  // `open` turns true, rather than in an effect).
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setChoice(null);
+      setGroup(null);
+      setReviewing(false);
+    }
+  }
+  useEffect(() => {
+    if (!open) return;
+    const timer = setTimeout(() => firstRadio.current?.focus(), 50);
+    return () => clearTimeout(timer);
+  }, [open]);
+
+  const options = OPTIONS.filter((o) =>
+    o.value === "viewer" ? canWrite : canPublish
+  );
+
+  const target: PinDefinerChangeBody | null =
+    choice === "group"
+      ? group
+        ? { type: "group", groupId: String(group.value) }
+        : null
+      : choice
+        ? { type: choice }
+        : null;
+  const targetName =
+    choice === "group"
+      ? (group?.label ?? "")
+      : choice === "user"
+        ? "you"
+        : "each viewer";
+
+  const unchanged =
+    (choice === "user" && mode === "user" && viewerIsDefiner) ||
+    (choice === "group" &&
+      mode === "group" &&
+      !groupDeleted &&
+      group?.value === definerGroupId) ||
+    (choice === "viewer" && mode === "viewer");
+
+  const reviewGate: ActionGate = !choice
+    ? { kind: "disable", reason: "Choose whose access to use" }
+    : !target
+      ? { kind: "disable", reason: "Choose a group" }
+      : unchanged
+        ? { kind: "disable", reason: "This pin already runs this way" }
+        : { kind: "allow" };
+
+  const loading = !preview || preview.before === null || preview.after === null;
+  const confirmGate: ActionGate = isPending
+    ? pendingGate(true, "Saving…")
+    : loading
+      ? { kind: "disable", reason: "Loading the preview" }
+      : { kind: "allow" };
+
+  const review = () => {
+    if (reviewGate.kind !== "allow" || !target) return;
+    setReviewing(true);
+    onReview(target);
+  };
+  const confirm = () => {
+    if (confirmGate.kind !== "allow" || !target) return;
+    onConfirm(target);
+  };
+
+  const selected = options.find((o) => o.value === choice);
+  const viewerDisabled = viewerUnavailableReason != null;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Data access"
+      maxWidth={reviewing ? "lg" : "sm"}
+      fullWidth
+      onSubmit={reviewing ? confirm : review}
+      submitDisabled={
+        reviewing ? confirmGate.kind !== "allow" : reviewGate.kind !== "allow"
+      }
+      pending={isPending}
+      actions={
+        <Stack direction="row" spacing={1}>
+          {reviewing ? (
+            <GatedButton
+              type="button"
+              variant="outlined"
+              onClick={() => setReviewing(false)}
+              gate={pendingGate(isPending, "Wait for this to finish")}
+            >
+              Back
+            </GatedButton>
+          ) : (
+            <GatedButton
+              type="button"
+              variant="outlined"
+              onClick={onClose}
+              gate={pendingGate(isPending, "Wait for this to finish")}
+            >
+              Cancel
+            </GatedButton>
+          )}
+          {reviewing ? (
+            <GatedButton
+              type="button"
+              variant="contained"
+              onClick={confirm}
+              gate={confirmGate}
+              data-testid="pin-access-confirm"
+            >
+              {isPending ? "Saving…" : "Confirm"}
+            </GatedButton>
+          ) : (
+            <GatedButton
+              type="button"
+              variant="contained"
+              onClick={review}
+              gate={reviewGate}
+              data-testid="pin-access-review"
+            >
+              Review
+            </GatedButton>
+          )}
+        </Stack>
+      }
+    >
+      <Stack spacing={2} sx={{ pt: 1 }}>
+        {reviewing ? (
+          <>
+            <Typography variant="body2">
+              Everyone who can read this pin will see its data as{" "}
+              <strong>{targetName}</strong>{" "}
+              {choice === "viewer" ? "can read it" : "sees it"}. Here is a
+              sample of each.
+            </Typography>
+            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+              <PinDefinerPreviewSideUI
+                heading="Now"
+                side={preview?.before ?? null}
+              />
+              <PinDefinerPreviewSideUI
+                heading={`After, as ${targetName}`}
+                side={preview?.after ?? null}
+              />
+            </Stack>
+          </>
+        ) : (
+          <>
+            <Typography variant="body2" data-testid="pin-access-current">
+              {currentLine({
+                mode,
+                definerName,
+                viewerIsDefiner,
+                groupDeleted,
+              })}
+            </Typography>
+            <FormControl component="fieldset">
+              <FormLabel component="legend" id={`${ids}-legend`}>
+                Whose access does this pin run with?
+              </FormLabel>
+              <MuiRadioGroup
+                row
+                aria-labelledby={`${ids}-legend`}
+                value={choice ?? ""}
+                onChange={(event) => setChoice(event.target.value as Choice)}
+              >
+                {options.map((option, index) => {
+                  const disabled = option.value === "viewer" && viewerDisabled;
+                  const helpId = `${ids}-${option.value}-help`;
+                  return (
+                    <FormControlLabel
+                      key={option.value}
+                      value={option.value}
+                      disabled={disabled}
+                      control={
+                        <Radio
+                          inputRef={index === 0 ? firstRadio : undefined}
+                          slotProps={{
+                            input: { "aria-describedby": helpId },
+                          }}
+                        />
+                      }
+                      label={
+                        <Stack
+                          direction="row"
+                          spacing={0.75}
+                          alignItems="center"
+                        >
+                          {option.icon}
+                          <span>{option.label}</span>
+                        </Stack>
+                      }
+                    />
+                  );
+                })}
+              </MuiRadioGroup>
+              {/* Each choice's explanation, for its description. */}
+              {options.map((option) => (
+                <Box
+                  component="span"
+                  key={option.value}
+                  id={`${ids}-${option.value}-help`}
+                  sx={visuallyHidden}
+                >
+                  {option.value === "viewer" && viewerDisabled
+                    ? viewerUnavailableReason
+                    : option.help}
+                </Box>
+              ))}
+              {selected && (
+                <FormHelperText data-testid="pin-access-help">
+                  {selected.help}
+                </FormHelperText>
+              )}
+              {viewerDisabled && canWrite && (
+                <FormHelperText>{viewerUnavailableReason}</FormHelperText>
+              )}
+            </FormControl>
+            {choice === "group" && (
+              <AsyncSearchableSelect
+                label="Group"
+                placeholder="Search your groups"
+                value={group ? String(group.value) : null}
+                onChange={(id) =>
+                  setGroup(id ? (offered.current.get(id) ?? null) : null)
+                }
+                onSearch={async (query) => {
+                  const found = await onSearchGroups(query);
+                  for (const option of found) {
+                    offered.current.set(String(option.value), option);
+                  }
+                  return found;
+                }}
+                noOptionsText="No groups you belong to match"
+                fullWidth
+              />
+            )}
+          </>
+        )}
+        <FormAlert serverError={serverError ?? null} />
+      </Stack>
+    </Modal>
+  );
+};
