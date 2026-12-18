@@ -82,6 +82,8 @@ export * from "./portal-message.model.js";
 
 /** Portal result model schema & type */
 export * from "./portal-result.model.js";
+/** #1248: a viewer's chosen source for a pin that runs as each viewer */
+export * from "./pin-viewer-source.model.js";
 
 /** Station toolpack join model schema & type */
 export * from "./station-toolpack.model.js";

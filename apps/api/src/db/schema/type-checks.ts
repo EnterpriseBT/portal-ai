@@ -45,6 +45,7 @@ import type {
   Portal,
   PortalMessage,
   PortalResult,
+  PinViewerSource,
   StationToolpack,
   OrganizationToolpack,
   OrganizationAiModel,
@@ -88,6 +89,7 @@ import type {
   PortalSelect,
   PortalMessageSelect,
   PortalResultSelect,
+  PinViewerSourceSelect,
   StationToolpackSelect,
   OrganizationToolpackSelect,
   OrganizationAiModelSelect,
@@ -132,6 +134,7 @@ import type { stationViews } from "./station-views.table.js";
 import type { portals } from "./portals.table.js";
 import type { portalMessages } from "./portal-messages.table.js";
 import type { portalResults } from "./portal-results.table.js";
+import type { pinViewerSources } from "./pin-viewer-sources.table.js";
 import type { stationToolpacks } from "./station-toolpacks.table.js";
 import type { organizationToolpacks } from "./organization-toolpacks.table.js";
 import type { organizationAiModels } from "./organization-ai-models.table.js";
@@ -1031,3 +1034,24 @@ const _userGroupModelToDrizzle: _UserGroupModelToDrizzle = true;
 type _UserGroupInferredRow = InferSelectModel<typeof userGroup>;
 type _UserGroupInferredToModel = IsAssignable<_UserGroupInferredRow, UserGroup>;
 const _userGroupInferredToModel: _UserGroupInferredToModel = true;
+
+// ── PinViewerSource (#1248) ───────────────────────────────────────────
+
+type _PinViewerSrcDrizzleToModel = IsAssignable<
+  PinViewerSourceSelect,
+  PinViewerSource
+>;
+const _pinViewerSrcDrizzleToModel: _PinViewerSrcDrizzleToModel = true;
+
+type _PinViewerSrcModelToDrizzle = IsAssignable<
+  PinViewerSource,
+  PinViewerSourceSelect
+>;
+const _pinViewerSrcModelToDrizzle: _PinViewerSrcModelToDrizzle = true;
+
+type _PinViewerSrcInferredRow = InferSelectModel<typeof pinViewerSources>;
+type _PinViewerSrcInferredToModel = IsAssignable<
+  _PinViewerSrcInferredRow,
+  PinViewerSource
+>;
+const _pinViewerSrcInferredToModel: _PinViewerSrcInferredToModel = true;

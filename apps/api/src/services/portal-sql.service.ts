@@ -148,6 +148,64 @@ function pushTempView(
   views.push(`CREATE TEMP VIEW ${quotedName} AS\n${selectBody}`);
 }
 
+/**
+ * #1248: whose access a SQL session is built with. A `user` is a signed-in
+ * caller (every surface before #1248); a `group` is a pin that runs as a
+ * group, evaluated with the group's own access and no person present.
+ */
+export type SessionPrincipal =
+  | { type: "user"; userId: string }
+  | { type: "group"; groupId: string };
+
+/** #1248: a user principal, the common case. */
+export const userPrincipal = (userId: string): SessionPrincipal => ({
+  type: "user",
+  userId,
+});
+
+/** #1248: a principal as a stable string, for memo, handle and scope keys. */
+export const principalKey = (p: SessionPrincipal): string =>
+  p.type === "user" ? `user:${p.userId}` : `group:${p.groupId}`;
+
+/** #1248: per-session choices beyond the principal. */
+export interface SessionOptions {
+  /**
+   * Viewer mode: serve a view the principal reads under a key the pin's SQL
+   * names. An alias replaces the station view with that key and never adds
+   * one: an unreadable alias drops the key from the session.
+   */
+  aliases?: ReadonlyArray<{ key: string; curatedViewId: string }>;
+}
+
+/** The alias part of a session key: empty with no aliases, order-free. */
+const aliasHash = (opts?: SessionOptions): string => {
+  const aliases = opts?.aliases ?? [];
+  if (!aliases.length) return "";
+  const canonical = aliases
+    .map((a) => `${a.key}=${a.curatedViewId}`)
+    .sort()
+    .join(",");
+  return `:a${createHash("sha256").update(canonical).digest("hex").slice(0, 16)}`;
+};
+
+/**
+ * #1248: whose access and which aliases a session runs with, as one stable
+ * string. Two executions with the same key build the same session, so a
+ * handle, a tile scope or a cache entry keyed by it can't serve one
+ * execution's rows to another.
+ */
+export const sessionExecutionKey = (
+  principal: SessionPrincipal,
+  opts?: SessionOptions
+): string => `${principalKey(principal)}${aliasHash(opts)}`;
+
+/** #1248: whose access a SQL call runs with when it isn't the caller's own,
+ *  carried by the helpers between a pin read and `runSqlQuery`. */
+export interface SqlExecutionScope {
+  principal?: SessionPrincipal;
+  session?: SessionOptions;
+}
+
 export interface SessionViewBuild {
   /** CREATE TEMP VIEW DDL strings, one per read-capable entity. */
   views: ReadonlyArray<string>;
@@ -546,6 +604,14 @@ export interface PortalSqlParams {
    * `runSqlQuery`.
    */
   userId: string;
+  /**
+   * #1248: whose access the session is built with, when it isn't the
+   * caller's: a pin that runs as its creator or a group. Defaults to
+   * `{ type: "user", userId }`. `userId` stays the caller (logs, cost).
+   */
+  principal?: SessionPrincipal;
+  /** #1248: viewer-mode aliases for the session. */
+  session?: SessionOptions;
   /** Override the default 500-row cap (for internal callers). */
   rowCap?: number;
   /** Override the default 500-byte cell cap. */
@@ -612,8 +678,9 @@ export class PortalSqlServiceImpl {
   async resolveGrantedViewColumns(
     stationId: string,
     organizationId: string,
-    userId: string,
-    client: DbClient = db
+    principal: SessionPrincipal,
+    client: DbClient = db,
+    opts?: SessionOptions
   ): Promise<{
     set: PermissionSet;
     views: Array<{ view: CuratedViewSelect; columns: WideTableCachedColumn[] }>;
@@ -626,14 +693,13 @@ export class PortalSqlServiceImpl {
       );
     }
 
-    // Resolve the caller's authorization once (roles → policies + grants).
-    const roles = (await userRolesRepo.findEffectiveRoleNames(
-      userId,
+    // Resolve the principal's authorization once (roles → policies + grants
+    // for a user; the group's own policies + grants for a group, #1248).
+    const set = await PermissionService.loadSetForPrincipal(
+      principal.type === "user"
+        ? { type: "user", id: principal.userId }
+        : { type: "group", id: principal.groupId },
       organizationId,
-      client
-    )) as OrgRole[];
-    const set = await PermissionService.loadSet(
-      { userId, organizationId, roles },
       client
     );
 
@@ -651,13 +717,29 @@ export class PortalSqlServiceImpl {
       )
     ).filter((v): v is NonNullable<typeof v> => v != null);
     // #829: a view's read authority is the view grant itself.
-    const grantedViews = attachedViews.filter((v) =>
+    const readable = (v: CuratedViewSelect) =>
       set.can("resource.read", {
         type: "curated_view",
         id: v.id,
         createdBy: v.createdBy,
-      })
-    );
+      });
+    // #1248: an alias replaces the station view with its key (never adds
+    // one); it's served under that key only when this org's view is readable.
+    // Station attachment isn't required of the stand-in.
+    const aliases = opts?.aliases ?? [];
+    const aliasedKeys = new Set(aliases.map((a) => a.key));
+    const standIns: CuratedViewSelect[] = [];
+    for (const alias of aliases) {
+      const view = await curatedViewsRepo.findById(alias.curatedViewId, client);
+      if (!view || view.organizationId !== organizationId || !readable(view)) {
+        continue;
+      }
+      standIns.push({ ...view, key: alias.key });
+    }
+    const grantedViews = [
+      ...standIns,
+      ...attachedViews.filter((v) => !aliasedKeys.has(v.key) && readable(v)),
+    ];
 
     const usedKeys = new Set<string>();
     const result: Array<{
@@ -686,6 +768,29 @@ export class PortalSqlServiceImpl {
     }
 
     return { set, views: result };
+  }
+
+  /**
+   * #1248: the columns ONE view projects, with no read check: the caller
+   * has decided the view is readable (a viewer-mode candidate).
+   */
+  async projectedColumns(
+    view: CuratedViewSelect,
+    client: DbClient = db
+  ): Promise<WideTableCachedColumn[]> {
+    return this.resolveOneViewColumns(view, client);
+  }
+
+  /** #1248: an entity's live column names on its wide table, hidden
+   *  metadata excluded. */
+  async entityColumnNames(
+    connectorEntityId: string,
+    client: DbClient = db
+  ): Promise<string[]> {
+    const stmt = await this.deps.statementCache.get(connectorEntityId, client);
+    return stmt.columns
+      .map((c) => c.columnName)
+      .filter((name) => !VIEW_HIDDEN_COLUMNS.has(name));
   }
 
   /**
@@ -1230,8 +1335,9 @@ export class PortalSqlServiceImpl {
   async resolveViewsForSession(
     stationId: string,
     organizationId: string,
-    userId: string,
-    client: DbClient = db
+    principal: SessionPrincipal,
+    client: DbClient = db,
+    opts?: SessionOptions
   ): Promise<SessionViewBuild> {
     // #647: dedupe the explain→run double-resolution within one request. The
     // build is pure data and a caller's grants don't change mid-request, so a
@@ -1245,23 +1351,34 @@ export class PortalSqlServiceImpl {
       return this.buildViewsForSession(
         stationId,
         organizationId,
-        userId,
-        client
+        principal,
+        client,
+        opts
       );
     }
     return memoizeForRequest(
-      this.sessionViewsKey(stationId, organizationId, userId),
-      () => this.buildViewsForSession(stationId, organizationId, userId, client)
+      this.sessionViewsKey(stationId, organizationId, principal, opts),
+      () =>
+        this.buildViewsForSession(
+          stationId,
+          organizationId,
+          principal,
+          client,
+          opts
+        )
     );
   }
 
-  /** #1036: the {@link resolveViewsForSession} memo key — its only definition. */
+  /** #1036: the {@link resolveViewsForSession} memo key — its only definition.
+   *  #1248: keyed by principal and alias set, so a request never serves one
+   *  principal's or one viewer's session to another. */
   sessionViewsKey(
     stationId: string,
     organizationId: string,
-    userId: string
+    principal: SessionPrincipal,
+    opts?: SessionOptions
   ): string {
-    return `views:${stationId}:${userId}:${organizationId}`;
+    return `views:${stationId}:${organizationId}:${sessionExecutionKey(principal, opts)}`;
   }
 
   /**
@@ -1274,23 +1391,27 @@ export class PortalSqlServiceImpl {
   forgetSessionViews(
     stationId: string,
     organizationId: string,
-    userId: string
+    principal: SessionPrincipal
   ): void {
-    forgetForRequest(this.sessionViewsKey(stationId, organizationId, userId));
+    forgetForRequest(
+      this.sessionViewsKey(stationId, organizationId, principal)
+    );
   }
 
   private async buildViewsForSession(
     stationId: string,
     organizationId: string,
-    userId: string,
-    client: DbClient = db
+    principal: SessionPrincipal,
+    client: DbClient = db,
+    opts?: SessionOptions
   ): Promise<SessionViewBuild> {
     const { set, views: grantedViewColumns } =
       await this.resolveGrantedViewColumns(
         stationId,
         organizationId,
-        userId,
-        client
+        principal,
+        client,
+        opts
       );
 
     const views: string[] = [];
@@ -1862,7 +1983,9 @@ export class PortalSqlServiceImpl {
     const build = await this.resolveViewsForSession(
       params.stationId,
       params.organizationId,
-      params.userId
+      params.principal ?? userPrincipal(params.userId),
+      db,
+      params.session
     );
     // #660: the statement may reference only this session's views (the
     // caller's granted curated views + the _meta_* views it emitted). Checked
@@ -2045,6 +2168,9 @@ export class PortalSqlServiceImpl {
     stationId: string;
     organizationId: string;
     userId: string;
+    /** #1248: see {@link PortalSqlParams.principal}. */
+    principal?: SessionPrincipal;
+    session?: SessionOptions;
   }): Promise<{ totalCost: number; estimatedRows: number }> {
     // Mirror runSqlQuery's validation + implicit-LIMIT wrap so the probed
     // plan matches what the synchronous path would actually run.
@@ -2060,7 +2186,9 @@ export class PortalSqlServiceImpl {
     const build = await this.resolveViewsForSession(
       params.stationId,
       params.organizationId,
-      params.userId
+      params.principal ?? userPrincipal(params.userId),
+      db,
+      params.session
     );
     // #660: the statement may reference only this session's views (the
     // caller's granted curated views + the _meta_* views it emitted). Checked

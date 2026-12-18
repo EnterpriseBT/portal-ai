@@ -47,7 +47,8 @@ describe("PortalResultSchema", () => {
     expect(PortalResultSchema.safeParse(withoutType).success).toBe(false);
   });
 
-  it("admits a user or role definer and nothing else", () => {
+  // #1248: a pin runs as a person, a group, or each viewer.
+  it("admits a user, group or viewer definer and nothing else", () => {
     const base = {
       id: "pr-1",
       created: Date.now(),
@@ -55,13 +56,48 @@ describe("PortalResultSchema", () => {
       ...validPortalResultFields,
     };
     expect(
-      PortalResultSchema.safeParse({ ...base, definerPrincipalType: "role" })
-        .success
+      PortalResultSchema.safeParse({
+        ...base,
+        definerPrincipalType: "group",
+        definerPrincipalId: "group-1",
+      }).success
     ).toBe(true);
     expect(
-      PortalResultSchema.safeParse({ ...base, definerPrincipalType: "group" })
+      PortalResultSchema.safeParse({
+        ...base,
+        definerPrincipalType: "viewer",
+        definerPrincipalId: null,
+      }).success
+    ).toBe(true);
+    expect(
+      PortalResultSchema.safeParse({ ...base, definerPrincipalType: "role" })
         .success
     ).toBe(false);
+  });
+
+  it("names a definer id exactly when the pin doesn't run as each viewer", () => {
+    const base = {
+      id: "pr-1",
+      created: Date.now(),
+      createdBy: "user-1",
+      ...validPortalResultFields,
+    };
+    expect(
+      PortalResultSchema.safeParse({
+        ...base,
+        definerPrincipalType: "viewer",
+        definerPrincipalId: "user-1",
+      }).success
+    ).toBe(false);
+    for (const type of ["user", "group"] as const) {
+      expect(
+        PortalResultSchema.safeParse({
+          ...base,
+          definerPrincipalType: type,
+          definerPrincipalId: null,
+        }).success
+      ).toBe(false);
+    }
   });
 
   it("should accept valid data with all fields", () => {

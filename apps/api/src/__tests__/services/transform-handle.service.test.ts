@@ -22,6 +22,12 @@ const mockRunSqlQuery = jest
   .fn<() => Promise<unknown>>()
   .mockResolvedValue({ rows: [] });
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  userPrincipal: (userId: string) => ({ type: "user", userId }),
+  sessionExecutionKey: (p: {
+    type: string;
+    userId?: string;
+    groupId?: string;
+  }) => `${p.type}:${p.userId ?? p.groupId}`,
   PortalSqlService: { runSqlQuery: mockRunSqlQuery },
 }));
 

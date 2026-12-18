@@ -45,6 +45,11 @@ describe("permissionRefusalMessage (#711)", () => {
     ["resource.delete", { type: "pin" }, "delete pinned results"],
     ["resource.share", { type: "curated_view", id: "v1" }, "share this view"],
     ["resource.share", { type: "station" }, "share stations"],
+    [
+      "resource.publish",
+      { type: "pin", id: "p1" },
+      "change whose access this pinned result runs with",
+    ],
     ["resource.view", { type: "page", id: "connectors" }, "view this page"],
   ] as Array<[PermissionAction, PermissionObject, string]>)(
     "%s on %j → %s",

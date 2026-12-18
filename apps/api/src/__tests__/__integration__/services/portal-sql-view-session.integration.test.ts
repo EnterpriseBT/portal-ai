@@ -34,6 +34,7 @@ import {
   buildGuardedViewStatements,
   openSqlSession,
   resolveScopeHash,
+  userPrincipal,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import * as schema from "../../../db/schema/index.js";
@@ -404,7 +405,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     const build = await portalSql.resolveViewsForSession(
       stationId,
       orgId,
-      userId,
+      userPrincipal(userId),
       db
     );
     const source = build.guardedViews?.[0]?.sourceGrant.relation;
@@ -428,7 +429,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     const build = await portalSql.resolveViewsForSession(
       stationId,
       orgId,
-      userId,
+      userPrincipal(userId),
       db
     );
     expect(build.guardedViews?.[0]?.sourceGrant.relation).not.toBe("__src_0");
@@ -459,11 +460,21 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
   it("re-keys the scope hash when the SQL filter changes", async () => {
     await setFilterSql("amount > cost", ["amount", "cost"]);
     const before = resolveScopeHash(
-      await portalSql.resolveViewsForSession(stationId, orgId, userId, db)
+      await portalSql.resolveViewsForSession(
+        stationId,
+        orgId,
+        userPrincipal(userId),
+        db
+      )
     );
     await setFilterSql("amount < cost", ["amount", "cost"]);
     const after = resolveScopeHash(
-      await portalSql.resolveViewsForSession(stationId, orgId, userId, db)
+      await portalSql.resolveViewsForSession(
+        stationId,
+        orgId,
+        userPrincipal(userId),
+        db
+      )
     );
     expect(after).not.toBe(before);
   });
@@ -560,7 +571,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       const { views } = await portalSql.resolveGrantedViewColumns(
         stationId,
         orgId,
-        userId,
+        userPrincipal(userId),
         db
       );
       const granted = views.find((v) => v.view.id === parcelsViewId)!;

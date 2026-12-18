@@ -190,6 +190,8 @@ export enum ApiCode {
   ROLE_NOT_FOUND = "ROLE_NOT_FOUND",
   /** No group with the given id in the caller's org (#622). 404. */
   GROUP_NOT_FOUND = "GROUP_NOT_FOUND",
+  /** #1248: a malformed `GET /api/groups/mine` query. 400. */
+  GROUP_INVALID_QUERY = "GROUP_INVALID_QUERY",
 
   // Seats / invitations (#584)
   /** Invite target is already a live member of the org. 409. */
@@ -478,11 +480,6 @@ export enum ApiCode {
   /** The requested `blockIndex` is outside the target message's blocks. */
   PORTAL_RESULT_BLOCK_INDEX_INVALID = "PORTAL_RESULT_BLOCK_INDEX_INVALID",
   /**
-   * #640: invariant — a pin's definer has a principal type nothing can execute
-   * as yet (`role`, admitted by the schema for a later rebind).
-   */
-  PORTAL_RESULT_DEFINER_UNSUPPORTED = "PORTAL_RESULT_DEFINER_UNSUPPORTED",
-  /**
    * #640: a data block with no re-executable query — refused at pin time, and
    * answered by the data route for a pin saved before #640 without one.
    */
@@ -493,6 +490,32 @@ export enum ApiCode {
    * can manage the pin; everyone else gets `PORTAL_RESULT_DATA_UNAVAILABLE`.
    */
   PORTAL_RESULT_DEFINER_ACCESS_LOST = "PORTAL_RESULT_DEFINER_ACCESS_LOST",
+  /**
+   * #1248: the group a pin runs as was deleted. Sent only to a caller who can
+   * choose whose access the pin runs with (`publish`); everyone else gets
+   * `PORTAL_RESULT_DATA_UNAVAILABLE`.
+   */
+  PORTAL_RESULT_DEFINER_GROUP_DELETED = "PORTAL_RESULT_DEFINER_GROUP_DELETED",
+  /** #1248: a pin can run as a group only for one of its members. */
+  PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER = "PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER",
+  /**
+   * #1248: the group reads a view the caller can't, so running the pin as
+   * the group would show its readers data the caller can't see themselves.
+   * `details.views` names those views.
+   */
+  PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER = "PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER",
+  /** #1248: a pin can't switch to each viewer: the views its query names
+   *  couldn't be recorded from its current access. */
+  PORTAL_RESULT_SOURCES_UNRESOLVED = "PORTAL_RESULT_SOURCES_UNRESOLVED",
+  /** #1248: a viewer's choice of view for a pin source that isn't one of
+   *  their candidates (readable, projecting every column the pin uses). */
+  PORTAL_RESULT_SOURCE_INVALID = "PORTAL_RESULT_SOURCE_INVALID",
+  /** #1248: viewer sources asked of a pin that doesn't run as each viewer. */
+  PORTAL_RESULT_NOT_VIEWER_MODE = "PORTAL_RESULT_NOT_VIEWER_MODE",
+  /** #1248: the body of a viewer source choice failed its schema. */
+  PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD = "PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD",
+  /** #1248: the body of a definer change or preview failed its schema. */
+  PORTAL_RESULT_DEFINER_INVALID_PAYLOAD = "PORTAL_RESULT_DEFINER_INVALID_PAYLOAD",
   /**
    * #640: the neutral form of the above, for a reader who doesn't manage the
    * pin — it says nothing about another user's access.
@@ -1149,6 +1172,14 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
     "Re-run the prompt and pin the result again with someone who can see this data, or restore their access.",
+  [ApiCode.PORTAL_RESULT_SOURCES_UNRESOLVED]:
+    "Run the pin with someone's access who can still read every view it uses, then switch it to each viewer.",
+  [ApiCode.PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER]:
+    "Choose a group you belong to, or ask someone in that group to change it.",
+  [ApiCode.PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER]:
+    "Ask for read access to the views listed, or choose a group that reads only what you can.",
+  [ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED]:
+    "Choose whose access this pin runs with: yours, another group's, or each viewer's own.",
   [ApiCode.VIZ_WIDGET_NOT_REFRESHABLE]:
     "This chart can't be refreshed: it predates live refresh, or its query no longer matches the data the user can see (#727). Re-run the prompt to regenerate it with current data.",
   [ApiCode.VIZ_WIDGET_DATA_UNAVAILABLE]:

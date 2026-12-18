@@ -26,6 +26,7 @@ import {
 } from "../services/transform-fold.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
+import type { SqlExecutionScope } from "../services/portal-sql.service.js";
 
 type Row = Record<string, unknown>;
 
@@ -41,9 +42,12 @@ export interface ResultSinkContext {
   organizationId: string;
   /** #599: the calling user — every SQL-backed sink is per-user view-scoped. */
   userId: string;
-  /** #640: the pin being delivered; `userId` is then its definer and a staged
-   *  handle belongs to the pin (see `StoredHandleMeta._portalResultId`). */
+  /** #640: the pin being delivered; a staged handle then belongs to the pin
+   *  (see `StoredHandleMeta._portalResultId`). */
   portalResultId?: string;
+  /** #1248: the pin's execution (its definer, group or viewer sources), when
+   *  not `userId`'s own access. */
+  execution?: SqlExecutionScope;
 }
 
 /** Rows in a `sqlQuery` response, across its three shapes. */
@@ -80,6 +84,7 @@ export async function resolveSqlDelivery(
     stationId: ctx.stationId,
     organizationId: ctx.organizationId,
     userId: ctx.userId,
+    ...ctx.execution,
   });
   const threshold = opts.inlineThreshold ?? INLINE_ROWS_THRESHOLD;
   if (sqlRowCount(result) <= threshold) return { kind: "inline", result };
@@ -88,6 +93,7 @@ export async function resolveSqlDelivery(
     stationId: ctx.stationId,
     organizationId: ctx.organizationId,
     userId: ctx.userId,
+    ...ctx.execution,
     ...(ctx.portalResultId ? { portalResultId: ctx.portalResultId } : {}),
   });
   return { kind: "handle", envelope };

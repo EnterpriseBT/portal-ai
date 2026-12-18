@@ -381,6 +381,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "GroupService gate (customRbac entitlement + member.role.assign) + org-scoped list",
   },
+  "GET /api/groups/mine": {
+    kind: "authorized",
+    by: "org membership; only the caller's own live groups in their org that they can read (#1248: the groups they may publish a pin as)",
+  },
   "GET /api/groups/{id}": {
     kind: "authorized",
     by: "GroupService gate (customRbac entitlement + member.role.assign) + org-scoped load (404)",
@@ -471,6 +475,15 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org scope + per-object resource.read pin (404); executes as the pin's definer, who must be an active member (#640)",
   },
+  "GET /api/portal-results/{id}/exposure": {
+    kind: "authorized",
+    by: "org scope + read, else 404 (#713) + per-object resource.share pin; counts run as the pin's execution (#1248)",
+  },
+  "GET /api/portal-results/{id}/viewer-sources": {
+    kind: "authorized",
+    by: "org scope + per-object resource.read pin (404); the caller's own candidates and choices only (#1248)",
+  },
+
   "GET /api/portal-sql/handle/{handleId}": {
     kind: "authorized",
     by: "handle meta org === caller org, and _userId === caller when present (404) (#685); a pin's handle: resource.read pin + live definer (#640); a page past the saved rows re-runs as the handle's user, in the handle-pages bucket (#1267)",
@@ -651,6 +664,17 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "org scope + read, else 404 (#713) + per-object resource.write/delete pin (#621)",
     locks: { none: "pins; no scoped job writes them" },
   },
+  "PUT /api/portal-results/{id}/definer": {
+    kind: "authorized",
+    by: "org scope + read, else 404 (#713) + resource.publish pin (write for each viewer); a group target also needs membership, read group (404) and the caller-boundary check, under the group's shared principal lock (#1248)",
+    locks: { none: "pins; no scoped job writes them" },
+  },
+  "PUT /api/portal-results/{id}/viewer-sources/{key}": {
+    kind: "authorized",
+    by: "org scope + per-object resource.read pin (404); writes only the caller's own choice, refused unless one of their candidates (#1248)",
+    locks: { none: "a reader's view choice on a pin; no scoped job writes it" },
+  },
+
   "PATCH /api/portals/{id}": {
     kind: "authorized",
     by: "PortalAccessService.load write/delete (#685)",
@@ -906,6 +930,12 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "owned create resource.write pin + source portal via PortalAccessService (#621, #685)",
     locks: { none: "pins; no scoped job writes them" },
   },
+  "POST /api/portal-results/{id}/definer/preview": {
+    kind: "authorized",
+    by: "org scope + read, else 404 (#713) + resource.publish pin (write for each viewer); a group target also needs membership, read group (404) and the caller-boundary check (#1248)",
+    locks: { none: "read-only preview; writes nothing" },
+  },
+
   "POST /api/portal-sql/widget-refresh": {
     kind: "authorized",
     by: "message's portal via PortalAccessService; SQL re-runs as the caller (#685)",

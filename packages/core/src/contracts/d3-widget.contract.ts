@@ -40,6 +40,21 @@ export const VizPipelineSchema = z.object({
    *  aggregate-backed widgets. `visualize_d3` never sets it today. Opaque at
    *  the core layer. */
   transform: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * #1248: the views the SQL names, as the definer's session resolved them
+   * when the pin was recorded. Viewer mode serves each reader's own readable
+   * view on the same entity under `key`. Absent on pins recorded before
+   * #1248, which record them when they switch to viewer mode.
+   */
+  sources: z
+    .array(
+      z.object({
+        key: z.string().min(1),
+        viewId: z.string().min(1),
+        connectorEntityId: z.string().min(1),
+      })
+    )
+    .optional(),
 });
 export type VizPipeline = z.infer<typeof VizPipelineSchema>;
 

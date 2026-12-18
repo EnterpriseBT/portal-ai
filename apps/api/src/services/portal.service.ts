@@ -46,7 +46,7 @@ import { geocodingTools } from "../utils/geocoding-tools.util.js";
 import { AnalyticsService } from "./analytics.service.js";
 import type { EntitySchema } from "./analytics.service.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
-import { PortalSqlService } from "./portal-sql.service.js";
+import { PortalSqlService, userPrincipal } from "./portal-sql.service.js";
 import { StationAttachmentService } from "./station-attachment.service.js";
 import { SeatService } from "./seat.service.js";
 import { DissolvePrecomputeService } from "./dissolve-precompute.service.js";
@@ -2211,7 +2211,7 @@ export async function buildStationContext(args: {
     await PortalSqlService.resolveGrantedViewColumns(
       station.id,
       organizationId,
-      userId
+      userPrincipal(userId)
     );
   const stationEntitiesById = new Map(
     stationData.entities.map((e) => [e.id, e])

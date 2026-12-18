@@ -4,13 +4,14 @@
  * set-the-set membership writers land in #622 slice 5.
  */
 
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { UserGroupModelFactory } from "@portalai/core/models";
 
 import { userGroup, groups } from "../schema/index.js";
 import { db } from "../client.js";
 import { Repository, type DbClient } from "./base.repository.js";
 import type { UserGroupSelect, UserGroupInsert } from "../schema/zod.js";
+import { ilikeContains } from "../../utils/filter-sql.util.js";
 
 /** A membership set-the-set diff result (for the group.member.* audit). */
 export interface MembershipDiff {
@@ -44,6 +45,31 @@ export class UserGroupsRepository extends Repository<
         )
       );
     return rows.map((r) => r.groupId);
+  }
+
+  /** #1248: the live groups a user belongs to in an org, by name (`term`
+   *  matched anywhere in it), ordered by name then id, at most `limit`. */
+  async searchGroupsByUser(
+    userId: string,
+    organizationId: string,
+    term: string,
+    limit: number,
+    client: DbClient = db
+  ): Promise<Array<{ id: string; name: string; createdBy: string }>> {
+    const conditions = [
+      eq(userGroup.userId, userId),
+      eq(userGroup.organizationId, organizationId),
+      isNull(userGroup.deleted),
+      isNull(groups.deleted),
+    ];
+    if (term) conditions.push(ilikeContains(groups.name, term));
+    return (client as typeof db)
+      .select({ id: groups.id, name: groups.name, createdBy: groups.createdBy })
+      .from(this.table)
+      .innerJoin(groups, eq(groups.id, userGroup.groupId))
+      .where(and(...conditions))
+      .orderBy(asc(groups.name), asc(groups.id))
+      .limit(limit);
   }
 
   /** The live group **names** a user belongs to in an org (⋈ `groups`) — the

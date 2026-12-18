@@ -76,12 +76,19 @@ const makePinnedResult = (
   definerPrincipalType: "user",
   definerPrincipalId: "user-1",
   definer: { id: "user-1", displayName: "Test User" },
+  mode: "user",
   viewerIsDefiner: true,
   updated: null,
   updatedBy: null,
   deleted: null,
   deletedBy: null,
-  capabilities: { read: true, write: true, delete: true, share: true },
+  capabilities: {
+    read: true,
+    write: true,
+    delete: true,
+    share: true,
+    publish: true,
+  },
   ...overrides,
 });
 

@@ -22,6 +22,7 @@ import {
   jobs,
   organizationUsers,
   portalResults,
+  pinViewerSources,
   portalMessages,
   portals,
   stationToolpacks,
@@ -122,6 +123,13 @@ export class ResetService {
           tx
         );
       logger.info(`Deleted ${deletedFavorites} favorites`);
+      // #1248: viewers' source choices point at pins and views, both
+      // hard-deleted below.
+      const deletedViewerSources = await tx
+        .delete(pinViewerSources)
+        .where(eq(pinViewerSources.organizationId, organizationId))
+        .returning({ id: pinViewerSources.id });
+      logger.info(`Deleted ${deletedViewerSources.length} pin viewer sources`);
 
       // #802: curated views hold FKs to field mappings, stations and
       // entities, all hard-deleted below — clear the view tables first,

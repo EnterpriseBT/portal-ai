@@ -75,6 +75,11 @@ function resourcePhrase(
       return one ? `delete this ${label.one}` : `delete ${label.many}`;
     case "resource.share":
       return one ? `share this ${label.one}` : `share ${label.many}`;
+    // #1248: choosing whose access a pin's data runs with.
+    case "resource.publish":
+      return one
+        ? `change whose access this ${label.one} runs with`
+        : `change whose access ${label.many} run with`;
     default:
       return null;
   }

@@ -51,6 +51,7 @@ import {
   organizations,
   portalMessages,
   portalResults,
+  pinViewerSources,
   portals,
   stationInstances,
   stationToolpacks,
@@ -186,6 +187,11 @@ export class OrganizationDeleteService {
       await tx
         .delete(favorites)
         .where(eq(favorites.organizationId, organizationId));
+      // #1248: a viewer's source choice points at a pin and a view, both
+      // hard-deleted below.
+      await tx
+        .delete(pinViewerSources)
+        .where(eq(pinViewerSources.organizationId, organizationId));
 
       // #802: curated views hold FKs to field mappings (projection links),
       // stations (attachments) and entities (the view itself), all

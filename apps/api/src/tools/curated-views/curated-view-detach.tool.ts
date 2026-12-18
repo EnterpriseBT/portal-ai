@@ -4,7 +4,10 @@ import { tool } from "ai";
 import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { StationAttachmentService } from "../../services/station-attachment.service.js";
-import { PortalSqlService } from "../../services/portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+} from "../../services/portal-sql.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
 import {
@@ -70,7 +73,7 @@ export class CuratedViewDetachTool extends Tool<typeof InputSchema> {
             PortalSqlService.forgetSessionViews(
               stationId,
               ctx.organizationId,
-              ctx.userId
+              userPrincipal(ctx.userId)
             );
           }
           // #1156: the change card: removed views, the station, and views

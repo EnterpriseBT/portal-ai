@@ -31,6 +31,9 @@ import {
   MutationToolResultSchema,
   MUTATION_ITEM_CAP,
   capMutationResultContent,
+  PinDefinerChangeBodySchema,
+  PinExposureResponsePayloadSchema,
+  PinViewerSourceChoiceBodySchema,
 } from "../../contracts/portal.contract.js";
 
 // #688: list and get rows carry the caller's capabilities.
@@ -1091,5 +1094,75 @@ describe("turn cancel contracts (#1244)", () => {
       PortalTurnCancelResponsePayloadSchema.safeParse({ messageId: "m-1" })
         .success
     ).toBe(true);
+  });
+});
+
+// #1248: whose access a pin runs with.
+describe("PinDefinerChangeBodySchema", () => {
+  it("accepts each mode", () => {
+    for (const body of [
+      { type: "user" },
+      { type: "group", groupId: "grp-1" },
+      { type: "viewer" },
+    ]) {
+      expect(PinDefinerChangeBodySchema.safeParse(body).success).toBe(true);
+    }
+  });
+
+  it("needs a groupId for a group", () => {
+    expect(
+      PinDefinerChangeBodySchema.safeParse({ type: "group" }).success
+    ).toBe(false);
+    expect(
+      PinDefinerChangeBodySchema.safeParse({ type: "group", groupId: "" })
+        .success
+    ).toBe(false);
+  });
+
+  it("is strict: an unknown key, or a groupId on another mode, is refused", () => {
+    expect(
+      PinDefinerChangeBodySchema.safeParse({ type: "user", groupId: "grp-1" })
+        .success
+    ).toBe(false);
+    expect(
+      PinDefinerChangeBodySchema.safeParse({ type: "viewer", extra: true })
+        .success
+    ).toBe(false);
+  });
+
+  it("refuses a mode outside the union (role is gone)", () => {
+    expect(
+      PinDefinerChangeBodySchema.safeParse({ type: "role", roleId: "r" })
+        .success
+    ).toBe(false);
+  });
+});
+
+describe("PinExposureResponsePayloadSchema", () => {
+  it("allows a count that ran out of time", () => {
+    expect(
+      PinExposureResponsePayloadSchema.safeParse({
+        mode: "group",
+        sources: [
+          { key: "deals", label: "Deals", rowCount: null, columnCount: 3 },
+        ],
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe("PinViewerSourceChoiceBodySchema (#1248)", () => {
+  it("takes one view id, strictly", () => {
+    expect(
+      PinViewerSourceChoiceBodySchema.safeParse({ curatedViewId: "v-1" })
+        .success
+    ).toBe(true);
+    expect(PinViewerSourceChoiceBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      PinViewerSourceChoiceBodySchema.safeParse({
+        curatedViewId: "v-1",
+        key: "deals",
+      }).success
+    ).toBe(false);
   });
 });

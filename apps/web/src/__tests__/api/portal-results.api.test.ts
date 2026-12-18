@@ -119,4 +119,75 @@ describe("portal-results.api", () => {
       }
     );
   });
+
+  // #1248: whose access a pin runs with.
+  describe("definer and viewer sources (#1248)", () => {
+    const lastMutation = () => {
+      const calls = mockUseAuthMutation.mock.calls;
+      return calls[calls.length - 1][0] as {
+        url: string | ((vars: unknown) => string);
+        method?: string;
+        body?: (vars: unknown) => unknown;
+        onPermissionDenied?: { invalidate: () => unknown[] };
+      };
+    };
+
+    it("PUTs a definer change, refreshing pins on a refusal", () => {
+      portalResults.setDefiner("pin 1");
+      const config = lastMutation();
+      expect(config.url).toBe("/api/portal-results/pin%201/definer");
+      expect(config.method).toBe("PUT");
+      expect(config.onPermissionDenied!.invalidate()).toEqual([
+        queryKeys.portalResults.root,
+      ]);
+    });
+
+    it("POSTs a definer preview", () => {
+      portalResults.previewDefiner("pin-1");
+      const config = lastMutation();
+      expect(config.url).toBe("/api/portal-results/pin-1/definer/preview");
+      expect(config.method).toBeUndefined();
+      expect(config.onPermissionDenied).toBeDefined();
+    });
+
+    it("reads the caller's viewer sources and the pin's exposure", () => {
+      portalResults.viewerSources("pin-1");
+      expect(mockUseAuthQuery).toHaveBeenLastCalledWith(
+        queryKeys.portalResults.viewerSources("pin-1"),
+        "/api/portal-results/pin-1/viewer-sources",
+        undefined,
+        undefined
+      );
+      portalResults.exposure("pin-1");
+      expect(mockUseAuthQuery).toHaveBeenLastCalledWith(
+        queryKeys.portalResults.exposure("pin-1"),
+        "/api/portal-results/pin-1/exposure",
+        undefined,
+        undefined
+      );
+    });
+
+    it("PUTs a source choice to its key, sending only the view", () => {
+      portalResults.chooseViewerSource("pin-1");
+      const config = lastMutation();
+      const vars = { key: "all deals", curatedViewId: "v-1" };
+      expect((config.url as (v: unknown) => string)(vars)).toBe(
+        "/api/portal-results/pin-1/viewer-sources/all%20deals"
+      );
+      expect(config.method).toBe("PUT");
+      expect(config.body!(vars)).toEqual({ curatedViewId: "v-1" });
+      expect(config.onPermissionDenied).toBeDefined();
+    });
+
+    it("keeps every pin query under root, so one invalidation refreshes data", () => {
+      const root = queryKeys.portalResults.root;
+      for (const key of [
+        queryKeys.portalResults.data("p"),
+        queryKeys.portalResults.viewerSources("p"),
+        queryKeys.portalResults.exposure("p"),
+      ]) {
+        expect(key.slice(0, root.length)).toEqual([...root]);
+      }
+    });
+  });
 });

@@ -1072,3 +1072,20 @@ describe("DataTable row selection (#1304)", () => {
     await expectNoAxeViolations(grid.container);
   });
 });
+
+// #1248: a row tinted by meaning.
+describe("DataTable rowTone", () => {
+  it("marks each row with its tone, and none without one", () => {
+    render(
+      <DataTable
+        label="People"
+        columns={columns}
+        rows={rows}
+        rowTone={(row) => (row.name === "Alice" ? "success" : undefined)}
+      />
+    );
+    const [alice, bob] = screen.getAllByRole("row").slice(1);
+    expect(alice).toHaveAttribute("data-tone", "success");
+    expect(bob).not.toHaveAttribute("data-tone");
+  });
+});

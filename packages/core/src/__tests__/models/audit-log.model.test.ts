@@ -80,6 +80,10 @@ describe("AuditLogEntrySchema", () => {
     expect(AUDIT_ACTIONS).toContain("station.attachments.change");
   });
 
+  it("includes the pin definer change action (#1248)", () => {
+    expect(AUDIT_ACTIONS).toContain("pin.definer.change");
+  });
+
   it("includes the org field change action (#907)", () => {
     const model = new AuditLogEntryModelFactory().create("user-1").update({
       ...validFields,

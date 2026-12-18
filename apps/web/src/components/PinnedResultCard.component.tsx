@@ -10,9 +10,11 @@ import InsertChartOutlinedIcon from "@mui/icons-material/InsertChartOutlined";
 import MapOutlinedIcon from "@mui/icons-material/MapOutlined";
 import PushPinIcon from "@mui/icons-material/PushPin";
 
+import { PinAccessChipUI } from "./PinAccessChip.component";
 import { RouterLink } from "./RouterLink.component";
 import { TagChipListUI } from "./TagChipList.component";
 import { decideActionGate } from "../utils/action-gate.util";
+import { pinAccessLabel } from "../utils/pin-access-label.util";
 
 /** A pin list row, with the caller's capabilities on it (#688). */
 type PinnedResultRow = PortalResultListResponsePayload["portalResults"][number];
@@ -47,6 +49,7 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
   headingLevel,
   titleAction,
 }) => {
+  const access = pinAccessLabel(result);
   const actions: ActionSuiteItem[] = [
     {
       label: "Unpin",
@@ -69,7 +72,7 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
       titleAction={titleAction}
       data-testid={`pinned-result-row-${result.id}`}
     >
-      <Stack spacing={0.25}>
+      <Stack spacing={0.25} alignItems="flex-start">
         {result.portalName && (
           <Typography variant="caption" color="text.secondary">
             from {result.portalName}
@@ -78,15 +81,14 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
         <Typography variant="caption" color="text.secondary">
           {DateFactory.relativeTime(result.created)}
         </Typography>
-        {/* #640: a shared pin shows its definer's data, not the viewer's. */}
-        {!result.viewerIsDefiner && result.type !== "text" && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
+        {/* #640/#1248: whose access the pin's data runs with. */}
+        {access && (
+          <PinAccessChipUI
+            kind={access.kind}
+            name={access.name}
+            warning={access.warning}
             data-testid="pinned-result-definer"
-          >
-            Data as {result.definer.displayName} sees it
-          </Typography>
+          />
         )}
       </Stack>
       {/* #1070: labelled like the other cards' Tags row. */}

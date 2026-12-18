@@ -11,6 +11,7 @@ import { describe, it, expect } from "@jest/globals";
 import {
   fenceSql,
   validatePortalSql,
+  sqlIdentifierTokens,
 } from "../../services/portal-sql-validation.util.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 
@@ -329,5 +330,26 @@ describe("fenceSql (#667)", () => {
       "SELECT 1 AS one /* inline */ -- trailing"
     );
     expect(cleaned).not.toMatch(/inline|trailing/);
+  });
+});
+
+describe("sqlIdentifierTokens (#1248)", () => {
+  it("collects bare (folded) and quoted identifiers", () => {
+    const tokens = sqlIdentifierTokens(
+      `SELECT "c_Name", C_AMOUNT FROM deals WHERE c_region = 'west'`
+    );
+    expect(tokens.has("c_Name")).toBe(true);
+    expect(tokens.has("c_amount")).toBe(true);
+    expect(tokens.has("c_region")).toBe(true);
+    expect(tokens.has("deals")).toBe(true);
+  });
+
+  it("ignores comments and string literals", () => {
+    const tokens = sqlIdentifierTokens(
+      `SELECT c_name -- c_secret\nFROM deals /* c_hidden */ WHERE c_name = 'c_literal'`
+    );
+    expect(tokens.has("c_secret")).toBe(false);
+    expect(tokens.has("c_hidden")).toBe(false);
+    expect(tokens.has("c_literal")).toBe(false);
   });
 });

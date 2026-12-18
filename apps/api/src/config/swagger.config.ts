@@ -68,6 +68,7 @@ import {
   GroupUpsertRequestSchema,
   GroupResponseSchema,
   GroupListResponseSchema,
+  MyGroupsResponseSchema,
   GroupMembersSetRequestSchema,
   GroupMembersResponseSchema,
   MemberGroupsSetRequestSchema,
@@ -121,6 +122,11 @@ import {
   UpdateStationBodySchema,
   UpdatePortalBodySchema,
   UpdatePortalResultBodySchema,
+  PinDefinerChangeBodySchema,
+  PinDefinerPreviewResponsePayloadSchema,
+  PinExposureResponsePayloadSchema,
+  PinViewerSourcesResponsePayloadSchema,
+  PinViewerSourceChoiceBodySchema,
   StationGetResponsePayloadSchema,
   ObjectCapabilitiesSchema,
   ShareableObjectCapabilitiesSchema,
@@ -560,6 +566,7 @@ const orgDeleteSchemas: Record<string, unknown> = {
   ),
   GroupResponse: z.toJSONSchema(GroupResponseSchema, JSON_SCHEMA_OPTS),
   GroupListResponse: z.toJSONSchema(GroupListResponseSchema, JSON_SCHEMA_OPTS),
+  MyGroupsResponse: z.toJSONSchema(MyGroupsResponseSchema, JSON_SCHEMA_OPTS),
   GroupMembersSetRequest: z.toJSONSchema(
     GroupMembersSetRequestSchema,
     JSON_SCHEMA_OPTS
@@ -739,6 +746,27 @@ const stationSchemas: Record<string, unknown> = {
   UpdatePortalBody: z.toJSONSchema(UpdatePortalBodySchema, JSON_SCHEMA_OPTS),
   UpdatePortalResultBody: z.toJSONSchema(
     UpdatePortalResultBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  // #1248: whose access a pin runs with.
+  PinDefinerChangeBody: z.toJSONSchema(
+    PinDefinerChangeBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinDefinerPreviewResponsePayload: z.toJSONSchema(
+    PinDefinerPreviewResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinExposureResponsePayload: z.toJSONSchema(
+    PinExposureResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinViewerSourcesResponsePayload: z.toJSONSchema(
+    PinViewerSourcesResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinViewerSourceChoiceBody: z.toJSONSchema(
+    PinViewerSourceChoiceBodySchema,
     JSON_SCHEMA_OPTS
   ),
   StationInstanceWithConnectorInstance: z.toJSONSchema(
@@ -2386,20 +2414,30 @@ const options: swaggerJsdoc.Options = {
             { $ref: "#/components/schemas/PortalResult" },
             {
               type: "object",
-              required: ["definer", "viewerIsDefiner"],
+              required: ["mode", "viewerIsDefiner"],
               properties: {
                 portalName: { type: ["string", "null"] },
+                mode: {
+                  type: "string",
+                  enum: ["user", "group", "viewer"],
+                  description:
+                    "#1248: whose access the pin's data runs with: a person, a group, or each reader's own.",
+                },
                 definer: {
                   type: "object",
                   required: ["id", "displayName"],
                   description:
-                    "#640: who the pin's data shows, as a reader sees them.",
+                    "#640: the person or group the pin's data shows, as a reader sees them. Absent when it runs as each viewer.",
                   properties: {
                     id: { type: "string" },
                     displayName: { type: "string" },
                   },
                 },
-                viewerIsDefiner: { type: "boolean" },
+                viewerIsDefiner: {
+                  type: "boolean",
+                  description:
+                    "The reader sees their own access: they're the definer, or the pin runs as each viewer.",
+                },
                 portalReadable: {
                   type: "boolean",
                   description:

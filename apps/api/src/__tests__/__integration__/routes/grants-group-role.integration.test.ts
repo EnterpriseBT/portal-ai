@@ -357,8 +357,14 @@ describe("sharing with groups and roles (#845)", () => {
     return one.body.payload[t.row].capabilities as Record<string, boolean>;
   }
 
-  const READ = { read: true, write: false, delete: false, share: false };
-  const READ_WRITE = { read: true, write: true, delete: false, share: false };
+  // #1248: a pin also carries `publish`, which a share never grants.
+  const caps = (type: ShareType, write: boolean) => ({
+    read: true,
+    write,
+    delete: false,
+    share: false,
+    ...(type === "pin" ? { publish: false } : {}),
+  });
 
   async function seedObject(type: ShareType, orgId: string, by: string) {
     if (type === "station") return addStation(orgId, by);
@@ -383,7 +389,7 @@ describe("sharing with groups and roles (#845)", () => {
         access: "read",
       });
 
-      expect(await seenBy(fx.inGroup.sub, type, id)).toEqual(READ);
+      expect(await seenBy(fx.inGroup.sub, type, id)).toEqual(caps(type, false));
       expect(await seenBy(fx.withRole.sub, type, id)).toBeNull();
       expect(await seenBy(fx.outsider.sub, type, id)).toBeNull();
     });
@@ -404,7 +410,7 @@ describe("sharing with groups and roles (#845)", () => {
         access: "read-write",
       });
 
-      expect(await seenBy(fx.withRole.sub, type, id)).toEqual(READ_WRITE);
+      expect(await seenBy(fx.withRole.sub, type, id)).toEqual(caps(type, true));
       expect(await seenBy(fx.inGroup.sub, type, id)).toBeNull();
       expect(await seenBy(fx.outsider.sub, type, id)).toBeNull();
     });
@@ -461,7 +467,9 @@ describe("sharing with groups and roles (#845)", () => {
     });
 
     await addToGroup(fx.orgId, fx.groupId, fx.outsider.id);
-    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(READ);
+    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(
+      caps("station", false)
+    );
 
     await removeFromGroup(fx.groupId, fx.inGroup.id);
     expect(await seenBy(fx.inGroup.sub, "station", station)).toBeNull();
@@ -478,7 +486,9 @@ describe("sharing with groups and roles (#845)", () => {
     });
 
     await assignRole(fx.orgId, fx.roleId, fx.outsider.id);
-    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(READ);
+    expect(await seenBy(fx.outsider.sub, "station", station)).toEqual(
+      caps("station", false)
+    );
 
     await stripRole(fx.roleId, fx.withRole.id);
     expect(await seenBy(fx.withRole.sub, "station", station)).toBeNull();

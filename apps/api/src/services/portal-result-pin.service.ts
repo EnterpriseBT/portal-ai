@@ -23,15 +23,21 @@ import type { PortalResultType } from "@portalai/core/models";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { PortalSqlHandleService } from "./portal-sql-handle.service.js";
+import { ViewerSourceService } from "./viewer-source.service.js";
+import { userPrincipal } from "./portal-sql.service.js";
 
 /** DI seam (test): the handle meta reader. */
 export interface MaterializeDeps {
   getMeta?: typeof PortalSqlHandleService.getMeta;
+  recordSources?: typeof ViewerSourceService.recordSources;
 }
 
 export interface MaterializeScope {
   stationId: string;
   organizationId: string;
+  /** #1248: the pinning user. When set, the pin records the views its SQL
+   *  names in their session, so it can later run as each viewer. */
+  userId?: string;
 }
 
 export interface MaterializedPin {
@@ -109,7 +115,22 @@ export class PortalResultPinService {
     // page it. Refused here rather than on every view.
     if (pipeline.transform != null) throw notReexecutable();
 
-    const recipe: Record<string, unknown> = { pipeline };
+    // #1248: the views the SQL names, as the pinning user reads them. Best
+    // effort: a pin without them records them when it switches to each
+    // viewer, so a miss here never refuses the pin.
+    let sources: Awaited<ReturnType<typeof ViewerSourceService.recordSources>> =
+      null;
+    if (scope.userId) {
+      const record = deps.recordSources ?? ViewerSourceService.recordSources;
+      sources = await record(
+        pipeline,
+        scope.organizationId,
+        userPrincipal(scope.userId)
+      ).catch(() => null);
+    }
+    const recipe: Record<string, unknown> = {
+      pipeline: sources?.length ? { ...pipeline, sources } : pipeline,
+    };
     for (const key of RECIPE_KEYS[type] ?? []) {
       if (source[key] !== undefined) recipe[key] = source[key];
     }

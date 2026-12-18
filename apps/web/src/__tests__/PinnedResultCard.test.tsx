@@ -26,12 +26,19 @@ const makePinnedResult = (
   definerPrincipalType: "user",
   definerPrincipalId: "user-1",
   definer: { id: "user-1", displayName: "Test User" },
+  mode: "user",
   viewerIsDefiner: true,
   updated: null,
   updatedBy: null,
   deleted: null,
   deletedBy: null,
-  capabilities: { read: true, write: true, delete: true, share: true },
+  capabilities: {
+    read: true,
+    write: true,
+    delete: true,
+    share: true,
+    publish: true,
+  },
   ...overrides,
 });
 
@@ -140,7 +147,7 @@ describe("PinnedResultCardUI", () => {
       />
     );
     expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
-      "Data as Ada Lovelace sees it"
+      "Ada Lovelace's"
     );
   });
 
@@ -208,6 +215,7 @@ describe("PinnedResultCardUI gates (#690)", () => {
             write: false,
             delete: false,
             share: false,
+            publish: false,
           },
         })}
         onUnpin={jest.fn()}
@@ -257,11 +265,62 @@ describe("PinnedResultCardUI accessibility", () => {
             write: false,
             delete: false,
             share: false,
+            publish: false,
           },
         })}
         onUnpin={jest.fn()}
       />
     );
     await expectNoAxeViolations(container);
+  });
+
+  // #1248: whose access the data runs with.
+  it("labels a group pin and a pin that runs as each viewer", () => {
+    const { unmount } = render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "group",
+          viewerIsDefiner: false,
+          definer: { id: "g-1", displayName: "Finance analysts" },
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
+      "Finance analysts (group)"
+    );
+    unmount();
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "viewer",
+          viewerIsDefiner: true,
+          definer: undefined,
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-definer")).toHaveTextContent(
+      "Each viewer"
+    );
+  });
+
+  it("warns that a pin whose group was deleted shows no data", () => {
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          type: "data-table",
+          mode: "group",
+          viewerIsDefiner: false,
+          definer: { id: "g-1", displayName: "", deleted: true },
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    const chip = screen.getByTestId("pinned-result-definer");
+    expect(chip).toHaveTextContent("A deleted group (no data)");
+    expect(chip).toHaveClass("MuiChip-colorWarning");
   });
 });

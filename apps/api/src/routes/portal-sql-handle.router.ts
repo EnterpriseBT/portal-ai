@@ -21,6 +21,10 @@ import { HttpService } from "../services/http.service.js";
 import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js";
 import { viewFromQuery } from "../services/portal-sql-view.util.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
+import {
+  sessionExecutionKey,
+  userPrincipal,
+} from "../services/portal-sql.service.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { incrementRateWindow } from "../utils/rate-limit.util.js";
 import { authenticatedRateLimit } from "../middleware/authenticated-rate-limit.middleware.js";
@@ -132,7 +136,7 @@ export const portalSqlHandleRouter = Router();
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       404:
- *         description: Handle expired or unknown, or belonging to another org or user (#685; the same response, so it reveals nothing), or the caller can no longer read what its query reads, after a view grant is revoked or the view is detached from the station (#1038). A pin's handle (#640) is readable by anyone who can read the pin.
+ *         description: Handle expired or unknown, or belonging to another org or user (#685; the same response, so it reveals nothing), or the caller can no longer read what its query reads, after a view grant is revoked or the view is detached from the station (#1038). A pin's handle (#640) is readable by anyone who can read the pin, while the pin still runs with the access that made it (#1248); a handle from an earlier access, or another reader's, answers this 404.
  *         content:
  *           application/json:
  *             schema:
@@ -176,10 +180,19 @@ portalSqlHandleRouter.get(
         );
       }
       if (meta._portalResultId) {
-        // #640: a pin's handle holds its definer's data; anyone who can read
-        // the pin may page it, re-checked on every read.
+        // #640: a pin's handle holds the data its execution read; anyone who
+        // can read the pin may page it, re-checked on every read, and only
+        // while the pin still runs that way (#1248). A handle staged before
+        // #1248 carries no key, and ran as its stored user.
         await PinDefinerService.authorizeHandleRead(
-          { portalResultId: meta._portalResultId, userId: meta._userId },
+          {
+            portalResultId: meta._portalResultId,
+            executionKey:
+              meta._executionKey ??
+              (meta._userId
+                ? sessionExecutionKey(userPrincipal(meta._userId))
+                : undefined),
+          },
           ctx
         );
       } else if (meta._userId !== undefined && meta._userId !== userId) {

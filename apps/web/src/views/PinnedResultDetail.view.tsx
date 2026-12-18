@@ -17,12 +17,21 @@ import type { MetadataItem } from "@portalai/core/ui";
 import { DateFactory } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
+import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
 import ShareIcon from "@mui/icons-material/IosShare";
 import PushPinIcon from "@mui/icons-material/PushPin";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
 import DataResult from "../components/DataResult.component";
+import { PinAccessChipUI } from "../components/PinAccessChip.component";
+import { PinAccessDialog } from "../components/PinAccessDialog.component";
+import { ViewerSourcePicker } from "../components/ViewerSourcePicker.component";
+import {
+  pinAccessLabel,
+  withDataRefusal,
+  type PinAccessLabel,
+} from "../utils/pin-access-label.util";
 import { RouterLink } from "../components/RouterLink.component";
 import { decideActionGate } from "../utils/action-gate.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
@@ -73,9 +82,16 @@ export interface PinnedResultDetailUIProps {
    *  portal is its creator's), so "Open Portal" leads somewhere. */
   canOpenPortal?: boolean;
   onNavigate: (href: string) => void;
-  /** #640: whose access the pin's data shows, named only when the viewer
-   *  isn't them. */
-  definerName?: string | null;
+  /** #640/#1248: whose access the pin's data runs with, as a chip; null on
+   *  the caller's own pins. */
+  access?: PinAccessLabel | null;
+  /** #1248: the caller may change whose access the pin runs with
+   *  (`publish`, or `write` for each viewer): shows the Data access action. */
+  canChangeAccess?: boolean;
+  /** Opens the Data access dialog (owned by the container). */
+  onDataAccessClick?: () => void;
+  /** #1248: on a pin that runs as each viewer, the caller's sources. */
+  viewerSources?: React.ReactNode;
   /** #640: the pin's data is refused for a reason its state explains. */
   dataRefusal?: PinDataRefusal | null;
   /** The server's wording for the refusal, which knows whether the viewer is
@@ -99,17 +115,24 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   removing = false,
   canOpenPortal = false,
   onNavigate,
-  definerName = null,
+  access = null,
+  canChangeAccess = false,
+  onDataAccessClick,
+  viewerSources,
   dataRefusal = null,
   dataRefusalMessage = null,
   tagsItem,
   titleAction,
 }) => {
-  // Naming the definer beside an unavailable pin would say whose access ended.
-  const showDefiner =
-    definerName != null &&
+  // Naming the definer beside an unavailable pin would say whose access
+  // ended. A deleted group's chip names no one, and says why there's no data.
+  const showAccess =
+    access != null &&
     dataRefusal !== "access-lost" &&
     dataRefusal !== "unavailable";
+  const dataAccessGate = decideActionGate({
+    allowed: canChangeAccess && !!onDataAccessClick,
+  });
   const removeGate = decideActionGate({
     allowed: canDelete,
     blocked: removing ? "Removing this pin…" : undefined,
@@ -170,6 +193,14 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
               onClick: onRenameClick,
               gate: decideActionGate({ allowed: canWrite }),
             },
+            // #1248: whose access the pin runs with; only for a caller who
+            // may change it.
+            {
+              label: "Data access",
+              icon: <ManageAccountsOutlinedIcon />,
+              onClick: () => onDataAccessClick?.(),
+              gate: dataAccessGate,
+            },
             {
               label: "Share",
               icon: <ShareIcon />,
@@ -219,14 +250,28 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
               ...(result.portalId == null
                 ? [{ label: "Source", value: "Portal deleted" }]
                 : []),
-              // #640: a shared pin shows its definer's data, not the viewer's.
-              ...(showDefiner
-                ? [{ label: "Data", value: `As ${definerName} sees it` }]
+              // #640/#1248: whose access the pin's data runs with.
+              ...(showAccess && access
+                ? [
+                    {
+                      label: "Data access",
+                      value: (
+                        <PinAccessChipUI
+                          kind={access.kind}
+                          name={access.name}
+                          warning={access.warning}
+                          data-testid="pin-access-label"
+                        />
+                      ),
+                    },
+                  ]
                 : []),
               ...(tagsItem ? [tagsItem] : []),
             ]}
           />
         </PageHeader>
+
+        {viewerSources}
 
         <PageSection variant="outlined" data-testid="result-content">
           {/* Focusable only by script, as Retry's landing place. */}
@@ -257,6 +302,18 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
                   result={result}
                   dataRefusal={dataRefusal}
                   dataRefusalMessage={dataRefusalMessage}
+                  refusalAction={
+                    dataRefusal === "group-deleted" &&
+                    dataAccessGate.kind === "allow" ? (
+                      <Button
+                        color="inherit"
+                        size="small"
+                        onClick={() => onDataAccessClick?.()}
+                      >
+                        Choose access
+                      </Button>
+                    ) : undefined
+                  }
                 />
               </TileErrorBoundary>
             )}
@@ -377,15 +434,22 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
   // #688: the caller's capabilities on this pin (missing → fail closed).
   const capabilities = payload?.portalResult.capabilities;
   const [shareOpen, setShareOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   // #640: the same query the pin's widget reads (one request between them);
   // here only its refusal matters, which replaces the block.
   const pinData = sdk.portalResults.data(portalResultId, {
     enabled: portalResult != null && portalResult.type !== "text",
   });
   const dataRefusal = pinDataRefusal(pinData.error);
-  const definerName = payload?.portalResult.viewerIsDefiner
-    ? null
-    : (payload?.portalResult.definer?.displayName ?? null);
+  // The pin as its data last answered: a group deleted since the pin's own
+  // read shows as deleted here too.
+  const pinRow = payload
+    ? withDataRefusal(payload.portalResult, dataRefusal)
+    : undefined;
+  const access = pinRow ? pinAccessLabel(pinRow, { includeOwn: true }) : null;
+  const canChangeAccess =
+    portalResult?.type !== "text" &&
+    ((capabilities?.publish ?? false) || (capabilities?.write ?? false));
 
   return (
     <DataResult pageTitle="Pinned result" results={{ result: resultQuery }}>
@@ -405,7 +469,15 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               removing={removeMutation.isPending}
               canOpenPortal={payload?.portalResult.portalReadable ?? false}
               onNavigate={handleNavigate}
-              definerName={definerName}
+              access={access}
+              canChangeAccess={canChangeAccess}
+              onDataAccessClick={() => setAccessOpen(true)}
+              viewerSources={
+                payload?.portalResult.mode === "viewer" &&
+                portalResult.type !== "text" ? (
+                  <ViewerSourcePicker pinId={portalResultId} />
+                ) : undefined
+              }
               dataRefusal={dataRefusal}
               dataRefusalMessage={pinData.error?.message ?? null}
               titleAction={
@@ -440,12 +512,28 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               isPending={removeMutation.isPending}
               serverError={toServerError(removeMutation.error)}
             />
+            {/* Mounted while open, like Rename: a reopened dialog starts
+                fresh, and a closed one makes no requests. */}
+            {pinRow && accessOpen && (
+              <PinAccessDialog
+                open={accessOpen}
+                onClose={() => setAccessOpen(false)}
+                result={pinRow}
+              />
+            )}
             <ShareDialog
               open={shareOpen}
               onClose={() => setShareOpen(false)}
               resourceType="pin"
               resourceId={portalResultId}
               resourceLabel={portalResult.name}
+              pinAccessName={
+                portalResult.type === "text" || pinRow?.definer?.deleted
+                  ? undefined
+                  : payload?.portalResult.viewerIsDefiner
+                    ? "you"
+                    : (payload?.portalResult.definer?.displayName ?? "you")
+              }
             />
           </>
         );

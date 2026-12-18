@@ -397,10 +397,37 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Pinned Result",
     category: GlossaryCategory.Analytics,
     definition:
-      "A portal result you've saved for quick access from the Pinned Results page, and from the dashboard when you star it. Any durable answer pins — text, tables, charts, and maps. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data as the person who pinned it sees it now. Share it and others see that same view; if the person who pinned it loses access to the data, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
+      "A portal result you've saved for quick access from the Pinned Results page, and from the dashboard when you star it. Any durable answer pins — text, tables, charts, and maps. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data. Whose data it shows is its data access: by default the person who pinned it, so everyone it's shared with sees their view. If that access is lost, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
     example:
       "Pin a quarterly-revenue chart and star it, so it shows on the dashboard with current numbers every time you open it.",
-    relatedTerms: ["Portal Result", "Favorite"],
+    relatedTerms: ["Portal Result", "Favorite", "Data Access"],
+    aliases: ["pin a result", "save a result"],
+  },
+  {
+    term: "Data Access",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "Whose access a pinned table, chart, or map runs with, which decides the data everyone who opens it sees. It can be one person's (by default, whoever pinned it), a group's, or each viewer's own. A group's access keeps the pin working whoever joins or leaves the team, and everyone sees what the group can read. With each viewer, everyone sees only the data they can read themselves, from the views of it they can open. Change it from the pin's Data access action, which shows a sample of what the pin shows now and after before you confirm. Setting a person or a group needs permission to publish the pin, and a group must be one you belong to; setting each viewer needs permission to edit it.",
+    example:
+      "Set a pipeline chart to the West sales group's access, and it keeps showing the West pipeline to everyone it's shared with after its author moves teams.",
+    relatedTerms: ["Pinned Result", "Each Viewer"],
+    aliases: [
+      "publish pin",
+      "publish as group",
+      "run as",
+      "whose access",
+      "pin runs as",
+    ],
+  },
+  {
+    term: "Each Viewer",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "A pin's data access that shows everyone their own data: each person who opens it sees only what they can read themselves. The pin's query runs against views of its data that the reader can open and that have every column it uses; when there's more than one, the pin's page lets each reader choose which view theirs comes from. Someone who can't read any such view sees that the pin's data isn't available to them.",
+    example:
+      "A pinned table of open deals set to each viewer shows each rep only the deals in the views they can read.",
+    relatedTerms: ["Data Access", "Pinned Result"],
+    aliases: ["run as each viewer", "viewer mode", "my own data"],
   },
   {
     term: "Visualization Widget",

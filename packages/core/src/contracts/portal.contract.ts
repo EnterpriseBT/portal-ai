@@ -4,11 +4,12 @@ import { nameField, portalMessageField } from "./text-limits.contract.js";
 
 import { withCapabilities } from "./capabilities.contract.js";
 
-import { withShareableCapabilities } from "./capabilities.contract.js";
+import { withPublishableCapabilities } from "./capabilities.contract.js";
 
 import { PortalSchema } from "../models/portal.model.js";
 import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 import {
+  PinDefinerPrincipalTypeSchema,
   PortalResultSchema,
   PortalResultTypeSchema,
   type PortalResultType,
@@ -206,12 +207,113 @@ export type UpdatePortalResultBody = z.infer<
 /**
  * #640: who a pin's data executes as, named for its readers. `viewerIsDefiner`
  * lets the UI skip "Data as <name> sees it" on the definer's own pins.
+ * #1248: `mode` says whose access it is: a person (`user`), a group, or each
+ * reader's own (`viewer`, which names no `definer`).
  */
 export const PinDefinerFieldsSchema = z.object({
-  definer: z.object({ id: z.string(), displayName: z.string() }),
+  mode: PinDefinerPrincipalTypeSchema,
+  /** `deleted`: the group was deleted, so it has no name to show. */
+  definer: z
+    .object({
+      id: z.string(),
+      displayName: z.string(),
+      deleted: z.boolean().optional(),
+    })
+    .optional(),
   viewerIsDefiner: z.boolean(),
 });
 export type PinDefinerFields = z.infer<typeof PinDefinerFieldsSchema>;
+
+/**
+ * #1248: `PUT /api/portal-results/:id/definer` and its preview. Whose access
+ * the pin runs with: the caller (a person), a group the caller belongs to,
+ * or each viewer's own.
+ */
+export const PinDefinerChangeBodySchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("user") }).strict(),
+  z.object({ type: z.literal("group"), groupId: z.string().min(1) }).strict(),
+  z.object({ type: z.literal("viewer") }).strict(),
+]);
+export type PinDefinerChangeBody = z.infer<typeof PinDefinerChangeBodySchema>;
+
+/**
+ * #1248: one side of a definer preview. A sample of the rows the pin shows
+ * with that access, `map` for a map (its tiles are planned, not drawn), or
+ * `unavailable` with the refusal's code when that access can't reach it.
+ */
+export const PinDefinerPreviewSideSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("rows"),
+    rows: z.array(z.record(z.string(), z.unknown())),
+    /** More rows exist than the sample holds. */
+    truncated: z.boolean(),
+  }),
+  z.object({ kind: z.literal("map") }),
+  z.object({ kind: z.literal("unavailable"), code: z.string() }),
+]);
+export type PinDefinerPreviewSide = z.infer<typeof PinDefinerPreviewSideSchema>;
+
+export const PinDefinerPreviewResponsePayloadSchema = z.object({
+  before: PinDefinerPreviewSideSchema,
+  after: PinDefinerPreviewSideSchema,
+});
+export type PinDefinerPreviewResponsePayload = z.infer<
+  typeof PinDefinerPreviewResponsePayloadSchema
+>;
+
+/**
+ * #1248: `GET /api/portal-results/:id/exposure`: what sharing the pin shows,
+ * per view its access reads. `rowCount` is null when counting ran out of
+ * time. A pin that runs as each viewer shows each reader only their own
+ * access, so it lists no sources.
+ */
+export const PinExposureSourceSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  rowCount: z.number().int().nonnegative().nullable(),
+  columnCount: z.number().int().nonnegative(),
+});
+export type PinExposureSource = z.infer<typeof PinExposureSourceSchema>;
+
+export const PinExposureResponsePayloadSchema = z.object({
+  mode: PinDefinerPrincipalTypeSchema,
+  sources: z.array(PinExposureSourceSchema),
+});
+export type PinExposureResponsePayload = z.infer<
+  typeof PinExposureResponsePayloadSchema
+>;
+
+/**
+ * #1248: a pin that runs as each viewer, as one reader sees its sources:
+ * each view key its query names, the reader's readable views of that
+ * source's entity that have every column the query uses (by label), their
+ * choice, and the view standing in (their choice, else the first).
+ */
+export const PinViewerSourceStateSchema = z.object({
+  key: z.string(),
+  connectorEntityId: z.string(),
+  /** The source's entity, by name. */
+  entityLabel: z.string(),
+  views: z.array(z.object({ id: z.string(), label: z.string() })),
+  chosenViewId: z.string().nullable(),
+  effectiveViewId: z.string().nullable(),
+});
+export type PinViewerSourceState = z.infer<typeof PinViewerSourceStateSchema>;
+
+export const PinViewerSourcesResponsePayloadSchema = z.object({
+  sources: z.array(PinViewerSourceStateSchema),
+});
+export type PinViewerSourcesResponsePayload = z.infer<
+  typeof PinViewerSourcesResponsePayloadSchema
+>;
+
+/** #1248: `PUT /api/portal-results/:id/viewer-sources/:key`. */
+export const PinViewerSourceChoiceBodySchema = z
+  .object({ curatedViewId: z.string().min(1) })
+  .strict();
+export type PinViewerSourceChoiceBody = z.infer<
+  typeof PinViewerSourceChoiceBodySchema
+>;
 
 /** A pin as the list returns it: `portalName` is present with include=portal. */
 export const PortalResultListItemSchema = PortalResultSchema.extend({
@@ -225,7 +327,7 @@ export type PortalResultListItem = z.infer<typeof PortalResultListItemSchema>;
 export const PortalResultListResponsePayloadSchema =
   PaginatedResponsePayloadSchema.extend({
     portalResults: z.array(
-      withShareableCapabilities(PortalResultListItemSchema)
+      withPublishableCapabilities(PortalResultListItemSchema)
     ),
   });
 export type PortalResultListResponsePayload = z.infer<
@@ -235,7 +337,7 @@ export type PortalResultListResponsePayload = z.infer<
 /** #688: one pin with the caller's capabilities on it (replaces the #621
  *  canShare/canWrite/canDelete flags). */
 export const PortalResultGetResponsePayloadSchema = z.object({
-  portalResult: withShareableCapabilities(
+  portalResult: withPublishableCapabilities(
     PortalResultSchema.extend(PinDefinerFieldsSchema.shape)
       .extend(FavoriteRowFields)
       .extend({
@@ -252,6 +354,11 @@ export const PortalResultGetResponsePayloadSchema = z.object({
 export type PortalResultGetResponsePayload = z.infer<
   typeof PortalResultGetResponsePayloadSchema
 >;
+
+/** #1248: `PUT /:id/definer` answers the pin as `GET /:id` does. */
+export const PinDefinerChangeResponsePayloadSchema =
+  PortalResultGetResponsePayloadSchema;
+export type PinDefinerChangeResponsePayload = PortalResultGetResponsePayload;
 
 export const PortalResultListRequestQuerySchema =
   PortalListRequestQuerySchema.extend({

@@ -10,6 +10,7 @@
 
 import {
   OBJECT_CONTAINERS,
+  PUBLISHABLE_RESOURCE_TYPES,
   SHAREABLE_RESOURCE_TYPES,
   type ContainedType,
   type PartType,
@@ -17,6 +18,7 @@ import {
 } from "@portalai/core/models";
 import type {
   ObjectCapabilities,
+  PublishableObjectCapabilities,
   ShareableObjectCapabilities,
 } from "@portalai/core/contracts";
 
@@ -28,18 +30,29 @@ interface OwnedRow {
   createdBy: string;
 }
 
-type Capabilities = ObjectCapabilities | ShareableObjectCapabilities;
+type Capabilities =
+  | ObjectCapabilities
+  | ShareableObjectCapabilities
+  | PublishableObjectCapabilities;
 type ShareableType = (typeof SHAREABLE_RESOURCE_TYPES)[number];
+type PublishableType = (typeof PUBLISHABLE_RESOURCE_TYPES)[number];
 /** #829: parts take their entity's capabilities (`attachParts`) and a
  *  contained type's delete folds in its container (`attachContained`), so
  *  tsc refuses either here. */
 type NonChildType = Exclude<PermissionResourceType, PartType | ContainedType>;
 
 const SHAREABLE = new Set<string>(SHAREABLE_RESOURCE_TYPES);
+const PUBLISHABLE = new Set<string>(PUBLISHABLE_RESOURCE_TYPES);
 const NONE: ObjectCapabilities = { read: false, write: false, delete: false };
 
 export class ObjectCapabilitiesService {
-  /** The caller's capabilities on one row; `share` iff the type is shareable. */
+  /** The caller's capabilities on one row; `share` iff the type is shareable,
+   *  `publish` iff it's publishable (#1248: pins). */
+  static for(
+    set: PermissionSet,
+    type: PublishableType,
+    row: OwnedRow
+  ): PublishableObjectCapabilities;
   static for(
     set: PermissionSet,
     type: ShareableType,
@@ -70,9 +83,11 @@ export class ObjectCapabilitiesService {
       write: set.can("resource.write", object),
       delete: set.can("resource.delete", object),
     };
-    return SHAREABLE.has(type)
-      ? { ...base, share: set.can("resource.share", object) }
-      : base;
+    if (!SHAREABLE.has(type)) return base;
+    const shareable = { ...base, share: set.can("resource.share", object) };
+    return PUBLISHABLE.has(type)
+      ? { ...shareable, publish: set.can("resource.publish", object) }
+      : shareable;
   }
 
   /** `rows` with `capabilities` attached, order and fields unchanged. */

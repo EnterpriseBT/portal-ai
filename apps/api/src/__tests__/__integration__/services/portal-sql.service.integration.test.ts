@@ -37,6 +37,7 @@ import {
 import {
   PortalSqlServiceImpl,
   openSqlSession,
+  userPrincipal,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import { PortalSqlHandleService } from "../../../services/portal-sql-handle.service.js";
@@ -425,7 +426,7 @@ describe("PortalSqlService integration tests", () => {
         const build = await portalSql.resolveViewsForSession(
           stationId,
           orgId,
-          userId,
+          userPrincipal(userId),
           tx as unknown as DbClient
         );
         const ddlByEntity = new Map<string, string>();
@@ -1801,7 +1802,7 @@ describe("PortalSqlService integration tests", () => {
       const { views } = await portalSql.resolveGrantedViewColumns(
         stationId,
         orgId,
-        userId,
+        userPrincipal(userId),
         db
       );
       expect(views.map((v) => v.view.key).sort()).toEqual([
@@ -1825,7 +1826,7 @@ describe("PortalSqlService integration tests", () => {
       const { views } = await portalSql.resolveGrantedViewColumns(
         stationId,
         orgId,
-        stranger.id,
+        userPrincipal(stranger.id),
         db
       );
       expect(views).toEqual([]);
@@ -1862,7 +1863,7 @@ describe("PortalSqlService integration tests", () => {
       const build = await portalSql.resolveViewsForSession(
         stationId,
         orgId,
-        member.id,
+        userPrincipal(member.id),
         db
       );
       expect(
@@ -1948,7 +1949,7 @@ describe("PortalSqlService integration tests", () => {
       const { views } = await portalSql.resolveGrantedViewColumns(
         stationId,
         orgId,
-        userId,
+        userPrincipal(userId),
         db
       );
       const v = views.find((x) => x.view.key === key);
@@ -2337,7 +2338,7 @@ describe("PortalSqlService integration tests", () => {
       const build = await portalSql.resolveViewsForSession(
         stationId,
         orgId,
-        userId
+        userPrincipal(userId)
       );
       // Always rolls back, as the real session paths do, so no temp view
       // outlives the attempt on the pooled connection.

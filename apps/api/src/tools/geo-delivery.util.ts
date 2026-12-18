@@ -13,6 +13,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { AnalyticsService } from "../services/analytics.service.js";
 import { db } from "../db/client.js";
 import { fenceSql } from "../services/portal-sql-validation.util.js";
+import type { SqlExecutionScope } from "../services/portal-sql.service.js";
 
 const quoteIdent = (s: string) => `"${s.replace(/"/g, '""')}"`;
 const quoteLit = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -91,7 +92,13 @@ export async function geoInlineRows(
   sql: string,
   geometryColumns: string[],
   rawRows: Array<Record<string, unknown>>,
-  ctx: { stationId: string; organizationId: string; userId: string },
+  ctx: {
+    stationId: string;
+    organizationId: string;
+    userId: string;
+    /** #1248: a pin's execution, when not the caller's own access. */
+    execution?: SqlExecutionScope;
+  },
   deps: { sqlQuery?: typeof AnalyticsService.sqlQuery } = {}
 ): Promise<Array<Record<string, unknown>>> {
   if (geometryColumns.length === 0 || rawRows.length === 0) return rawRows;
@@ -106,6 +113,7 @@ export async function geoInlineRows(
     stationId: ctx.stationId,
     organizationId: ctx.organizationId,
     userId: ctx.userId,
+    ...ctx.execution,
     // Internal reproject — never LLM-facing; keep the caps out of it (#343).
     rowCap: RAW_CAP,
     cellCap: RAW_CAP,

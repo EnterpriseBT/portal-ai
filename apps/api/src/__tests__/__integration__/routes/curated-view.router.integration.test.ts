@@ -27,6 +27,7 @@ import {
   createUser,
   createOrganizationUser,
 } from "../utils/application.util.js";
+import { userPrincipal } from "../../../services/portal-sql.service.js";
 
 const OWNER_SUB = "auth0|ci-curated-owner";
 const MEMBER_SUB = "auth0|ci-curated-member";
@@ -1376,7 +1377,7 @@ describe("curated-view.router integration", () => {
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
       stationId,
       orgId,
-      memberId,
+      userPrincipal(memberId),
       db
     );
     const session = views.find((v) => v.view.id === id);

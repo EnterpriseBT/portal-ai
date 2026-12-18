@@ -122,6 +122,37 @@ describe("ObjectCapabilitiesService (#688)", () => {
     }
   });
 
+  it("publish is present on pins only (#1248)", () => {
+    const owner = setFor("owner");
+    const row = { id: "x", createdBy: USER };
+    expect(ObjectCapabilitiesService.for(owner, "pin", row)).toEqual({
+      read: true,
+      write: true,
+      delete: true,
+      share: true,
+      publish: true,
+    });
+    for (const type of ["station", "curated_view", "portal"] as const) {
+      expect(
+        ObjectCapabilitiesService.for(owner, type, row)
+      ).not.toHaveProperty("publish");
+    }
+  });
+
+  it("a member publishes their own pin, not someone else's (#1248)", () => {
+    const member = setFor("member");
+    expect(
+      ObjectCapabilitiesService.for(member, "pin", { id: "a", createdBy: USER })
+        .publish
+    ).toBe(true);
+    expect(
+      ObjectCapabilitiesService.for(member, "pin", {
+        id: "b",
+        createdBy: "another-member",
+      }).publish
+    ).toBe(false);
+  });
+
   it("attach keeps every row and its fields, in order", () => {
     const rows = [
       { id: "a", createdBy: USER, name: "A" },

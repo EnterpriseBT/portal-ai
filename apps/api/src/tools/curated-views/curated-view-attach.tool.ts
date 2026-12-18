@@ -4,7 +4,10 @@ import { tool } from "ai";
 import { Tool } from "../../types/tools.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { StationAttachmentService } from "../../services/station-attachment.service.js";
-import { PortalSqlService } from "../../services/portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+} from "../../services/portal-sql.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
 import {
@@ -112,7 +115,7 @@ export class CuratedViewAttachTool extends Tool<typeof InputSchema> {
           PortalSqlService.forgetSessionViews(
             stationId,
             ctx.organizationId,
-            ctx.userId
+            userPrincipal(ctx.userId)
           );
           return {
             success: true as const,
@@ -139,7 +142,7 @@ async function reportSessionViews(
   const { views } = await PortalSqlService.resolveGrantedViewColumns(
     stationId,
     ctx.organizationId,
-    ctx.userId
+    userPrincipal(ctx.userId)
   );
   const requested = new Set(requestedIds);
   return views

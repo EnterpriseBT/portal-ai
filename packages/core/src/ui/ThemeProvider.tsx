@@ -440,6 +440,23 @@ export function a11yComponents(palette: Palette): ThemeOptions {
       MuiButtonBase: {
         styleOverrides: { root: { "&.Mui-focusVisible": ring } },
       },
+      // #1248: a DataTable row tinted by meaning (`rowTone`). Light enough
+      // that the row's text keeps its contrast in both themes.
+      MuiTableRow: {
+        styleOverrides: {
+          root: {
+            '&[data-tone="success"]': {
+              backgroundColor: alpha(palette.success.main, 0.12),
+            },
+            '&[data-tone="info"]': {
+              backgroundColor: alpha(palette.info.main, 0.12),
+            },
+            '&[data-tone="error"]': {
+              backgroundColor: alpha(palette.error.main, 0.12),
+            },
+          },
+        },
+      },
       MuiLink: {
         styleOverrides: { root: { "&:focus-visible": ring } },
       },

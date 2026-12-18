@@ -26,6 +26,12 @@ jest.unstable_mockModule("../../services/portal-sql-handle.service.js", () => ({
 }));
 
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  userPrincipal: (userId: string) => ({ type: "user", userId }),
+  sessionExecutionKey: (p: {
+    type: string;
+    userId?: string;
+    groupId?: string;
+  }) => `${p.type}:${p.userId ?? p.groupId}`,
   PortalSqlService: {
     explainSqlQuery: mockExplainSqlQuery,
   },

@@ -31,6 +31,11 @@ export const REFUSAL_NOTICES: Record<
     testId: "pinned-definer-access-lost",
     text: "The access this pin's data is shown with is gone, so it has no data. Re-run the prompt and pin the new result.",
   },
+  "group-deleted": {
+    severity: "warning",
+    testId: "pinned-definer-group-deleted",
+    text: "The group this pin's data is shown as was deleted, so it has no data. Choose whose access it runs with.",
+  },
   unavailable: {
     severity: "info",
     testId: "pinned-data-unavailable",

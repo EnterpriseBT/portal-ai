@@ -13,6 +13,9 @@ const mockMembership =
 const mockUsersFindMany = jest.fn<(where: unknown) => Promise<User[]>>();
 
 const mockFindPin = jest.fn<(id: string) => Promise<unknown>>();
+type Group = { id: string; organizationId: string; name: string };
+const mockFindGroup = jest.fn<(id: string) => Promise<Group | undefined>>();
+const mockGroupsFindMany = jest.fn<(where: unknown) => Promise<Group[]>>();
 const mockCan = jest.fn<(action: string, object: unknown) => boolean>();
 
 jest.unstable_mockModule("../../services/db.service.js", () => ({
@@ -21,11 +24,14 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
       organizationUsers: { findByOrganizationAndUser: mockMembership },
       users: { findMany: mockUsersFindMany },
       portalResults: { findById: mockFindPin },
+      groups: { findById: mockFindGroup, findMany: mockGroupsFindMany },
     },
   },
 }));
 
+class GroupNotFoundForPrincipalError extends Error {}
 jest.unstable_mockModule("../../services/permission.service.js", () => ({
+  GroupNotFoundForPrincipalError,
   PermissionService: {
     loadSet: async () => ({ can: mockCan }),
   },
@@ -33,11 +39,43 @@ jest.unstable_mockModule("../../services/permission.service.js", () => ({
 
 const mockExplain = jest.fn<(params: unknown) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  userPrincipal: (userId: string) => ({ type: "user", userId }),
+  sessionExecutionKey: (
+    p: {
+      type: string;
+      userId?: string;
+      groupId?: string;
+    },
+    opts?: { aliases?: Array<{ key: string; curatedViewId: string }> }
+  ) =>
+    `${p.type}:${p.userId ?? p.groupId}` +
+    (opts?.aliases?.length
+      ? `:a${opts.aliases.map((a) => `${a.key}=${a.curatedViewId}`).join(",")}`
+      : ""),
   PortalSqlService: { explainSqlQuery: mockExplain },
 }));
 
-const { PinDefinerService, DefinerAccessLostError } =
-  await import("../../services/pin-definer.service.js");
+const mockSourcesOf = jest.fn<(row: unknown) => unknown[] | null>();
+const mockAliasesFor =
+  jest.fn<
+    (
+      row: unknown,
+      userId: string
+    ) => Promise<Array<{ key: string; curatedViewId: string }> | null>
+  >();
+jest.unstable_mockModule("../../services/viewer-source.service.js", () => ({
+  ViewerSourceService: {
+    sourcesOf: mockSourcesOf,
+    aliasesFor: mockAliasesFor,
+  },
+}));
+
+const {
+  PinDefinerService,
+  DefinerAccessLostError,
+  DefinerGroupDeletedError,
+  ViewerNoSourceError,
+} = await import("../../services/pin-definer.service.js");
 const { ApiError } = await import("../../services/http.service.js");
 const { STALE_REFERENCE } =
   await import("../../services/portal-sql-validation.util.js");
@@ -45,49 +83,209 @@ const { STALE_REFERENCE } =
 function pin(
   over: Partial<{
     id: string;
-    definerPrincipalType: "user" | "role";
-    definerPrincipalId: string;
+    definerPrincipalType: "user" | "group" | "viewer";
+    definerPrincipalId: string | null;
   }> = {}
 ) {
   return {
     id: "pin-1",
     organizationId: "org-1",
-    definerPrincipalType: "user" as const,
-    definerPrincipalId: "definer-1",
+    definerPrincipalType: "user" as "user" | "group" | "viewer",
+    definerPrincipalId: "definer-1" as string | null,
     ...over,
   };
 }
+const groupPin = (id = "grp-1") =>
+  pin({ definerPrincipalType: "group", definerPrincipalId: id });
+const viewerPin = () =>
+  pin({ definerPrincipalType: "viewer", definerPrincipalId: null });
 
 beforeEach(() => {
   jest.clearAllMocks();
 });
 
-describe("PinDefinerService.assertDefinerActive (#640)", () => {
-  it("returns the definer when they are an active member of the pin's org", async () => {
+describe("PinDefinerService.resolveExecution (#640, #1248)", () => {
+  const requester = { userId: "reader-1" };
+
+  it("runs a user pin as its definer while they're an active member", async () => {
     mockMembership.mockResolvedValue({ id: "ou-1" });
-    await expect(PinDefinerService.assertDefinerActive(pin())).resolves.toEqual(
-      { userId: "definer-1" }
-    );
+    await expect(
+      PinDefinerService.resolveExecution(pin(), requester)
+    ).resolves.toEqual({
+      principal: { type: "user", userId: "definer-1" },
+      key: "user:definer-1",
+    });
     expect(mockMembership).toHaveBeenCalledWith("org-1", "definer-1");
   });
 
   it("throws DefinerAccessLostError when the definer has no membership", async () => {
     mockMembership.mockResolvedValue(undefined);
     await expect(
-      PinDefinerService.assertDefinerActive(pin())
+      PinDefinerService.resolveExecution(pin(), requester)
     ).rejects.toBeInstanceOf(DefinerAccessLostError);
   });
 
-  it("refuses a role definer as an invariant, without a lookup", async () => {
-    await expect(
-      PinDefinerService.assertDefinerActive(
-        pin({ definerPrincipalType: "role" })
-      )
-    ).rejects.toMatchObject({
-      status: 500,
-      code: ApiCode.PORTAL_RESULT_DEFINER_UNSUPPORTED,
+  it("runs a group pin as the group, whoever reads it", async () => {
+    mockFindGroup.mockResolvedValue({
+      id: "grp-1",
+      organizationId: "org-1",
+      name: "Sales",
     });
+    const a = await PinDefinerService.resolveExecution(groupPin(), requester);
+    const b = await PinDefinerService.resolveExecution(groupPin(), {
+      userId: "reader-2",
+    });
+    expect(a).toEqual({
+      principal: { type: "group", groupId: "grp-1" },
+      key: "group:grp-1",
+    });
+    expect(b.key).toBe(a.key);
     expect(mockMembership).not.toHaveBeenCalled();
+  });
+
+  it("keys two groups apart, and a group apart from a user with its id", async () => {
+    mockFindGroup.mockImplementation(async (id) => ({
+      id,
+      organizationId: "org-1",
+      name: id,
+    }));
+    mockMembership.mockResolvedValue({ id: "ou-1" });
+    const g1 = await PinDefinerService.resolveExecution(
+      groupPin("x"),
+      requester
+    );
+    const g2 = await PinDefinerService.resolveExecution(
+      groupPin("y"),
+      requester
+    );
+    const u = await PinDefinerService.resolveExecution(
+      pin({ definerPrincipalId: "x" }),
+      requester
+    );
+    expect(new Set([g1.key, g2.key, u.key]).size).toBe(3);
+  });
+
+  it("throws DefinerGroupDeletedError for a deleted or another org's group", async () => {
+    mockFindGroup.mockResolvedValue(undefined);
+    await expect(
+      PinDefinerService.resolveExecution(groupPin(), requester)
+    ).rejects.toBeInstanceOf(DefinerGroupDeletedError);
+    mockFindGroup.mockResolvedValue({
+      id: "grp-1",
+      organizationId: "org-2",
+      name: "Sales",
+    });
+    await expect(
+      PinDefinerService.resolveExecution(groupPin(), requester)
+    ).rejects.toBeInstanceOf(DefinerGroupDeletedError);
+  });
+
+  describe("a pin that runs as each viewer (#1248)", () => {
+    const SOURCES = [{ key: "deals", viewId: "v-0", connectorEntityId: "e" }];
+
+    it("runs as the reader, with their stand-in for each source", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockResolvedValue([
+        { key: "deals", curatedViewId: "v-west" },
+      ]);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).resolves.toEqual({
+        principal: { type: "user", userId: "reader-1" },
+        aliases: [{ key: "deals", curatedViewId: "v-west" }],
+        key: "user:reader-1:adeals=v-west",
+      });
+      expect(mockAliasesFor).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "pin-1" }),
+        "reader-1"
+      );
+      expect(mockMembership).not.toHaveBeenCalled();
+    });
+
+    it("keys two readers, and two choices, apart", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockImplementation(async (_row, userId) => [
+        { key: "deals", curatedViewId: `v-${userId}` },
+      ]);
+      const a = await PinDefinerService.resolveExecution(viewerPin(), {
+        userId: "a",
+      });
+      const b = await PinDefinerService.resolveExecution(viewerPin(), {
+        userId: "b",
+      });
+      expect(a.key).not.toBe(b.key);
+    });
+
+    it("refuses a reader with no view to stand in for a source", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockResolvedValue(null);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).rejects.toBeInstanceOf(ViewerNoSourceError);
+    });
+
+    it("refuses a viewer pin with no recorded sources", async () => {
+      mockSourcesOf.mockReturnValue(null);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).rejects.toBeInstanceOf(ViewerNoSourceError);
+      expect(mockAliasesFor).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe("PinDefinerService.unavailableError (#640, #1248)", () => {
+  const reader = { canWrite: false, canPublish: false, isDefiner: false };
+  const manager = { canWrite: true, canPublish: true, isDefiner: false };
+
+  it("tells only a caller who manages the pin that its definer lost access", () => {
+    expect(
+      PinDefinerService.unavailableError(
+        reader,
+        new DefinerAccessLostError("p")
+      )
+    ).toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+    });
+    expect(
+      PinDefinerService.unavailableError(
+        manager,
+        new DefinerAccessLostError("p")
+      )
+    ).toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST,
+    });
+  });
+
+  it("tells only a caller who can publish that the group was deleted", () => {
+    const cause = new DefinerGroupDeletedError("p");
+    expect(PinDefinerService.unavailableError(reader, cause)).toMatchObject({
+      code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+    });
+    expect(
+      PinDefinerService.unavailableError(
+        { ...manager, canPublish: false },
+        cause
+      )
+    ).toMatchObject({ code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE });
+    expect(PinDefinerService.unavailableError(manager, cause)).toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED,
+    });
+  });
+
+  it("answers a viewer with no source neutrally, whoever asks", () => {
+    const out = PinDefinerService.unavailableError(
+      manager,
+      new ViewerNoSourceError("p")
+    );
+    expect(out).toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+      message: "You can't read any source of this pin's data.",
+    });
   });
 });
 
@@ -105,9 +303,12 @@ describe("PinDefinerService.describe (#640)", () => {
       ],
       "viewer"
     );
-    expect(out.get("p1")!.definer).toEqual({ id: "a", displayName: "Ada" });
-    expect(out.get("p2")!.definer.displayName).toBe("bo@x.io");
-    expect(out.get("p3")!.definer.displayName).toBe("gone");
+    expect(out.get("p1")!).toMatchObject({
+      mode: "user",
+      definer: { id: "a", displayName: "Ada" },
+    });
+    expect(out.get("p2")!.definer!.displayName).toBe("bo@x.io");
+    expect(out.get("p3")!.definer!.displayName).toBe("gone");
   });
 
   it("flags viewerIsDefiner only for the definer themselves", async () => {
@@ -133,16 +334,37 @@ describe("PinDefinerService.describe (#640)", () => {
     expect(mockUsersFindMany).toHaveBeenCalledTimes(1);
   });
 
+  it("names a group pin by the group, and never calls a reader its definer (#1248)", async () => {
+    mockUsersFindMany.mockResolvedValue([]);
+    mockGroupsFindMany.mockResolvedValue([
+      { id: "grp-1", organizationId: "org-1", name: "Sales" },
+    ]);
+    const out = await PinDefinerService.describe(groupPin(), "grp-1");
+    expect(out).toEqual({
+      mode: "group",
+      definer: { id: "grp-1", displayName: "Sales" },
+      viewerIsDefiner: false,
+    });
+  });
+
+  it("names no definer on a pin that runs as each viewer (#1248)", async () => {
+    mockUsersFindMany.mockResolvedValue([]);
+    mockGroupsFindMany.mockResolvedValue([]);
+    const out = await PinDefinerService.describe(viewerPin(), "reader-1");
+    expect(out).toEqual({ mode: "viewer", viewerIsDefiner: true });
+  });
+
   it("skips the query for an empty page", async () => {
     const out = await PinDefinerService.describeMany([], "viewer");
     expect(out.size).toBe(0);
     expect(mockUsersFindMany).not.toHaveBeenCalled();
+    expect(mockGroupsFindMany).not.toHaveBeenCalled();
   });
 });
 
 describe("PinDefinerService.authorizeHandleRead (#640)", () => {
   const ctx = { userId: "sharee", organizationId: "org-1", roles: [] };
-  const handle = { portalResultId: "pin-1", userId: "definer-1" };
+  const handle = { portalResultId: "pin-1", executionKey: "user:definer-1" };
   const PIPELINE = {
     sql: 'SELECT c_email FROM "contacts"',
     stationId: "st-1",
@@ -222,16 +444,29 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
     });
   });
 
-  it("refuses a handle produced as someone other than the pin's definer", async () => {
+  it("answers a handle produced as someone other than the pin's definer as expired", async () => {
     mockFindPin.mockResolvedValue(row);
     mockCan.mockImplementation(canRead);
     mockMembership.mockResolvedValue({ id: "ou-1" });
     await expect(
       PinDefinerService.authorizeHandleRead(
-        { ...handle, userId: "someone-else" },
+        { ...handle, executionKey: "user:someone-else" },
         ctx
       )
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
+  });
+
+  it("answers a stale handle as expired even to a caller who can edit the pin", async () => {
+    mockFindPin.mockResolvedValue(row);
+    mockCan.mockImplementation(() => true);
+    mockMembership.mockResolvedValue({ id: "ou-1" });
+    await expect(
+      PinDefinerService.authorizeHandleRead(
+        { ...handle, executionKey: "viewer:someone-else" },
+        ctx
+      )
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
+    expect(mockExplain).not.toHaveBeenCalled();
   });
 
   it("plans the pin's query as the definer, in the pin's org, on every read", async () => {
@@ -243,7 +478,8 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
       sql: PIPELINE.sql,
       stationId: "st-1",
       organizationId: "org-1",
-      userId: "definer-1",
+      userId: "sharee",
+      principal: { type: "user", userId: "definer-1" },
     });
   });
 
@@ -289,5 +525,45 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
       PinDefinerService.authorizeHandleRead(handle, ctx)
     ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
     expect(mockExplain).not.toHaveBeenCalled();
+  });
+
+  // #1248: a handle serves only the execution that produced it.
+  it("refuses a handle once its pin runs as someone else (a group)", async () => {
+    mockFindPin.mockResolvedValue({ ...row, ...groupPin() });
+    mockCan.mockImplementation(canRead);
+    mockFindGroup.mockResolvedValue({
+      id: "grp-1",
+      organizationId: "org-1",
+      name: "Sales",
+    });
+    await expect(
+      PinDefinerService.authorizeHandleRead(handle, ctx)
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
+    await expect(
+      PinDefinerService.authorizeHandleRead(
+        { ...handle, executionKey: "group:grp-1" },
+        ctx
+      )
+    ).resolves.toBeUndefined();
+    expect(mockExplain).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        principal: { type: "group", groupId: "grp-1" },
+      })
+    );
+  });
+
+  it("refuses a group pin's handle once the group is deleted", async () => {
+    mockFindPin.mockResolvedValue({ ...row, ...groupPin() });
+    mockCan.mockReturnValue(true);
+    mockFindGroup.mockResolvedValue(undefined);
+    await expect(
+      PinDefinerService.authorizeHandleRead(
+        { ...handle, executionKey: "group:grp-1" },
+        ctx
+      )
+    ).rejects.toMatchObject({
+      status: 422,
+      code: ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED,
+    });
   });
 });
