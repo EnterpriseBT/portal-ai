@@ -82,6 +82,8 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, GlossaryPage>> = {
   "Custom Toolpack": GLOSSARY_PAGES.Toolpacks,
   "Signing Secret": GLOSSARY_PAGES.Toolpacks,
   "Pinned Result": GLOSSARY_PAGES.PinnedResults,
+  "Data Access": GLOSSARY_PAGES.PinnedResults,
+  "Each Viewer": GLOSSARY_PAGES.PinnedResults,
   // System
   Job: GLOSSARY_PAGES.Jobs,
   "Job Status": GLOSSARY_PAGES.Jobs,

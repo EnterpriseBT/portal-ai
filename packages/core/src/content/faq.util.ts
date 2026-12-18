@@ -434,9 +434,14 @@ export const FAQ_ENTRIES: FAQEntry[] = [
   {
     question: "What do people see when I share a pinned result?",
     answer:
-      "They see live data as you see it, not as they would. A pinned chart, table, or map runs its query with your access every time it's opened, so someone you share it with sees your current view of the data, even data they couldn't open themselves, and never more than you can see. A shared pin is labelled with whose view it shows. If you lose access to that data, or leave the organization, the pin empties for everyone: people you shared it with see that its data isn't available, and you see why. To share a view that outlasts a change in your access, have someone who keeps access pin it.",
+      "It depends on the pin's data access. By default they see live data as you see it, not as they would: the pin runs its query with your access every time it's opened, so someone you share it with sees your current view of the data, even data they couldn't open themselves, and never more than you can see. Set it to a group's access and they see what the group can read, which keeps working whoever joins or leaves the team. Set it to each viewer and each person sees only the data they can read themselves. A pin shows whose access it runs with, and the Share dialog says what sharing it shows. If the access it runs with is lost (you lose access to the data, leave the organization, or its group is deleted), the pin empties for everyone rather than showing anything stale.",
     category: FAQCategory.Analytics,
-    relatedGlossaryTerms: ["Pinned Result", "Portal Result"],
+    relatedGlossaryTerms: [
+      "Pinned Result",
+      "Portal Result",
+      "Data Access",
+      "Each Viewer",
+    ],
   },
   {
     question: "What's the difference between a portal and a portal result?",

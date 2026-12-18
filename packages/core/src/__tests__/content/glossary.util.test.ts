@@ -200,6 +200,9 @@ describe("filterGlossary", () => {
         // #674: views are what a station's session queries.
         "Curated View",
         "Custom Toolpack",
+        // #1248: whose access a pin runs with.
+        "Data Access",
+        "Each Viewer",
         "Geocoding",
         "Map Visualization",
         "Pinned Result",

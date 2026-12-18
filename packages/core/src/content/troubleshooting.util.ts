@@ -487,6 +487,50 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "I can't change whose access a pin runs with",
+    cause:
+      "Setting a person's or a group's access needs permission to publish the pin, and setting each viewer needs permission to edit it; without either, the pin has no Data access action. A group must be one you belong to, and it can't read views you can't, so a pin is never shown to others with more than you could see. Switching to each viewer also needs the views the pin reads to be readable with its current access.",
+    fix: "Ask someone who manages access for permission to publish the pin (or to edit it, for each viewer). For a group you're not in, ask to join it, or choose a group you belong to. If the group can read views you can't, the refusal names them: get access to those views, or choose a group that reads only what you can.",
+    related: [
+      { surface: "glossary", title: "Data Access" },
+      {
+        surface: "faq",
+        title: "What do people see when I share a pinned result?",
+      },
+    ],
+    aliases: [
+      "can't publish pin",
+      "publish as group refused",
+      "aren't a member of",
+      "can read views you can't",
+      "data access missing",
+    ],
+  },
+  {
+    symptom: "A pin says its group was deleted",
+    cause:
+      "The pin ran with a group's access, and the group was deleted, so there's no access left to show its data with. It shows no data to anyone until it's changed; nothing else about the pin is lost.",
+    fix: "If you can change the pin's access, choose Choose access in the notice (or Data access on the pin's page) and pick yourself, another group, or each viewer. Otherwise, ask the pin's owner or someone who manages it to.",
+    related: [{ surface: "glossary", title: "Data Access" }],
+    aliases: [
+      "group was deleted",
+      "pin has no data",
+      "pinned result empty after group deleted",
+    ],
+  },
+  {
+    symptom: "A pin says \"You can't read any source of this pin's data\"",
+    cause:
+      "The pin runs as each viewer, so it shows you only data you can read yourself, from a view of its data that has every column it uses. You can't read any such view.",
+    fix: "Ask for access to a view of that data with the columns the pin uses, or ask its owner to add those columns to a view you can read. Once you can, the pin shows your data, and its page lets you choose which view it reads when there's more than one.",
+    related: [{ surface: "glossary", title: "Each Viewer" }],
+    aliases: [
+      "can't read any source",
+      "each viewer no data",
+      "pin shows no data for me",
+    ],
+  },
+  {
     symptom: "A chart or map in a portal says it couldn't load",
     cause:
       "Charts and maps download their code the first time one appears. If that download fails (a dropped connection, a proxy or extension blocking it, or an app update that replaced it), the chart or map shows this message in its place. The rest of the conversation keeps working.",

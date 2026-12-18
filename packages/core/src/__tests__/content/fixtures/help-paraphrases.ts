@@ -226,6 +226,16 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect: "faq:how-do-i-connect-my-first-data-source",
   },
   { query: "What is a portal?", expect: "glossary:portal" },
+  // #1248: a pin's data access.
+  { query: "publish pin as group", expect: "glossary:data-access" },
+  {
+    query: "pin shows each person their own data",
+    expect: "glossary:each-viewer",
+  },
+  {
+    query: "pin group was deleted",
+    expect: "troubleshooting:a-pin-says-its-group-was-deleted",
+  },
   // #1139: the start entry, however a new portal is named.
   {
     query: "new portal",
