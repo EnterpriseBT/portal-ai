@@ -59,7 +59,7 @@ export const PERIOD_SET_KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
 export const RESERVED_PERIOD_SET_KEYS = ["fiscal_year", "calendar_year", "calendar_quarter", "calendar_month"] as const;
 export const MAX_PERIOD_SETS = 50;
 export const MAX_LISTED_PERIODS = 500;
-export const PERIOD_SPAN = { firstFiscalYear: 1950, lastFiscalYear: 2149 } as const;
+// PERIOD_SPAN = { firstFiscalYear: 1950, lastFiscalYear: 2149 } lives in utils/period-set.util.ts (no value import from utils → models: base.model imports the utils barrel).
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);          // calendar date, no time
 const Anchor = z.discriminatedUnion("type", [
@@ -107,7 +107,7 @@ export const PeriodSetSchema = CoreSchema.extend({
 // + PeriodSetModel / PeriodSetModelFactory, as in organization-ai-credential.model.ts
 ```
 
-**What a 53-week year does.** In a weeks pattern, the extra week joins the **last** period of the year (the NRF convention). The year end for `rule: "last"` is the last given weekday in `month`. For `"nearest"`, it is the given weekday nearest the last day of `month`.
+**What a 53-week year does.** In a weeks pattern, the extra week joins the **last** period of the year (the NRF convention), except in a set of single weeks (`periodWeeks: [1]`), where it is its own week 53. The year end for `rule: "last"` is the last given weekday in `month`. For `"nearest"`, it is the given weekday nearest the last day of `month`.
 
 **What a cycle does.** Periods of `lengthDays` run back to back from `startDate`, numbered continuously from 1 (the `ordinal` column holds that count, not a position in the year). Generation stops at the end of the span, or at the period containing `endDate`; that last period keeps its full length. A date before `startDate` resolves to null. Each period's `fiscalYear` is the fiscal year containing its start, so a cycle can still be filtered by fiscal year. A cycle has no anchor, never follows the fiscal year, and can't be marked as the fiscal year.
 

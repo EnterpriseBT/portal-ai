@@ -111,6 +111,9 @@ export * from "./tool-usage-ledger.model.js";
 /** Security audit log entry (#575) */
 export * from "./audit-log.model.js";
 
+/** Period sets: fiscal calendar and custom periods (#1350) */
+export * from "./period-set.model.js";
+
 /** Organization invitation (#584) */
 export * from "./invitation.model.js";
 /** Invitation email sends (#1184) */

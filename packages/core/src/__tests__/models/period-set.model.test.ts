@@ -1,0 +1,159 @@
+import { describe, it, expect } from "@jest/globals";
+
+import {
+  CyclePatternSchema,
+  ListedSetSchema,
+  PeriodSetDefinitionSchema,
+  PeriodSetKeySchema,
+  PeriodSetModelFactory,
+  RESERVED_PERIOD_SET_KEYS,
+  WeeksPatternSchema,
+} from "../../models/period-set.model.js";
+
+const quarters = {
+  kind: "pattern",
+  unit: "months",
+  anchor: { type: "fiscal_year" },
+  monthsPerPeriod: 3,
+  nameTemplate: "FY{fy} Q{n}",
+} as const;
+
+describe("PeriodSetModel", () => {
+  it("round-trips through the factory", () => {
+    const parsed = new PeriodSetModelFactory()
+      .create("user-1")
+      .update({
+        organizationId: "org-1",
+        key: "quarters",
+        name: "Quarters",
+        kind: "pattern",
+        definition: PeriodSetDefinitionSchema.parse(quarters),
+        isFiscalYear: false,
+      })
+      .parse();
+    expect(parsed).toMatchObject({
+      key: "quarters",
+      createdBy: "user-1",
+      definition: { fiscalYearLabel: "end" },
+    });
+  });
+
+  it("refuses a kind that doesn't match the definition", () => {
+    const result = new PeriodSetModelFactory()
+      .create("user-1")
+      .update({
+        organizationId: "org-1",
+        key: "quarters",
+        name: "Quarters",
+        kind: "listed",
+        definition: PeriodSetDefinitionSchema.parse(quarters),
+        isFiscalYear: false,
+      })
+      .validate();
+    expect(result.success).toBe(false);
+  });
+});
+
+describe("PeriodSetKeySchema", () => {
+  it.each(["quarters", "fy_445", "q"])("accepts %s", (key) => {
+    expect(PeriodSetKeySchema.safeParse(key).success).toBe(true);
+  });
+
+  it.each(["Quarters", "1st_half", "goal-window", ""])("refuses %j", (key) => {
+    expect(PeriodSetKeySchema.safeParse(key).success).toBe(false);
+  });
+
+  it("reserves the built-in keys and the fiscal-year alias", () => {
+    expect(RESERVED_PERIOD_SET_KEYS).toEqual([
+      "fiscal_year",
+      "calendar_year",
+      "calendar_quarter",
+      "calendar_month",
+    ]);
+  });
+});
+
+describe("definition schemas", () => {
+  it("requires a week pattern to divide 52", () => {
+    const base = {
+      kind: "pattern",
+      unit: "weeks",
+      anchor: { type: "fiscal_year" },
+      nameTemplate: "P{n}",
+    };
+    expect(
+      WeeksPatternSchema.safeParse({ ...base, periodWeeks: [4, 4, 5] }).success
+    ).toBe(true);
+    expect(
+      WeeksPatternSchema.safeParse({ ...base, periodWeeks: [3] }).success
+    ).toBe(false);
+  });
+
+  it("bounds a cycle's length and orders its dates", () => {
+    const base = {
+      kind: "pattern",
+      unit: "cycle",
+      startDate: "2025-01-08",
+      nameTemplate: "Sprint {n}",
+    };
+    expect(
+      CyclePatternSchema.safeParse({ ...base, lengthDays: 6 }).success
+    ).toBe(false);
+    expect(
+      CyclePatternSchema.safeParse({ ...base, lengthDays: 365 }).success
+    ).toBe(false);
+    expect(
+      CyclePatternSchema.safeParse({
+        ...base,
+        lengthDays: 14,
+        endDate: "2025-01-01",
+      }).success
+    ).toBe(false);
+    expect(
+      CyclePatternSchema.parse({ ...base, lengthDays: 14 }).endDate
+    ).toBeNull();
+  });
+
+  it("refuses a date that isn't real", () => {
+    expect(
+      CyclePatternSchema.safeParse({
+        kind: "pattern",
+        unit: "cycle",
+        startDate: "2025-02-30",
+        lengthDays: 14,
+        nameTemplate: "S{n}",
+      }).success
+    ).toBe(false);
+  });
+
+  it("refuses a listed period that ends before it starts, and duplicate names", () => {
+    expect(
+      ListedSetSchema.safeParse({
+        kind: "listed",
+        periods: [{ name: "A", start: "2025-03-01", end: "2025-02-01" }],
+      }).success
+    ).toBe(false);
+    expect(
+      ListedSetSchema.safeParse({
+        kind: "listed",
+        periods: [
+          { name: "A", start: "2025-01-01", end: "2025-01-31" },
+          { name: "A", start: "2025-02-01", end: "2025-02-28" },
+        ],
+      }).success
+    ).toBe(false);
+  });
+
+  it("caps a listed set at 500 periods", () => {
+    const period = (i: number) => {
+      const day = new Date(Date.UTC(2000, 0, 1 + i)).toISOString().slice(0, 10);
+      return { name: `D${i}`, start: day, end: day };
+    };
+    const make = (n: number) => ({
+      kind: "listed",
+      periods: Array.from({ length: n }, (_, i) => period(i)),
+    });
+    expect(ListedSetSchema.safeParse(make(500)).success).toBe(true);
+    expect(ListedSetSchema.safeParse(make(501)).success).toBe(false);
+  });
+});

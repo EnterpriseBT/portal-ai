@@ -71,6 +71,12 @@ export const AUDIT_ACTIONS = [
   /** #1248: whose access a pin runs with changed; metadata `{ from, to }`,
    *  each `{ type, id }` (`id` null for each viewer). */
   "pin.definer.change",
+  /** #1350: a period set created, edited or deleted; metadata `{ key, name,
+   *  before?, after? }` with the full definitions, since an edit moves the
+   *  dates of past periods. */
+  "period_set.create",
+  "period_set.update",
+  "period_set.delete",
   "data.export",
   "data.delete",
   "data.bulk_delete",
