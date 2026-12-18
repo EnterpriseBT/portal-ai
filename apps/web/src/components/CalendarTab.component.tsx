@@ -97,6 +97,7 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
             />
             <GatedIconButton
               size="small"
+              color="error"
               aria-label={`Delete ${set.name}`}
               gate={editGate}
               onClick={() => onDelete(set)}

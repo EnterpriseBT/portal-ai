@@ -522,6 +522,7 @@ export const PeriodSetEditorDialogUI: React.FC<
                 />
                 <GatedIconButton
                   size="small"
+                  color="error"
                   aria-label={`Remove period ${i + 1}`}
                   gate={
                     form.periods.length === 1
