@@ -444,7 +444,7 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
     });
   });
 
-  it("refuses a handle produced as someone other than the pin's definer", async () => {
+  it("answers a handle produced as someone other than the pin's definer as expired", async () => {
     mockFindPin.mockResolvedValue(row);
     mockCan.mockImplementation(canRead);
     mockMembership.mockResolvedValue({ id: "ou-1" });
@@ -453,7 +453,20 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
         { ...handle, executionKey: "user:someone-else" },
         ctx
       )
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
+  });
+
+  it("answers a stale handle as expired even to a caller who can edit the pin", async () => {
+    mockFindPin.mockResolvedValue(row);
+    mockCan.mockImplementation(() => true);
+    mockMembership.mockResolvedValue({ id: "ou-1" });
+    await expect(
+      PinDefinerService.authorizeHandleRead(
+        { ...handle, executionKey: "viewer:someone-else" },
+        ctx
+      )
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
+    expect(mockExplain).not.toHaveBeenCalled();
   });
 
   it("plans the pin's query as the definer, in the pin's org, on every read", async () => {
@@ -525,7 +538,7 @@ describe("PinDefinerService.authorizeHandleRead (#640)", () => {
     });
     await expect(
       PinDefinerService.authorizeHandleRead(handle, ctx)
-    ).rejects.toMatchObject({ status: 422 });
+    ).rejects.toMatchObject({ status: 404, code: ApiCode.READ_HANDLE_EXPIRED });
     await expect(
       PinDefinerService.authorizeHandleRead(
         { ...handle, executionKey: "group:grp-1" },

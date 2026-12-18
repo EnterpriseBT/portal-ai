@@ -262,10 +262,13 @@ describe("a pin that runs as each viewer (#1248)", () => {
     await as("member")
       .get(`/api/portal-sql/handle/${envelope.queryHandle}`)
       .expect(200);
+    // Another reader's handle is stale for the owner: the same 404 as an
+    // expired one, which names no one's access.
     const owner = await as("owner").get(
       `/api/portal-sql/handle/${envelope.queryHandle}`
     );
-    expect(owner.status).toBe(422);
+    expect(owner.status).toBe(404);
+    expect(owner.body.code).toBe(ApiCode.READ_HANDLE_EXPIRED);
   });
 
   it("gives each viewer their own execution and tile scope", async () => {

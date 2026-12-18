@@ -256,10 +256,10 @@ export class PinDefinerService {
       PortalSqlService.explainSqlQuery.bind(PortalSqlService);
     try {
       const execution = await PinDefinerService.resolveExecution(row, ctx);
-      // A rebound definer means the handle shows someone else's data now.
-      if (execution.key !== handle.executionKey) {
-        throw PinDefinerService.unavailableError(reader);
-      }
+      // A handle from another execution (the pin's access changed since, or
+      // another reader's) is stale for this reader, not a loss of access:
+      // the same 404 as an expired handle, so the page refetches its data.
+      if (execution.key !== handle.executionKey) throw notFound();
       await explain({
         sql: pipeline.data.sql,
         stationId: pipeline.data.stationId,
