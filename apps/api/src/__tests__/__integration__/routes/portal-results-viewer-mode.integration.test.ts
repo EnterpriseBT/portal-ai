@@ -197,6 +197,7 @@ describe("a pin that runs as each viewer (#1248)", () => {
       {
         key: "all_deals",
         connectorEntityId: fx.dealsEntityId,
+        entityLabel: "Deals",
         views: [{ id: fx.bigDealsViewId, label: "Big deals" }],
         chosenViewId: null,
         effectiveViewId: fx.bigDealsViewId,

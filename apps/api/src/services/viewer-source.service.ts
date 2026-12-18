@@ -38,6 +38,8 @@ export type ViewerSource = NonNullable<VizPipeline["sources"]>[number];
 export interface ViewerSourceCandidates {
   key: string;
   connectorEntityId: string;
+  /** The source's entity, by name, so a reader knows which data it is. */
+  entityLabel: string;
   views: Array<{ id: string; label: string }>;
 }
 
@@ -125,6 +127,10 @@ export class ViewerSourceService {
           client
         )
       ).filter((name) => tokens.has(name));
+      const entity = await DbService.repository.connectorEntities.findById(
+        source.connectorEntityId,
+        client
+      );
       const views =
         await DbService.repository.curatedViews.findByConnectorEntityId(
           source.connectorEntityId,
@@ -158,6 +164,7 @@ export class ViewerSourceService {
       out.push({
         key: source.key,
         connectorEntityId: source.connectorEntityId,
+        entityLabel: entity?.label ?? source.key,
         views: candidates,
       });
     }

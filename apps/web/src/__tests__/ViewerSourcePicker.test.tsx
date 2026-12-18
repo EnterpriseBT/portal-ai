@@ -12,6 +12,7 @@ const source = (
   effectiveViewId = views[0]?.id ?? null
 ) => ({
   key,
+  entityLabel: key.charAt(0).toUpperCase() + key.slice(1),
   connectorEntityId: "e-1",
   views,
   chosenViewId: null,
@@ -21,7 +22,7 @@ const source = (
 describe("ViewerSourcePickerUI (#1248)", () => {
   const user = userEvent.setup();
 
-  it("names a single view, and says when there is none", async () => {
+  it("names each source's data, its one view, or that there's none", async () => {
     const { container } = render(
       <ViewerSourcePickerUI
         sources={[
@@ -31,12 +32,13 @@ describe("ViewerSourcePickerUI (#1248)", () => {
         onChoose={jest.fn()}
       />
     );
-    expect(screen.getByTestId("viewer-source-invoices")).toHaveTextContent(
-      "West invoices"
-    );
-    expect(screen.getByTestId("viewer-source-deals")).toHaveTextContent(
-      /can't read any view/
-    );
+    const invoices = screen.getByTestId("viewer-source-invoices");
+    expect(invoices).toHaveTextContent("West invoices");
+    expect(invoices).toHaveAccessibleDescription("Invoices");
+    const deals = screen.getByTestId("viewer-source-deals");
+    expect(deals).toHaveTextContent("No view you can read");
+    expect(deals).toHaveAccessibleDescription("Deals");
+    expect(screen.getAllByText(/every column this pin uses/)).toHaveLength(1);
     await expectNoAxeViolations(container);
   });
 
@@ -57,7 +59,7 @@ describe("ViewerSourcePickerUI (#1248)", () => {
         onChoose={onChoose}
       />
     );
-    const select = screen.getByRole("combobox", { name: "View" });
+    const select = screen.getByRole("combobox", { name: "Invoices" });
     expect(select).toHaveTextContent("West invoices");
     await expectNoAxeViolations(container);
     await user.click(select);
@@ -87,10 +89,11 @@ describe("ViewerSourcePickerUI (#1248)", () => {
       />
     );
     expect(
-      screen.getByRole("combobox", { name: "View for invoices" })
+      screen.getByRole("combobox", { name: "Invoices" })
     ).not.toHaveAttribute("aria-disabled", "true");
-    expect(
-      screen.getByRole("combobox", { name: "View for deals" })
-    ).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("combobox", { name: "Deals" })).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
   });
 });

@@ -285,6 +285,8 @@ export type PinExposureResponsePayload = z.infer<
 export const PinViewerSourceStateSchema = z.object({
   key: z.string(),
   connectorEntityId: z.string(),
+  /** The source's entity, by name. */
+  entityLabel: z.string(),
   views: z.array(z.object({ id: z.string(), label: z.string() })),
   chosenViewId: z.string().nullable(),
   effectiveViewId: z.string().nullable(),

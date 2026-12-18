@@ -26,6 +26,10 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
       curatedViews: { findByConnectorEntityId: mockFindViews },
+      connectorEntities: {
+        findById: async (id: string) =>
+          id === "e-1" ? { id, label: "Deals" } : undefined,
+      },
       pinViewerSources: {
         findForViewer: mockFindChoices,
         upsertChoice: mockUpsert,
@@ -100,6 +104,7 @@ describe("ViewerSourceService (#1248)", () => {
     expect(source).toEqual({
       key: "deals",
       connectorEntityId: "e-1",
+      entityLabel: "Deals",
       views: [
         { id: "v-east", label: "East deals" },
         { id: "v-west", label: "West deals" },

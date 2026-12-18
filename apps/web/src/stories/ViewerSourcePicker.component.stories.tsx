@@ -12,6 +12,7 @@ const source = (
   effectiveViewId: string | null = views[0]?.id ?? null
 ) => ({
   key,
+  entityLabel: key.charAt(0).toUpperCase() + key.slice(1),
   connectorEntityId: `e-${key}`,
   views,
   chosenViewId: null,
