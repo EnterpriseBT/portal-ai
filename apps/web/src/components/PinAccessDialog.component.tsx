@@ -303,7 +303,7 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
             <Typography variant="body2">
               {choice === "viewer"
                 ? "Each reader will see only the data they can read. Below is what you would see."
-                : `Everyone who can read this pin will see its data as ${group?.label ?? "you"} ${choice === "group" ? "sees" : "see"} it.`}
+                : `Everyone who can read this pin will see its data as ${choice === "group" ? (group?.label ?? "") : "you"} ${choice === "group" ? "sees" : "see"} it.`}
             </Typography>
             {!previewFailed && (
               <PinDefinerPreviewDiffUI

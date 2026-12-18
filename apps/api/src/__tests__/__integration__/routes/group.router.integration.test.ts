@@ -597,6 +597,50 @@ describe("/api/groups (#622 slice 5)", () => {
     ]);
   });
 
+  it("GET /mine leaves out a group the caller can't read", async () => {
+    const { orgId, ownerId } = await seedOrg();
+    const west = await insertGroup(orgId, "West sales");
+    const hidden = await insertGroup(orgId, "Hidden");
+    for (const g of [west, hidden]) await insertMembership(orgId, ownerId, g);
+    // deny read group:<hidden>, attached to the caller.
+    const policyId = generateId();
+    const base = {
+      created: Date.now(),
+      createdBy: ownerId,
+      updated: null,
+      updatedBy: null,
+      deleted: null,
+      deletedBy: null,
+      organizationId: orgId,
+    };
+    await db.insert(schema.permissionPolicies).values({
+      ...base,
+      id: policyId,
+      name: "Hide a group",
+      kind: "custom",
+      description: null,
+    } as never);
+    await db.insert(schema.permissionStatements).values({
+      ...base,
+      id: generateId(),
+      policyId,
+      effect: "deny",
+      verb: "read",
+      resourceType: "group",
+      resourceId: hidden,
+      condition: null,
+    } as never);
+    await db.insert(schema.policyAttachments).values({
+      ...base,
+      id: generateId(),
+      policyId,
+      principalType: "user",
+      principalId: ownerId,
+    } as never);
+    const res = await auth(request(app).get("/api/groups/mine")).expect(200);
+    expect(res.body.payload.groups).toEqual([{ id: west, name: "West sales" }]);
+  });
+
   it("GET /mine refuses a malformed query", async () => {
     await seedOrg();
     const res = await auth(request(app).get("/api/groups/mine?limit=0"));

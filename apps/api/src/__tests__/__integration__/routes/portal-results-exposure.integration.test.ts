@@ -24,6 +24,7 @@ import { generateId, teardownOrg } from "../utils/application.util.js";
 import {
   seedPinDealsFixture,
   BIG_DEALS_SQL,
+  ALL_DEALS_SQL,
   type PinDealsFixture,
 } from "../utils/pin-deals-fixture.util.js";
 
@@ -106,7 +107,7 @@ describe("what sharing a pin shows (#1248)", () => {
   it("counts a group pin as the group", async () => {
     await fx.grantRead("group", fx.groupId, "curated_view", fx.allDealsViewId);
     const pinId = await fx.insertPin({
-      sql: BIG_DEALS_SQL,
+      sql: `${ALL_DEALS_SQL.replace(/ ORDER BY.*$/, "")} UNION ALL ${BIG_DEALS_SQL.replace(/ ORDER BY.*$/, "")}`,
       createdBy: fx.ownerId,
       definer: { type: "group", id: fx.groupId },
     });
@@ -121,6 +122,36 @@ describe("what sharing a pin shows (#1248)", () => {
       ["all_deals", 2],
       ["big_deals", 1],
     ]);
+  });
+
+  it("lists only the views the pin's query reads", async () => {
+    // The group reads both views, but the pin only queries big deals.
+    await fx.grantRead("group", fx.groupId, "curated_view", fx.allDealsViewId);
+    const pinId = await fx.insertPin({
+      sql: BIG_DEALS_SQL,
+      createdBy: fx.ownerId,
+      definer: { type: "group", id: fx.groupId },
+    });
+    const res = await exposure(pinId, OWNER_SUB).expect(200);
+    expect(res.body.payload.sources.map((s: { key: string }) => s.key)).toEqual(
+      ["big_deals"]
+    );
+  });
+
+  it("never names a view the caller can't read", async () => {
+    // The member reads only big deals; the pin's group reads both, and the
+    // pin queries both. The member can share it, but learns nothing of
+    // all deals from the dialog.
+    await fx.grantRead("group", fx.groupId, "curated_view", fx.allDealsViewId);
+    const pinId = await fx.insertPin({
+      sql: `${ALL_DEALS_SQL.replace(/ ORDER BY.*$/, "")} UNION ALL ${BIG_DEALS_SQL.replace(/ ORDER BY.*$/, "")}`,
+      createdBy: fx.memberId,
+      definer: { type: "group", id: fx.groupId },
+    });
+    const res = await exposure(pinId, MEMBER_SUB).expect(200);
+    expect(res.body.payload.sources.map((s: { key: string }) => s.key)).toEqual(
+      ["big_deals"]
+    );
   });
 
   it("needs share on the pin", async () => {
@@ -145,5 +176,35 @@ describe("what sharing a pin shows (#1248)", () => {
     });
     const res = await exposure(pinId, OWNER_SUB).expect(200);
     expect(res.body.payload).toEqual({ mode: "viewer", sources: [] });
+  });
+
+  it("counts it and its preview against the per-org refresh window", async () => {
+    const { incrementRateWindow } =
+      await import("../../../utils/rate-limit.util.js");
+    const { VIZ_REFRESH_RATE_PER_MIN } =
+      await import("@portalai/core/constants");
+    const pinId = await fx.insertPin({
+      sql: BIG_DEALS_SQL,
+      createdBy: fx.ownerId,
+      definer: { type: "user", id: fx.ownerId },
+    });
+    // The window is a wall-clock minute; re-exhaust until the loop lands
+    // inside one.
+    const currentMinute = () => Math.floor(Date.now() / 60_000);
+    let minute: number;
+    do {
+      minute = currentMinute();
+      for (let i = 0; i <= VIZ_REFRESH_RATE_PER_MIN; i++) {
+        await incrementRateWindow(`viz-refresh:${fx.orgId}`);
+      }
+    } while (currentMinute() !== minute);
+    const res = await exposure(pinId, OWNER_SUB).expect(429);
+    expect(res.body.code).toBe(ApiCode.VIZ_REFRESH_RATE_LIMITED);
+    currentSub = OWNER_SUB;
+    const preview = await request(app)
+      .post(`/api/portal-results/${pinId}/definer/preview`)
+      .send({ type: "viewer" })
+      .expect(429);
+    expect(preview.body.code).toBe(ApiCode.VIZ_REFRESH_RATE_LIMITED);
   });
 });

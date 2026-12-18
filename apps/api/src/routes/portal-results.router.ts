@@ -858,7 +858,8 @@ portalResultsRouter.put(
  *       with the access in the body (`after`), a sample of rows each (a map
  *       answers `map` once its query plans). An access that can't reach the
  *       data is `unavailable` with the refusal's code. Same checks as the
- *       PUT; nothing is written.
+ *       PUT; nothing is written. Counts against the organization's
+ *       widget-refresh budget (429).
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -911,6 +912,12 @@ portalResultsRouter.put(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       429:
+ *         description: VIZ_REFRESH_RATE_LIMITED, the organization's widget-refresh budget for this minute is spent
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  */
 portalResultsRouter.post(
   "/:id/definer/preview",
@@ -919,6 +926,8 @@ portalResultsRouter.post(
     try {
       const ctx = req.application!.metadata;
       const body = parseDefinerBody(req.body);
+      // It runs the pin's query twice: the same per-org budget as a refresh.
+      await consumeVizRefreshBudget(ctx.organizationId);
       // Read-only work, safe to stop mid-statement when the client leaves.
       setDbCancelPolicy("always");
       return HttpService.success<PinDefinerPreviewResponsePayload>(
@@ -939,10 +948,12 @@ portalResultsRouter.post(
  *       - Portal Results
  *     summary: What sharing a pin shows
  *     description: >
- *       #1248: for a pin that runs as a person or a group, each view that
- *       access reads, with its column count and a row count (null when
- *       counting ran out of time). A pin that runs as each viewer lists no
- *       sources: every reader sees only their own access. Needs `share`.
+ *       #1248: for a pin that runs as a person or a group, each view its
+ *       query reads with that access, with its column count and a row count
+ *       (null when counting ran out of time). Only views the caller can read
+ *       themselves are listed. A pin that runs as each viewer lists no
+ *       sources: every reader sees only their own access. Needs `share`, and
+ *       counts against the organization's widget-refresh budget (429).
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -985,6 +996,12 @@ portalResultsRouter.post(
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       429:
+ *         description: VIZ_REFRESH_RATE_LIMITED, the organization's widget-refresh budget for this minute is spent
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
  */
 portalResultsRouter.get(
   "/:id/exposure",
@@ -992,6 +1009,8 @@ portalResultsRouter.get(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const ctx = req.application!.metadata;
+      // A count per source: the same per-org budget as a refresh.
+      await consumeVizRefreshBudget(ctx.organizationId);
       setDbCancelPolicy("always");
       return HttpService.success<PinExposureResponsePayload>(
         res,

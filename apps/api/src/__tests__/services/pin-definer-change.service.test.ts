@@ -61,7 +61,7 @@ describe("PinDefinerChangeService.exposure (#1248)", () => {
       definerPrincipalId: "u-1",
       content: {
         pipeline: {
-          sql: "SELECT 1",
+          sql: "SELECT 1 FROM slow, fast",
           stationId: "st-1",
           organizationId: "org-1",
         },
@@ -73,8 +73,10 @@ describe("PinDefinerChangeService.exposure (#1248)", () => {
     });
     mockViews.mockResolvedValue({
       views: [
-        { view: { key: "slow", label: "Slow" }, columns: [{}, {}] },
-        { view: { key: "fast", label: "Fast" }, columns: [{}] },
+        { view: { id: "v-s", key: "slow", label: "Slow" }, columns: [{}, {}] },
+        { view: { id: "v-f", key: "fast", label: "Fast" }, columns: [{}] },
+        // Readable with the pin's access, but its query never names it.
+        { view: { id: "v-u", key: "unused", label: "Unused" }, columns: [{}] },
       ],
     });
   });
@@ -95,6 +97,43 @@ describe("PinDefinerChangeService.exposure (#1248)", () => {
         { key: "slow", label: "Slow", rowCount: null, columnCount: 2 },
       ],
     });
+  });
+
+  it("runs its counts one at a time", async () => {
+    let inFlight = 0;
+    let most = 0;
+    mockRun.mockImplementation(async () => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+      return { rows: [{ n: "1" }] };
+    });
+    await PinDefinerChangeService.exposure(ctx, "pin-1");
+    expect(mockRun).toHaveBeenCalledTimes(2);
+    expect(most).toBe(1);
+  });
+
+  it("lists nothing for a query it can't parse", async () => {
+    mockFindPin.mockResolvedValueOnce({
+      id: "pin-1",
+      organizationId: "org-1",
+      createdBy: "u-1",
+      type: "data-table",
+      definerPrincipalType: "user",
+      definerPrincipalId: "u-1",
+      content: {
+        pipeline: {
+          sql: "not sql",
+          stationId: "st-1",
+          organizationId: "org-1",
+        },
+      },
+    });
+    await expect(
+      PinDefinerChangeService.exposure(ctx, "pin-1")
+    ).resolves.toEqual({ mode: "user", sources: [] });
+    expect(mockRun).not.toHaveBeenCalled();
   });
 
   it("lets any other failure through", async () => {

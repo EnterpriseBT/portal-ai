@@ -47,13 +47,14 @@ jest.unstable_mockModule("../../services/permission.service.js", () => ({
   },
 }));
 
+const mockGranted = jest.fn<() => Promise<unknown>>();
 let projections: Record<string, string[]> = {};
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   PortalSqlService: {
     entityColumnNames: async () => ["c_name", "c_amount", "c_region"],
     projectedColumns: async (view: View) =>
       (projections[view.id] ?? []).map((columnName) => ({ columnName })),
-    resolveGrantedViewColumns: jest.fn(),
+    resolveGrantedViewColumns: mockGranted,
   },
 }));
 
@@ -187,5 +188,41 @@ describe("ViewerSourceService (#1248)", () => {
         createdBy: "u-1",
       })
     );
+  });
+});
+
+describe("ViewerSourceService.recordSources (#1248)", () => {
+  it("records the curated views the query reads, not the session's _meta_ catalogue", async () => {
+    mockGranted.mockResolvedValue({
+      views: [
+        {
+          view: { id: "v-1", key: "deals", connectorEntityId: "e-1" },
+          columns: [],
+        },
+      ],
+    });
+    await expect(
+      ViewerSourceService.recordSources(
+        {
+          sql: `SELECT d.c_name FROM deals d JOIN _meta_entities m ON true`,
+          stationId: "st-1",
+        },
+        "org-1",
+        { type: "user", userId: "u-1" } as never
+      )
+    ).resolves.toEqual([
+      { key: "deals", viewId: "v-1", connectorEntityId: "e-1" },
+    ]);
+  });
+
+  it("refuses when a view the query reads isn't readable with the access", async () => {
+    mockGranted.mockResolvedValue({ views: [] });
+    await expect(
+      ViewerSourceService.recordSources(
+        { sql: `SELECT c_name FROM deals`, stationId: "st-1" },
+        "org-1",
+        { type: "user", userId: "u-1" } as never
+      )
+    ).resolves.toBeNull();
   });
 });

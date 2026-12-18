@@ -383,7 +383,7 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
   },
   "GET /api/groups/mine": {
     kind: "authorized",
-    by: "org membership; only the caller's own live groups in their org (#1248: the groups they may publish a pin as)",
+    by: "org membership; only the caller's own live groups in their org that they can read (#1248: the groups they may publish a pin as)",
   },
   "GET /api/groups/{id}": {
     kind: "authorized",

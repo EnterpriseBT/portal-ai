@@ -47,6 +47,7 @@ import {
   type SessionPrincipal,
 } from "./portal-sql.service.js";
 import { ViewerSourceService } from "./viewer-source.service.js";
+import { validatePortalSql } from "./portal-sql-validation.util.js";
 
 const logger = createLogger({ module: "pin-definer-change" });
 
@@ -195,9 +196,15 @@ export class PinDefinerChangeService {
   }
 
   /**
-   * What sharing the pin shows: per view its access reads, the label, the
-   * column count and a row count (null when counting ran out of time). A
-   * pin that runs as each viewer lists nothing; each reader sees their own.
+   * What sharing the pin shows: per view its query reads with its access,
+   * the label, the column count and a row count (null when counting ran out
+   * of time). A pin that runs as each viewer lists nothing; each reader sees
+   * their own.
+   *
+   * Only the views the pin's SQL names are listed, and only those the
+   * caller can read themselves: a sharer with less access than the pin's
+   * definer never learns another view's name or size from it. The counts
+   * run one at a time, so one dialog holds at most one pool connection.
    */
   static async exposure(
     ctx: PermissionContext,
@@ -231,27 +238,44 @@ export class PinDefinerChangeService {
         err
       );
     }
+    let relations: ReadonlySet<string>;
+    try {
+      relations = validatePortalSql(
+        PinDefinerChangeService.pipelineOf(row).sql
+      ).relations;
+    } catch {
+      return { mode, sources: [] };
+    }
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
       stationId,
       row.organizationId,
       principal
     );
-    const sources = await Promise.all(
-      views.map(
-        async ({ view, columns }): Promise<PinExposureSource> => ({
-          key: view.key,
-          label: view.label,
-          columnCount: columns.length,
-          rowCount: await PinDefinerChangeService.countRows(
-            ctx,
-            row,
-            stationId,
-            view.key,
-            principal
-          ),
+    const sources: PinExposureSource[] = [];
+    for (const { view, columns } of views) {
+      if (!relations.has(view.key)) continue;
+      if (
+        !set.can("resource.read", {
+          type: "curated_view",
+          id: view.id,
+          createdBy: view.createdBy,
         })
-      )
-    );
+      ) {
+        continue;
+      }
+      sources.push({
+        key: view.key,
+        label: view.label,
+        columnCount: columns.length,
+        rowCount: await PinDefinerChangeService.countRows(
+          ctx,
+          row,
+          stationId,
+          view.key,
+          principal
+        ),
+      });
+    }
     sources.sort((a, b) => a.label.localeCompare(b.label));
     return { mode, sources };
   }

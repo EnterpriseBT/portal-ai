@@ -11,6 +11,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import { invalidPayload } from "../utils/zod-issue.util.js";
 import { GroupService } from "../services/group.service.js";
 import { DbService } from "../services/db.service.js";
+import { PermissionService } from "../services/permission.service.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { auditContextFromRequest } from "../utils/audit-context.util.js";
 import {
@@ -104,7 +105,8 @@ groupRouter.get(
  *     description: >
  *       The caller's own live groups in the organization, matched by name
  *       and ordered by name: the groups they may publish a pin as. Needs only
- *       org membership, and never lists a group the caller isn't in.
+ *       org membership, and never lists a group the caller isn't in or one
+ *       they can't read.
  *     tags: [RBAC Authoring]
  *     security:
  *       - bearerAuth: []
@@ -150,13 +152,27 @@ groupRouter.get(
           )
         );
       }
-      const { userId, organizationId } = req.application!.metadata;
-      const groups = await DbService.repository.userGroups.searchGroupsByUser(
-        userId,
-        organizationId,
-        parsed.data.q,
-        parsed.data.limit
-      );
+      const ctx = req.application!.metadata;
+      const [set, found] = await Promise.all([
+        PermissionService.loadSet(ctx),
+        DbService.repository.userGroups.searchGroupsByUser(
+          ctx.userId,
+          ctx.organizationId,
+          parsed.data.q,
+          parsed.data.limit
+        ),
+      ]);
+      // A group hidden from the caller (`deny read group:<id>`) stays
+      // hidden, as it is when they publish as it.
+      const groups = found
+        .filter((g) =>
+          set.can("resource.read", {
+            type: "group",
+            id: g.id,
+            createdBy: g.createdBy,
+          })
+        )
+        .map(({ id, name }) => ({ id, name }));
       return HttpService.success<MyGroupsResponse>(res, { groups });
     } catch (error) {
       return next(error);

@@ -55,7 +55,7 @@ export class UserGroupsRepository extends Repository<
     term: string,
     limit: number,
     client: DbClient = db
-  ): Promise<Array<{ id: string; name: string }>> {
+  ): Promise<Array<{ id: string; name: string; createdBy: string }>> {
     const conditions = [
       eq(userGroup.userId, userId),
       eq(userGroup.organizationId, organizationId),
@@ -64,7 +64,7 @@ export class UserGroupsRepository extends Repository<
     ];
     if (term) conditions.push(ilikeContains(groups.name, term));
     return (client as typeof db)
-      .select({ id: groups.id, name: groups.name })
+      .select({ id: groups.id, name: groups.name, createdBy: groups.createdBy })
       .from(this.table)
       .innerJoin(groups, eq(groups.id, userGroup.groupId))
       .where(and(...conditions))

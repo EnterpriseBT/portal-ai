@@ -89,6 +89,9 @@ export class ViewerSourceService {
     const byKey = new Map(views.map(({ view }) => [view.key, view]));
     const sources: ViewerSource[] = [];
     for (const key of [...relations].sort()) {
+      // The session's `_meta_*` catalogue views aren't sources: every
+      // session builds them, whoever it runs as.
+      if (key.startsWith("_meta_")) continue;
       const view = byKey.get(key);
       if (!view) return null;
       sources.push({

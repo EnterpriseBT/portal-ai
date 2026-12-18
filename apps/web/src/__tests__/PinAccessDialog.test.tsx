@@ -189,6 +189,25 @@ describe("PinAccessDialogUI (#1248)", () => {
     expect(p.onConfirm).toHaveBeenCalledWith({ type: "group", groupId: "g-1" });
   });
 
+  it("names the access chosen last, not a group picked before it", async () => {
+    const p = { ...props(), mode: "group" as const, viewerIsDefiner: false };
+    const { rerender } = render(<PinAccessDialogUI {...p} />);
+    await user.click(await screen.findByRole("radio", { name: "A group" }));
+    await user.type(screen.getByRole("combobox", { name: "Group" }), "fin");
+    await user.click(
+      await within(await screen.findByRole("listbox")).findByRole("option", {
+        name: "Finance analysts",
+      })
+    );
+    await toReview("Mine");
+    expect(p.onReview).toHaveBeenCalledWith({ type: "user" });
+    rerender(
+      <PinAccessDialogUI {...p} preview={{ before: ROWS, after: ROWS }} />
+    );
+    expect(screen.getByText(/as you see it/)).toBeInTheDocument();
+    expect(screen.queryByText(/as Finance analysts/)).not.toBeInTheDocument();
+  });
+
   it("reviews and confirms on a real Enter", async () => {
     const p = props();
     const { rerender } = render(<PinAccessDialogUI {...p} />);
