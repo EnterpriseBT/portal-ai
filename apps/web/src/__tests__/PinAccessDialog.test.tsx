@@ -268,4 +268,14 @@ describe("PinAccessDialogUI (#1248)", () => {
       screen.getByRole("radio", { name: "Each viewer" })
     ).not.toBeChecked();
   });
+
+  it("shows the current access as a chip with its choice's icon, the access in bold", async () => {
+    render(<PinAccessDialogUI {...props()} mode="viewer" definerName={null} />);
+    const chip = await screen.findByTestId("pin-access-current");
+    expect(chip).toHaveTextContent("Current: Each viewer");
+    expect(chip.querySelector("strong")).toHaveTextContent("Each viewer");
+    expect(
+      chip.querySelector('[data-testid="VisibilityOutlinedIcon"]')
+    ).not.toBeNull();
+  });
 });

@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 
 import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
 import FormControl from "@mui/material/FormControl";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
@@ -71,7 +72,7 @@ const OPTIONS: Array<{
   value: Choice;
   label: string;
   help: string;
-  icon: React.ReactNode;
+  icon: React.ReactElement;
 }> = [
   {
     value: "user",
@@ -301,32 +302,35 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
                 flexWrap="wrap"
                 columnGap={1.5}
                 rowGap={0.5}
-                alignItems="baseline"
+                alignItems="center"
               >
                 <FormLabel component="p" id={`${ids}-legend`}>
                   Whose access does this pin run with?
                 </FormLabel>
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
+                <Chip
+                  component="span"
+                  size="small"
+                  variant="outlined"
+                  color={
+                    groupDeleted && mode === "group" ? "warning" : "default"
+                  }
+                  icon={OPTIONS.find((o) => o.value === mode)!.icon}
                   id={`${ids}-current`}
+                  label={
+                    <span>
+                      Current:{" "}
+                      <strong>
+                        {currentAccess({
+                          mode,
+                          definerName,
+                          viewerIsDefiner,
+                          groupDeleted,
+                        })}
+                      </strong>
+                    </span>
+                  }
                   data-testid="pin-access-current"
-                >
-                  Current:{" "}
-                  <Typography
-                    component="span"
-                    variant="body2"
-                    color="text.primary"
-                    fontWeight="fontWeightMedium"
-                  >
-                    {currentAccess({
-                      mode,
-                      definerName,
-                      viewerIsDefiner,
-                      groupDeleted,
-                    })}
-                  </Typography>
-                </Typography>
+                />
               </Stack>
               <MuiRadioGroup
                 row
