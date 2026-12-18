@@ -82,6 +82,20 @@ describe("focusFirstInvalidField", () => {
     expect(focusSpy).toHaveBeenCalled();
   });
 
+  it("focuses a composite field's first tab stop", () => {
+    container.innerHTML = `
+      <div id="g" role="group" aria-invalid="true">
+        <div id="sections" tabindex="0"><span tabindex="-1"></span></div>
+      </div>
+    `;
+    const target = container.querySelector<HTMLElement>("#sections")!;
+    const focusSpy = jest.spyOn(target, "focus");
+
+    focusFirstInvalidField(container);
+
+    expect(focusSpy).toHaveBeenCalled();
+  });
+
   it("falls back to .Mui-error input when no aria-invalid is found", () => {
     container.innerHTML = `
       <input id="a" />

@@ -359,6 +359,17 @@ export function formFieldOf(path: string): string {
   return rest;
 }
 
+const DATE_FIELD = /^(startDate|endDate|periods\.\d+\.(start|end))$/;
+
+/** A date field is picked or typed by day, month and year, so the contract's
+ *  format message ("Use a YYYY-MM-DD date") would describe a shape the
+ *  user never sees. */
+function dateFieldMessage(field: string, message: string): string {
+  return DATE_FIELD.test(field) && /YYYY-MM-DD/.test(message)
+    ? "Enter a date"
+    : message;
+}
+
 export type PeriodSetFormResult =
   | {
       success: true;
@@ -405,7 +416,7 @@ export function validatePeriodSetForm(
     const errors: FormErrors = {};
     for (const [path, message] of Object.entries(result.errors)) {
       const field = formFieldOf(path);
-      if (!errors[field]) errors[field] = message;
+      if (!errors[field]) errors[field] = dateFieldMessage(field, message);
     }
     return { success: false, errors };
   }

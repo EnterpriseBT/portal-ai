@@ -26,6 +26,13 @@ const props = {
 
 describe("PeriodSetEditorDialogUI (#1350)", () => {
   const user = userEvent.setup();
+
+  /** Type a date into a DateField by day, month and year: "01Sep2025". */
+  const typeDate = async (name: RegExp, date: string) => {
+    const field = screen.getByRole("group", { name });
+    await user.click(within(field).getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard(date);
+  };
   beforeEach(() => jest.clearAllMocks());
 
   it("renders its fields and a preview, with no axe violations", async () => {
@@ -161,7 +168,52 @@ describe("PeriodSetEditorDialogUI (#1350)", () => {
     expect(screen.getByRole("textbox", { name: "Period names" })).toHaveValue(
       "Sprint {n}"
     );
-    expect(screen.getByLabelText(/First period starts/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", { name: /First period starts/ })
+    ).toBeInTheDocument();
+  });
+
+  it("picks dates from a calendar, and asks for one when it's missing", async () => {
+    const onSubmit = jest.fn();
+    render(<PeriodSetEditorDialogUI {...props} onSubmit={onSubmit} />);
+    await user.click(
+      await screen.findByRole("combobox", { name: /Start from/ })
+    );
+    await user.click(
+      await screen.findByRole("option", { name: "Two-week sprints" })
+    );
+    const ends = screen.getByRole("group", { name: /Ends \(optional\)/ });
+    await user.click(within(ends).getByRole("button", { name: /Choose date/ }));
+    let calendar = await screen.findByRole("grid");
+    await expectNoAxeViolations(document.body);
+    // Escape closes the calendar, not the editor around it.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      screen.getByRole("dialog", { name: "Add period set" })
+    ).toBeInTheDocument();
+    expect(props.onClose).not.toHaveBeenCalled();
+    await user.click(within(ends).getByRole("button", { name: /Choose date/ }));
+    calendar = await screen.findByRole("grid");
+    await user.click(within(calendar).getByRole("gridcell", { name: "20" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        definition: expect.objectContaining({
+          startDate: PREVIEW_DATE,
+          endDate: "2025-06-20",
+        }),
+      })
+    );
+
+    onSubmit.mockClear();
+    const starts = screen.getByRole("group", { name: /First period starts/ });
+    await user.click(within(starts).getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Enter a date")).toBeInTheDocument();
+    expect(starts).toHaveAttribute("aria-invalid", "true");
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
   it("refuses overlapping listed periods", async () => {
@@ -178,8 +230,8 @@ describe("PeriodSetEditorDialogUI (#1350)", () => {
       screen.getByRole("textbox", { name: "Period 2 name" }),
       "Overlap"
     );
-    await user.type(screen.getByLabelText(/Period 2 start/), "2025-09-01");
-    await user.type(screen.getByLabelText(/Period 2 end/), "2025-10-01");
+    await typeDate(/Period 2 start/, "01Sep2025");
+    await typeDate(/Period 2 end/, "01Oct2025");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(
       await screen.findByText('"Spring goal" and "Overlap" overlap')

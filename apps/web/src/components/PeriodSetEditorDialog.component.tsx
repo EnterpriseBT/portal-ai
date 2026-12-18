@@ -13,6 +13,7 @@ import {
 import {
   Checkbox,
   DataTable,
+  DateField,
   GatedButton,
   GatedIconButton,
   IconName,
@@ -23,7 +24,11 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
-import { isYearSet, type FiscalYearContext } from "@portalai/core/utils";
+import {
+  isYearSet,
+  PERIOD_SPAN,
+  type FiscalYearContext,
+} from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import type { ServerError } from "../utils/api.util";
@@ -85,6 +90,9 @@ const WEEKS_PATTERN_OPTIONS = [
   ...WEEKS_PATTERNS.map((p) => ({ value: p.value, label: p.label })),
   { value: "custom", label: "Custom…" },
 ];
+/** The dates a calendar offers: the years periods are generated for. */
+const MIN_DATE = `${PERIOD_SPAN.firstFiscalYear - 1}-01-01`;
+const MAX_DATE = `${PERIOD_SPAN.lastFiscalYear}-12-31`;
 const MONTH_OPTIONS = MONTH_LABELS.map((label, i) => ({
   value: String(i + 1),
   label,
@@ -222,6 +230,16 @@ export const PeriodSetEditorDialogUI: React.FC<
     error: invalid(f),
     helperText: invalid(f) ? errors[f] : helper,
     slotProps: { htmlInput: { "aria-invalid": invalid(f) } },
+  });
+
+  const dateProps = (f: string, helper?: string) => ({
+    onBlur: blur(f),
+    error: invalid(f),
+    helperText: invalid(f) ? errors[f] : helper,
+    minDate: MIN_DATE,
+    maxDate: MAX_DATE,
+    referenceDate: previewDate,
+    fullWidth: true,
   });
 
   const definitionJson = JSON.stringify(definitionFromForm(form));
@@ -474,17 +492,12 @@ export const PeriodSetEditorDialogUI: React.FC<
         {form.kind === "cycle" ? (
           <>
             <Stack direction="row" spacing={2}>
-              <TextField
+              <DateField
                 label="First period starts"
-                type="date"
                 required
-                fullWidth
-                onChange={(e) => update("startDate", e.target.value)}
-                {...fieldProps("startDate")}
-                slotProps={{
-                  inputLabel: { shrink: true },
-                  htmlInput: { "aria-invalid": invalid("startDate") },
-                }}
+                value={form.startDate}
+                onChange={(v) => update("startDate", v)}
+                {...dateProps("startDate")}
               />
               <TextField
                 label="Length in days"
@@ -495,19 +508,15 @@ export const PeriodSetEditorDialogUI: React.FC<
                 {...fieldProps("lengthDays", "14 for two-week sprints")}
               />
             </Stack>
-            <TextField
+            <DateField
               label="Ends (optional)"
-              type="date"
-              fullWidth
-              onChange={(e) => update("endDate", e.target.value)}
-              {...fieldProps(
+              value={form.endDate}
+              onChange={(v) => update("endDate", v)}
+              {...dateProps(
                 "endDate",
                 "The last period is the one containing this date. Leave empty to repeat."
               )}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { "aria-invalid": invalid("endDate") },
-              }}
+              referenceDate={form.startDate || previewDate}
             />
           </>
         ) : null}
@@ -549,45 +558,19 @@ export const PeriodSetEditorDialogUI: React.FC<
                     htmlInput: { "aria-invalid": invalid(`periods.${i}.name`) },
                   }}
                 />
-                <TextField
+                <DateField
                   label={`Period ${i + 1} start`}
-                  type="date"
                   required
-                  fullWidth
                   value={p.start}
-                  onChange={(e) => updatePeriod(i, "start", e.target.value)}
-                  onBlur={blur(`periods.${i}.start`)}
-                  error={invalid(`periods.${i}.start`)}
-                  helperText={
-                    invalid(`periods.${i}.start`)
-                      ? errors[`periods.${i}.start`]
-                      : undefined
-                  }
-                  slotProps={{
-                    inputLabel: { shrink: true },
-                    htmlInput: {
-                      "aria-invalid": invalid(`periods.${i}.start`),
-                    },
-                  }}
+                  onChange={(v) => updatePeriod(i, "start", v)}
+                  {...dateProps(`periods.${i}.start`)}
                 />
-                <TextField
+                <DateField
                   label={`Period ${i + 1} end`}
-                  type="date"
                   required
-                  fullWidth
                   value={p.end}
-                  onChange={(e) => updatePeriod(i, "end", e.target.value)}
-                  onBlur={blur(`periods.${i}.end`)}
-                  error={invalid(`periods.${i}.end`)}
-                  helperText={
-                    invalid(`periods.${i}.end`)
-                      ? errors[`periods.${i}.end`]
-                      : undefined
-                  }
-                  slotProps={{
-                    inputLabel: { shrink: true },
-                    htmlInput: { "aria-invalid": invalid(`periods.${i}.end`) },
-                  }}
+                  onChange={(v) => updatePeriod(i, "end", v)}
+                  {...dateProps(`periods.${i}.end`)}
                 />
                 <GatedIconButton
                   size="small"
