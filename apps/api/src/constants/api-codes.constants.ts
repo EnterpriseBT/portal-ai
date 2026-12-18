@@ -502,6 +502,16 @@ export enum ApiCode {
    * `details.views` names those views.
    */
   PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER = "PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER",
+  /** #1248: a pin can't switch to each viewer: the views its query names
+   *  couldn't be recorded from its current access. */
+  PORTAL_RESULT_SOURCES_UNRESOLVED = "PORTAL_RESULT_SOURCES_UNRESOLVED",
+  /** #1248: a viewer's choice of view for a pin source that isn't one of
+   *  their candidates (readable, projecting every column the pin uses). */
+  PORTAL_RESULT_SOURCE_INVALID = "PORTAL_RESULT_SOURCE_INVALID",
+  /** #1248: viewer sources asked of a pin that doesn't run as each viewer. */
+  PORTAL_RESULT_NOT_VIEWER_MODE = "PORTAL_RESULT_NOT_VIEWER_MODE",
+  /** #1248: the body of a viewer source choice failed its schema. */
+  PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD = "PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD",
   /** #1248: the body of a definer change or preview failed its schema. */
   PORTAL_RESULT_DEFINER_INVALID_PAYLOAD = "PORTAL_RESULT_DEFINER_INVALID_PAYLOAD",
   /**
@@ -1160,6 +1170,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Re-run the prompt and pin the new result.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
     "Re-run the prompt and pin the result again with someone who can see this data, or restore their access.",
+  [ApiCode.PORTAL_RESULT_SOURCES_UNRESOLVED]:
+    "Run the pin with someone's access who can still read every view it uses, then switch it to each viewer.",
   [ApiCode.PORTAL_RESULT_PUBLISH_NOT_GROUP_MEMBER]:
     "Choose a group you belong to, or ask someone in that group to change it.",
   [ApiCode.PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER]:

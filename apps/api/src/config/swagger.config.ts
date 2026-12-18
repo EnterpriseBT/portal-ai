@@ -124,6 +124,8 @@ import {
   PinDefinerChangeBodySchema,
   PinDefinerPreviewResponsePayloadSchema,
   PinExposureResponsePayloadSchema,
+  PinViewerSourcesResponsePayloadSchema,
+  PinViewerSourceChoiceBodySchema,
   StationGetResponsePayloadSchema,
   ObjectCapabilitiesSchema,
   ShareableObjectCapabilitiesSchema,
@@ -755,6 +757,14 @@ const stationSchemas: Record<string, unknown> = {
   ),
   PinExposureResponsePayload: z.toJSONSchema(
     PinExposureResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinViewerSourcesResponsePayload: z.toJSONSchema(
+    PinViewerSourcesResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  PinViewerSourceChoiceBody: z.toJSONSchema(
+    PinViewerSourceChoiceBodySchema,
     JSON_SCHEMA_OPTS
   ),
   StationInstanceWithConnectorInstance: z.toJSONSchema(

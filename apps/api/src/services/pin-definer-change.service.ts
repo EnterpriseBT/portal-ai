@@ -43,8 +43,10 @@ import { PinDefinerService, type PinReader } from "./pin-definer.service.js";
 import {
   PortalSqlService,
   userPrincipal,
+  type SessionOptions,
   type SessionPrincipal,
 } from "./portal-sql.service.js";
+import { ViewerSourceService } from "./viewer-source.service.js";
 
 const logger = createLogger({ module: "pin-definer-change" });
 
@@ -65,7 +67,17 @@ interface DefinerRef {
 /** A target that passed every check: what to store and how it runs. */
 interface AuthorizedTarget {
   to: DefinerRef;
+  /** The pin's content with its sources recorded, when a switch to each
+   *  viewer had to record them; else unchanged. */
+  content: unknown;
+  /** How the pin would run for the caller with this definer. */
+  executionFor(ctx: PermissionContext): Promise<PinExecutionScope>;
+}
+
+/** Whose access a query runs with, and any viewer stand-ins. */
+interface PinExecutionScope {
   principal: SessionPrincipal;
+  aliases?: SessionOptions["aliases"];
 }
 
 const notFound = () =>
@@ -117,6 +129,9 @@ export class PinDefinerChangeService {
         {
           definerPrincipalType: target.to.type,
           definerPrincipalId: target.to.id,
+          ...(target.content !== row.content
+            ? { content: target.content }
+            : {}),
           updated: Date.now(),
           updatedBy: ctx.userId,
         } as never,
@@ -168,12 +183,12 @@ export class PinDefinerChangeService {
     };
     const sample = PinDefinerChangeService.sampler(ctx, row);
     const [before, after] = await Promise.all([
-      PinDefinerChangeService.side(reader, async () => {
-        const execution = await PinDefinerService.resolveExecution(row, ctx);
-        return sample(execution.principal);
-      }),
-      PinDefinerChangeService.side({ ...reader, mode: target.to.type }, () =>
-        sample(target.principal)
+      PinDefinerChangeService.side(reader, async () =>
+        sample(await PinDefinerService.resolveExecution(row, ctx))
+      ),
+      PinDefinerChangeService.side(
+        { ...reader, mode: target.to.type },
+        async () => sample(await target.executionFor(ctx))
       ),
     ]);
     return { before, after };
@@ -269,15 +284,24 @@ export class PinDefinerChangeService {
     if (body.type === "user") {
       return {
         to: { type: "user", id: ctx.userId },
-        principal: userPrincipal(ctx.userId),
+        content: row.content,
+        executionFor: async () => ({ principal: userPrincipal(ctx.userId) }),
       };
     }
     if (body.type === "viewer") {
-      throw new ApiError(
-        400,
-        ApiCode.PORTAL_RESULT_DEFINER_INVALID_PAYLOAD,
-        "Running a pin as each viewer isn't available yet."
-      );
+      const content = await PinDefinerChangeService.withSources(ctx, row);
+      const asViewer = {
+        ...row,
+        definerPrincipalType: "viewer" as const,
+        definerPrincipalId: null,
+        content,
+      };
+      return {
+        to: { type: "viewer", id: null },
+        content,
+        executionFor: (caller) =>
+          PinDefinerService.resolveExecution(asViewer, caller),
+      };
     }
     const groupId = body.groupId;
     // Readable first, so an unreadable group reads as absent and its
@@ -313,7 +337,49 @@ export class PinDefinerChangeService {
       principal,
       group.name
     );
-    return { to: { type: "group", id: groupId }, principal };
+    return {
+      to: { type: "group", id: groupId },
+      content: row.content,
+      executionFor: async () => ({ principal }),
+    };
+  }
+
+  /**
+   * The pin's content with its sources recorded, from its current access:
+   * the views its SQL names as its definer or group reads them. A pin that
+   * already has them keeps them. Refused when they can't be recorded (that
+   * access no longer reaches a view the SQL names).
+   */
+  private static async withSources(
+    ctx: PermissionContext,
+    row: PortalResultSelect
+  ): Promise<unknown> {
+    if (ViewerSourceService.sourcesOf(row)) return row.content;
+    const pipeline = PinDefinerChangeService.pipelineOf(row);
+    const unresolved = () =>
+      new ApiError(
+        422,
+        ApiCode.PORTAL_RESULT_SOURCES_UNRESOLVED,
+        "This pin's views can't be read with its current access, so it can't switch to each viewer."
+      );
+    let principal: SessionPrincipal;
+    try {
+      ({ principal } = await PinDefinerService.resolveExecution(row, ctx));
+    } catch (err) {
+      if (PinDefinerService.isUnavailable(err)) throw unresolved();
+      throw err;
+    }
+    const sources = await ViewerSourceService.recordSources(
+      pipeline,
+      row.organizationId,
+      principal
+    );
+    if (!sources) throw unresolved();
+    const content = (row.content ?? {}) as Record<string, unknown>;
+    return {
+      ...content,
+      pipeline: { ...(content.pipeline as object), sources },
+    };
   }
 
   /** Every view the group's session reads must be one the caller reads. */
@@ -383,15 +449,17 @@ export class PinDefinerChangeService {
    *  map only its plan (the tiles draw from the tile endpoint). */
   private static sampler(ctx: PermissionContext, row: PortalResultSelect) {
     const pipeline = PinDefinerChangeService.pipelineOf(row);
-    return async (
-      principal: SessionPrincipal
-    ): Promise<PinDefinerPreviewSide> => {
+    return async ({
+      principal,
+      aliases,
+    }: PinExecutionScope): Promise<PinDefinerPreviewSide> => {
       const scope = {
         sql: pipeline.sql,
         stationId: pipeline.stationId,
         organizationId: row.organizationId,
         userId: ctx.userId,
         principal,
+        ...(aliases ? { session: { aliases } } : {}),
       };
       if (row.type === "geo") {
         await PortalSqlService.explainSqlQuery(scope);

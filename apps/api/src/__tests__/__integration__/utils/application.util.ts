@@ -49,6 +49,7 @@ const {
   wideTableColumns,
   apiEndpointConfigs,
   portalResults,
+  pinViewerSources,
   portalMessages,
   portals,
   stations,
@@ -343,6 +344,8 @@ const BEFORE_AUDIT = [
   // #1072: a favorite points at a view, station, pin or connector, and at a
   // user and org, so it goes before all of them.
   favorites,
+  // #1248: a viewer's source choice points at a pin and a view.
+  pinViewerSources,
   stationViews,
   curatedViewFieldMappings,
   curatedViews,

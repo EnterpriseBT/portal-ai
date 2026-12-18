@@ -34,12 +34,16 @@ import {
   type SessionPrincipal,
 } from "./portal-sql.service.js";
 import { STALE_REFERENCE } from "./portal-sql-validation.util.js";
+import { ViewerSourceService } from "./viewer-source.service.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 type DefinerRow = Pick<
   PortalResultSelect,
   "id" | "organizationId" | "definerPrincipalType" | "definerPrincipalId"
->;
+> & {
+  /** The pin's recipe; a viewer pin's recorded sources live in it. */
+  content?: unknown;
+};
 
 export interface PinDefinerDescription {
   /** #1248: whose access: a person, a group, or each reader's own. */
@@ -119,7 +123,6 @@ export class PinDefinerService {
     row: DefinerRow,
     requester: { userId: string }
   ): Promise<PinExecution> {
-    void requester;
     const id = row.definerPrincipalId;
     if (row.definerPrincipalType === "user" && id) {
       const membership =
@@ -139,8 +142,26 @@ export class PinDefinerService {
       const principal: SessionPrincipal = { type: "group", groupId: id };
       return { principal, key: sessionExecutionKey(principal) };
     }
-    // `viewer`: each reader's own sources (#1248 viewer mode). A malformed
-    // row (a user or group with no id) also lands here and fails closed.
+    if (row.definerPrincipalType === "viewer") {
+      // Each reader's own access, with their stand-in for each recorded
+      // source aliased under its key.
+      const aliases = ViewerSourceService.sourcesOf(row)
+        ? await ViewerSourceService.aliasesFor(row, requester.userId)
+        : null;
+      if (!aliases) throw new ViewerNoSourceError(row.id);
+      const principal: SessionPrincipal = {
+        type: "user",
+        userId: requester.userId,
+      };
+      return aliases.length > 0
+        ? {
+            principal,
+            aliases,
+            key: sessionExecutionKey(principal, { aliases }),
+          }
+        : { principal, key: sessionExecutionKey(principal) };
+    }
+    // A malformed row (a user or group with no id) fails closed.
     throw new ViewerNoSourceError(row.id);
   }
 

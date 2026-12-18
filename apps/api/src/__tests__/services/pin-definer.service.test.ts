@@ -40,12 +40,34 @@ jest.unstable_mockModule("../../services/permission.service.js", () => ({
 const mockExplain = jest.fn<(params: unknown) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   userPrincipal: (userId: string) => ({ type: "user", userId }),
-  sessionExecutionKey: (p: {
-    type: string;
-    userId?: string;
-    groupId?: string;
-  }) => `${p.type}:${p.userId ?? p.groupId}`,
+  sessionExecutionKey: (
+    p: {
+      type: string;
+      userId?: string;
+      groupId?: string;
+    },
+    opts?: { aliases?: Array<{ key: string; curatedViewId: string }> }
+  ) =>
+    `${p.type}:${p.userId ?? p.groupId}` +
+    (opts?.aliases?.length
+      ? `:a${opts.aliases.map((a) => `${a.key}=${a.curatedViewId}`).join(",")}`
+      : ""),
   PortalSqlService: { explainSqlQuery: mockExplain },
+}));
+
+const mockSourcesOf = jest.fn<(row: unknown) => unknown[] | null>();
+const mockAliasesFor =
+  jest.fn<
+    (
+      row: unknown,
+      userId: string
+    ) => Promise<Array<{ key: string; curatedViewId: string }> | null>
+  >();
+jest.unstable_mockModule("../../services/viewer-source.service.js", () => ({
+  ViewerSourceService: {
+    sourcesOf: mockSourcesOf,
+    aliasesFor: mockAliasesFor,
+  },
 }));
 
 const {
@@ -158,10 +180,57 @@ describe("PinDefinerService.resolveExecution (#640, #1248)", () => {
     ).rejects.toBeInstanceOf(DefinerGroupDeletedError);
   });
 
-  it("has no viewer execution until a viewer has a source", async () => {
-    await expect(
-      PinDefinerService.resolveExecution(viewerPin(), requester)
-    ).rejects.toBeInstanceOf(ViewerNoSourceError);
+  describe("a pin that runs as each viewer (#1248)", () => {
+    const SOURCES = [{ key: "deals", viewId: "v-0", connectorEntityId: "e" }];
+
+    it("runs as the reader, with their stand-in for each source", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockResolvedValue([
+        { key: "deals", curatedViewId: "v-west" },
+      ]);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).resolves.toEqual({
+        principal: { type: "user", userId: "reader-1" },
+        aliases: [{ key: "deals", curatedViewId: "v-west" }],
+        key: "user:reader-1:adeals=v-west",
+      });
+      expect(mockAliasesFor).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "pin-1" }),
+        "reader-1"
+      );
+      expect(mockMembership).not.toHaveBeenCalled();
+    });
+
+    it("keys two readers, and two choices, apart", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockImplementation(async (_row, userId) => [
+        { key: "deals", curatedViewId: `v-${userId}` },
+      ]);
+      const a = await PinDefinerService.resolveExecution(viewerPin(), {
+        userId: "a",
+      });
+      const b = await PinDefinerService.resolveExecution(viewerPin(), {
+        userId: "b",
+      });
+      expect(a.key).not.toBe(b.key);
+    });
+
+    it("refuses a reader with no view to stand in for a source", async () => {
+      mockSourcesOf.mockReturnValue(SOURCES);
+      mockAliasesFor.mockResolvedValue(null);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).rejects.toBeInstanceOf(ViewerNoSourceError);
+    });
+
+    it("refuses a viewer pin with no recorded sources", async () => {
+      mockSourcesOf.mockReturnValue(null);
+      await expect(
+        PinDefinerService.resolveExecution(viewerPin(), requester)
+      ).rejects.toBeInstanceOf(ViewerNoSourceError);
+      expect(mockAliasesFor).not.toHaveBeenCalled();
+    });
   });
 });
 

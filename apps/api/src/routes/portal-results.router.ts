@@ -12,6 +12,8 @@ import {
   type PinDefinerChangeResponsePayload,
   type PinDefinerPreviewResponsePayload,
   type PinExposureResponsePayload,
+  PinViewerSourceChoiceBodySchema,
+  type PinViewerSourcesResponsePayload,
 } from "@portalai/core/contracts";
 import type { PortalResultType } from "@portalai/core/models";
 import { createLogger } from "../utils/logger.util.js";
@@ -30,6 +32,7 @@ import { PortalResultPinService } from "../services/portal-result-pin.service.js
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
 import { PinDefinerChangeService } from "../services/pin-definer-change.service.js";
+import { ViewerSourceService } from "../services/viewer-source.service.js";
 import type { PermissionContext } from "../services/permission.service.js";
 import type { PermissionSet } from "../services/permission-set.js";
 import type { PortalResultSelect } from "../db/schema/zod.js";
@@ -255,7 +258,7 @@ portalResultsRouter.post(
       const { content } = await PortalResultPinService.materialize(
         type,
         block.content,
-        { stationId: portal.stationId, organizationId }
+        { stationId: portal.stationId, organizationId, userId }
       );
 
       const now = new DateFactory("UTC").now().getTime();
@@ -785,8 +788,7 @@ const parseDefinerBody = (body: unknown) => {
  *                       $ref: '#/components/schemas/PortalResultWithCapabilities'
  *       400:
  *         description: >-
- *           PORTAL_RESULT_DEFINER_INVALID_PAYLOAD: the body failed its
- *           schema, or each viewer was chosen before it is available
+ *           PORTAL_RESULT_DEFINER_INVALID_PAYLOAD: the body failed its schema
  *         content:
  *           application/json:
  *             schema:
@@ -810,7 +812,11 @@ const parseDefinerBody = (body: unknown) => {
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       422:
- *         description: PORTAL_RESULT_NOT_REEXECUTABLE for a pin with no query to run
+ *         description: >-
+ *           PORTAL_RESULT_NOT_REEXECUTABLE for a pin with no query to run;
+ *           PORTAL_RESULT_SOURCES_UNRESOLVED when switching to each viewer
+ *           and the views its query names can't be read with its current
+ *           access
  *         content:
  *           application/json:
  *             schema:
@@ -991,6 +997,207 @@ portalResultsRouter.get(
         res,
         await PinDefinerChangeService.exposure(ctx, req.params.id)
       );
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+// ── viewer sources (#1248) ────────────────────────────────────────────────
+
+/** A pin the caller can read that runs as each viewer (404 / 409 else). */
+async function loadViewerPin(
+  ctx: PermissionContext,
+  id: string
+): Promise<PortalResultSelect> {
+  const row = await DbService.repository.portalResults.findById(id);
+  const set = await PermissionService.loadSet(ctx);
+  if (
+    !row ||
+    row.organizationId !== ctx.organizationId ||
+    !set.can("resource.read", {
+      type: "pin",
+      id: row.id,
+      createdBy: row.createdBy,
+    })
+  ) {
+    throw new ApiError(
+      404,
+      ApiCode.PORTAL_RESULT_NOT_FOUND,
+      "Portal result not found"
+    );
+  }
+  if (row.definerPrincipalType !== "viewer") {
+    throw new ApiError(
+      409,
+      ApiCode.PORTAL_RESULT_NOT_VIEWER_MODE,
+      "This pin doesn't run as each viewer, so it has no sources to choose."
+    );
+  }
+  return row;
+}
+
+/**
+ * @openapi
+ * /api/portal-results/{id}/viewer-sources:
+ *   get:
+ *     tags:
+ *       - Portal Results
+ *     summary: The caller's sources for a pin that runs as each viewer
+ *     description: >
+ *       #1248: each view key the pin's query names, the caller's readable
+ *       views of that source's entity that have every column the query
+ *       uses (by label), the caller's choice, and the view standing in (the
+ *       choice, else the first). Needs read on the pin.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Portal result ID
+ *     responses:
+ *       200:
+ *         description: The caller's sources
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/PinViewerSourcesResponsePayload'
+ *       404:
+ *         description: No pin the caller can read with this id
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: PORTAL_RESULT_NOT_VIEWER_MODE
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.get(
+  "/:id/viewer-sources",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      const row = await loadViewerPin(ctx, req.params.id);
+      return HttpService.success<PinViewerSourcesResponsePayload>(res, {
+        sources: await ViewerSourceService.state(row, ctx.userId),
+      });
+    } catch (error) {
+      return next(error);
+    }
+  }
+);
+
+/**
+ * @openapi
+ * /api/portal-results/{id}/viewer-sources/{key}:
+ *   put:
+ *     tags:
+ *       - Portal Results
+ *     summary: Choose the view that stands in for one source, for the caller
+ *     description: >
+ *       #1248: the caller's own choice, for a pin that runs as each viewer.
+ *       The view must be one of their candidates for that source. Needs read
+ *       on the pin. Answers the caller's sources, as the GET does.
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Portal result ID
+ *       - in: path
+ *         name: key
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: The view key the pin's query names
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PinViewerSourceChoiceBody'
+ *     responses:
+ *       200:
+ *         description: The caller's sources
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 payload:
+ *                   $ref: '#/components/schemas/PinViewerSourcesResponsePayload'
+ *       400:
+ *         description: PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: No pin the caller can read with this id
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       409:
+ *         description: PORTAL_RESULT_NOT_VIEWER_MODE
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       422:
+ *         description: >-
+ *           PORTAL_RESULT_SOURCE_INVALID: no such source, or a view that
+ *           isn't one of the caller's candidates for it
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.put(
+  "/:id/viewer-sources/:key",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const ctx = req.application!.metadata;
+      const parsed = PinViewerSourceChoiceBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD,
+            "Invalid viewer source payload",
+            parsed.error
+          )
+        );
+      }
+      const row = await loadViewerPin(ctx, req.params.id);
+      await ViewerSourceService.choose(
+        row,
+        ctx.userId,
+        req.params.key,
+        parsed.data.curatedViewId
+      );
+      return HttpService.success<PinViewerSourcesResponsePayload>(res, {
+        sources: await ViewerSourceService.state(row, ctx.userId),
+      });
     } catch (error) {
       return next(error);
     }

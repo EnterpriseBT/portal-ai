@@ -178,6 +178,12 @@ static choose(pin: DefinerRow, userId: string, key: string, curatedViewId: strin
 
 `choose` refuses a view that isn't in `candidates` with `422 PORTAL_RESULT_SOURCE_INVALID`.
 
+> **Amended in slice 6.**
+> - **Projection coverage** is measured against the identifiers the query names: a candidate must project every column of the source's entity that appears as an identifier in the SQL (comments and string literals removed; `sqlIdentifierTokens`). That over-approximates the columns a query reads, so it never offers a view the query can't run against; planning still refuses anything it misses with `STALE_REFERENCE`.
+> - **The viewer key** is `sessionExecutionKey(principal, {aliases})`, i.e. `user:<reader>:a<hash>` (the slice 3 key), not a separate `viewer:` prefix. A viewer pin whose query names no views keys as `user:<reader>`, which is the same execution.
+> - **Recording at pin time** is best effort and stores only a non-empty list; a pin without sources records them when it switches.
+> - **`GET /:id/viewer-sources`** answers `{ sources: [{ key, connectorEntityId, views: [{id, label}], chosenViewId, effectiveViewId }] }`, and the PUT answers the same; its body error is `PORTAL_RESULT_VIEWER_SOURCE_INVALID_PAYLOAD`.
+
 ### Routes — `apps/api/src/routes/portal-results.router.ts`
 
 Every route below is classified in `route-authorization.map.ts`, carries an `@openapi` block, and uses component schemas registered in `swagger.config.ts`.

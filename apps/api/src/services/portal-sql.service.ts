@@ -771,6 +771,29 @@ export class PortalSqlServiceImpl {
   }
 
   /**
+   * #1248: the columns ONE view projects, with no read check: the caller
+   * has decided the view is readable (a viewer-mode candidate).
+   */
+  async projectedColumns(
+    view: CuratedViewSelect,
+    client: DbClient = db
+  ): Promise<WideTableCachedColumn[]> {
+    return this.resolveOneViewColumns(view, client);
+  }
+
+  /** #1248: an entity's live column names on its wide table, hidden
+   *  metadata excluded. */
+  async entityColumnNames(
+    connectorEntityId: string,
+    client: DbClient = db
+  ): Promise<string[]> {
+    const stmt = await this.deps.statementCache.get(connectorEntityId, client);
+    return stmt.columns
+      .map((c) => c.columnName)
+      .filter((name) => !VIEW_HIDDEN_COLUMNS.has(name));
+  }
+
+  /**
    * The columns a caller reads through ONE curated view: its effective
    * projection (explicit field-mapping selection, or — when it has none — all
    * of the entity's live columns), minus hidden metadata. #829: the view

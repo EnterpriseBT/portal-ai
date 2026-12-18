@@ -365,6 +365,25 @@ function assertNoMultiStatement(input: string): void {
 }
 
 /**
+ * #1248: every identifier a query names, comments and string literals
+ * removed: quoted identifiers as written, bare ones lower-cased (as Postgres
+ * folds them). Over-approximates the columns a query reads (an identifier may
+ * name an alias, a function or another relation's column), which is the safe
+ * side for "does this view project every column the query uses".
+ */
+export function sqlIdentifierTokens(sql: string): Set<string> {
+  const text = stripComments(sql).replace(/'(?:[^']|'')*'/g, "''");
+  const tokens = new Set<string>();
+  for (const m of text.matchAll(
+    /"((?:[^"]|"")+)"|([A-Za-z_][A-Za-z0-9_$]*)/g
+  )) {
+    if (m[1] !== undefined) tokens.add(m[1].replace(/""/g, '"'));
+    else tokens.add(m[2]!.toLowerCase());
+  }
+  return tokens;
+}
+
+/**
  * #660: every relation the statement references must be one of this
  * session's views — the caller's granted curated views plus the `_meta_*`
  * views the build emitted (all in `build.viewMap`). Anything else (a physical

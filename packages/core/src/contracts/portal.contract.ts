@@ -276,6 +276,36 @@ export type PinExposureResponsePayload = z.infer<
   typeof PinExposureResponsePayloadSchema
 >;
 
+/**
+ * #1248: a pin that runs as each viewer, as one reader sees its sources:
+ * each view key its query names, the reader's readable views of that
+ * source's entity that have every column the query uses (by label), their
+ * choice, and the view standing in (their choice, else the first).
+ */
+export const PinViewerSourceStateSchema = z.object({
+  key: z.string(),
+  connectorEntityId: z.string(),
+  views: z.array(z.object({ id: z.string(), label: z.string() })),
+  chosenViewId: z.string().nullable(),
+  effectiveViewId: z.string().nullable(),
+});
+export type PinViewerSourceState = z.infer<typeof PinViewerSourceStateSchema>;
+
+export const PinViewerSourcesResponsePayloadSchema = z.object({
+  sources: z.array(PinViewerSourceStateSchema),
+});
+export type PinViewerSourcesResponsePayload = z.infer<
+  typeof PinViewerSourcesResponsePayloadSchema
+>;
+
+/** #1248: `PUT /api/portal-results/:id/viewer-sources/:key`. */
+export const PinViewerSourceChoiceBodySchema = z
+  .object({ curatedViewId: z.string().min(1) })
+  .strict();
+export type PinViewerSourceChoiceBody = z.infer<
+  typeof PinViewerSourceChoiceBodySchema
+>;
+
 /** A pin as the list returns it: `portalName` is present with include=portal. */
 export const PortalResultListItemSchema = PortalResultSchema.extend({
   portalName: z.string().nullable().optional(),

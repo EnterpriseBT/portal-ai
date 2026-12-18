@@ -475,6 +475,10 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org scope + read, else 404 (#713) + per-object resource.share pin; counts run as the pin's execution (#1248)",
   },
+  "GET /api/portal-results/{id}/viewer-sources": {
+    kind: "authorized",
+    by: "org scope + per-object resource.read pin (404); the caller's own candidates and choices only (#1248)",
+  },
 
   "GET /api/portal-sql/handle/{handleId}": {
     kind: "authorized",
@@ -660,6 +664,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org scope + read, else 404 (#713) + resource.publish pin (write for each viewer); a group target also needs membership, read group (404) and the caller-boundary check, under the group's shared principal lock (#1248)",
     locks: { none: "pins; no scoped job writes them" },
+  },
+  "PUT /api/portal-results/{id}/viewer-sources/{key}": {
+    kind: "authorized",
+    by: "org scope + per-object resource.read pin (404); writes only the caller's own choice, refused unless one of their candidates (#1248)",
+    locks: { none: "a reader's view choice on a pin; no scoped job writes it" },
   },
 
   "PATCH /api/portals/{id}": {

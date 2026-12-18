@@ -243,12 +243,8 @@ describe("choosing whose access a pin runs with (#1248)", () => {
     });
   });
 
-  it("refuses each viewer until it ships, and a malformed body", async () => {
+  it("refuses a malformed body", async () => {
     const pinId = await memberPin();
-    const viewer = await put(pinId, { type: "viewer" }).expect(400);
-    expect(viewer.body.code).toBe(
-      ApiCode.PORTAL_RESULT_DEFINER_INVALID_PAYLOAD
-    );
     const bad = await put(pinId, { type: "group" }).expect(400);
     expect(bad.body.code).toBe(ApiCode.PORTAL_RESULT_DEFINER_INVALID_PAYLOAD);
   });

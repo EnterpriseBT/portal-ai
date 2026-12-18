@@ -85,6 +85,55 @@ describe("PortalResultPinService.materialize", () => {
     });
   });
 
+  // #1248: the views the query names, so the pin can run as each viewer.
+  describe("recording its sources", () => {
+    const SOURCES = [{ key: "sales", viewId: "v-1", connectorEntityId: "e-1" }];
+    const block = {
+      type: "data-table",
+      columns: ["region"],
+      pipeline: PIPELINE,
+    };
+
+    it("records them in the pinning user's session", async () => {
+      const recordSources = jest.fn(async () => SOURCES);
+      const result = await PortalResultPinService.materialize(
+        "data-table",
+        block,
+        { ...SCOPE, userId: "u-1" },
+        { recordSources: recordSources as never }
+      );
+      expect(result.content).toEqual({
+        columns: ["region"],
+        pipeline: { ...PIPELINE, sources: SOURCES },
+      });
+      expect(recordSources).toHaveBeenCalledWith(PIPELINE, "org-1", {
+        type: "user",
+        userId: "u-1",
+      });
+    });
+
+    it("pins without them when they can't be recorded, or there are none", async () => {
+      for (const recordSources of [
+        jest.fn(async () => null),
+        jest.fn(async () => []),
+        jest.fn(async () => {
+          throw new Error("session failed");
+        }),
+      ]) {
+        const result = await PortalResultPinService.materialize(
+          "data-table",
+          block,
+          { ...SCOPE, userId: "u-1" },
+          { recordSources: recordSources as never }
+        );
+        expect(result.content).toEqual({
+          columns: ["region"],
+          pipeline: PIPELINE,
+        });
+      }
+    });
+  });
+
   it("names a handle table's columns from its schema", async () => {
     const result = await PortalResultPinService.materialize(
       "data-table",

@@ -33,6 +33,7 @@ import {
   capMutationResultContent,
   PinDefinerChangeBodySchema,
   PinExposureResponsePayloadSchema,
+  PinViewerSourceChoiceBodySchema,
 } from "../../contracts/portal.contract.js";
 
 // #688: list and get rows carry the caller's capabilities.
@@ -1147,5 +1148,21 @@ describe("PinExposureResponsePayloadSchema", () => {
         ],
       }).success
     ).toBe(true);
+  });
+});
+
+describe("PinViewerSourceChoiceBodySchema (#1248)", () => {
+  it("takes one view id, strictly", () => {
+    expect(
+      PinViewerSourceChoiceBodySchema.safeParse({ curatedViewId: "v-1" })
+        .success
+    ).toBe(true);
+    expect(PinViewerSourceChoiceBodySchema.safeParse({}).success).toBe(false);
+    expect(
+      PinViewerSourceChoiceBodySchema.safeParse({
+        curatedViewId: "v-1",
+        key: "deals",
+      }).success
+    ).toBe(false);
   });
 });
