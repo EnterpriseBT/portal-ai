@@ -1,0 +1,161 @@
+import React from "react";
+
+import type {
+  BuiltinPeriodSetSummary,
+  PeriodSetSummary,
+} from "@portalai/core/contracts";
+import {
+  DataTable,
+  GatedButton,
+  GatedIconButton,
+  IconName,
+  PageSection,
+  Stack,
+  Typography,
+  type ActionGate,
+  type DataTableColumn,
+} from "@portalai/core/ui";
+import { isYearSet } from "@portalai/core/utils";
+
+import { FiscalYearMarkerUI } from "./FiscalYearMarker.component";
+import { describePeriodSet } from "../utils/period-set-display.util";
+
+export interface CalendarTabUIProps {
+  /** The calendar sets every organization has. */
+  builtins: BuiltinPeriodSetSummary[];
+  /** The organization's own sets. */
+  periodSets: PeriodSetSummary[];
+  /** The marked set's key, or `calendar_year`. */
+  fiscalYearKey: string;
+  /** Adding, editing, deleting and marking need `org.write`. */
+  editGate: ActionGate;
+  /** True while a fiscal-year change is saved. */
+  markerPending: boolean;
+  onMarkFiscalYear: (key: string) => void;
+  onAdd: () => void;
+  onEdit: (set: PeriodSetSummary) => void;
+  onDelete: (set: PeriodSetSummary) => void;
+}
+
+const BUILTIN_DESCRIPTIONS: Record<string, string> = {
+  calendar_year: "January to December",
+  calendar_quarter: "Quarters of the calendar year",
+  calendar_month: "Calendar months",
+};
+
+/**
+ * Settings → Calendar (#1350): the organization's fiscal year and its
+ * period sets, such as quarters, a 4-4-5 retail calendar, sprints or a goal
+ * window. Everyone can see them; changing them needs `org.write`.
+ */
+export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
+  builtins,
+  periodSets,
+  fiscalYearKey,
+  editGate,
+  markerPending,
+  onMarkFiscalYear,
+  onAdd,
+  onEdit,
+  onDelete,
+}) => {
+  const markerOptions = [
+    ...builtins
+      .filter((b) => b.key === "calendar_year")
+      .map((b) => ({ key: b.key, name: b.name })),
+    ...periodSets
+      .filter((s) => s.isFiscalYear || isYearSet(s.definition))
+      .map((s) => ({ key: s.key, name: s.name })),
+  ];
+  const byKey = new Map(periodSets.map((s) => [s.key, s]));
+
+  const columns: DataTableColumn[] = [
+    { key: "name", label: "Name" },
+    { key: "key", label: "Key" },
+    { key: "description", label: "Periods" },
+    {
+      key: "actions",
+      label: "",
+      headerLabel: "Actions",
+      render: (_value, row) => {
+        const set = byKey.get(String(row.key));
+        if (!set) {
+          return (
+            <Typography variant="body2" color="text.secondary">
+              Built in
+            </Typography>
+          );
+        }
+        return (
+          <Stack direction="row" spacing={0.5}>
+            <GatedIconButton
+              size="small"
+              aria-label={`Edit ${set.name}`}
+              gate={editGate}
+              onClick={() => onEdit(set)}
+              icon={IconName.Edit}
+            />
+            <GatedIconButton
+              size="small"
+              aria-label={`Delete ${set.name}`}
+              gate={editGate}
+              onClick={() => onDelete(set)}
+              icon={IconName.Delete}
+            />
+          </Stack>
+        );
+      },
+    },
+  ];
+
+  const rows = [
+    ...builtins.map((b) => ({
+      id: b.key,
+      name: b.name,
+      key: b.key,
+      description: BUILTIN_DESCRIPTIONS[b.key] ?? "",
+    })),
+    ...periodSets.map((s) => ({
+      id: s.id,
+      name: s.isFiscalYear ? `${s.name} (fiscal year)` : s.name,
+      key: s.key,
+      description: describePeriodSet(s.definition),
+    })),
+  ];
+
+  return (
+    <Stack spacing={3}>
+      <PageSection title="Fiscal year">
+        <FiscalYearMarkerUI
+          value={fiscalYearKey}
+          options={markerOptions}
+          gate={editGate}
+          pending={markerPending}
+          onChange={onMarkFiscalYear}
+        />
+      </PageSection>
+      <PageSection
+        title="Period sets"
+        primaryAction={
+          <GatedButton
+            type="button"
+            variant="contained"
+            gate={editGate}
+            onClick={onAdd}
+          >
+            Add period set
+          </GatedButton>
+        }
+      >
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            {periodSets.length === 0
+              ? "You haven't added any period sets. The calendar year, quarters and months are always available, and the assistant resolves dates against them."
+              : "The assistant and queries resolve dates against every set below. Sets may overlap, so one date can be in a quarter, a sprint and a goal window at once."}
+          </Typography>
+          <DataTable label="Period sets" columns={columns} rows={rows} />
+        </Stack>
+      </PageSection>
+    </Stack>
+  );
+};
