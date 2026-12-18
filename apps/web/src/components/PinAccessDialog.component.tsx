@@ -93,22 +93,20 @@ const OPTIONS: Array<{
   },
 ];
 
-/** How the pin runs now, in a line. */
-function currentLine(
+/** Whose access the pin runs with now, in a few words. */
+function currentAccess(
   props: Pick<
     PinAccessDialogUIProps,
     "mode" | "definerName" | "viewerIsDefiner" | "groupDeleted"
   >
 ): string {
-  if (props.mode === "viewer") return "Now: each viewer's own access.";
+  if (props.mode === "viewer") return "Each viewer";
   if (props.mode === "group") {
     return props.groupDeleted
-      ? "Now: a group that was deleted, so it shows no data."
-      : `Now: published as ${props.definerName}.`;
+      ? "A deleted group (no data)"
+      : `${props.definerName} (group)`;
   }
-  return props.viewerIsDefiner
-    ? "Now: your access."
-    : `Now: ${props.definerName}'s access.`;
+  return props.viewerIsDefiner ? "Yours" : `${props.definerName}'s`;
 }
 
 /**
@@ -296,21 +294,44 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
           </>
         ) : (
           <>
-            <Typography variant="body2" data-testid="pin-access-current">
-              {currentLine({
-                mode,
-                definerName,
-                viewerIsDefiner,
-                groupDeleted,
-              })}
-            </Typography>
-            <FormControl component="fieldset">
-              <FormLabel component="legend" id={`${ids}-legend`}>
-                Whose access does this pin run with?
-              </FormLabel>
+            <FormControl>
+              {/* The question, then how the pin runs now beside it. */}
+              <Stack
+                direction="row"
+                flexWrap="wrap"
+                columnGap={1.5}
+                rowGap={0.5}
+                alignItems="baseline"
+              >
+                <FormLabel component="p" id={`${ids}-legend`}>
+                  Whose access does this pin run with?
+                </FormLabel>
+                <Typography
+                  variant="body2"
+                  color="text.secondary"
+                  id={`${ids}-current`}
+                  data-testid="pin-access-current"
+                >
+                  Current:{" "}
+                  <Typography
+                    component="span"
+                    variant="body2"
+                    color="text.primary"
+                    fontWeight="fontWeightMedium"
+                  >
+                    {currentAccess({
+                      mode,
+                      definerName,
+                      viewerIsDefiner,
+                      groupDeleted,
+                    })}
+                  </Typography>
+                </Typography>
+              </Stack>
               <MuiRadioGroup
                 row
                 aria-labelledby={`${ids}-legend`}
+                aria-describedby={`${ids}-current`}
                 value={choice ?? ""}
                 onChange={(event) => setChoice(event.target.value as Choice)}
               >

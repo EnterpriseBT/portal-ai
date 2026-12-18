@@ -51,11 +51,12 @@ describe("PinAccessDialogUI (#1248)", () => {
       await screen.findByRole("dialog", { name: "Data access" })
     ).toBeInTheDocument();
     expect(screen.getByTestId("pin-access-current")).toHaveTextContent(
-      "Now: Ana's access."
+      "Current: Ana's"
     );
     const group = screen.getByRole("radiogroup", {
       name: "Whose access does this pin run with?",
     });
+    expect(group).toHaveAccessibleDescription("Current: Ana's");
     expect(
       within(group)
         .getAllByRole("radio")
@@ -66,10 +67,14 @@ describe("PinAccessDialogUI (#1248)", () => {
   it.each([
     [
       { mode: "group", definerName: "Finance analysts" },
-      "Now: published as Finance analysts.",
+      "Current: Finance analysts (group)",
     ],
-    [{ mode: "group", groupDeleted: true }, /deleted/],
-    [{ mode: "viewer", definerName: null }, "Now: each viewer's own access."],
+    [
+      { mode: "group", groupDeleted: true },
+      "Current: A deleted group (no data)",
+    ],
+    [{ mode: "user", viewerIsDefiner: true }, "Current: Yours"],
+    [{ mode: "viewer", definerName: null }, "Current: Each viewer"],
   ] as const)("says how a pin runs now (%o)", async (overrides, text) => {
     render(<PinAccessDialogUI {...props()} {...overrides} />);
     expect(await screen.findByTestId("pin-access-current")).toHaveTextContent(
