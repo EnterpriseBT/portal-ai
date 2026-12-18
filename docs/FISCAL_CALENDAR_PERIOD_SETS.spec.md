@@ -17,21 +17,22 @@ There is no SQL surface here. #1370 ships in the same release and adds `PERIOD_O
 1. **One generator, stored rows (D1).** `generatePeriods` in core expands a stored set into `period_set_periods` rows for fiscal years 1950–2149 on every write (narrowed from 1900–2199 on 2026-12-18). A date outside that span resolves to null. The editor preview, the API and #1370 all read what the same function produced.
 2. **Built-in calendar sets are not stored.** `calendar_year`, `calendar_quarter` and `calendar_month` come from fixed definitions through the same generator, on demand. `fiscal_year` is an alias for the marked set, or for `calendar_year` when none is marked. All four keys are reserved.
 3. **Fiscal-year marker (D3).** `is_fiscal_year` sits on the set, with a partial unique index per org. Only a pattern set whose periods are whole years may carry it. A months pattern with `monthsPerPeriod: 12` qualifies, and so does a weeks pattern with `periodWeeks: [52]`. Anything else gets `400 PERIOD_SET_NOT_A_YEAR`, on create, on edit and when marking.
-4. **Anchoring.** A pattern set either anchors to the fiscal year (the default for new sets) or carries its own start. Two rules govern it:
+4. **Anchoring.** A months or weeks pattern either anchors to the fiscal year (the default for new sets) or carries its own start. Two rules govern it:
    - An anchored set must use the fiscal year's unit (months follow a months fiscal year, weeks follow a weeks one). With no fiscal year marked, an anchored months set follows the calendar year, and an anchored weeks set is refused.
    - A write that would break this rule for an existing anchored set gets `409 PERIOD_SET_ANCHOR_MISMATCH`, which names those sets. That covers re-marking, editing or unmarking the fiscal year.
    - Every anchored set regenerates in the same transaction as any write to the fiscal year.
-5. **Fiscal-year naming.** Each pattern set has `fiscalYearLabel: "end" | "start"`, defaulting to `"end"`. An anchored set takes its fiscal-year label from the fiscal year itself.
-6. **Keys are fixed.** `key` (`/^[a-z][a-z0-9_]{0,62}$/`) is set at creation and is not accepted on update. `name` can be edited.
-7. **Caps.** An org has at most 50 stored sets (`400 PERIOD_SET_LIMIT_REACHED`), and a listed set has at most 500 periods (`400 PERIOD_SET_INVALID_PAYLOAD`).
-8. **Listed sets.** Periods in one set can't overlap (`400 PERIOD_SET_PERIODS_OVERLAP`, naming the pair), and names are unique within the set. A gap resolves to null.
-9. **The delete refusal (D4).** `period_set_references` records what uses a set, keyed by `(referrer_type, referrer_id)`.
+5. **Fiscal-year naming.** Each months or weeks pattern has `fiscalYearLabel: "end" | "start"`, defaulting to `"end"`. An anchored set takes its fiscal-year label from the fiscal year itself.
+6. **Cycle sets** (added 2026-12-18) cover sprints and any other fixed cadence: periods of 7–364 days repeat from a start date, are numbered continuously and stop at an optional `endDate`. A cycle has no tie to any year, never follows the fiscal year and can't be marked as it.
+7. **Keys are fixed.** `key` (`/^[a-z][a-z0-9_]{0,62}$/`) is set at creation and is not accepted on update. `name` can be edited.
+8. **Caps.** An org has at most 50 stored sets (`400 PERIOD_SET_LIMIT_REACHED`), and a listed set has at most 500 periods (`400 PERIOD_SET_INVALID_PAYLOAD`).
+9. **Listed sets.** Periods in one set can't overlap (`400 PERIOD_SET_PERIODS_OVERLAP`, naming the pair), and names are unique within the set. A gap resolves to null.
+10. **The delete refusal (D4).** `period_set_references` records what uses a set, keyed by `(referrer_type, referrer_id)`.
    - #1370 and #1351 fill it through `PeriodSetReferenceService.replaceForReferrer`. #1350 fills nothing itself.
    - A delete is refused with `409 PERIOD_SET_IN_USE` when any reference exists, or when an anchored set follows the fiscal-year set being deleted.
    - The 409's details name the referrers the caller can read and count the rest. Anchored sets are always named.
-10. **Concurrency.** Every write and delete takes `pg_advisory_xact_lock(periodSetsLockKey(orgId))`, following `ai-credential.service.ts:407-423`. The write, the regeneration and the reference check run in one transaction.
-11. **Access.** Any org member can read. Writes need `org.write` (`organization.router.ts:229-231`). The agent can only resolve dates.
-12. **Audit.** The actions are `period_set.create`, `period_set.update` and `period_set.delete`. Metadata is `{ key, name, before?, after? }` with the full definitions, because an edit moves historical results.
+11. **Concurrency.** Every write and delete takes `pg_advisory_xact_lock(periodSetsLockKey(orgId))`, following `ai-credential.service.ts:407-423`. The write, the regeneration and the reference check run in one transaction.
+12. **Access.** Any org member can read. Writes need `org.write` (`organization.router.ts:229-231`). The agent can only resolve dates.
+13. **Audit.** The actions are `period_set.create`, `period_set.update` and `period_set.delete`. Metadata is `{ key, name, before?, after? }` with the full definitions, because an edit moves historical results.
 
 ## Scope
 
@@ -84,13 +85,20 @@ export const WeeksPatternSchema = z.object({
   fiscalYearLabel: z.enum(["end", "start"]).default("end"),
   nameTemplate: z.string().min(1).max(64),
 }).refine((d) => 52 % d.periodWeeks.reduce((a, b) => a + b, 0) === 0, "periodWeeks must divide 52");
+export const CyclePatternSchema = z.object({                          // sprints, any fixed cadence; no year tie
+  kind: z.literal("pattern"), unit: z.literal("cycle"),
+  startDate: IsoDate,                                                  // first day of period 1
+  lengthDays: z.number().int().min(7).max(364),
+  endDate: IsoDate.nullable().default(null),                           // last period is the one containing endDate
+  nameTemplate: z.string().min(1).max(64),                             // tokens {n} {fy} {fy2}
+}).refine((d) => d.endDate === null || d.endDate >= d.startDate, "endDate before startDate");
 export const ListedSetSchema = z.object({
   kind: z.literal("listed"),
   periods: z.array(z.object({ name: z.string().min(1).max(64), start: IsoDate, end: IsoDate }))
     .min(1).max(MAX_LISTED_PERIODS),
 }); // refinements: start <= end; unique names. Overlap is checked by the service so it can name the pair.
 
-export const PeriodSetDefinitionSchema = z.union([MonthsPatternSchema, WeeksPatternSchema, ListedSetSchema]);
+export const PeriodSetDefinitionSchema = z.union([MonthsPatternSchema, WeeksPatternSchema, CyclePatternSchema, ListedSetSchema]);
 
 export const PeriodSetSchema = CoreSchema.extend({
   organizationId: z.string(), key: z.string().regex(PERIOD_SET_KEY_PATTERN), name: z.string().min(1).max(80),
@@ -101,12 +109,14 @@ export const PeriodSetSchema = CoreSchema.extend({
 
 **What a 53-week year does.** In a weeks pattern, the extra week joins the **last** period of the year (the NRF convention). The year end for `rule: "last"` is the last given weekday in `month`. For `"nearest"`, it is the given weekday nearest the last day of `month`.
 
+**What a cycle does.** Periods of `lengthDays` run back to back from `startDate`, numbered continuously from 1 (the `ordinal` column holds that count, not a position in the year). Generation stops at the end of the span, or at the period containing `endDate`; that last period keeps its full length. A date before `startDate` resolves to null. Each period's `fiscalYear` is the fiscal year containing its start, so a cycle can still be filtered by fiscal year. A cycle has no anchor, never follows the fiscal year, and can't be marked as the fiscal year.
+
 **Name tokens.**
 - `{fy}`: the four-digit fiscal-year label.
 - `{fy2}`: its last two digits.
-- `{n}`: the period's position in the fiscal year, from 1.
+- `{n}`: the period's position in the fiscal year, from 1; for a cycle, the continuous count from `startDate`.
 
-When the editor offers no template, it pre-fills one: `FY{fy}` for 12 months, `FY{fy} H{n}` for 6, `FY{fy} Q{n}` for 3, `FY{fy} P{n}` otherwise, and `FY{fy} W{n}` for `[1]`.
+When the editor offers no template, it pre-fills one: `FY{fy}` for 12 months, `FY{fy} H{n}` for 6, `FY{fy} Q{n}` for 3, `FY{fy} P{n}` otherwise, `FY{fy} W{n}` for `[1]`, and `Sprint {n}` for a cycle.
 
 ### Core — `packages/core/src/utils/period-set.util.ts` (new)
 
@@ -222,13 +232,14 @@ New `ApiCode`s (`apps/api/src/constants/api-codes.constants.ts`, next to the `AI
 - **SDK.** `apps/web/src/api/period-sets.api.ts` defines `sdk.periodSets.list/get/periods/create/update/remove`, registered in `sdk.ts`. `keys.ts` gains `periodSets`. Every mutation invalidates `periodSets` and `auditLog`.
 - **Components.** Each follows the Component File Policy: `…UI` is pure and has its stories, and the container wires it.
   - `CalendarTab.component.tsx` has the list of built-in and stored sets, plus the fiscal-year marker and empty states.
-  - `PeriodSetEditorDialog.component.tsx` handles pattern (months or weeks) and listed sets. It has a live preview of one fiscal year from the core `generatePeriods`, and inline overlap and not-a-year errors.
+  - `PeriodSetEditorDialog.component.tsx` handles pattern (months, weeks or cycle) and listed sets. It has a live preview from the core `generatePeriods` (one fiscal year, or a cycle's first eight periods), and inline overlap and not-a-year errors.
   - `FiscalYearMarker.component.tsx` is a select of eligible sets plus "Calendar year".
   - `DeletePeriodSetDialog.component.tsx` shows the 409's named referrers and "and N you can't see".
 - **Stories.** `apps/web/src/stories/{CalendarTab,PeriodSetEditorDialog,FiscalYearMarker,DeletePeriodSetDialog}.component.stories.tsx` cover these states:
   - empty, only built-ins
   - a Feb-1 fiscal year with anchored quarters
   - a 4-4-5 year with 53 weeks
+  - a two-week sprint cycle, and one with an end date
   - a listed goal window
   - read-only (no `org.write`)
   - the overlap and not-a-year errors
@@ -248,7 +259,7 @@ Run per package: `npm run test:unit` / `npm run test:integration` with `--testPa
 
 ### Core (`packages/core/src/__tests__/`)
 
-- `utils/period-set.util.test.ts` (about 26 cases):
+- `utils/period-set.util.test.ts` (about 32 cases):
   - A Feb-1 fiscal year means Q1 runs Feb 1 – Apr 30, Q4 ends Jan 31, and the label is FY2027 with `"end"` and FY2026 with `"start"`.
   - Calendar built-ins.
   - Month sets of 1, 2, 4 and 6 months.
@@ -256,15 +267,16 @@ Run per package: `npm run test:unit` / `npm run test:integration` with `--testPa
   - `"last"` and `"nearest"` year ends.
   - A 53-week year adds its week to the final period.
   - `periodWeeks: [1]` gives 52 or 53 weeks.
+  - A 14-day cycle from 2025-01-08: continuous numbering across the year boundary (Sprint 26 starts 2025-12-24 and Sprint 27 starts 2026-01-07, with no renumbering), the cadence holds through a 53-week fiscal year, a 21-day cycle works, a date before the start is null, generation stops at the period containing `endDate`, and `fiscalYear` is the year containing each start.
   - An anchored set follows the fiscal year; with no fiscal year marked, months follow the calendar year.
   - Listed periods: a goal window from Mar 15 to Sep 14 alongside quarters, so a Jun 1 date is in both.
   - A gap resolves to null.
   - `findOverlap` finds touching versus overlapping ranges.
-  - `isYearSet` true and false cases.
+  - `isYearSet` true and false cases (a cycle is never a year).
   - Span edges: 1950-06-01 resolves, and 1949-06-01 and 2150-06-01 resolve to null.
   - The name template renders every token.
   - The generator is deterministic.
-- `models/period-set.model.test.ts` (about 8): the key pattern, reserved keys, `periodWeeks` must divide 52, the listed limit of 500, start ≤ end, unique names, strict update with no `key`.
+- `models/period-set.model.test.ts` (about 10): the key pattern, reserved keys, `periodWeeks` must divide 52, cycle `lengthDays` bounds and `endDate` ≥ `startDate`, the listed limit of 500, start ≤ end, unique names, strict update with no `key`.
 - `contracts/period-sets.contract.test.ts` (about 3).
 
 ### API
@@ -294,14 +306,14 @@ Run per package: `npm run test:unit` / `npm run test:integration` with `--testPa
 ### Web (`apps/web/src/__tests__/`)
 
 - `CalendarTab.test.tsx` (about 6): the list, the marker, read-only gating and the empty state.
-- `PeriodSetEditorDialog.test.tsx` (about 10): the kind switch, preview updates, overlap and not-a-year errors, key locked on edit, the a11y checklist.
+- `PeriodSetEditorDialog.test.tsx` (about 11): the kind switch (including cycle), preview updates, overlap and not-a-year errors, key locked on edit, the a11y checklist.
 - `FiscalYearMarker.test.tsx` (about 3).
 - `DeletePeriodSetDialog.test.tsx` (about 3).
 - `api/period-sets.api.test.ts` (about 3).
 - `Settings.view` tab test (+2).
 - `audit-summary.util` (+3).
 
-**Totals ≈ 110 cases.**
+**Totals ≈ 118 cases.**
 
 ## Acceptance criteria
 

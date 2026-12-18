@@ -65,8 +65,9 @@ A set is either `pattern` or `listed`. Patterns:
 
 - `months`: a start month and day, plus `monthsPerPeriod` of 1, 3, 6 or 12. This covers the fiscal year, quarters, halves and fiscal months.
 - `weeks`: a week grouping such as `[4,4,5]` repeated, `[4,5,4]` or `[5,4,4]`, or single weeks. Its year end is a weekday plus a month plus a `last` or `nearest` rule, which handles the 52/53-week year, and a 53rd-week placement.
+- `cycle` (added 2026-12-18, for sprints and any fixed cadence): a `startDate`, a `lengthDays` of 7–364 and an optional `endDate`. Periods repeat back to back from the start date with **no tie to any year**: numbering is continuous (Sprint 1 … 87 across year boundaries), a 53-week year doesn't bend the cadence, and any length works (three-week sprints included). Week patterns can't do this, because their periods must divide a 52-week fiscal year and restart each year. A cadence change is a new cycle set from the change date, with `endDate` closing the old one.
 
-A pattern may **anchor to the fiscal year** rather than carry its own start. Then moving the fiscal year from Jan to Feb moves its quarters with it. Listed sets carry `{ name, start, end }[]`. Period names come from a template such as `FY{fy} Q{n}`.
+A months or weeks pattern may **anchor to the fiscal year** rather than carry its own start; a cycle never does. Then moving the fiscal year from Jan to Feb moves its quarters with it. Listed sets carry `{ name, start, end }[]`. Period names come from a template such as `FY{fy} Q{n}`.
 
 **Lean: as above**, with anchoring to the fiscal year as the default for new pattern sets. The acceptance case "a fiscal year starting Feb 1 → end of Q1 is Apr 30" then holds by construction.
 
@@ -104,7 +105,7 @@ The 409 on delete needs to know what references a set. Nothing references sets y
 
 ## Recommendation
 
-1. Add `period_sets` (org, key, name, kind `pattern`/`listed`, `definition` jsonb validated by a core Zod schema, `is_fiscal_year` with a partial unique index per org, allowed only on a pattern set whose periods are whole years, else `400 PERIOD_SET_NOT_A_YEAR`) and `period_set_periods` (set, name, ordinal, fiscal_year, start_date, end_date), with a GiST or btree index for range lookups.
+1. Add `period_sets` (org, key, name, kind `pattern`/`listed` (patterns: months, weeks or cycle), `definition` jsonb validated by a core Zod schema, `is_fiscal_year` with a partial unique index per org, allowed only on a pattern set whose periods are whole years, else `400 PERIOD_SET_NOT_A_YEAR`) and `period_set_periods` (set, name, ordinal, fiscal_year, start_date, end_date), with a GiST or btree index for range lookups.
 2. Add a pure generator in `packages/core` that expands a definition into periods and is used by the editor preview, the API write path and tests. Pattern sets cover fiscal years 1950–2149.
 3. Write each set and regenerate its rows in one transaction. When the fiscal-year set changes, every set anchored to it regenerates in the same transaction.
 4. Provide built-in virtual sets `calendar_year`, `calendar_quarter` and `calendar_month`. `fiscal_year` aliases the marked set, or `calendar_year` when no set is marked.
