@@ -57,7 +57,7 @@ No production code mentions fiscal periods or 4-4-5. "fiscalQuarter" appears onl
 | Any date resolves | Yes | Inside the span; null outside | Yes |
 | Editor preview offline | Yes | Yes (same generator in core) | No |
 
-**Lean: B.** A single generator in core serves the editor preview, the API and (through #1370) SQL, and #1370's functions become thin lookups over an indexed table. The span is a stated limit: fiscal years 1900–2199 (about 3,600 rows for a monthly set and about 15,600 for a weekly one). That covers any business date, and a date outside it resolves to null like a gap.
+**Lean: B.** A single generator in core serves the editor preview, the API and (through #1370) SQL, and #1370's functions become thin lookups over an indexed table. The span is a stated limit: fiscal years 1950–2149 (about 2,400 rows for a monthly set and about 10,400 for a weekly one; narrowed from 1900–2199 on 2026-12-18). That covers any business date, and a date outside it resolves to null like a gap.
 
 ### Decision 2 — The set definition shape
 
@@ -105,7 +105,7 @@ The 409 on delete needs to know what references a set. Nothing references sets y
 ## Recommendation
 
 1. Add `period_sets` (org, key, name, kind `pattern`/`listed`, `definition` jsonb validated by a core Zod schema, `is_fiscal_year` with a partial unique index per org, allowed only on a pattern set whose periods are whole years, else `400 PERIOD_SET_NOT_A_YEAR`) and `period_set_periods` (set, name, ordinal, fiscal_year, start_date, end_date), with a GiST or btree index for range lookups.
-2. Add a pure generator in `packages/core` that expands a definition into periods and is used by the editor preview, the API write path and tests. Pattern sets cover fiscal years 1900–2199.
+2. Add a pure generator in `packages/core` that expands a definition into periods and is used by the editor preview, the API write path and tests. Pattern sets cover fiscal years 1950–2149.
 3. Write each set and regenerate its rows in one transaction. When the fiscal-year set changes, every set anchored to it regenerates in the same transaction.
 4. Provide built-in virtual sets `calendar_year`, `calendar_quarter` and `calendar_month`. `fiscal_year` aliases the marked set, or `calendar_year` when no set is marked.
 5. Resolve by calendar date. A datetime resolves through the org timezone.
@@ -118,6 +118,8 @@ The 409 on delete needs to know what references a set. Nothing references sets y
 
 ## Open questions
 
+All four were confirmed as leaned on 2026-12-18.
+
 1. **What is a fiscal year called, by its start year or its end year?** For example, Feb 2026–Jan 2027 is either FY2026 or FY2027. Lean: a per-set option, defaulting to the **end** year, which is the common retail and US convention.
 2. **Can a set's key change after creation?** References and #1370 calls use the key. Lean: no; the key is fixed at creation and the name can be edited.
 3. **Is there a cap on sets per org?** Lean: 50 sets, and 500 periods per listed set, refused with 400. That bounds generation and the lookup tables.
@@ -128,7 +130,7 @@ The 409 on delete needs to know what references a set. Nothing references sets y
 - **Concurrency & correctness:** two editors could race on the fiscal-year marker, or a delete could race with a new reference. Lean: the partial unique index, plus an advisory xact lock per org around write+regenerate and delete+reference check, as in `ai-credential.service.ts:407-423`.
 - **Accuracy & auditability:** a calendar change silently moves historical period results. Lean: an `AuditService` entry with the before and after definitions. Versioned sets were considered and declined at the PRD gate.
 - **Failure modes:** a generation failure rolls the write back, so a set is never half-materialized. A lookup with no row returns null and never invents a period.
-- **Scale & unbounded growth:** at most about 16k rows per weekly set times the 50-set cap is under 1M rows for a worst-case org. Generation is O(rows) on write only.
+- **Scale & unbounded growth:** at most about 10.4k rows per weekly set times the 50-set cap is about 520k rows for a worst-case org. Generation is O(rows) on write only.
 - **Multi-tenancy:** every table carries `organization_id`, and #1370's functions must scope their lookups to the caller's org.
 - **Contract stability:** the reference registry and the `period_set_periods` row shape are what #1351, #1370 and Phase 3 build on. Freeze them in the spec.
 - **Data lifecycle:** periods are the business's own windows, which is the point of the ticket. Sets are deleted with the org, and rows cascade from their set.
