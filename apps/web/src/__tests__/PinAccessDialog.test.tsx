@@ -182,6 +182,9 @@ describe("PinAccessDialogUI (#1248)", () => {
       "Finance analysts (group)"
     );
     expect(screen.getByText(/as Finance analysts sees it/)).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Legend" })).toHaveTextContent(
+      /Not visible to Finance analysts/
+    );
     await user.click(screen.getByRole("button", { name: "Confirm" }));
     expect(p.onConfirm).toHaveBeenCalledWith({ type: "group", groupId: "g-1" });
   });
@@ -303,6 +306,9 @@ describe("PinAccessDialogUI (#1248)", () => {
         name: "Sample rows now and as you'd see them",
       })
     ).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Legend" })).toHaveTextContent(
+      /Visible to you only/
+    );
   });
 
   it("holds Confirm when a person or group would show no data, but not each viewer", async () => {

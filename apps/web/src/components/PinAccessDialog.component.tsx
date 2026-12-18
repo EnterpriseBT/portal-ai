@@ -303,6 +303,7 @@ export const PinAccessDialogUI: React.FC<PinAccessDialogUIProps> = ({
               now={preview?.before ?? null}
               after={preview?.after ?? null}
               toEachViewer={choice === "viewer"}
+              newName={choice === "group" ? (group?.label ?? "") : "you"}
             />
           </>
         ) : (

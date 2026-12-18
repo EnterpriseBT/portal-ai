@@ -19,11 +19,24 @@ const PRESENCE_KEY = "__pinPreviewPresence";
 
 const PRESENCE: Record<
   PreviewPresence,
-  { label: string; tone: DataTableRowTone; color: "success" | "info" | "error" }
+  {
+    /** Says the row's visibility under the pending access, by its name. */
+    label: (newName: string) => string;
+    tone: DataTableRowTone;
+    color: "success" | "info" | "error";
+  }
 > = {
-  after: { label: "Only after", tone: "success", color: "success" },
-  both: { label: "Both", tone: "info", color: "info" },
-  now: { label: "Only now", tone: "error", color: "error" },
+  after: {
+    label: (newName) => `Visible to ${newName} only`,
+    tone: "success",
+    color: "success",
+  },
+  both: { label: () => "Visible to both", tone: "info", color: "info" },
+  now: {
+    label: (newName) => `Not visible to ${newName}`,
+    tone: "error",
+    color: "error",
+  },
 };
 
 const ORDER: PreviewPresence[] = ["after", "both", "now"];
@@ -35,17 +48,20 @@ export interface PinDefinerPreviewDiffUIProps {
   after: PinDefinerPreviewSide | null;
   /** The change is to each viewer: the after sample is the caller's own. */
   toEachViewer: boolean;
+  /** The pending access, as the labels name it ("West region sales", or
+   *  "you" for the caller's own access and for each viewer). */
+  newName: string;
 }
 
 /**
  * #1248: a definer change's two samples as one table, each row tinted by
- * where it shows: only after the change (green), in both (blue), or only
- * now (red). The colour is never the only cue: a leading column names it,
+ * where it shows: visible to the new access only (green), to both (blue),
+ * or not to the new access (red). The colour is never the only cue: a leading column names it,
  * and a legend explains the dots.
  */
 export const PinDefinerPreviewDiffUI: React.FC<
   PinDefinerPreviewDiffUIProps
-> = ({ now, after, toEachViewer }) => {
+> = ({ now, after, toEachViewer, newName }) => {
   if (!now || !after) {
     return <CircularProgress size={24} aria-label="Loading the preview" />;
   }
@@ -115,7 +131,7 @@ export const PinDefinerPreviewDiffUI: React.FC<
                   color={PRESENCE[p].color}
                 />
                 <Typography variant="caption">
-                  {PRESENCE[p].label} ({counts[p]})
+                  {PRESENCE[p].label(newName)} ({counts[p]})
                 </Typography>
               </Stack>
             ))}
@@ -129,7 +145,7 @@ export const PinDefinerPreviewDiffUI: React.FC<
             columns={[
               {
                 key: PRESENCE_KEY,
-                label: "Shows",
+                label: "Visibility",
                 render: (value) => {
                   const p = PRESENCE[value as PreviewPresence];
                   return (
@@ -139,7 +155,7 @@ export const PinDefinerPreviewDiffUI: React.FC<
                         fontSize="inherit"
                         color={p.color}
                       />
-                      <span>{p.label}</span>
+                      <span>{p.label(newName)}</span>
                     </Stack>
                   );
                 },

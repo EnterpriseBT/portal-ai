@@ -16,6 +16,7 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
         now={side([{ region: "West" }, { region: "East" }])}
         after={side([{ region: "West" }, { region: "North" }])}
         toEachViewer={false}
+        newName="West region sales"
       />
     );
     const table = screen.getByRole("table", {
@@ -28,9 +29,9 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
       "error",
     ]);
     expect(rows.map((r) => r.textContent)).toEqual([
-      "BothWest",
-      "Only afterNorth",
-      "Only nowEast",
+      "Visible to bothWest",
+      "Visible to West region sales onlyNorth",
+      "Not visible to West region salesEast",
     ]);
     await expectNoAxeViolations(container);
   });
@@ -41,6 +42,7 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
         now={side([{ r: 1 }])}
         after={side([{ r: 1 }, { r: 2 }])}
         toEachViewer={false}
+        newName="West region sales"
       />
     );
     const legend = screen.getByRole("list", { name: "Legend" });
@@ -48,7 +50,11 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
       within(legend)
         .getAllByRole("listitem")
         .map((i) => i.textContent)
-    ).toEqual(["Only after (1)", "Both (1)", "Only now (0)"]);
+    ).toEqual([
+      "Visible to West region sales only (1)",
+      "Visible to both (1)",
+      "Not visible to West region sales (0)",
+    ]);
   });
 
   it("notes a cut-short sample and columns it leaves out", () => {
@@ -60,6 +66,7 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
         now={side([row], true)}
         after={side([row])}
         toEachViewer={false}
+        newName="West region sales"
       />
     );
     expect(screen.getByText(/may be in both/)).toBeInTheDocument();
@@ -73,6 +80,7 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
         now={side([{ r: 1 }])}
         after={UNAVAILABLE}
         toEachViewer={false}
+        newName="West region sales"
       />
     );
     expect(screen.getByTestId("preview-note")).toHaveTextContent(
@@ -83,15 +91,26 @@ describe("PinDefinerPreviewDiffUI (#1248)", () => {
         now={{ kind: "map" }}
         after={{ kind: "map" }}
         toEachViewer={false}
+        newName="West region sales"
       />
     );
     expect(screen.getByTestId("preview-map")).toBeInTheDocument();
     rerender(
-      <PinDefinerPreviewDiffUI now={side([])} after={side([])} toEachViewer />
+      <PinDefinerPreviewDiffUI
+        now={side([])}
+        after={side([])}
+        toEachViewer
+        newName="you"
+      />
     );
     expect(screen.getByTestId("preview-empty")).toBeInTheDocument();
     rerender(
-      <PinDefinerPreviewDiffUI now={null} after={side([])} toEachViewer />
+      <PinDefinerPreviewDiffUI
+        now={null}
+        after={side([])}
+        toEachViewer
+        newName="you"
+      />
     );
     expect(
       screen.getByRole("progressbar", { name: "Loading the preview" })
