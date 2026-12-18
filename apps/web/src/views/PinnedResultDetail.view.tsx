@@ -109,6 +109,7 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   const showDefiner =
     definerName != null &&
     dataRefusal !== "access-lost" &&
+    dataRefusal !== "group-deleted" &&
     dataRefusal !== "unavailable";
   const removeGate = decideActionGate({
     allowed: canDelete,

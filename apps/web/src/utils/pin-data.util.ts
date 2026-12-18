@@ -7,14 +7,22 @@ import type { ApiError } from "./api.util";
  * - `not-reexecutable`: the pin has no stored query (pinned before #640).
  * - `access-lost`: its definer can no longer reach the data. Only a caller
  *   who manages the pin is told this.
+ * - `group-deleted`: #1248, the group it runs as was deleted. Only a caller
+ *   who can choose whose access it runs with (publish) is told this.
  * - `unavailable`: the same, as every other reader sees it — nothing about
- *   another user's access.
+ *   another user's access. A reader of a pin that runs as each viewer with
+ *   no view of its data gets this too.
  */
-export type PinDataRefusal = "not-reexecutable" | "access-lost" | "unavailable";
+export type PinDataRefusal =
+  | "not-reexecutable"
+  | "access-lost"
+  | "group-deleted"
+  | "unavailable";
 
 const REFUSALS: Record<string, PinDataRefusal> = {
   PORTAL_RESULT_NOT_REEXECUTABLE: "not-reexecutable",
   PORTAL_RESULT_DEFINER_ACCESS_LOST: "access-lost",
+  PORTAL_RESULT_DEFINER_GROUP_DELETED: "group-deleted",
   PORTAL_RESULT_DATA_UNAVAILABLE: "unavailable",
 };
 

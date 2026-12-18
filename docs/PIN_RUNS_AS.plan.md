@@ -252,6 +252,8 @@ Sequencing rationale:
 
 **Done when:** the SDK exposes the five calls, and a viewer's data is cached under their execution key.
 
+> **Amended in slice 7.** The data query isn't keyed by execution key: the GET payload doesn't carry one, and within a browser session a reader's execution only changes through `setDefiner` / `chooseViewerSource`, whose callers invalidate `portalResults.root` (which holds `data`). Different readers are different sessions. The slice instead pins every pin query under `root`, and adds the `group-deleted` refusal to `pin-data.util` (the server sends it to callers with publish).
+
 ---
 
 ## Slice 8a — UI components and stories (sign-off gate)

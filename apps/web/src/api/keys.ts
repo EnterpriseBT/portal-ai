@@ -249,6 +249,12 @@ export const queryKeys = {
      *  (delete, rename, share) refetches it too. */
     data: (id: string) =>
       [...queryKeys.portalResults.root, "data", id] as const,
+    /** #1248: the caller's sources for a pin that runs as each viewer. */
+    viewerSources: (id: string) =>
+      [...queryKeys.portalResults.root, "viewer-sources", id] as const,
+    /** #1248: what a pin shows as its definer or group, per view. */
+    exposure: (id: string) =>
+      [...queryKeys.portalResults.root, "exposure", id] as const,
   },
   portalSql: {
     root: ["portalSql"] as const,

@@ -71,6 +71,7 @@ describe("PinnedResultContentUI", () => {
     ["not-reexecutable", "pinned-not-reexecutable", /re-pin/i],
     ["unavailable", "pinned-data-unavailable", /isn't available/],
     ["access-lost", "pinned-definer-access-lost", /access this pin's data/],
+    ["group-deleted", "pinned-definer-group-deleted", /group this pin's data/],
   ] as const)(
     "shows the %s notice in place of the block",
     async (refusal, testId, text) => {

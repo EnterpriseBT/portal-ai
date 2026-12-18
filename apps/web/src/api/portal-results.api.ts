@@ -1,4 +1,10 @@
 import type {
+  PinDefinerChangeBody,
+  PinDefinerChangeResponsePayload,
+  PinDefinerPreviewResponsePayload,
+  PinExposureResponsePayload,
+  PinViewerSourceChoiceBody,
+  PinViewerSourcesResponsePayload,
   PinResultBody,
   PortalResultGetResponsePayload,
   PortalResultListResponsePayload,
@@ -34,6 +40,11 @@ export type PortalResultsListParams = {
  *  the caller's `capabilities` (share/write/delete) on it. */
 export type PortalResultsListPayload = PortalResultListResponsePayload;
 export type PortalResultPayload = PortalResultGetResponsePayload;
+
+/** #1248: a viewer's choice of view for one source of a pin. */
+export type ChooseViewerSourceVariables = PinViewerSourceChoiceBody & {
+  key: string;
+};
 
 /** What pin/rename return: the row, without capabilities. */
 export interface PortalResultMutationPayload {
@@ -77,6 +88,60 @@ export const portalResults = {
           !isPinDataRefusal(error) && failureCount < 3,
         ...options,
       }
+    ),
+
+  /**
+   * #1248: whose access a pin's data runs with: the caller, a group, or each
+   * viewer. Every change and choice below invalidates `portalResults.root`
+   * at the call site, which refetches `data` too: a reader's execution only
+   * changes through these mutations, so no per-execution cache key is needed.
+   */
+  setDefiner: (id: string) =>
+    useAuthMutation<PinDefinerChangeResponsePayload, PinDefinerChangeBody>({
+      url: `/api/portal-results/${encodeURIComponent(id)}/definer`,
+      method: "PUT",
+      onPermissionDenied: { invalidate: () => [queryKeys.portalResults.root] },
+    }),
+
+  /** #1248: a sample of the pin's data before and after a definer change. */
+  previewDefiner: (id: string) =>
+    useAuthMutation<PinDefinerPreviewResponsePayload, PinDefinerChangeBody>({
+      url: `/api/portal-results/${encodeURIComponent(id)}/definer/preview`,
+      onPermissionDenied: { invalidate: () => [queryKeys.portalResults.root] },
+    }),
+
+  /** #1248: the caller's sources for a pin that runs as each viewer. */
+  viewerSources: (
+    id: string,
+    options?: QueryOptions<PinViewerSourcesResponsePayload>
+  ) =>
+    useAuthQuery<PinViewerSourcesResponsePayload>(
+      queryKeys.portalResults.viewerSources(id),
+      buildUrl(`/api/portal-results/${encodeURIComponent(id)}/viewer-sources`),
+      undefined,
+      options
+    ),
+
+  /** #1248: the caller's own choice of view for one source. */
+  chooseViewerSource: (id: string) =>
+    useAuthMutation<
+      PinViewerSourcesResponsePayload,
+      ChooseViewerSourceVariables
+    >({
+      url: ({ key }) =>
+        `/api/portal-results/${encodeURIComponent(id)}/viewer-sources/${encodeURIComponent(key)}`,
+      method: "PUT",
+      body: ({ curatedViewId }) => ({ curatedViewId }),
+      onPermissionDenied: { invalidate: () => [queryKeys.portalResults.root] },
+    }),
+
+  /** #1248: what the pin shows as its definer or group, per view. */
+  exposure: (id: string, options?: QueryOptions<PinExposureResponsePayload>) =>
+    useAuthQuery<PinExposureResponsePayload>(
+      queryKeys.portalResults.exposure(id),
+      buildUrl(`/api/portal-results/${encodeURIComponent(id)}/exposure`),
+      undefined,
+      options
     ),
 
   pin: () =>
