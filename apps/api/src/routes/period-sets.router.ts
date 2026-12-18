@@ -459,10 +459,12 @@ periodSetsRouter.delete(
     try {
       const metadata = req.application!.metadata;
       await PeriodSetService.get(metadata.organizationId, req.params.id!);
-      await PermissionService.check(metadata, "org.write");
+      const permissions = await PermissionService.loadSet(metadata);
+      permissions.check("org.write");
       const removed = await PeriodSetService.remove(
         metadata.organizationId,
-        req.params.id!
+        req.params.id!,
+        permissions
       );
       audit(req, "period_set.delete", removed, { before: removed });
       return res.status(204).send();

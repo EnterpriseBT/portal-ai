@@ -52,6 +52,9 @@ jest.unstable_mockModule("../../../services/auth0.service.js", () => ({
 }));
 
 const { app } = await import("../../../app.js");
+const { DbService } = await import("../../../services/db.service.js");
+const { PeriodSetReferenceService } =
+  await import("../../../services/period-set-reference.service.js");
 
 const BASE = "/api/organization/period-sets";
 
@@ -464,6 +467,63 @@ describe("/api/organization/period-sets (#1350)", () => {
     expect((await request(app).get(BASE)).body.payload.fiscalYearKey).toBe(
       "calendar_year"
     );
+  });
+
+  it("refuses deleting a set the registry says is in use, until the reference goes", async () => {
+    const goal = await createOk({
+      key: "goal",
+      name: "Goal",
+      definition: GOAL,
+    });
+    const now = Date.now();
+    const base = () => ({
+      id: generateId(),
+      created: now,
+      createdBy: fx.ownerId,
+    });
+    const station = { ...base(), organizationId: fx.orgId, name: "Station" };
+    await db.insert(schema.stations).values(station as never);
+    const portal = {
+      ...base(),
+      organizationId: fx.orgId,
+      stationId: station.id,
+      name: "Portal",
+    };
+    await db.insert(schema.portals).values(portal as never);
+    const pin = {
+      ...base(),
+      organizationId: fx.orgId,
+      stationId: station.id,
+      portalId: portal.id,
+      name: "Revenue by goal",
+      type: "text",
+      content: {},
+      definerPrincipalType: "user",
+      definerPrincipalId: fx.ownerId,
+    };
+    await db.insert(schema.portalResults).values(pin as never);
+    const register = (keys: string[]) =>
+      DbService.transaction((tx) =>
+        PeriodSetReferenceService.replaceForReferrer(
+          fx.orgId,
+          "pin",
+          pin.id,
+          keys,
+          tx
+        )
+      );
+    await register(["goal"]);
+
+    const refused = await request(app).delete(`${BASE}/${goal.id}`);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe(ApiCode.PERIOD_SET_IN_USE);
+    expect(refused.body.details).toEqual({
+      referrers: [{ type: "pin", id: pin.id, name: "Revenue by goal" }],
+      hiddenCount: 0,
+    });
+
+    await register([]);
+    await request(app).delete(`${BASE}/${goal.id}`).expect(204);
   });
 
   it("windows GET /:id/periods and returns at most 500", async () => {

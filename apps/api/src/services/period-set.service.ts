@@ -11,11 +11,8 @@
 
 import crypto from "crypto";
 
-import { sql } from "drizzle-orm";
-
 import type {
   PeriodSetCreateRequest,
-  PeriodSetInUseDetails,
   PeriodSetListResponse,
   PeriodSetPeriodsQuery,
   PeriodSetUpdateRequest,
@@ -42,19 +39,14 @@ import type { PeriodSetSelect } from "../db/schema/zod.js";
 import { DbService } from "./db.service.js";
 import { ApiError } from "./http.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { lockPeriodSets } from "../utils/period-set-lock.util.js";
+import type { PermissionSet } from "./permission-set.js";
+import { PeriodSetReferenceService } from "./period-set-reference.service.js";
 
 const logger = createLogger({ module: "period-set-service" });
 
 /** The most periods `GET /:id/periods` returns. */
 export const MAX_PERIODS_PER_READ = 500;
-
-/** The per-org advisory lock every period-set write takes. */
-export const periodSetsLockKey = (organizationId: string): bigint =>
-  crypto
-    .createHash("sha256")
-    .update(`period_sets:${organizationId}`)
-    .digest()
-    .readBigInt64BE(0);
 
 const repos = () => DbService.repository;
 
@@ -153,7 +145,7 @@ export class PeriodSetService {
     PeriodSetService.assertDefinition(body.definition, !!body.isFiscalYear);
 
     return DbService.transaction(async (tx) => {
-      await PeriodSetService.lock(organizationId, tx);
+      await lockPeriodSets(organizationId, tx);
       const count = await repos().periodSets.countByOrganization(
         organizationId,
         tx
@@ -210,7 +202,7 @@ export class PeriodSetService {
     body: PeriodSetUpdateRequest
   ): Promise<PeriodSetWriteResult> {
     return DbService.transaction(async (tx) => {
-      await PeriodSetService.lock(organizationId, tx);
+      await lockPeriodSets(organizationId, tx);
       const before = await PeriodSetService.get(organizationId, id, tx);
       const definition = body.definition ?? before.definition;
       const isFiscalYear = body.isFiscalYear ?? before.isFiscalYear;
@@ -253,34 +245,46 @@ export class PeriodSetService {
 
   /**
    * Deletes a set and its periods. Refused with `409 PERIOD_SET_IN_USE`
-   * while sets follow it as the fiscal year; with none following, the
-   * organization's fiscal year falls back to the calendar year.
+   * while the registry holds a reference to it, or while sets follow it as
+   * the fiscal year; otherwise a deleted fiscal year falls back to the
+   * calendar year.
    */
-  static async remove(organizationId: string, id: string): Promise<PeriodSet> {
+  static async remove(
+    organizationId: string,
+    id: string,
+    permissions: PermissionSet
+  ): Promise<PeriodSet> {
     return DbService.transaction(async (tx) => {
-      await PeriodSetService.lock(organizationId, tx);
+      await lockPeriodSets(organizationId, tx);
       const row = await PeriodSetService.get(organizationId, id, tx);
+      const details = await PeriodSetReferenceService.referrersOf(
+        organizationId,
+        id,
+        permissions,
+        tx
+      );
       if (row.isFiscalYear) {
         const followers = await repos().periodSets.findFollowingFiscalYear(
           organizationId,
           tx
         );
-        if (followers.length > 0) {
-          const details: PeriodSetInUseDetails = {
-            referrers: followers.map((f) => ({
-              type: "period_set",
-              id: f.id,
-              name: f.name,
-            })),
-            hiddenCount: 0,
-          };
-          throw new ApiError(
-            409,
-            ApiCode.PERIOD_SET_IN_USE,
-            `${row.name} is your fiscal year, and other period sets follow it. Give them their own start first, or mark another fiscal year.`,
-            details
-          );
-        }
+        details.referrers.push(
+          ...followers.map((f) => ({
+            type: "period_set" as const,
+            id: f.id,
+            name: f.name,
+          }))
+        );
+      }
+      if (details.referrers.length > 0 || details.hiddenCount > 0) {
+        throw new ApiError(
+          409,
+          ApiCode.PERIOD_SET_IN_USE,
+          row.isFiscalYear
+            ? `${row.name} is in use. It's your fiscal year, so sets that follow it count too. Remove what uses it first, or mark another fiscal year.`
+            : `${row.name} is in use. Remove what uses it first.`,
+          details
+        );
       }
       await repos().periodSets.hardDelete(id, tx);
       return row;
@@ -288,12 +292,6 @@ export class PeriodSetService {
   }
 
   // ── helpers ────────────────────────────────────────────────────
-
-  private static async lock(organizationId: string, tx: DbClient) {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(${periodSetsLockKey(organizationId)}::bigint)`
-    );
-  }
 
   /** Rules a definition must meet on its own, before any write. */
   private static assertDefinition(
