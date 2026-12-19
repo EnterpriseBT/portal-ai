@@ -7,6 +7,8 @@ import type {
   PeriodSetUpdateRequest,
 } from "@portalai/core/contracts";
 import {
+  PERIOD_DATE_MAX,
+  PERIOD_DATE_MIN,
   PeriodSetDefinitionSchema,
   type PeriodSet,
 } from "@portalai/core/models";
@@ -24,11 +26,7 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
-import {
-  isYearSet,
-  PERIOD_SPAN,
-  type FiscalYearContext,
-} from "@portalai/core/utils";
+import { isYearSet, type FiscalYearContext } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import { sdk } from "../api/sdk";
@@ -93,8 +91,6 @@ const WEEKS_PATTERN_OPTIONS = [
   { value: "custom", label: "Custom…" },
 ];
 /** The dates a calendar offers: the years periods are generated for. */
-const MIN_DATE = `${PERIOD_SPAN.firstFiscalYear - 1}-01-01`;
-const MAX_DATE = `${PERIOD_SPAN.lastFiscalYear}-12-31`;
 const MONTH_OPTIONS = MONTH_LABELS.map((label, i) => ({
   value: String(i + 1),
   label,
@@ -238,8 +234,8 @@ export const PeriodSetEditorDialogUI: React.FC<
     onBlur: blur(f),
     error: invalid(f),
     helperText: invalid(f) ? errors[f] : helper,
-    minDate: MIN_DATE,
-    maxDate: MAX_DATE,
+    minDate: PERIOD_DATE_MIN,
+    maxDate: PERIOD_DATE_MAX,
     referenceDate: previewDate,
     fullWidth: true,
   });

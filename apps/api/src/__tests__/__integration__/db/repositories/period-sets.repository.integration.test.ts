@@ -149,12 +149,17 @@ describe("Period set repositories Integration Tests (#1350)", () => {
       start: "2025-05-01",
       end: "2025-07-31",
     });
-    expect(await periods.findByName(set.id, "FY2026 Q1", client)).toMatchObject(
-      {
-        start: "2025-02-01",
-        end: "2025-04-30",
-      }
-    );
+    expect(
+      await periods.findByName(
+        set.id,
+        "FY2026 Q1",
+        { fiscalYear: null, date: "2025-01-01" },
+        client
+      )
+    ).toMatchObject({
+      start: "2025-02-01",
+      end: "2025-04-30",
+    });
     const range = await periods.findForSet(
       set.id,
       { from: "2025-04-15", to: "2025-08-01" },

@@ -53,6 +53,13 @@ export class PeriodSetReferencesRepository {
       );
   }
 
+  /** Drops every reference to a set: on its delete, once none holds it. */
+  async removeForSet(periodSetId: string, client: DbClient = db) {
+    await (client as typeof db)
+      .delete(periodSetReferences)
+      .where(eq(periodSetReferences.periodSetId, periodSetId));
+  }
+
   /** What uses a set, oldest first. */
   async findBySet(
     periodSetId: string,

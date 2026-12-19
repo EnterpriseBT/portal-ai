@@ -157,12 +157,14 @@ export class PeriodSetPeriodsRepository {
   }
 
   /**
-   * A set's period by name, ignoring case (names repeat only across years,
-   * so the earliest wins).
+   * A set's period by name, ignoring case. A name without its year repeats
+   * every year, so the one in `near.fiscalYear` wins, then the one starting
+   * nearest `near.date`.
    */
   async findByName(
     periodSetId: string,
     name: string,
+    near: { fiscalYear: number | null; date: string },
     client: DbClient = db
   ): Promise<GeneratedPeriod | null> {
     const [row] = await (client as typeof db)
@@ -174,7 +176,11 @@ export class PeriodSetPeriodsRepository {
           sql`lower(${periodSetPeriods.name}) = lower(${name})`
         )
       )
-      .orderBy(asc(periodSetPeriods.startDate))
+      .orderBy(
+        sql`(${periodSetPeriods.fiscalYear} = ${near.fiscalYear}) DESC NULLS LAST`,
+        sql`abs(${periodSetPeriods.startDate} - ${near.date}::date)`,
+        asc(periodSetPeriods.startDate)
+      )
       .limit(1);
     return row ? toPeriod(row) : null;
   }

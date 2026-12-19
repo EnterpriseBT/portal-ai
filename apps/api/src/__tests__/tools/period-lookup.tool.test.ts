@@ -35,7 +35,9 @@ const exec = async (input: Record<string, unknown>) =>
   });
 
 describe("PeriodLookupTool (#1350)", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
 
   it("resolves a date in every set", async () => {
     const periods = [{ set: "fy", period: { name: "FY2026" } }];

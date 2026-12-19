@@ -43,6 +43,18 @@ export const IsoDateSchema = z
     );
   }, "Not a real date");
 
+/** The dates a set's periods may fall on: the fiscal years 1950–2149
+ *  (`PERIOD_SPAN`), whose first may start in 1949. Bounding them caps what
+ *  a cycle can generate and keeps every period labelable. */
+export const PERIOD_DATE_MIN = "1949-01-01";
+export const PERIOD_DATE_MAX = "2149-12-31";
+
+/** A date within `PERIOD_DATE_MIN`–`PERIOD_DATE_MAX`. */
+export const PeriodDateSchema = IsoDateSchema.refine(
+  (value) => value >= PERIOD_DATE_MIN && value <= PERIOD_DATE_MAX,
+  "Pick a date from 1949 to 2149"
+);
+
 const NameTemplateSchema = z.string().trim().min(1).max(64);
 const FiscalYearLabelSchema = z.enum(["end", "start"]);
 
@@ -116,10 +128,10 @@ export const CyclePatternSchema = z
     kind: z.literal("pattern"),
     unit: z.literal("cycle"),
     /** The first day of period 1. */
-    startDate: IsoDateSchema,
+    startDate: PeriodDateSchema,
     lengthDays: z.number().int().min(7).max(364),
     /** The last period is the one containing this date. */
-    endDate: IsoDateSchema.nullable().default(null),
+    endDate: PeriodDateSchema.nullable().default(null),
     nameTemplate: NameTemplateSchema,
   })
   .strict()
@@ -133,8 +145,8 @@ export const ListedPeriodSchema = z
     // A plain bound, not `nameField`: importing the contracts layer here
     // would make a models ↔ contracts import cycle.
     name: z.string().trim().min(1, "Period name is required").max(120),
-    start: IsoDateSchema,
-    end: IsoDateSchema,
+    start: PeriodDateSchema,
+    end: PeriodDateSchema,
   })
   .strict()
   .refine((p) => p.start <= p.end, {

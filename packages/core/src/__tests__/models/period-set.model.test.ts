@@ -3,12 +3,15 @@ import { describe, it, expect } from "@jest/globals";
 import {
   CyclePatternSchema,
   ListedSetSchema,
+  PERIOD_DATE_MAX,
+  PERIOD_DATE_MIN,
   PeriodSetDefinitionSchema,
   PeriodSetKeySchema,
   PeriodSetModelFactory,
   RESERVED_PERIOD_SET_KEYS,
   WeeksPatternSchema,
 } from "../../models/period-set.model.js";
+import { PERIOD_SPAN } from "../../utils/period-set.util.js";
 
 const quarters = {
   kind: "pattern",
@@ -87,6 +90,32 @@ describe("definition schemas", () => {
     expect(
       WeeksPatternSchema.safeParse({ ...base, periodWeeks: [3] }).success
     ).toBe(false);
+  });
+
+  it("keeps cycle and listed dates within the span's fiscal years", () => {
+    expect(PERIOD_DATE_MIN).toBe(`${PERIOD_SPAN.firstFiscalYear - 1}-01-01`);
+    expect(PERIOD_DATE_MAX).toBe(`${PERIOD_SPAN.lastFiscalYear}-12-31`);
+    const cycle = (startDate: string, endDate: string | null = null) =>
+      CyclePatternSchema.safeParse({
+        kind: "pattern",
+        unit: "cycle",
+        startDate,
+        lengthDays: 7,
+        endDate,
+        nameTemplate: "W{n}",
+      }).success;
+    expect(cycle("1000-01-01")).toBe(false);
+    expect(cycle("2150-01-01")).toBe(false);
+    expect(cycle("2025-01-01", "2150-01-01")).toBe(false);
+    expect(cycle(PERIOD_DATE_MIN, PERIOD_DATE_MAX)).toBe(true);
+    const listed = (start: string, end: string) =>
+      ListedSetSchema.safeParse({
+        kind: "listed",
+        periods: [{ name: "P", start, end }],
+      }).success;
+    expect(listed("1948-12-31", "1949-02-01")).toBe(false);
+    expect(listed("2149-12-01", "2150-01-31")).toBe(false);
+    expect(listed("2149-12-01", "2149-12-31")).toBe(true);
   });
 
   it("bounds a cycle's length and orders its dates", () => {

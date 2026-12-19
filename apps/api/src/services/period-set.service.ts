@@ -60,6 +60,11 @@ const followsFiscalYear = (def: PeriodSetDefinition): boolean =>
   (def.unit === "months" || def.unit === "weeks") &&
   def.anchor.type === "fiscal_year";
 
+/** Whether a set's fiscal-year labels come from the fiscal year: everything
+ *  but a pattern with a start of its own, which labels by itself. */
+const labeledByFiscalYear = (def: PeriodSetDefinition): boolean =>
+  def.kind === "listed" || def.unit === "cycle" || followsFiscalYear(def);
+
 const contextOf = (row: PeriodSetSelect | null): FiscalYearContext | null =>
   row && row.definition.kind === "pattern" && row.definition.unit !== "cycle"
     ? { definition: row.definition }
@@ -301,7 +306,14 @@ export class PeriodSetService {
           details
         );
       }
+      // Nothing live holds the set, so what's left in the registry is from
+      // deleted pins and views, and mustn't block the delete.
+      await repos().periodSetReferences.removeForSet(id, tx);
       await repos().periodSets.hardDelete(id, tx);
+      if (row.isFiscalYear) {
+        // The calendar year takes over: relabel what it labels.
+        await PeriodSetService.regenerate(organizationId, null, true, tx);
+      }
       return row;
     });
   }
@@ -387,9 +399,11 @@ export class PeriodSetService {
     }
 
     if (stored) {
+      const current = await repos().periodSetPeriods.findAt(stored.id, today);
       const period = await repos().periodSetPeriods.findByName(
         stored.id,
-        periodName.trim()
+        periodName.trim(),
+        { fiscalYear: current?.fiscalYear ?? null, date: today }
       );
       if (period) {
         return {
@@ -398,7 +412,6 @@ export class PeriodSetService {
           period: short(period)!,
         };
       }
-      const current = await repos().periodSetPeriods.findAt(stored.id, today);
       const known = current
         ? await repos().periodSetPeriods.findByFiscalYear(
             stored.id,
@@ -457,27 +470,26 @@ export class PeriodSetService {
   }
 
   /**
-   * Regenerates `row`'s periods, and every set that follows the fiscal year
-   * when it changed. Sets that can no longer follow it fail the write with
-   * `409 PERIOD_SET_ANCHOR_MISMATCH`, naming them.
+   * Regenerates `row`'s periods and, when the fiscal year changed, every set
+   * it labels: sets that follow it, cycles and lists. Sets that can no
+   * longer follow it fail the write with `409 PERIOD_SET_ANCHOR_MISMATCH`,
+   * naming them. `row` is null after the fiscal year's delete.
    */
   private static async regenerate(
     organizationId: string,
-    row: PeriodSetSelect,
+    row: PeriodSetSelect | null,
     fiscalYearChanged: boolean,
     tx: DbClient
   ) {
     const fiscalYear = contextOf(
       await repos().periodSets.findFiscalYear(organizationId, tx)
     );
-    const targets = fiscalYearChanged
-      ? [
-          row,
-          ...(
-            await repos().periodSets.findFollowingFiscalYear(organizationId, tx)
-          ).filter((f) => f.id !== row.id),
-        ]
-      : [row];
+    const dependents = fiscalYearChanged
+      ? (
+          await repos().periodSets.findByOrganizationId(organizationId, tx)
+        ).filter((s) => s.id !== row?.id && labeledByFiscalYear(s.definition))
+      : [];
+    const targets = row ? [row, ...dependents] : dependents;
 
     const mismatched: PeriodSetSelect[] = [];
     let written = 0;

@@ -418,6 +418,42 @@ describe("/api/organization/period-sets (#1350)", () => {
     );
   });
 
+  it("relabels cycle and listed sets' fiscal years when the fiscal year changes or is deleted", async () => {
+    const sprints = await createOk({
+      key: "sprints",
+      name: "Sprints",
+      definition: {
+        kind: "pattern",
+        unit: "cycle",
+        startDate: "2025-01-06",
+        lengthDays: 14,
+        endDate: null,
+        nameTemplate: "Sprint {n}",
+      },
+    });
+    const goal = await createOk({
+      key: "goal",
+      name: "Goal",
+      definition: GOAL,
+    });
+    const labels = async () => [
+      (await periodAt(sprints.id, "2025-06-01")).fiscalYear,
+      (await periodAt(goal.id, "2025-06-01")).fiscalYear,
+    ];
+    expect(await labels()).toEqual([2025, 2025]);
+
+    const fy = await createOk({
+      key: "fy",
+      name: "Fiscal year",
+      definition: FEB_YEAR,
+      isFiscalYear: true,
+    });
+    expect(await labels()).toEqual([2026, 2026]);
+
+    await request(app).delete(`${BASE}/${fy.id}`).expect(204);
+    expect(await labels()).toEqual([2025, 2025]);
+  });
+
   it("refuses a fiscal year the following sets can't follow, naming them", async () => {
     const quarters = await createOk({
       key: "quarters",
@@ -524,6 +560,80 @@ describe("/api/organization/period-sets (#1350)", () => {
 
     await register([]);
     await request(app).delete(`${BASE}/${goal.id}`).expect(204);
+  });
+
+  it("deletes a set whose only references are from deleted pins", async () => {
+    const goal = await createOk({
+      key: "goal",
+      name: "Goal",
+      definition: GOAL,
+    });
+    const now = Date.now();
+    const base = () => ({
+      id: generateId(),
+      created: now,
+      createdBy: fx.ownerId,
+    });
+    const station = { ...base(), organizationId: fx.orgId, name: "Station" };
+    await db.insert(schema.stations).values(station as never);
+    const portal = {
+      ...base(),
+      organizationId: fx.orgId,
+      stationId: station.id,
+      name: "Portal",
+    };
+    await db.insert(schema.portals).values(portal as never);
+    const pin = {
+      ...base(),
+      organizationId: fx.orgId,
+      stationId: station.id,
+      portalId: portal.id,
+      name: "Revenue by goal",
+      type: "text",
+      content: {},
+      definerPrincipalType: "user",
+      definerPrincipalId: fx.ownerId,
+      deleted: now,
+      deletedBy: fx.ownerId,
+    };
+    await db.insert(schema.portalResults).values(pin as never);
+    await DbService.transaction((tx) =>
+      PeriodSetReferenceService.replaceForReferrer(
+        fx.orgId,
+        "pin",
+        pin.id,
+        ["goal"],
+        tx
+      )
+    );
+
+    await request(app).delete(`${BASE}/${goal.id}`).expect(204);
+  });
+
+  it("refuses dates outside 1949–2149 in cycles and lists", async () => {
+    const cycle = (startDate: string) => ({
+      key: "c",
+      name: "C",
+      definition: {
+        kind: "pattern",
+        unit: "cycle",
+        startDate,
+        lengthDays: 7,
+        endDate: null,
+        nameTemplate: "W{n}",
+      },
+    });
+    expect((await create(cycle("1000-01-01"))).status).toBe(400);
+    expect((await create(cycle("2200-01-01"))).status).toBe(400);
+    const listed = await create({
+      key: "l",
+      name: "L",
+      definition: {
+        kind: "listed",
+        periods: [{ name: "Far", start: "2150-01-01", end: "2150-12-31" }],
+      },
+    });
+    expect(listed.status).toBe(400);
   });
 
   it("windows GET /:id/periods and returns at most 500", async () => {

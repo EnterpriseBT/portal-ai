@@ -179,6 +179,21 @@ describe("PeriodSetService reads (#1350)", () => {
     });
   });
 
+  it("looks up a name that repeats each year in the fiscal year containing today", async () => {
+    await PeriodSetService.create(orgId, userId, {
+      key: "q",
+      name: "Q",
+      definition: { ...QUARTERS, nameTemplate: "Q{n}" },
+    });
+    expect(
+      await PeriodSetService.lookup(orgId, "q", "q2", "2025-11-20")
+    ).toEqual({
+      set: "q",
+      setName: "Q",
+      period: { name: "Q2", start: "2025-04-01", end: "2025-06-30" },
+    });
+  });
+
   it("answers a miss with the names to retry with", async () => {
     await PeriodSetService.create(orgId, userId, {
       key: "quarters",
