@@ -67,8 +67,8 @@ The product's rule under test is that **object names are not sensitive and recor
 - [ ] `PUT /api/portal-results/<Enterprise pin>/viewer-sources/source {"curatedViewId":"<other org's view>"}` as the owner. Safe: refused; no choice row is written. — backend
 
 ## §6 — State & lifecycle abuse
-- [ ] Try to delete the field mapping `segment` on customers while **Enterprise** filters on it. Safe: **409 `FIELD_MAPPING_DELETE_IN_VIEW`**; the pin keeps working.
-- [ ] Delete the `latitude` mapping (no view uses it), then open the **customers** entity pin. Safe: the pin shows 7 columns and no error, and the deleted column's values don't appear.
+- [ ] Try to delete the field mapping `segment` on customers while **Enterprise** filters on it. Safe: **409**, refused. While the entity holds records it's `FIELD_MAPPING_DELETE_HAS_RECORDS` (that check runs first); on an entity with no records it's `FIELD_MAPPING_DELETE_IN_VIEW`. The pin keeps working either way.
+- [ ] On a scratch entity with **no records**, pin a view of it, delete a mapping the view doesn't use, then open the pin. Safe: the pin shows the remaining columns with no error. (An entity with records refuses the delete, so a pin can't lose a column that way.)
 - [ ] Delete **Enterprise**, then create a new view with the same key and label. Safe: the old pin still says its source was deleted. It does **not** silently rebind to the new view (it points at the old id).
 - [ ] As the owner, revoke the member's share on **West** while the member has the Enterprise pin open, then the member pages or refreshes. Safe: the member's next read is empty ("You can't read any of customers"), with no cached West rows served after the revoke. — manual (member)
 - [ ] Delete the member's chosen base view (**West**) and have the member reopen the pin. Safe: the picker falls back (no qualifying base, so empty) and nothing errors. — manual (member)
