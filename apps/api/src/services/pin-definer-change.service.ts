@@ -52,6 +52,7 @@ import {
 import { ViewerSourceService } from "./viewer-source.service.js";
 import {
   PinSourceService,
+  SourceDeletedError,
   SourceUnreadableError,
 } from "./pin-source.service.js";
 import { validatePortalSql } from "./portal-sql-validation.util.js";
@@ -651,6 +652,10 @@ export class PinDefinerChangeService {
     try {
       return await run();
     } catch (err) {
+      // #1389: a deleted source has nothing to show under any access.
+      if (err instanceof SourceDeletedError) {
+        return { kind: "unavailable", code: err.code };
+      }
       if (!PinDefinerService.isUnavailable(err)) throw err;
       return {
         kind: "unavailable",

@@ -349,6 +349,26 @@ describe("a pin of a view or an entity, as each viewer (#1389)", () => {
     expect(await namesOf(pinId, "reader")).toEqual(["big", "mid"]);
   });
 
+  it("previews a pin of a deleted view as unavailable, not a failed request", async () => {
+    const pinId = await fx.insertSourcePin({
+      source: { curatedViewId: fx.bigDealsViewId },
+      createdBy: fx.ownerId,
+      definer: { type: "user", id: fx.ownerId },
+    });
+    await typed()
+      .update(schema.curatedViews)
+      .set({ deleted: Date.now(), deletedBy: fx.ownerId } as never)
+      .where(eq(schema.curatedViews.id, fx.bigDealsViewId));
+    const preview = await as("owner")
+      .post(`/api/portal-results/${pinId}/definer/preview`)
+      .send({ type: "viewer" });
+    expect(preview.status).toBe(200);
+    expect(preview.body.payload.before).toEqual({
+      kind: "unavailable",
+      code: ApiCode.PORTAL_RESULT_SOURCE_DELETED,
+    });
+  });
+
   it("refuses running it as a group that reads a source the caller can't", async () => {
     const pinId = await fx.insertSourcePin({
       source: { curatedViewId: fx.bigDealsViewId },
