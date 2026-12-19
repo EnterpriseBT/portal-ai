@@ -36,6 +36,18 @@ export type PinnedDataTableContent = z.infer<
   typeof PinnedDataTableContentSchema
 >;
 
+/**
+ * #1389: stored content of a pin of a saved view or an entity. It stores no
+ * query: its base is the source's rows, derived when it's read, so it follows
+ * the view's definition. `columns` is only a display-order hint.
+ */
+export const PinnedSourceTableContentSchema = z
+  .object({ columns: z.array(z.string()).optional() })
+  .strict();
+export type PinnedSourceTableContent = z.infer<
+  typeof PinnedSourceTableContentSchema
+>;
+
 /** Stored content of a pinned d3 widget: the program and its query. */
 export const PinnedD3ContentSchema = D3BaseContentSchema.extend({
   pipeline: VizPipelineSchema,

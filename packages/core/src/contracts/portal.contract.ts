@@ -294,6 +294,12 @@ export const PinViewerSourceStateSchema = z.object({
   connectorEntityId: z.string(),
   /** The source's entity, by name. */
   entityLabel: z.string(),
+  /**
+   * #1389: a pin of a view or an entity only. Whether the reader can read
+   * the whole entity, which is then their base by default: with this true,
+   * an `effectiveViewId` of null means the entity itself.
+   */
+  entityReadable: z.boolean().optional(),
   views: z.array(z.object({ id: z.string(), label: z.string() })),
   chosenViewId: z.string().nullable(),
   effectiveViewId: z.string().nullable(),
@@ -309,15 +315,34 @@ export type PinViewerSourcesResponsePayload = z.infer<
 
 /** #1248: `PUT /api/portal-results/:id/viewer-sources/:key`. */
 export const PinViewerSourceChoiceBodySchema = z
-  .object({ curatedViewId: z.string().min(1) })
+  .object({
+    /** #1389: null chooses the whole entity, on a pin of a view or entity. */
+    curatedViewId: z.string().min(1).nullable(),
+  })
   .strict();
 export type PinViewerSourceChoiceBody = z.infer<
   typeof PinViewerSourceChoiceBodySchema
 >;
 
-/** A pin as the list returns it: `portalName` is present with include=portal. */
+/**
+ * #1389: where a pin's data comes from, as the list and detail routes give it
+ * with `include=source`. A view's or entity's name is shown to every reader of
+ * the pin: a name carries no record data.
+ */
+export const PinSourceKindSchema = z.enum([
+  "station",
+  "curated_view",
+  "connector_entity",
+]);
+export type PinSourceKind = z.infer<typeof PinSourceKindSchema>;
+
+/** A pin as the list returns it: `portalName` is present with include=portal;
+ *  `sourceKind`/`sourceName`/`sourceDeleted` with include=source (#1389). */
 export const PortalResultListItemSchema = PortalResultSchema.extend({
   portalName: z.string().nullable().optional(),
+  sourceKind: PinSourceKindSchema.optional(),
+  sourceName: z.string().nullable().optional(),
+  sourceDeleted: z.boolean().optional(),
   ...TaggedRowFields,
   ...FavoriteRowFields,
 }).extend(PinDefinerFieldsSchema.shape);
@@ -396,6 +421,24 @@ export const PinResultBodySchema = z
   .strict();
 
 export type PinResultBody = z.infer<typeof PinResultBodySchema>;
+
+/**
+ * #1389: `POST /api/portal-results/sources` — pin a saved view or an entity
+ * directly, without a portal. Exactly one id; the name defaults to the
+ * source's own.
+ */
+export const PinSourceBodySchema = z.union([
+  z
+    .object({ curatedViewId: z.string().min(1), name: nameField().optional() })
+    .strict(),
+  z
+    .object({
+      connectorEntityId: z.string().min(1),
+      name: nameField().optional(),
+    })
+    .strict(),
+]);
+export type PinSourceBody = z.infer<typeof PinSourceBodySchema>;
 
 // ── Content Block Types ───────────────────────────────────────────────
 

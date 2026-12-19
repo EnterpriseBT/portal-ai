@@ -349,6 +349,8 @@ const BEFORE_AUDIT = [
   favorites,
   // #1248: a viewer's source choice points at a pin and a view.
   pinViewerSources,
+  // #1389: a pin may point at a view or an entity.
+  portalResults,
   stationViews,
   curatedViewFieldMappings,
   curatedViews,
@@ -362,7 +364,6 @@ const BEFORE_AUDIT = [
   periodSetPeriods,
   periodSets,
   stationInstances,
-  portalResults,
   portalMessages,
   portals,
   stations,

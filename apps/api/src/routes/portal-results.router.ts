@@ -1209,11 +1209,21 @@ portalResultsRouter.put(
         );
       }
       const row = await loadViewerPin(ctx, req.params.id);
+      const { curatedViewId } = parsed.data;
+      // #1389: null chooses the whole entity, which only a pin of a view or
+      // an entity offers; a pin of a portal result reads through views.
+      if (curatedViewId === null) {
+        throw new ApiError(
+          422,
+          ApiCode.PORTAL_RESULT_SOURCE_INVALID,
+          "Only a pin of a view or an entity can read the whole entity."
+        );
+      }
       await ViewerSourceService.choose(
         row,
         ctx.userId,
         req.params.key,
-        parsed.data.curatedViewId
+        curatedViewId
       );
       return HttpService.success<PinViewerSourcesResponsePayload>(res, {
         sources: await ViewerSourceService.state(row, ctx.userId),

@@ -248,6 +248,26 @@ export async function seedPopulatedOrg(
     curatedViewId,
   } as never);
 
+  // #1389: pins of a view and of an entity, whose sources are hard-deleted
+  // below, so a cascade is proven to clear pins before views and entities.
+  for (const source of [
+    { curatedViewId, connectorEntityId: null },
+    { curatedViewId: null, connectorEntityId: entity.id },
+  ]) {
+    await db.insert(schema.portalResults).values({
+      ...base(now),
+      organizationId: org.id,
+      stationId: null,
+      ...source,
+      portalId: null,
+      name: "Source pin",
+      type: "data-table",
+      content: {},
+      definerPrincipalType: "user",
+      definerPrincipalId: "SYSTEM_TEST",
+    } as never);
+  }
+
   await db.insert(schema.organizationToolpacks).values({
     ...base(now),
     organizationId: org.id,

@@ -3,6 +3,7 @@ import {
   PortalResultModelFactory,
   PortalResultSchema,
   PortalResultTypeSchema,
+  pinSourceOf,
 } from "../../models/portal-result.model.js";
 import {
   UUID_REGEX,
@@ -14,7 +15,9 @@ import {
 
 const validPortalResultFields = {
   organizationId: "org-1",
-  stationId: "station-1",
+  stationId: "station-1" as string | null,
+  curatedViewId: null as string | null,
+  connectorEntityId: null as string | null,
   portalId: "portal-1",
   messageId: null,
   blockIndex: null,
@@ -32,6 +35,85 @@ const validPortalResultFields = {
 // ── Tests ────────────────────────────────────────────────────────────
 
 describe("PortalResultSchema", () => {
+  // #1389: a pin has exactly one source: a station, a view or an entity.
+  describe("source", () => {
+    const base = {
+      id: "pr-1",
+      created: Date.now(),
+      createdBy: "user-1",
+      ...validPortalResultFields,
+      stationId: null,
+      portalId: null,
+    };
+
+    it.each([
+      ["station", { stationId: "station-1" }],
+      ["view", { curatedViewId: "view-1" }],
+      ["entity", { connectorEntityId: "entity-1" }],
+    ])("accepts a %s source alone", (_label, source) => {
+      expect(PortalResultSchema.safeParse({ ...base, ...source }).success).toBe(
+        true
+      );
+    });
+
+    it("refuses a pin with no source", () => {
+      const result = PortalResultSchema.safeParse(base);
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues[0]?.message).toBe(
+          "A pin has exactly one source"
+        );
+      }
+    });
+
+    it("refuses a pin with two sources", () => {
+      expect(
+        PortalResultSchema.safeParse({
+          ...base,
+          stationId: "station-1",
+          curatedViewId: "view-1",
+        }).success
+      ).toBe(false);
+      expect(
+        PortalResultSchema.safeParse({
+          ...base,
+          curatedViewId: "view-1",
+          connectorEntityId: "entity-1",
+        }).success
+      ).toBe(false);
+    });
+  });
+
+  describe("pinSourceOf", () => {
+    const none = {
+      stationId: null,
+      curatedViewId: null,
+      connectorEntityId: null,
+    };
+
+    it("maps each source to its kind", () => {
+      expect(pinSourceOf({ ...none, stationId: "s" })).toEqual({
+        kind: "station",
+        stationId: "s",
+      });
+      expect(pinSourceOf({ ...none, curatedViewId: "v" })).toEqual({
+        kind: "curated_view",
+        curatedViewId: "v",
+      });
+      expect(pinSourceOf({ ...none, connectorEntityId: "e" })).toEqual({
+        kind: "connector_entity",
+        connectorEntityId: "e",
+      });
+    });
+
+    it("throws on no source or two", () => {
+      expect(() => pinSourceOf(none)).toThrow();
+      expect(() =>
+        pinSourceOf({ ...none, stationId: "s", curatedViewId: "v" })
+      ).toThrow();
+    });
+  });
+
   // #640: every pin names the principal its data executes as.
   it("requires the definer", () => {
     const data = {
@@ -111,6 +193,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: "portal-1",
       messageId: null,
       blockIndex: null,
@@ -135,6 +219,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: null,
       name: "",
       type: "text",
@@ -155,6 +241,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: null,
       messageId: null,
       blockIndex: null,
@@ -179,6 +267,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: null,
       name: "Bad Type",
       type: "pie-chart",
@@ -199,6 +289,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: "portal-1",
       messageId: null,
       blockIndex: null,
@@ -223,6 +315,8 @@ describe("PortalResultSchema", () => {
       deletedBy: null,
       organizationId: "org-1",
       stationId: "station-1",
+      curatedViewId: null,
+      connectorEntityId: null,
       portalId: "portal-1",
       messageId: null,
       blockIndex: null,

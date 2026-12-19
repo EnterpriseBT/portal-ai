@@ -13,6 +13,8 @@ const pin = (overrides: Partial<Row>): Row => ({
   id: "result-1",
   organizationId: "org-1",
   stationId: "station-1",
+  curatedViewId: null,
+  connectorEntityId: null,
   portalId: "portal-1",
   messageId: null,
   blockIndex: null,

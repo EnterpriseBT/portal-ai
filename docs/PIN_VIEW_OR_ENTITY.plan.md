@@ -178,7 +178,7 @@ A source pin running as each viewer serves each reader their own base, with the 
   - `portal-viz-refresh.service.ts`: viewer mode with no qualifying base returns an inline empty result (200).
   - `pin-definer-change.service.ts`:
     - The source-pin branches of `withSources` (a no-op), `assertWithinCaller` (403 naming the entity label) and `sampler`/`countRows`.
-  - `portal-results.router.ts`: `PUT …/viewer-sources/:key` accepts `curatedViewId: null` only on a source pin (else `400 PORTAL_RESULT_SOURCE_INVALID`).
+  - `portal-results.router.ts`: `PUT …/viewer-sources/:key` accepts `curatedViewId: null` only on a source pin (else `422 PORTAL_RESULT_SOURCE_INVALID` (the code the route already answers for an unusable choice)).
   - Tests: the matching unit and integration files.
 
 **Steps**

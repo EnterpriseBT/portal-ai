@@ -231,6 +231,16 @@ describe("a pin that runs as each viewer (#1248)", () => {
     expect(await rowsOf(pinId, "member")).toEqual(["big"]);
   });
 
+  // #1389: choosing the whole entity is for a pin of a view or an entity.
+  it("refuses the whole entity as a source of a portal-result pin", async () => {
+    const pinId = await viewerPin();
+    const res = await as("owner")
+      .put(`/api/portal-results/${pinId}/viewer-sources/all_deals`)
+      .send({ curatedViewId: null });
+    expect(res.status).toBe(422);
+    expect(res.body.code).toBe(ApiCode.PORTAL_RESULT_SOURCE_INVALID);
+  });
+
   it("answers 409 for sources of a pin that doesn't run as each viewer", async () => {
     const pinId = await fx.insertPin({
       sql: ALL_DEALS_SQL,

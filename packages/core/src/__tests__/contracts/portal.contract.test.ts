@@ -7,6 +7,7 @@ import {
   UpdatePortalBodySchema,
   UpdatePortalResultBodySchema,
   PinResultBodySchema,
+  PinSourceBodySchema,
   PortalMessageResponseSchema,
   PortalBlockTypeSchema,
   PINNABLE_BLOCK_TYPES,
@@ -306,6 +307,45 @@ describe("PinResultBodySchema", () => {
 });
 
 // ── PortalMessageResponseSchema ─────────────────────────────────────
+
+// #1389: pin a view or an entity directly.
+describe("PinSourceBodySchema", () => {
+  it("accepts a view or an entity, with an optional name", () => {
+    expect(PinSourceBodySchema.safeParse({ curatedViewId: "v1" }).success).toBe(
+      true
+    );
+    expect(
+      PinSourceBodySchema.safeParse({ connectorEntityId: "e1", name: "Mine" })
+        .success
+    ).toBe(true);
+  });
+
+  it("refuses both ids, neither, and an unknown key", () => {
+    expect(
+      PinSourceBodySchema.safeParse({
+        curatedViewId: "v1",
+        connectorEntityId: "e1",
+      }).success
+    ).toBe(false);
+    expect(PinSourceBodySchema.safeParse({}).success).toBe(false);
+    expect(PinSourceBodySchema.safeParse({ name: "x" }).success).toBe(false);
+    expect(
+      PinSourceBodySchema.safeParse({ curatedViewId: "v1", extra: 1 }).success
+    ).toBe(false);
+  });
+
+  it("refuses an empty id and caps the name", () => {
+    expect(PinSourceBodySchema.safeParse({ curatedViewId: "" }).success).toBe(
+      false
+    );
+    expect(
+      PinSourceBodySchema.safeParse({
+        curatedViewId: "v1",
+        name: "x".repeat(10_000),
+      }).success
+    ).toBe(false);
+  });
+});
 
 describe("PortalMessageResponseSchema", () => {
   const validMessage = {

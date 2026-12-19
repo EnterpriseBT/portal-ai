@@ -101,7 +101,7 @@ export function pinSourceOf(p: Pick<PortalResult, "stationId" | "curatedViewId" 
   - `sourceName: string | null`.
   - `sourceDeleted: boolean`.
 - **`pinned-result.contract.ts`** adds `PinnedSourceTableContentSchema = z.object({ columns: z.array(z.string()).optional() }).strict()`, validated in place of `PinnedDataTableContentSchema` when the pin's source isn't a station.
-- **`ChooseViewerSourceBody`** (#1248): `curatedViewId` becomes `z.string().min(1).nullable()`. `null` means "the entity itself" and is accepted only on a source pin. On a station pin it is `400 PORTAL_RESULT_SOURCE_INVALID`.
+- **`ChooseViewerSourceBody`** (#1248): `curatedViewId` becomes `z.string().min(1).nullable()`. `null` means "the entity itself" and is accepted only on a source pin. On a station pin it is `422 PORTAL_RESULT_SOURCE_INVALID` (the code the route already answers for an unusable choice).
 - **Viewer-source candidates payload:** each source gains `entityReadable: boolean`. On a source pin, `views` lists only qualifying bases.
 
 ### Session scope — `apps/api/src/services/portal-sql.service.ts`
@@ -165,7 +165,7 @@ export const SOURCE_VIEW_KEY = "source";
   - `views` are the readable views of E that qualify under the D3 rule. An entity pin has no filter, so any readable view of E with at least one column qualifies.
 - **`state`** default when there's no choice row: the entity if `entityReadable`, else the first qualifying view by label, else none. A stored choice that no longer qualifies falls back the same way.
 - **`baseFor(row, userId): Promise<SourceBase | null>`** is the effective base.
-- **`choose(row, userId, "source", curatedViewId | null)`:** `null` soft-deletes the reader's row, and is refused unless `entityReadable`. A view id must be a qualifying candidate, else `400 PORTAL_RESULT_SOURCE_INVALID`.
+- **`choose(row, userId, "source", curatedViewId | null)`:** `null` soft-deletes the reader's row, and is refused unless `entityReadable`. A view id must be a qualifying candidate, else `422 PORTAL_RESULT_SOURCE_INVALID` (the code the route already answers for an unusable choice).
 
 ### Definer change and exposure — `apps/api/src/services/pin-definer-change.service.ts`
 
@@ -232,6 +232,8 @@ export const SOURCE_VIEW_KEY = "source";
 ## Migration
 
 `0159_pin-sources` as above. It is ordered after `0158_period-sets`, with no seed and no backfill. CI runs every migration in one transaction, and this one adds no enum value, so the `ADD VALUE` hazard doesn't apply.
+
+**Hard-delete order.** The new foreign keys have no `ON DELETE`, so anything that hard-deletes views or entities must delete pins first. `OrganizationDeleteService` and `ResetService` (and the integration teardown) used to delete `portal_results` after `curated_views`; they now delete it right after `pin_viewer_sources`. The shared `seedPopulatedOrg` fixture holds a view pin and an entity pin to prove it. No other path hard-deletes a view or an entity.
 
 ## Seed
 

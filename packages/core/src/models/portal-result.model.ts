@@ -36,7 +36,14 @@ export type PinDefinerPrincipalType = z.infer<
 
 export const PortalResultSchema = CoreSchema.extend({
   organizationId: z.string(),
-  stationId: z.string(),
+  /**
+   * #1389: a pin's one source. A pin from a portal result has its station;
+   * a pin of a saved view or an entity has that view or entity instead, and
+   * stores no query. Exactly one is set (`portal_results_one_source_chk`).
+   */
+  stationId: z.string().nullable(),
+  curatedViewId: z.string().nullable(),
+  connectorEntityId: z.string().nullable(),
   portalId: z.string().nullable(),
   messageId: z.string().nullable(),
   blockIndex: z.number().int().min(0).nullable(),
@@ -46,16 +53,61 @@ export const PortalResultSchema = CoreSchema.extend({
   definerPrincipalType: PinDefinerPrincipalTypeSchema,
   /** The user or group; `null` exactly when the pin runs as each viewer. */
   definerPrincipalId: z.string().nullable(),
-}).refine(
-  (v) =>
-    (v.definerPrincipalType === "viewer") === (v.definerPrincipalId === null),
-  {
-    message: "A pin names its definer unless it runs as each viewer",
-    path: ["definerPrincipalId"],
-  }
-);
+})
+  .refine(
+    (v) =>
+      (v.definerPrincipalType === "viewer") === (v.definerPrincipalId === null),
+    {
+      message: "A pin names its definer unless it runs as each viewer",
+      path: ["definerPrincipalId"],
+    }
+  )
+  .refine(
+    (v) =>
+      [v.stationId, v.curatedViewId, v.connectorEntityId].filter(
+        (id) => id !== null
+      ).length === 1,
+    { message: "A pin has exactly one source", path: ["stationId"] }
+  );
 
 export type PortalResult = z.infer<typeof PortalResultSchema>;
+
+/**
+ * #1389: where a pin's data comes from. A `station` pin replays the query
+ * the agent wrote; a `curated_view` or `connector_entity` pin reads that one
+ * source's rows.
+ */
+export type PinSource =
+  | { kind: "station"; stationId: string }
+  | { kind: "curated_view"; curatedViewId: string }
+  | { kind: "connector_entity"; connectorEntityId: string };
+
+/** #1389: a pin's one source. Throws on a row with none or more than one,
+ *  which the database's check makes unreachable. */
+export function pinSourceOf(
+  pin: Pick<PortalResult, "stationId" | "curatedViewId" | "connectorEntityId">
+): PinSource {
+  const sources: PinSource[] = [];
+  if (pin.stationId !== null) {
+    sources.push({ kind: "station", stationId: pin.stationId });
+  }
+  if (pin.curatedViewId !== null) {
+    sources.push({ kind: "curated_view", curatedViewId: pin.curatedViewId });
+  }
+  if (pin.connectorEntityId !== null) {
+    sources.push({
+      kind: "connector_entity",
+      connectorEntityId: pin.connectorEntityId,
+    });
+  }
+  const [source] = sources;
+  if (sources.length !== 1 || !source) {
+    throw new Error(
+      `A pin has exactly one source; this one has ${sources.length}`
+    );
+  }
+  return source;
+}
 
 export class PortalResultModel extends CoreModel<PortalResult> {
   get schema() {

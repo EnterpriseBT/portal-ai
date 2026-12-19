@@ -15,6 +15,8 @@ import { baseColumns } from "./base.columns.js";
 import { organizations } from "./organizations.table.js";
 import { stations } from "./stations.table.js";
 import { portals } from "./portals.table.js";
+import { curatedViews } from "./curated-views.table.js";
+import { connectorEntities } from "./connector-entities.table.js";
 
 /**
  * Portal result type enum.
@@ -37,9 +39,14 @@ export const portalResults = pgTable(
     organizationId: text("organization_id")
       .notNull()
       .references(() => organizations.id),
-    stationId: text("station_id")
-      .notNull()
-      .references(() => stations.id),
+    /** #1389: a pin's one source (`portal_results_one_source_chk`): the
+     *  station of the portal result it came from, or the view or entity it
+     *  was pinned from directly. */
+    stationId: text("station_id").references(() => stations.id),
+    curatedViewId: text("curated_view_id").references(() => curatedViews.id),
+    connectorEntityId: text("connector_entity_id").references(
+      () => connectorEntities.id
+    ),
     portalId: text("portal_id").references(() => portals.id),
     messageId: text("message_id"),
     blockIndex: integer("block_index"),
@@ -61,6 +68,16 @@ export const portalResults = pgTable(
       "portal_results_definer_id_chk",
       sql`(${table.definerPrincipalType} = 'viewer') = (${table.definerPrincipalId} IS NULL)`
     ),
+    check(
+      "portal_results_one_source_chk",
+      sql`num_nonnulls(${table.stationId}, ${table.curatedViewId}, ${table.connectorEntityId}) = 1`
+    ),
+    index("portal_results_curated_view_idx")
+      .on(table.curatedViewId)
+      .where(sql`deleted IS NULL`),
+    index("portal_results_connector_entity_idx")
+      .on(table.connectorEntityId)
+      .where(sql`deleted IS NULL`),
     index("portal_results_definer_idx")
       .on(
         table.organizationId,
