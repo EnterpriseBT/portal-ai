@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
@@ -163,6 +163,19 @@ export const ViewerSourcePicker: React.FC<ViewerSourcePickerProps> = ({
   pinId,
 }) => {
   const sourcesQuery = sdk.portalResults.viewerSources(pinId);
+  // #1389: the pin's data, as the page reads it (this observer never fetches
+  // on its own). Each time it answers again (Refresh, a refetch), the
+  // reader's views may have changed under them (a share revoked, a column
+  // dropped), so the list is read again rather than naming a view they lost.
+  const dataQuery = sdk.portalResults.data(pinId, { enabled: false });
+  const answeredAt = `${dataQuery.dataUpdatedAt}:${dataQuery.errorUpdatedAt}`;
+  const lastAnsweredAt = useRef(answeredAt);
+  const { refetch: refetchSources } = sourcesQuery;
+  useEffect(() => {
+    if (lastAnsweredAt.current === answeredAt) return;
+    lastAnsweredAt.current = answeredAt;
+    void refetchSources();
+  }, [answeredAt, refetchSources]);
   const chooseMutation = sdk.portalResults.chooseViewerSource(pinId);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 

@@ -15,12 +15,14 @@ const idleDataQuery = () => ({
   error: null as { code: string; message: string } | null,
   isFetching: false,
   dataUpdatedAt: 0,
+  errorUpdatedAt: 0,
   refetch: jest.fn(),
 });
 let currentDataQuery = idleDataQuery();
 let renamePending = false;
 
 const mockGranteeSearch = jest.fn(async () => ({ options: [] }));
+const mockSourcesRefetch = jest.fn();
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -73,6 +75,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
         },
         isLoading: false,
         error: null,
+        refetch: mockSourcesRefetch,
       }),
       chooseViewerSource: () => ({ mutate: jest.fn(), reset: jest.fn() }),
       previewDefiner: () => ({
@@ -871,6 +874,30 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     renderView();
     expect(await screen.findByText("View deleted")).toBeInTheDocument();
     expect(screen.queryByTestId("pin-source-link")).toBeNull();
+  });
+
+  it("re-reads the reader's sources when the pin's data answers again (#1389)", async () => {
+    // A share revoked between reads: Refresh re-reads the data, and the
+    // picker must not keep naming the view the reader lost.
+    currentGetQuery = sharedPin(true, { mode: "viewer", definer: undefined });
+    const tree = () => (
+      <ToastContext.Provider value={mockToast}>
+        <PinnedResultDetailView portalResultId="result-live-1" />
+      </ToastContext.Provider>
+    );
+    const { rerender } = render(tree(), { queryClient: new QueryClient() });
+    await screen.findByTestId("viewer-source-deals");
+    expect(mockSourcesRefetch).not.toHaveBeenCalled();
+    currentDataQuery = { ...idleDataQuery(), dataUpdatedAt: 2 };
+    rerender(tree());
+    await waitFor(() => expect(mockSourcesRefetch).toHaveBeenCalledTimes(1));
+    currentDataQuery = {
+      ...idleDataQuery(),
+      dataUpdatedAt: 2,
+      errorUpdatedAt: 3,
+    };
+    rerender(tree());
+    await waitFor(() => expect(mockSourcesRefetch).toHaveBeenCalledTimes(2));
   });
 
   it("shows a reader the sources of a pin that runs as each viewer", async () => {
