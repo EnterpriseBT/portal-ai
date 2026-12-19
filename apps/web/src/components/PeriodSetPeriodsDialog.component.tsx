@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Chip from "@mui/material/Chip";
 
+import type { PeriodSetDefinition } from "@portalai/core/models";
 import {
   Button,
   DataTable,
@@ -14,11 +15,17 @@ import {
   type ActionGate,
   type DataTableColumn,
 } from "@portalai/core/ui";
+import { generatePeriods } from "@portalai/core/utils";
 
+import { sdk } from "../api/sdk";
+import { serverErrorMessage } from "../utils/permission-denied.util";
 import {
   formatPeriodDate,
   formatPeriodLength,
+  periodLengthUnit,
+  periodsInYear,
   type PeriodLengthUnit,
+  type PeriodSpan,
 } from "../utils/period-set-display.util";
 
 export interface PeriodSetPeriodsDialogUIProps {
@@ -179,5 +186,85 @@ export const PeriodSetPeriodsDialogUI: React.FC<
         ) : null}
       </Stack>
     </Modal>
+  );
+};
+
+/** The set whose periods are shown: a stored set (with an id) or a
+ *  built-in, computed here since built-ins aren't stored. */
+export interface PeriodsTarget {
+  id: string | null;
+  key: string;
+  name: string;
+  description: string;
+  definition: PeriodSetDefinition;
+  span: PeriodSpan;
+}
+
+export interface PeriodSetPeriodsDialogProps {
+  open: boolean;
+  target: PeriodsTarget | null;
+  /** Today in the organization's timezone, `YYYY-MM-DD`. */
+  today: string;
+  onClose: () => void;
+}
+
+const yearOf = (date: string | null, fallback: number) =>
+  date ? Number(date.slice(0, 4)) : fallback;
+
+/** Reads a set's periods a calendar year at a time (#1350): a stored set's
+ *  from the API, a built-in's from the generator. Opens on today's year, or
+ *  the nearest year the set has periods in. */
+export const PeriodSetPeriodsDialog: React.FC<PeriodSetPeriodsDialogProps> = ({
+  open,
+  target,
+  today,
+  onClose,
+}) => {
+  const thisYear = Number(today.slice(0, 4));
+  const minYear = yearOf(target?.span.firstStart ?? null, thisYear);
+  const maxYear = yearOf(target?.span.lastEnd ?? null, thisYear);
+  const startYear = Math.min(Math.max(thisYear, minYear), maxYear);
+  const [year, setYear] = useState(startYear);
+  const seedKey = open && target ? target.key : null;
+  const [seededFor, setSeededFor] = useState(seedKey);
+  if (seedKey !== seededFor) {
+    setSeededFor(seedKey);
+    setYear(startYear);
+  }
+
+  const stored = sdk.periodSets.periods(
+    target?.id ?? "",
+    { from: `${year}-01-01`, to: `${year}-12-31` },
+    { enabled: open && !!target?.id }
+  );
+  const builtinDefinition = target && !target.id ? target.definition : null;
+  const builtinPeriods = useMemo(
+    () => (builtinDefinition ? generatePeriods(builtinDefinition, null) : []),
+    [builtinDefinition]
+  );
+  const periods = target?.id
+    ? (stored.data?.periods ?? [])
+    : periodsInYear(builtinPeriods, year);
+
+  return (
+    <PeriodSetPeriodsDialogUI
+      open={open && !!target}
+      setName={target?.name ?? ""}
+      description={target?.description ?? ""}
+      year={year}
+      minYear={minYear}
+      maxYear={maxYear}
+      today={today}
+      lengthUnit={target ? periodLengthUnit(target.definition) : "days"}
+      periods={periods}
+      isLoading={!!target?.id && stored.isLoading}
+      error={
+        target?.id && stored.error
+          ? serverErrorMessage(stored.error, "The periods couldn't be loaded.")
+          : null
+      }
+      onYearChange={setYear}
+      onClose={onClose}
+    />
   );
 };

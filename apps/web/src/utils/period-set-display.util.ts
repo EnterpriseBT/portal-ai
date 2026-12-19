@@ -7,6 +7,7 @@ import {
   BUILTIN_PERIOD_SETS,
   generatePeriods,
   isYearSet,
+  type FiscalYearContext,
 } from "@portalai/core/utils";
 
 /** Plain-language descriptions of period sets for the Calendar tab
@@ -229,4 +230,60 @@ export function formatPeriodLength(
   }
   const days = Math.round((after - from) / 86_400_000);
   return days % 7 === 0 ? plural(days / 7, "week") : plural(days, "day");
+}
+
+/** How each built-in set divides time, for the tab and the periods dialog. */
+export const BUILTIN_DESCRIPTIONS: Record<string, string> = {
+  calendar_year: "January to December",
+  calendar_quarter: "Quarters of the calendar year",
+  calendar_month: "Calendar months",
+};
+
+/** Today in the organization's timezone, `YYYY-MM-DD`; UTC for a timezone
+ *  this browser doesn't know, as the API falls back. */
+export function orgToday(timezone: string, now: Date = new Date()): string {
+  const format = (timeZone: string) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(now);
+  try {
+    return format(timezone);
+  } catch {
+    return format("UTC");
+  }
+}
+
+/** How a set's period lengths read: months for a set of months. */
+export function periodLengthUnit(
+  definition: PeriodSetDefinition
+): PeriodLengthUnit {
+  return definition.kind === "pattern" && definition.unit === "months"
+    ? "months"
+    : "days";
+}
+
+/** The periods overlapping a calendar year. */
+export function periodsInYear<T extends { start: string; end: string }>(
+  periods: T[],
+  year: number
+): T[] {
+  return periods.filter(
+    (p) => p.start <= `${year}-12-31` && p.end >= `${year}-01-01`
+  );
+}
+
+/** The marked fiscal year, which sets that follow it are placed by; null
+ *  for the calendar year. */
+export function fiscalYearContext(
+  periodSets: PeriodSetSummary[]
+): FiscalYearContext | null {
+  const marked = periodSets.find((s) => s.isFiscalYear);
+  return marked &&
+    marked.definition.kind === "pattern" &&
+    marked.definition.unit !== "cycle"
+    ? { definition: marked.definition }
+    : null;
 }

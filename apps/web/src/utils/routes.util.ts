@@ -46,6 +46,7 @@ export enum SettingsTab {
   Members = "members",
   Activity = "activity",
   Access = "access",
+  Calendar = "calendar",
 }
 
 /** Tab order as rendered by `Settings.view.tsx`. Members + Activity are both
@@ -59,6 +60,8 @@ export const SETTINGS_TAB_INDEX: Record<SettingsTab, number> = {
   [SettingsTab.Activity]: 4,
   // #622: appended so existing indices stay stable for deep links.
   [SettingsTab.Access]: 5,
+  // #1350: every member reads the calendar, so it's never hidden.
+  [SettingsTab.Calendar]: 6,
 };
 
 /** The anchor of Settings → Organization → AI models (#1180). */

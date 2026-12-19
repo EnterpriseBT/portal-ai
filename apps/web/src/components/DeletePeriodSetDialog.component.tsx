@@ -1,6 +1,10 @@
 import React from "react";
 
-import type { PeriodSetInUseDetails } from "@portalai/core/contracts";
+import {
+  PeriodSetInUseDetailsSchema,
+  type PeriodSetInUseDetails,
+  type PeriodSetSummary,
+} from "@portalai/core/contracts";
 import {
   GatedButton,
   LinkList,
@@ -12,7 +16,14 @@ import {
 } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
-import type { ServerError } from "../utils/api.util";
+import { RouterLink } from "./RouterLink.component";
+import { sdk } from "../api/sdk";
+import { periodSetSaveKeys } from "../api/period-sets.api";
+import {
+  toServerError,
+  type ApiError,
+  type ServerError,
+} from "../utils/api.util";
 import { periodSetReferrerHref } from "../utils/period-set-display.util";
 
 const REFERRER_LABELS: Record<
@@ -153,5 +164,60 @@ export const DeletePeriodSetDialogUI: React.FC<
         ) : null}
       </Stack>
     </Modal>
+  );
+};
+
+export interface DeletePeriodSetDialogProps {
+  open: boolean;
+  /** The set to delete; null while closed. */
+  set: PeriodSetSummary | null;
+  onClose: () => void;
+}
+
+/** Deletes a period set (#1350). A `409 PERIOD_SET_IN_USE` stays in the
+ *  dialog with what uses the set; opening it again starts afresh. */
+export const DeletePeriodSetDialog: React.FC<DeletePeriodSetDialogProps> = ({
+  open,
+  set,
+  onClose,
+}) => {
+  const remove = sdk.periodSets.remove();
+
+  const handleClose = () => {
+    remove.reset();
+    onClose();
+  };
+
+  const handleConfirm = () => {
+    if (!set) return;
+    remove
+      .mutateAsync(
+        { id: set.id },
+        {
+          invalidate: periodSetSaveKeys(),
+          toast: { success: "Period set deleted" },
+        }
+      )
+      .then(handleClose, () => undefined);
+  };
+
+  const error = remove.error as ApiError | null;
+  const inUse =
+    error?.code === "PERIOD_SET_IN_USE"
+      ? (PeriodSetInUseDetailsSchema.safeParse(error.details).data ?? null)
+      : null;
+
+  return (
+    <DeletePeriodSetDialogUI
+      open={open}
+      setName={set?.name ?? ""}
+      isFiscalYear={set?.isFiscalYear ?? false}
+      inUse={inUse}
+      isPending={remove.isPending}
+      serverError={toServerError(remove.error)}
+      linkComponent={RouterLink}
+      onConfirm={handleConfirm}
+      onClose={handleClose}
+    />
   );
 };

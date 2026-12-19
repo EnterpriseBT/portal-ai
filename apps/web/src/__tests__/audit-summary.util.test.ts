@@ -125,4 +125,83 @@ describe("auditActionSummary — AI models (#1179)", () => {
       auditActionSummary(entry({ role: "agent", from: 3, to: null }))
     ).toBeNull();
   });
+
+  describe("period sets (#1350)", () => {
+    const def = {
+      kind: "pattern",
+      unit: "months",
+      anchor: { type: "fiscal_year" },
+      monthsPerPeriod: 3,
+      fiscalYearLabel: "end",
+      nameTemplate: "FY{fy} Q{n}",
+    };
+    const state = (name: string, isFiscalYear = false) => ({
+      name,
+      definition: def,
+      isFiscalYear,
+    });
+
+    it("summarizes adding a set, and adding the fiscal year", () => {
+      expect(
+        auditActionSummary({
+          action: "period_set.create",
+          metadata: {
+            key: "quarters",
+            name: "Quarters",
+            after: state("Quarters"),
+          },
+        })
+      ).toBe('Added the period set "Quarters"');
+      expect(
+        auditActionSummary({
+          action: "period_set.create",
+          metadata: {
+            key: "fy",
+            name: "Fiscal year",
+            after: state("Fiscal year", true),
+          },
+        })
+      ).toBe('Added the period set "Fiscal year" as the fiscal year');
+    });
+
+    it("summarizes a change: the fiscal-year mark, a rename, or its periods", () => {
+      const update = (before: unknown, after: unknown) =>
+        auditActionSummary({
+          action: "period_set.update",
+          metadata: { key: "fy", name: "FY", before, after },
+        });
+      expect(update(state("FY"), state("FY", true))).toBe(
+        'Made "FY" the fiscal year'
+      );
+      expect(update(state("FY", true), state("FY"))).toBe(
+        '"FY" is no longer the fiscal year'
+      );
+      expect(update(state("Quarters"), state("Fiscal quarters"))).toBe(
+        'Renamed the period set "Quarters" to "Fiscal quarters"'
+      );
+      expect(
+        update(state("Quarters"), {
+          ...state("Quarters"),
+          definition: { ...def, monthsPerPeriod: 6 },
+        })
+      ).toBe('Changed the periods of "Quarters"');
+      expect(update(null, null)).toBeNull();
+    });
+
+    it("summarizes deleting a set", () => {
+      expect(
+        auditActionSummary({
+          action: "period_set.delete",
+          metadata: {
+            key: "sprints",
+            name: "Sprints",
+            before: state("Sprints"),
+          },
+        })
+      ).toBe('Deleted the period set "Sprints"');
+      expect(
+        auditActionSummary({ action: "period_set.delete", metadata: {} })
+      ).toBeNull();
+    });
+  });
 });

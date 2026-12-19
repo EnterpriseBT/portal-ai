@@ -23,6 +23,53 @@ export function auditActionSummary(
   }
   if (entry.action === "ai_model.update")
     return aiModelSummary(entry.metadata ?? {});
+  if (
+    entry.action === "period_set.create" ||
+    entry.action === "period_set.update" ||
+    entry.action === "period_set.delete"
+  )
+    return periodSetSummary(entry.action, entry.metadata ?? {});
+  return null;
+}
+
+interface PeriodSetState {
+  name: string;
+  definition: unknown;
+  isFiscalYear: boolean;
+}
+
+const isPeriodSetState = (value: unknown): value is PeriodSetState => {
+  const v = value as Partial<PeriodSetState> | null | undefined;
+  return (
+    !!v && typeof v.name === "string" && typeof v.isFiscalYear === "boolean"
+  );
+};
+
+/** #1350: what happened to a period set, named as it was. A change reads as
+ *  its most consequential part: the fiscal-year mark, then a rename, then
+ *  its periods. */
+function periodSetSummary(
+  action: "period_set.create" | "period_set.update" | "period_set.delete",
+  metadata: Record<string, unknown>
+): string | null {
+  const { name, before, after } = metadata;
+  if (typeof name !== "string") return null;
+  if (action === "period_set.create") {
+    return isPeriodSetState(after) && after.isFiscalYear
+      ? `Added the period set "${name}" as the fiscal year`
+      : `Added the period set "${name}"`;
+  }
+  if (action === "period_set.delete") return `Deleted the period set "${name}"`;
+  if (!isPeriodSetState(before) || !isPeriodSetState(after)) return null;
+  if (before.isFiscalYear !== after.isFiscalYear) {
+    return after.isFiscalYear
+      ? `Made "${after.name}" the fiscal year`
+      : `"${after.name}" is no longer the fiscal year`;
+  }
+  if (before.name !== after.name)
+    return `Renamed the period set "${before.name}" to "${after.name}"`;
+  if (JSON.stringify(before.definition) !== JSON.stringify(after.definition))
+    return `Changed the periods of "${after.name}"`;
   return null;
 }
 

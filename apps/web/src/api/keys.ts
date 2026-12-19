@@ -1,5 +1,8 @@
 import type { TagTargetType } from "@portalai/core/models";
-import type { AuditLogListRequestQuery } from "@portalai/core/contracts";
+import type {
+  AuditLogListRequestQuery,
+  PeriodSetPeriodsQuery,
+} from "@portalai/core/contracts";
 import type { ColumnDefinitionListRequestQuery } from "@portalai/core/contracts";
 import type { ConnectorDefinitionListRequestQuery } from "@portalai/core/contracts";
 import type { ConnectorEntityListRequestQuery } from "@portalai/core/contracts";
@@ -75,6 +78,12 @@ export const queryKeys = {
   billing: {
     root: ["billing"] as const,
     tiers: () => [...queryKeys.billing.root, "tiers"] as const,
+  },
+  periodSets: {
+    root: ["periodSets"] as const,
+    list: () => [...queryKeys.periodSets.root, "list"] as const,
+    periods: (id: string, params: PeriodSetPeriodsQuery) =>
+      [...queryKeys.periodSets.root, "periods", id, params] as const,
   },
   auditLog: {
     root: ["auditLog"] as const,

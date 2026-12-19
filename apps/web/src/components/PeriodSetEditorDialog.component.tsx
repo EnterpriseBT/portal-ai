@@ -31,7 +31,9 @@ import {
 } from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
-import type { ServerError } from "../utils/api.util";
+import { sdk } from "../api/sdk";
+import { periodSetSaveKeys } from "../api/period-sets.api";
+import { toServerError, type ServerError } from "../utils/api.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 import {
   focusFirstInvalidField,
@@ -653,5 +655,59 @@ export const PeriodSetEditorDialogUI: React.FC<
         <FormAlert serverError={serverError ?? null} />
       </Stack>
     </Modal>
+  );
+};
+
+export interface PeriodSetEditorDialogProps {
+  open: boolean;
+  editing?: PeriodSet | null;
+  fiscalYear: FiscalYearContext | null;
+  previewDate: string;
+  onClose: () => void;
+}
+
+/** Saves the editor's set (#1350): a create, or an update of the set being
+ *  edited. A refusal stays in the dialog; a save closes it. */
+export const PeriodSetEditorDialog: React.FC<PeriodSetEditorDialogProps> = ({
+  open,
+  editing,
+  fiscalYear,
+  previewDate,
+  onClose,
+}) => {
+  const create = sdk.periodSets.create();
+  const update = sdk.periodSets.update();
+
+  const handleClose = () => {
+    create.reset();
+    update.reset();
+    onClose();
+  };
+
+  const handleSubmit = (
+    body: PeriodSetCreateRequest | PeriodSetUpdateRequest
+  ) => {
+    const options = {
+      invalidate: periodSetSaveKeys(),
+      toast: { success: editing ? "Period set saved" : "Period set added" },
+    };
+    const saved = editing
+      ? update.mutateAsync({ id: editing.id, body }, options)
+      : create.mutateAsync(body as PeriodSetCreateRequest, options);
+    // The refusal shows in the dialog, from the mutation's error.
+    saved.then(handleClose, () => undefined);
+  };
+
+  return (
+    <PeriodSetEditorDialogUI
+      open={open}
+      editing={editing}
+      fiscalYear={fiscalYear}
+      previewDate={previewDate}
+      isPending={editing ? update.isPending : create.isPending}
+      serverError={toServerError(editing ? update.error : create.error)}
+      onSubmit={handleSubmit}
+      onClose={handleClose}
+    />
   );
 };

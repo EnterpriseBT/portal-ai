@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import Chip from "@mui/material/Chip";
 
@@ -18,12 +18,30 @@ import {
   type DataTableColumn,
 } from "@portalai/core/ui";
 
+import type { PeriodSetDefinition } from "@portalai/core/models";
+import { BUILTIN_PERIOD_SETS } from "@portalai/core/utils";
+
+import { DataResult } from "./DataResult.component";
+import { DeletePeriodSetDialog } from "./DeletePeriodSetDialog.component";
 import { FiscalYearMarkerUI } from "./FiscalYearMarker.component";
+import { PeriodSetEditorDialog } from "./PeriodSetEditorDialog.component";
+import {
+  PeriodSetPeriodsDialog,
+  type PeriodsTarget,
+} from "./PeriodSetPeriodsDialog.component";
+import { sdk } from "../api/sdk";
+import { periodSetSaveKeys } from "../api/period-sets.api";
+import { decideActionGate } from "../utils/action-gate.util";
+import { toServerError } from "../utils/api.util";
+import { useCapabilities } from "../utils/use-capabilities.util";
 import type { ServerError } from "../utils/api.util";
 import {
+  BUILTIN_DESCRIPTIONS,
   builtinPeriodSpan,
   describePeriodSet,
   fiscalYearChoices,
+  fiscalYearContext,
+  orgToday,
   formatPeriodSpan,
 } from "../utils/period-set-display.util";
 
@@ -59,12 +77,6 @@ export interface CalendarTabUIProps {
   /** Anyone who can see the tab can view a set's periods. */
   onViewPeriods: (set: PeriodSetRef) => void;
 }
-
-const BUILTIN_DESCRIPTIONS: Record<string, string> = {
-  calendar_year: "January to December",
-  calendar_quarter: "Quarters of the calendar year",
-  calendar_month: "Calendar months",
-};
 
 const VIEW_GATE: ActionGate = { kind: "allow" };
 
@@ -227,5 +239,138 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
         </Stack>
       </PageSection>
     </Stack>
+  );
+};
+
+/**
+ * Settings → Calendar (#1350), wired: the calendar's read, the fiscal-year
+ * change (confirmed first), and the editor, delete and periods dialogs.
+ * Changing anything needs `org.write`; viewing needs nothing.
+ */
+export const CalendarTab: React.FC = () => {
+  const { can } = useCapabilities();
+  const editGate = decideActionGate({ allowed: can("org.write") });
+  const listQuery = sdk.periodSets.list();
+  const organization = sdk.organizations.current();
+  const mark = sdk.periodSets.update();
+
+  const [editor, setEditor] = useState<{
+    open: boolean;
+    editing: PeriodSetSummary | null;
+  }>({ open: false, editing: null });
+  const [deleting, setDeleting] = useState<PeriodSetSummary | null>(null);
+  const [viewing, setViewing] = useState<PeriodSetRef | null>(null);
+  const [proposedKey, setProposedKey] = useState<string | null>(null);
+  const today = orgToday(organization.data?.organization.timezone ?? "UTC");
+
+  const propose = (key: string | null) => {
+    mark.reset();
+    setProposedKey(key);
+  };
+
+  return (
+    <DataResult
+      results={{ list: listQuery }}
+      loadingMessage="Loading the calendar…"
+    >
+      {({ list }) => {
+        const handleMark = (key: string) => {
+          // The calendar year is no set: choosing it unmarks the marked one.
+          const target =
+            key === "calendar_year"
+              ? list.periodSets.find((s) => s.isFiscalYear)
+              : list.periodSets.find((s) => s.key === key);
+          if (!target) return propose(null);
+          mark
+            .mutateAsync(
+              {
+                id: target.id,
+                body: { isFiscalYear: key !== "calendar_year" },
+              },
+              {
+                invalidate: periodSetSaveKeys(),
+                toast: { success: "Fiscal year changed" },
+              }
+            )
+            .then(
+              () => propose(null),
+              () => undefined
+            );
+        };
+
+        const periodsTarget = ((): PeriodsTarget | null => {
+          if (!viewing) return null;
+          if (viewing.id) {
+            const set = list.periodSets.find((s) => s.id === viewing.id);
+            return set
+              ? {
+                  id: set.id,
+                  key: set.key,
+                  name: set.name,
+                  description: describePeriodSet(set.definition),
+                  definition: set.definition,
+                  span: set,
+                }
+              : null;
+          }
+          const builtin = (
+            BUILTIN_PERIOD_SETS as Record<
+              string,
+              { definition: PeriodSetDefinition }
+            >
+          )[viewing.key];
+          return builtin
+            ? {
+                id: null,
+                key: viewing.key,
+                name: viewing.name,
+                description: BUILTIN_DESCRIPTIONS[viewing.key] ?? "",
+                definition: builtin.definition,
+                span: builtinPeriodSpan(viewing.key),
+              }
+            : null;
+        })();
+
+        return (
+          <>
+            <CalendarTabUI
+              builtins={list.builtins}
+              periodSets={list.periodSets}
+              fiscalYearKey={list.fiscalYearKey}
+              editGate={editGate}
+              fiscalYearChange={{
+                proposedKey,
+                pending: mark.isPending,
+                serverError: toServerError(mark.error),
+              }}
+              onProposeFiscalYear={propose}
+              onMarkFiscalYear={handleMark}
+              onAdd={() => setEditor({ open: true, editing: null })}
+              onEdit={(set) => setEditor({ open: true, editing: set })}
+              onDelete={setDeleting}
+              onViewPeriods={setViewing}
+            />
+            <PeriodSetEditorDialog
+              open={editor.open}
+              editing={editor.editing}
+              fiscalYear={fiscalYearContext(list.periodSets)}
+              previewDate={today}
+              onClose={() => setEditor({ open: false, editing: null })}
+            />
+            <DeletePeriodSetDialog
+              open={deleting !== null}
+              set={deleting}
+              onClose={() => setDeleting(null)}
+            />
+            <PeriodSetPeriodsDialog
+              open={viewing !== null}
+              target={periodsTarget}
+              today={today}
+              onClose={() => setViewing(null)}
+            />
+          </>
+        );
+      }}
+    </DataResult>
   );
 };
