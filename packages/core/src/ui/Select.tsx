@@ -2,6 +2,7 @@ import React from "react";
 import TextField, { type TextFieldProps } from "@mui/material/TextField";
 import MuiMenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 
 import type { SelectOption } from "./searchable-select/types.js";
 
@@ -38,18 +39,32 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
     const hasIcons = options.some((o) => o.icon);
     const selectSlot =
       slotProps && typeof slotProps === "object" ? slotProps.select : undefined;
-    const merged = hasIcons
-      ? {
-          ...slotProps,
-          select: {
-            renderValue: (value: unknown) => {
-              const option = options.find((o) => o.value === value);
-              return option ? withIcon(option) : (placeholder ?? "");
+    // A disabled option that says why stays reachable by keyboard, so its
+    // reason is read, and the chosen value shows its label alone.
+    const hasReasons = options.some((o) => o.disabled && o.disabledReason);
+    const merged =
+      hasIcons || hasReasons
+        ? {
+            ...slotProps,
+            select: {
+              renderValue: (value: unknown) => {
+                const option = options.find((o) => o.value === value);
+                if (!option) return placeholder ?? "";
+                return hasIcons ? withIcon(option) : option.label;
+              },
+              ...(hasReasons
+                ? {
+                    MenuProps: {
+                      slotProps: { list: { disabledItemsFocusable: true } },
+                    },
+                  }
+                : {}),
+              ...(selectSlot && typeof selectSlot === "object"
+                ? selectSlot
+                : {}),
             },
-            ...(selectSlot && typeof selectSlot === "object" ? selectSlot : {}),
-          },
-        }
-      : slotProps;
+          }
+        : slotProps;
     return (
       <TextField
         ref={ref}
@@ -70,7 +85,22 @@ export const Select = React.forwardRef<HTMLDivElement, SelectProps>(
             value={option.value}
             disabled={option.disabled}
           >
-            {option.icon ? withIcon(option) : option.label}
+            {option.disabled && option.disabledReason ? (
+              <Stack component="span">
+                {option.icon ? withIcon(option) : <span>{option.label}</span>}
+                <Typography
+                  component="span"
+                  variant="caption"
+                  color="text.secondary"
+                >
+                  {option.disabledReason}
+                </Typography>
+              </Stack>
+            ) : option.icon ? (
+              withIcon(option)
+            ) : (
+              option.label
+            )}
           </MuiMenuItem>
         ))}
       </TextField>

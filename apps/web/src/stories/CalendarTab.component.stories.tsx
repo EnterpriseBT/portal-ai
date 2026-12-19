@@ -22,7 +22,8 @@ const meta = {
     periodSets: [],
     fiscalYearKey: "calendar_year",
     editGate: { kind: "allow" },
-    markerPending: false,
+    fiscalYearChange: { proposedKey: null, pending: false, serverError: null },
+    onProposeFiscalYear: fn(),
     onMarkFiscalYear: fn(),
     onAdd: fn(),
     onEdit: fn(),
@@ -65,6 +66,17 @@ export const ReadOnly: Story = {
   args: { ...FiscalYearWithQuarters.args, editGate: { kind: "hide" } },
 };
 
+/** Choosing a new fiscal year asks first: its followers move with it. */
+export const ConfirmingFiscalYear: Story = {
+  args: {
+    ...FiscalYearWithQuarters.args,
+    fiscalYearChange: { proposedKey: "calendar_year", pending: false },
+  },
+};
+
 export const SavingFiscalYear: Story = {
-  args: { ...FiscalYearWithQuarters.args, markerPending: true },
+  args: {
+    ...FiscalYearWithQuarters.args,
+    fiscalYearChange: { proposedKey: "calendar_year", pending: true },
+  },
 };

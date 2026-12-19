@@ -157,4 +157,42 @@ describe("Select accessibility", () => {
       await expectNoAxeViolations(document.body);
     });
   });
+
+  describe("Disabled options with a reason", () => {
+    const reasoned = [
+      { value: "a", label: "Option A" },
+      {
+        value: "b",
+        label: "Option B",
+        disabled: true,
+        disabledReason: "Not available here",
+      },
+    ];
+
+    it("says why, keeps the option reachable and doesn't pick it", async () => {
+      const user = userEvent.setup();
+      const onChange = jest.fn();
+      render(
+        <Select
+          label="Choice"
+          options={reasoned}
+          value="a"
+          onChange={onChange}
+        />
+      );
+      expect(
+        screen.getByRole("combobox", { name: "Choice" })
+      ).toHaveTextContent("Option A");
+      await user.click(screen.getByRole("combobox", { name: "Choice" }));
+      const option = await screen.findByRole("option", {
+        name: /Option B.*Not available here/,
+      });
+      expect(option).toHaveAttribute("aria-disabled", "true");
+      await user.keyboard("{ArrowDown}");
+      expect(option).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(onChange).not.toHaveBeenCalled();
+      await expectNoAxeViolations(document.body);
+    });
+  });
 });

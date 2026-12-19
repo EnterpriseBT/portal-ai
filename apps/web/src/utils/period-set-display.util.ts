@@ -1,6 +1,13 @@
-import type { PeriodSetInUseDetails } from "@portalai/core/contracts";
+import type {
+  PeriodSetInUseDetails,
+  PeriodSetSummary,
+} from "@portalai/core/contracts";
 import type { PeriodSetDefinition } from "@portalai/core/models";
-import { BUILTIN_PERIOD_SETS, generatePeriods } from "@portalai/core/utils";
+import {
+  BUILTIN_PERIOD_SETS,
+  generatePeriods,
+  isYearSet,
+} from "@portalai/core/utils";
 
 /** Plain-language descriptions of period sets for the Calendar tab
  *  (#1350). */
@@ -140,4 +147,59 @@ export function periodSetReferrerHref(
     default:
       return null;
   }
+}
+
+/** A set the fiscal-year marker offers (#1350); a disabled one says why. */
+export interface FiscalYearChoice {
+  key: string;
+  name: string;
+  disabledReason?: string;
+}
+
+type YearUnit = "months" | "weeks";
+
+/**
+ * What the fiscal year can be, and how many sets follow it: the calendar
+ * year, then each whole-year set. Sets that follow the fiscal year must share
+ * its unit (a set of weeks can't follow a year of months), so a choice that
+ * would strand them is offered but disabled, saying which sets hold it back.
+ * The calendar year counts as months. The current fiscal year is always
+ * available.
+ */
+export function fiscalYearChoices(
+  periodSets: PeriodSetSummary[],
+  currentKey: string
+): { choices: FiscalYearChoice[]; followerCount: number } {
+  const followers = periodSets.filter(
+    (s) =>
+      s.definition.kind === "pattern" &&
+      s.definition.unit !== "cycle" &&
+      s.definition.anchor.type === "fiscal_year"
+  );
+  const unitOf = (s: PeriodSetSummary): YearUnit =>
+    s.definition.kind === "pattern" && s.definition.unit === "weeks"
+      ? "weeks"
+      : "months";
+  const reason = (key: string, unit: YearUnit): string | undefined => {
+    if (key === currentKey) return undefined;
+    const stranded = followers.filter((f) => unitOf(f) !== unit).length;
+    if (stranded === 0) return undefined;
+    const other = unit === "months" ? "weeks" : "months";
+    return `${stranded} ${stranded === 1 ? "set" : "sets"} of ${other} ${stranded === 1 ? "follows" : "follow"} the fiscal year, and a year of ${unit} can't place ${stranded === 1 ? "it" : "them"}`;
+  };
+  const choices: FiscalYearChoice[] = [
+    {
+      key: "calendar_year",
+      name: BUILTIN_PERIOD_SETS.calendar_year.name,
+      disabledReason: reason("calendar_year", "months"),
+    },
+    ...periodSets
+      .filter((s) => s.isFiscalYear || isYearSet(s.definition))
+      .map((s) => ({
+        key: s.key,
+        name: s.name,
+        disabledReason: reason(s.key, unitOf(s)),
+      })),
+  ];
+  return { choices, followerCount: followers.length };
 }

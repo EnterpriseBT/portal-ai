@@ -17,12 +17,13 @@ import {
   type ActionGate,
   type DataTableColumn,
 } from "@portalai/core/ui";
-import { isYearSet } from "@portalai/core/utils";
 
 import { FiscalYearMarkerUI } from "./FiscalYearMarker.component";
+import type { ServerError } from "../utils/api.util";
 import {
   builtinPeriodSpan,
   describePeriodSet,
+  fiscalYearChoices,
   formatPeriodSpan,
 } from "../utils/period-set-display.util";
 
@@ -42,8 +43,15 @@ export interface CalendarTabUIProps {
   fiscalYearKey: string;
   /** Adding, editing, deleting and marking need `org.write`. */
   editGate: ActionGate;
-  /** True while a fiscal-year change is saved. */
-  markerPending: boolean;
+  /** A fiscal-year change: the set awaiting confirmation (or null), whether
+   *  it's saving, and why it was refused. */
+  fiscalYearChange: {
+    proposedKey: string | null;
+    pending: boolean;
+    serverError?: ServerError | null;
+  };
+  /** Ask to make a set the fiscal year; null cancels the ask. */
+  onProposeFiscalYear: (key: string | null) => void;
   onMarkFiscalYear: (key: string) => void;
   onAdd: () => void;
   onEdit: (set: PeriodSetSummary) => void;
@@ -70,21 +78,18 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
   periodSets,
   fiscalYearKey,
   editGate,
-  markerPending,
+  fiscalYearChange,
+  onProposeFiscalYear,
   onMarkFiscalYear,
   onAdd,
   onEdit,
   onDelete,
   onViewPeriods,
 }) => {
-  const markerOptions = [
-    ...builtins
-      .filter((b) => b.key === "calendar_year")
-      .map((b) => ({ key: b.key, name: b.name })),
-    ...periodSets
-      .filter((s) => s.isFiscalYear || isYearSet(s.definition))
-      .map((s) => ({ key: s.key, name: s.name })),
-  ];
+  const { choices, followerCount } = fiscalYearChoices(
+    periodSets,
+    fiscalYearKey
+  );
   const byKey = new Map(periodSets.map((s) => [s.key, s]));
 
   const columns: DataTableColumn[] = [
@@ -189,10 +194,14 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
       <PageSection title="Fiscal year">
         <FiscalYearMarkerUI
           value={fiscalYearKey}
-          options={markerOptions}
+          options={choices}
+          followerCount={followerCount}
           gate={editGate}
-          pending={markerPending}
-          onChange={onMarkFiscalYear}
+          proposedKey={fiscalYearChange.proposedKey}
+          pending={fiscalYearChange.pending}
+          serverError={fiscalYearChange.serverError}
+          onPropose={onProposeFiscalYear}
+          onConfirm={onMarkFiscalYear}
         />
       </PageSection>
       <PageSection
