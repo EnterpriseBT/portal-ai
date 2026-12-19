@@ -139,6 +139,7 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^7.3.7",
     "@mui/material": "^7.3.7",
+    "@mui/x-date-pickers": "^9.20.0",
     "@portalai/spreadsheet-parsing": "*",
     "date-fns": "^4.1.0",
     "ipaddr.js": "^1.9.1",

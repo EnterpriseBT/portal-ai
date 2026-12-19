@@ -407,6 +407,35 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     category: FAQCategory.Organization,
     relatedGlossaryTerms: ["Activity Log"],
   },
+  // #1350: the organization's own calendar.
+  {
+    question: "How do I set my fiscal year?",
+    answer:
+      'Open Settings → Calendar. Add a period set, start from the Fiscal year preset, choose the month and day it starts and tick "This is our fiscal year". For a retail calendar, use a set of 52 weeks ending near a fixed day instead. A set of whole years you already have can be chosen in the Fiscal year list, after a confirmation. Until you set one, your fiscal year is the calendar year. Changing it needs permission to change organization settings. Period sets that follow the fiscal year move with it, and the assistant uses the new fiscal year straight away.',
+    category: FAQCategory.Organization,
+    relatedGlossaryTerms: ["Fiscal Year", "Period Set"],
+    aliases: [
+      "financial year",
+      "fiscal year start",
+      "change fiscal year",
+      "year doesn't start in january",
+    ],
+  },
+  {
+    question: "Can I define my own quarters, a 4-4-5 calendar or sprints?",
+    answer:
+      'Yes. In Settings → Calendar, add a period set and start from a preset: fiscal quarters or months, a 4-4-5 retail calendar, two-week sprints, or a list of dated periods such as a goal window. Every field stays editable, and a preview shows the periods before you save. Quarters and months can follow your fiscal year or start on dates of their own. View periods shows any set\'s periods a year at a time, and the assistant answers questions like "Sprint 12" or "Q2 of FY2027" from them. An organization can have up to 50 period sets, and a list up to 500 periods.',
+    category: FAQCategory.Organization,
+    relatedGlossaryTerms: ["Period Set", "Fiscal Year"],
+    aliases: [
+      "retail calendar",
+      "445 calendar",
+      "sprint calendar",
+      "custom periods",
+      "financial quarters",
+      "week based quarters",
+    ],
+  },
 
   // Analytics & Portals
   {

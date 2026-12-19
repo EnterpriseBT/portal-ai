@@ -48,6 +48,7 @@ import type {
   PinViewerSource,
   StationToolpack,
   OrganizationToolpack,
+  PeriodSet,
   OrganizationAiModel,
   OrganizationAiCredential,
   Tier,
@@ -90,6 +91,7 @@ import type {
   PortalMessageSelect,
   PortalResultSelect,
   PinViewerSourceSelect,
+  PeriodSetSelect,
   StationToolpackSelect,
   OrganizationToolpackSelect,
   OrganizationAiModelSelect,
@@ -139,6 +141,7 @@ import type { stationToolpacks } from "./station-toolpacks.table.js";
 import type { organizationToolpacks } from "./organization-toolpacks.table.js";
 import type { organizationAiModels } from "./organization-ai-models.table.js";
 import type { organizationAiCredentials } from "./organization-ai-credentials.table.js";
+import type { periodSets } from "./period-sets.table.js";
 import type { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
 import type { wideTableColumns } from "./wide-table-columns.table.js";
 import type { mapDissolveGeometries } from "./map-dissolve-geometries.table.js";
@@ -790,6 +793,18 @@ type _OrgAiCredInferredToModel = IsAssignable<
   OrganizationAiCredential
 >;
 const _orgAiCredInferredToModel: _OrgAiCredInferredToModel = true;
+
+// ── PeriodSet (#1350) ─────────────────────────────────────────────────
+
+type _PeriodSetDrizzleToModel = IsAssignable<PeriodSetSelect, PeriodSet>;
+const _periodSetDrizzleToModel: _PeriodSetDrizzleToModel = true;
+
+type _PeriodSetModelToDrizzle = IsAssignable<PeriodSet, PeriodSetSelect>;
+const _periodSetModelToDrizzle: _PeriodSetModelToDrizzle = true;
+
+type _PeriodSetInferredRow = InferSelectModel<typeof periodSets>;
+type _PeriodSetInferredToModel = IsAssignable<_PeriodSetInferredRow, PeriodSet>;
+const _periodSetInferredToModel: _PeriodSetInferredToModel = true;
 
 // ── Portal ────────────────────────────────────────────────────────────
 

@@ -69,6 +69,7 @@ describe("settingsTabIndexFromSearch", () => {
       [SettingsTab.Activity]: 4,
       // #622: appended so existing indices stay stable for deep links.
       [SettingsTab.Access]: 5,
+      [SettingsTab.Calendar]: 6,
     });
   });
 });

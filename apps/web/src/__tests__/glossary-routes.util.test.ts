@@ -99,6 +99,17 @@ describe("withPageRoutes", () => {
     expect(entry?.pageLabel).toBe("Settings → AI models");
   });
 
+  it.each(["Fiscal Year", "Period Set"])(
+    "sends %s to Settings → Calendar (#1350)",
+    (term) => {
+      const entry = withPageRoutes(GLOSSARY_ENTRIES).find(
+        (e) => e.term === term
+      );
+      expect(entry?.pageRoute).toBe("/settings?tab=calendar");
+      expect(entry?.pageLabel).toBe("Settings → Calendar");
+    }
+  );
+
   it("leaves unmapped terms without a pageRoute", () => {
     const unmapped = withPageRoutes(GLOSSARY_ENTRIES).filter(
       (e) => !(e.term in GLOSSARY_PAGE_ROUTES)

@@ -133,6 +133,10 @@ describe("OrganizationDeleteService integration tests", () => {
         ["organization_toolpacks", schema.organizationToolpacks],
         ["organization_ai_models", schema.organizationAiModels],
         ["organization_ai_credentials", schema.organizationAiCredentials],
+        // #1350: a reference holds a RESTRICT FK on its set.
+        ["period_set_references", schema.periodSetReferences],
+        ["period_set_periods", schema.periodSetPeriods],
+        ["period_sets", schema.periodSets],
         ["file_uploads", schema.fileUploads],
         ["jobs", schema.jobs],
         // #802: the view tables hold FKs to field mappings, stations and
@@ -207,6 +211,9 @@ describe("OrganizationDeleteService integration tests", () => {
         "map_dissolve_geometries",
         "pin_viewer_sources",
         "organization_ai_credentials",
+        "period_sets",
+        "period_set_periods",
+        "period_set_references",
         "organization_ai_models",
         "organization_toolpacks",
         "permission_grants",

@@ -602,6 +602,34 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       "To switch plans or update your card, open Manage subscription — everything happens in the billing portal, and your plan here updates automatically.",
     relatedTerms: ["Subscription Plan", "Organization"],
   },
+  // #1350: the organization's own calendar.
+  {
+    term: "Fiscal Year",
+    category: GlossaryCategory.Organization,
+    definition:
+      "The year your organization reports by: twelve months from a start of its own, or 52 or 53 weeks ending near a fixed day for a retail calendar. Until one is set it's the calendar year. Someone with permission to change organization settings sets it in Settings → Calendar, by marking a period set of whole years. Period sets that follow the fiscal year, such as fiscal quarters, move when it changes, and the assistant resolves FY2027 or last fiscal quarter against it.",
+    example:
+      "A fiscal year starting 1 February, named by the year it ends in: FY2026 runs from 1 February 2025 to 31 January 2026.",
+    relatedTerms: ["Period Set"],
+    aliases: ["financial year", "fiscal calendar", "accounting year", "FY"],
+  },
+  {
+    term: "Period Set",
+    category: GlossaryCategory.Organization,
+    definition:
+      "A named way of dividing time into periods: months or weeks that repeat each year, such as quarters or a 4-4-5 retail calendar; a repeating cycle, such as two-week sprints; or a list of dated periods, such as a goal window. Every organization has the calendar year, quarter and month built in. Your own sets are in Settings → Calendar, where anyone in the organization can view their periods. The assistant finds a period by its set and name.",
+    example:
+      '"Sprints" divides time into 14-day periods from 8 January 2025, named Sprint 1, Sprint 2 and so on.',
+    relatedTerms: ["Fiscal Year"],
+    aliases: [
+      "retail calendar",
+      "4-4-5",
+      "sprints",
+      "custom quarters",
+      "custom periods",
+      "fiscal quarters",
+    ],
+  },
 ];
 
 // ── Filter helper ───────────────────────────────────────────────────

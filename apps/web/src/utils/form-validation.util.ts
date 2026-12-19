@@ -17,7 +17,13 @@ export function focusFirstInvalidField(container?: HTMLElement | null): void {
     root.querySelector<HTMLElement>(".Mui-error input, .Mui-error textarea");
   if (el) {
     el.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-    el.focus();
+    // A composite field (a date's day, month and year) marks its group
+    // invalid; focus the group's first tab stop.
+    const target =
+      el.tabIndex >= 0 || el.matches("input, textarea, select, button")
+        ? el
+        : (el.querySelector<HTMLElement>('[tabindex="0"]') ?? el);
+    target.focus();
   }
 }
 

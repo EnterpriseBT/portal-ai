@@ -40,8 +40,10 @@ describe("enablement/enforcement projections reproduce current behavior", () => 
     // tools.service.ts: SYSTEM_TOOL_PACKS = ["station_context"] → its tools.
     // Sorted — `namesWhere` orders alphabetically.
     // #1050: platform_help moved into the `help` pack.
+    // #1350: period_lookup is always attached beside current_time.
     expect(alwaysAvailableToolNames()).toEqual([
       "current_time",
+      "period_lookup",
       "station_context",
     ]);
   });
@@ -182,6 +184,7 @@ describe("costHint pin (#184)", () => {
     npv: "free",
     // free — platform help is never charged, never denied, never rate-limited
     // (#367). The core portal loop is not a billable surface.
+    period_lookup: "free",
     platform_help: "free",
     portfolio_metrics: "free",
     regression: "free",

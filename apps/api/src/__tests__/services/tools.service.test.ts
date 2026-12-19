@@ -747,6 +747,7 @@ describe("buildAnalyticsTools()", () => {
     // #1050: platform_help is the help pack's now, not a system tool.
     expect(Object.keys(tools).sort()).toEqual([
       "current_time",
+      "period_lookup",
       "station_context",
     ]);
   });
@@ -768,6 +769,7 @@ describe("buildAnalyticsTools()", () => {
 
     expect(Object.keys(tools).sort()).toEqual([
       "current_time",
+      "period_lookup",
       "platform_help",
       "station_context",
     ]);
@@ -1965,7 +1967,12 @@ describe("buildAnalyticsTools()", () => {
 describe("built-in tool registry consistency (#115)", () => {
   // #1050: platform_help moved into the `help` pack, so it has a
   // descriptor now and isn't a system tool.
-  const SYSTEM_TOOLS = new Set(["current_time", "station_context"]);
+  // #1350: period_lookup is a system tool beside current_time.
+  const SYSTEM_TOOLS = new Set([
+    "current_time",
+    "period_lookup",
+    "station_context",
+  ]);
   const descriptorNames = new Set(
     BUILTIN_TOOLPACKS.flatMap((p) => p.tools.map((t) => t.name))
   );
@@ -2676,7 +2683,7 @@ describe("buildAnalyticsTools() tier entitlements (#214)", () => {
     const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
 
     expect(Object.keys(tools).sort()).toEqual(
-      ["current_time", "station_context"].sort()
+      ["current_time", "period_lookup", "station_context"].sort()
     );
   });
 
@@ -2712,7 +2719,7 @@ describe("buildAnalyticsTools() tier entitlements (#214)", () => {
     // platform_help is the help pack's; an empty allowlist can't arise for
     // it in practice, since TierService unions it into every policy.)
     expect(Object.keys(tools).sort()).toEqual(
-      ["current_time", "station_context"].sort()
+      ["current_time", "period_lookup", "station_context"].sort()
     );
   });
 

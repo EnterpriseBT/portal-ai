@@ -1,6 +1,10 @@
 import type { GlossaryEntry } from "@portalai/core/content";
 
-import { AI_MODELS_SETTINGS_HREF, ApplicationRoute } from "./routes.util";
+import {
+  AI_MODELS_SETTINGS_HREF,
+  ApplicationRoute,
+  SETTINGS_CALENDAR_HREF,
+} from "./routes.util";
 
 /** A page a glossary term is found on: where it goes and what it's called. */
 export interface GlossaryPage {
@@ -35,6 +39,8 @@ export const GLOSSARY_PAGES = {
   Settings: { href: ApplicationRoute.Settings, label: "Settings" },
   // #1180: the section itself, not just the page.
   AiModels: { href: AI_MODELS_SETTINGS_HREF, label: "Settings → AI models" },
+  // #1350: the Calendar tab.
+  Calendar: { href: SETTINGS_CALENDAR_HREF, label: "Settings → Calendar" },
 } as const satisfies Record<string, GlossaryPage>;
 
 /**
@@ -101,6 +107,9 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, GlossaryPage>> = {
   "Permission Boundary": GLOSSARY_PAGES.Settings,
   Invitation: GLOSSARY_PAGES.Settings,
   "Activity Log": GLOSSARY_PAGES.Settings,
+  // Organization (#1350)
+  "Fiscal Year": GLOSSARY_PAGES.Calendar,
+  "Period Set": GLOSSARY_PAGES.Calendar,
 };
 
 /** A glossary entry with its page attached: the route and the page's name. */

@@ -33,6 +33,7 @@ const GENERIC_PHASE_LABEL = "Running a tool";
 export const TOOL_PHASE_LABELS: Record<string, string> = {
   // System tools — always attached, usually instant.
   current_time: "Checking the time",
+  period_lookup: "Looking up your periods",
   station_context: "Reading station context",
   platform_help: "Looking up help",
 

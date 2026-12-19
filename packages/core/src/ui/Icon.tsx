@@ -43,6 +43,7 @@ import MemoryChip from "@mui/icons-material/Memory";
 import WorkIcon from "@mui/icons-material/Work";
 import LinkIcon from "@mui/icons-material/Link";
 import ViewColumnIcon from "@mui/icons-material/ViewColumn";
+import CalendarMonthIcon from "@mui/icons-material/CalendarMonth";
 import LayersIcon from "@mui/icons-material/Layers";
 import DataObjectIcon from "@mui/icons-material/DataObject";
 import LabelIcon from "@mui/icons-material/Label";
@@ -101,6 +102,7 @@ export enum IconName {
   Work = "work",
   Link = "link",
   ViewColumn = "view_column",
+  CalendarMonth = "calendar_month",
   Layers = "layers",
   DataObject = "data_object",
   Label = "label",
@@ -257,6 +259,8 @@ export const Icon = React.forwardRef<SVGSVGElement, IconProps>(
         return <LinkIcon ref={ref} {...props} />;
       case IconName.ViewColumn:
         return <ViewColumnIcon ref={ref} {...props} />;
+      case IconName.CalendarMonth:
+        return <CalendarMonthIcon ref={ref} {...props} />;
       case IconName.Layers:
         return <LayersIcon ref={ref} {...props} />;
       case IconName.DataObject:

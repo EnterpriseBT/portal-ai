@@ -287,6 +287,37 @@ export async function seedPopulatedOrg(
     credentialId: credential.id,
   } as never);
 
+  // #1350: a period set with a period and a reference, so org delete is
+  // shown to clear all three in FK order.
+  const periodSet = { ...base(now) };
+  await db.insert(schema.periodSets).values({
+    ...periodSet,
+    organizationId: org.id,
+    key: `goal_${suffix}`.toLowerCase().replace(/[^a-z0-9_]/g, "_"),
+    name: `Goal ${suffix}`,
+    kind: "listed",
+    definition: {
+      kind: "listed",
+      periods: [{ name: "Spring", start: "2025-03-01", end: "2025-05-31" }],
+    },
+  } as never);
+  await db.insert(schema.periodSetPeriods).values({
+    periodSetId: periodSet.id,
+    organizationId: org.id,
+    ordinal: 0,
+    fiscalYear: 2025,
+    name: "Spring",
+    startDate: "2025-03-01",
+    endDate: "2025-05-31",
+  } as never);
+  await db.insert(schema.periodSetReferences).values({
+    periodSetId: periodSet.id,
+    organizationId: org.id,
+    referrerType: "pin",
+    referrerId: generateId(),
+    created: now,
+  } as never);
+
   await db.insert(schema.apiEndpointConfigs).values({
     ...base(now),
     organizationId: org.id,

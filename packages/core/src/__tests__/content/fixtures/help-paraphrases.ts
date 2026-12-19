@@ -8,6 +8,36 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1350: the fiscal calendar and period sets.
+  { query: "financial year", expect: "glossary:fiscal-year" },
+  {
+    query: "our year doesn't start in january",
+    expect: "faq:how-do-i-set-my-fiscal-year",
+  },
+  {
+    query: "change the fiscal year start",
+    expect: "faq:how-do-i-set-my-fiscal-year",
+  },
+  {
+    query: "retail calendar",
+    expect: "faq:can-i-define-my-own-quarters-a-4-4-5-calendar-or-sprints",
+  },
+  {
+    query: "two week sprints",
+    expect: "faq:can-i-define-my-own-quarters-a-4-4-5-calendar-or-sprints",
+  },
+  {
+    query: "period set in use",
+    expect: "troubleshooting:a-period-set-can-t-be-deleted",
+  },
+  {
+    query: "fiscal year option greyed out",
+    expect: "troubleshooting:a-period-set-can-t-be-made-the-fiscal-year",
+  },
+  {
+    query: "too many period sets",
+    expect: "troubleshooting:i-can-t-add-another-period-set",
+  },
   // #1304: bulk actions on tables.
   {
     query: "delete many records at once",

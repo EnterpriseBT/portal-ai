@@ -43,6 +43,19 @@ export const SYSTEM_TOOL_CAPABILITIES: Record<string, ToolCapability> = {
     production: { kind: "value" },
     alwaysAvailable: true,
   },
+  // #1350: resolves the org's named periods (fiscal year, quarters, sprints).
+  period_lookup: {
+    pure: true,
+    reads: [],
+    writes: [],
+    consumption: { mode: "none" },
+    computeShape: "pure",
+    costHint: "free",
+    locks: [],
+    resultKind: "scalar",
+    production: { kind: "value" },
+    alwaysAvailable: true,
+  },
   station_context: {
     pure: false,
     reads: ["entity_records"],

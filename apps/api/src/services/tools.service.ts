@@ -80,6 +80,7 @@ import { FieldMappingCreateTool } from "../tools/field-mapping-create.tool.js";
 import { FieldMappingUpdateTool } from "../tools/field-mapping-update.tool.js";
 import { FieldMappingDeleteTool } from "../tools/field-mapping-delete.tool.js";
 import { CurrentTimeTool } from "../tools/current-time.tool.js";
+import { PeriodLookupTool } from "../tools/period-lookup.tool.js";
 import { TransformEntityRecordsTool } from "../tools/transform-entity-records.tool.js";
 import {
   PolicyListTool,
@@ -238,6 +239,7 @@ export interface WebhookImplementation {
 /** All built-in tool names — used to detect webhook name conflicts. */
 export const BUILTIN_TOOL_NAMES = new Set<string>([
   "current_time",
+  "period_lookup",
   "station_context",
   "platform_help",
   "sql_query",
@@ -632,6 +634,10 @@ export class ToolService {
     //     connector instances, column inventory, and capabilities.
     if (SYSTEM_TOOL_CAPABILITIES.current_time?.alwaysAvailable) {
       tools.current_time = new CurrentTimeTool().build(organizationId);
+    }
+    // #1350: the org's named periods ("Q2", "FY2027", "Sprint 14").
+    if (SYSTEM_TOOL_CAPABILITIES.period_lookup?.alwaysAvailable) {
+      tools.period_lookup = new PeriodLookupTool().build(organizationId);
     }
     if (SYSTEM_TOOL_CAPABILITIES.station_context?.alwaysAvailable) {
       tools.station_context = new StationContextTool().build(

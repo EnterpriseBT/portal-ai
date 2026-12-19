@@ -125,6 +125,13 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "SeatService member.remove + last-owner guard",
     locks: { none: "membership; no job reads or writes it" },
   },
+  "DELETE /api/organization/period-sets/{id}": {
+    kind: "authorized",
+    by: "caller's org + org.write; org-scoped load, else 404 (#1350)",
+    locks: {
+      none: "org calendar settings; no job reads or writes them (#1350)",
+    },
+  },
   "DELETE /api/organization/ai-credentials/{id}": {
     kind: "authorized",
     by: "caller's org + ai_credential.manage; org-scoped load, else 404 (#1181)",
@@ -410,6 +417,18 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     kind: "authorized",
     by: "org + resource.read job (404); metadata/result redacted unless creator or job control (#692)",
   },
+  "GET /api/organization/period-sets/{id}": {
+    kind: "authorized",
+    by: "caller's org; org-scoped load, else 404; any member reads (#1350)",
+  },
+  "GET /api/organization/period-sets/{id}/periods": {
+    kind: "authorized",
+    by: "caller's org; org-scoped load, else 404; any member reads (#1350)",
+  },
+  "GET /api/organization/period-sets": {
+    kind: "authorized",
+    by: "caller's org from getApplicationMetadata; any member reads its period sets (#1350)",
+  },
   "GET /api/organization/ai-credentials": {
     kind: "authorized",
     by: "caller's org from getApplicationMetadata + class ai_credential.manage (#1181)",
@@ -639,10 +658,24 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "loadReadableMapping (org + entity readable, else 404) + write on its entity (#829: mappings are parts of the entity)",
     locks: { target: "fieldMapping" },
   },
+  "POST /api/organization/period-sets": {
+    kind: "authorized",
+    by: "caller's org + org.write (#1350)",
+    locks: {
+      none: "org calendar settings; no job reads or writes them (#1350)",
+    },
+  },
   "POST /api/organization/ai-credentials": {
     kind: "authorized",
     by: "caller's org + ai_credential.manage + tier byoModelCredentials + BYO policy (#1181)",
     locks: { none: "org settings, no job scope (#1181)" },
+  },
+  "PATCH /api/organization/period-sets/{id}": {
+    kind: "authorized",
+    by: "caller's org + org.write; org-scoped load, else 404 (#1350)",
+    locks: {
+      none: "org calendar settings; no job reads or writes them (#1350)",
+    },
   },
   "PUT /api/organization/ai-credentials/{id}": {
     kind: "authorized",
