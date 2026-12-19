@@ -20,6 +20,7 @@ import {
   userPrincipal,
   type SessionOptions,
   type SessionPrincipal,
+  stationScope,
 } from "../../services/portal-sql.service.js";
 import { PinDefinerService } from "../../services/pin-definer.service.js";
 import { PortalSqlReaderRoleService } from "../../services/portal-sql-reader-role.service.js";
@@ -229,7 +230,7 @@ async function runDissolve(
   // scope hash keys the rows so a viewer is only ever served coverage computed
   // for exactly their entitlement (was org-wide buildSessionViews).
   const build = await PortalSqlService.resolveViewsForSession(
-    stationId,
+    stationScope(stationId),
     organizationId,
     principal,
     db,

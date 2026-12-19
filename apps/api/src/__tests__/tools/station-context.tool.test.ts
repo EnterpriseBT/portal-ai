@@ -92,6 +92,7 @@ jest.unstable_mockModule("../../utils/resolve-capabilities.util.js", () => ({
 // #599: the tool scopes entities to the caller's granted curated views.
 const mockResolveGrantedViewColumns = jest.fn<() => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  stationScope: (stationId: string) => ({ kind: "station", stationId }),
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: (p: {
     type: string;

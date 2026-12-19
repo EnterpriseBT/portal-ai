@@ -31,6 +31,7 @@ import { PortalSqlHandleService } from "../../../services/portal-sql-handle.serv
 import {
   PortalSqlService,
   resolveScopeHash,
+  stationScope,
 } from "../../../services/portal-sql.service.js";
 import { generateId, teardownOrg } from "../utils/application.util.js";
 import {
@@ -287,7 +288,7 @@ describe("a pin that runs as each viewer (#1248)", () => {
     const scopeOf = async (userId: string) => {
       const e = await PinDefinerService.resolveExecution(row, { userId });
       const build = await PortalSqlService.resolveViewsForSession(
-        fx.stationId,
+        stationScope(fx.stationId),
         fx.orgId,
         e.principal,
         db,

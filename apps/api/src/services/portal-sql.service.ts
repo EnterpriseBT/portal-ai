@@ -167,6 +167,56 @@ export const userPrincipal = (userId: string): SessionPrincipal => ({
 export const principalKey = (p: SessionPrincipal): string =>
   p.type === "user" ? `user:${p.userId}` : `group:${p.groupId}`;
 
+/**
+ * #1389: the view a pin of a view or an entity reads as each viewer: the
+ * reader's own base on the source's entity, which the pinned view's filter
+ * composes over.
+ */
+export type SourceBase =
+  | { kind: "connector_entity"; connectorEntityId: string }
+  | { kind: "curated_view"; curatedViewId: string };
+
+/** #1389: a pin's one non-station source. */
+export type SessionSource =
+  | { kind: "curated_view"; curatedViewId: string }
+  | { kind: "connector_entity"; connectorEntityId: string };
+
+/** #1389: the name a source session serves its one view under. */
+export const SOURCE_VIEW_KEY = "source";
+
+/**
+ * #1389: what a session is built over: a station's attached views, or one
+ * view or entity (a pin of that source), optionally composed over the
+ * reader's own base.
+ */
+export type SessionScope =
+  | { kind: "station"; stationId: string }
+  | { kind: "source"; source: SessionSource; base?: SourceBase | null };
+
+/** A station scope, the common case. */
+export const stationScope = (stationId: string): SessionScope => ({
+  kind: "station",
+  stationId,
+});
+
+/**
+ * #1389: a scope as a stable string for memo keys. A station's is its bare
+ * id, so station keys are unchanged; a source's names its kind, id and base.
+ */
+export const scopeKey = (scope: SessionScope): string => {
+  if (scope.kind === "station") return scope.stationId;
+  const source =
+    scope.source.kind === "curated_view"
+      ? `view:${scope.source.curatedViewId}`
+      : `entity:${scope.source.connectorEntityId}`;
+  if (!scope.base) return source;
+  const base =
+    scope.base.kind === "curated_view"
+      ? `view:${scope.base.curatedViewId}`
+      : `entity:${scope.base.connectorEntityId}`;
+  return `${source}+base:${base}`;
+};
+
 /** #1248: per-session choices beyond the principal. */
 export interface SessionOptions {
   /**
@@ -175,7 +225,36 @@ export interface SessionOptions {
    * one: an unreadable alias drops the key from the session.
    */
   aliases?: ReadonlyArray<{ key: string; curatedViewId: string }>;
+  /**
+   * #1389: a pin of a view or an entity reads that one source in place of a
+   * station's views. Set with a null `stationId`; it rides the session so
+   * the pin read, the SQL run and the handle re-run all build the same one.
+   */
+  source?: { source: SessionSource; base?: SourceBase | null };
 }
+
+/**
+ * #1389: the scope a SQL call runs over: its station, or the source its
+ * session names. Exactly one: both or neither is a server error.
+ */
+export const scopeOfCall = (
+  stationId: string | null | undefined,
+  session?: SessionOptions
+): SessionScope => {
+  if (session?.source && !stationId) {
+    return {
+      kind: "source",
+      source: session.source.source,
+      base: session.source.base ?? null,
+    };
+  }
+  if (stationId && !session?.source) return stationScope(stationId);
+  throw new ApiError(
+    500,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    "a SQL session needs exactly one of a station or a source"
+  );
+};
 
 /** The alias part of a session key: empty with no aliases, order-free. */
 const aliasHash = (opts?: SessionOptions): string => {
@@ -676,7 +755,7 @@ export class PortalSqlServiceImpl {
    * effective projection minus hidden columns (#829: the view conveys it).
    */
   async resolveGrantedViewColumns(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
@@ -702,6 +781,16 @@ export class PortalSqlServiceImpl {
       organizationId,
       client
     );
+
+    if (scope.kind === "source") {
+      // #1389: resolved in a later slice; fail closed until then.
+      throw new ApiError(
+        500,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        "a source session isn't supported yet"
+      );
+    }
+    const { stationId } = scope;
 
     // Attached views ∩ readable views.
     const attachments = await stationViewsRepo.findByStationId(
@@ -1333,7 +1422,7 @@ export class PortalSqlServiceImpl {
    * too — so tile geometry is scoped to the viewer's own curated views.
    */
   async resolveViewsForSession(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
@@ -1349,7 +1438,7 @@ export class PortalSqlServiceImpl {
     // client's visibility, and the key can't capture it, so it resolves fresh.
     if (client !== db) {
       return this.buildViewsForSession(
-        stationId,
+        scope,
         organizationId,
         principal,
         client,
@@ -1357,10 +1446,10 @@ export class PortalSqlServiceImpl {
       );
     }
     return memoizeForRequest(
-      this.sessionViewsKey(stationId, organizationId, principal, opts),
+      this.sessionViewsKey(scope, organizationId, principal, opts),
       () =>
         this.buildViewsForSession(
-          stationId,
+          scope,
           organizationId,
           principal,
           client,
@@ -1373,12 +1462,12 @@ export class PortalSqlServiceImpl {
    *  #1248: keyed by principal and alias set, so a request never serves one
    *  principal's or one viewer's session to another. */
   sessionViewsKey(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     opts?: SessionOptions
   ): string {
-    return `views:${stationId}:${organizationId}:${sessionExecutionKey(principal, opts)}`;
+    return `views:${scopeKey(scope)}:${organizationId}:${sessionExecutionKey(principal, opts)}`;
   }
 
   /**
@@ -1394,12 +1483,12 @@ export class PortalSqlServiceImpl {
     principal: SessionPrincipal
   ): void {
     forgetForRequest(
-      this.sessionViewsKey(stationId, organizationId, principal)
+      this.sessionViewsKey(stationScope(stationId), organizationId, principal)
     );
   }
 
   private async buildViewsForSession(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
@@ -1407,7 +1496,7 @@ export class PortalSqlServiceImpl {
   ): Promise<SessionViewBuild> {
     const { set, views: grantedViewColumns } =
       await this.resolveGrantedViewColumns(
-        stationId,
+        scope,
         organizationId,
         principal,
         client,
@@ -1981,7 +2070,7 @@ export class PortalSqlServiceImpl {
     // (each holds one connection and blocks acquiring a second). See the tile
     // renderer for the acute fan-out case. (#314)
     const build = await this.resolveViewsForSession(
-      params.stationId,
+      scopeOfCall(params.stationId, params.session),
       params.organizationId,
       params.principal ?? userPrincipal(params.userId),
       db,
@@ -2184,7 +2273,7 @@ export class PortalSqlServiceImpl {
     // Build the session-view DDL before the txn — same pool-deadlock avoidance
     // as runSqlQuery / the tile renderer. (#314)
     const build = await this.resolveViewsForSession(
-      params.stationId,
+      scopeOfCall(params.stationId, params.session),
       params.organizationId,
       params.principal ?? userPrincipal(params.userId),
       db,

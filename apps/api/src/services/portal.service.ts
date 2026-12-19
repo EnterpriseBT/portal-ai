@@ -46,7 +46,11 @@ import { geocodingTools } from "../utils/geocoding-tools.util.js";
 import { AnalyticsService } from "./analytics.service.js";
 import type { EntitySchema } from "./analytics.service.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
-import { PortalSqlService, userPrincipal } from "./portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+  stationScope,
+} from "./portal-sql.service.js";
 import { StationAttachmentService } from "./station-attachment.service.js";
 import { SeatService } from "./seat.service.js";
 import { DissolvePrecomputeService } from "./dissolve-precompute.service.js";
@@ -2209,7 +2213,7 @@ export async function buildStationContext(args: {
   // An admin resolves all attached views (via `*`); a member only their grants.
   const { views: grantedViewColumns } =
     await PortalSqlService.resolveGrantedViewColumns(
-      station.id,
+      stationScope(station.id),
       organizationId,
       userPrincipal(userId)
     );

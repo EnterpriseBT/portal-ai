@@ -45,6 +45,7 @@ import {
   userPrincipal,
   type SessionOptions,
   type SessionPrincipal,
+  stationScope,
 } from "./portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import {
@@ -1188,7 +1189,7 @@ export class PortalMapTileService {
     execution: TileExecution
   ): Promise<string | null> {
     const build = await PortalSqlService.resolveViewsForSession(
-      stationId,
+      stationScope(stationId),
       organizationId,
       execution.principal,
       db,
@@ -1240,7 +1241,7 @@ export class PortalMapTileService {
     // #643: per-execution session views — the tile only ever sees the
     // rows/columns this execution's granted curated views expose.
     const build = await PortalSqlService.resolveViewsForSession(
-      stationId,
+      stationScope(stationId),
       organizationId,
       execution.principal,
       db,
@@ -1629,7 +1630,7 @@ export class PortalMapTileService {
       (async (s: string, o: string, e: TileExecution) =>
         resolveScopeHash(
           await PortalSqlService.resolveViewsForSession(
-            s,
+            stationScope(s),
             o,
             e.principal,
             db,

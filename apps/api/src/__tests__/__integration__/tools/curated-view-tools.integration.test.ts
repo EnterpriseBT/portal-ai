@@ -29,7 +29,10 @@ import {
   createOrganizationUser,
   seedRbacForOrg,
 } from "../utils/application.util.js";
-import { userPrincipal } from "../../../services/portal-sql.service.js";
+import {
+  userPrincipal,
+  stationScope,
+} from "../../../services/portal-sql.service.js";
 
 const TEST_TAG = "VIEW_TOOLS_TEST";
 
@@ -1266,7 +1269,7 @@ describe("view_management tools — integration (#645)", () => {
       const { PortalSqlService } =
         await import("../../../services/portal-sql.service.js");
       const resolved = await PortalSqlService.resolveGrantedViewColumns(
-        salesId,
+        stationScope(salesId),
         orgId,
         userPrincipal(memberId)
       );

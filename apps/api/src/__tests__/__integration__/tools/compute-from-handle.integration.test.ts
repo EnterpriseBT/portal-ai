@@ -24,6 +24,7 @@ import { COMPUTE_MAX_ROWS } from "@portalai/core/constants";
 
 const mockRunSqlQuery = jest.fn<() => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/portal-sql.service.js", () => ({
+  stationScope: (stationId: string) => ({ kind: "station", stationId }),
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: (p: {
     type: string;

@@ -45,6 +45,7 @@ import {
   userPrincipal,
   type SessionOptions,
   type SessionPrincipal,
+  stationScope,
 } from "./portal-sql.service.js";
 import { ViewerSourceService } from "./viewer-source.service.js";
 import { validatePortalSql } from "./portal-sql-validation.util.js";
@@ -252,7 +253,7 @@ export class PinDefinerChangeService {
       return { mode, sources: [] };
     }
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
-      stationId,
+      stationScope(stationId),
       row.organizationId,
       principal
     );
@@ -421,12 +422,12 @@ export class PinDefinerChangeService {
     const stationId = PinDefinerChangeService.pipelineOf(row).stationId;
     const [asGroup, asCaller] = await Promise.all([
       PortalSqlService.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         row.organizationId,
         principal
       ),
       PortalSqlService.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         row.organizationId,
         userPrincipal(ctx.userId)
       ),

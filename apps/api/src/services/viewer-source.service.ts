@@ -26,6 +26,7 @@ import { PermissionService } from "./permission.service.js";
 import {
   PortalSqlService,
   type SessionPrincipal,
+  stationScope,
 } from "./portal-sql.service.js";
 import {
   sqlIdentifierTokens,
@@ -81,7 +82,7 @@ export class ViewerSourceService {
       return null;
     }
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
-      pipeline.stationId,
+      stationScope(pipeline.stationId),
       organizationId,
       principal,
       client

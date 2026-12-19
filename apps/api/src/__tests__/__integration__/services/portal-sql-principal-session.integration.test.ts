@@ -22,6 +22,7 @@ import {
   PortalSqlServiceImpl,
   type SessionPrincipal,
   type SessionOptions,
+  stationScope,
 } from "../../../services/portal-sql.service.js";
 import { STALE_REFERENCE } from "../../../services/portal-sql-validation.util.js";
 import { GroupNotFoundForPrincipalError } from "../../../services/permission.service.js";
@@ -325,7 +326,13 @@ describe("a session for a group or with viewer aliases (#1248)", () => {
   const sessionKeys = async (p: SessionPrincipal, opts?: SessionOptions) =>
     [
       ...(
-        await portalSql.resolveViewsForSession(stationId, orgId, p, db, opts)
+        await portalSql.resolveViewsForSession(
+          stationScope(stationId),
+          orgId,
+          p,
+          db,
+          opts
+        )
       ).viewMap.keys(),
     ]
       .filter((k) => !k.startsWith("_meta"))
@@ -366,7 +373,12 @@ describe("a session for a group or with viewer aliases (#1248)", () => {
       .set({ deleted: Date.now(), deletedBy: ownerId })
       .where(sql`${schema.groups.id} = ${groupId}`);
     await expect(
-      portalSql.resolveViewsForSession(stationId, orgId, asGroup(), db)
+      portalSql.resolveViewsForSession(
+        stationScope(stationId),
+        orgId,
+        asGroup(),
+        db
+      )
     ).rejects.toBeInstanceOf(GroupNotFoundForPrincipalError);
   });
 

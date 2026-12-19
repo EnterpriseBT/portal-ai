@@ -141,7 +141,11 @@ export const SOURCE_VIEW_KEY = "source";
 - **Filter rendering:** a structured filter renders with `renderFilterGroupToSql`, both filters ANDed in parentheses after the org/soft-delete guard. If either filter is `filterSql`, the entry goes through `buildGuardedView` carrying both filters, served only in the reader session (`renderViewFilterWhere`'s existing refusal stands for the API role).
 - **The `_meta_*` views** describe the one `source` entry, labelled with the source's label.
 
-`runSqlQuery`/`explainSqlQuery` params take `scope?: SessionScope` beside `stationId`. Exactly one of them is set; both or neither is a 500 `PORTAL_SQL_FORBIDDEN`.
+**How a SQL call names its source.** The source rides `SessionOptions.source: { source: SessionSource; base?: SourceBase | null }`, set with a null `stationId`. It doesn't get a new parameter. Session options already travel from a pin read through `AnalyticsService.sqlQuery` to `runSqlQuery`, and the handle layer persists them for re-runs, so the source follows the same path as #1248's aliases. Handles persist it as `_source` beside `_aliases` (slice 3).
+
+`scopeOfCall(stationId, session)` turns a call into a `SessionScope`: a station, or the session's source. Both or neither is a 500 `PORTAL_SQL_FORBIDDEN`.
+
+`stationScope(id)` builds the station arm, and `scopeKey(scope)` keeps a station's memo key identical to before (its bare id).
 
 ### Pin execution — `apps/api/src/services/portal-viz-refresh.service.ts`, `pin-definer.service.ts`
 
