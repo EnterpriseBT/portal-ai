@@ -114,7 +114,7 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
           <Stack direction="row" spacing={1} alignItems="center">
             <span>{String(value)}</span>
             {!set && <Chip label="Built-in" size="small" variant="outlined" />}
-            {set?.isFiscalYear && (
+            {String(row.key) === fiscalYearKey && (
               <Chip
                 label="Fiscal year"
                 size="small"

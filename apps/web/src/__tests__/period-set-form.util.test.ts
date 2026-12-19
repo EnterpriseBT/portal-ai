@@ -44,6 +44,24 @@ describe("period set form (#1350)", () => {
     expect(keyFromName("2025 goals")).toBe("goals");
   });
 
+  it("never derives a built-in key, and refuses one typed in", () => {
+    // The Fiscal year preset's name would otherwise give `fiscal_year`.
+    expect(keyFromName("Fiscal year")).toBe("fiscal_year_set");
+    expect(keyFromName("Calendar month")).toBe("calendar_month_set");
+    const form = applyPreset(
+      EMPTY_PERIOD_SET_FORM,
+      "fiscal_year",
+      "2025-06-01"
+    );
+    const r = validatePeriodSetForm({ ...form, key: "fiscal_year" }, create);
+    expect(r).toEqual({
+      success: false,
+      errors: {
+        key: '"fiscal_year" is a built-in period set key. Choose another key.',
+      },
+    });
+  });
+
   it("maps contract error paths to form fields", () => {
     expect(formFieldOf("definition.anchor.startMonth")).toBe("startMonth");
     expect(formFieldOf("definition.anchor.yearEnd.weekday")).toBe(

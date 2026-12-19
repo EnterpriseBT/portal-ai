@@ -4,7 +4,11 @@ import {
   type PeriodSetCreateRequest,
   type PeriodSetUpdateRequest,
 } from "@portalai/core/contracts";
-import type { PeriodSet, PeriodSetDefinition } from "@portalai/core/models";
+import {
+  RESERVED_PERIOD_SET_KEYS,
+  type PeriodSet,
+  type PeriodSetDefinition,
+} from "@portalai/core/models";
 import {
   findOverlap,
   generatePeriods,
@@ -217,14 +221,22 @@ export function defaultNameTemplate(form: PeriodSetFormValues): string {
   }
 }
 
-/** Derive a key from a name: "Team sprints" → "team_sprints". */
+const isReservedKey = (key: string): boolean =>
+  (RESERVED_PERIOD_SET_KEYS as readonly string[]).includes(key);
+
+/**
+ * Derive a key from a name: "Team sprints" → "team_sprints". A built-in's
+ * key gains `_set` ("Fiscal year" → "fiscal_year_set"), since the API
+ * refuses it.
+ */
 export function keyFromName(name: string): string {
   const key = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^[^a-z]+/, "")
-    .replace(/_+$/, "");
-  return key.slice(0, 58);
+    .replace(/_+$/, "")
+    .slice(0, 58);
+  return isReservedKey(key) ? `${key}_set` : key;
 }
 
 const num = (value: string): number =>
@@ -419,6 +431,14 @@ export function validatePeriodSetForm(
       if (!errors[field]) errors[field] = dateFieldMessage(field, message);
     }
     return { success: false, errors };
+  }
+  if (!options.editing && isReservedKey(form.key)) {
+    return {
+      success: false,
+      errors: {
+        key: `"${form.key}" is a built-in period set key. Choose another key.`,
+      },
+    };
   }
   const parsed = result.data.definition as PeriodSetDefinition;
   if (parsed.kind === "listed") {

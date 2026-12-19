@@ -185,6 +185,24 @@ export class PeriodSetPeriodsRepository {
     return row ? toPeriod(row) : null;
   }
 
+  /** The org's sets holding a period by this name, ignoring case. */
+  async findSetIdsByName(
+    organizationId: string,
+    name: string,
+    client: DbClient = db
+  ): Promise<string[]> {
+    const rows = await (client as typeof db)
+      .selectDistinct({ periodSetId: periodSetPeriods.periodSetId })
+      .from(periodSetPeriods)
+      .where(
+        and(
+          eq(periodSetPeriods.organizationId, organizationId),
+          sql`lower(${periodSetPeriods.name}) = lower(${name})`
+        )
+      );
+    return rows.map((r) => r.periodSetId);
+  }
+
   /** Count and date span for each set, for the list response. */
   async spans(
     periodSetIds: string[],

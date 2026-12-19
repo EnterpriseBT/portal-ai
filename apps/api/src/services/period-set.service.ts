@@ -86,7 +86,12 @@ export type PeriodLookupResult =
       setName: string;
       period: { name: string; start: string; end: string };
     }
-  | { error: "PERIOD_SET_NOT_FOUND" | "PERIOD_NOT_FOUND"; known: string[] };
+  | {
+      error: "PERIOD_SET_NOT_FOUND" | "PERIOD_NOT_FOUND";
+      known: string[];
+      /** The set keys that do hold a period by the asked name. */
+      inSets: string[];
+    };
 
 /** Before and after a write, for the audit entry. */
 export interface PeriodSetWriteResult {
@@ -366,7 +371,9 @@ export class PeriodSetService {
   /**
    * A named period of a set (`fiscal_year` names the marked set, or the
    * calendar year). A miss says what exists instead: the org's set keys, or
-   * some period names from the fiscal year containing `today`.
+   * some period names from the fiscal year containing `today`, and the
+   * sets that do hold a period by that name (`inSets`), so a guessed set
+   * key leads to the right one.
    */
   static async lookup(
     organizationId: string,
@@ -387,6 +394,27 @@ export class PeriodSetService {
     > = BUILTIN_PERIOD_SETS;
     const builtin = stored ? undefined : builtins[builtinKey];
 
+    const inSets = async (exceptKey: string | null) => {
+      const wanted = periodName.trim().toLowerCase();
+      const builtinHits = Object.entries(builtins)
+        .filter(([, b]) =>
+          generatePeriods(b.definition, null).some(
+            (p) => p.name.toLowerCase() === wanted
+          )
+        )
+        .map(([k]) => k);
+      const ids = new Set(
+        await repos().periodSetPeriods.findSetIdsByName(
+          organizationId,
+          periodName.trim()
+        )
+      );
+      return [
+        ...builtinHits,
+        ...rows.filter((r) => ids.has(r.id)).map((r) => r.key),
+      ].filter((k) => k !== exceptKey);
+    };
+
     if (!stored && !builtin) {
       return {
         error: "PERIOD_SET_NOT_FOUND",
@@ -395,6 +423,7 @@ export class PeriodSetService {
           "fiscal_year",
           ...rows.map((r) => r.key),
         ],
+        inSets: await inSets(null),
       };
     }
 
@@ -419,7 +448,11 @@ export class PeriodSetService {
             5
           )
         : await repos().periodSetPeriods.findForSet(stored.id, { limit: 5 });
-      return { error: "PERIOD_NOT_FOUND", known: known.map((p) => p.name) };
+      return {
+        error: "PERIOD_NOT_FOUND",
+        known: known.map((p) => p.name),
+        inSets: await inSets(stored.key),
+      };
     }
 
     const all = generatePeriods(builtin!.definition, null);
@@ -439,6 +472,7 @@ export class PeriodSetService {
         .filter((p) => p.fiscalYear === fy)
         .slice(0, 5)
         .map((p) => p.name),
+      inSets: await inSets(builtinKey),
     };
   }
 

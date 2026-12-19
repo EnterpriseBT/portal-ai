@@ -71,7 +71,11 @@ describe("PeriodLookupTool (#1350)", () => {
   });
 
   it("returns a miss with the names to retry with", async () => {
-    const miss = { error: "PERIOD_SET_NOT_FOUND", known: ["calendar_year"] };
+    const miss = {
+      error: "PERIOD_SET_NOT_FOUND",
+      known: ["calendar_year"],
+      inSets: ["calendar_quarter"],
+    };
     mockLookup.mockResolvedValueOnce(miss);
     expect(await exec({ set: "nope", period: "Q1" })).toBe(miss);
   });
@@ -90,5 +94,6 @@ describe("PeriodLookupTool (#1350)", () => {
     const { description } = new PeriodLookupTool();
     expect(description).toContain("`fiscal_year`");
     expect(description).toContain("`known`");
+    expect(description).toContain("`inSets`");
   });
 });

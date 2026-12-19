@@ -281,7 +281,7 @@ describe("PeriodSetEditorDialogUI (#1350)", () => {
     ).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({ key: "fiscal_year", isFiscalYear: true })
+      expect.objectContaining({ key: "fiscal_year_set", isFiscalYear: true })
     );
   });
 

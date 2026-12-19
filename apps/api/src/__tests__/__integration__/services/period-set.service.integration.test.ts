@@ -211,12 +211,14 @@ describe("PeriodSetService reads (#1350)", () => {
         "fiscal_year",
         "quarters",
       ],
+      inSets: [],
     });
     expect(
       await PeriodSetService.lookup(orgId, "quarters", "Q9", "2025-06-01")
     ).toEqual({
       error: "PERIOD_NOT_FOUND",
       known: ["FY2025 Q1", "FY2025 Q2", "FY2025 Q3", "FY2025 Q4"],
+      inSets: [],
     });
     expect(
       await PeriodSetService.lookup(
@@ -228,6 +230,37 @@ describe("PeriodSetService reads (#1350)", () => {
     ).toEqual({
       error: "PERIOD_NOT_FOUND",
       known: ["Jan 2025", "Feb 2025", "Mar 2025", "Apr 2025", "May 2025"],
+      inSets: [],
+    });
+  });
+
+  it("names the sets that do hold a missed period's name", async () => {
+    await PeriodSetService.create(orgId, userId, {
+      key: "fy",
+      name: "Fiscal year",
+      definition: FEB_YEAR,
+      isFiscalYear: true,
+    });
+    await PeriodSetService.create(orgId, userId, {
+      key: "quarters",
+      name: "Quarters",
+      definition: QUARTERS,
+    });
+    // The fiscal year holds no quarter: the miss points at the set that does.
+    expect(
+      await PeriodSetService.lookup(
+        orgId,
+        "fiscal_year",
+        "fy2027 q1",
+        "2025-06-01"
+      )
+    ).toMatchObject({ error: "PERIOD_NOT_FOUND", inSets: ["quarters"] });
+    // An unknown set still names where the period lives, built-ins included.
+    expect(
+      await PeriodSetService.lookup(orgId, "quarter", "2025 Q2", "2025-06-01")
+    ).toMatchObject({
+      error: "PERIOD_SET_NOT_FOUND",
+      inSets: ["calendar_quarter"],
     });
   });
 });

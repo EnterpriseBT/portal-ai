@@ -40,7 +40,7 @@ export class PeriodLookupTool extends Tool<typeof PeriodLookupInputSchema> {
   slug = "period_lookup";
   name = "Period Lookup";
   description =
-    "Resolve the organization's periods. With `date`: the period containing it in every set. With `set` and `period`: that period's start and end dates (inclusive). `fiscal_year` is the organization's fiscal year. A miss returns `error` with `known` names to retry with.";
+    "Resolve the organization's periods. With `date`: the period containing it in every set. With `set` and `period`: that period's start and end dates (inclusive). `fiscal_year` is the organization's fiscal year. A miss returns `error`, `known` names to retry with, and `inSets`: the sets that hold that period name; retry with one of them.";
 
   get schema() {
     return PeriodLookupInputSchema;

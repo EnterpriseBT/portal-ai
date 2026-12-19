@@ -36,6 +36,9 @@ describe("CalendarTabUI (#1350)", () => {
     expect(
       within(table).getAllByText("Built-in", { selector: ".MuiChip-label" })
     ).toHaveLength(3);
+    expect(
+      within(table).getAllByText("Fiscal year", { selector: ".MuiChip-label" })
+    ).toHaveLength(1);
     expect(within(table).getByText("quarters").tagName).toBe("CODE");
     expect(
       within(table).getByText("2,400 periods · 1950 – 2149")
@@ -103,6 +106,15 @@ describe("CalendarTabUI (#1350)", () => {
     expect(
       screen.getByText(/You haven't added any period sets/)
     ).toBeInTheDocument();
+    // With none marked, the calendar year is the fiscal year, and says so.
+    const table = screen.getByRole("table", { name: "Period sets" });
+    const yearRow = within(table).getByText("calendar_year").closest("tr")!;
+    expect(
+      within(yearRow).getByText("Fiscal year", { selector: ".MuiChip-label" })
+    ).toBeInTheDocument();
+    expect(
+      within(table).getAllByText("Fiscal year", { selector: ".MuiChip-label" })
+    ).toHaveLength(1);
     await expectNoAxeViolations(container);
   });
 });
