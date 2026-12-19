@@ -1713,6 +1713,10 @@ describe("buildSystemPrompt — Current time (#90)", () => {
     expect(prompt).toContain(
       "resolve them with `period_lookup`, never by assuming a January year"
     );
+    // A request to change them is pointed at the right page.
+    expect(prompt).toContain(
+      "The fiscal year and period sets are changed in Settings → Calendar"
+    );
   });
 
   it("renders the date-emission rule referencing canonicalFormat with an ISO 8601 fallback", () => {

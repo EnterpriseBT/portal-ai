@@ -185,4 +185,53 @@ describe("definition schemas", () => {
     expect(ListedSetSchema.safeParse(make(500)).success).toBe(true);
     expect(ListedSetSchema.safeParse(make(501)).success).toBe(false);
   });
+
+  it("names the field and the rule a definition breaks", () => {
+    const issues = (d: unknown) => {
+      const r = PeriodSetDefinitionSchema.safeParse(d);
+      return r.success
+        ? []
+        : r.error.issues.map((i) => [i.path.join("."), i.message]);
+    };
+    expect(issues({ ...quarters, monthsPerPeriod: 5 })).toEqual([
+      ["monthsPerPeriod", "Months per period must be 1, 2, 3, 4, 6 or 12"],
+    ]);
+    expect(issues({ kind: "lunar" })).toEqual([
+      ["kind", "Kind must be pattern or listed"],
+    ]);
+    expect(issues({ kind: "pattern", unit: "days" })).toEqual([
+      ["unit", "Unit must be months, weeks or cycle"],
+    ]);
+    const many = {
+      kind: "listed",
+      periods: Array.from({ length: 501 }, (_, i) => ({
+        name: `D${i}`,
+        start: "2030-01-01",
+        end: "2030-01-01",
+      })),
+    };
+    expect(issues(many)[0]).toEqual([
+      "periods",
+      "A set can list at most 500 periods",
+    ]);
+  });
+
+  it("allows only the known placeholders in a name template", () => {
+    for (const nameTemplate of ["FY{fy} Q{n}", "{mon} {fy2}", "Sprint {n}"]) {
+      expect(
+        PeriodSetDefinitionSchema.safeParse({ ...quarters, nameTemplate })
+          .success
+      ).toBe(true);
+    }
+    const r = PeriodSetDefinitionSchema.safeParse({
+      ...quarters,
+      nameTemplate: "FY{fy} {bogus}",
+    });
+    expect(r.success).toBe(false);
+    if (!r.success) {
+      expect(r.error.issues[0]!.message).toBe(
+        "Unknown placeholder {bogus}: use {fy}, {fy2}, {n} or {mon}"
+      );
+    }
+  });
 });

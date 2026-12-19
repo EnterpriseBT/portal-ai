@@ -269,6 +269,89 @@ describe("/api/organization/period-sets (#1350)", () => {
     await createOk({ key: "goal", name: "Again", definition: GOAL });
   });
 
+  it("refuses a name another set or a built-in already has, ignoring case", async () => {
+    const goal = await createOk({
+      key: "goal",
+      name: "Goal",
+      definition: GOAL,
+    });
+    const twin = await create({
+      key: "goal_b",
+      name: " goal ",
+      definition: GOAL,
+    });
+    expect(twin.status).toBe(409);
+    expect(twin.body.code).toBe(ApiCode.PERIOD_SET_NAME_TAKEN);
+    expect(twin.body.message).toMatch(/"goal"/);
+
+    const builtin = await create({
+      key: "cq",
+      name: "Calendar Quarter",
+      definition: FEB_YEAR,
+    });
+    expect(builtin.status).toBe(409);
+    expect(builtin.body.code).toBe(ApiCode.PERIOD_SET_NAME_TAKEN);
+
+    const other = await createOk({
+      key: "other",
+      name: "Other",
+      definition: GOAL,
+    });
+    const rename = await request(app)
+      .patch(`${BASE}/${other.id}`)
+      .send({ name: "GOAL" });
+    expect(rename.status).toBe(409);
+    expect(rename.body.code).toBe(ApiCode.PERIOD_SET_NAME_TAKEN);
+    // Keeping its own name is no clash.
+    const same = await request(app)
+      .patch(`${BASE}/${goal.id}`)
+      .send({ name: "Goal" });
+    expect(same.status).toBe(200);
+  });
+
+  it("names the rule a definition breaks", async () => {
+    const tooMany = await create({
+      key: "many",
+      name: "Many",
+      definition: {
+        kind: "listed",
+        periods: Array.from({ length: 501 }, (_, i) => {
+          const d = new Date(Date.UTC(2030, 0, 1 + i))
+            .toISOString()
+            .slice(0, 10);
+          return { name: `P${i}`, start: d, end: d };
+        }),
+      },
+    });
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.message).toMatch(/definition\.periods/);
+    expect(tooMany.body.message).toMatch(/500/);
+
+    const months = await create({
+      key: "five",
+      name: "Five",
+      definition: { ...FEB_YEAR, monthsPerPeriod: 5 },
+    });
+    expect(months.status).toBe(400);
+    expect(months.body.message).toMatch(/1, 2, 3, 4, 6 or 12/);
+
+    const template = await create({
+      key: "tpl",
+      name: "Tpl",
+      definition: { ...FEB_YEAR, nameTemplate: "FY{fy} {bogus}" },
+    });
+    expect(template.status).toBe(400);
+    expect(template.body.message).toMatch(/\{bogus\}/);
+
+    const kind = await create({
+      key: "lunar",
+      name: "Lunar",
+      definition: { kind: "lunar" },
+    });
+    expect(kind.status).toBe(400);
+    expect(kind.body.message).toMatch(/definition\.kind/);
+  });
+
   it("refuses a key on update and malformed bodies", async () => {
     const set = await createOk({ key: "goal", name: "Goal", definition: GOAL });
     const res = await request(app)
@@ -636,7 +719,7 @@ describe("/api/organization/period-sets (#1350)", () => {
     expect(listed.status).toBe(400);
   });
 
-  it("windows GET /:id/periods and returns at most 500", async () => {
+  it("windows GET /:id/periods and returns at most 500, saying when it cut", async () => {
     const weeks = await createOk({
       key: "weeks",
       name: "Weeks",
@@ -645,6 +728,7 @@ describe("/api/organization/period-sets (#1350)", () => {
     const all = await request(app).get(`${BASE}/${weeks.id}/periods`);
     expect(all.status).toBe(200);
     expect(all.body.payload.periods).toHaveLength(500);
+    expect(all.body.payload.truncated).toBe(true);
     expect(
       all.body.payload.periods[0].start < all.body.payload.periods[1].start
     ).toBe(true);
@@ -654,6 +738,7 @@ describe("/api/organization/period-sets (#1350)", () => {
       .query({ from: "2025-03-01", to: "2025-03-14" });
     expect(window.body.payload.periods.length).toBeGreaterThanOrEqual(2);
     expect(window.body.payload.periods.length).toBeLessThanOrEqual(3);
+    expect(window.body.payload.truncated).toBe(false);
 
     const bad = await request(app)
       .get(`${BASE}/${weeks.id}/periods`)

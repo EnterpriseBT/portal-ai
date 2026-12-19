@@ -889,10 +889,15 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "I can't add another period set",
     cause:
-      "An organization can have up to 50 period sets, and a set that lists its periods up to 500 of them. Adding or editing period sets also needs permission to change organization settings; without it, Settings → Calendar is read-only.",
-    fix: "Delete a set you no longer use, or split a long list into sets by year. Without the permission, ask someone who can manage access in your organization for it.",
+      "An organization can have up to 50 period sets, and a set that lists its periods up to 500 of them. Each set needs a name no other set uses, built-in sets such as Calendar year included. Adding or editing period sets also needs permission to change organization settings; without it, Settings → Calendar is read-only.",
+    fix: "Delete a set you no longer use, split a long list into sets by year, or give the set a name of its own. Without the permission, ask someone who can manage access in your organization for it.",
     related: [{ surface: "glossary", title: "Period Set" }],
-    aliases: ["period set limit", "too many period sets", "calendar read only"],
+    aliases: [
+      "period set limit",
+      "too many period sets",
+      "calendar read only",
+      "period set name taken",
+    ],
   },
 ];
 

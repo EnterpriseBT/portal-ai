@@ -55,7 +55,26 @@ export const PeriodDateSchema = IsoDateSchema.refine(
   "Pick a date from 1949 to 2149"
 );
 
-const NameTemplateSchema = z.string().trim().min(1).max(64);
+/** The placeholders a name template may use (see `renderName`). */
+export const NAME_TEMPLATE_PLACEHOLDERS = ["fy", "fy2", "n", "mon"] as const;
+
+const NameTemplateSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .superRefine((template, ctx) => {
+    const known: readonly string[] = NAME_TEMPLATE_PLACEHOLDERS;
+    const unknown = [...template.matchAll(/\{([^{}]*)\}/g)]
+      .map((m) => m[1]!)
+      .find((token) => !known.includes(token));
+    if (unknown !== undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Unknown placeholder {${unknown}}: use {fy}, {fy2}, {n} or {mon}`,
+      });
+    }
+  });
 const FiscalYearLabelSchema = z.enum(["end", "start"]);
 
 export const MonthsAnchorSchema = z.discriminatedUnion("type", [
@@ -92,14 +111,17 @@ export const MonthsPatternSchema = z
     kind: z.literal("pattern"),
     unit: z.literal("months"),
     anchor: MonthsAnchorSchema,
-    monthsPerPeriod: z.union([
-      z.literal(1),
-      z.literal(2),
-      z.literal(3),
-      z.literal(4),
-      z.literal(6),
-      z.literal(12),
-    ]),
+    monthsPerPeriod: z.union(
+      [
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+        z.literal(6),
+        z.literal(12),
+      ],
+      { error: "Months per period must be 1, 2, 3, 4, 6 or 12" }
+    ),
     fiscalYearLabel: FiscalYearLabelSchema.default("end"),
     nameTemplate: NameTemplateSchema,
   })
@@ -157,7 +179,13 @@ export const ListedPeriodSchema = z
 export const ListedSetSchema = z
   .object({
     kind: z.literal("listed"),
-    periods: z.array(ListedPeriodSchema).min(1).max(MAX_LISTED_PERIODS),
+    periods: z
+      .array(ListedPeriodSchema)
+      .min(1)
+      .max(
+        MAX_LISTED_PERIODS,
+        `A set can list at most ${MAX_LISTED_PERIODS} periods`
+      ),
   })
   .strict()
   .superRefine((d, ctx) => {
@@ -174,12 +202,20 @@ export const ListedSetSchema = z
     });
   });
 
-export const PeriodSetDefinitionSchema = z.union([
-  MonthsPatternSchema,
-  WeeksPatternSchema,
-  CyclePatternSchema,
-  ListedSetSchema,
-]);
+/** Discriminated on `kind`, then `unit`, so an error names the field that
+ *  failed in the definition it describes rather than "Invalid input". */
+export const PeriodSetDefinitionSchema = z.discriminatedUnion(
+  "kind",
+  [
+    z.discriminatedUnion(
+      "unit",
+      [MonthsPatternSchema, WeeksPatternSchema, CyclePatternSchema],
+      { error: "Unit must be months, weeks or cycle" }
+    ),
+    ListedSetSchema,
+  ],
+  { error: "Kind must be pattern or listed" }
+);
 
 export type MonthsPattern = z.infer<typeof MonthsPatternSchema>;
 export type WeeksPattern = z.infer<typeof WeeksPatternSchema>;

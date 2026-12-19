@@ -15,7 +15,7 @@ CREATE TABLE "period_set_references" (
 	"referrer_type" text NOT NULL,
 	"referrer_id" text NOT NULL,
 	"created" bigint NOT NULL,
-	CONSTRAINT "period_set_references_period_set_id_referrer_type_referrer_id_pk" PRIMARY KEY("period_set_id","referrer_type","referrer_id")
+	CONSTRAINT "period_set_references_pk" PRIMARY KEY("period_set_id","referrer_type","referrer_id")
 );
 --> statement-breakpoint
 CREATE TABLE "period_sets" (

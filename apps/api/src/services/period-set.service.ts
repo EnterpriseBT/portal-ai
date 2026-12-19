@@ -147,12 +147,16 @@ export class PeriodSetService {
     organizationId: string,
     id: string,
     query: PeriodSetPeriodsQuery
-  ): Promise<GeneratedPeriod[]> {
+  ): Promise<{ periods: GeneratedPeriod[]; truncated: boolean }> {
     await PeriodSetService.get(organizationId, id);
-    return repos().periodSetPeriods.findForSet(id, {
+    const rows = await repos().periodSetPeriods.findForSet(id, {
       ...query,
-      limit: MAX_PERIODS_PER_READ,
+      limit: MAX_PERIODS_PER_READ + 1,
     });
+    return {
+      periods: rows.slice(0, MAX_PERIODS_PER_READ),
+      truncated: rows.length > MAX_PERIODS_PER_READ,
+    };
   }
 
   static async create(
@@ -182,6 +186,12 @@ export class PeriodSetService {
           `An organization can have at most ${MAX_PERIOD_SETS} period sets. Delete one to add another.`
         );
       }
+      await PeriodSetService.assertNameFree(
+        organizationId,
+        body.name,
+        null,
+        tx
+      );
       if (await repos().periodSets.findByKey(organizationId, body.key, tx)) {
         throw new ApiError(
           409,
@@ -232,6 +242,14 @@ export class PeriodSetService {
       const definition = body.definition ?? before.definition;
       const isFiscalYear = body.isFiscalYear ?? before.isFiscalYear;
       PeriodSetService.assertDefinition(definition, isFiscalYear);
+      if (body.name !== undefined) {
+        await PeriodSetService.assertNameFree(
+          organizationId,
+          body.name,
+          id,
+          tx
+        );
+      }
 
       if (isFiscalYear && !before.isFiscalYear) {
         await repos().periodSets.clearFiscalYear(organizationId, userId, tx);
@@ -477,6 +495,37 @@ export class PeriodSetService {
   }
 
   // ── helpers ────────────────────────────────────────────────────
+
+  /**
+   * Names tell sets apart wherever a key isn't shown (the fiscal-year
+   * select, the agent's answers), so no two live sets, nor a set and a
+   * built-in, share one, ignoring case and outer spaces.
+   */
+  private static async assertNameFree(
+    organizationId: string,
+    name: string,
+    exceptId: string | null,
+    tx: DbClient
+  ): Promise<void> {
+    const wanted = name.trim().toLowerCase();
+    const builtin = Object.values(BUILTIN_PERIOD_SETS).some(
+      (b) => b.name.toLowerCase() === wanted
+    );
+    const rows = await repos().periodSets.findByOrganizationId(
+      organizationId,
+      tx
+    );
+    const clash = rows.some(
+      (r) => r.id !== exceptId && r.name.trim().toLowerCase() === wanted
+    );
+    if (builtin || clash) {
+      throw new ApiError(
+        409,
+        ApiCode.PERIOD_SET_NAME_TAKEN,
+        `A period set named "${name.trim()}" already exists. Choose another name.`
+      );
+    }
+  }
 
   /** Rules a definition must meet on its own, before any write. */
   private static assertDefinition(

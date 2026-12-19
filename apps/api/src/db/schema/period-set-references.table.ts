@@ -28,7 +28,9 @@ export const periodSetReferences = pgTable(
     created: bigint("created", { mode: "number" }).notNull(),
   },
   (table) => [
+    // Named: the derived name is 64 characters, past Postgres's 63.
     primaryKey({
+      name: "period_set_references_pk",
       columns: [table.periodSetId, table.referrerType, table.referrerId],
     }),
     index("period_set_references_referrer_idx").on(

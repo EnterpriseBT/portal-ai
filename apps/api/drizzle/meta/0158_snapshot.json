@@ -5014,8 +5014,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "period_set_references_period_set_id_referrer_type_referrer_id_pk": {
-          "name": "period_set_references_period_set_id_referrer_type_referrer_id_pk",
+        "period_set_references_pk": {
+          "name": "period_set_references_pk",
           "columns": [
             "period_set_id",
             "referrer_type",

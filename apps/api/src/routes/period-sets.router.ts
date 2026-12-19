@@ -164,7 +164,8 @@ periodSetsRouter.get(
  *     summary: A period set's dated periods
  *     description: >-
  *       The set's periods in start order, those overlapping `from`–`to`
- *       when given, at most 500. Any member can read.
+ *       when given, at most 500; `truncated` says more overlap the window.
+ *       Any member can read.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -219,12 +220,12 @@ periodSetsRouter.get(
           )
         );
       }
-      const periods = await PeriodSetService.periods(
+      const result = await PeriodSetService.periods(
         organizationId,
         req.params.id!,
         parsed.data
       );
-      return HttpService.success<PeriodSetPeriodsResponse>(res, { periods });
+      return HttpService.success<PeriodSetPeriodsResponse>(res, result);
     } catch (error) {
       logger.error({ error }, "Failed to read a period set's periods");
       return next(failed(error, "Failed to read the periods"));
@@ -276,7 +277,8 @@ periodSetsRouter.get(
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       409:
  *         description: >-
- *           PERIOD_SET_KEY_TAKEN, or PERIOD_SET_ANCHOR_MISMATCH naming the
+ *           PERIOD_SET_KEY_TAKEN, PERIOD_SET_NAME_TAKEN (another set or a
+ *           built-in has the name), or PERIOD_SET_ANCHOR_MISMATCH naming the
  *           sets that can't follow the fiscal year
  *         content:
  *           application/json:
@@ -369,7 +371,10 @@ periodSetsRouter.post(
  *             schema:
  *               $ref: '#/components/schemas/ApiErrorResponse'
  *       409:
- *         description: PERIOD_SET_ANCHOR_MISMATCH, naming the sets that can't follow the fiscal year
+ *         description: >-
+ *           PERIOD_SET_NAME_TAKEN (another set or a built-in has the name), or
+ *           PERIOD_SET_ANCHOR_MISMATCH naming the sets that can't follow the
+ *           fiscal year
  *         content:
  *           application/json:
  *             schema:

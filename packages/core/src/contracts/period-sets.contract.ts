@@ -93,6 +93,8 @@ export type PeriodSetGetResponse = z.infer<typeof PeriodSetGetResponseSchema>;
 
 export const PeriodSetPeriodsResponseSchema = z.object({
   periods: z.array(GeneratedPeriodSchema),
+  /** More periods overlap the window than the 500 returned: narrow it. */
+  truncated: z.boolean(),
 });
 export type PeriodSetPeriodsResponse = z.infer<
   typeof PeriodSetPeriodsResponseSchema

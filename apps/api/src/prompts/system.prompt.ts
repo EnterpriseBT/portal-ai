@@ -1152,7 +1152,7 @@ export function buildSystemPrompt(
     "",
     `The organization's timezone is **${stationContext.organizationTimezone}**.`,
     'Before resolving any relative time expression ("today", "this Friday", "next week", "in 3 days", "end of month", etc.), call the `current_time` tool. Resolve the expression against the timestamp in `localTime` (the org\'s timezone), not your training cutoff.',
-    'Named periods ("Q2", "FY2027", "the goal window") are the organization\'s own; resolve them with `period_lookup`, never by assuming a January year.',
+    'Named periods ("Q2", "FY2027", "the goal window") are the organization\'s own; resolve them with `period_lookup`, never by assuming a January year. The fiscal year and period sets are changed in Settings → Calendar, not here.',
     "",
     "When writing a `date` or `datetime` value into an entity:",
     "- If `_meta_columns.canonicalFormat` is set for the column, emit the value in that exact format.",
