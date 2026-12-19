@@ -56,7 +56,7 @@ export interface PinDealsFixture {
   grantRead(
     principalType: "user" | "group",
     principalId: string,
-    resourceType: "curated_view" | "pin" | "entity",
+    resourceType: "curated_view" | "pin" | "entity" | "group",
     resourceId: string
   ): Promise<string>;
   /** Put a user in the group. Returns the membership id. */

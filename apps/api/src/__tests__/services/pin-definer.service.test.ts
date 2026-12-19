@@ -48,12 +48,22 @@ jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
       userId?: string;
       groupId?: string;
     },
-    opts?: { aliases?: Array<{ key: string; curatedViewId: string }> }
+    opts?: {
+      aliases?: Array<{ key: string; curatedViewId: string }>;
+      source?: {
+        base?: { curatedViewId?: string; connectorEntityId?: string } | null;
+      };
+    }
   ) =>
     `${p.type}:${p.userId ?? p.groupId}` +
     (opts?.aliases?.length
       ? `:a${opts.aliases.map((a) => `${a.key}=${a.curatedViewId}`).join(",")}`
-      : ""),
+      : "") +
+    (opts?.source?.base?.curatedViewId
+      ? `:b:view:${opts.source.base.curatedViewId}`
+      : opts?.source?.base?.connectorEntityId
+        ? `:b:entity:${opts.source.base.connectorEntityId}`
+        : ""),
   PortalSqlService: { explainSqlQuery: mockExplain },
 }));
 
@@ -65,10 +75,22 @@ const mockAliasesFor =
       userId: string
     ) => Promise<Array<{ key: string; curatedViewId: string }> | null>
   >();
+const mockBaseFor =
+  jest.fn<
+    (
+      row: unknown,
+      userId: string
+    ) => Promise<
+      | { kind: "curated_view"; curatedViewId: string }
+      | { kind: "connector_entity"; connectorEntityId: string }
+      | null
+    >
+  >();
 jest.unstable_mockModule("../../services/viewer-source.service.js", () => ({
   ViewerSourceService: {
     sourcesOf: mockSourcesOf,
     aliasesFor: mockAliasesFor,
+    baseFor: mockBaseFor,
   },
 }));
 
@@ -186,6 +208,61 @@ describe("PinDefinerService.resolveExecution (#640, #1248)", () => {
     await expect(
       PinDefinerService.resolveExecution(groupPin(), requester)
     ).rejects.toBeInstanceOf(DefinerGroupDeletedError);
+  });
+
+  describe("a pin of a view or an entity that runs as each viewer (#1389)", () => {
+    const sourcePin = () => ({
+      ...viewerPin(),
+      stationId: null,
+      curatedViewId: "view-1",
+    });
+
+    it("reads through the reader's base, keyed by it", async () => {
+      mockBaseFor.mockResolvedValue({
+        kind: "curated_view",
+        curatedViewId: "base-1",
+      });
+      const out = await PinDefinerService.resolveExecution(
+        sourcePin(),
+        requester
+      );
+      expect(out).toEqual({
+        principal: { type: "user", userId: "reader-1" },
+        base: { kind: "curated_view", curatedViewId: "base-1" },
+        key: "user:reader-1:b:view:base-1",
+      });
+      expect(mockSourcesOf).not.toHaveBeenCalled();
+    });
+
+    it("gives a reader with no base an empty execution, never a refusal", async () => {
+      mockBaseFor.mockResolvedValue(null);
+      const out = await PinDefinerService.resolveExecution(
+        sourcePin(),
+        requester
+      );
+      expect(out.base).toBeNull();
+      expect(out.key).toBe("user:reader-1:b:none");
+    });
+
+    it("keys two bases apart", async () => {
+      mockBaseFor.mockResolvedValueOnce({
+        kind: "connector_entity",
+        connectorEntityId: "ent-1",
+      });
+      mockBaseFor.mockResolvedValueOnce({
+        kind: "curated_view",
+        curatedViewId: "base-1",
+      });
+      const a = await PinDefinerService.resolveExecution(
+        sourcePin(),
+        requester
+      );
+      const b = await PinDefinerService.resolveExecution(
+        sourcePin(),
+        requester
+      );
+      expect(a.key).not.toBe(b.key);
+    });
   });
 
   describe("a pin that runs as each viewer (#1248)", () => {

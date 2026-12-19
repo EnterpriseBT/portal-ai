@@ -15,7 +15,11 @@ import {
   PinViewerSourceModelFactory,
   type PortalResult,
 } from "@portalai/core/models";
-import { VizPipelineSchema, type VizPipeline } from "@portalai/core/contracts";
+import {
+  VizPipelineSchema,
+  collectViewFilterFields,
+  type VizPipeline,
+} from "@portalai/core/contracts";
 
 import { db } from "../db/client.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
@@ -25,7 +29,10 @@ import { ApiError } from "./http.service.js";
 import { PermissionService } from "./permission.service.js";
 import {
   PortalSqlService,
+  SOURCE_VIEW_KEY,
   type SessionPrincipal,
+  type SessionSource,
+  type SourceBase,
   stationScope,
 } from "./portal-sql.service.js";
 import {
@@ -42,6 +49,9 @@ export interface ViewerSourceCandidates {
   /** The source's entity, by name, so a reader knows which data it is. */
   entityLabel: string;
   views: Array<{ id: string; label: string }>;
+  /** #1389: on a pin of a view or an entity, whether the reader reads the
+   *  entity itself, the base they get when they choose no view. */
+  entityReadable?: boolean;
 }
 
 /** A source as a reader sees it: their candidates, their choice, and the
@@ -53,7 +63,24 @@ export interface ViewerSourceState extends ViewerSourceCandidates {
 
 type PinRow = Pick<PortalResult, "id" | "organizationId"> & {
   content?: unknown;
+  curatedViewId?: string | null;
+  connectorEntityId?: string | null;
 };
+
+/** #1389: the view or entity a pin was made from, or null for a pin of a
+ *  portal result. */
+function sourceOfPin(row: PinRow): SessionSource | null {
+  if (row.curatedViewId) {
+    return { kind: "curated_view", curatedViewId: row.curatedViewId };
+  }
+  if (row.connectorEntityId) {
+    return {
+      kind: "connector_entity",
+      connectorEntityId: row.connectorEntityId,
+    };
+  }
+  return null;
+}
 
 export class ViewerSourceService {
   /** The pin's recorded sources, or null when it has none recorded. */
@@ -110,6 +137,10 @@ export class ViewerSourceService {
     userId: string,
     client: DbClient = db
   ): Promise<ViewerSourceCandidates[]> {
+    const pinned = sourceOfPin(row);
+    if (pinned) {
+      return ViewerSourceService.sourceCandidates(row, pinned, userId, client);
+    }
     const sources = ViewerSourceService.sourcesOf(row) ?? [];
     if (sources.length === 0) return [];
     const pipeline = VizPipelineSchema.parse(
@@ -175,6 +206,130 @@ export class ViewerSourceService {
     return out;
   }
 
+  /**
+   * #1389: the one base (key `source`) a reader may read a pin of a view or
+   * an entity through: the entity when they read it, and each view of it
+   * they read that projects every column the pinned view's filter names and
+   * shares a column with it (the pinned view itself always qualifies). None
+   * when the source is gone.
+   */
+  private static async sourceCandidates(
+    row: PinRow,
+    pinned: SessionSource,
+    userId: string,
+    client: DbClient
+  ): Promise<ViewerSourceCandidates[]> {
+    const pinnedView =
+      pinned.kind === "curated_view"
+        ? await DbService.repository.curatedViews.findById(
+            pinned.curatedViewId,
+            client
+          )
+        : null;
+    if (pinnedView && pinnedView.organizationId !== row.organizationId) {
+      return [];
+    }
+    const entityId =
+      pinned.kind === "curated_view"
+        ? pinnedView?.connectorEntityId
+        : pinned.connectorEntityId;
+    if (!entityId) return [];
+    const entity = await DbService.repository.connectorEntities.findById(
+      entityId,
+      client
+    );
+    if (!entity || entity.organizationId !== row.organizationId) return [];
+    const set = await PermissionService.loadSetForPrincipal(
+      { type: "user", id: userId },
+      row.organizationId,
+      client
+    );
+    const filterKeys = pinnedView
+      ? collectViewFilterFields(pinnedView)
+      : new Set<string>();
+    const pinnedKeys = pinnedView
+      ? new Set(
+          (await PortalSqlService.projectedColumns(pinnedView, client)).map(
+            (c) => c.normalizedKey
+          )
+        )
+      : null;
+    const views =
+      await DbService.repository.curatedViews.findByConnectorEntityId(
+        entityId,
+        {},
+        client
+      );
+    const candidates: Array<{ id: string; label: string }> = [];
+    for (const view of views) {
+      if (view.organizationId !== row.organizationId) continue;
+      if (
+        !set.can("resource.read", {
+          type: "curated_view",
+          id: view.id,
+          createdBy: view.createdBy,
+        })
+      ) {
+        continue;
+      }
+      if (pinnedView && view.id === pinnedView.id) {
+        candidates.push({ id: view.id, label: view.label });
+        continue;
+      }
+      const projected = new Set(
+        (await PortalSqlService.projectedColumns(view, client)).map(
+          (c) => c.normalizedKey
+        )
+      );
+      const coversFilter = [...filterKeys].every((k) => projected.has(k));
+      const shares = pinnedKeys
+        ? [...projected].some((k) => pinnedKeys.has(k))
+        : projected.size > 0;
+      if (coversFilter && shares) {
+        candidates.push({ id: view.id, label: view.label });
+      }
+    }
+    candidates.sort(
+      (a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id)
+    );
+    return [
+      {
+        key: SOURCE_VIEW_KEY,
+        connectorEntityId: entityId,
+        entityLabel: entity.label,
+        entityReadable: set.can("resource.read", {
+          type: "entity",
+          id: entity.id,
+          createdBy: entity.createdBy,
+        }),
+        views: candidates,
+      },
+    ];
+  }
+
+  /**
+   * #1389: the base `userId` reads a pin of a view or an entity through:
+   * their chosen view, else the entity if they read it, else their first
+   * qualifying view; null when they have none.
+   */
+  static async baseFor(
+    row: PinRow,
+    userId: string,
+    client: DbClient = db
+  ): Promise<SourceBase | null> {
+    const [source] = await ViewerSourceService.state(row, userId, client);
+    if (!source) return null;
+    if (source.effectiveViewId) {
+      return { kind: "curated_view", curatedViewId: source.effectiveViewId };
+    }
+    return source.entityReadable
+      ? {
+          kind: "connector_entity",
+          connectorEntityId: source.connectorEntityId,
+        }
+      : null;
+  }
+
   /** Each source with `userId`'s candidates, choice and stand-in. */
   static async state(
     row: PinRow,
@@ -193,11 +348,12 @@ export class ViewerSourceService {
     return candidates.map((c) => {
       const choice = chosen.get(c.key) ?? null;
       // A choice no longer among the candidates (unshared, or narrowed past
-      // the query's columns) falls back to the first candidate.
+      // the query's columns) falls back to the first candidate. #1389: on a
+      // pin of a view or an entity, the entity comes first when the reader
+      // reads it (an effective view of null).
+      const fallback = c.entityReadable ? null : (c.views[0]?.id ?? null);
       const effective =
-        choice && c.views.some((v) => v.id === choice)
-          ? choice
-          : (c.views[0]?.id ?? null);
+        choice && c.views.some((v) => v.id === choice) ? choice : fallback;
       return { ...c, chosenViewId: choice, effectiveViewId: effective };
     });
   }
@@ -226,10 +382,36 @@ export class ViewerSourceService {
     row: PinRow,
     userId: string,
     key: string,
-    curatedViewId: string
+    /** #1389: null chooses the entity itself, on a pin of a view or an
+     *  entity only. */
+    curatedViewId: string | null
   ): Promise<void> {
     const candidates = await ViewerSourceService.candidates(row, userId);
     const source = candidates.find((c) => c.key === key);
+    if (curatedViewId === null) {
+      if (!source || !sourceOfPin(row) || !source.entityReadable) {
+        throw new ApiError(
+          422,
+          ApiCode.PORTAL_RESULT_SOURCE_INVALID,
+          source
+            ? "You can't read this entity, so choose one of your views of it."
+            : "This pin has no source by that name."
+        );
+      }
+      // The entity is the default: forget any view chosen before.
+      const existing =
+        await DbService.repository.pinViewerSources.findForViewer(
+          row.id,
+          userId
+        );
+      for (const choice of existing.filter((c) => c.viewKey === key)) {
+        await DbService.repository.pinViewerSources.softDelete(
+          choice.id,
+          userId
+        );
+      }
+      return;
+    }
     if (!source || !source.views.some((v) => v.id === curatedViewId)) {
       throw new ApiError(
         422,

@@ -32,6 +32,8 @@ import {
   sessionExecutionKey,
   type SessionOptions,
   type SessionPrincipal,
+  type SessionSource,
+  type SourceBase,
 } from "./portal-sql.service.js";
 import { STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { ViewerSourceService } from "./viewer-source.service.js";
@@ -47,6 +49,9 @@ type DefinerRow = Pick<
 > & {
   /** The pin's recipe; a viewer pin's recorded sources live in it. */
   content?: unknown;
+  /** #1389: the view or entity a pin was made from. */
+  curatedViewId?: string | null;
+  connectorEntityId?: string | null;
 };
 
 export interface PinDefinerDescription {
@@ -60,9 +65,19 @@ export interface PinDefinerDescription {
 }
 
 /** #1248: whose access one read of a pin runs with, and its identity. */
+/** #1389: the source of a row known to have one. */
+function sourceOfDefinerRow(row: DefinerRow): SessionSource {
+  return row.curatedViewId
+    ? { kind: "curated_view", curatedViewId: row.curatedViewId }
+    : { kind: "connector_entity", connectorEntityId: row.connectorEntityId! };
+}
+
 export interface PinExecution {
   principal: SessionPrincipal;
   aliases?: SessionOptions["aliases"];
+  /** #1389: a reader's base on a pin of a view or an entity running as each
+   *  viewer; null when they have none (their pin is empty). */
+  base?: SourceBase | null;
   /** `sessionExecutionKey`: the cache and handle identity. */
   key: string;
 }
@@ -145,6 +160,27 @@ export class PinDefinerService {
       }
       const principal: SessionPrincipal = { type: "group", groupId: id };
       return { principal, key: sessionExecutionKey(principal) };
+    }
+    if (
+      row.definerPrincipalType === "viewer" &&
+      (row.curatedViewId || row.connectorEntityId)
+    ) {
+      // #1389: a pin of a view or an entity, read through the reader's own
+      // base. No base is an empty pin, never a refusal.
+      const principal: SessionPrincipal = {
+        type: "user",
+        userId: requester.userId,
+      };
+      const base = await ViewerSourceService.baseFor(row, requester.userId);
+      return {
+        principal,
+        base,
+        key: base
+          ? sessionExecutionKey(principal, {
+              source: { source: sourceOfDefinerRow(row), base },
+            })
+          : `${sessionExecutionKey(principal)}:b:none`,
+      };
     }
     if (row.definerPrincipalType === "viewer") {
       // Each reader's own access, with their stand-in for each recorded
@@ -261,7 +297,16 @@ export class PinDefinerService {
         const execution = await PinDefinerService.resolveExecution(row, ctx);
         if (execution.key !== handle.executionKey) throw notFound();
         await PinSourceService.assertLive(row, source);
-        await PinSourceService.plan(row, source, execution.principal);
+        // Each viewer with no base has no handle to page.
+        if (row.definerPrincipalType === "viewer" && !execution.base) {
+          throw notFound();
+        }
+        await PinSourceService.plan(
+          row,
+          source,
+          execution.principal,
+          execution.base
+        );
       } catch (err) {
         if (PinDefinerService.isUnavailable(err)) {
           throw PinDefinerService.unavailableError(reader, err);

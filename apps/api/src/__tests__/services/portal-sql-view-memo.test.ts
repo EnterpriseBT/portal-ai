@@ -4,6 +4,7 @@ import type pino from "pino";
 import {
   PortalSqlService,
   scopeOfCall,
+  sessionExecutionKey,
   stationScope,
   type SessionPrincipal,
   type SessionScope,
@@ -161,6 +162,25 @@ describe("session scope (#1389)", () => {
     kind: "source",
     source: { kind: "connector_entity", connectorEntityId: "v1" },
   };
+
+  it("keys an execution by its reader's base, and only by that", () => {
+    const source = { kind: "curated_view" as const, curatedViewId: "v1" };
+    const viaView = sessionExecutionKey(u("u1"), {
+      source: { source, base: { kind: "curated_view", curatedViewId: "b1" } },
+    });
+    const viaEntity = sessionExecutionKey(u("u1"), {
+      source: {
+        source,
+        base: { kind: "connector_entity", connectorEntityId: "e1" },
+      },
+    });
+    expect(viaView).toBe("user:u1:b:view:b1");
+    expect(viaEntity).toBe("user:u1:b:entity:e1");
+    // A creator's execution names no base: the same key as before.
+    expect(sessionExecutionKey(u("u1"), { source: { source } })).toBe(
+      sessionExecutionKey(u("u1"))
+    );
+  });
 
   it("keys a station exactly as before", () => {
     expect(PortalSqlService.sessionViewsKey(st("s1"), "org1", u("u1"))).toBe(

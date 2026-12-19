@@ -66,6 +66,7 @@ export interface SourcePlan {
 export class PinSourceService {
   /** The pin's source, or null for a pin of a portal result (a station). */
   static sourceOf(row: SourceRow): SessionSource | null {
+    if (!row.curatedViewId && !row.connectorEntityId) return null;
     const source = pinSourceOf({
       stationId: row.stationId ?? null,
       curatedViewId: row.curatedViewId ?? null,

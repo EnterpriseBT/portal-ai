@@ -45,9 +45,15 @@ import {
   userPrincipal,
   type SessionOptions,
   type SessionPrincipal,
+  type SessionSource,
+  type SourceBase,
   stationScope,
 } from "./portal-sql.service.js";
 import { ViewerSourceService } from "./viewer-source.service.js";
+import {
+  PinSourceService,
+  SourceUnreadableError,
+} from "./pin-source.service.js";
 import { validatePortalSql } from "./portal-sql-validation.util.js";
 
 const logger = createLogger({ module: "pin-definer-change" });
@@ -80,6 +86,8 @@ interface AuthorizedTarget {
 interface PinExecutionScope {
   principal: SessionPrincipal;
   aliases?: SessionOptions["aliases"];
+  /** #1389: a reader's base on a pin of a view or an entity (each viewer). */
+  base?: SourceBase | null;
 }
 
 const notFound = () =>
@@ -99,7 +107,9 @@ export class PinDefinerChangeService {
     const set = await PermissionService.loadSet(ctx);
     const row = await PinDefinerChangeService.load(ctx, set, pinId, body);
     // A pin with no query to run (a text pin) has no data to run as anyone.
-    PinDefinerChangeService.pipelineOf(row);
+    // #1389: a pin of a view or an entity derives its query from its source.
+    if (!PinSourceService.sourceOf(row))
+      PinDefinerChangeService.pipelineOf(row);
     const target = await PinDefinerChangeService.authorizeTarget(
       ctx,
       row,
@@ -227,7 +237,10 @@ export class PinDefinerChangeService {
     );
     const mode = row.definerPrincipalType;
     if (mode === "viewer") return { mode, sources: [] };
-    const stationId = PinDefinerChangeService.pipelineOf(row).stationId;
+    const pinned = PinSourceService.sourceOf(row);
+    const stationId = pinned
+      ? null
+      : PinDefinerChangeService.pipelineOf(row).stationId;
     const object = ObjectAccessService.object("pin", row);
     let principal: SessionPrincipal;
     try {
@@ -244,6 +257,48 @@ export class PinDefinerChangeService {
         err
       );
     }
+    if (pinned) {
+      // #1389: the one source, as the pin reads it, when the caller reads
+      // it too: a sharer never learns a size they couldn't see.
+      const { views } = await PortalSqlService.resolveGrantedViewColumns(
+        { kind: "source", source: pinned },
+        row.organizationId,
+        principal
+      );
+      const [entry] = views;
+      const callerReads =
+        pinned.kind === "curated_view"
+          ? entry &&
+            set.can("resource.read", {
+              type: "curated_view",
+              id: entry.view.id,
+              createdBy: entry.view.createdBy,
+            })
+          : entry &&
+            set.can("resource.read", {
+              type: "entity",
+              id: pinned.connectorEntityId,
+              createdBy: entry.view.createdBy,
+            });
+      if (!entry || !callerReads) return { mode, sources: [] };
+      return {
+        mode,
+        sources: [
+          {
+            key: entry.view.key,
+            label: entry.view.label,
+            columnCount: entry.columns.length,
+            rowCount: await PinDefinerChangeService.countRows(
+              ctx,
+              row,
+              { stationId: null, session: { source: { source: pinned } } },
+              entry.view.key,
+              principal
+            ),
+          },
+        ],
+      };
+    }
     let relations: ReadonlySet<string>;
     try {
       relations = validatePortalSql(
@@ -253,7 +308,7 @@ export class PinDefinerChangeService {
       return { mode, sources: [] };
     }
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
-      stationScope(stationId),
+      stationScope(stationId!),
       row.organizationId,
       principal
     );
@@ -276,7 +331,7 @@ export class PinDefinerChangeService {
         rowCount: await PinDefinerChangeService.countRows(
           ctx,
           row,
-          stationId,
+          { stationId: stationId! },
           view.key,
           principal
         ),
@@ -385,6 +440,9 @@ export class PinDefinerChangeService {
     row: PortalResultSelect
   ): Promise<unknown> {
     if (ViewerSourceService.sourcesOf(row)) return row.content;
+    // #1389: a pin of a view or an entity has one source, its own: each
+    // reader's base is chosen when they read it.
+    if (PinSourceService.sourceOf(row)) return row.content;
     const pipeline = PinDefinerChangeService.pipelineOf(row);
     const unresolved = () =>
       new ApiError(
@@ -419,6 +477,34 @@ export class PinDefinerChangeService {
     principal: SessionPrincipal,
     groupName: string
   ): Promise<void> {
+    const pinned = PinSourceService.sourceOf(row);
+    if (pinned) {
+      // #1389: the group reads the source and the caller doesn't.
+      const scope = { kind: "source" as const, source: pinned };
+      const [asGroup, asCaller] = await Promise.all([
+        PortalSqlService.resolveGrantedViewColumns(
+          scope,
+          row.organizationId,
+          principal
+        ),
+        PortalSqlService.resolveGrantedViewColumns(
+          scope,
+          row.organizationId,
+          userPrincipal(ctx.userId)
+        ),
+      ]);
+      const [groupEntry] = asGroup.views;
+      if (groupEntry && asCaller.views.length === 0) {
+        const label = groupEntry.view.label;
+        throw new ApiError(
+          403,
+          ApiCode.PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER,
+          `${groupName} can read ${label}, which you can't.`,
+          { views: [label] }
+        );
+      }
+      return;
+    }
     const stationId = PinDefinerChangeService.pipelineOf(row).stationId;
     const [asGroup, asCaller] = await Promise.all([
       PortalSqlService.resolveGrantedViewColumns(
@@ -478,6 +564,8 @@ export class PinDefinerChangeService {
   /** Run the pin's query as `principal`: a capped sample of rows, or for a
    *  map only its plan (the tiles draw from the tile endpoint). */
   private static sampler(ctx: PermissionContext, row: PortalResultSelect) {
+    const pinned = PinSourceService.sourceOf(row);
+    if (pinned) return PinDefinerChangeService.sourceSampler(ctx, row, pinned);
     const pipeline = PinDefinerChangeService.pipelineOf(row);
     return async ({
       principal,
@@ -497,6 +585,52 @@ export class PinDefinerChangeService {
       }
       const result = await PortalSqlService.runSqlQuery({
         ...scope,
+        rowCap: PIN_DEFINER_PREVIEW_ROWS,
+      });
+      const rows = "rows" in result ? result.rows : result.sample;
+      return {
+        kind: "rows",
+        rows: rows.slice(0, PIN_DEFINER_PREVIEW_ROWS),
+        truncated: "truncated" in result && result.truncated === true,
+      };
+    };
+  }
+
+  /**
+   * #1389: a sample of a pin of a view or an entity's rows as `principal`
+   * reads them (through `base`, for each viewer). A viewer with no base, or
+   * whose base no longer qualifies, sees no rows.
+   */
+  private static sourceSampler(
+    ctx: PermissionContext,
+    row: PortalResultSelect,
+    pinned: SessionSource
+  ) {
+    return async ({
+      principal,
+      base,
+    }: PinExecutionScope): Promise<PinDefinerPreviewSide> => {
+      const empty: PinDefinerPreviewSide = {
+        kind: "rows",
+        rows: [],
+        truncated: false,
+      };
+      if (base === null) return empty;
+      await PinSourceService.assertLive(row, pinned);
+      let plan;
+      try {
+        plan = await PinSourceService.plan(row, pinned, principal, base);
+      } catch (err) {
+        if (base && err instanceof SourceUnreadableError) return empty;
+        throw err;
+      }
+      const result = await PortalSqlService.runSqlQuery({
+        sql: plan.sql,
+        stationId: null,
+        organizationId: row.organizationId,
+        userId: ctx.userId,
+        principal,
+        session: plan.session,
         rowCap: PIN_DEFINER_PREVIEW_ROWS,
       });
       const rows = "rows" in result ? result.rows : result.sample;
@@ -530,14 +664,16 @@ export class PinDefinerChangeService {
   private static async countRows(
     ctx: PermissionContext,
     row: PortalResultSelect,
-    stationId: string,
+    /** A station's session, or (#1389) a source's. */
+    over: { stationId: string | null; session?: SessionOptions },
     key: string,
     principal: SessionPrincipal
   ): Promise<number | null> {
     try {
       const result = await PortalSqlService.runSqlQuery({
         sql: `SELECT count(*) AS n FROM "${key.replace(/"/g, '""')}"`,
-        stationId,
+        stationId: over.stationId,
+        ...(over.session ? { session: over.session } : {}),
         organizationId: row.organizationId,
         userId: ctx.userId,
         principal,

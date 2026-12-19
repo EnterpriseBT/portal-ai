@@ -1212,7 +1212,7 @@ portalResultsRouter.put(
       const { curatedViewId } = parsed.data;
       // #1389: null chooses the whole entity, which only a pin of a view or
       // an entity offers; a pin of a portal result reads through views.
-      if (curatedViewId === null) {
+      if (curatedViewId === null && row.stationId !== null) {
         throw new ApiError(
           422,
           ApiCode.PORTAL_RESULT_SOURCE_INVALID,

@@ -32,7 +32,10 @@ import type {
 } from "../db/schema/zod.js";
 import { PinDefinerService } from "./pin-definer.service.js";
 import type { SessionSource, SqlExecutionScope } from "./portal-sql.service.js";
-import { PinSourceService } from "./pin-source.service.js";
+import {
+  PinSourceService,
+  SourceUnreadableError,
+} from "./pin-source.service.js";
 
 /** DI seam (test): the message loader + the SQL delivery resolver. `sqlQuery`
  *  is the geometry→GeoJSON display query a `geo` widget needs on the inline
@@ -303,11 +306,24 @@ export class PortalVizRefreshService {
     try {
       const execution = await deps.resolveExecution(row, viewer);
       await PinSourceService.assertLive(row, source);
-      const plan = await PinSourceService.plan(
-        row,
-        source,
-        execution.principal
-      );
+      const eachViewer = row.definerPrincipalType === "viewer";
+      // Each viewer with no base of their own reads an empty pin: their
+      // access holds none of its rows, which is a state, not a refusal.
+      if (eachViewer && !execution.base) return { kind: "inline", rows: [] };
+      let plan;
+      try {
+        plan = await PinSourceService.plan(
+          row,
+          source,
+          execution.principal,
+          execution.base
+        );
+      } catch (err) {
+        if (eachViewer && err instanceof SourceUnreadableError) {
+          return { kind: "inline", rows: [] };
+        }
+        throw err;
+      }
       return await this.runPipeline(
         { sql: plan.sql, stationId: null, organizationId: row.organizationId },
         row.organizationId,
