@@ -373,6 +373,10 @@ export const PortalResultGetResponsePayloadSchema = z.object({
          * only when this is true.
          */
         portalReadable: z.boolean().optional(),
+        /** #1389: what the pin was made from, named to every reader. */
+        sourceKind: PinSourceKindSchema.optional(),
+        sourceName: z.string().nullable().optional(),
+        sourceDeleted: z.boolean().optional(),
       })
   ),
 });

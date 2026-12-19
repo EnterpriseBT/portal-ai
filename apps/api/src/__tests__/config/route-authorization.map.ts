@@ -963,6 +963,11 @@ export const ROUTE_AUTHORIZATION: Record<string, RouteAuthorization> = {
     by: "owned create resource.write pin + source portal via PortalAccessService (#621, #685)",
     locks: { none: "pins; no scoped job writes them" },
   },
+  "POST /api/portal-results/sources": {
+    kind: "authorized",
+    by: "owned create resource.write pin + read on the source via ObjectAccessService.readableInOrg (404) (#1389)",
+    locks: { none: "pins; reads the source, writes no entity data" },
+  },
   "POST /api/portal-results/{id}/definer/preview": {
     kind: "authorized",
     by: "org scope + read, else 404 (#713) + resource.publish pin (write for each viewer); a group target also needs membership, read group (404) and the caller-boundary check (#1248)",

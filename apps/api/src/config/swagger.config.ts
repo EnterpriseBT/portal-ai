@@ -129,6 +129,7 @@ import {
   UpdatePortalBodySchema,
   UpdatePortalResultBodySchema,
   PinDefinerChangeBodySchema,
+  PinSourceBodySchema,
   PinDefinerPreviewResponsePayloadSchema,
   PinExposureResponsePayloadSchema,
   PinViewerSourcesResponsePayloadSchema,
@@ -784,6 +785,7 @@ const stationSchemas: Record<string, unknown> = {
     PinDefinerChangeBodySchema,
     JSON_SCHEMA_OPTS
   ),
+  PinSourceBody: z.toJSONSchema(PinSourceBodySchema, JSON_SCHEMA_OPTS),
   PinDefinerPreviewResponsePayload: z.toJSONSchema(
     PinDefinerPreviewResponsePayloadSchema,
     JSON_SCHEMA_OPTS

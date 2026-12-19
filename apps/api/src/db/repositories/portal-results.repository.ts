@@ -5,9 +5,14 @@
  * for saved/pinned analytics results.
  */
 
-import { and, eq, getTableColumns, type SQL } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, type SQL } from "drizzle-orm";
 
-import { portalResults, portals } from "../schema/index.js";
+import {
+  connectorEntities,
+  curatedViews,
+  portalResults,
+  portals,
+} from "../schema/index.js";
 import { db } from "../client.js";
 import {
   Repository,
@@ -15,6 +20,14 @@ import {
   type ListOptions,
 } from "./base.repository.js";
 import type { PortalResultSelect, PortalResultInsert } from "../schema/zod.js";
+
+/** #1389: what a pin was made from, as `include=source` names it. Every
+ *  reader of the pin sees the name: it carries no record data. */
+export interface PinSourceDescription {
+  sourceKind: "station" | "curated_view" | "connector_entity";
+  sourceName: string | null;
+  sourceDeleted: boolean;
+}
 
 /** A pin list's options: `portalVisibility` is the caller's `portal` read
  *  predicate, applied to the `include=portal` join (#694). */
@@ -38,14 +51,92 @@ export class PortalResultsRepository extends Repository<
     opts: PortalResultListOptions = {},
     client: DbClient = db
   ): Promise<PortalResultSelect[]> {
-    if (opts.include?.includes("portal")) {
-      return this.findManyWithPortal(
-        where,
-        opts,
-        client
-      ) as unknown as PortalResultSelect[];
-    }
-    return super.findMany(where, opts, client);
+    const rows = opts.include?.includes("portal")
+      ? ((await this.findManyWithPortal(
+          where,
+          opts,
+          client
+        )) as unknown as PortalResultSelect[])
+      : await super.findMany(where, opts, client);
+    if (!opts.include?.includes("source")) return rows;
+    return (await this.withSources(rows, client)) as PortalResultSelect[];
+  }
+
+  /**
+   * #1389: each pin with its source described: a station (a portal result),
+   * or the view or entity it was made from, by label, deleted or not.
+   * Batch-loaded, one query per kind, deleted rows included.
+   */
+  async withSources<
+    T extends Pick<
+      PortalResultSelect,
+      "curatedViewId" | "connectorEntityId" | "organizationId"
+    >,
+  >(
+    rows: T[],
+    client: DbClient = db
+  ): Promise<Array<T & PinSourceDescription>> {
+    const viewIds = [
+      ...new Set(
+        rows.flatMap((r) => (r.curatedViewId ? [r.curatedViewId] : []))
+      ),
+    ];
+    const entityIds = [
+      ...new Set(
+        rows.flatMap((r) => (r.connectorEntityId ? [r.connectorEntityId] : []))
+      ),
+    ];
+    const pick = {
+      id: curatedViews.id,
+      organizationId: curatedViews.organizationId,
+      label: curatedViews.label,
+      deleted: curatedViews.deleted,
+    };
+    const [views, entities] = await Promise.all([
+      viewIds.length
+        ? (client as typeof db)
+            .select(pick)
+            .from(curatedViews)
+            .where(inArray(curatedViews.id, viewIds))
+        : Promise.resolve([]),
+      entityIds.length
+        ? (client as typeof db)
+            .select({
+              id: connectorEntities.id,
+              organizationId: connectorEntities.organizationId,
+              label: connectorEntities.label,
+              deleted: connectorEntities.deleted,
+            })
+            .from(connectorEntities)
+            .where(inArray(connectorEntities.id, entityIds))
+        : Promise.resolve([]),
+    ]);
+    const byId = new Map(
+      [...views, ...entities].map((r) => [r.id, r] as const)
+    );
+    return rows.map((row) => {
+      const id = row.curatedViewId ?? row.connectorEntityId;
+      if (!id) {
+        return {
+          ...row,
+          sourceKind: "station" as const,
+          sourceName: null,
+          sourceDeleted: false,
+        };
+      }
+      const found = byId.get(id);
+      // Org-scoped by the pin's own org; the FK makes another org's id
+      // unreachable, but a name never crosses orgs.
+      const same = found && found.organizationId === row.organizationId;
+      return {
+        ...row,
+        sourceKind: row.curatedViewId
+          ? ("curated_view" as const)
+          : ("connector_entity" as const),
+        sourceName: same ? found.label : null,
+        sourceDeleted: !same || found.deleted !== null,
+      };
+    });
   }
 
   // ── Join queries ─────────────────────────────────────────────

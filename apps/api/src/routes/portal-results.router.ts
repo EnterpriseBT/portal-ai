@@ -3,6 +3,7 @@ import { eq, and, type SQL } from "drizzle-orm";
 
 import {
   PinResultBodySchema,
+  PinSourceBodySchema,
   UpdatePortalResultBodySchema,
   PortalResultListRequestQuerySchema,
   PINNABLE_BLOCK_TYPES,
@@ -309,6 +310,176 @@ portalResultsRouter.post(
               ApiCode.PORTAL_RESULT_NOT_FOUND,
               "Failed to pin result"
             )
+      );
+    }
+  }
+);
+
+// ── POST /api/portal-results/sources (#1389) ──────────────────────────────
+
+/**
+ * @openapi
+ * /api/portal-results/sources:
+ *   post:
+ *     tags:
+ *       - Portal Results
+ *     summary: Pin a saved view or an entity
+ *     description: >
+ *       #1389: pin a curated view or a connector entity directly, without a
+ *       portal. The pin stores no query: its data is its source's rows, read
+ *       each time as whoever the pin runs as (the caller, at first). Needs
+ *       permission to create pins and read on the source.
+ *     security:
+ *       - bearerAuth: []
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/PinSourceBody'
+ *     responses:
+ *       201:
+ *         description: The new pin
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success: { type: boolean, example: true }
+ *                 payload:
+ *                   type: object
+ *                   properties:
+ *                     portalResult:
+ *                       $ref: '#/components/schemas/PortalResult'
+ *       400:
+ *         description: Invalid payload (`PORTAL_RESULT_INVALID_PAYLOAD`), e.g. both a view and an entity, or neither
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       403:
+ *         description: The caller can't create pins (`PERMISSION_DENIED`)
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       404:
+ *         description: >
+ *           No view (`CURATED_VIEW_NOT_FOUND`) or entity
+ *           (`CONNECTOR_ENTITY_NOT_FOUND`) the caller can read with that id
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ *       500:
+ *         description: Internal server error
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/ApiErrorResponse'
+ */
+portalResultsRouter.post(
+  "/sources",
+  getApplicationMetadata,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const parsed = PinSourceBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return next(
+          invalidPayload(
+            ApiCode.PORTAL_RESULT_INVALID_PAYLOAD,
+            "Invalid pin source payload",
+            parsed.error
+          )
+        );
+      }
+      const ctx = req.application!.metadata;
+      const { organizationId, userId } = ctx;
+      await PermissionService.check(ctx, "resource.write", {
+        type: "pin",
+        createdBy: userId,
+      });
+      const body = parsed.data;
+      const set = await PermissionService.loadSet(ctx);
+      // Unreadable == absent: a deleted, other-org or unreadable source 404s.
+      let label: string;
+      let source: {
+        curatedViewId: string | null;
+        connectorEntityId: string | null;
+      };
+      if ("curatedViewId" in body) {
+        const view = await DbService.repository.curatedViews.findById(
+          body.curatedViewId
+        );
+        if (
+          !ObjectAccessService.readableInOrg(
+            set,
+            organizationId,
+            "curated_view",
+            view
+          )
+        ) {
+          throw new ApiError(
+            404,
+            ApiCode.CURATED_VIEW_NOT_FOUND,
+            "Curated view not found"
+          );
+        }
+        label = view.label;
+        source = { curatedViewId: view.id, connectorEntityId: null };
+      } else {
+        const entity = await DbService.repository.connectorEntities.findById(
+          body.connectorEntityId
+        );
+        if (
+          !ObjectAccessService.readableInOrg(
+            set,
+            organizationId,
+            "entity",
+            entity
+          )
+        ) {
+          throw new ApiError(
+            404,
+            ApiCode.CONNECTOR_ENTITY_NOT_FOUND,
+            "Connector entity not found"
+          );
+        }
+        label = entity.label;
+        source = { curatedViewId: null, connectorEntityId: entity.id };
+      }
+
+      const now = new DateFactory("UTC").now().getTime();
+      const portalResult = await DbService.repository.portalResults.create({
+        id: SystemUtilities.id.v4.generate(),
+        organizationId,
+        stationId: null,
+        ...source,
+        portalId: null,
+        messageId: null,
+        blockIndex: null,
+        name: body.name ?? label,
+        type: "data-table",
+        // A pin of a view or an entity stores no query: its rows are its
+        // source's, read each time.
+        content: {},
+        definerPrincipalType: "user",
+        definerPrincipalId: userId,
+        created: now,
+        createdBy: userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      });
+      logger.info({ id: portalResult.id, ...source }, "View or entity pinned");
+      return HttpService.success(res, { portalResult }, 201);
+    } catch (error) {
+      logger.error({ error }, "Failed to pin a view or entity");
+      return next(
+        error instanceof ApiError
+          ? error
+          : new ApiError(500, ApiCode.PORTAL_RESULT_NOT_FOUND, "Failed to pin")
       );
     }
   }
@@ -715,10 +886,14 @@ async function pinView(
       id: sourcePortal.id,
       createdBy: sourcePortal.createdBy,
     });
+  // #1389: the view or entity it was made from, by name, to every reader.
+  const [described] = await DbService.repository.portalResults.withSources([
+    portalResult,
+  ]);
   // #688: capabilities replace the #621 canShare/canWrite/canDelete flags.
   return {
     portalResult: {
-      ...portalResult,
+      ...described!,
       ...definer,
       capabilities: ObjectCapabilitiesService.for(set, "pin", portalResult),
       isFavorite,

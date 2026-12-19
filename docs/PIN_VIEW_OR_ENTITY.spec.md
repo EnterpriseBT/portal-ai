@@ -199,10 +199,10 @@ export const SOURCE_VIEW_KEY = "source";
 
 ### List and detail — `include=source`
 
-- `portal-results.repository.ts` `findManyWithPortal` LEFT JOINs `curated_views` and `connector_entities` **without** the soft-delete filter, to read `label` and `deleted`.
+- `portal-results.repository.ts` batch-loads (`withSources`, one query per kind) `curated_views` and `connector_entities` **without** the soft-delete filter, to read `label` and `deleted`, when the list asks for `include=source`.
 - The route sets `sourceName` to the source's label for every reader of the pin, with no read check on the source: a name carries no record data.
 - `sourceDeleted` is `deleted IS NOT NULL`.
-- The `GET /:id` detail route accepts the same include.
+- The `GET /:id` detail route (and `PUT /:id/definer`, which answers the same shape) always carries the three fields: one row, one lookup.
 - **Error code:** `ApiCode.PORTAL_RESULT_SOURCE_DELETED`, with a JSDoc and an entry in the recommendation map beside `PORTAL_RESULT_NOT_REEXECUTABLE` (`api-codes.constants.ts:1184`).
 
 ### Web — `apps/web`
