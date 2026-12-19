@@ -31,7 +31,8 @@ import type {
   PortalResultSelect,
 } from "../db/schema/zod.js";
 import { PinDefinerService } from "./pin-definer.service.js";
-import type { SqlExecutionScope } from "./portal-sql.service.js";
+import type { SessionSource, SqlExecutionScope } from "./portal-sql.service.js";
+import { PinSourceService } from "./pin-source.service.js";
 
 /** DI seam (test): the message loader + the SQL delivery resolver. `sqlQuery`
  *  is the geometry→GeoJSON display query a `geo` widget needs on the inline
@@ -46,6 +47,15 @@ export interface VizRefreshDeps {
 }
 
 /** The handle producers a transform pipeline re-runs through (#1038). */
+/**
+ * A pipeline {@link PortalVizRefreshService.runPipeline} can run: a stored
+ * `VizPipeline`, or (#1389) a pin of a view or an entity's derived query,
+ * which has no station: its session names its source.
+ */
+type RunnablePipeline = Omit<VizPipeline, "stationId"> & {
+  stationId: string | null;
+};
+
 interface TransformHandles {
   produce: typeof PortalSqlHandleService.produce;
   produceFromTransform: typeof PortalSqlHandleService.produceFromTransform;
@@ -190,6 +200,17 @@ export class PortalVizRefreshService {
     const resolveExecution =
       deps.resolveExecution ?? PinDefinerService.resolveExecution;
 
+    // #1389: a pin of a view or an entity stores no query: its rows are its
+    // source's, derived for whoever it runs as.
+    const source = PinSourceService.sourceOf(row);
+    if (source) {
+      return this.executeSourcePin(row, viewer, source, {
+        resolveSqlDelivery,
+        sqlQuery,
+        resolveExecution,
+      });
+    }
+
     const content = (row.content ?? {}) as Record<string, unknown>;
     const parsed = VizPipelineSchema.safeParse(content.pipeline);
     if (!parsed.success) {
@@ -256,6 +277,57 @@ export class PortalVizRefreshService {
   }
 
   /**
+   * #1389: a pin of a view or an entity. The execution resolves first, so a
+   * creator who left still reads as access lost (#640); then a deleted
+   * source is said to be deleted, to every reader; then the source is read
+   * as the execution's principal, through a session over that one source.
+   */
+  private static async executeSourcePin(
+    row: PortalResultSelect,
+    viewer: PinViewer,
+    source: SessionSource,
+    deps: {
+      resolveSqlDelivery: typeof defaultResolveSqlDelivery;
+      sqlQuery: typeof AnalyticsService.sqlQuery;
+      resolveExecution: typeof PinDefinerService.resolveExecution;
+    }
+  ): Promise<WidgetRefreshResponse> {
+    const reader = {
+      canWrite: viewer.canWrite,
+      canPublish: viewer.canPublish ?? false,
+      isDefiner:
+        row.definerPrincipalType === "user" &&
+        row.definerPrincipalId === viewer.userId,
+      mode: row.definerPrincipalType,
+    };
+    try {
+      const execution = await deps.resolveExecution(row, viewer);
+      await PinSourceService.assertLive(row, source);
+      const plan = await PinSourceService.plan(
+        row,
+        source,
+        execution.principal
+      );
+      return await this.runPipeline(
+        { sql: plan.sql, stationId: null, organizationId: row.organizationId },
+        row.organizationId,
+        viewer.userId,
+        deps.resolveSqlDelivery,
+        [],
+        deps.sqlQuery,
+        row.id,
+        undefined,
+        { principal: execution.principal, session: plan.session }
+      );
+    } catch (err) {
+      if (PinDefinerService.isUnavailable(err)) {
+        throw PinDefinerService.unavailableError(reader, err);
+      }
+      throw err;
+    }
+  }
+
+  /**
    * #727: {@link runPipeline}, with a stored query that no longer matches the
    * caller's views (it names a view or column they don't expose: an "unknown
    * entity" / "unknown column" refusal) answered as a widget that can't be
@@ -291,7 +363,7 @@ export class PortalVizRefreshService {
    * to the refresh-response union.
    */
   private static async runPipeline(
-    pipeline: VizPipeline,
+    pipeline: RunnablePipeline,
     organizationId: string,
     userId: string,
     resolveSqlDelivery: typeof defaultResolveSqlDelivery,
@@ -311,6 +383,14 @@ export class PortalVizRefreshService {
     // couldn't page it.
     if (pipeline.transform != null) {
       if (portalResultId != null || handles == null) {
+        throw new ApiError(
+          422,
+          ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE,
+          "This result can't be re-run here."
+        );
+      }
+      // A transform runs only on a station pipeline (never a pin, above).
+      if (pipeline.stationId === null) {
         throw new ApiError(
           422,
           ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE,

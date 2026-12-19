@@ -36,6 +36,7 @@ const mockViews = jest.fn<() => Promise<unknown>>();
 const mockRun = jest.fn<(p: { sql: string }) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   stationScope: (stationId: string) => ({ kind: "station", stationId }),
+  SOURCE_VIEW_KEY: "source",
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: () => "k",
   PortalSqlService: {

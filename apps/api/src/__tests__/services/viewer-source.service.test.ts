@@ -51,6 +51,7 @@ const mockGranted = jest.fn<() => Promise<unknown>>();
 let projections: Record<string, string[]> = {};
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   stationScope: (stationId: string) => ({ kind: "station", stationId }),
+  SOURCE_VIEW_KEY: "source",
   PortalSqlService: {
     entityColumnNames: async () => ["c_name", "c_amount", "c_region"],
     projectedColumns: async (view: View) =>

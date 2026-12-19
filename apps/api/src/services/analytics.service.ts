@@ -478,7 +478,8 @@ export class AnalyticsService {
    */
   static async sqlQuery(params: {
     sql: string;
-    stationId: string;
+    /** #1389: null for a pin of a view or an entity (`session.source`). */
+    stationId: string | null;
     organizationId: string;
     /** #599: the calling user — the SQL session is per-user view-scoped. */
     userId: string;

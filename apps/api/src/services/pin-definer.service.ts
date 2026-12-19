@@ -35,6 +35,10 @@ import {
 } from "./portal-sql.service.js";
 import { STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import { ViewerSourceService } from "./viewer-source.service.js";
+import {
+  PinSourceService,
+  SourceUnreadableError,
+} from "./pin-source.service.js";
 import { HANDLE_EXPIRED_MESSAGE } from "../constants/query-handle.constants.js";
 
 type DefinerRow = Pick<
@@ -205,6 +209,8 @@ export class PinDefinerService {
       cause instanceof DefinerGroupDeletedError ||
       cause instanceof GroupNotFoundForPrincipalError ||
       cause instanceof ViewerNoSourceError ||
+      // #1389: whoever a pin of a view or an entity runs as can't read it.
+      cause instanceof SourceUnreadableError ||
       (cause instanceof ApiError &&
         cause.code === ApiCode.PORTAL_SQL_FORBIDDEN &&
         cause.details?.reason === STALE_REFERENCE)
@@ -247,6 +253,23 @@ export class PinDefinerService {
         row.definerPrincipalId === ctx.userId,
       mode: row.definerPrincipalType,
     };
+    // #1389: a pin of a view or an entity: the source must still be live and
+    // readable as the execution, which re-resolving its plan checks.
+    const source = PinSourceService.sourceOf(row);
+    if (source) {
+      try {
+        const execution = await PinDefinerService.resolveExecution(row, ctx);
+        if (execution.key !== handle.executionKey) throw notFound();
+        await PinSourceService.assertLive(row, source);
+        await PinSourceService.plan(row, source, execution.principal);
+      } catch (err) {
+        if (PinDefinerService.isUnavailable(err)) {
+          throw PinDefinerService.unavailableError(reader, err);
+        }
+        throw err;
+      }
+      return;
+    }
     const pipeline = VizPipelineSchema.safeParse(
       (row.content as { pipeline?: unknown } | null)?.pipeline
     );

@@ -60,6 +60,7 @@ import {
 import { isPgDataException, unwrapPgError } from "../utils/pg-error.util.js";
 import { stationViewsRepo } from "../db/repositories/station-views.repository.js";
 import { curatedViewsRepo } from "../db/repositories/curated-views.repository.js";
+import { connectorEntitiesRepo } from "../db/repositories/connector-entities.repository.js";
 import { curatedViewFieldMappingsRepo } from "../db/repositories/curated-view-field-mappings.repository.js";
 import { userRolesRepo } from "../db/repositories/user-roles.repository.js";
 import { PermissionService } from "./permission.service.js";
@@ -671,7 +672,8 @@ class ViewSessionResult {
 
 export interface PortalSqlParams {
   sql: string;
-  stationId: string;
+  /** #1389: null when `session.source` names the one source to read. */
+  stationId: string | null;
   organizationId: string;
   /**
    * The calling user — the session is built per-user via
@@ -738,6 +740,38 @@ class PortalSqlTxResult<T> extends Error {
   }
 }
 
+/**
+ * #1389: an entity served as a source, shaped as an unfiltered view of it.
+ * It has no projection rows, so it reads every live column; its id is the
+ * entity's, which no `curated_view_field_mappings` row names.
+ */
+function entitySourceView(entity: {
+  id: string;
+  organizationId: string;
+  label: string;
+  created: number;
+  createdBy: string;
+}): CuratedViewSelect {
+  return {
+    id: entity.id,
+    organizationId: entity.organizationId,
+    connectorEntityId: entity.id,
+    key: SOURCE_VIEW_KEY,
+    label: entity.label,
+    description: null,
+    filter: null,
+    filterSql: null,
+    filterSqlKeys: [],
+    sourcePortalId: null,
+    created: entity.created,
+    createdBy: entity.createdBy,
+    updated: null,
+    updatedBy: null,
+    deleted: null,
+    deletedBy: null,
+  };
+}
+
 export class PortalSqlServiceImpl {
   constructor(
     private readonly deps: PortalSqlServiceDeps = {
@@ -783,12 +817,10 @@ export class PortalSqlServiceImpl {
     );
 
     if (scope.kind === "source") {
-      // #1389: resolved in a later slice; fail closed until then.
-      throw new ApiError(
-        500,
-        ApiCode.PORTAL_SQL_FORBIDDEN,
-        "a source session isn't supported yet"
-      );
+      return {
+        set,
+        views: await this.resolveSourceView(scope, organizationId, set, client),
+      };
     }
     const { stationId } = scope;
 
@@ -857,6 +889,78 @@ export class PortalSqlServiceImpl {
     }
 
     return { set, views: result };
+  }
+
+  /**
+   * #1389: the one view a source session serves, under
+   * {@link SOURCE_VIEW_KEY}, for whoever the principal is:
+   *
+   * - a **view** the principal reads: its projection and its filter;
+   * - an **entity** the principal reads: every live column, no filter (read
+   *   on the entity reads every record, #829).
+   *
+   * Fails closed: a source that's missing, deleted, in another org or
+   * unreadable, or that projects no column, serves nothing (`[]`); the pin
+   * read turns that into its refusal. Only org-scoped live rows are read.
+   */
+  private async resolveSourceView(
+    scope: Extract<SessionScope, { kind: "source" }>,
+    organizationId: string,
+    set: PermissionSet,
+    client: DbClient
+  ): Promise<
+    Array<{ view: CuratedViewSelect; columns: WideTableCachedColumn[] }>
+  > {
+    if (scope.base) {
+      // #1389: each viewer's base is resolved in a later slice; fail closed.
+      return [];
+    }
+    let view: CuratedViewSelect;
+    if (scope.source.kind === "curated_view") {
+      const found = await curatedViewsRepo.findById(
+        scope.source.curatedViewId,
+        client
+      );
+      if (
+        !found ||
+        found.organizationId !== organizationId ||
+        !set.can("resource.read", {
+          type: "curated_view",
+          id: found.id,
+          createdBy: found.createdBy,
+        })
+      ) {
+        return [];
+      }
+      view = found;
+    } else {
+      const entity = await connectorEntitiesRepo.findById(
+        scope.source.connectorEntityId,
+        client
+      );
+      if (
+        !entity ||
+        entity.organizationId !== organizationId ||
+        !set.can("resource.read", {
+          type: "entity",
+          id: entity.id,
+          createdBy: entity.createdBy,
+        })
+      ) {
+        return [];
+      }
+      view = entitySourceView(entity);
+    }
+    if (!UUID_RE.test(view.connectorEntityId)) {
+      throw new ApiError(
+        500,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `invalid connectorEntityId for source: ${view.connectorEntityId}`
+      );
+    }
+    const columns = await this.resolveOneViewColumns(view, client);
+    if (columns.length === 0) return [];
+    return [{ view: { ...view, key: SOURCE_VIEW_KEY }, columns }];
   }
 
   /**
@@ -2254,7 +2358,7 @@ export class PortalSqlServiceImpl {
    */
   async explainSqlQuery(params: {
     sql: string;
-    stationId: string;
+    stationId: string | null;
     organizationId: string;
     userId: string;
     /** #1248: see {@link PortalSqlParams.principal}. */

@@ -40,6 +40,7 @@ jest.unstable_mockModule("../../services/permission.service.js", () => ({
 const mockExplain = jest.fn<(params: unknown) => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
   stationScope: (stationId: string) => ({ kind: "station", stationId }),
+  SOURCE_VIEW_KEY: "source",
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: (
     p: {
@@ -78,6 +79,8 @@ const {
   ViewerNoSourceError,
 } = await import("../../services/pin-definer.service.js");
 const { ApiError } = await import("../../services/http.service.js");
+const { SourceUnreadableError } =
+  await import("../../services/pin-source.service.js");
 const { STALE_REFERENCE } =
   await import("../../services/portal-sql-validation.util.js");
 
@@ -91,6 +94,10 @@ function pin(
   return {
     id: "pin-1",
     organizationId: "org-1",
+    // #1389: a pin of a portal result has its station.
+    stationId: "st-1" as string | null,
+    curatedViewId: null as string | null,
+    connectorEntityId: null as string | null,
     definerPrincipalType: "user" as "user" | "group" | "viewer",
     definerPrincipalId: "definer-1" as string | null,
     ...over,
@@ -274,6 +281,18 @@ describe("PinDefinerService.unavailableError (#640, #1248)", () => {
     expect(PinDefinerService.unavailableError(manager, cause)).toMatchObject({
       status: 422,
       code: ApiCode.PORTAL_RESULT_DEFINER_GROUP_DELETED,
+    });
+  });
+
+  // #1389: whoever a pin of a view or an entity runs as can't read it.
+  it("treats an unreadable source like a lost view", () => {
+    const cause = new SourceUnreadableError("p");
+    expect(PinDefinerService.isUnavailable(cause)).toBe(true);
+    expect(PinDefinerService.unavailableError(reader, cause)).toMatchObject({
+      code: ApiCode.PORTAL_RESULT_DATA_UNAVAILABLE,
+    });
+    expect(PinDefinerService.unavailableError(manager, cause)).toMatchObject({
+      code: ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST,
     });
   });
 

@@ -93,7 +93,8 @@ export async function geoInlineRows(
   geometryColumns: string[],
   rawRows: Array<Record<string, unknown>>,
   ctx: {
-    stationId: string;
+    /** #1389: null for a pin of a view or an entity (`execution.session`). */
+    stationId: string | null;
     organizationId: string;
     userId: string;
     /** #1248: a pin's execution, when not the caller's own access. */

@@ -74,7 +74,9 @@ const BATCH_SIZE = 1_000;
 const SAMPLE_PEEK_SIZE = 10;
 
 export interface ProduceOptions {
-  stationId: string;
+  /** #1389: null for a pin of a view or an entity, whose session names its
+   *  source (`session.source`) instead. */
+  stationId: string | null;
   organizationId: string;
   /** #599: the calling user — the cursor tier re-executes `sql` per-user
    *  view-scoped, so the id is persisted in the handle meta (`_userId`). */
@@ -109,7 +111,8 @@ export interface SnapshotResult {
  *  cursor tier (#129) needs to re-execute `sql`. The underscore-prefixed
  *  fields are internal and never returned to the agent. */
 export interface StoredHandleMeta extends QueryHandleEnvelope {
-  _stationId: string;
+  /** #1389: null when the session reads one source (`_source`). */
+  _stationId: string | null;
   _organizationId: string;
   /** #599: the user the handle's `sql` re-executes as (per-user view-scoped).
    *  Absent for row/stream handles that carry no re-executable `sql`. */
@@ -144,6 +147,9 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
   _principal?: SessionPrincipal;
   /** #1248: the viewer-mode aliases `sql` re-executes with. */
   _aliases?: SessionOptions["aliases"];
+  /** #1389: the one source (and reader's base) `sql` re-executes over, for
+   *  a pin of a view or an entity. */
+  _source?: SessionOptions["source"];
   /** #1248: whose access and which aliases produced these rows
    *  (`sessionExecutionKey`). A pin read checks it against the execution
    *  the reader resolves to, so a handle never serves another's rows. */
@@ -153,13 +159,14 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
 /** #1248: the execution fields a re-run of `meta.sql` passes on. */
 type HandleExecution = Pick<
   StoredHandleMeta,
-  "_principal" | "_aliases" | "_executionKey"
+  "_principal" | "_aliases" | "_source" | "_executionKey"
 >;
 
 function executionOf(meta: StoredHandleMeta): HandleExecution {
   return {
     ...(meta._principal ? { _principal: meta._principal } : {}),
     ...(meta._aliases ? { _aliases: meta._aliases } : {}),
+    ...(meta._source ? { _source: meta._source } : {}),
     ...(meta._executionKey ? { _executionKey: meta._executionKey } : {}),
   };
 }
@@ -171,10 +178,14 @@ function handleSession(meta: StoredHandleMeta): {
   principal?: SessionPrincipal;
   session?: SessionOptions;
 } {
+  const session: SessionOptions = {
+    ...(meta._aliases ? { aliases: meta._aliases } : {}),
+    ...(meta._source ? { source: meta._source } : {}),
+  };
   return {
     userId: requireHandleUser(meta),
     ...(meta._principal ? { principal: meta._principal } : {}),
-    ...(meta._aliases ? { session: { aliases: meta._aliases } } : {}),
+    ...(Object.keys(session).length ? { session } : {}),
   };
 }
 
@@ -358,6 +369,7 @@ export class PortalSqlHandleService {
         ...(opts.session?.aliases?.length
           ? { _aliases: opts.session.aliases }
           : {}),
+        ...(opts.session?.source ? { _source: opts.session.source } : {}),
         _executionKey: sessionExecutionKey(
           opts.principal ?? userPrincipal(opts.userId),
           opts.session
@@ -622,7 +634,7 @@ export class PortalSqlHandleService {
     handleId: string,
     rowsRaw: Array<Record<string, unknown>>,
     envelope: QueryHandleEnvelope,
-    stationId: string,
+    stationId: string | null,
     organizationId: string,
     userId?: string,
     transform?: TransformDescriptor,
@@ -992,11 +1004,8 @@ export class PortalSqlHandleService {
           ? await this.produce({
               stationId: parent._stationId,
               organizationId: parent._organizationId,
-              userId: requireHandleUser(parent),
-              ...(parent._principal ? { principal: parent._principal } : {}),
-              ...(parent._aliases
-                ? { session: { aliases: parent._aliases } }
-                : {}),
+              // #1248/#1389: the parent's user, principal, aliases and source.
+              ...handleSession(parent),
               sql: parent.sql,
               ...(parent._portalResultId
                 ? { portalResultId: parent._portalResultId }
