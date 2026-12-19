@@ -249,13 +249,13 @@ describe("portal best-practices FAQ", () => {
   const find = (question: string) =>
     FAQ_ENTRIES.find((e) => e.question === question);
 
-  it("has 12 Analytics & Portals questions", () => {
+  it("has 13 Analytics & Portals questions", () => {
     // A real fence, mirroring the Jobs count above. `expectedQuestions` only
     // asserts that each listed question exists, so without this a category
     // could silently lose an entry.
     expect(
       FAQ_ENTRIES.filter((e) => e.category === FAQCategory.Analytics)
-    ).toHaveLength(12);
+    ).toHaveLength(13);
   });
 
   it.each([VAGUE, WORDING, RUNNING_JOB])(

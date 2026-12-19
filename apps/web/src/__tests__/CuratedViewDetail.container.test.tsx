@@ -42,6 +42,10 @@ const fetchView = jest.fn<() => Promise<unknown>>();
 const fetchRecords = jest.fn<() => Promise<unknown>>();
 
 const idle = { data: undefined, isLoading: false, isError: false, error: null };
+// #1389: pinning the view, and the page it navigates to.
+const navigate = jest.fn();
+const pinMutate = jest.fn();
+let orgData: unknown = undefined;
 const mutation = { mutate: jest.fn(), isPending: false, error: null };
 
 // The SDK's query hooks, over real react-query so invalidation refetches.
@@ -60,7 +64,7 @@ const useRecordsQuery = (id: string, params: unknown) =>
 
 jest.unstable_mockModule("@tanstack/react-router", () => ({
   useParams: () => ({ viewId: "cv-1" }),
-  useNavigate: () => jest.fn(),
+  useNavigate: () => navigate,
   // #794: the records table's row links render through RouterLink.
   Link: ({ to, children }: { to: string; children?: React.ReactNode }) =>
     React.createElement("a", { href: to }, children),
@@ -68,7 +72,14 @@ jest.unstable_mockModule("@tanstack/react-router", () => ({
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
     // #1115: the Tags dialog's picker.
-    organizations: { current: () => ({ data: undefined }) },
+    organizations: {
+      current: () => ({ data: orgData }),
+      // The create gate reads the plan (useActionGate).
+      usage: () => ({ data: undefined }),
+    },
+    portalResults: {
+      pinSource: () => ({ mutate: pinMutate, isPending: false, error: null }),
+    },
     entityTags: {
       search: () => ({ onSearch: async () => [], labelMap: {} }),
     },
@@ -95,7 +106,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
   },
 }));
 
-const { render, screen } = await import("@testing-library/react");
+const { render, screen, fireEvent } = await import("@testing-library/react");
 const { ThemeProvider } = await import("@portalai/core/ui");
 const { CuratedViewDetail } = await import("../views/CuratedViewDetail.view");
 
@@ -116,6 +127,41 @@ describe("CuratedViewDetail (container)", () => {
   beforeEach(() => {
     fetchView.mockReset();
     fetchRecords.mockReset();
+    navigate.mockReset();
+    pinMutate.mockReset();
+    orgData = undefined;
+  });
+
+  // #1389: Pin creates a pin of the view and opens it.
+  it("pins the view, then opens the new pin", async () => {
+    orgData = {
+      capabilities: {},
+      pagePermissions: {},
+      resourcePermissions: { pin: { read: true, create: true } },
+    };
+    fetchView.mockResolvedValue({ curatedView: view });
+    fetchRecords.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await screen.findAllByText("NE Accounts");
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+    expect(pinMutate).toHaveBeenCalledTimes(1);
+    const [vars, opts] = pinMutate.mock.calls[0] as [
+      unknown,
+      {
+        invalidate: unknown[];
+        toast: { error: string };
+        onSuccess: (p: { portalResult: { id: string } }) => void;
+      },
+    ];
+    expect(vars).toEqual({ curatedViewId: "cv-1" });
+    expect(opts.invalidate).toEqual([["portalResults"]]);
+    expect(opts.toast.error).toBe("Couldn't pin this view.");
+    opts.onSuccess({ portalResult: { id: "pin-9" } });
+    expect(navigate).toHaveBeenCalledWith({
+      to: "/portal-results/$portalResultId",
+      params: { portalResultId: "pin-9" },
+    });
   });
 
   it("#649: refetches the view when its records 404, and shows View not found", async () => {

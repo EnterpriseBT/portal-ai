@@ -429,6 +429,16 @@ export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
     expect:
       "troubleshooting:invitations-aren-t-being-emailed-the-daily-limit-was-reached",
   },
+  // #1389: pinning a view or an entity without the assistant.
+  { query: "pin a view", expect: "faq:how-do-i-pin-a-saved-view-or-an-entity" },
+  {
+    query: "save a table to my dashboard",
+    expect: "faq:how-do-i-pin-a-saved-view-or-an-entity",
+  },
+  {
+    query: "my pinned view was deleted",
+    expect: "troubleshooting:a-pin-says-its-source-was-deleted",
+  },
 ];
 
 /** Queries nothing in the help content covers: each must return no match. */

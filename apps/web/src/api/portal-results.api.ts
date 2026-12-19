@@ -6,6 +6,7 @@ import type {
   PinViewerSourceChoiceBody,
   PinViewerSourcesResponsePayload,
   PinResultBody,
+  PinSourceBody,
   PortalResultGetResponsePayload,
   PortalResultListResponsePayload,
   PinDataResponse,
@@ -147,6 +148,12 @@ export const portalResults = {
   pin: () =>
     useAuthMutation<PortalResultMutationPayload, PinResultBody>({
       url: "/api/portal-results",
+    }),
+
+  /** #1389: pin a saved view or an entity, without a portal. */
+  pinSource: () =>
+    useAuthMutation<PortalResultMutationPayload, PinSourceBody>({
+      url: "/api/portal-results/sources",
     }),
 
   rename: (id: string) =>

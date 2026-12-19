@@ -47,6 +47,7 @@ import { FavoriteToggle } from "../components/FavoriteToggle.component";
 import { curatedViewDeleteKeys } from "../utils/delete-invalidation.util";
 import { useObjectTags } from "../utils/use-object-tags.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
+import { useCreateGate } from "../utils/use-create-gate.util";
 
 type CuratedView = CuratedViewGetResponsePayload["curatedView"];
 type RecordRow = CuratedViewRecordsResponsePayload["records"][number];
@@ -251,6 +252,9 @@ export const CuratedViewDetail: React.FC = () => {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const viewResult = sdk.curatedViews.get(viewId);
+  // #1389: pin this view, then open the pin.
+  const pinMutation = sdk.portalResults.pinSource();
+  const pinGate = useCreateGate("pin", "Needs pin create");
   // #1076: the palette's Recent.
   useRecordRecentVisit("curated_view", viewResult.data?.curatedView);
   // #1115: the view's tags, as a metadata row with an Edit dialog.
@@ -339,6 +343,21 @@ export const CuratedViewDetail: React.FC = () => {
     });
   };
 
+  const handlePin = () => {
+    pinMutation.mutate(
+      { curatedViewId: view.id },
+      {
+        invalidate: [queryKeys.portalResults.root],
+        toast: { error: "Couldn't pin this view." },
+        onSuccess: ({ portalResult }) =>
+          navigate({
+            to: "/portal-results/$portalResultId",
+            params: { portalResultId: portalResult.id },
+          }),
+      }
+    );
+  };
+
   const handleSort = (column: string) => {
     if (pagination.sortBy === column) {
       pagination.toggleSortOrder();
@@ -366,6 +385,9 @@ export const CuratedViewDetail: React.FC = () => {
         onEdit={() => setEditOpen(true)}
         onDelete={() => setDeleteOpen(true)}
         onNavigate={(href) => navigate({ to: href })}
+        pinGate={pinGate}
+        onPin={handlePin}
+        pinPending={pinMutation.isPending}
         titleAction={
           <FavoriteToggle
             target={{ type: "curated_view", id: view.id }}
