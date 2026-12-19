@@ -203,3 +203,30 @@ export function fiscalYearChoices(
   ];
   return { choices, followerCount: followers.length };
 }
+
+/** How a set's period lengths read: whole months for a set of months, days
+ *  (as weeks when they divide evenly) for everything else. */
+export type PeriodLengthUnit = "months" | "days";
+
+/** A period's length (#1350): "3 months", "4 weeks", "14 days". Dates are
+ *  `YYYY-MM-DD` and inclusive. */
+export function formatPeriodLength(
+  start: string,
+  end: string,
+  unit: PeriodLengthUnit
+): string {
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  const from = Date.UTC(sy, sm - 1, sd);
+  const after = Date.UTC(ey, em - 1, ed + 1);
+  const plural = (n: number, word: string) =>
+    `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
+  if (unit === "months") {
+    const next = new Date(after);
+    const months =
+      (next.getUTCFullYear() - sy) * 12 + (next.getUTCMonth() - (sm - 1));
+    if (next.getUTCDate() === sd && months > 0) return plural(months, "month");
+  }
+  const days = Math.round((after - from) / 86_400_000);
+  return days % 7 === 0 ? plural(days / 7, "week") : plural(days, "day");
+}

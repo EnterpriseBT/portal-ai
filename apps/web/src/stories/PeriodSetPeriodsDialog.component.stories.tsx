@@ -9,6 +9,7 @@ import {
   FEB_CONTEXT,
   FISCAL_QUARTERS,
   GOAL_WINDOW,
+  PREVIEW_DATE,
   SPRINTS,
 } from "./period-sets-fixtures";
 
@@ -37,6 +38,8 @@ const meta = {
     year: 2025,
     minYear: 1950,
     maxYear: 2149,
+    today: PREVIEW_DATE,
+    lengthUnit: "months",
     periods: inYear(QUARTER_PERIODS, 2025),
     isLoading: false,
     error: null,
@@ -48,8 +51,14 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Quarters following a Feb-1 fiscal year: 2025 overlaps FY2025 Q4 to FY2026 Q4. */
+/** Quarters following a Feb-1 fiscal year: 2025 overlaps FY2025 Q4 to
+ *  FY2026 Q4, and the quarter containing today is marked Current. */
 export const FiscalQuarters: Story = {};
+
+/** Stepped away from today's year: This year returns to it. */
+export const AnotherYear: Story = {
+  args: { year: 2031, periods: inYear(QUARTER_PERIODS, 2031) },
+};
 
 /** Two-week sprints, numbered continuously across the year boundary. */
 export const Sprints: Story = {
@@ -57,6 +66,7 @@ export const Sprints: Story = {
     setName: SPRINTS.name,
     description: describePeriodSet(SPRINTS.definition),
     minYear: 2025,
+    lengthUnit: "days",
     periods: inYear(SPRINT_PERIODS, 2025),
   },
 };
@@ -68,6 +78,7 @@ export const GoalWindow: Story = {
     description: describePeriodSet(GOAL_WINDOW.definition),
     minYear: 2025,
     maxYear: 2025,
+    lengthUnit: "days",
     periods:
       GOAL_WINDOW.definition.kind === "listed"
         ? GOAL_WINDOW.definition.periods

@@ -2,6 +2,7 @@ import type { PeriodSetSummary } from "@portalai/core/contracts";
 
 import {
   fiscalYearChoices,
+  formatPeriodLength,
   formatPeriodSpan,
   periodSetReferrerHref,
 } from "../utils/period-set-display.util";
@@ -124,5 +125,33 @@ describe("period set display (#1350)", () => {
         lastEnd: "2025-09-14",
       })
     ).toBe("1 period · 15 Mar – 14 Sep 2025");
+  });
+
+  it("gives a period's length in months, weeks or days", () => {
+    expect(formatPeriodLength("2025-02-01", "2025-04-30", "months")).toBe(
+      "3 months"
+    );
+    expect(formatPeriodLength("2025-03-15", "2025-09-14", "months")).toBe(
+      "6 months"
+    );
+    expect(formatPeriodLength("2025-01-01", "2025-12-31", "months")).toBe(
+      "12 months"
+    );
+    // A month set's odd period falls back to days.
+    expect(formatPeriodLength("2025-03-15", "2025-03-31", "months")).toBe(
+      "17 days"
+    );
+    expect(formatPeriodLength("2025-02-02", "2025-03-01", "days")).toBe(
+      "4 weeks"
+    );
+    expect(formatPeriodLength("2025-01-08", "2025-01-21", "days")).toBe(
+      "2 weeks"
+    );
+    expect(formatPeriodLength("2025-03-15", "2025-09-14", "days")).toBe(
+      "184 days"
+    );
+    expect(formatPeriodLength("2025-06-01", "2025-06-01", "days")).toBe(
+      "1 day"
+    );
   });
 });

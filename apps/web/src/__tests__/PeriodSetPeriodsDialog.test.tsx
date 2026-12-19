@@ -13,6 +13,8 @@ const props = {
   year: 2025,
   minYear: 1950,
   maxYear: 2149,
+  today: "2025-06-01",
+  lengthUnit: "months" as const,
   periods: [
     { name: "FY2026 Q1", start: "2025-02-01", end: "2025-04-30" },
     { name: "FY2026 Q2", start: "2025-05-01", end: "2025-07-31" },
@@ -27,7 +29,7 @@ describe("PeriodSetPeriodsDialogUI (#1350)", () => {
   const user = userEvent.setup();
   beforeEach(() => jest.clearAllMocks());
 
-  it("lists the year's periods, with no axe violations", async () => {
+  it("lists the year's periods with their lengths, marking today's, with no axe violations", async () => {
     render(<PeriodSetPeriodsDialogUI {...props} />);
     const dialog = await screen.findByRole("dialog", {
       name: "Quarters periods",
@@ -35,10 +37,31 @@ describe("PeriodSetPeriodsDialogUI (#1350)", () => {
     const table = within(dialog).getByRole("table", {
       name: "Quarters periods in 2025",
     });
-    expect(within(table).getByText("FY2026 Q1")).toBeInTheDocument();
-    expect(within(table).getByText("1 Feb 2025")).toBeInTheDocument();
-    expect(within(table).getByText("30 Apr 2025")).toBeInTheDocument();
+    const q1 = within(table).getByText("FY2026 Q1").closest("tr")!;
+    expect(q1).toHaveTextContent("1 Feb 2025");
+    expect(q1).toHaveTextContent("30 Apr 2025");
+    expect(q1).toHaveTextContent("3 months");
+    expect(within(q1).queryByText("Current")).toBeNull();
+    const q2 = within(table).getByText("FY2026 Q2").closest("tr")!;
+    expect(within(q2).getByText("Current")).toBeInTheDocument();
     await expectNoAxeViolations(dialog);
+  });
+
+  it("announces what the year holds", async () => {
+    const { rerender } = render(<PeriodSetPeriodsDialogUI {...props} />);
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "2 periods overlap 2025"
+    );
+    rerender(
+      <PeriodSetPeriodsDialogUI
+        {...props}
+        year={2026}
+        periods={[props.periods[0]]}
+      />
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "1 period overlaps 2026"
+    );
   });
 
   it("does not render when closed", () => {
@@ -56,6 +79,15 @@ describe("PeriodSetPeriodsDialogUI (#1350)", () => {
     expect(props.onYearChange).toHaveBeenNthCalledWith(2, 2026);
     await user.click(screen.getByRole("button", { name: "Close" }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns to this year from another, and offers it only away from it", async () => {
+    const { rerender } = render(<PeriodSetPeriodsDialogUI {...props} />);
+    await screen.findByRole("dialog");
+    expect(screen.queryByRole("button", { name: "This year" })).toBeNull();
+    rerender(<PeriodSetPeriodsDialogUI {...props} year={2140} />);
+    await user.click(screen.getByRole("button", { name: "This year" }));
+    expect(props.onYearChange).toHaveBeenCalledWith(2025);
   });
 
   it("stops at the years the set has periods in", async () => {
@@ -76,14 +108,19 @@ describe("PeriodSetPeriodsDialogUI (#1350)", () => {
 
   it("says when a year has no periods", async () => {
     render(<PeriodSetPeriodsDialogUI {...props} periods={[]} />);
-    expect(await screen.findByText("No periods in 2025.")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "No periods in 2025."
+    );
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   it("shows loading and an error, with no axe violations", async () => {
     const { rerender } = render(
       <PeriodSetPeriodsDialogUI {...props} isLoading periods={[]} />
     );
-    expect(await screen.findByLabelText("Loading periods")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Loading periods in 2025"
+    );
     rerender(
       <PeriodSetPeriodsDialogUI
         {...props}

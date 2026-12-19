@@ -1,9 +1,10 @@
 import React from "react";
+import Chip from "@mui/material/Chip";
 
 import {
   Button,
-  CircularProgress,
   DataTable,
+  GatedButton,
   GatedIconButton,
   IconName,
   Modal,
@@ -14,7 +15,11 @@ import {
   type DataTableColumn,
 } from "@portalai/core/ui";
 
-import { formatPeriodDate } from "../utils/period-set-display.util";
+import {
+  formatPeriodDate,
+  formatPeriodLength,
+  type PeriodLengthUnit,
+} from "../utils/period-set-display.util";
 
 export interface PeriodSetPeriodsDialogUIProps {
   open: boolean;
@@ -26,6 +31,11 @@ export interface PeriodSetPeriodsDialogUIProps {
   /** The years the set has periods in. */
   minYear: number;
   maxYear: number;
+  /** Today in the organization's timezone, `YYYY-MM-DD`: its period is
+   *  marked Current, and This year returns to its year. */
+  today: string;
+  /** How lengths read: months for a set of months, days or weeks otherwise. */
+  lengthUnit: PeriodLengthUnit;
   periods: { name: string; start: string; end: string }[];
   isLoading: boolean;
   error: string | null;
@@ -33,16 +43,13 @@ export interface PeriodSetPeriodsDialogUIProps {
   onClose: () => void;
 }
 
-const COLUMNS: DataTableColumn[] = [
-  { key: "name", label: "Period" },
-  { key: "start", label: "Starts" },
-  { key: "end", label: "Ends" },
-];
+const ALLOW: ActionGate = { kind: "allow" };
 
 /**
  * A period set's dated periods (#1350), one calendar year at a time: every
  * period that overlaps the year, so a fiscal year starting in February shows
- * in both of the calendar years it spans.
+ * in both of the calendar years it spans. The period containing today is
+ * marked, and each period says how long it is.
  */
 export const PeriodSetPeriodsDialogUI: React.FC<
   PeriodSetPeriodsDialogUIProps
@@ -53,26 +60,57 @@ export const PeriodSetPeriodsDialogUI: React.FC<
   year,
   minYear,
   maxYear,
+  today,
+  lengthUnit,
   periods,
   isLoading,
   error,
   onYearChange,
   onClose,
 }) => {
+  const thisYear = Number(today.slice(0, 4));
   const previousGate: ActionGate =
     year <= minYear
       ? { kind: "disable", reason: `No periods before ${minYear}` }
-      : { kind: "allow" };
+      : ALLOW;
   const nextGate: ActionGate =
     year >= maxYear
       ? { kind: "disable", reason: `No periods after ${maxYear}` }
-      : { kind: "allow" };
+      : ALLOW;
+  const showThisYear =
+    year !== thisYear && thisYear >= minYear && thisYear <= maxYear;
+
+  const columns: DataTableColumn[] = [
+    {
+      key: "name",
+      label: "Period",
+      render: (value, row) => (
+        <Stack direction="row" spacing={1} alignItems="center">
+          <span>{String(value)}</span>
+          {row.current ? (
+            <Chip
+              label="Current"
+              size="small"
+              color="primary"
+              variant="outlined"
+            />
+          ) : null}
+        </Stack>
+      ),
+    },
+    { key: "start", label: "Starts" },
+    { key: "end", label: "Ends" },
+    { key: "length", label: "Length" },
+  ];
   const rows = periods.map((p) => ({
     id: `${p.start}-${p.name}`,
     name: p.name,
     start: formatPeriodDate(p.start),
     end: formatPeriodDate(p.end),
+    length: formatPeriodLength(p.start, p.end, lengthUnit),
+    current: p.start <= today && today <= p.end,
   }));
+  const count = periods.length;
 
   return (
     <Modal
@@ -107,21 +145,38 @@ export const PeriodSetPeriodsDialogUI: React.FC<
             onClick={() => onYearChange(year + 1)}
             icon={IconName.KeyboardArrowRight}
           />
+          {showThisYear ? (
+            <GatedButton
+              type="button"
+              size="small"
+              gate={ALLOW}
+              onClick={() => onYearChange(thisYear)}
+            >
+              This year
+            </GatedButton>
+          ) : null}
         </Stack>
         {error ? (
           <StatusMessage variant="error" message={error} />
-        ) : isLoading ? (
-          <Stack alignItems="center">
-            <CircularProgress aria-label="Loading periods" />
-          </Stack>
         ) : (
-          <DataTable
-            label={`${setName} periods in ${year}`}
-            columns={COLUMNS}
-            rows={rows}
-            emptyMessage={`No periods in ${year}.`}
+          <StatusMessage
+            loading={isLoading}
+            message={
+              isLoading
+                ? `Loading periods in ${year}…`
+                : count === 0
+                  ? `No periods in ${year}.`
+                  : `${count} ${count === 1 ? "period overlaps" : "periods overlap"} ${year}`
+            }
           />
         )}
+        {!error && !isLoading && count > 0 ? (
+          <DataTable
+            label={`${setName} periods in ${year}`}
+            columns={columns}
+            rows={rows}
+          />
+        ) : null}
       </Stack>
     </Modal>
   );
