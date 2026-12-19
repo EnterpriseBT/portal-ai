@@ -119,6 +119,11 @@ export interface EntityDetailViewUIProps {
    */
   createViewGate?: ActionGate;
   onOpenCreateView?: () => void;
+  /** #1389: Pin the entity, gated on creating pins (it only reads, so no
+   *  job lock or write flag applies). No `onPin` = no Pin action. */
+  pinGate?: ActionGate;
+  onPin?: () => void;
+  isPinning?: boolean;
   /** Whether the connector instance has write capability. */
   isWriteEnabled?: boolean;
   /** #1276: the install offers the connector's type. Omitted = yes. */
@@ -191,6 +196,9 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   tagsItem,
   createViewGate,
   onOpenCreateView,
+  pinGate,
+  onPin,
+  isPinning = false,
   isWriteEnabled,
   isTypeActive = true,
   onDelete,
@@ -360,6 +368,12 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
           deleteGate={gates.delete}
           createViewGate={createViewGate}
           onOpenCreateView={onOpenCreateView}
+          pinGate={
+            isPinning && pinGate?.kind === "allow"
+              ? { kind: "disable", reason: "Pinning…" }
+              : pinGate
+          }
+          onPin={onPin}
           onOpenEditDialog={onOpenEditDialog}
           onOpenDeleteDialog={onOpenDeleteDialog}
           onNavigate={(href) => navigate({ to: href })}
@@ -695,6 +709,23 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
     "curated_view",
     "Ask for access to create views"
   );
+  // #1389: pin the entity, then open the pin.
+  const pinGate = useCreateGate("pin", "Needs pin create");
+  const pinMutation = sdk.portalResults.pinSource();
+  const handlePin = () => {
+    pinMutation.mutate(
+      { connectorEntityId: entityId },
+      {
+        invalidate: [queryKeys.portalResults.root],
+        toast: { error: "Couldn't pin this entity." },
+        onSuccess: ({ portalResult }) =>
+          navigate({
+            to: "/portal-results/$portalResultId",
+            params: { portalResultId: portalResult.id },
+          }),
+      }
+    );
+  };
 
   const entityResult = sdk.connectorEntities.get(entityId);
   // #1076: the palette's Recent.
@@ -992,6 +1023,9 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
               onBulkDialogChange={() => bulk.reset()}
               createViewGate={createViewGate}
               onOpenCreateView={() => setCreateViewOpen(true)}
+              pinGate={pinGate}
+              onPin={handlePin}
+              isPinning={pinMutation.isPending}
             />
             <TagsDialogUI {...entityTags.dialogProps(entity.label)} />
             <CuratedViewEditorDialog

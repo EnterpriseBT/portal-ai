@@ -620,6 +620,46 @@ describe("EntityDetailViewUI — Create view (#1368)", () => {
   });
 });
 
+describe("EntityDetailViewUI — Pin (#1389)", () => {
+  beforeEach(() => {
+    mockRecordsList.mockReturnValue(emptyRecordsList);
+    mockRecordsCount.mockReturnValue(emptyQueryResult);
+    mockFieldMappingsValidate.mockReturnValue(emptyQueryResult);
+  });
+
+  it("offers Pin in the page's actions and pins the entity", async () => {
+    const onPin = jest.fn();
+    render(
+      <EntityDetailViewUI
+        entity={stubEntity}
+        pinGate={{ kind: "allow" }}
+        onPin={onPin}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^pin$/i })
+    );
+    expect(onPin).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads as pinning while the pin is created", async () => {
+    const onPin = jest.fn();
+    render(
+      <EntityDetailViewUI
+        entity={stubEntity}
+        pinGate={{ kind: "allow" }}
+        onPin={onPin}
+        isPinning
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "More actions" }));
+    const item = await screen.findByRole("menuitem", { name: /^pin/i });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).toHaveAccessibleDescription(/pinning/i);
+  });
+});
+
 describe("EntityDetailViewUI — bulk actions (#1304)", () => {
   const manyRecords = {
     ...stubRecordsList,

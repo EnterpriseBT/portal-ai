@@ -15,6 +15,8 @@ const makePinnedResult = (
   id: "result-1",
   organizationId: "org-1",
   stationId: "station-1",
+  curatedViewId: null,
+  connectorEntityId: null,
   portalId: "portal-1",
   messageId: null,
   blockIndex: null,
@@ -166,6 +168,47 @@ describe("PinnedResultCardUI", () => {
       />
     );
     expect(screen.queryByTestId("pinned-result-definer")).toBeNull();
+  });
+
+  // #1389: a pin of a view or an entity names its source to every reader.
+  it("names a view or entity pin's source, or that it was deleted", () => {
+    const { unmount } = render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          sourceKind: "curated_view",
+          sourceName: "Big deals",
+          sourceDeleted: false,
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-source")).toHaveTextContent(
+      "from Big deals"
+    );
+    unmount();
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({
+          sourceKind: "connector_entity",
+          sourceName: "Deals",
+          sourceDeleted: true,
+        })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("pinned-result-source")).toHaveTextContent(
+      "Entity deleted"
+    );
+  });
+
+  it("names no source on a pin of a portal result", () => {
+    render(
+      <PinnedResultCardUI
+        result={makePinnedResult({ sourceKind: "station", sourceName: null })}
+        onUnpin={jest.fn()}
+      />
+    );
+    expect(screen.queryByTestId("pinned-result-source")).toBeNull();
   });
 
   it("should render portal name when portalName is provided", () => {

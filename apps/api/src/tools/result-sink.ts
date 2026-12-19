@@ -77,7 +77,9 @@ export type SqlDelivery =
  */
 export async function resolveSqlDelivery(
   opts: { sql: string; inlineThreshold?: number },
-  ctx: ResultSinkContext
+  /** #1389: `stationId` is null for a pin of a view or an entity, whose
+   *  execution's session names its source. */
+  ctx: Omit<ResultSinkContext, "stationId"> & { stationId: string | null }
 ): Promise<SqlDelivery> {
   const result = await AnalyticsService.sqlQuery({
     sql: opts.sql,

@@ -9,6 +9,7 @@ import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js
 import {
   PortalSqlService,
   userPrincipal,
+  stationScope,
 } from "../services/portal-sql.service.js";
 import {
   StationDiagnosticsService,
@@ -330,7 +331,7 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           sections.has("entityGroups");
         const viewResolution = needsViewScope
           ? await PortalSqlService.resolveGrantedViewColumns(
-              stationId,
+              stationScope(stationId),
               organizationId,
               userPrincipal(userId)
             )

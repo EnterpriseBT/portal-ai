@@ -7,6 +7,7 @@ import { StationAttachmentService } from "../../services/station-attachment.serv
 import {
   PortalSqlService,
   userPrincipal,
+  stationScope,
 } from "../../services/portal-sql.service.js";
 import type { PermissionContext } from "../../services/permission.service.js";
 import { AGENT_AUDIT } from "../rbac/rbac-tool.util.js";
@@ -140,7 +141,7 @@ async function reportSessionViews(
   requestedIds: string[]
 ): Promise<AttachedViewReport[]> {
   const { views } = await PortalSqlService.resolveGrantedViewColumns(
-    stationId,
+    stationScope(stationId),
     ctx.organizationId,
     userPrincipal(ctx.userId)
   );

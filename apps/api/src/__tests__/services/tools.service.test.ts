@@ -602,7 +602,7 @@ describe("buildAnalyticsTools()", () => {
     const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
     expect(tools.resolve_identity).toBeDefined();
     expect(mockResolveGrantedViewColumns).toHaveBeenCalledWith(
-      STATION_ID,
+      { kind: "station", stationId: STATION_ID },
       ORG_ID,
       { type: "user", userId: "user-001" }
     );

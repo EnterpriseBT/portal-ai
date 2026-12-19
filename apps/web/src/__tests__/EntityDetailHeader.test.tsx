@@ -69,6 +69,54 @@ describe("EntityDetailHeaderUI", () => {
     expect(onOpenDeleteDialog).toHaveBeenCalledTimes(1);
   });
 
+  describe("Pin (#1389)", () => {
+    it("offers Pin and pins the entity", async () => {
+      const onPin = jest.fn();
+      render(
+        <EntityDetailHeaderUI
+          {...baseProps}
+          pinGate={{ kind: "allow" }}
+          onPin={onPin}
+        />
+      );
+      await openMenu();
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: /^pin$/i })
+      );
+      expect(onPin).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows Pin disabled with the access it needs", async () => {
+      const onPin = jest.fn();
+      render(
+        <EntityDetailHeaderUI
+          {...baseProps}
+          pinGate={{ kind: "disable", reason: "Needs pin create" }}
+          onPin={onPin}
+        />
+      );
+      await openMenu();
+      const item = await screen.findByRole("menuitem", { name: /^pin/i });
+      expect(item).toHaveAttribute("aria-disabled", "true");
+      expect(item).toHaveAccessibleDescription(/needs pin create/i);
+      await userEvent.click(item);
+      expect(onPin).not.toHaveBeenCalled();
+    });
+
+    it("leaves Pin out when the caller can't have it", async () => {
+      render(
+        <EntityDetailHeaderUI
+          {...baseProps}
+          pinGate={{ kind: "hide" }}
+          onPin={jest.fn()}
+        />
+      );
+      await openMenu();
+      await screen.findByRole("menuitem", { name: /delete/i });
+      expect(screen.queryByRole("menuitem", { name: /^pin/i })).toBeNull();
+    });
+  });
+
   describe("Create view (#1368)", () => {
     it("offers Create view before Delete and opens it", async () => {
       const onOpenCreateView = jest.fn();

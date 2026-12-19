@@ -523,6 +523,12 @@ export enum ApiCode {
   /** #1248: a viewer's choice of view for a pin source that isn't one of
    *  their candidates (readable, projecting every column the pin uses). */
   PORTAL_RESULT_SOURCE_INVALID = "PORTAL_RESULT_SOURCE_INVALID",
+  /**
+   * #1389: the view or entity a pin was made from was deleted. Shown to every
+   * reader of the pin: a pin's source is named to them anyway, and its
+   * deletion reveals no record data.
+   */
+  PORTAL_RESULT_SOURCE_DELETED = "PORTAL_RESULT_SOURCE_DELETED",
   /** #1248: viewer sources asked of a pin that doesn't run as each viewer. */
   PORTAL_RESULT_NOT_VIEWER_MODE = "PORTAL_RESULT_NOT_VIEWER_MODE",
   /** #1248: the body of a viewer source choice failed its schema. */
@@ -1183,6 +1189,8 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
   [ApiCode.PORTAL_TURN_CANCEL_UNAVAILABLE]: "Try cancelling again in a moment.",
   [ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE]:
     "Re-run the prompt and pin the new result.",
+  [ApiCode.PORTAL_RESULT_SOURCE_DELETED]:
+    "Delete this pin, or pin the view or entity again if it's re-created.",
   [ApiCode.PORTAL_RESULT_DEFINER_ACCESS_LOST]:
     "Re-run the prompt and pin the result again with someone who can see this data, or restore their access.",
   [ApiCode.PORTAL_RESULT_SOURCES_UNRESOLVED]:

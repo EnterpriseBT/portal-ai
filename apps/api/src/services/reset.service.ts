@@ -131,6 +131,14 @@ export class ResetService {
         .returning({ id: pinViewerSources.id });
       logger.info(`Deleted ${deletedViewerSources.length} pin viewer sources`);
 
+      // #1389: a pin may point at a curated view or an entity, both
+      // hard-deleted below, so pins go before them.
+      const deletedPortalResults = await tx
+        .delete(portalResults)
+        .where(eq(portalResults.organizationId, organizationId))
+        .returning({ id: portalResults.id });
+      logger.info(`Deleted ${deletedPortalResults.length} portal results`);
+
       // #802: curated views hold FKs to field mappings, stations and
       // entities, all hard-deleted below — clear the view tables first,
       // children before the view. #1171: drop the grants of every shareable
@@ -183,12 +191,6 @@ export class ResetService {
         .where(eq(fieldMappings.organizationId, organizationId))
         .returning({ id: fieldMappings.id });
       logger.info(`Deleted ${deletedFieldMappings.length} field mappings`);
-
-      const deletedPortalResults = await tx
-        .delete(portalResults)
-        .where(eq(portalResults.organizationId, organizationId))
-        .returning({ id: portalResults.id });
-      logger.info(`Deleted ${deletedPortalResults.length} portal results`);
 
       const deletedPortalMessages = await tx
         .delete(portalMessages)

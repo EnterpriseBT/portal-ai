@@ -78,3 +78,39 @@ export const Saving: Story = {
     ],
   },
 };
+
+// ── #1389: a pin of a view or an entity, as each viewer ──────────────────
+
+const base = (
+  entityReadable: boolean,
+  views: Array<{ id: string; label: string }>,
+  effectiveViewId: string | null
+) => ({
+  key: "source",
+  entityLabel: "Invoices",
+  connectorEntityId: "e-invoices",
+  entityReadable,
+  views,
+  chosenViewId: effectiveViewId,
+  effectiveViewId,
+});
+
+/** A pinned view, a reader who reads all invoices: "All of Invoices" first,
+ *  then their views. */
+export const SourceEntityOrView: Story = {
+  args: {
+    sources: [base(true, [{ id: "v-w", label: "West invoices" }], null)],
+  },
+};
+
+/** A rep who reads only their region's view. */
+export const SourceOneView: Story = {
+  args: {
+    sources: [base(false, [{ id: "v-w", label: "West invoices" }], "v-w")],
+  },
+};
+
+/** A reader with no qualifying base: the pin is empty for them. */
+export const SourceNoAccess: Story = {
+  args: { sources: [base(false, [], null)] },
+};

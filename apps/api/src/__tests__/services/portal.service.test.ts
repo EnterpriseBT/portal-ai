@@ -143,6 +143,8 @@ jest.unstable_mockModule("../../utils/resolve-capabilities.util.js", () => ({
 // curated views via PortalSqlService.resolveGrantedViewColumns.
 const mockResolveGrantedViewColumns = jest.fn<() => Promise<unknown>>();
 jest.unstable_mockModule("../../services/portal-sql.service.js", () => ({
+  stationScope: (stationId: string) => ({ kind: "station", stationId }),
+  SOURCE_VIEW_KEY: "source",
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: (p: {
     type: string;

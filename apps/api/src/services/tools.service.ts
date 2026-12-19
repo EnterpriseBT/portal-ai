@@ -34,7 +34,11 @@ import { wrapWithHandleAccessGate } from "./handle-access-gate.service.js";
 import { wrapWithPermissionGate } from "./permission-gate.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
-import { PortalSqlService, userPrincipal } from "./portal-sql.service.js";
+import {
+  PortalSqlService,
+  userPrincipal,
+  stationScope,
+} from "./portal-sql.service.js";
 import type { CostHint, OrgRole } from "@portalai/core/models";
 
 // Tool classes
@@ -679,7 +683,7 @@ export class ToolService {
       if (stationData.entityGroups.length > 0) {
         try {
           const { views } = await PortalSqlService.resolveGrantedViewColumns(
-            stationId,
+            stationScope(stationId),
             organizationId,
             userPrincipal(userId)
           );

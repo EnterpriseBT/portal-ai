@@ -473,6 +473,25 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     ],
   },
   {
+    question: "How do I pin a saved view or an entity?",
+    answer:
+      "Open the view or the entity and choose Pin from its actions menu. The pin is named after it and opens straight away; rename it there if you like. It needs permission to create pins and access to the view or entity. A pinned view or entity shows its current rows, as its data access reads them (yours, by default), and follows the view's filter if it changes. Set it to each viewer and everyone sees the pinned view's rows among the ones they can read themselves: through the whole entity if they can read it, or one of their own views of it. A view of theirs is offered only if it has every column the pinned view's filter uses, so with none, the pin shows them nothing. If the view or entity is deleted, the pin stays and says so, so you can rename or delete it.",
+    category: FAQCategory.Analytics,
+    relatedGlossaryTerms: [
+      "Pinned Result",
+      "Curated View",
+      "Data Access",
+      "Each Viewer",
+    ],
+    aliases: [
+      "pin a view",
+      "pin a table",
+      "pin an entity",
+      "save a view to the dashboard",
+      "pin without the assistant",
+    ],
+  },
+  {
     question: "What's the difference between a portal and a portal result?",
     answer:
       "A portal is the whole chat session — the conversation, the messages, the context. A portal result is a single piece of structured output (a chart, a table, a text block) produced by the assistant inside one of the messages. You pin portal results, not portals.",

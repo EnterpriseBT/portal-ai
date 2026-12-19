@@ -20,6 +20,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
 import ShareIcon from "@mui/icons-material/IosShare";
 import PushPinIcon from "@mui/icons-material/PushPin";
+import Link from "@mui/material/Link";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -41,6 +42,12 @@ import { ShareDialog } from "../components/ShareDialog.component";
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
+import {
+  pinSourceLine,
+  withSourceRefusal,
+  pinSourceText,
+  type PinSourceLine,
+} from "../utils/pin-source.util";
 import { PinnedResultContentUI } from "../components/PinnedResultContent.component";
 import { TileErrorBoundary } from "../components/TileErrorBoundary.component";
 import { useToast } from "../utils/toast.context";
@@ -101,6 +108,9 @@ export interface PinnedResultDetailUIProps {
   tagsItem?: MetadataItem;
   /** #1072: the control beside the pin's name (its favorite star). */
   titleAction?: React.ReactNode;
+  /** #1389: a pin of a view or an entity: its source. Null for a pin of a
+   *  portal result. */
+  source?: PinSourceLine | null;
 }
 
 export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
@@ -123,6 +133,7 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   dataRefusalMessage = null,
   tagsItem,
   titleAction,
+  source = null,
 }) => {
   // Naming the definer beside an unavailable pin would say whose access
   // ended. A deleted group's chip names no one, and says why there's no data.
@@ -247,9 +258,26 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
               },
               // Portal/station delete detaches pins (tombstone copy) — say
               // so instead of silently dropping the source link (#312).
-              ...(result.portalId == null
-                ? [{ label: "Source", value: "Portal deleted" }]
-                : []),
+              ...(source
+                ? [
+                    {
+                      label: "Source",
+                      value: source.href ? (
+                        <Link
+                          component={RouterLink}
+                          href={source.href}
+                          data-testid="pin-source-link"
+                        >
+                          {source.name}
+                        </Link>
+                      ) : (
+                        pinSourceText(source)
+                      ),
+                    },
+                  ]
+                : result.portalId == null
+                  ? [{ label: "Source", value: "Portal deleted" }]
+                  : []),
               // #640/#1248: whose access the pin's data runs with.
               ...(showAccess && access
                 ? [
@@ -468,6 +496,13 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               onUnpin={handleUnpin}
               removing={removeMutation.isPending}
               canOpenPortal={payload?.portalResult.portalReadable ?? false}
+              source={
+                payload
+                  ? pinSourceLine(
+                      withSourceRefusal(payload.portalResult, dataRefusal)
+                    )
+                  : null
+              }
               onNavigate={handleNavigate}
               access={access}
               canChangeAccess={canChangeAccess}

@@ -15,12 +15,14 @@ const idleDataQuery = () => ({
   error: null as { code: string; message: string } | null,
   isFetching: false,
   dataUpdatedAt: 0,
+  errorUpdatedAt: 0,
   refetch: jest.fn(),
 });
 let currentDataQuery = idleDataQuery();
 let renamePending = false;
 
 const mockGranteeSearch = jest.fn(async () => ({ options: [] }));
+const mockSourcesRefetch = jest.fn();
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -73,6 +75,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
         },
         isLoading: false,
         error: null,
+        refetch: mockSourcesRefetch,
       }),
       chooseViewerSource: () => ({ mutate: jest.fn(), reset: jest.fn() }),
       previewDefiner: () => ({
@@ -151,6 +154,8 @@ const makePinnedResult = (
   id: "result-1",
   organizationId: "org-1",
   stationId: "station-1",
+  curatedViewId: null,
+  connectorEntityId: null,
   portalId: "portal-1",
   messageId: null,
   blockIndex: null,
@@ -514,6 +519,97 @@ describe("PinnedResultDetailUI", () => {
     expect(onDeleteClick).not.toHaveBeenCalled();
   });
 
+  describe("a pin of a view or an entity (#1389)", () => {
+    const viewPin = makePinnedResult({
+      stationId: null,
+      portalId: null,
+      curatedViewId: "cv-1",
+      type: "data-table",
+      content: {},
+    });
+    const sourceProps = {
+      ...defaultProps,
+      result: viewPin,
+    };
+
+    it("links its source for a reader who can open it", async () => {
+      const { container } = render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: "/views/cv-1",
+          }}
+        />
+      );
+      const link = screen.getByTestId("pin-source-link");
+      expect(link).toHaveTextContent("Big deals");
+      expect(link).toHaveAttribute("href", "/views/cv-1");
+      expect(screen.queryByText("Portal deleted")).toBeNull();
+      await expectNoAxeViolations(container);
+    });
+
+    it("names its source as text for a reader who can't open it", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: null,
+          }}
+        />
+      );
+      expect(screen.getByText("Big deals")).toBeInTheDocument();
+      expect(screen.queryByTestId("pin-source-link")).toBeNull();
+    });
+
+    it("says its source was deleted", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "connector_entity",
+            name: "Deals",
+            deleted: true,
+            href: null,
+          }}
+        />
+      );
+      expect(screen.getByText("Entity deleted")).toBeInTheDocument();
+    });
+
+    it("offers no Open Portal", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: "/views/cv-1",
+          }}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
+      expect(
+        screen.queryByRole("menuitem", { name: "Open Portal" })
+      ).toBeNull();
+    });
+
+    it("shows the deleted-source notice in place of its data", () => {
+      render(
+        <PinnedResultDetailUI {...sourceProps} dataRefusal="source-deleted" />
+      );
+      expect(screen.getByTestId("pinned-source-deleted")).toHaveTextContent(
+        "This pin's source was deleted."
+      );
+    });
+  });
+
   // #1139: "Open Portal" with the portal icon, like every way to continue a
   // portal, and a link, since it changes the route.
   it("should render Open Portal in actions menu when portalId is present", () => {
@@ -761,6 +857,47 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     const label = await screen.findByTestId("pin-access-label");
     expect(label).toHaveTextContent("A deleted group (no data)");
     expect(label).not.toHaveTextContent("Finance analysts");
+  });
+
+  it("drops the source link when the data learns the view was deleted before the pin does (#1389)", async () => {
+    // The pin was read while its view lived; the data read came after.
+    currentGetQuery = sharedPin(false, {
+      curatedViewId: "cv-1",
+      sourceName: "Big deals",
+      sourceDeleted: false,
+      sourceReadable: true,
+    });
+    currentDataQuery = {
+      ...idleDataQuery(),
+      error: { code: "PORTAL_RESULT_SOURCE_DELETED", message: "x" },
+    };
+    renderView();
+    expect(await screen.findByText("View deleted")).toBeInTheDocument();
+    expect(screen.queryByTestId("pin-source-link")).toBeNull();
+  });
+
+  it("re-reads the reader's sources when the pin's data answers again (#1389)", async () => {
+    // A share revoked between reads: Refresh re-reads the data, and the
+    // picker must not keep naming the view the reader lost.
+    currentGetQuery = sharedPin(true, { mode: "viewer", definer: undefined });
+    const tree = () => (
+      <ToastContext.Provider value={mockToast}>
+        <PinnedResultDetailView portalResultId="result-live-1" />
+      </ToastContext.Provider>
+    );
+    const { rerender } = render(tree(), { queryClient: new QueryClient() });
+    await screen.findByTestId("viewer-source-deals");
+    expect(mockSourcesRefetch).not.toHaveBeenCalled();
+    currentDataQuery = { ...idleDataQuery(), dataUpdatedAt: 2 };
+    rerender(tree());
+    await waitFor(() => expect(mockSourcesRefetch).toHaveBeenCalledTimes(1));
+    currentDataQuery = {
+      ...idleDataQuery(),
+      dataUpdatedAt: 2,
+      errorUpdatedAt: 3,
+    };
+    rerender(tree());
+    await waitFor(() => expect(mockSourcesRefetch).toHaveBeenCalledTimes(2));
   });
 
   it("shows a reader the sources of a pin that runs as each viewer", async () => {

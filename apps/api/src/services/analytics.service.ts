@@ -36,6 +36,7 @@ import {
   userPrincipal,
   type SessionOptions,
   type SessionPrincipal,
+  stationScope,
 } from "./portal-sql.service.js";
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
 import { PortalSqlHandleService } from "./portal-sql-handle.service.js";
@@ -477,7 +478,8 @@ export class AnalyticsService {
    */
   static async sqlQuery(params: {
     sql: string;
-    stationId: string;
+    /** #1389: null for a pin of a view or an entity (`session.source`). */
+    stationId: string | null;
     organizationId: string;
     /** #599: the calling user — the SQL session is per-user view-scoped. */
     userId: string;
@@ -524,7 +526,7 @@ export class AnalyticsService {
     } = params;
 
     const { views } = await PortalSqlService.resolveGrantedViewColumns(
-      stationId,
+      stationScope(stationId),
       organizationId,
       userPrincipal(userId)
     );

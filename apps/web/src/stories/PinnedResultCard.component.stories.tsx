@@ -13,6 +13,8 @@ const pin = (overrides: Partial<Row>): Row => ({
   id: "result-1",
   organizationId: "org-1",
   stationId: "station-1",
+  curatedViewId: null,
+  connectorEntityId: null,
   portalId: "portal-1",
   messageId: null,
   blockIndex: null,
@@ -93,6 +95,34 @@ export const GroupDeleted: Story = {
       definerPrincipalType: "group",
       definerPrincipalId: "g-1",
       definer: { id: "g-1", displayName: "", deleted: true },
+    }),
+  },
+};
+
+/** #1389: a pin made from a saved view, naming it. */
+export const FromAView: Story = {
+  args: {
+    result: pin({
+      stationId: null,
+      portalName: null,
+      curatedViewId: "cv-1",
+      sourceKind: "curated_view",
+      sourceName: "Paid invoices",
+      sourceDeleted: false,
+    }),
+  },
+};
+
+/** #1389: a pin whose entity was deleted. */
+export const SourceDeleted: Story = {
+  args: {
+    result: pin({
+      stationId: null,
+      portalName: null,
+      connectorEntityId: "e-1",
+      sourceKind: "connector_entity",
+      sourceName: "Invoices",
+      sourceDeleted: true,
     }),
   },
 };

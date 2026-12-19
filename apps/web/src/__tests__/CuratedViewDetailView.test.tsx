@@ -274,10 +274,13 @@ describe("CuratedViewDetailUI", () => {
     expect(screen.getByText("All columns")).toBeInTheDocument();
   });
 
-  it("#688: shows Edit and Delete with write and delete", () => {
+  it("#688: shows Edit, and Delete in the menu, with write and delete", () => {
     render(<CuratedViewDetailUI {...baseProps} />);
     expect(screen.getByRole("button", { name: /edit/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /delete/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+    expect(
+      screen.getByRole("menuitem", { name: /delete/i })
+    ).toBeInTheDocument();
   });
 
   it("#688: a read-only view shows neither Edit nor Delete, so the editor is unreachable", () => {
@@ -327,5 +330,70 @@ describe("CuratedViewDetailUI", () => {
   it("renders an empty state when there are no rows", () => {
     render(<CuratedViewDetailUI {...baseProps} records={[]} />);
     expect(screen.getByText("No rows")).toBeInTheDocument();
+  });
+
+  describe("#1389: Pin", () => {
+    const openMenu = () =>
+      fireEvent.click(screen.getByRole("button", { name: "More actions" }));
+
+    it("offers Pin in the menu, before Delete, and pins the view", () => {
+      const onPin = jest.fn();
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "allow" }}
+          onPin={onPin}
+        />
+      );
+      openMenu();
+      const items = screen.getAllByRole("menuitem");
+      expect(items.map((i) => i.textContent)).toEqual(["Pin", "Delete"]);
+      fireEvent.click(items[0]!);
+      expect(onPin).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what access it needs when the caller can't create pins", () => {
+      const onPin = jest.fn();
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "disable", reason: "Needs pin create" }}
+          onPin={onPin}
+        />
+      );
+      openMenu();
+      const pin = screen.getByRole("menuitem", { name: /^pin/i });
+      expect(pin).toHaveAttribute("aria-disabled", "true");
+      expect(pin).toHaveAccessibleDescription(/needs pin create/i);
+      fireEvent.click(pin);
+      expect(onPin).not.toHaveBeenCalled();
+    });
+
+    it("reads as pinning while the pin is created", () => {
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "allow" }}
+          onPin={jest.fn()}
+          pinPending
+        />
+      );
+      openMenu();
+      expect(
+        screen.getByRole("menuitem", { name: /^pin/i })
+      ).toHaveAccessibleDescription(/pinning/i);
+    });
+
+    it("leaves Pin out when the caller can't have it", () => {
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "hide" }}
+          onPin={jest.fn()}
+        />
+      );
+      openMenu();
+      expect(screen.queryByRole("menuitem", { name: /^pin/i })).toBeNull();
+    });
   });
 });

@@ -69,3 +69,16 @@ export const ReadOnlyEntity: Story = {
     deleteGate: { kind: "hide" },
   },
 };
+
+/** #1389: Pin in the actions menu. */
+export const PinShown: Story = {
+  args: { pinGate: { kind: "allow" }, onPin: () => {} },
+};
+
+/** Can see pins but not create them: Pin disabled, naming the access. */
+export const PinDisabled: Story = {
+  args: {
+    pinGate: { kind: "disable", reason: "Needs pin create" },
+    onPin: () => {},
+  },
+};

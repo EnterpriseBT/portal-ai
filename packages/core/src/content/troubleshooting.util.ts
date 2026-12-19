@@ -487,6 +487,17 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom: "A pin says its source was deleted",
+    cause:
+      "The pin was made from a saved view or an entity, and that view or entity has been deleted. The pin keeps no copy of the data, so it has nothing to show.",
+    fix: "Delete the pin, or rename it to keep it as a note. If the view or entity is created again, open it and choose Pin to make a new pin of it.",
+    related: [
+      { surface: "faq", title: "How do I pin a saved view or an entity?" },
+      { surface: "glossary", title: "Pinned Result" },
+    ],
+    aliases: ["source deleted", "pin source missing", "pinned view deleted"],
+  },
+  {
     symptom: "I can't change whose access a pin runs with",
     cause:
       "Setting a person's or a group's access needs permission to publish the pin, and setting each viewer needs permission to edit it; without either, the pin has no Data access action. A group must be one you belong to, and it can't read views you can't, so a pin is never shown to others with more than you could see. Switching to each viewer also needs the views the pin reads to be readable with its current access.",

@@ -8,6 +8,8 @@ describe("pinDataRefusal", () => {
     ["PORTAL_RESULT_DEFINER_ACCESS_LOST", "access-lost"],
     // #1248: a pin that runs as a deleted group.
     ["PORTAL_RESULT_DEFINER_GROUP_DELETED", "group-deleted"],
+    // #1389: the view or entity a pin was made from was deleted.
+    ["PORTAL_RESULT_SOURCE_DELETED", "source-deleted"],
     ["PORTAL_RESULT_DATA_UNAVAILABLE", "unavailable"],
   ])("reads %s as a state of the pin", (code, refusal) => {
     expect(pinDataRefusal({ code })).toBe(refusal);

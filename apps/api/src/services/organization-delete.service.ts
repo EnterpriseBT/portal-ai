@@ -195,6 +195,11 @@ export class OrganizationDeleteService {
       await tx
         .delete(pinViewerSources)
         .where(eq(pinViewerSources.organizationId, organizationId));
+      // #1389: a pin may point at a curated view or an entity, both
+      // hard-deleted below, so pins go before them.
+      await tx
+        .delete(portalResults)
+        .where(eq(portalResults.organizationId, organizationId));
 
       // #802: curated views hold FKs to field mappings (projection links),
       // stations (attachments) and entities (the view itself), all
@@ -219,9 +224,6 @@ export class OrganizationDeleteService {
       await tx
         .delete(fieldMappings)
         .where(eq(fieldMappings.organizationId, organizationId));
-      await tx
-        .delete(portalResults)
-        .where(eq(portalResults.organizationId, organizationId));
       await tx
         .delete(portalMessages)
         .where(eq(portalMessages.organizationId, organizationId));

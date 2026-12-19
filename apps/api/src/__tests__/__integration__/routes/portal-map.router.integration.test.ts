@@ -29,6 +29,7 @@ import {
   PortalSqlService,
   resolveScopeHash,
   userPrincipal,
+  stationScope,
 } from "../../../services/portal-sql.service.js";
 import { WideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { WideTableRepository } from "../../../db/repositories/wide-table.repository.js";
@@ -314,7 +315,7 @@ describe("Portal map tile route (#316)", () => {
     // rows below are tagged with it so the per-scope serve matches.
     dissolveScopeHash = resolveScopeHash(
       await PortalSqlService.resolveViewsForSession(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId)
       )

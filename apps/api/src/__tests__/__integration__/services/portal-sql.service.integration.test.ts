@@ -38,6 +38,7 @@ import {
   PortalSqlServiceImpl,
   openSqlSession,
   userPrincipal,
+  stationScope,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import { PortalSqlHandleService } from "../../../services/portal-sql-handle.service.js";
@@ -424,7 +425,7 @@ describe("PortalSqlService integration tests", () => {
     try {
       await db.transaction(async (tx) => {
         const build = await portalSql.resolveViewsForSession(
-          stationId,
+          stationScope(stationId),
           orgId,
           userPrincipal(userId),
           tx as unknown as DbClient
@@ -1800,7 +1801,7 @@ describe("PortalSqlService integration tests", () => {
   describe("curated-views end-to-end view-scoping (#599)", () => {
     it("resolves only the caller's granted views + readable columns", async () => {
       const { views } = await portalSql.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId),
         db
@@ -1824,7 +1825,7 @@ describe("PortalSqlService integration tests", () => {
         .insert(schema.users)
         .values(stranger as never);
       const { views } = await portalSql.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(stranger.id),
         db
@@ -1861,7 +1862,7 @@ describe("PortalSqlService integration tests", () => {
           deletedBy: null,
         } as never);
       const build = await portalSql.resolveViewsForSession(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(member.id),
         db
@@ -1947,7 +1948,7 @@ describe("PortalSqlService integration tests", () => {
 
     async function grantedView(key: string) {
       const { views } = await portalSql.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId),
         db
@@ -2336,7 +2337,7 @@ describe("PortalSqlService integration tests", () => {
     it("Postgres denies a raw read under the role even when the SQL gate is bypassed", async () => {
       const { db: appDb } = await import("../../../db/client.js");
       const build = await portalSql.resolveViewsForSession(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId)
       );

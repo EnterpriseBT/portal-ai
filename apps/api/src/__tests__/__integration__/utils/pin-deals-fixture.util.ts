@@ -56,7 +56,7 @@ export interface PinDealsFixture {
   grantRead(
     principalType: "user" | "group",
     principalId: string,
-    resourceType: "curated_view" | "pin",
+    resourceType: "curated_view" | "pin" | "entity" | "group",
     resourceId: string
   ): Promise<string>;
   /** Put a user in the group. Returns the membership id. */
@@ -68,6 +68,13 @@ export interface PinDealsFixture {
     createdBy: string;
     definer: { type: "user" | "group" | "viewer"; id: string | null };
     type?: "data-table" | "geo" | "text";
+  }): Promise<string>;
+  /** #1389: a pin of a view or of the deals entity, written directly. It
+   *  stores no query and has no station or portal. */
+  insertSourcePin(args: {
+    source: { curatedViewId: string } | { connectorEntityId: string };
+    createdBy: string;
+    definer: { type: "user" | "group" | "viewer"; id: string | null };
   }): Promise<string>;
   /** Drop the wide table. */
   cleanup(): Promise<void>;
@@ -317,6 +324,28 @@ export async function seedPinDealsFixture(
             : args.type === "geo"
               ? { spec: { layers: [] }, tiled: true, pipeline }
               : { columns: ["name"], pipeline },
+        definerPrincipalType: args.definer.type,
+        definerPrincipalId: args.definer.id,
+      } as never);
+      return pinId;
+    },
+    async insertSourcePin(args) {
+      const pinId = generateId();
+      await typed.insert(schema.portalResults).values({
+        ...audit(Date.now(), args.createdBy),
+        id: pinId,
+        organizationId: orgId,
+        stationId: null,
+        curatedViewId:
+          "curatedViewId" in args.source ? args.source.curatedViewId : null,
+        connectorEntityId:
+          "connectorEntityId" in args.source
+            ? args.source.connectorEntityId
+            : null,
+        portalId: null,
+        name: "Deals",
+        type: "data-table",
+        content: {},
         definerPrincipalType: args.definer.type,
         definerPrincipalId: args.definer.id,
       } as never);

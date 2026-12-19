@@ -397,11 +397,11 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Pinned Result",
     category: GlossaryCategory.Analytics,
     definition:
-      "A portal result you've saved for quick access from the Pinned Results page, and from the dashboard when you star it. Any durable answer pins — text, tables, charts, and maps. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data. Whose data it shows is its data access: by default the person who pinned it, so everyone it's shared with sees their view. If that access is lost, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
+      "A portal result, saved view or entity you've saved for quick access from the Pinned Results page, and from the dashboard when you star it. Any durable answer pins — text, tables, charts, and maps — and so does a view or an entity, from the Pin action on its page, without the assistant. A pinned table, chart, or map keeps the query behind it, never a copy of the data, so opening it always shows live data; a pinned view or entity shows its current rows, and follows the view's filter if it changes. Everyone who can open a pin sees what it was made from, by name, even when they can't open that view or entity themselves. Whose data it shows is its data access: by default the person who pinned it, so everyone it's shared with sees their view. If that access is lost, the pin empties rather than showing anything stale. A result with no query behind it can't be pinned. Star one you use often to make it one of your favorites.",
     example:
       "Pin a quarterly-revenue chart and star it, so it shows on the dashboard with current numbers every time you open it.",
     relatedTerms: ["Portal Result", "Favorite", "Data Access"],
-    aliases: ["pin a result", "save a result"],
+    aliases: ["pin a result", "save a result", "pin a view", "pin an entity"],
   },
   {
     term: "Data Access",

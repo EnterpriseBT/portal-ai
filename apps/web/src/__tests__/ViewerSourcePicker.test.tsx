@@ -97,3 +97,69 @@ describe("ViewerSourcePickerUI (#1248)", () => {
     );
   });
 });
+
+describe("ViewerSourcePickerUI on a pin of a view or an entity (#1389)", () => {
+  const user = userEvent.setup();
+  const base = (
+    entityReadable: boolean,
+    views: Array<{ id: string; label: string }>,
+    effectiveViewId: string | null
+  ) => ({
+    key: "source",
+    entityLabel: "Deals",
+    connectorEntityId: "e-1",
+    entityReadable,
+    views,
+    chosenViewId: null,
+    effectiveViewId,
+  });
+
+  it("offers the whole entity first, and chooses it as null", async () => {
+    const onChoose = jest.fn();
+    const { container } = render(
+      <ViewerSourcePickerUI
+        sources={[base(true, [{ id: "v-w", label: "West deals" }], "v-w")]}
+        onChoose={onChoose}
+      />
+    );
+    const select = screen.getByRole("combobox", { name: "Deals" });
+    expect(select).toHaveTextContent("West deals");
+    expect(screen.getByText(/among the ones you can read/)).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+    await user.click(select);
+    const options = within(await screen.findByRole("listbox")).getAllByRole(
+      "option"
+    );
+    expect(options.map((o) => o.textContent)).toEqual([
+      "All of Deals",
+      "West deals",
+    ]);
+    await user.click(options[0]!);
+    expect(onChoose).toHaveBeenCalledWith("source", null);
+  });
+
+  it("shows the whole entity as the base when it's the reader's only one", () => {
+    render(
+      <ViewerSourcePickerUI
+        sources={[base(true, [], null)]}
+        onChoose={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("viewer-source-source")).toHaveTextContent(
+      "All of Deals"
+    );
+  });
+
+  it("says when the reader can't read any of the entity", async () => {
+    const { container } = render(
+      <ViewerSourcePickerUI
+        sources={[base(false, [], null)]}
+        onChoose={jest.fn()}
+      />
+    );
+    expect(screen.getByTestId("viewer-source-source")).toHaveTextContent(
+      "You can't read any of Deals"
+    );
+    await expectNoAxeViolations(container);
+  });
+});

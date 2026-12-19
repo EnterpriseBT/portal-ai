@@ -29,6 +29,8 @@ import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
   CURATED_VIEW_FILTER_SQL_PREVIEW_ROWS,
+  collectFilterFields,
+  collectViewFilterFields,
   decodeCursor,
   encodeCursor,
 } from "@portalai/core/contracts";
@@ -60,6 +62,7 @@ import {
 import { isPgDataException, unwrapPgError } from "../utils/pg-error.util.js";
 import { stationViewsRepo } from "../db/repositories/station-views.repository.js";
 import { curatedViewsRepo } from "../db/repositories/curated-views.repository.js";
+import { connectorEntitiesRepo } from "../db/repositories/connector-entities.repository.js";
 import { curatedViewFieldMappingsRepo } from "../db/repositories/curated-view-field-mappings.repository.js";
 import { userRolesRepo } from "../db/repositories/user-roles.repository.js";
 import { PermissionService } from "./permission.service.js";
@@ -167,6 +170,67 @@ export const userPrincipal = (userId: string): SessionPrincipal => ({
 export const principalKey = (p: SessionPrincipal): string =>
   p.type === "user" ? `user:${p.userId}` : `group:${p.groupId}`;
 
+/**
+ * #1389: the view a pin of a view or an entity reads as each viewer: the
+ * reader's own base on the source's entity, which the pinned view's filter
+ * composes over.
+ */
+export type SourceBase =
+  | { kind: "connector_entity"; connectorEntityId: string }
+  | { kind: "curated_view"; curatedViewId: string };
+
+/** #1389: a pin's one non-station source. */
+export type SessionSource =
+  | { kind: "curated_view"; curatedViewId: string }
+  | { kind: "connector_entity"; connectorEntityId: string };
+
+/** #1389: the name a source session serves its one view under. */
+export const SOURCE_VIEW_KEY = "source";
+
+/**
+ * One view a session serves and the columns the principal reads through it.
+ * #1389: `alsoFilteredBy` is a reader's base view whose filter applies too
+ * (a pin of a view running as each viewer): both filters are ANDed.
+ */
+export interface GrantedView {
+  view: CuratedViewSelect;
+  columns: WideTableCachedColumn[];
+  alsoFilteredBy?: CuratedViewSelect;
+}
+
+/**
+ * #1389: what a session is built over: a station's attached views, or one
+ * view or entity (a pin of that source), optionally composed over the
+ * reader's own base.
+ */
+export type SessionScope =
+  | { kind: "station"; stationId: string }
+  | { kind: "source"; source: SessionSource; base?: SourceBase | null };
+
+/** A station scope, the common case. */
+export const stationScope = (stationId: string): SessionScope => ({
+  kind: "station",
+  stationId,
+});
+
+/**
+ * #1389: a scope as a stable string for memo keys. A station's is its bare
+ * id, so station keys are unchanged; a source's names its kind, id and base.
+ */
+export const scopeKey = (scope: SessionScope): string => {
+  if (scope.kind === "station") return scope.stationId;
+  const source =
+    scope.source.kind === "curated_view"
+      ? `view:${scope.source.curatedViewId}`
+      : `entity:${scope.source.connectorEntityId}`;
+  if (!scope.base) return source;
+  const base =
+    scope.base.kind === "curated_view"
+      ? `view:${scope.base.curatedViewId}`
+      : `entity:${scope.base.connectorEntityId}`;
+  return `${source}+base:${base}`;
+};
+
 /** #1248: per-session choices beyond the principal. */
 export interface SessionOptions {
   /**
@@ -175,7 +239,36 @@ export interface SessionOptions {
    * one: an unreadable alias drops the key from the session.
    */
   aliases?: ReadonlyArray<{ key: string; curatedViewId: string }>;
+  /**
+   * #1389: a pin of a view or an entity reads that one source in place of a
+   * station's views. Set with a null `stationId`; it rides the session so
+   * the pin read, the SQL run and the handle re-run all build the same one.
+   */
+  source?: { source: SessionSource; base?: SourceBase | null };
 }
+
+/**
+ * #1389: the scope a SQL call runs over: its station, or the source its
+ * session names. Exactly one: both or neither is a server error.
+ */
+export const scopeOfCall = (
+  stationId: string | null | undefined,
+  session?: SessionOptions
+): SessionScope => {
+  if (session?.source && !stationId) {
+    return {
+      kind: "source",
+      source: session.source.source,
+      base: session.source.base ?? null,
+    };
+  }
+  if (stationId && !session?.source) return stationScope(stationId);
+  throw new ApiError(
+    500,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    "a SQL session needs exactly one of a station or a source"
+  );
+};
 
 /** The alias part of a session key: empty with no aliases, order-free. */
 const aliasHash = (opts?: SessionOptions): string => {
@@ -197,7 +290,17 @@ const aliasHash = (opts?: SessionOptions): string => {
 export const sessionExecutionKey = (
   principal: SessionPrincipal,
   opts?: SessionOptions
-): string => `${principalKey(principal)}${aliasHash(opts)}`;
+): string => `${principalKey(principal)}${aliasHash(opts)}${baseKeyPart(opts)}`;
+
+/** #1389: a reader's base on a pin of a view or an entity running as each
+ *  viewer. Two readers with different bases never share an execution. */
+function baseKeyPart(opts?: SessionOptions): string {
+  const base = opts?.source?.base;
+  if (!base) return "";
+  return base.kind === "curated_view"
+    ? `:b:view:${base.curatedViewId}`
+    : `:b:entity:${base.connectorEntityId}`;
+}
 
 /** #1248: whose access a SQL call runs with when it isn't the caller's own,
  *  carried by the helpers between a pin read and `runSqlQuery`. */
@@ -592,7 +695,8 @@ class ViewSessionResult {
 
 export interface PortalSqlParams {
   sql: string;
-  stationId: string;
+  /** #1389: null when `session.source` names the one source to read. */
+  stationId: string | null;
   organizationId: string;
   /**
    * The calling user — the session is built per-user via
@@ -659,6 +763,38 @@ class PortalSqlTxResult<T> extends Error {
   }
 }
 
+/**
+ * #1389: an entity served as a source, shaped as an unfiltered view of it.
+ * It has no projection rows, so it reads every live column; its id is the
+ * entity's, which no `curated_view_field_mappings` row names.
+ */
+function entitySourceView(entity: {
+  id: string;
+  organizationId: string;
+  label: string;
+  created: number;
+  createdBy: string;
+}): CuratedViewSelect {
+  return {
+    id: entity.id,
+    organizationId: entity.organizationId,
+    connectorEntityId: entity.id,
+    key: SOURCE_VIEW_KEY,
+    label: entity.label,
+    description: null,
+    filter: null,
+    filterSql: null,
+    filterSqlKeys: [],
+    sourcePortalId: null,
+    created: entity.created,
+    createdBy: entity.createdBy,
+    updated: null,
+    updatedBy: null,
+    deleted: null,
+    deletedBy: null,
+  };
+}
+
 export class PortalSqlServiceImpl {
   constructor(
     private readonly deps: PortalSqlServiceDeps = {
@@ -676,14 +812,14 @@ export class PortalSqlServiceImpl {
    * effective projection minus hidden columns (#829: the view conveys it).
    */
   async resolveGrantedViewColumns(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
     opts?: SessionOptions
   ): Promise<{
     set: PermissionSet;
-    views: Array<{ view: CuratedViewSelect; columns: WideTableCachedColumn[] }>;
+    views: GrantedView[];
   }> {
     if (!UUID_RE.test(organizationId)) {
       throw new ApiError(
@@ -702,6 +838,14 @@ export class PortalSqlServiceImpl {
       organizationId,
       client
     );
+
+    if (scope.kind === "source") {
+      return {
+        set,
+        views: await this.resolveSourceView(scope, organizationId, set, client),
+      };
+    }
+    const { stationId } = scope;
 
     // Attached views ∩ readable views.
     const attachments = await stationViewsRepo.findByStationId(
@@ -768,6 +912,123 @@ export class PortalSqlServiceImpl {
     }
 
     return { set, views: result };
+  }
+
+  /**
+   * #1389: the one view a source session serves, under
+   * {@link SOURCE_VIEW_KEY}, for whoever the principal is:
+   *
+   * - a **view** the principal reads: its projection and its filter;
+   * - an **entity** the principal reads: every live column, no filter (read
+   *   on the entity reads every record, #829).
+   *
+   * Fails closed: a source that's missing, deleted, in another org or
+   * unreadable, or that projects no column, serves nothing (`[]`); the pin
+   * read turns that into its refusal. Only org-scoped live rows are read.
+   */
+  private async resolveSourceView(
+    scope: Extract<SessionScope, { kind: "source" }>,
+    organizationId: string,
+    set: PermissionSet,
+    client: DbClient
+  ): Promise<GrantedView[]> {
+    const readsView = (v: CuratedViewSelect) =>
+      set.can("resource.read", {
+        type: "curated_view",
+        id: v.id,
+        createdBy: v.createdBy,
+      });
+    const readsEntity = (e: { id: string; createdBy: string }) =>
+      set.can("resource.read", {
+        type: "entity",
+        id: e.id,
+        createdBy: e.createdBy,
+      });
+    const base = scope.base ?? null;
+
+    // The pinned source, org-scoped and live. Without a base the principal
+    // must read it; with one (each viewer) it's the pin's condition, read
+    // through the reader's own base below.
+    let view: CuratedViewSelect;
+    if (scope.source.kind === "curated_view") {
+      const found = await curatedViewsRepo.findById(
+        scope.source.curatedViewId,
+        client
+      );
+      if (!found || found.organizationId !== organizationId) return [];
+      if (!base && !readsView(found)) return [];
+      view = found;
+    } else {
+      const entity = await connectorEntitiesRepo.findById(
+        scope.source.connectorEntityId,
+        client
+      );
+      if (!entity || entity.organizationId !== organizationId) return [];
+      if (!base && !readsEntity(entity)) return [];
+      view = entitySourceView(entity);
+    }
+    if (!UUID_RE.test(view.connectorEntityId)) {
+      throw new ApiError(
+        500,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `invalid connectorEntityId for source: ${view.connectorEntityId}`
+      );
+    }
+    const sourceColumns = await this.resolveOneViewColumns(view, client);
+    const served = { ...view, key: SOURCE_VIEW_KEY };
+
+    if (!base) {
+      return sourceColumns.length
+        ? [{ view: served, columns: sourceColumns }]
+        : [];
+    }
+
+    if (base.kind === "connector_entity") {
+      // The reader reads the whole entity: the source's own projection and
+      // filter, nothing hidden from them.
+      if (base.connectorEntityId !== view.connectorEntityId) return [];
+      const entity = await connectorEntitiesRepo.findById(
+        base.connectorEntityId,
+        client
+      );
+      if (
+        !entity ||
+        entity.organizationId !== organizationId ||
+        !readsEntity(entity)
+      ) {
+        return [];
+      }
+      return sourceColumns.length
+        ? [{ view: served, columns: sourceColumns }]
+        : [];
+    }
+
+    // A view B of the same entity: the columns both project, B's filter AND
+    // the source's. B must project every column the source's filter names,
+    // or the filter would test values the reader can't read: it fails closed.
+    const b = await curatedViewsRepo.findById(base.curatedViewId, client);
+    if (
+      !b ||
+      b.organizationId !== organizationId ||
+      b.connectorEntityId !== view.connectorEntityId ||
+      !readsView(b)
+    ) {
+      return [];
+    }
+    // The pinned view as its own base: its projection and its filter.
+    if (b.id === view.id) {
+      return sourceColumns.length
+        ? [{ view: served, columns: sourceColumns }]
+        : [];
+    }
+    const baseColumns = await this.resolveOneViewColumns(b, client);
+    const baseKeys = new Set(baseColumns.map((c) => c.normalizedKey));
+    for (const key of collectViewFilterFields(view)) {
+      if (!baseKeys.has(key)) return [];
+    }
+    const columns = sourceColumns.filter((c) => baseKeys.has(c.normalizedKey));
+    if (columns.length === 0) return [];
+    return [{ view: served, columns, alsoFilteredBy: b }];
   }
 
   /**
@@ -1333,7 +1594,7 @@ export class PortalSqlServiceImpl {
    * too — so tile geometry is scoped to the viewer's own curated views.
    */
   async resolveViewsForSession(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
@@ -1349,7 +1610,7 @@ export class PortalSqlServiceImpl {
     // client's visibility, and the key can't capture it, so it resolves fresh.
     if (client !== db) {
       return this.buildViewsForSession(
-        stationId,
+        scope,
         organizationId,
         principal,
         client,
@@ -1357,10 +1618,10 @@ export class PortalSqlServiceImpl {
       );
     }
     return memoizeForRequest(
-      this.sessionViewsKey(stationId, organizationId, principal, opts),
+      this.sessionViewsKey(scope, organizationId, principal, opts),
       () =>
         this.buildViewsForSession(
-          stationId,
+          scope,
           organizationId,
           principal,
           client,
@@ -1373,12 +1634,12 @@ export class PortalSqlServiceImpl {
    *  #1248: keyed by principal and alias set, so a request never serves one
    *  principal's or one viewer's session to another. */
   sessionViewsKey(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     opts?: SessionOptions
   ): string {
-    return `views:${stationId}:${organizationId}:${sessionExecutionKey(principal, opts)}`;
+    return `views:${scopeKey(scope)}:${organizationId}:${sessionExecutionKey(principal, opts)}`;
   }
 
   /**
@@ -1394,12 +1655,12 @@ export class PortalSqlServiceImpl {
     principal: SessionPrincipal
   ): void {
     forgetForRequest(
-      this.sessionViewsKey(stationId, organizationId, principal)
+      this.sessionViewsKey(stationScope(stationId), organizationId, principal)
     );
   }
 
   private async buildViewsForSession(
-    stationId: string,
+    scope: SessionScope,
     organizationId: string,
     principal: SessionPrincipal,
     client: DbClient = db,
@@ -1407,7 +1668,7 @@ export class PortalSqlServiceImpl {
   ): Promise<SessionViewBuild> {
     const { set, views: grantedViewColumns } =
       await this.resolveGrantedViewColumns(
-        stationId,
+        scope,
         organizationId,
         principal,
         client,
@@ -1431,7 +1692,33 @@ export class PortalSqlServiceImpl {
       return name;
     };
 
-    for (const { view, columns } of grantedViewColumns) {
+    for (const { view, columns, alsoFilteredBy } of grantedViewColumns) {
+      // #1389: a reader's base view composed with a pinned view: both
+      // filters go through one guarded pair when either is SQL.
+      if (
+        alsoFilteredBy &&
+        (view.filterSql !== null || alsoFilteredBy.filterSql !== null)
+      ) {
+        guardedViews.push(
+          await this.buildComposedGuardedView(
+            view,
+            alsoFilteredBy,
+            columns,
+            organizationId,
+            nextSourceName(),
+            client
+          )
+        );
+        for (const c of columns) {
+          metaPairs.push({
+            viewKey: view.key,
+            fieldMappingId: c.fieldMappingId,
+          });
+        }
+        viewMap.set(view.key, view.key);
+        grantedViewIds.push(view.id);
+        continue;
+      }
       if (view.filterSql) {
         guardedViews.push(
           await this.buildGuardedView(
@@ -1484,6 +1771,19 @@ export class PortalSqlServiceImpl {
           )
       );
       if (filterWhere) whereParts.push(`(${filterWhere})`);
+      if (alsoFilteredBy) {
+        const baseWhere = await this.renderViewFilterWhere(
+          alsoFilteredBy,
+          client,
+          (message) =>
+            new ApiError(
+              500,
+              ApiCode.PORTAL_SQL_FORBIDDEN,
+              `curated view ${alsoFilteredBy.id} filter failed to render: ${message}`
+            )
+        );
+        if (baseWhere) whereParts.push(`(${baseWhere})`);
+      }
 
       pushTempView(
         views,
@@ -1936,6 +2236,84 @@ export class PortalSqlServiceImpl {
   }
 
   /**
+   * #1389: the guarded pair for a pinned view composed over a reader's base
+   * view, when either filter is SQL. Each filter renders to `w."c_…"` over
+   * the source view, which carries both filters' columns; the reader-facing
+   * view projects only `columns` (the two views' shared ones). A filter that
+   * no longer renders creates the view empty (fail closed, never widened).
+   */
+  private async buildComposedGuardedView(
+    view: CuratedViewSelect,
+    base: CuratedViewSelect,
+    columns: WideTableCachedColumn[],
+    organizationId: string,
+    sourceName: string,
+    client: DbClient
+  ): Promise<GuardedSessionView> {
+    const stmt = await this.deps.statementCache.get(
+      view.connectorEntityId,
+      client
+    );
+    const columnNameByKey = new Map(
+      stmt.columns.map((c) => [c.normalizedKey, c.columnName])
+    );
+    const args = {
+      viewId: view.id,
+      viewKey: view.key,
+      sourceName,
+      connectorEntityId: view.connectorEntityId,
+      organizationId,
+      projectedColumns: columns.map((c) => c.columnName),
+    };
+    const types = Object.fromEntries(
+      (await resolveColumns(view.connectorEntityId)).map((c) => [
+        c.normalizedKey,
+        c.type,
+      ])
+    );
+    const render = (v: CuratedViewSelect) => {
+      if (v.filterSql) {
+        const { keys } = validateViewFilterSql(
+          v.filterSql,
+          new Set(columnNameByKey.keys())
+        );
+        return {
+          where: renderViewFilterSql(v.filterSql, columnNameByKey),
+          keys,
+        };
+      }
+      if (!v.filter) return { where: "TRUE", keys: [] as string[] };
+      const rendered = renderFilterGroupToSql(v.filter, stmt, types);
+      if (typeof rendered !== "string") throw new Error(rendered.message);
+      return { where: rendered, keys: [...collectFilterFields(v.filter)] };
+    };
+    try {
+      const parts = [render(view), render(base)];
+      const filterColumns = parts.flatMap((p) =>
+        p.keys.map((k) => {
+          const name = columnNameByKey.get(k);
+          if (!name) throw new Error(`unknown column: ${k}`);
+          return name;
+        })
+      );
+      return buildGuardedViewStatements({
+        ...args,
+        filterColumns,
+        renderedWhere: parts.map((p) => `(${p.where})`).join("\n  AND "),
+      });
+    } catch (err) {
+      return {
+        ...buildGuardedViewStatements({
+          ...args,
+          filterColumns: [],
+          renderedWhere: "FALSE",
+        }),
+        broken: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  /**
    * Execute an LLM-supplied SELECT against the station's per-call
    * temp-view set. See the file header for the full pipeline.
    */
@@ -1981,7 +2359,7 @@ export class PortalSqlServiceImpl {
     // (each holds one connection and blocks acquiring a second). See the tile
     // renderer for the acute fan-out case. (#314)
     const build = await this.resolveViewsForSession(
-      params.stationId,
+      scopeOfCall(params.stationId, params.session),
       params.organizationId,
       params.principal ?? userPrincipal(params.userId),
       db,
@@ -2165,7 +2543,7 @@ export class PortalSqlServiceImpl {
    */
   async explainSqlQuery(params: {
     sql: string;
-    stationId: string;
+    stationId: string | null;
     organizationId: string;
     userId: string;
     /** #1248: see {@link PortalSqlParams.principal}. */
@@ -2184,7 +2562,7 @@ export class PortalSqlServiceImpl {
     // Build the session-view DDL before the txn — same pool-deadlock avoidance
     // as runSqlQuery / the tile renderer. (#314)
     const build = await this.resolveViewsForSession(
-      params.stationId,
+      scopeOfCall(params.stationId, params.session),
       params.organizationId,
       params.principal ?? userPrincipal(params.userId),
       db,

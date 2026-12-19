@@ -65,6 +65,8 @@ const forgetSessionViews = jest.fn<(...args: unknown[]) => void>();
 const resolveGrantedViewColumns =
   jest.fn<(...args: unknown[]) => Promise<unknown>>();
 jest.unstable_mockModule("../../../services/portal-sql.service.js", () => ({
+  stationScope: (stationId: string) => ({ kind: "station", stationId }),
+  SOURCE_VIEW_KEY: "source",
   userPrincipal: (userId: string) => ({ type: "user", userId }),
   sessionExecutionKey: (p: {
     type: string;
@@ -649,7 +651,7 @@ describe("curated_view_attach / curated_view_detach (#1036)", () => {
       userId: "u-1",
     });
     expect(resolveGrantedViewColumns).toHaveBeenCalledWith(
-      "st-session",
+      { kind: "station", stationId: "st-session" },
       "org-1",
       { type: "user", userId: "u-1" }
     );

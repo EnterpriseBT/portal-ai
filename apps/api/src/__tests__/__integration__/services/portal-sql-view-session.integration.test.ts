@@ -35,6 +35,7 @@ import {
   openSqlSession,
   resolveScopeHash,
   userPrincipal,
+  stationScope,
 } from "../../../services/portal-sql.service.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
 import * as schema from "../../../db/schema/index.js";
@@ -403,7 +404,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
   it("agent SQL can't read the source view by name", async () => {
     await setFilterSql("amount > cost", ["amount", "cost"]);
     const build = await portalSql.resolveViewsForSession(
-      stationId,
+      stationScope(stationId),
       orgId,
       userPrincipal(userId),
       db
@@ -427,7 +428,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       grantToUserId: userId,
     });
     const build = await portalSql.resolveViewsForSession(
-      stationId,
+      stationScope(stationId),
       orgId,
       userPrincipal(userId),
       db
@@ -461,7 +462,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     await setFilterSql("amount > cost", ["amount", "cost"]);
     const before = resolveScopeHash(
       await portalSql.resolveViewsForSession(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId),
         db
@@ -470,7 +471,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     await setFilterSql("amount < cost", ["amount", "cost"]);
     const after = resolveScopeHash(
       await portalSql.resolveViewsForSession(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId),
         db
@@ -569,7 +570,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
     it("looks up identity rows only within the view's filter", async () => {
       await setFilterSql("amount > cost", ["amount", "cost"]);
       const { views } = await portalSql.resolveGrantedViewColumns(
-        stationId,
+        stationScope(stationId),
         orgId,
         userPrincipal(userId),
         db

@@ -19,10 +19,11 @@ import {
   Stack,
   StatusMessage,
 } from "@portalai/core/ui";
-import type { MetadataItem } from "@portalai/core/ui";
+import type { ActionGate, MetadataItem } from "@portalai/core/ui";
 import CircularProgress from "@mui/material/CircularProgress";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
+import PushPinIcon from "@mui/icons-material/PushPin";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
 import { SessionGeneratedChipUI } from "../components/SessionGeneratedChip.component";
@@ -46,6 +47,7 @@ import { FavoriteToggle } from "../components/FavoriteToggle.component";
 import { curatedViewDeleteKeys } from "../utils/delete-invalidation.util";
 import { useObjectTags } from "../utils/use-object-tags.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
+import { useCreateGate } from "../utils/use-create-gate.util";
 
 type CuratedView = CuratedViewGetResponsePayload["curatedView"];
 type RecordRow = CuratedViewRecordsResponsePayload["records"][number];
@@ -69,6 +71,11 @@ export interface CuratedViewDetailUIProps {
   onEdit: () => void;
   onDelete: () => void;
   onNavigate: (href: string) => void;
+  /** #1389: pin this view (create a pin of it), gated on creating pins. */
+  pinGate?: ActionGate;
+  onPin?: () => void;
+  /** #1389: a pin is being created. */
+  pinPending?: boolean;
   /** #1115: the view's Tags row, appended last to its metadata list. */
   tagsItem?: MetadataItem;
   /** #1072: the control beside the view's name (its favorite star). */
@@ -88,6 +95,9 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
   onEdit,
   onDelete,
   onNavigate,
+  pinGate = { kind: "hide" },
+  onPin,
+  pinPending = false,
   tagsItem,
   titleAction,
 }) => {
@@ -150,29 +160,41 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
           icon={<Icon name={IconName.Layers} />}
           titleAction={titleAction}
           primaryAction={
-            editGate.kind === "hide" &&
-            deleteGate.kind === "hide" ? undefined : (
-              <Stack direction="row" spacing={1}>
-                <GatedButton
-                  gate={editGate}
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={onEdit}
-                >
-                  Edit
-                </GatedButton>
-                <GatedButton
-                  gate={deleteGate}
-                  variant="outlined"
-                  color="error"
-                  startIcon={<DeleteIcon />}
-                  onClick={onDelete}
-                >
-                  Delete
-                </GatedButton>
-              </Stack>
+            // Edit leads, as on every detail page; the rest are in the menu.
+            editGate.kind === "hide" ? undefined : (
+              <GatedButton
+                gate={editGate}
+                variant="contained"
+                startIcon={<EditIcon />}
+                onClick={onEdit}
+              >
+                Edit
+              </GatedButton>
             )
           }
+          secondaryActions={[
+            // #1389: pin the view.
+            ...(onPin
+              ? [
+                  {
+                    label: "Pin",
+                    icon: <PushPinIcon />,
+                    onClick: onPin,
+                    gate:
+                      pinPending && pinGate.kind === "allow"
+                        ? { kind: "disable" as const, reason: "Pinning…" }
+                        : pinGate,
+                  },
+                ]
+              : []),
+            {
+              label: "Delete",
+              icon: <DeleteIcon />,
+              onClick: onDelete,
+              color: "error" as const,
+              gate: deleteGate,
+            },
+          ]}
         />
 
         <MetadataList
@@ -230,6 +252,9 @@ export const CuratedViewDetail: React.FC = () => {
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const viewResult = sdk.curatedViews.get(viewId);
+  // #1389: pin this view, then open the pin.
+  const pinMutation = sdk.portalResults.pinSource();
+  const pinGate = useCreateGate("pin", "Needs pin create");
   // #1076: the palette's Recent.
   useRecordRecentVisit("curated_view", viewResult.data?.curatedView);
   // #1115: the view's tags, as a metadata row with an Edit dialog.
@@ -318,6 +343,21 @@ export const CuratedViewDetail: React.FC = () => {
     });
   };
 
+  const handlePin = () => {
+    pinMutation.mutate(
+      { curatedViewId: view.id },
+      {
+        invalidate: [queryKeys.portalResults.root],
+        toast: { error: "Couldn't pin this view." },
+        onSuccess: ({ portalResult }) =>
+          navigate({
+            to: "/portal-results/$portalResultId",
+            params: { portalResultId: portalResult.id },
+          }),
+      }
+    );
+  };
+
   const handleSort = (column: string) => {
     if (pagination.sortBy === column) {
       pagination.toggleSortOrder();
@@ -345,6 +385,9 @@ export const CuratedViewDetail: React.FC = () => {
         onEdit={() => setEditOpen(true)}
         onDelete={() => setDeleteOpen(true)}
         onNavigate={(href) => navigate({ to: href })}
+        pinGate={pinGate}
+        onPin={handlePin}
+        pinPending={pinMutation.isPending}
         titleAction={
           <FavoriteToggle
             target={{ type: "curated_view", id: view.id }}

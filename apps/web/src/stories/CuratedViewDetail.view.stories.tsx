@@ -105,3 +105,17 @@ export const ReadOnly: Story = {
   },
 };
 export const Empty: Story = { args: { records: [] } };
+
+// #1389: Pin, beside Edit and Delete.
+export const PinShown: Story = {
+  args: { pinGate: { kind: "allow" }, onPin: fn() },
+};
+export const PinDisabled: Story = {
+  args: {
+    pinGate: { kind: "disable", reason: "Needs pin create" },
+    onPin: fn(),
+  },
+};
+export const Pinning: Story = {
+  args: { pinGate: { kind: "allow" }, onPin: fn(), pinPending: true },
+};
