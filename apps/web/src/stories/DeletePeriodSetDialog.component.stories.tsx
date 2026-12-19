@@ -32,7 +32,8 @@ export const FiscalYear: Story = {
 
 export const Deleting: Story = { args: { isPending: true } };
 
-/** Refused: pins use it, one the caller can't see, and quarters follow it. */
+/** Refused: a pin and a view use it (linked, so they can be changed), one
+ *  use the caller can't see, and quarters follow it. Delete is held. */
 export const InUse: Story = {
   args: {
     setName: "Fiscal year",
@@ -41,6 +42,11 @@ export const InUse: Story = {
       referrers: [
         { type: "period_set", id: "ps-q", name: "Quarters" },
         { type: "pin", id: "pin-1", name: "Revenue by fiscal quarter" },
+        {
+          type: "curated_view",
+          id: "view-1",
+          name: "Bookings this fiscal year",
+        },
       ],
       hiddenCount: 1,
     },

@@ -1,3 +1,4 @@
+import type { PeriodSetInUseDetails } from "@portalai/core/contracts";
 import type { PeriodSetDefinition } from "@portalai/core/models";
 import { BUILTIN_PERIOD_SETS, generatePeriods } from "@portalai/core/utils";
 
@@ -124,4 +125,19 @@ export function builtinPeriodSpan(key: string): PeriodSpan {
   };
   builtinSpans.set(key, span);
   return span;
+}
+
+/** Where a period set's user lives, for the in-use list (#1350): a pin's or a
+ *  view's page. A period set has no page of its own, so none. */
+export function periodSetReferrerHref(
+  referrer: PeriodSetInUseDetails["referrers"][number]
+): string | null {
+  switch (referrer.type) {
+    case "pin":
+      return `/portal-results/${referrer.id}`;
+    case "curated_view":
+      return `/views/${referrer.id}`;
+    default:
+      return null;
+  }
 }
