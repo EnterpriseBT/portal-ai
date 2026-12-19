@@ -159,42 +159,41 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
           icon={<Icon name={IconName.Layers} />}
           titleAction={titleAction}
           primaryAction={
-            pinGate.kind === "hide" &&
-            editGate.kind === "hide" &&
-            deleteGate.kind === "hide" ? undefined : (
-              <Stack direction="row" spacing={1}>
-                <GatedButton
-                  gate={
-                    pinPending && pinGate.kind === "allow"
-                      ? { kind: "disable", reason: "Pinning…" }
-                      : pinGate
-                  }
-                  variant="outlined"
-                  startIcon={<PushPinIcon />}
-                  onClick={onPin}
-                >
-                  Pin
-                </GatedButton>
-                <GatedButton
-                  gate={editGate}
-                  variant="outlined"
-                  startIcon={<EditIcon />}
-                  onClick={onEdit}
-                >
-                  Edit
-                </GatedButton>
-                <GatedButton
-                  gate={deleteGate}
-                  variant="outlined"
-                  color="error"
-                  startIcon={<DeleteIcon />}
-                  onClick={onDelete}
-                >
-                  Delete
-                </GatedButton>
-              </Stack>
+            // Edit leads, as on every detail page; the rest are in the menu.
+            editGate.kind === "hide" ? undefined : (
+              <GatedButton
+                gate={editGate}
+                variant="contained"
+                startIcon={<EditIcon />}
+                onClick={onEdit}
+              >
+                Edit
+              </GatedButton>
             )
           }
+          secondaryActions={[
+            // #1389: pin the view.
+            ...(onPin
+              ? [
+                  {
+                    label: "Pin",
+                    icon: <PushPinIcon />,
+                    onClick: onPin,
+                    gate:
+                      pinPending && pinGate.kind === "allow"
+                        ? { kind: "disable" as const, reason: "Pinning…" }
+                        : pinGate,
+                  },
+                ]
+              : []),
+            {
+              label: "Delete",
+              icon: <DeleteIcon />,
+              onClick: onDelete,
+              color: "error" as const,
+              gate: deleteGate,
+            },
+          ]}
         />
 
         <MetadataList
