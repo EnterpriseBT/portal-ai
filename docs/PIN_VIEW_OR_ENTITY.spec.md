@@ -20,7 +20,7 @@ This spec pins the contract for a **source pin**: a `portal_results` row whose b
    - An entity pin shows all of the entity's columns, live.
    - Cards show the source's name with `include=source`.
    - The base pages like any capped result.
-7. **Source names shown to readers** come from the entity's label when the caller can't read the pinned view. A pin never shows the label of a view the caller can't read.
+7. **Object names are not sensitive; records are.** Every reader of a pin sees the pinned view's or entity's name, whether or not they can read it, since knowing a platform object exists reveals no client data. Only record data (rows and column values) is gated, which is what the D3 coverage rule protects.
 
 ## Scope
 
@@ -139,7 +139,7 @@ export const SOURCE_VIEW_KEY = "source";
   - A `base` whose entity differs from the source's entity returns `views: []`.
   - A view pin's `base` must project every column in `collectViewFilterFields(V)`, or it returns `views: []`.
 - **Filter rendering:** a structured filter renders with `renderFilterGroupToSql`, both filters ANDed in parentheses after the org/soft-delete guard. If either filter is `filterSql`, the entry goes through `buildGuardedView` carrying both filters, served only in the reader session (`renderViewFilterWhere`'s existing refusal stands for the API role).
-- **The `_meta_*` views** describe the one `source` entry. Its label is the source's label, or the entity's label when the principal can't read V.
+- **The `_meta_*` views** describe the one `source` entry, labelled with the source's label.
 
 `runSqlQuery`/`explainSqlQuery` params take `scope?: SessionScope` beside `stationId`. Exactly one of them is set; both or neither is a 500 `PORTAL_SQL_FORBIDDEN`.
 
@@ -171,7 +171,7 @@ export const SOURCE_VIEW_KEY = "source";
 
 - **`pipelineOf`** is used only for station pins. For source pins:
   - `withSources` is a no-op.
-  - `assertWithinCaller` refuses `403 PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER` when the target group reads the source and the caller doesn't. The message names the entity label.
+  - `assertWithinCaller` refuses `403 PORTAL_RESULT_PUBLISH_EXCEEDS_CALLER` when the target group reads the source and the caller doesn't. The message names the source.
   - `sampler`/`countRows` count `SELECT count(*) FROM "source"` under each side's `SessionScope`.
 - **Switching a source pin to each viewer** needs `write`, as today. No source recording is needed.
 
@@ -196,7 +196,7 @@ export const SOURCE_VIEW_KEY = "source";
 ### List and detail — `include=source`
 
 - `portal-results.repository.ts` `findManyWithPortal` LEFT JOINs `curated_views` and `connector_entities` **without** the soft-delete filter, to read `label` and `deleted`.
-- The route sets `sourceName` to the label only when the caller can read that source (`set.can("resource.read", …)`). Otherwise it uses the entity's label when they read the entity, else `null`.
+- The route sets `sourceName` to the source's label for every reader of the pin, with no read check on the source: a name carries no record data.
 - `sourceDeleted` is `deleted IS NOT NULL`.
 - The `GET /:id` detail route accepts the same include.
 - **Error code:** `ApiCode.PORTAL_RESULT_SOURCE_DELETED`, with a JSDoc and an entry in the recommendation map beside `PORTAL_RESULT_NOT_REEXECUTABLE` (`api-codes.constants.ts:1184`).
@@ -214,12 +214,12 @@ export const SOURCE_VIEW_KEY = "source";
   - Source pins:
     - Readable source: "Source: <name>", linking to `/curated-views/$id` or the entity page.
     - Deleted source: "Source: <view|entity> deleted".
-    - Otherwise: "Source: <entity label>".
+    - Unreadable source: "Source: <name>" as plain text, with no link.
   - Open Portal is hidden.
 - **Refusal notices:** `pin-data.util.ts` maps `PORTAL_RESULT_SOURCE_DELETED` to a `source-deleted` state. `REFUSAL_NOTICES` gets "This pin's source was deleted. The pin stays so you can rename or delete it."
 - **Viewer mode on a source pin:**
   - `ViewerSourcePicker` lists "All of <entity label>" (when `entityReadable`) and then the qualifying views.
-  - With no candidates it shows "You can't read any of <entity label>." above the empty table.
+  - With no candidates it shows "You can't read any of <source name>." above the empty table.
 - **Cards:** `PinnedResultCard` shows "from <sourceName>" for source pins (list fetched with `include=portal,source`), or "source deleted".
 
 ### Docs
@@ -259,8 +259,7 @@ Run tests per package: `npm run test:unit -- --testPathPattern <file>` and `npm 
   - View with no base; entity with no base; base = entity; base = view (intersection and both filters).
   - Unreadable source → `[]`; deleted source → `[]`; base on another entity → `[]`.
   - Filter column not in base → `[]`; structured and `filterSql` filter keys.
-  - `_meta` label hides an unreadable view's label.
-  - The memo key differs by scope and base. **≈ 14**
+  - The memo key differs by scope and base. **≈ 13**
 - **`__tests__/services/viewer-source.service.test.ts`:** source-pin candidates.
   - Entity readable or not; views qualify only with filter coverage plus a shared column.
   - Default base order; a stale choice falls back.
@@ -290,7 +289,7 @@ Run tests per package: `npm run test:unit -- --testPathPattern <file>` and `npm 
   - 201 for a view and for an entity; the name defaults to the label.
   - A body with both ids → 400; an unknown key → 400.
   - No pin create → 403; unreadable source → 404; another org's id → 404; deleted source → 404.
-  - `include=source` gives the name, hides an unreadable view's label, and sets `sourceDeleted`. **≈ 11**
+  - `include=source` gives the name (including to a reader who can't read the source) and sets `sourceDeleted`. **≈ 11**
 - **`__tests__/__integration__/routes/portal-viz-refresh.integration.test.ts`:** `GET /:id/data` on source pins.
   - **The Paid-invoices acceptance:** as each viewer, a West-only rep sees paid West invoices only.
   - A filter on a column the rep's view hides gives an empty result, not rows.
@@ -308,7 +307,7 @@ Run tests per package: `npm run test:unit -- --testPathPattern <file>` and `npm 
 - **`apps/web/src/__tests__/CuratedViewDetail.container.test.tsx`:** pinning posts `{ curatedViewId }` and navigates to the pin; an error toasts. **≈ 2**
 - **`apps/web/src/__tests__/EntityDetailHeader.test.tsx`:** the Pin secondary action and its gate. **≈ 2**
 - **`apps/web/src/__tests__/PinnedResultDetail.test.tsx`:**
-  - Source line: readable, deleted, entity-label fallback.
+  - Source line: readable (linked), unreadable (plain name), deleted.
   - The `source-deleted` notice.
   - The viewer picker's "All of <entity>" option and the no-access line.
   - Open Portal hidden for source pins.
@@ -316,7 +315,7 @@ Run tests per package: `npm run test:unit -- --testPathPattern <file>` and `npm 
 - **`apps/web/src/__tests__/PinnedResultCard*.test.tsx`:** "from <source>" and "source deleted". **≈ 2**
 - **Docs:** `help-findability.test.ts` (the new FAQ phrasing) and `permission-copy.guard` pass.
 
-**Totals ≈ 88 cases.**
+**Totals ≈ 87 cases.**
 
 ## Acceptance criteria
 
@@ -335,7 +334,7 @@ Run tests per package: `npm run test:unit -- --testPathPattern <file>` and `npm 
 
 - **The `SessionScope` refactor touches every SQL session caller,** including map tiles and `sql_query`. Detection: the existing station suites, which run unchanged against `{ kind: "station" }`. It fails closed, since an unknown scope resolves to no views.
 - **Composition leaking a hidden column.** Guarded by the coverage rule plus an integration test that asserts an empty result. It fails closed: a base that doesn't qualify serves nothing.
-- **A source label leaking through `_meta` or the list.** Labels are gated on read, with tests on both surfaces.
+- **Record values leaking through a name or label.** Names of views and entities are shown freely by design. Nothing else on these surfaces may carry record data (no sample values in labels or messages).
 - **Rollback.** The migration is expand-only, so reverting the code leaves source pins in the table. The older API assumes `stationId` is a string, so reading those rows would fail. A code rollback therefore pairs with soft-deleting the source pins (`UPDATE portal_results SET deleted = … WHERE station_id IS NULL`). The PR records that step before merge.
 
 ## Files touched
