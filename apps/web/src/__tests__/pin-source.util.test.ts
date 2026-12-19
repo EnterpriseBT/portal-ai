@@ -1,6 +1,10 @@
 import { describe, it, expect } from "@jest/globals";
 
-import { pinSourceLine, pinSourceText } from "../utils/pin-source.util";
+import {
+  pinSourceLine,
+  pinSourceText,
+  withSourceRefusal,
+} from "../utils/pin-source.util";
 
 const row = (over: Record<string, unknown>) => ({
   curatedViewId: null,
@@ -52,5 +56,33 @@ describe("pinSourceLine (#1389)", () => {
     )!;
     expect(deleted.href).toBeNull();
     expect(pinSourceText(deleted)).toBe("Entity deleted");
+  });
+});
+
+describe("withSourceRefusal (#1389)", () => {
+  const live = row({
+    curatedViewId: "v1",
+    sourceName: "Big",
+    sourceReadable: true,
+  });
+
+  it("marks the source deleted when the pin's data says so, though its details still read it live", () => {
+    const line = pinSourceLine(withSourceRefusal(live, "source-deleted"));
+    expect(line).toEqual({
+      kind: "curated_view",
+      name: "Big",
+      deleted: true,
+      href: null,
+    });
+  });
+
+  it("leaves the row alone for any other refusal, or none", () => {
+    expect(withSourceRefusal(live, null)).toBe(live);
+    expect(withSourceRefusal(live, "access-lost")).toBe(live);
+  });
+
+  it("leaves a pin of a portal result alone", () => {
+    const station = row({});
+    expect(withSourceRefusal(station, "source-deleted")).toBe(station);
   });
 });

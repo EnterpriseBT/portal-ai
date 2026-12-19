@@ -1,5 +1,7 @@
 import type { PortalResultGetResponsePayload } from "@portalai/core/contracts";
 
+import type { PinDataRefusal } from "./pin-data.util";
+
 /**
  * #1389: what a pin of a view or an entity says about its source: its name
  * (shown to every reader: a name carries no record data), a link when the
@@ -38,6 +40,25 @@ export function pinSourceLine(row: PinRow): PinSourceLine | null {
         : `/entities/${row.connectorEntityId}`
       : null;
   return { kind, name: row.sourceName ?? null, deleted, href };
+}
+
+/**
+ * The pin as its data last answered: a source deleted since the pin's own
+ * details were read shows as deleted (no link) once the data says so, without
+ * waiting for those details to refetch.
+ */
+export function withSourceRefusal<T extends PinRow>(
+  row: T,
+  refusal: PinDataRefusal | null
+): T {
+  if (
+    refusal !== "source-deleted" ||
+    (!row.curatedViewId && !row.connectorEntityId) ||
+    row.sourceDeleted
+  ) {
+    return row;
+  }
+  return { ...row, sourceDeleted: true };
 }
 
 /** The source line's text when it isn't a link: its name, or that the view

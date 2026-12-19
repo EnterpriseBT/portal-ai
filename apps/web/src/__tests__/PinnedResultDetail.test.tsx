@@ -856,6 +856,23 @@ describe("PinnedResultDetailView container — live data (#640)", () => {
     expect(label).not.toHaveTextContent("Finance analysts");
   });
 
+  it("drops the source link when the data learns the view was deleted before the pin does (#1389)", async () => {
+    // The pin was read while its view lived; the data read came after.
+    currentGetQuery = sharedPin(false, {
+      curatedViewId: "cv-1",
+      sourceName: "Big deals",
+      sourceDeleted: false,
+      sourceReadable: true,
+    });
+    currentDataQuery = {
+      ...idleDataQuery(),
+      error: { code: "PORTAL_RESULT_SOURCE_DELETED", message: "x" },
+    };
+    renderView();
+    expect(await screen.findByText("View deleted")).toBeInTheDocument();
+    expect(screen.queryByTestId("pin-source-link")).toBeNull();
+  });
+
   it("shows a reader the sources of a pin that runs as each viewer", async () => {
     currentGetQuery = sharedPin(true, { mode: "viewer", definer: undefined });
     renderView();

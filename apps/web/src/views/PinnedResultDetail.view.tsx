@@ -44,6 +44,7 @@ import { toServerError } from "../utils/api.util";
 import { pinDataRefusal, type PinDataRefusal } from "../utils/pin-data.util";
 import {
   pinSourceLine,
+  withSourceRefusal,
   pinSourceText,
   type PinSourceLine,
 } from "../utils/pin-source.util";
@@ -495,7 +496,13 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
               onUnpin={handleUnpin}
               removing={removeMutation.isPending}
               canOpenPortal={payload?.portalResult.portalReadable ?? false}
-              source={payload ? pinSourceLine(payload.portalResult) : null}
+              source={
+                payload
+                  ? pinSourceLine(
+                      withSourceRefusal(payload.portalResult, dataRefusal)
+                    )
+                  : null
+              }
               onNavigate={handleNavigate}
               access={access}
               canChangeAccess={canChangeAccess}
