@@ -197,7 +197,10 @@ describe("pinning a view or an entity (#1389)", () => {
       sourceKind: "curated_view",
       sourceName: "Big deals",
       sourceDeleted: false,
+      sourceReadable: false,
     });
+    const mine = await as("member").get(`/api/portal-results/${pinId}`);
+    expect(mine.body.payload.portalResult.sourceReadable).toBe(true);
     const list = await as("reader").get("/api/portal-results?include=source");
     expect(list.status).toBe(200);
     const row = (

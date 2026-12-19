@@ -100,7 +100,7 @@ export const PinnedResultsListView: React.FC = () => {
           query={
             {
               ...pagination.queryParams,
-              include: "tags",
+              include: "tags,source",
             } as PortalResultsListParams
           }
         >

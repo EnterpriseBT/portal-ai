@@ -98,3 +98,31 @@ export const GroupDeleted: Story = {
     }),
   },
 };
+
+/** #1389: a pin made from a saved view, naming it. */
+export const FromAView: Story = {
+  args: {
+    result: pin({
+      stationId: null,
+      portalName: null,
+      curatedViewId: "cv-1",
+      sourceKind: "curated_view",
+      sourceName: "Paid invoices",
+      sourceDeleted: false,
+    }),
+  },
+};
+
+/** #1389: a pin whose entity was deleted. */
+export const SourceDeleted: Story = {
+  args: {
+    result: pin({
+      stationId: null,
+      portalName: null,
+      connectorEntityId: "e-1",
+      sourceKind: "connector_entity",
+      sourceName: "Invoices",
+      sourceDeleted: true,
+    }),
+  },
+};

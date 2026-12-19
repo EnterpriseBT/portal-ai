@@ -328,4 +328,54 @@ describe("CuratedViewDetailUI", () => {
     render(<CuratedViewDetailUI {...baseProps} records={[]} />);
     expect(screen.getByText("No rows")).toBeInTheDocument();
   });
+
+  describe("#1389: Pin", () => {
+    it("pins the view when the caller may create pins", () => {
+      const onPin = jest.fn();
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "allow" }}
+          onPin={onPin}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pin" }));
+      expect(onPin).toHaveBeenCalledTimes(1);
+    });
+
+    it("says what access it needs when the caller can't create pins", () => {
+      const onPin = jest.fn();
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "disable", reason: "Needs pin create" }}
+          onPin={onPin}
+        />
+      );
+      const pin = screen.getByRole("button", { name: "Pin" });
+      expect(pin).toHaveAttribute("aria-disabled", "true");
+      expect(pin).toHaveAccessibleDescription("Needs pin create");
+      fireEvent.click(pin);
+      expect(onPin).not.toHaveBeenCalled();
+    });
+
+    it("reads as pinning while the pin is created", () => {
+      render(
+        <CuratedViewDetailUI
+          {...baseProps}
+          pinGate={{ kind: "allow" }}
+          onPin={jest.fn()}
+          pinPending
+        />
+      );
+      expect(
+        screen.getByRole("button", { name: "Pin" })
+      ).toHaveAccessibleDescription("Pinning…");
+    });
+
+    it("shows no Pin by default", () => {
+      render(<CuratedViewDetailUI {...baseProps} />);
+      expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
+    });
+  });
 });

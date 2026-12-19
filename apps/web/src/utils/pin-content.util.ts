@@ -36,6 +36,11 @@ export const REFUSAL_NOTICES: Record<
     testId: "pinned-definer-group-deleted",
     text: "The group this pin's data is shown as was deleted, so it has no data. Choose whose access it runs with.",
   },
+  "source-deleted": {
+    severity: "warning",
+    testId: "pinned-source-deleted",
+    text: "This pin's source was deleted. The pin stays so you can rename or delete it.",
+  },
   unavailable: {
     severity: "info",
     testId: "pinned-data-unavailable",

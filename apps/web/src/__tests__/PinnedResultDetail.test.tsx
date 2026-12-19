@@ -516,6 +516,97 @@ describe("PinnedResultDetailUI", () => {
     expect(onDeleteClick).not.toHaveBeenCalled();
   });
 
+  describe("a pin of a view or an entity (#1389)", () => {
+    const viewPin = makePinnedResult({
+      stationId: null,
+      portalId: null,
+      curatedViewId: "cv-1",
+      type: "data-table",
+      content: {},
+    });
+    const sourceProps = {
+      ...defaultProps,
+      result: viewPin,
+    };
+
+    it("links its source for a reader who can open it", async () => {
+      const { container } = render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: "/views/cv-1",
+          }}
+        />
+      );
+      const link = screen.getByTestId("pin-source-link");
+      expect(link).toHaveTextContent("Big deals");
+      expect(link).toHaveAttribute("href", "/views/cv-1");
+      expect(screen.queryByText("Portal deleted")).toBeNull();
+      await expectNoAxeViolations(container);
+    });
+
+    it("names its source as text for a reader who can't open it", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: null,
+          }}
+        />
+      );
+      expect(screen.getByText("Big deals")).toBeInTheDocument();
+      expect(screen.queryByTestId("pin-source-link")).toBeNull();
+    });
+
+    it("says its source was deleted", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "connector_entity",
+            name: "Deals",
+            deleted: true,
+            href: null,
+          }}
+        />
+      );
+      expect(screen.getByText("Entity deleted")).toBeInTheDocument();
+    });
+
+    it("offers no Open Portal", () => {
+      render(
+        <PinnedResultDetailUI
+          {...sourceProps}
+          source={{
+            kind: "curated_view",
+            name: "Big deals",
+            deleted: false,
+            href: "/views/cv-1",
+          }}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
+      expect(
+        screen.queryByRole("menuitem", { name: "Open Portal" })
+      ).toBeNull();
+    });
+
+    it("shows the deleted-source notice in place of its data", () => {
+      render(
+        <PinnedResultDetailUI {...sourceProps} dataRefusal="source-deleted" />
+      );
+      expect(screen.getByTestId("pinned-source-deleted")).toHaveTextContent(
+        "This pin's source was deleted."
+      );
+    });
+  });
+
   // #1139: "Open Portal" with the portal icon, like every way to continue a
   // portal, and a link, since it changes the route.
   it("should render Open Portal in actions menu when portalId is present", () => {

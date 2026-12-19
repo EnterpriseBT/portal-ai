@@ -78,6 +78,20 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
             from {result.portalName}
           </Typography>
         )}
+        {/* #1389: a pin of a view or an entity names its source. */}
+        {result.sourceKind && result.sourceKind !== "station" && (
+          <Typography
+            variant="caption"
+            color="text.secondary"
+            data-testid="pinned-result-source"
+          >
+            {result.sourceDeleted
+              ? result.sourceKind === "curated_view"
+                ? "View deleted"
+                : "Entity deleted"
+              : `from ${result.sourceName ?? "a deleted source"}`}
+          </Typography>
+        )}
         <Typography variant="caption" color="text.secondary">
           {DateFactory.relativeTime(result.created)}
         </Typography>

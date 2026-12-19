@@ -19,10 +19,11 @@ import {
   Stack,
   StatusMessage,
 } from "@portalai/core/ui";
-import type { MetadataItem } from "@portalai/core/ui";
+import type { ActionGate, MetadataItem } from "@portalai/core/ui";
 import CircularProgress from "@mui/material/CircularProgress";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
+import PushPinIcon from "@mui/icons-material/PushPin";
 import { useNavigate, useParams } from "@tanstack/react-router";
 
 import { SessionGeneratedChipUI } from "../components/SessionGeneratedChip.component";
@@ -69,6 +70,11 @@ export interface CuratedViewDetailUIProps {
   onEdit: () => void;
   onDelete: () => void;
   onNavigate: (href: string) => void;
+  /** #1389: pin this view (create a pin of it), gated on creating pins. */
+  pinGate?: ActionGate;
+  onPin?: () => void;
+  /** #1389: a pin is being created. */
+  pinPending?: boolean;
   /** #1115: the view's Tags row, appended last to its metadata list. */
   tagsItem?: MetadataItem;
   /** #1072: the control beside the view's name (its favorite star). */
@@ -88,6 +94,9 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
   onEdit,
   onDelete,
   onNavigate,
+  pinGate = { kind: "hide" },
+  onPin,
+  pinPending = false,
   tagsItem,
   titleAction,
 }) => {
@@ -150,9 +159,22 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
           icon={<Icon name={IconName.Layers} />}
           titleAction={titleAction}
           primaryAction={
+            pinGate.kind === "hide" &&
             editGate.kind === "hide" &&
             deleteGate.kind === "hide" ? undefined : (
               <Stack direction="row" spacing={1}>
+                <GatedButton
+                  gate={
+                    pinPending && pinGate.kind === "allow"
+                      ? { kind: "disable", reason: "Pinning…" }
+                      : pinGate
+                  }
+                  variant="outlined"
+                  startIcon={<PushPinIcon />}
+                  onClick={onPin}
+                >
+                  Pin
+                </GatedButton>
                 <GatedButton
                   gate={editGate}
                   variant="outlined"

@@ -25,6 +25,10 @@ export interface EntityDetailActionGateInput {
   isDeleting: boolean;
   isClearingRecords: boolean;
   isRevalidating: boolean;
+  /** #1389: the caller may create pins (`canOnResource("pin", "create")`). */
+  canCreatePin?: boolean;
+  /** #1389: a pin of this entity is being created. */
+  isPinning?: boolean;
 }
 
 export interface EntityDetailActionGates {
@@ -35,6 +39,8 @@ export interface EntityDetailActionGates {
   revalidate: ActionGate;
   /** #1304: bulk delete and edit on the selected records, as a record edit. */
   bulkRecords: ActionGate;
+  /** #1389: pin the entity. It only reads, so no job lock blocks it. */
+  pin: ActionGate;
 }
 
 /** The first transient reason that applies, in order; null when none. */
@@ -62,6 +68,8 @@ export function entityDetailActionGates({
   isDeleting,
   isClearingRecords,
   isRevalidating,
+  canCreatePin = false,
+  isPinning = false,
 }: EntityDetailActionGateInput): EntityDetailActionGates {
   const flag = writeReason(isTypeActive, isWriteEnabled);
   return {
@@ -92,6 +100,10 @@ export function entityDetailActionGates({
     bulkRecords: decideActionGate({
       allowed: capabilities.write,
       blocked: firstReason(flag, lockedReason),
+    }),
+    pin: decideActionGate({
+      allowed: canCreatePin,
+      blocked: isPinning ? "Pinning…" : null,
     }),
   };
 }

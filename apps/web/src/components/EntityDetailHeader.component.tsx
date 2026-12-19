@@ -2,6 +2,7 @@ import React from "react";
 
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
+import PushPinIcon from "@mui/icons-material/PushPin";
 
 import { isSessionGenerated } from "@portalai/core/models";
 import {
@@ -29,6 +30,9 @@ export interface EntityDetailHeaderUIProps {
   /** #1368: Create view; omitted = no Create view action. */
   createViewGate?: ActionGate;
   onOpenCreateView?: () => void;
+  /** #1389: Pin the entity; omitted = no Pin action. */
+  pinGate?: ActionGate;
+  onPin?: () => void;
   onOpenEditDialog?: () => void;
   onOpenDeleteDialog?: () => void;
   onNavigate: (href: string) => void;
@@ -45,6 +49,8 @@ export const EntityDetailHeaderUI: React.FC<EntityDetailHeaderUIProps> = ({
   deleteGate,
   createViewGate = { kind: "allow" },
   onOpenCreateView,
+  pinGate = { kind: "allow" },
+  onPin,
   onOpenEditDialog,
   onOpenDeleteDialog,
   onNavigate,
@@ -78,6 +84,16 @@ export const EntityDetailHeaderUI: React.FC<EntityDetailHeaderUIProps> = ({
               icon: <Icon name={IconName.Layers} />,
               onClick: onOpenCreateView,
               gate: createViewGate,
+            },
+          ]
+        : []),
+      ...(onPin
+        ? [
+            {
+              label: "Pin",
+              icon: <PushPinIcon />,
+              onClick: onPin,
+              gate: pinGate,
             },
           ]
         : []),

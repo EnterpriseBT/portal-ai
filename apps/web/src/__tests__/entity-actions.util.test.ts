@@ -49,6 +49,21 @@ describe("entityDetailActionGates", () => {
     ).toBe("hide");
   });
 
+  // #1389: pinning only reads, so no lock or write flag blocks it.
+  it("gates Pin on creating pins alone, even while locked", () => {
+    expect(entityDetailActionGates(base).pin).toEqual({ kind: "hide" });
+    const locked = {
+      ...base,
+      canCreatePin: true,
+      isWriteEnabled: false,
+      lockedReason: "Sync is running on this connector.",
+    };
+    expect(entityDetailActionGates(locked).pin).toEqual({ kind: "allow" });
+    expect(entityDetailActionGates({ ...locked, isPinning: true }).pin).toEqual(
+      { kind: "disable", reason: "Pinning…" }
+    );
+  });
+
   it("allows everything for a writer on an idle, write-enabled connector", () => {
     const g = entityDetailActionGates(base);
     for (const gate of [

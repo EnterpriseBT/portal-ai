@@ -377,6 +377,9 @@ export const PortalResultGetResponsePayloadSchema = z.object({
         sourceKind: PinSourceKindSchema.optional(),
         sourceName: z.string().nullable().optional(),
         sourceDeleted: z.boolean().optional(),
+        /** #1389: the caller can open the source (read on the view or
+         *  entity), so its name links to it. */
+        sourceReadable: z.boolean().optional(),
       })
   ),
 });

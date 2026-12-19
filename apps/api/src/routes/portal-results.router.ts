@@ -890,6 +890,22 @@ async function pinView(
   const [described] = await DbService.repository.portalResults.withSources([
     portalResult,
   ]);
+  // Whether its name links: the caller reads the live source.
+  const sourceRow = portalResult.curatedViewId
+    ? await DbService.repository.curatedViews.findById(
+        portalResult.curatedViewId
+      )
+    : portalResult.connectorEntityId
+      ? await DbService.repository.connectorEntities.findById(
+          portalResult.connectorEntityId
+        )
+      : undefined;
+  const sourceReadable = ObjectAccessService.readableInOrg(
+    set,
+    ctx.organizationId,
+    portalResult.curatedViewId ? "curated_view" : "entity",
+    sourceRow
+  );
   // #688: capabilities replace the #621 canShare/canWrite/canDelete flags.
   return {
     portalResult: {
@@ -898,6 +914,7 @@ async function pinView(
       capabilities: ObjectCapabilitiesService.for(set, "pin", portalResult),
       isFavorite,
       portalReadable,
+      sourceReadable,
     } as unknown as PortalResultGetResponsePayload["portalResult"],
   };
 }
