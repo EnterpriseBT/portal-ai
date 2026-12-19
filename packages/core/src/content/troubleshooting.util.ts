@@ -856,6 +856,44 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "select rows greyed out",
     ],
   },
+  // #1350: Settings → Calendar.
+  {
+    symptom: "A period set can't be deleted",
+    cause:
+      "Something uses it: a pin or view whose query names the set, or another period set that follows it as the fiscal year. Deleting it would break them, so the delete is refused, and the dialog lists what uses the set, naming what you can see and counting the rest.",
+    fix: "Open each pin or view the dialog links to and stop it using the set. Give sets that follow the fiscal year a start of their own. Then delete again. Uses you can't see need someone who can see them to make the same change.",
+    related: [{ surface: "glossary", title: "Period Set" }],
+    aliases: [
+      "can't delete period set",
+      "period set in use",
+      "delete fiscal year",
+      "used by",
+    ],
+  },
+  {
+    symptom: "A period set can't be made the fiscal year",
+    cause:
+      "Only a set of whole years with a start of its own can be the fiscal year: 12 months from a fixed day, or 52 weeks ending near one. Sets that follow the fiscal year must also match it, months with months and weeks with weeks, so a choice that would strand them is shown but unavailable, saying which sets hold it back. Marking needs permission to change organization settings.",
+    fix: "Edit the set into 12 months, or a 52-week year, with its own start. If sets that follow the fiscal year are in the way, give them a start of their own first. Without the permission, ask someone who can manage access in your organization for it.",
+    related: [
+      { surface: "faq", title: "How do I set my fiscal year?" },
+      { surface: "glossary", title: "Fiscal Year" },
+    ],
+    aliases: [
+      "can't mark fiscal year",
+      "fiscal year option greyed out",
+      "not a whole year",
+      "can't change fiscal year",
+    ],
+  },
+  {
+    symptom: "I can't add another period set",
+    cause:
+      "An organization can have up to 50 period sets, and a set that lists its periods up to 500 of them. Adding or editing period sets also needs permission to change organization settings; without it, Settings → Calendar is read-only.",
+    fix: "Delete a set you no longer use, or split a long list into sets by year. Without the permission, ask someone who can manage access in your organization for it.",
+    related: [{ surface: "glossary", title: "Period Set" }],
+    aliases: ["period set limit", "too many period sets", "calendar read only"],
+  },
 ];
 
 /**

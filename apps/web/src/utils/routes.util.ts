@@ -64,6 +64,9 @@ export const SETTINGS_TAB_INDEX: Record<SettingsTab, number> = {
   [SettingsTab.Calendar]: 6,
 };
 
+/** Settings → Calendar (#1350): the fiscal year and period sets. */
+export const SETTINGS_CALENDAR_HREF = `/settings?tab=${SettingsTab.Calendar}`;
+
 /** The anchor of Settings → Organization → AI models (#1180). */
 export const AI_MODELS_SECTION_ID = "ai-models";
 
