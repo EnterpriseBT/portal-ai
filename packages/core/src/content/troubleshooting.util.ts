@@ -28,6 +28,20 @@ export interface TroubleshootingEntry {
 
 export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
+    symptom: "A date field says Enter a date",
+    cause:
+      "The date in the field isn't complete, or doesn't exist (31 April, for example). An incomplete date isn't saved or applied as empty; a record or view waits for it, and a list keeps its last working filter.",
+    fix: "Fill in the day, month and year (and for a date and time, the hours and minutes), or pick a day from the calendar. To leave an optional date out, clear the field.",
+    aliases: [
+      "enter a date and time",
+      "date not saving",
+      "invalid date",
+      "can't save record date",
+      "filter date ignored",
+      "date field error",
+    ],
+  },
+  {
     symptom: "A connector shows Inactive, or its sync and edits are paused",
     cause:
       "A self-hosted install can be set to offer only some connector types. A type it doesn't offer stays in the catalog marked Inactive, and connections of that type stay readable, but they can't be synced, reconnected or changed, and no new ones can be made.",
