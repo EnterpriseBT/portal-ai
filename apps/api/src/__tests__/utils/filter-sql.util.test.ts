@@ -183,6 +183,36 @@ describe("parseFilterPayload", () => {
     );
     expect(out).not.toHaveProperty("message");
   });
+
+  it("refuses a date value that isn't a real date, rather than leaving it to Postgres (#1398)", () => {
+    const out = parseFilterPayload(
+      encode({
+        combinator: "and",
+        conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+      }),
+      [{ normalizedKey: "due", type: "date" }] as unknown as Parameters<
+        typeof parseFilterPayload
+      >[1]
+    );
+    expect(out).toEqual({
+      message: 'Value for field "due" is not a valid date',
+    });
+  });
+
+  it("accepts a real date-time value (#1398)", () => {
+    const out = parseFilterPayload(
+      encode({
+        combinator: "and",
+        conditions: [
+          { field: "at", operator: "gte", value: "2025-02-01T14:30" },
+        ],
+      }),
+      [{ normalizedKey: "at", type: "datetime" }] as unknown as Parameters<
+        typeof parseFilterPayload
+      >[1]
+    );
+    expect(out).not.toHaveProperty("message");
+  });
 });
 
 describe("ilikeContains", () => {

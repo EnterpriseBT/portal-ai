@@ -13,6 +13,7 @@ import {
   measureDepth,
   validateFilterLimits,
   validateOperatorTypeCompat,
+  filterDateValueError,
 } from "../../contracts/filter.contract.js";
 import { ColumnDataTypeEnum } from "../../models/column-definition.model.js";
 
@@ -474,6 +475,68 @@ describe("validateOperatorTypeCompat", () => {
         )
       ).toEqual([`Unknown field: "${field}"`]);
     }
+  });
+});
+
+// ── filterDateValueError (#1398) ────────────────────────────────────
+
+describe("filterDateValueError", () => {
+  it("accepts a real date and a real date-time", () => {
+    expect(filterDateValueError("date", "2025-02-01")).toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01T14:30")).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-02-01T14:30:00.000+00:00")
+    ).toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01")).toBeNull();
+  });
+
+  it("refuses an incomplete date for both types", () => {
+    expect(filterDateValueError("date", "invalid")).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", "invalid")).toBe(
+      "is not a valid date and time"
+    );
+    expect(filterDateValueError("date", "2025-02")).toBe("is not a valid date");
+  });
+
+  it("refuses a date that doesn't exist", () => {
+    expect(filterDateValueError("date", "2025-02-30")).not.toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01T25:00")).not.toBeNull();
+  });
+
+  it("checks each end of a between range", () => {
+    expect(filterDateValueError("date", ["2025-01-01", "invalid"])).toBe(
+      "is not a valid date"
+    );
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"])
+    ).toBeNull();
+  });
+
+  it("leaves empty values and other column types alone", () => {
+    expect(filterDateValueError("date", "")).toBeNull();
+    expect(filterDateValueError("date", null)).toBeNull();
+    expect(filterDateValueError("date", ["", ""])).toBeNull();
+    expect(filterDateValueError("string", "invalid")).toBeNull();
+  });
+
+  it("is refused by validateOperatorTypeCompat, except where no value is needed", () => {
+    const columnTypes: Record<string, ColumnDataType> = {
+      due: "date",
+      at: "datetime",
+    };
+    expect(
+      validateOperatorTypeCompat(
+        group("and", [
+          cond("due", "gt", "invalid"),
+          group("or", [cond("at", "between", ["2025-01-01T00:00", "x"])]),
+          cond("due", "is_empty", "invalid"),
+        ]),
+        columnTypes
+      )
+    ).toEqual([
+      'Value for field "due" is not a valid date',
+      'Value for field "at" is not a valid date and time',
+    ]);
   });
 });
 

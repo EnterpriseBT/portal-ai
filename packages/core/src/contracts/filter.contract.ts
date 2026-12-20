@@ -223,6 +223,51 @@ export function validateFilterLimits(expression: FilterGroup): string | null {
  * Validates that all filter operators are compatible with their field's column type.
  * Returns an array of error messages (empty if valid).
  */
+/** `YYYY-MM-DD`, then optionally a time, seconds and an offset. */
+const ISO_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+function isRealDate(value: string, withTime: boolean): boolean {
+  const m = ISO_DATE_TIME.exec(value);
+  if (!m || (!withTime && m[4] !== undefined)) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  if (m[4] === undefined) return true;
+  return (
+    Number(m[4]) <= 23 &&
+    Number(m[5]) <= 59 &&
+    (m[6] === undefined || Number(m[6]) <= 59)
+  );
+}
+
+/**
+ * Whether a date or date-time filter value names a real date (#1398): a
+ * `date` column takes `YYYY-MM-DD`, a `datetime` column ISO 8601 with an
+ * optional time and offset. A between range is checked end by end. Returns
+ * null when the value fits, or the reason it doesn't. An empty value is left
+ * to its operator, and other column types are never refused here.
+ */
+export function filterDateValueError(
+  colType: ColumnDataType,
+  value: FilterCondition["value"]
+): string | null {
+  if (colType !== "date" && colType !== "datetime") return null;
+  const withTime = colType === "datetime";
+  const values = Array.isArray(value) ? value : [value];
+  const bad = values.some(
+    (v) => typeof v === "string" && v !== "" && !isRealDate(v, withTime)
+  );
+  if (!bad) return null;
+  return withTime ? "is not a valid date and time" : "is not a valid date";
+}
+
 export function validateOperatorTypeCompat(
   expression: FilterGroup,
   columnTypes: Record<string, ColumnDataType>
@@ -252,6 +297,14 @@ export function validateOperatorTypeCompat(
           errors.push(
             `Operator "${item.operator}" is not valid for field "${item.field}" of type "${colType}"`
           );
+        }
+        const needsValue =
+          item.operator !== "is_empty" && item.operator !== "is_not_empty";
+        const valueError = needsValue
+          ? filterDateValueError(colType, item.value)
+          : null;
+        if (valueError) {
+          errors.push(`Value for field "${item.field}" ${valueError}`);
         }
       }
     }
