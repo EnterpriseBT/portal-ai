@@ -53,6 +53,7 @@ import {
   isFilterExpressionEmpty,
   countActiveConditions,
   createEmptyExpression,
+  hasInvalidFilterValues,
   collectConditions,
   removeConditionByIndex,
   getOperatorLabel,
@@ -298,10 +299,15 @@ export function usePagination(
     initialValue?.limit ?? defaultLimit
   );
   const [total, setTotal] = React.useState(0);
+  // What the builder shows, and what the list is filtered by: they differ
+  // only while a date in the builder is incomplete (#1398), when the list
+  // keeps its last valid filter rather than sending an incomplete one.
   const [advancedFilters, setAdvancedFiltersRaw] =
     React.useState<FilterExpression>(
       () => initialValue?.advancedFilters ?? createEmptyExpression()
     );
+  const [appliedAdvancedFilters, setAppliedAdvancedFilters] =
+    React.useState<FilterExpression>(advancedFilters);
 
   const persistRef = React.useRef({
     search,
@@ -554,15 +560,15 @@ export function usePagination(
         params[field] = values[0];
       }
     }
-    if (!isFilterExpressionEmpty(advancedFilters)) {
-      params.filters = serializeFilterExpression(advancedFilters);
+    if (!isFilterExpressionEmpty(appliedAdvancedFilters)) {
+      params.filters = serializeFilterExpression(appliedAdvancedFilters);
     }
     return params;
   }, [
     committedSearch,
     filters,
     filterConfigs,
-    advancedFilters,
+    appliedAdvancedFilters,
     sortBy,
     sortOrder,
     offset,
@@ -593,7 +599,7 @@ export function usePagination(
   }, [filters, filterConfigs]);
 
   const hasSearchOrAdvanced =
-    search.trim() !== "" || !isFilterExpressionEmpty(advancedFilters);
+    search.trim() !== "" || !isFilterExpressionEmpty(appliedAdvancedFilters);
 
   const isFiltered = hasSearchOrAdvanced || changedFilterFields.length > 0;
 
@@ -630,6 +636,8 @@ export function usePagination(
   const setAdvancedFilters = React.useCallback(
     (expr: FilterExpression) => {
       setAdvancedFiltersRaw(expr);
+      if (hasInvalidFilterValues(expr)) return;
+      setAppliedAdvancedFilters(expr);
       persist({ advancedFilters: expr });
       resetOffset();
     },
@@ -639,6 +647,7 @@ export function usePagination(
   const clearAdvancedFilters = React.useCallback(() => {
     const empty = createEmptyExpression();
     setAdvancedFiltersRaw(empty);
+    setAppliedAdvancedFilters(empty);
     persist({ advancedFilters: empty });
     resetOffset();
   }, [resetOffset, persist]);

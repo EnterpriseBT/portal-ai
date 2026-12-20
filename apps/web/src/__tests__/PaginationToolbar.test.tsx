@@ -1623,3 +1623,112 @@ describe("PaginationToolbar — toolbar toggles (#1072)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// =============================================================================
+// Incomplete filter dates (#1398)
+// =============================================================================
+
+describe("usePagination — incomplete filter dates (#1398)", () => {
+  const due = (value: string | string[]) =>
+    ({
+      combinator: "and",
+      conditions: [{ field: "due", operator: "gt", value }],
+    }) as never;
+  const decode = (encoded: unknown) =>
+    JSON.parse(Buffer.from(String(encoded), "base64").toString("utf8"));
+
+  it("keeps applying the last valid filter while a date is incomplete", () => {
+    const onPersist = jest.fn();
+    const { result } = renderHook(() => usePagination({ onPersist }));
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    const applied = result.current.queryParams.filters;
+    onPersist.mockClear();
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    // The builder shows what's being typed; the request doesn't change.
+    expect(result.current.advancedFilters).toEqual(due("invalid"));
+    expect(result.current.queryParams.filters).toBe(applied);
+    expect(decode(applied).conditions[0].value).toBe("2025-01-15");
+    expect(onPersist).not.toHaveBeenCalled();
+  });
+
+  it("applies the next valid edit", () => {
+    const { result } = renderHook(() => usePagination());
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    expect(result.current.queryParams.filters).toBeUndefined();
+    act(() => result.current.setAdvancedFilters(due("2025-02-01")));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "2025-02-01"
+    );
+  });
+
+  it("seeds both the shown and the applied filter from restored state", () => {
+    const { result } = renderHook(() =>
+      usePagination({
+        initialValue: {
+          search: "",
+          filters: {},
+          sortBy: "created",
+          sortOrder: "asc",
+          limit: 20,
+          advancedFilters: due("2025-01-15"),
+        },
+      })
+    );
+    expect(result.current.advancedFilters).toEqual(due("2025-01-15"));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "2025-01-15"
+    );
+  });
+
+  it("clears both", () => {
+    const { result } = renderHook(() => usePagination());
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    act(() => result.current.clearAdvancedFilters());
+    expect(result.current.advancedFilters.conditions).toEqual([]);
+    expect(result.current.queryParams.filters).toBeUndefined();
+  });
+});
+
+describe("PaginationToolbar — advanced filter dates (#1398)", () => {
+  it("closes only the calendar on Escape, never the filter popover", async () => {
+    const user = userEvent.setup();
+    render(
+      <PaginationToolbar
+        {...makeProps({
+          advancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "2025-01-15" }],
+          },
+          onAdvancedFiltersChange: jest.fn(),
+          advancedFilterConditionCount: 1,
+          columnDefinitions: [
+            {
+              key: "due",
+              normalizedKey: "due",
+              label: "Due",
+              type: "date",
+              required: false,
+              enumValues: null,
+              defaultValue: null,
+              validationPattern: null,
+              canonicalFormat: null,
+              format: null,
+            },
+          ],
+        })}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /Advanced Filters/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Choose date/ })
+    );
+    await screen.findByRole("grid");
+    await user.keyboard("{Escape}");
+    await screen.findByRole("dialog", { name: "Advanced filters" });
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Advanced filters" })
+    ).toBeInTheDocument();
+  });
+});
