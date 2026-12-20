@@ -430,6 +430,7 @@ export const EntityRecordDetailViewUI: React.FC<
             onClose={onCloseEditDialog}
             columns={columns}
             normalizedData={record.normalizedData}
+            validationErrors={record.validationErrors}
             onSubmit={onUpdate}
             isPending={isUpdating}
             serverError={updateServerError ?? null}

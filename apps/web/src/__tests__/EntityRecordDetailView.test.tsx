@@ -485,6 +485,34 @@ describe("EntityRecordDetailViewUI", () => {
   });
 });
 
+describe("EntityRecordDetailViewUI — edit dialog (#1410)", () => {
+  it("passes the record's validation errors, so an unreadable field says why it's empty", async () => {
+    render(
+      <EntityRecordDetailViewUI
+        entity={stubEntity}
+        record={{
+          ...stubRecord,
+          isValid: false,
+          normalizedData: { ...stubRecord.normalizedData, age: null },
+          validationErrors: [{ field: "age", error: "Expected a number" }],
+        }}
+        columns={stubColumns}
+        editDialogOpen
+        onCloseEditDialog={jest.fn()}
+        onUpdate={jest.fn()}
+      />
+    );
+    expect(
+      await screen.findByText(
+        "The stored value couldn't be read as a number. Enter a number, or clear it."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Clear stored value of Age" })
+    ).toBeInTheDocument();
+  });
+});
+
 describe("RelatedRecordsSection — identity resolution", () => {
   const stubMember = {
     id: "mem-1",
