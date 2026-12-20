@@ -451,7 +451,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
       });
     });
 
-    it("falls back to the clear when the typed value is emptied again", async () => {
+    it("takes the clear back when the field is edited, and keeps the stored value if emptied again", async () => {
       renderOptional();
       await settled();
       await userEvent.click(
@@ -459,10 +459,44 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
       );
       const amount = screen.getByLabelText("amount");
       await userEvent.type(amount, "7");
+      expect(
+        screen.getByRole("button", { name: "Clear stored value of amount" })
+      ).toBeInTheDocument();
       await userEvent.clear(amount);
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+      expect(defaultProps.onClose).toHaveBeenCalled();
+    });
+
+    it("Clear drops a typed value and sends null", async () => {
+      renderOptional();
+      await settled();
+      const amount = screen.getByLabelText("amount");
+      await userEvent.type(amount, "7");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of amount" })
+      );
+      expect(amount).toHaveValue(null);
+      expect(screen.getByText(CLEARED_HINT)).toBeInTheDocument();
       await userEvent.click(screen.getByText("Save"));
       expect(defaultProps.onSubmit).toHaveBeenCalledWith({
         normalizedData: { amount: null },
+      });
+    });
+
+    it("clears an unreadable box after it was clicked", async () => {
+      renderOptional();
+      await settled();
+      const flag = screen.getByRole("checkbox", { name: "flag" });
+      await userEvent.click(flag);
+      await userEvent.click(flag);
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of flag" })
+      );
+      expect(flag).toHaveAccessibleDescription(CLEARED_HINT);
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { flag: null },
       });
     });
 

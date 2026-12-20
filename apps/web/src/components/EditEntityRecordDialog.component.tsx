@@ -78,8 +78,12 @@ const EditForm: React.FC<{
 
   const handleChange = (key: string, value: unknown) => {
     setValues((prev) => ({ ...prev, [key]: value }));
-    if (unreadable.has(key) && !dirty[key]) {
-      setDirty((prev) => ({ ...prev, [key]: true }));
+    // #1410: editing an unreadable field takes back a pending Clear; the
+    // edited value is what Save sends, and emptying it again keeps the
+    // stored value, as for any untouched field.
+    if (unreadable.has(key)) {
+      if (!dirty[key]) setDirty((prev) => ({ ...prev, [key]: true }));
+      if (cleared[key]) setCleared((prev) => ({ ...prev, [key]: false }));
     }
     // Clear error on change
     if (errors[key]) {
@@ -91,8 +95,23 @@ const EditForm: React.FC<{
     }
   };
 
+  // Clear also drops anything typed (or a box clicked) since opening, so the
+  // field shows what Save will send: nothing in place of the stored value.
   const toggleCleared = (key: string) => {
-    setCleared((prev) => ({ ...prev, [key]: !prev[key] }));
+    if (cleared[key]) {
+      setCleared((prev) => ({ ...prev, [key]: false }));
+      return;
+    }
+    setCleared((prev) => ({ ...prev, [key]: true }));
+    setDirty((prev) => ({ ...prev, [key]: false }));
+    setValues((prev) => ({ ...prev, [key]: initialValues[key] }));
+    if (errors[key]) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
   };
 
   const handleBlur = (key: string) => {
@@ -133,10 +152,10 @@ const EditForm: React.FC<{
       const empty = value === null || value === undefined;
       // #1410: an unreadable field's seed stands in for a value the form
       // never saw, so it goes out only when edited to a value, or as null
-      // when marked to clear and left empty.
+      // when marked to clear (which resets any edit).
       if (unreadable.has(key)) {
-        if (dirty[key] && !empty) changed[key] = value;
-        else if (cleared[key] && !col.required) changed[key] = null;
+        if (cleared[key] && !col.required) changed[key] = null;
+        else if (dirty[key] && !empty) changed[key] = value;
         continue;
       }
       const unstored = !(key in normalizedData);
@@ -195,13 +214,7 @@ const EditForm: React.FC<{
         {columns.map((col, i) => {
           const key = col.normalizedKey;
           const isUnreadable = unreadable.has(key);
-          // A value typed after Clear replaces the stored one instead.
-          const willClear =
-            !!cleared[key] &&
-            !col.required &&
-            (col.type === "boolean"
-              ? !dirty[key]
-              : values[key] === "" || values[key] == null);
+          const willClear = !!cleared[key] && !col.required;
           const canClear = isUnreadable && !col.required;
           return (
             <DynamicRecordField

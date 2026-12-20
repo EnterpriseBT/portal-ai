@@ -45,8 +45,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     symptom:
       "A field is empty when I edit a record, but the record says it's invalid",
     cause:
-      "The record holds a value for that field that can't be read as the field's type, such as text in a date or number field. It's kept as it arrived, and the record is marked invalid until it's fixed, but there is no readable value to show, so the field starts empty. Leaving the field empty keeps the stored value.",
-    fix: "Enter a value of the field's type to replace it, or, if the field is optional, choose Clear stored value under it and save to remove it. Either fixes that field's error. Editing other fields leaves the stored value as it is.",
+      "The record holds a value for that field that can't be read as the field's type, such as text in a date or number field. It's kept as it arrived, and the record is marked invalid until it's fixed, but there is no readable value to show, so the field starts empty.",
+    fix: "Enter a value of the field's type to replace it. If the field is optional, you can instead choose Clear stored value under it and save; a field with a default value then takes the default. Either fixes that field's error. If you leave an optional field empty, its stored value stays as it is while you edit other fields. A required field needs a value before the record can be saved.",
     aliases: [
       "record invalid field empty",
       "clear stored value",

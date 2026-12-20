@@ -21,7 +21,7 @@
 
 ## Decision 2 — what Save sends for an unreadable field
 
-The #1408 diff compares against the seeded value, which for an unreadable field is a stand-in (`""`, or `false` for a checkbox), so a checkbox the user ticks then unticks reads as "no change" and the value can't be set to `false`. **Decision:** the form tracks which keys the user edited (`dirty`) and which unreadable keys are marked to clear (`cleared`). An unreadable key is sent as `null` when `cleared` and still empty, as its value when `dirty` with a non-empty serialized value, and otherwise left out (the #1408 behaviour). Typing into a cleared field sends the typed value; emptying it again falls back to the clear. Readable keys keep the #1408 diff unchanged.
+The #1408 diff compares against the seeded value, which for an unreadable field is a stand-in (`""`, or `false` for a checkbox), so a checkbox the user ticks then unticks reads as "no change" and the value can't be set to `false`. **Decision:** the form tracks which keys the user edited (`dirty`) and which unreadable keys are marked to clear (`cleared`). An unreadable key is sent as `null` when `cleared` and still empty, as its value when `dirty` with a non-empty serialized value, and otherwise left out (the #1408 behaviour). Clear resets the field to its seed (dropping anything typed or clicked) so it shows what Save sends; editing the field afterwards takes the Clear back, and emptying it again keeps the stored value. A column with a default takes that default in place of a cleared value (the API fills an empty value from it), so the cleared hint names it. Readable keys keep the #1408 diff unchanged.
 
 ## Decision 3 — where the hint and the action render
 

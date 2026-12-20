@@ -293,13 +293,19 @@ const UNREADABLE_TYPE_NOUN: Partial<
 /**
  * The helper text under a field whose stored value can't be read (#1410).
  * It names the column's type, never the stored text. An optional field
- * offers to clear it; once cleared, it says the value goes on Save.
+ * offers to clear it; once cleared, it says the value goes on Save, and that
+ * a column with a default takes the default in its place (the API fills an
+ * empty value from it).
  */
 export function unreadableFieldHint(
   column: ResolvedColumn,
   cleared: boolean
 ): string {
-  if (cleared) return "The stored value will be cleared when you save.";
+  if (cleared) {
+    return column.defaultValue != null && column.defaultValue !== ""
+      ? `The stored value will be replaced with the default, ${column.defaultValue}, when you save.`
+      : "The stored value will be cleared when you save.";
+  }
   const noun = UNREADABLE_TYPE_NOUN[column.type] ?? {
     as: "this field's type",
     enter: "Enter a value",

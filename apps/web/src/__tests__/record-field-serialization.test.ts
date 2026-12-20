@@ -492,6 +492,14 @@ describe("unreadableFieldHint", () => {
     );
   });
 
+  it("names the default a cleared field takes", () => {
+    expect(
+      unreadableFieldHint(col("f", "number", { defaultValue: "0" }), true)
+    ).toBe(
+      "The stored value will be replaced with the default, 0, when you save."
+    );
+  });
+
   it("says the value goes on save once cleared", () => {
     expect(unreadableFieldHint(col("f", "number"), true)).toBe(
       "The stored value will be cleared when you save."
