@@ -75,7 +75,10 @@ describe("DateTimeField (#1398)", () => {
     await expectNoAxeViolations(document.body);
     await user.click(within(calendar).getByRole("gridcell", { name: "14" }));
     expect(onChange).toHaveBeenCalledWith("2025-02-14T09:30");
-  });
+    // Axe over the open picker (calendar plus hour and minute lists) runs
+    // under a second locally but passed 5s on a loaded CI runner: web's
+    // budget, not a hang.
+  }, 15_000);
 
   it("opens an empty field's calendar at its reference date", async () => {
     render(
