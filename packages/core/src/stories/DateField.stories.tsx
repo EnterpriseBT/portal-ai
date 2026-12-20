@@ -55,3 +55,8 @@ export const Bounded: Story = {
 };
 
 export const Disabled: Story = { args: { disabled: true } };
+
+/** Named for assistive technology only, as in a filter row (#1398). */
+export const AriaLabelled: Story = {
+  args: { label: undefined, "aria-label": "Minimum", size: "small" },
+};

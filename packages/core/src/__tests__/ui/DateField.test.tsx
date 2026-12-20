@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { jest } from "@jest/globals";
 
@@ -122,5 +122,62 @@ describe("DateField (#1350)", () => {
     );
     expect(screen.getByText("Enter a date")).toBeInTheDocument();
     await expectNoAxeViolations(container);
+  });
+  it("can be named without a visible label", () => {
+    render(<DateField aria-label="Minimum" value="" onChange={() => {}} />);
+    expect(screen.getByRole("group", { name: "Minimum" })).toBeInTheDocument();
+  });
+
+  it("focuses its first section through inputRef", async () => {
+    const ref = React.createRef<HTMLInputElement>();
+    render(
+      <DateField
+        label="Starts"
+        value="2025-02-01"
+        onChange={() => {}}
+        inputRef={ref}
+      />
+    );
+    act(() => ref.current?.focus());
+    await waitFor(() =>
+      expect(screen.getByRole("spinbutton", { name: "Day" })).toHaveFocus()
+    );
+  });
+
+  it("reports a blur only when focus leaves the field and its calendar", async () => {
+    const onBlur = jest.fn();
+    render(
+      <>
+        <DateField
+          label="Starts"
+          value="2025-02-01"
+          onChange={() => {}}
+          onBlur={onBlur}
+        />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.click(screen.getByRole("spinbutton", { name: "Year" }));
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Choose date/ }));
+    const calendar = await screen.findByRole("grid");
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(within(calendar).getByRole("gridcell", { name: "14" }));
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't open its calendar while disabled", () => {
+    render(
+      <DateField
+        label="Starts"
+        value="2025-02-01"
+        onChange={() => {}}
+        disabled
+      />
+    );
+    expect(screen.getByRole("button", { name: /Choose date/ })).toBeDisabled();
   });
 });
