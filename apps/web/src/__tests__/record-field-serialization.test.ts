@@ -94,6 +94,42 @@ describe("serializeRecordFields", () => {
     expect(errors).toEqual({});
   });
 
+  it("refuses an incomplete date, naming what to enter (#1398)", () => {
+    const { data, errors } = serializeRecordFields(
+      [col("dob", "date"), col("seen", "datetime")],
+      { dob: "invalid", seen: "invalid" }
+    );
+    expect(errors).toEqual({
+      dob: "Enter a date",
+      seen: "Enter a date and time",
+    });
+    expect(data).not.toHaveProperty("dob");
+    expect(data).not.toHaveProperty("seen");
+  });
+
+  it("serializes an empty date or date-time as null (#1398)", () => {
+    const { data, errors } = serializeRecordFields(
+      [col("dob", "date"), col("seen", "datetime")],
+      { dob: "", seen: "" }
+    );
+    expect(data).toEqual({ dob: null, seen: null });
+    expect(errors).toEqual({});
+  });
+
+  it("sends a typed date-time as entered (#1398)", () => {
+    const { data } = serializeRecordFields([col("seen", "datetime")], {
+      seen: "2025-02-01T14:30",
+    });
+    expect(data.seen).toBe("2025-02-01T14:30");
+  });
+
+  it("resends an untouched stored date-time unchanged (#1398)", () => {
+    const { data } = serializeRecordFields([col("seen", "datetime")], {
+      seen: "2025-02-01T14:30:00.000+00:00",
+    });
+    expect(data.seen).toBe("2025-02-01T14:30:00.000+00:00");
+  });
+
   it("serializes json field", () => {
     const { data, errors } = serializeRecordFields([col("meta", "json")], {
       meta: '{"a":1}',

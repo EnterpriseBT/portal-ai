@@ -90,6 +90,23 @@ describe("BulkEditRecordsDialog (#1304)", () => {
     expect(onSubmit).toHaveBeenCalledWith({ region: "EMEA" });
   });
 
+  it("refuses an incomplete date that's set (#1398)", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <BulkEditRecordsDialog
+        {...props}
+        columns={[col("due", { type: "date" })]}
+        onSubmit={onSubmit}
+      />
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Set Due" }));
+    await userEvent.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await userEvent.keyboard("15");
+    fireEvent.click(update());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+  });
+
   it("validates a required field that's set but empty", async () => {
     const onSubmit = jest.fn();
     render(<BulkEditRecordsDialog {...props} onSubmit={onSubmit} />);
