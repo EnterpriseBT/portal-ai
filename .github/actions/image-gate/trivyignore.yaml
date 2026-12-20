@@ -20,7 +20,9 @@
 # 3.25.1). `main` publishes busybox 1.38.0-r13 for x86_64, but its aarch64
 # index still serves 1.38.0-r9, so the API image's arm64 `apk upgrade` can't
 # pick up the CVE-2026-124747 fix. When aarch64 busybox >= 1.38.0-r12
-# publishes, delete that entry.
+# publishes, delete that entry. The same CVE hits the web image on v3.24
+# (busybox 1.37.0-r32, fixed in 1.37.0-r35, aarch64 not yet published), so
+# the entry carries those purls too; drop them when that build publishes.
 # Expiry: 2027-01-15, inside the 30-day High SLA from detection on 2026-12-18.
 vulnerabilities:
   - id: CVE-2026-38754
@@ -40,5 +42,8 @@ vulnerabilities:
       - "pkg:apk/alpine/busybox@1.38.0-r9"
       - "pkg:apk/alpine/busybox-binsh@1.38.0-r9"
       - "pkg:apk/alpine/ssl_client@1.38.0-r9"
-    statement: "#1402: heap overflow in busybox wget's FTP resume. Nothing in the API image runs busybox wget: the Docker and ECS health checks use curl, the container runs node directly, and the API spawns no processes."
+      - "pkg:apk/alpine/busybox@1.37.0-r32"
+      - "pkg:apk/alpine/busybox-binsh@1.37.0-r32"
+      - "pkg:apk/alpine/ssl_client@1.37.0-r32"
+    statement: "#1402: heap overflow in busybox wget's FTP resume. Neither image runs busybox wget. API: the Docker and ECS health checks use curl, the container runs node directly, and the API spawns no processes. Web: no HEALTHCHECK, the entrypoint script runs only node, and the chart's probes are httpGet."
     expired_at: 2027-01-15
