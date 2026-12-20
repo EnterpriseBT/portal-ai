@@ -39,7 +39,7 @@ export const Default: Story = {};
 export const Empty: Story = { args: { value: "", required: true } };
 
 export const WithHelperText: Story = {
-  args: { value: "", helperText: "When the work is due, in UTC." },
+  args: { value: "", helperText: "When the work is due." },
 };
 
 export const Error: Story = {

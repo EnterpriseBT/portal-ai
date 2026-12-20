@@ -43,8 +43,10 @@ describe("DateTimeField (#1398)", () => {
         helperText="When it's due"
       />
     );
-    expect(screen.getByRole("group", { name: /Due/ })).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: /Due/ });
     expect(sections()).toEqual(["01", "Feb", "2025", "14", "30"]);
+    // The zone is shown, and isn't a section that can be edited.
+    expect(group).toHaveTextContent(/14\s*:\s*30\s*UTC/);
     await expectNoAxeViolations(container);
   });
 

@@ -66,8 +66,8 @@ export type DateTimeFieldProps = PickerFieldBaseProps &
 /**
  * A date and time typed section by section or picked from a calendar
  * (#1398), as the `YYYY-MM-DDTHH:mm` string a `datetime-local` input gave,
- * so callers' values don't change. It shows "01 Feb 2025 14:30" in every
- * locale. Incomplete or impossible input reports `INVALID_DATE` and keeps
+ * so callers' values don't change. It shows "01 Feb 2025 14:30 UTC" in
+ * every locale. Incomplete or impossible input reports `INVALID_DATE` and keeps
  * what was typed.
  */
 export const DateTimeField: React.FC<DateTimeFieldProps> = ({
@@ -100,7 +100,9 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
         label={label}
         value={draft}
         onChange={handleChange}
-        format="dd MMM yyyy HH:mm"
+        // The time is UTC (the zone the API reads a value without one in),
+        // so the field says so; "UTC" is a fixed part, never a section.
+        format="dd MMM yyyy HH:mm 'UTC'"
         ampm={false}
         disabled={disabled}
         referenceDate={
