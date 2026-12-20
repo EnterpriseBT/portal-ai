@@ -126,7 +126,12 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
             ...rest,
           },
           field: { fieldRef },
-          popper: { id: popperId },
+          // A field named only by aria-label has no label for the calendar
+          // dialog to point at, so the dialog takes the same name.
+          popper: {
+            id: popperId,
+            ...(ariaLabel ? { "aria-label": ariaLabel } : {}),
+          },
         }}
       />
     </LocalizationProvider>

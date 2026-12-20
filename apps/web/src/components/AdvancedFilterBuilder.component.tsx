@@ -6,7 +6,7 @@
  * type-aware value input.
  */
 
-import React from "react";
+import React, { useState } from "react";
 
 import Box from "@mui/material/Box";
 import IconButton from "@mui/material/IconButton";
@@ -21,7 +21,13 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import FormControl from "@mui/material/FormControl";
 import Switch from "@mui/material/Switch";
 import FormControlLabel from "@mui/material/FormControlLabel";
-import { Button, Typography } from "@portalai/core/ui";
+import {
+  Button,
+  DateField,
+  DateTimeField,
+  INVALID_DATE,
+  Typography,
+} from "@portalai/core/ui";
 
 import {
   OPERATORS_BY_COLUMN_TYPE,
@@ -52,6 +58,8 @@ export interface AdvancedFilterBuilderProps {
   expression: FilterExpression;
   onChange: (expression: FilterExpression) => void;
   columnDefinitions: ResolvedColumn[];
+  /** Show every incomplete date's error, as after a refused save (#1398). */
+  showErrors?: boolean;
 }
 
 // ── Main component ──────────────────────────────────────────────────
@@ -60,6 +68,7 @@ export const AdvancedFilterBuilderUI: React.FC<AdvancedFilterBuilderProps> = ({
   expression,
   onChange,
   columnDefinitions,
+  showErrors,
 }) => {
   const totalConditions = countConditions(expression);
   const depth = measureDepth(expression);
@@ -86,6 +95,7 @@ export const AdvancedFilterBuilderUI: React.FC<AdvancedFilterBuilderProps> = ({
         depth={1}
         canAddCondition={canAddCondition}
         canAddGroup={canAddGroup}
+        showErrors={showErrors}
         isRoot
       />
     </Box>
@@ -105,6 +115,7 @@ interface FilterGroupEditorProps {
   canAddCondition: boolean;
   canAddGroup: boolean;
   isRoot?: boolean;
+  showErrors?: boolean;
 }
 
 const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
@@ -116,6 +127,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
   canAddCondition,
   canAddGroup,
   isRoot = false,
+  showErrors,
 }) => {
   const handleCombinatorChange = (_: unknown, value: string | null) => {
     if (value === "and" || value === "or") {
@@ -215,6 +227,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
                 depth={depth + 1}
                 canAddCondition={canAddCondition}
                 canAddGroup={depth + 1 < MAX_FILTER_DEPTH && canAddCondition}
+                showErrors={showErrors}
               />
             );
           }
@@ -226,6 +239,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
               onChange={(updated) => handleConditionChange(index, updated)}
               onRemove={() => handleRemoveCondition(index)}
               columnDefinitions={columnDefinitions}
+              showErrors={showErrors}
             />
           );
         })}
@@ -265,6 +279,7 @@ interface FilterConditionEditorProps {
   onChange: (condition: FilterCondition) => void;
   onRemove: () => void;
   columnDefinitions: ResolvedColumn[];
+  showErrors?: boolean;
 }
 
 const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
@@ -273,6 +288,7 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
   onChange,
   onRemove,
   columnDefinitions,
+  showErrors,
 }) => {
   const colDef = columnDefinitions.find(
     (c) => c.normalizedKey === condition.field
@@ -354,6 +370,7 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
             colType={colType}
             isBetween={isBetween}
             onChange={onChange}
+            showErrors={showErrors}
           />
         </Box>
       )}
@@ -378,6 +395,8 @@ interface FilterValueInputProps {
   colType: ColumnDataType;
   isBetween: boolean;
   onChange: (condition: FilterCondition) => void;
+  /** Show every incomplete date's error, as after a refused save (#1398). */
+  showErrors?: boolean;
 }
 
 const FilterValueInput: React.FC<FilterValueInputProps> = ({
@@ -385,7 +404,10 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
   colType,
   isBetween,
   onChange,
+  showErrors,
 }) => {
+  // A date's error shows once its field has been left (#1398).
+  const [touched, setTouched] = useState(false);
   switch (colType) {
     case "boolean":
       return (
@@ -455,114 +477,60 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
       );
 
     case "date":
+    case "datetime": {
+      // #1398: the core fields, in the same `YYYY-MM-DD` /
+      // `YYYY-MM-DDTHH:mm` shapes the native inputs gave.
+      const Field = colType === "date" ? DateField : DateTimeField;
+      const message =
+        colType === "date" ? "Enter a date" : "Enter a date and time";
+      const fieldError = (value: unknown) =>
+        (touched || showErrors) && value === INVALID_DATE;
+      const markTouched = () => setTouched(true);
       if (isBetween) {
         const arr = Array.isArray(condition.value) ? condition.value : ["", ""];
         return (
           <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
-            <TextField
+            <Field
+              aria-label="Minimum"
               size="small"
-              type="date"
-              value={arr[0] ?? ""}
-              onChange={(e) =>
-                onChange({
-                  ...condition,
-                  value: [e.target.value, arr[1] ?? ""],
-                })
+              fullWidth
+              value={String(arr[0] ?? "")}
+              onChange={(next) =>
+                onChange({ ...condition, value: [next, String(arr[1] ?? "")] })
               }
-              sx={{ flex: 1 }}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { "aria-label": "Minimum" },
-              }}
+              onBlur={markTouched}
+              error={fieldError(arr[0])}
+              helperText={fieldError(arr[0]) ? message : undefined}
             />
             <Typography variant="body2">-</Typography>
-            <TextField
+            <Field
+              aria-label="Maximum"
               size="small"
-              type="date"
-              value={arr[1] ?? ""}
-              onChange={(e) =>
-                onChange({
-                  ...condition,
-                  value: [arr[0] ?? "", e.target.value],
-                })
+              fullWidth
+              value={String(arr[1] ?? "")}
+              onChange={(next) =>
+                onChange({ ...condition, value: [String(arr[0] ?? ""), next] })
               }
-              sx={{ flex: 1 }}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { "aria-label": "Maximum" },
-              }}
+              onBlur={markTouched}
+              error={fieldError(arr[1])}
+              helperText={fieldError(arr[1]) ? message : undefined}
             />
           </Box>
         );
       }
       return (
-        <TextField
+        <Field
+          aria-label="Value"
           size="small"
-          type="date"
           fullWidth
           value={String(condition.value ?? "")}
-          onChange={(e) => onChange({ ...condition, value: e.target.value })}
-          slotProps={{
-            inputLabel: { shrink: true },
-            htmlInput: { "aria-label": "Value" },
-          }}
+          onChange={(next) => onChange({ ...condition, value: next })}
+          onBlur={markTouched}
+          error={fieldError(condition.value)}
+          helperText={fieldError(condition.value) ? message : undefined}
         />
       );
-
-    case "datetime":
-      if (isBetween) {
-        const arr = Array.isArray(condition.value) ? condition.value : ["", ""];
-        return (
-          <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
-            <TextField
-              size="small"
-              type="datetime-local"
-              value={arr[0] ?? ""}
-              onChange={(e) =>
-                onChange({
-                  ...condition,
-                  value: [e.target.value, arr[1] ?? ""],
-                })
-              }
-              sx={{ flex: 1 }}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { "aria-label": "Minimum" },
-              }}
-            />
-            <Typography variant="body2">-</Typography>
-            <TextField
-              size="small"
-              type="datetime-local"
-              value={arr[1] ?? ""}
-              onChange={(e) =>
-                onChange({
-                  ...condition,
-                  value: [arr[0] ?? "", e.target.value],
-                })
-              }
-              sx={{ flex: 1 }}
-              slotProps={{
-                inputLabel: { shrink: true },
-                htmlInput: { "aria-label": "Maximum" },
-              }}
-            />
-          </Box>
-        );
-      }
-      return (
-        <TextField
-          size="small"
-          type="datetime-local"
-          fullWidth
-          value={String(condition.value ?? "")}
-          onChange={(e) => onChange({ ...condition, value: e.target.value })}
-          slotProps={{
-            inputLabel: { shrink: true },
-            htmlInput: { "aria-label": "Value" },
-          }}
-        />
-      );
+    }
 
     case "enum": {
       // For in/not_in, allow comma-separated values as a simple text input

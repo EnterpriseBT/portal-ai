@@ -138,6 +138,14 @@ describe("DateField (#1350)", () => {
     expect(screen.getByRole("group", { name: "Minimum" })).toBeInTheDocument();
   });
 
+  it("names its calendar after the field when it has no visible label", async () => {
+    render(<DateField aria-label="Minimum" value="" onChange={() => {}} />);
+    await user.click(screen.getByRole("button", { name: /Choose date/ }));
+    await screen.findByRole("grid");
+    expect(screen.getByRole("dialog", { name: "Minimum" })).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
   it("focuses its first section through inputRef", async () => {
     const ref = React.createRef<HTMLInputElement>();
     render(

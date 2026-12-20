@@ -1,4 +1,5 @@
 import {
+  hasInvalidFilterValues,
   serializeFilterExpression,
   deserializeFilterExpression,
   isFilterExpressionEmpty,
@@ -393,5 +394,56 @@ describe("stripInvalidColumns", () => {
     const [cleaned, removed] = stripInvalidColumns(expr, validKeys);
     expect(cleaned.conditions).toHaveLength(0);
     expect(removed).toEqual([]);
+  });
+});
+
+// ── hasInvalidFilterValues (#1398) ──────────────────────────────────
+
+describe("hasInvalidFilterValues", () => {
+  it("finds an incomplete date in a condition's value", () => {
+    expect(
+      hasInvalidFilterValues({
+        combinator: "and",
+        conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+      })
+    ).toBe(true);
+  });
+
+  it("finds one at either end of a between range", () => {
+    expect(
+      hasInvalidFilterValues({
+        combinator: "and",
+        conditions: [
+          {
+            field: "due",
+            operator: "between",
+            value: ["2024-01-01", "invalid"],
+          },
+        ],
+      })
+    ).toBe(true);
+  });
+
+  it("finds one in a nested group, and nothing in a valid expression", () => {
+    expect(
+      hasInvalidFilterValues({
+        combinator: "and",
+        conditions: [
+          { field: "name", operator: "eq", value: "Ada" },
+          {
+            combinator: "or",
+            conditions: [{ field: "due", operator: "eq", value: "invalid" }],
+          },
+        ],
+      })
+    ).toBe(true);
+    expect(
+      hasInvalidFilterValues({
+        combinator: "and",
+        conditions: [
+          { field: "due", operator: "between", value: ["2024-01-01", ""] },
+        ],
+      })
+    ).toBe(false);
   });
 });

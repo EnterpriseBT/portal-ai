@@ -9,6 +9,7 @@ import {
   FilterExpressionSchema,
   countConditions as coreCountConditions,
 } from "@portalai/core/contracts";
+import { INVALID_DATE } from "@portalai/core/ui";
 import type {
   FilterExpression,
   FilterCondition,
@@ -54,6 +55,22 @@ export function isFilterExpressionEmpty(expr: FilterExpression): boolean {
  */
 export function countActiveConditions(expr: FilterExpression): number {
   return coreCountConditions(expr);
+}
+
+/**
+ * Whether any condition holds an incomplete or impossible date (#1398): the
+ * date fields report one as `INVALID_DATE`, on a value or either end of a
+ * between range. A host applies or saves an expression only when this is
+ * false, so an incomplete date is never sent or silently dropped.
+ */
+export function hasInvalidFilterValues(expr: FilterExpression): boolean {
+  return expr.conditions.some((item) =>
+    "combinator" in item
+      ? hasInvalidFilterValues(item)
+      : Array.isArray(item.value)
+        ? item.value.includes(INVALID_DATE)
+        : item.value === INVALID_DATE
+  );
 }
 
 // ── Factory helpers ─────────────────────────────────────────────────
