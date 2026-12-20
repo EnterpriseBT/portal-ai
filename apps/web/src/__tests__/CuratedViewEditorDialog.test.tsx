@@ -28,6 +28,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
         data: {
           columns: [
             { key: "age", normalizedKey: "age", label: "Age", type: "number" },
+            { key: "due", normalizedKey: "due", label: "Due", type: "date" },
           ],
         },
         isLoading: false,
@@ -48,7 +49,7 @@ jest.unstable_mockModule("../utils/use-action-gate.util", () => ({
   }),
 }));
 
-const { render, screen, waitFor, pressEnter, expectNoAxeViolations } =
+const { render, screen, waitFor, within, pressEnter, expectNoAxeViolations } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { CuratedViewEditorUI, CuratedViewEditorDialog } =
@@ -504,5 +505,83 @@ describe("CuratedViewEditorDialog SQL mode (#644)", () => {
     expect(mockPreviewMutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({ filterSql: "age > 40" })
     );
+  });
+});
+
+// ── Date filters (#1398) ────────────────────────────────────────────
+
+describe("CuratedViewEditorDialog date filters (#1398)", () => {
+  const viewWithDate = (value: string) =>
+    ({
+      id: "view-2",
+      organizationId: "org-1",
+      connectorEntityId: "ent-1",
+      key: "recent",
+      label: "Recent",
+      description: null,
+      filter: {
+        combinator: "and",
+        conditions: [{ field: "due", operator: "gt", value }],
+      },
+      filterSql: null,
+      filterSqlKeys: [],
+      fieldMappingIds: [],
+    }) as never;
+
+  beforeEach(() => {
+    mockSqlEntitled = true;
+    mockUpdateMutate.mockReset();
+  });
+
+  const onClose = jest.fn();
+  const open = (value: string) =>
+    render(
+      <CuratedViewEditorDialog
+        open
+        mode="edit"
+        view={viewWithDate(value)}
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />
+    );
+
+  it("refuses to save an incomplete filter date, showing why and focusing it", async () => {
+    open("invalid");
+    expect(screen.queryByText("Enter a date")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdateMutate).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+    const field = screen.getByRole("group", { name: "Value" });
+    await waitFor(() =>
+      expect(
+        within(field).getByRole("spinbutton", { name: "Day" })
+      ).toHaveFocus()
+    );
+  });
+
+  it("saves a real filter date as before", async () => {
+    open("2025-01-15");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdateMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: {
+          combinator: "and",
+          conditions: [{ field: "due", operator: "gt", value: "2025-01-15" }],
+        },
+      }),
+      expect.anything()
+    );
+  });
+
+  it("closes only the calendar on Escape, never the dialog", async () => {
+    onClose.mockReset();
+    open("2025-01-15");
+    await userEvent.click(screen.getByRole("button", { name: /Choose date/ }));
+    await screen.findByRole("grid");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("grid")).not.toBeInTheDocument()
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
