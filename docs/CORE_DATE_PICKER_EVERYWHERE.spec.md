@@ -108,20 +108,20 @@ export function filterDateValueError(
 
 - Both types accept a real date with an optional `[T ]HH:mm(:ss(.s+)?)?(Z|±HH(:?MM)?)?`: no stricter than the Postgres cast the query layer runs, which drops a time on a `date` column (code review: a saved view's `2025-01-01T00:00:00Z` would otherwise stop saving).
 - An array is checked element by element, and so is a `between` value written as one `"lo,hi"` string, split as `parseBetweenValue` splits it. Other types return `null`.
-- An empty, null or non-string value, or a `between` with fewer than two ends, is refused: it reached the query layer as `''` and failed the cast with a 500 (smoke). Years 0000–0099 are real years, as Postgres reads them; the check doesn't go through `Date.UTC`, which maps them to 19xx (smoke).
+- An empty, null or non-string value, or a `between` with fewer than two ends, is refused: it reached the query layer as `''` and failed the cast with a 500 (smoke). Years 0000–0099 are real years, as Postgres reads them; the check doesn't go through `Date.UTC`, which maps them to 19xx (smoke). A list under any operator but `between` is refused: the query layer would cast `"lo,hi"` as one date (adversarial).
 - `validateOperatorTypeCompat` calls it for every leaf whose operator needs a value, pushing `Value for field "<field>" is not a valid date` (or `… date and time`).
 - This reaches `ENTITY_RECORD_INVALID_FILTER` (400) through `parseFilterPayload`, and curated-view save through `curated-view.service.ts:125`.
 
 ### `AdvancedFilterBuilder` (edited) and `advanced-filter-builder.util.ts`
 
 - The four date/datetime spots render `DateField`/`DateTimeField` with `aria-label` "Value", "Minimum" or "Maximum" and `size="small"`. The between-range layout and the `[min, max]` storage are unchanged.
-- A new prop `showErrors?: boolean`. A condition whose value holds `INVALID_DATE` shows "Enter a date" (or "Enter a date and time") after its field blurs (local touched state) or once `showErrors` is true. An empty one shows it only once `showErrors` is true, so picking a date column doesn't flash an error (smoke).
-- New util: `export function hasInvalidFilterValues(expr: FilterExpression, columns: Pick<ResolvedColumn, "normalizedKey" | "type">[]): boolean`. It is true when a leaf on a `date` or `datetime` column whose operator needs a value, or one of its between elements, is incomplete: `INVALID_DATE`, `""` or missing (`isIncompleteDate`; empty added in smoke). On any other column "invalid" or "" is ordinary text (code review).
+- A new prop `showErrors?: boolean`. A condition whose value holds `INVALID_DATE` shows "Enter a date" (or "Enter a date and time") after its field blurs (local touched state) or once `showErrors` is true. An empty one shows it only once `showErrors` is true, so picking a date column doesn't flash an error (smoke). Changing the operator to one that takes a different shape of value (one, a range, a list: `valueShape`) resets the value to what the new field shows (`emptyValueFor`), so a between's two dates aren't kept under `>` (adversarial).
+- New util: `export function hasInvalidFilterValues(expr: FilterExpression, columns: Pick<ResolvedColumn, "normalizedKey" | "type">[]): boolean`. It is true when a leaf on a `date` or `datetime` column whose operator needs a value, or one of its between elements, is incomplete: `INVALID_DATE`, `""` or missing (`isIncompleteDate`; empty added in smoke). A list under an operator that takes one date, or a between without two ends (an array, or a `"lo,hi"` string), counts too (adversarial). On any other column "invalid" or "" is ordinary text (code review).
 
 ### Filter hosts
 
 - **`CuratedViewEditorDialog`.** `handleSubmit` in builder mode checks `hasInvalidFilterValues(filter)` first. If it holds, it sets `showFilterErrors`, runs `requestAnimationFrame(focusFirstInvalidField)` and returns without a request. `CuratedViewEditorUI` passes `showErrors` through.
-- **`PaginationToolbar`.** The builder still receives every change. The applied expression behind the query params (`:557`) and `persist` update only when `!hasInvalidFilterValues(expr)`, so an invalid edit keeps the last applied filter. The filter `Popover` (`:967`) and the advanced-filter popover ignore `onClose(event, "escapeKeyDown")` when `event.defaultPrevented`.
+- **`PaginationToolbar`.** The builder still receives every change. The applied expression behind the query params (`:557`) and `persist` update only when `!hasInvalidFilterValues(expr)`, so an invalid edit keeps the last applied filter. Its advanced-filter chips name the applied expression (a new `appliedAdvancedFilters` prop, defaulting to `advancedFilters`), not the builder's draft (adversarial). The filter `Popover` (`:967`) and the advanced-filter popover ignore `onClose(event, "escapeKeyDown")` when `event.defaultPrevented`.
 
 ### Guards (new)
 

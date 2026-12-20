@@ -683,6 +683,7 @@ export function usePagination(
     onNext: goToNext,
     onLast: goToLast,
     advancedFilters,
+    appliedAdvancedFilters,
     onAdvancedFiltersChange: setAdvancedFilters,
     onAdvancedFiltersClear: clearAdvancedFilters,
     advancedFilterConditionCount,
@@ -748,6 +749,12 @@ export interface PaginationToolbarProps {
   onLast: () => void;
   /** Advanced filter expression state. */
   advancedFilters?: FilterExpression;
+  /**
+   * The filter the list applies, when it differs from what the builder shows
+   * (an incomplete date is held back, #1398). The chips show it, so they name
+   * what the list is filtered by. Defaults to `advancedFilters`.
+   */
+  appliedAdvancedFilters?: FilterExpression;
   /** Called when advanced filters change. */
   onAdvancedFiltersChange?: (expr: FilterExpression) => void;
   /** Clear all advanced filters. */
@@ -806,6 +813,7 @@ export const PaginationToolbar = React.forwardRef<
       onNext: onNextProp,
       onLast: onLastProp,
       advancedFilters,
+      appliedAdvancedFilters,
       onAdvancedFiltersChange: onAdvancedFiltersChangeProp,
       onAdvancedFiltersClear: onAdvancedFiltersClearProp,
       advancedFilterConditionCount = 0,
@@ -814,6 +822,9 @@ export const PaginationToolbar = React.forwardRef<
     },
     ref
   ) => {
+    // The chips name the filter the list applies (#1398 adversarial: they
+    // showed a held-back incomplete date as "invalid").
+    const chipFilters = appliedAdvancedFilters ?? advancedFilters;
     // #794: a change made through the toolbar is announced once its
     // results settle ("12 results, page 1 of 2"); arrival says nothing.
     const fetching = useIsFetching() > 0;
@@ -1448,8 +1459,8 @@ export const PaginationToolbar = React.forwardRef<
         )}
 
         {/* Advanced filter chips */}
-        {advancedFilters &&
-          advancedFilterConditionCount > 0 &&
+        {chipFilters &&
+          countActiveConditions(chipFilters) > 0 &&
           onAdvancedFiltersChange && (
             <Box
               sx={{
@@ -1459,7 +1470,7 @@ export const PaginationToolbar = React.forwardRef<
                 alignItems: "center",
               }}
             >
-              {collectConditions(advancedFilters).map((cond, idx) => {
+              {collectConditions(chipFilters).map((cond, idx) => {
                 const colDef = columnDefinitions?.find(
                   (c) => c.normalizedKey === cond.field
                 );
@@ -1483,10 +1494,7 @@ export const PaginationToolbar = React.forwardRef<
                     color="secondary"
                     variant="outlined"
                     onDelete={() => {
-                      const updated = removeConditionByIndex(
-                        advancedFilters,
-                        idx
-                      );
+                      const updated = removeConditionByIndex(chipFilters, idx);
                       onAdvancedFiltersChange(updated);
                     }}
                   />

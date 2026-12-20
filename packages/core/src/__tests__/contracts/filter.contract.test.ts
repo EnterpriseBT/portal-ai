@@ -558,6 +558,20 @@ describe("filterDateValueError", () => {
     );
   });
 
+  // #1398 adversarial: a between's two dates kept under ">" reached the
+  // query layer as one "lo,hi" date, a 500.
+  it("refuses a list of dates on any operator but between", () => {
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"], "gt")
+    ).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", ["2025-01-01T00:00"], "eq")).toBe(
+      "is not a valid date and time"
+    );
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"], "between")
+    ).toBeNull();
+  });
+
   // #1398 smoke: Date.UTC read years 0-99 as 1900-1999.
   it("accepts a year before 100, as Postgres does", () => {
     expect(filterDateValueError("date", "0020-03-01")).toBeNull();

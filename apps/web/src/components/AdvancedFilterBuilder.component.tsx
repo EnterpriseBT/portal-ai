@@ -50,7 +50,9 @@ import {
   getOperatorLabel,
   createDefaultCondition,
   createEmptyGroup,
+  emptyValueFor,
   isIncompleteDate,
+  valueShape,
 } from "../utils/advanced-filter-builder.util";
 
 // ── Props ───────────────────────────────────────────────────────────
@@ -310,11 +312,16 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
   };
 
   const handleOperatorChange = (operator: FilterOperator) => {
-    // Clear value for empty/not-empty operators
+    // Clear value for empty/not-empty operators, and reset it when the
+    // operator takes a different shape of value (#1398 adversarial: a
+    // between's two dates were kept under ">" and sent as an array, a 500).
+    // The reset value is what the new operator's field already shows.
     const value =
       operator === "is_empty" || operator === "is_not_empty"
         ? null
-        : condition.value;
+        : valueShape(operator) === valueShape(condition.operator)
+          ? condition.value
+          : emptyValueFor(operator);
     onChange({ ...condition, operator, value });
   };
 

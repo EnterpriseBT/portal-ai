@@ -510,6 +510,67 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
 describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
   const user = userEvent.setup();
 
+  // #1398 adversarial: a between's two dates were kept under ">" and sent
+  // as an array, which the API answered with a 500.
+  it.each([
+    ["between", ">", ["2024-01-01", "2024-12-31"], ""],
+    [">", "between", "2024-01-01", ["", ""]],
+  ])(
+    "resets the value when the operator goes from %s to %s",
+    async (from, to, value, reset) => {
+      const onChange = jest.fn<(e: FilterExpression) => void>();
+      const operator = from === ">" ? "gt" : "between";
+      render(
+        <AdvancedFilterBuilderUI
+          {...makeProps({
+            onChange,
+            expression: {
+              combinator: "and",
+              conditions: [{ field: "created_at", operator, value }],
+            },
+          })}
+        />
+      );
+      await user.click(screen.getByRole("combobox", { name: "Operator" }));
+      await user.click(await screen.findByRole("option", { name: to }));
+      expect(onChange).toHaveBeenLastCalledWith({
+        combinator: "and",
+        conditions: [
+          {
+            field: "created_at",
+            operator: to === ">" ? "gt" : "between",
+            value: reset,
+          },
+        ],
+      });
+    }
+  );
+
+  it("keeps the value when the operator takes the same shape", async () => {
+    const onChange = jest.fn<(e: FilterExpression) => void>();
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({
+          onChange,
+          expression: {
+            combinator: "and",
+            conditions: [
+              { field: "created_at", operator: "gt", value: "2024-01-01" },
+            ],
+          },
+        })}
+      />
+    );
+    await user.click(screen.getByRole("combobox", { name: "Operator" }));
+    await user.click(await screen.findByRole("option", { name: "<" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      combinator: "and",
+      conditions: [
+        { field: "created_at", operator: "lt", value: "2024-01-01" },
+      ],
+    });
+  });
+
   it("stores a between edit as [min, max]", async () => {
     const onChange = jest.fn<(e: FilterExpression) => void>();
     render(

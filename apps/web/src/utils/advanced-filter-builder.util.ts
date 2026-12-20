@@ -73,6 +73,48 @@ export function isIncompleteDate(value: unknown): boolean {
   return value === INVALID_DATE || value === "" || value == null;
 }
 
+/**
+ * A date condition's value as its operator reads it, incomplete: a between
+ * without two complete ends (an array, or one `"lo,hi"` string as the API
+ * splits it), or another operator given a list or an incomplete date
+ * (#1398 adversarial).
+ */
+function isIncompleteDateValue(operator: string, value: unknown): boolean {
+  if (operator === "between") {
+    const ends = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? value.split(",").map((part) => part.trim())
+        : [value];
+    return ends.length < 2 || ends.some(isIncompleteDate);
+  }
+  return Array.isArray(value) || isIncompleteDate(value);
+}
+
+/** The shape of value an operator takes: one, a range, or a list. */
+export function valueShape(
+  operator: string
+): "none" | "one" | "range" | "list" {
+  if (operator === "is_empty" || operator === "is_not_empty") return "none";
+  if (operator === "between") return "range";
+  if (operator === "in" || operator === "not_in") return "list";
+  return "one";
+}
+
+/** The empty value an operator's field shows, for a reset. */
+export function emptyValueFor(operator: string): FilterCondition["value"] {
+  switch (valueShape(operator)) {
+    case "none":
+      return null;
+    case "range":
+      return ["", ""];
+    case "list":
+      return [];
+    default:
+      return "";
+  }
+}
+
 export function hasInvalidFilterValues(
   expr: FilterExpression,
   columns: readonly Pick<ResolvedColumn, "normalizedKey" | "type">[]
@@ -89,9 +131,7 @@ export function hasInvalidFilterValues(
         : dateFields.has(item.field) &&
           item.operator !== "is_empty" &&
           item.operator !== "is_not_empty" &&
-          (Array.isArray(item.value)
-            ? item.value.length < 2 || item.value.some(isIncompleteDate)
-            : isIncompleteDate(item.value))
+          isIncompleteDateValue(item.operator, item.value)
     );
   return check(expr);
 }

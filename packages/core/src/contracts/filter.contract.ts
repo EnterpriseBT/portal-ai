@@ -276,7 +276,12 @@ export function filterDateValueError(
       : [value];
   // Every value must be a date: an empty, null or missing one reached the
   // query layer as '' and failed the cast with a 500 (#1398 smoke).
+  // A list belongs only to between: under another operator the query layer
+  // cast "lo,hi" as one date, a 500 (#1398 adversarial).
   const bad =
+    (operator !== undefined &&
+      operator !== "between" &&
+      Array.isArray(value)) ||
     (operator === "between" && values.length < 2) ||
     values.some((v) => typeof v !== "string" || !isRealDate(v));
   if (!bad) return null;

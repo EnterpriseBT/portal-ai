@@ -1728,6 +1728,29 @@ describe("usePagination — incomplete filter dates (#1398)", () => {
 });
 
 describe("PaginationToolbar — advanced filter dates (#1398)", () => {
+  // #1398 adversarial: the chips showed a held-back incomplete date as
+  // "invalid" while the list applied the last valid one.
+  it("names the applied filter in its chips, not the builder's draft", () => {
+    render(
+      <PaginationToolbar
+        {...makeProps({
+          advancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+          },
+          appliedAdvancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "2025-01-15" }],
+          },
+          onAdvancedFiltersChange: jest.fn(),
+          advancedFilterConditionCount: 1,
+        })}
+      />
+    );
+    expect(screen.getByText("due > 2025-01-15")).toBeInTheDocument();
+    expect(screen.queryByText(/invalid/)).not.toBeInTheDocument();
+  });
+
   it("closes only the calendar on Escape, never the filter popover", async () => {
     const user = userEvent.setup();
     render(

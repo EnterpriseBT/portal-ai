@@ -1,5 +1,7 @@
 import {
   hasInvalidFilterValues,
+  valueShape,
+  emptyValueFor,
   serializeFilterExpression,
   deserializeFilterExpression,
   isFilterExpressionEmpty,
@@ -505,6 +507,35 @@ describe("hasInvalidFilterValues", () => {
       false
     );
     expect(one({ field: "name", operator: "eq", value: "" })).toBe(false);
+  });
+
+  // #1398 adversarial: a list under a one-date operator reached the API.
+  it("finds a list of dates under an operator that takes one, and checks a between string", () => {
+    const one = (condition: FilterCondition) =>
+      hasInvalidFilterValues(
+        { combinator: "and", conditions: [condition] },
+        columns
+      );
+    expect(
+      one({ field: "due", operator: "gt", value: ["2025-01-01", "2025-12-31"] })
+    ).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: "2025-01-01,2025-12-31" })
+    ).toBe(false);
+    expect(
+      one({ field: "due", operator: "between", value: "2025-01-01" })
+    ).toBe(true);
+  });
+
+  it("resets to the value each operator's field shows", () => {
+    expect(valueShape("gt")).toBe("one");
+    expect(valueShape("between")).toBe("range");
+    expect(valueShape("in")).toBe("list");
+    expect(valueShape("is_empty")).toBe("none");
+    expect(emptyValueFor("gt")).toBe("");
+    expect(emptyValueFor("between")).toEqual(["", ""]);
+    expect(emptyValueFor("not_in")).toEqual([]);
+    expect(emptyValueFor("is_not_empty")).toBeNull();
   });
 
   // #1398 review: "invalid" is ordinary text anywhere but a date field.
