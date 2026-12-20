@@ -53,6 +53,7 @@ import {
   isFilterExpressionEmpty,
   countActiveConditions,
   createEmptyExpression,
+  hasInvalidFilterValues,
   collectConditions,
   removeConditionByIndex,
   getOperatorLabel,
@@ -193,6 +194,8 @@ export interface UsePaginationConfig {
   searchDebounceMs?: number;
 }
 
+const NO_COLUMNS: ResolvedColumn[] = [];
+
 export interface UsePaginationReturn {
   search: string;
   filters: Record<string, string[]>;
@@ -251,7 +254,9 @@ export function usePagination(
     limitOptions = [5, 10, 20, 50, 100],
     initialValue,
     onPersist,
-    columnDefinitions = [],
+    // A stable default: callers run effects on setAdvancedFilters, which
+    // depends on it.
+    columnDefinitions = NO_COLUMNS,
     mode = "offset",
     searchDebounceMs = 300,
   } = config;
@@ -298,10 +303,15 @@ export function usePagination(
     initialValue?.limit ?? defaultLimit
   );
   const [total, setTotal] = React.useState(0);
+  // What the builder shows, and what the list is filtered by: they differ
+  // only while a date in the builder is incomplete (#1398), when the list
+  // keeps its last valid filter rather than sending an incomplete one.
   const [advancedFilters, setAdvancedFiltersRaw] =
     React.useState<FilterExpression>(
       () => initialValue?.advancedFilters ?? createEmptyExpression()
     );
+  const [appliedAdvancedFilters, setAppliedAdvancedFilters] =
+    React.useState<FilterExpression>(advancedFilters);
 
   const persistRef = React.useRef({
     search,
@@ -554,15 +564,15 @@ export function usePagination(
         params[field] = values[0];
       }
     }
-    if (!isFilterExpressionEmpty(advancedFilters)) {
-      params.filters = serializeFilterExpression(advancedFilters);
+    if (!isFilterExpressionEmpty(appliedAdvancedFilters)) {
+      params.filters = serializeFilterExpression(appliedAdvancedFilters);
     }
     return params;
   }, [
     committedSearch,
     filters,
     filterConfigs,
-    advancedFilters,
+    appliedAdvancedFilters,
     sortBy,
     sortOrder,
     offset,
@@ -593,7 +603,7 @@ export function usePagination(
   }, [filters, filterConfigs]);
 
   const hasSearchOrAdvanced =
-    search.trim() !== "" || !isFilterExpressionEmpty(advancedFilters);
+    search.trim() !== "" || !isFilterExpressionEmpty(appliedAdvancedFilters);
 
   const isFiltered = hasSearchOrAdvanced || changedFilterFields.length > 0;
 
@@ -630,15 +640,18 @@ export function usePagination(
   const setAdvancedFilters = React.useCallback(
     (expr: FilterExpression) => {
       setAdvancedFiltersRaw(expr);
+      if (hasInvalidFilterValues(expr, columnDefinitions)) return;
+      setAppliedAdvancedFilters(expr);
       persist({ advancedFilters: expr });
       resetOffset();
     },
-    [resetOffset, persist]
+    [resetOffset, persist, columnDefinitions]
   );
 
   const clearAdvancedFilters = React.useCallback(() => {
     const empty = createEmptyExpression();
     setAdvancedFiltersRaw(empty);
+    setAppliedAdvancedFilters(empty);
     persist({ advancedFilters: empty });
     resetOffset();
   }, [resetOffset, persist]);
@@ -670,6 +683,7 @@ export function usePagination(
     onNext: goToNext,
     onLast: goToLast,
     advancedFilters,
+    appliedAdvancedFilters,
     onAdvancedFiltersChange: setAdvancedFilters,
     onAdvancedFiltersClear: clearAdvancedFilters,
     advancedFilterConditionCount,
@@ -735,6 +749,12 @@ export interface PaginationToolbarProps {
   onLast: () => void;
   /** Advanced filter expression state. */
   advancedFilters?: FilterExpression;
+  /**
+   * The filter the list applies, when it differs from what the builder shows
+   * (an incomplete date is held back, #1398). The chips show it, so they name
+   * what the list is filtered by. Defaults to `advancedFilters`.
+   */
+  appliedAdvancedFilters?: FilterExpression;
   /** Called when advanced filters change. */
   onAdvancedFiltersChange?: (expr: FilterExpression) => void;
   /** Clear all advanced filters. */
@@ -793,6 +813,7 @@ export const PaginationToolbar = React.forwardRef<
       onNext: onNextProp,
       onLast: onLastProp,
       advancedFilters,
+      appliedAdvancedFilters,
       onAdvancedFiltersChange: onAdvancedFiltersChangeProp,
       onAdvancedFiltersClear: onAdvancedFiltersClearProp,
       advancedFilterConditionCount = 0,
@@ -801,6 +822,9 @@ export const PaginationToolbar = React.forwardRef<
     },
     ref
   ) => {
+    // The chips name the filter the list applies (#1398 adversarial: they
+    // showed a held-back incomplete date as "invalid").
+    const chipFilters = appliedAdvancedFilters ?? advancedFilters;
     // #794: a change made through the toolbar is announced once its
     // results settle ("12 results, page 1 of 2"); arrival says nothing.
     const fetching = useIsFetching() > 0;
@@ -1435,8 +1459,8 @@ export const PaginationToolbar = React.forwardRef<
         )}
 
         {/* Advanced filter chips */}
-        {advancedFilters &&
-          advancedFilterConditionCount > 0 &&
+        {chipFilters &&
+          countActiveConditions(chipFilters) > 0 &&
           onAdvancedFiltersChange && (
             <Box
               sx={{
@@ -1446,7 +1470,7 @@ export const PaginationToolbar = React.forwardRef<
                 alignItems: "center",
               }}
             >
-              {collectConditions(advancedFilters).map((cond, idx) => {
+              {collectConditions(chipFilters).map((cond, idx) => {
                 const colDef = columnDefinitions?.find(
                   (c) => c.normalizedKey === cond.field
                 );
@@ -1470,10 +1494,7 @@ export const PaginationToolbar = React.forwardRef<
                     color="secondary"
                     variant="outlined"
                     onDelete={() => {
-                      const updated = removeConditionByIndex(
-                        advancedFilters,
-                        idx
-                      );
+                      const updated = removeConditionByIndex(chipFilters, idx);
                       onAdvancedFiltersChange(updated);
                     }}
                   />

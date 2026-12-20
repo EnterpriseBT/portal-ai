@@ -194,6 +194,19 @@ const betweenExpression: FilterExpression = {
   ],
 };
 
+/** #1398: the core date and date-time fields, one of them incomplete. */
+const dateValuesExpression: FilterExpression = {
+  combinator: "and",
+  conditions: [
+    { field: "signup_date", operator: "gte", value: "2024-01-15" },
+    {
+      field: "last_login",
+      operator: "between",
+      value: ["2025-02-01T09:00", "invalid"],
+    },
+  ],
+};
+
 const emptyCheckExpression: FilterExpression = {
   combinator: "or",
   conditions: [
@@ -256,6 +269,11 @@ export const BetweenOperators: Story = {
 };
 
 /** Empty/not-empty and array operators. */
+/** Dates and times in UTC; the incomplete end shows its error, as after a refused save. */
+export const DateAndTimeValues: Story = {
+  args: { expression: dateValuesExpression, showErrors: true },
+};
+
 export const EmptyAndArrayOperators: Story = {
   args: {
     expression: emptyCheckExpression,

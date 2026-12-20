@@ -1,3 +1,4 @@
+import { INVALID_DATE } from "@portalai/core/ui";
 import type { ResolvedColumn } from "@portalai/core/contracts";
 
 const GEOJSON_GEOMETRY_TYPES = [
@@ -47,11 +48,23 @@ export function serializeRecordFields(
 
     switch (col.type) {
       case "string":
-      case "date":
-      case "datetime":
       case "reference":
       case "enum": {
         const str = String(raw ?? "");
+        data[col.normalizedKey] = str === "" ? null : str;
+        break;
+      }
+
+      // #1398: the date fields report an incomplete or impossible entry as
+      // INVALID_DATE, which is refused rather than sent or dropped.
+      case "date":
+      case "datetime": {
+        const str = String(raw ?? "");
+        if (str === INVALID_DATE) {
+          errors[col.normalizedKey] =
+            col.type === "date" ? "Enter a date" : "Enter a date and time";
+          break;
+        }
         data[col.normalizedKey] = str === "" ? null : str;
         break;
       }

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { jest } from "@jest/globals";
 
@@ -90,6 +90,16 @@ describe("DateField (#1350)", () => {
     expect(onChange).toHaveBeenLastCalledWith("");
   });
 
+  it("reports a partly typed empty field as invalid, and clearing it as empty", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("15");
+    expect(onChange).toHaveBeenLastCalledWith(INVALID_DATE);
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    expect(onChange).toHaveBeenLastCalledWith("");
+  });
+
   it("follows a value set from outside", () => {
     const { rerender } = render(
       <DateField label="Starts" value="2025-02-01" onChange={() => {}} />
@@ -122,5 +132,95 @@ describe("DateField (#1350)", () => {
     );
     expect(screen.getByText("Enter a date")).toBeInTheDocument();
     await expectNoAxeViolations(container);
+  });
+  it("can be named without a visible label", () => {
+    render(<DateField aria-label="Minimum" value="" onChange={() => {}} />);
+    expect(screen.getByRole("group", { name: "Minimum" })).toBeInTheDocument();
+  });
+
+  it("names its calendar after the field when it has no visible label", async () => {
+    render(<DateField aria-label="Minimum" value="" onChange={() => {}} />);
+    await user.click(screen.getByRole("button", { name: /Choose date/ }));
+    await screen.findByRole("grid");
+    expect(screen.getByRole("dialog", { name: "Minimum" })).toBeInTheDocument();
+    await expectNoAxeViolations(document.body);
+  });
+
+  it("focuses its first section through inputRef", async () => {
+    const ref = React.createRef<HTMLInputElement>();
+    render(
+      <DateField
+        label="Starts"
+        value="2025-02-01"
+        onChange={() => {}}
+        inputRef={ref}
+      />
+    );
+    act(() => ref.current?.focus());
+    await waitFor(() =>
+      expect(screen.getByRole("spinbutton", { name: "Day" })).toHaveFocus()
+    );
+  });
+
+  it("reports a blur only when focus leaves the field and its calendar", async () => {
+    const onBlur = jest.fn();
+    render(
+      <>
+        <DateField
+          label="Starts"
+          value="2025-02-01"
+          onChange={() => {}}
+          onBlur={onBlur}
+        />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.click(screen.getByRole("spinbutton", { name: "Year" }));
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Choose date/ }));
+    const calendar = await screen.findByRole("grid");
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(within(calendar).getByRole("gridcell", { name: "14" }));
+    expect(onBlur).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("can't open its calendar while disabled", () => {
+    render(
+      <DateField
+        label="Starts"
+        value="2025-02-01"
+        onChange={() => {}}
+        disabled
+      />
+    );
+    expect(screen.getByRole("button", { name: /Choose date/ })).toBeDisabled();
+  });
+
+  // #1398 review: a value the field can't read shows empty, and passing
+  // through it mustn't report that emptiness as a clear.
+  it("keeps a value it can't read when the field is only passed through", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(
+      <>
+        <DateField label="Starts" value="03/01/2025" onChange={onChange} />
+        <button type="button">Next</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("still reports clearing a value it couldn't read once a part is typed", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled initial={INVALID_DATE} onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("{Backspace}");
+    await user.tab();
+    expect(onChange).toHaveBeenLastCalledWith("");
   });
 });

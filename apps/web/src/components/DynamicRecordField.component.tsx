@@ -1,6 +1,7 @@
 import React, { useState, useCallback } from "react";
 
 import { TextField, Checkbox, FormControlLabel, MenuItem } from "@mui/material";
+import { DateField, DateTimeField } from "@portalai/core/ui";
 import type { ResolvedColumn } from "@portalai/core/contracts";
 
 import { CodeFieldUI } from "./CodeField.component";
@@ -126,11 +127,10 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
 
     case "date":
       return (
-        <TextField
+        <DateField
           label={column.label}
-          type="date"
-          value={value ?? ""}
-          onChange={(e) => onChange(column.normalizedKey, e.target.value)}
+          value={String(value ?? "")}
+          onChange={(next) => onChange(column.normalizedKey, next)}
           onBlur={blurUnlessDialogControl(() => onBlur?.())}
           fullWidth
           size="small"
@@ -139,20 +139,15 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           required={column.required}
           error={showError}
           helperText={errorText}
-          slotProps={{
-            inputLabel: { shrink: true },
-            htmlInput: { "aria-invalid": showError },
-          }}
         />
       );
 
     case "datetime":
       return (
-        <TextField
+        <DateTimeField
           label={column.label}
-          type="datetime-local"
-          value={value ?? ""}
-          onChange={(e) => onChange(column.normalizedKey, e.target.value)}
+          value={String(value ?? "")}
+          onChange={(next) => onChange(column.normalizedKey, next)}
           onBlur={blurUnlessDialogControl(() => onBlur?.())}
           fullWidth
           size="small"
@@ -161,10 +156,6 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           required={column.required}
           error={showError}
           helperText={errorText}
-          slotProps={{
-            inputLabel: { shrink: true },
-            htmlInput: { "aria-invalid": showError },
-          }}
         />
       );
 

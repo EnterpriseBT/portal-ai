@@ -353,3 +353,68 @@ describe("CreateEntityRecordDialog — field validation", () => {
     expect(screen.queryByText("Name is required")).not.toBeInTheDocument();
   });
 });
+
+// ── Date fields (#1398) ──────────────────────────────────────────────
+
+describe("CreateEntityRecordDialog — date fields (#1398)", () => {
+  const dateColumns = [
+    {
+      key: "due",
+      normalizedKey: "due",
+      label: "Due",
+      type: "date" as const,
+      required: false,
+      enumValues: null,
+      defaultValue: null,
+      validationPattern: null,
+      canonicalFormat: null,
+      format: null,
+    },
+    {
+      key: "seen",
+      normalizedKey: "seen",
+      label: "Seen",
+      type: "datetime" as const,
+      required: false,
+      enumValues: null,
+      defaultValue: null,
+      validationPattern: null,
+      canonicalFormat: null,
+      format: null,
+    },
+  ];
+
+  it("refuses an incomplete date, shows why and focuses it", async () => {
+    render(
+      <CreateEntityRecordDialog {...defaultProps} columns={dateColumns} />
+    );
+    await userEvent.click(
+      screen.getAllByRole("spinbutton", { name: "Day" })[0]
+    );
+    await userEvent.keyboard("15");
+    await userEvent.click(screen.getByText("Create"));
+    expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole("spinbutton", { name: "Day" })[0]
+      ).toHaveFocus()
+    );
+  });
+
+  it("closes only the calendar on Escape, never the dialog", async () => {
+    render(
+      <CreateEntityRecordDialog {...defaultProps} columns={dateColumns} />
+    );
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /Choose date/ })[0]
+    );
+    await screen.findByRole("grid");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("grid")).not.toBeInTheDocument()
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
+  });
+});

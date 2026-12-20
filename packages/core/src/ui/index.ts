@@ -19,6 +19,7 @@ export * from "./TextInput.js";
 export * from "./DeferredTextInput.js";
 export * from "./Checkbox.js";
 export * from "./DateField.js";
+export * from "./DateTimeField.js";
 export * from "./Select.js";
 export * from "./RadioGroup.js";
 export * from "./FileUploader.js";

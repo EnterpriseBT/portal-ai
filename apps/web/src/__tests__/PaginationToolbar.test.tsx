@@ -1623,3 +1623,172 @@ describe("PaginationToolbar — toolbar toggles (#1072)", () => {
     await expectNoAxeViolations(container);
   });
 });
+
+// =============================================================================
+// Incomplete filter dates (#1398)
+// =============================================================================
+
+describe("usePagination — incomplete filter dates (#1398)", () => {
+  const due = (value: string | string[]) =>
+    ({
+      combinator: "and",
+      conditions: [{ field: "due", operator: "gt", value }],
+    }) as never;
+  const decode = (encoded: unknown) =>
+    JSON.parse(Buffer.from(String(encoded), "base64").toString("utf8"));
+
+  const columnDefinitions = [
+    { key: "due", normalizedKey: "due", label: "Due", type: "date" },
+  ] as never;
+
+  it("keeps applying the last valid filter while a date is incomplete", () => {
+    const onPersist = jest.fn();
+    const { result } = renderHook(() =>
+      usePagination({ onPersist, columnDefinitions })
+    );
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    const applied = result.current.queryParams.filters;
+    onPersist.mockClear();
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    // The builder shows what's being typed; the request doesn't change.
+    expect(result.current.advancedFilters).toEqual(due("invalid"));
+    expect(result.current.queryParams.filters).toBe(applied);
+    expect(decode(applied).conditions[0].value).toBe("2025-01-15");
+    expect(onPersist).not.toHaveBeenCalled();
+  });
+
+  // #1398 smoke: picking a date column sent its empty value, a 500.
+  it("doesn't apply a date condition that has no value yet", () => {
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    const applied = result.current.queryParams.filters;
+    act(() => result.current.setAdvancedFilters(due("")));
+    expect(result.current.advancedFilters).toEqual(due(""));
+    expect(result.current.queryParams.filters).toBe(applied);
+    act(() => result.current.setAdvancedFilters(due(["2025-01-01", ""])));
+    expect(result.current.queryParams.filters).toBe(applied);
+  });
+
+  // #1398 review: only a date column's "invalid" is an incomplete date.
+  it("applies the word invalid on a text column", () => {
+    const { result } = renderHook(() =>
+      usePagination({
+        columnDefinitions: [
+          { key: "name", normalizedKey: "name", label: "Name", type: "string" },
+        ] as never,
+      })
+    );
+    const byName = {
+      combinator: "and",
+      conditions: [{ field: "name", operator: "eq", value: "invalid" }],
+    } as never;
+    act(() => result.current.setAdvancedFilters(byName));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "invalid"
+    );
+  });
+
+  it("applies the next valid edit", () => {
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    expect(result.current.queryParams.filters).toBeUndefined();
+    act(() => result.current.setAdvancedFilters(due("2025-02-01")));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "2025-02-01"
+    );
+  });
+
+  it("seeds both the shown and the applied filter from restored state", () => {
+    const { result } = renderHook(() =>
+      usePagination({
+        initialValue: {
+          search: "",
+          filters: {},
+          sortBy: "created",
+          sortOrder: "asc",
+          limit: 20,
+          advancedFilters: due("2025-01-15"),
+        },
+      })
+    );
+    expect(result.current.advancedFilters).toEqual(due("2025-01-15"));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "2025-01-15"
+    );
+  });
+
+  it("clears both", () => {
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    act(() => result.current.setAdvancedFilters(due("invalid")));
+    act(() => result.current.clearAdvancedFilters());
+    expect(result.current.advancedFilters.conditions).toEqual([]);
+    expect(result.current.queryParams.filters).toBeUndefined();
+  });
+});
+
+describe("PaginationToolbar — advanced filter dates (#1398)", () => {
+  // #1398 adversarial: the chips showed a held-back incomplete date as
+  // "invalid" while the list applied the last valid one.
+  it("names the applied filter in its chips, not the builder's draft", () => {
+    render(
+      <PaginationToolbar
+        {...makeProps({
+          advancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+          },
+          appliedAdvancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "2025-01-15" }],
+          },
+          onAdvancedFiltersChange: jest.fn(),
+          advancedFilterConditionCount: 1,
+        })}
+      />
+    );
+    expect(screen.getByText("due > 2025-01-15")).toBeInTheDocument();
+    expect(screen.queryByText(/invalid/)).not.toBeInTheDocument();
+  });
+
+  it("closes only the calendar on Escape, never the filter popover", async () => {
+    const user = userEvent.setup();
+    render(
+      <PaginationToolbar
+        {...makeProps({
+          advancedFilters: {
+            combinator: "and",
+            conditions: [{ field: "due", operator: "gt", value: "2025-01-15" }],
+          },
+          onAdvancedFiltersChange: jest.fn(),
+          advancedFilterConditionCount: 1,
+          columnDefinitions: [
+            {
+              key: "due",
+              normalizedKey: "due",
+              label: "Due",
+              type: "date",
+              required: false,
+              enumValues: null,
+              defaultValue: null,
+              validationPattern: null,
+              canonicalFormat: null,
+              format: null,
+            },
+          ],
+        })}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /Advanced Filters/ }));
+    await user.click(
+      await screen.findByRole("button", { name: /Choose date/ })
+    );
+    await screen.findByRole("grid");
+    await user.keyboard("{Escape}");
+    await screen.findByRole("dialog", { name: "Advanced filters" });
+    expect(screen.queryByRole("grid")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("dialog", { name: "Advanced filters" })
+    ).toBeInTheDocument();
+  });
+});

@@ -90,6 +90,23 @@ describe("BulkEditRecordsDialog (#1304)", () => {
     expect(onSubmit).toHaveBeenCalledWith({ region: "EMEA" });
   });
 
+  it("refuses an incomplete date that's set (#1398)", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <BulkEditRecordsDialog
+        {...props}
+        columns={[col("due", { type: "date" })]}
+        onSubmit={onSubmit}
+      />
+    );
+    await userEvent.click(screen.getByRole("checkbox", { name: "Set Due" }));
+    await userEvent.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await userEvent.keyboard("15");
+    fireEvent.click(update());
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+  });
+
   it("validates a required field that's set but empty", async () => {
     const onSubmit = jest.fn();
     render(<BulkEditRecordsDialog {...props} onSubmit={onSubmit} />);
@@ -100,6 +117,45 @@ describe("BulkEditRecordsDialog (#1304)", () => {
     const field = screen.getByRole("textbox", { name: /Label/ });
     expect(field).toHaveAttribute("aria-invalid", "true");
     expect(field).toBeRequired();
+  });
+
+  // #1398 adversarial: a ticked field left empty cleared every selected
+  // record with no warning.
+  it("warns that an update replaces the ticked fields, with no undo", () => {
+    render(<BulkEditRecordsDialog {...props} />);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Updating replaces the ticked fields on all 3 records. This can't be undone."
+    );
+  });
+
+  it("names a ticked field left empty as one it will clear", async () => {
+    const user = userEvent.setup();
+    render(
+      <BulkEditRecordsDialog
+        {...props}
+        columns={[...props.columns, col("notes")]}
+      />
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("cleared");
+    await user.click(screen.getByRole("checkbox", { name: "Set Region" }));
+    await user.click(screen.getByRole("checkbox", { name: "Set Notes" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Region and Notes are empty, so they will be cleared on all 3 records."
+    );
+    await user.type(screen.getByRole("textbox", { name: "Region" }), "West");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Notes is empty, so it will be cleared on all 3 records."
+    );
+  });
+
+  it("leaves a required field out of the clear warning, and says the record for one", async () => {
+    const user = userEvent.setup();
+    render(<BulkEditRecordsDialog {...props} count={1} />);
+    await user.click(screen.getByRole("checkbox", { name: "Set Label" }));
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Updating replaces the ticked fields on the record."
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent("cleared");
   });
 
   it("Cancel closes", () => {

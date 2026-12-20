@@ -28,7 +28,10 @@ import {
   FilterSqlEditorUI,
   type FilterSqlEditorUIProps,
 } from "./FilterSqlEditor.component";
-import { createEmptyGroup } from "../utils/advanced-filter-builder.util";
+import {
+  createEmptyGroup,
+  hasInvalidFilterValues,
+} from "../utils/advanced-filter-builder.util";
 import { sdk } from "../api/sdk";
 import { queryKeys } from "../api/keys";
 import { toServerError, type ServerError } from "../utils/api.util";
@@ -85,6 +88,8 @@ export interface CuratedViewEditorUIProps {
   onFilterChange: (f: FilterExpression) => void;
   /** #644: which row filter the view uses. */
   filterMode: FilterMode;
+  /** #1398: show the builder's incomplete dates, after a refused save. */
+  showFilterErrors?: boolean;
   onFilterModeChange: (mode: FilterMode) => void;
   /** #644: the SQL mode's gate (an upsell when the plan excludes it). */
   sqlModeGate: ActionGate;
@@ -121,6 +126,7 @@ export const CuratedViewEditorUI: React.FC<CuratedViewEditorUIProps> = ({
   filter,
   onFilterChange,
   filterMode,
+  showFilterErrors,
   onFilterModeChange,
   sqlModeGate,
   filterSqlEditor,
@@ -279,6 +285,7 @@ export const CuratedViewEditorUI: React.FC<CuratedViewEditorUIProps> = ({
               expression={filter}
               onChange={onFilterChange}
               columnDefinitions={columnDefinitions}
+              showErrors={showFilterErrors}
             />
           ) : (
             <FilterSqlEditorUI {...filterSqlEditor} />
@@ -335,6 +342,7 @@ const EditorContainer: React.FC<{
   const [selectedFieldMappingIds, setSelectedFieldMappingIds] = useState<
     string[]
   >(view?.fieldMappingIds ?? []);
+  const [showFilterErrors, setShowFilterErrors] = useState(false);
   const [filter, setFilter] = useState<FilterExpression>(
     (view?.filter as FilterExpression | null) ?? createEmptyGroup()
   );
@@ -473,6 +481,12 @@ const EditorContainer: React.FC<{
   const handleSubmit = () => {
     setTouched({ label: true, key: true, filterSql: true });
     const sqlMode = filterMode === "sql";
+    // #1398: an incomplete filter date is refused, never saved or dropped.
+    if (!sqlMode && hasInvalidFilterValues(filter, columnDefinitions)) {
+      setShowFilterErrors(true);
+      requestAnimationFrame(() => focusFirstInvalidField());
+      return;
+    }
     const nextFilter = sqlMode ? null : filterOrNull(filter);
 
     if (mode === "create") {
@@ -545,6 +559,7 @@ const EditorContainer: React.FC<{
       filter={filter}
       onFilterChange={setFilter}
       filterMode={filterMode}
+      showFilterErrors={showFilterErrors}
       onFilterModeChange={setFilterMode}
       sqlModeGate={sqlModeGate}
       filterSqlEditor={{

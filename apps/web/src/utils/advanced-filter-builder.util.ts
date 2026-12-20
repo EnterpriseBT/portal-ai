@@ -9,10 +9,12 @@ import {
   FilterExpressionSchema,
   countConditions as coreCountConditions,
 } from "@portalai/core/contracts";
+import { INVALID_DATE } from "@portalai/core/ui";
 import type {
   FilterExpression,
   FilterCondition,
   FilterGroup,
+  ResolvedColumn,
 } from "@portalai/core/contracts";
 
 // ── Serialization ───────────────────────────────────────────────────
@@ -54,6 +56,84 @@ export function isFilterExpressionEmpty(expr: FilterExpression): boolean {
  */
 export function countActiveConditions(expr: FilterExpression): number {
   return coreCountConditions(expr);
+}
+
+/**
+ * Whether any condition holds an incomplete, impossible or missing date
+ * (#1398): the date fields report an incomplete one as `INVALID_DATE`, and an
+ * empty one as `""`, on a value or either end of a between range. The API
+ * refuses both, since neither can be compared to a date. Only a condition on
+ * a `date` or `datetime` column that needs a value counts: elsewhere
+ * "invalid" or "" is ordinary text, and is empty / is not empty carry none. A
+ * host applies or saves an expression only when this is false, so an
+ * incomplete date is never sent or silently dropped.
+ */
+/** A date filter value that can't be applied: incomplete, empty or missing. */
+export function isIncompleteDate(value: unknown): boolean {
+  return value === INVALID_DATE || value === "" || value == null;
+}
+
+/**
+ * A date condition's value as its operator reads it, incomplete: a between
+ * without two complete ends (an array, or one `"lo,hi"` string as the API
+ * splits it), or another operator given a list or an incomplete date
+ * (#1398 adversarial).
+ */
+function isIncompleteDateValue(operator: string, value: unknown): boolean {
+  if (operator === "between") {
+    const ends = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? value.split(",").map((part) => part.trim())
+        : [value];
+    return ends.length < 2 || ends.some(isIncompleteDate);
+  }
+  return Array.isArray(value) || isIncompleteDate(value);
+}
+
+/** The shape of value an operator takes: one, a range, or a list. */
+export function valueShape(
+  operator: string
+): "none" | "one" | "range" | "list" {
+  if (operator === "is_empty" || operator === "is_not_empty") return "none";
+  if (operator === "between") return "range";
+  if (operator === "in" || operator === "not_in") return "list";
+  return "one";
+}
+
+/** The empty value an operator's field shows, for a reset. */
+export function emptyValueFor(operator: string): FilterCondition["value"] {
+  switch (valueShape(operator)) {
+    case "none":
+      return null;
+    case "range":
+      return ["", ""];
+    case "list":
+      return [];
+    default:
+      return "";
+  }
+}
+
+export function hasInvalidFilterValues(
+  expr: FilterExpression,
+  columns: readonly Pick<ResolvedColumn, "normalizedKey" | "type">[]
+): boolean {
+  const dateFields = new Set(
+    columns
+      .filter((c) => c.type === "date" || c.type === "datetime")
+      .map((c) => c.normalizedKey)
+  );
+  const check = (group: FilterExpression): boolean =>
+    group.conditions.some((item) =>
+      "combinator" in item
+        ? check(item)
+        : dateFields.has(item.field) &&
+          item.operator !== "is_empty" &&
+          item.operator !== "is_not_empty" &&
+          isIncompleteDateValue(item.operator, item.value)
+    );
+  return check(expr);
 }
 
 // ── Factory helpers ─────────────────────────────────────────────────

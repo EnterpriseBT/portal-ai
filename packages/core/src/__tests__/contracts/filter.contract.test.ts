@@ -13,6 +13,7 @@ import {
   measureDepth,
   validateFilterLimits,
   validateOperatorTypeCompat,
+  filterDateValueError,
 } from "../../contracts/filter.contract.js";
 import { ColumnDataTypeEnum } from "../../models/column-definition.model.js";
 
@@ -474,6 +475,136 @@ describe("validateOperatorTypeCompat", () => {
         )
       ).toEqual([`Unknown field: "${field}"`]);
     }
+  });
+});
+
+// ── filterDateValueError (#1398) ────────────────────────────────────
+
+describe("filterDateValueError", () => {
+  it("accepts a real date and a real date-time", () => {
+    expect(filterDateValueError("date", "2025-02-01")).toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01T14:30")).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-02-01T14:30:00.000+00:00")
+    ).toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01")).toBeNull();
+  });
+
+  it("refuses an incomplete date for both types", () => {
+    expect(filterDateValueError("date", "invalid")).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", "invalid")).toBe(
+      "is not a valid date and time"
+    );
+    expect(filterDateValueError("date", "2025-02")).toBe("is not a valid date");
+  });
+
+  it("refuses a date that doesn't exist", () => {
+    expect(filterDateValueError("date", "2025-02-30")).not.toBeNull();
+    expect(filterDateValueError("datetime", "2025-02-01T25:00")).not.toBeNull();
+  });
+
+  it("checks each end of a between range", () => {
+    expect(filterDateValueError("date", ["2025-01-01", "invalid"])).toBe(
+      "is not a valid date"
+    );
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"])
+    ).toBeNull();
+  });
+
+  // #1398 review: no stricter than the query layer, which Postgres casts.
+  it("accepts what Postgres reads: a time on a date column, short offsets, a space", () => {
+    expect(filterDateValueError("date", "2025-01-01T00:00:00.000Z")).toBeNull();
+    expect(filterDateValueError("date", "2025-01-01 00:00:00")).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-03-01 14:30:00+00")
+    ).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-03-01T14:30:00+0000")
+    ).toBeNull();
+  });
+
+  it("checks a between range written as one comma-separated string", () => {
+    expect(
+      filterDateValueError("date", "2025-01-01,2025-02-01", "between")
+    ).toBeNull();
+    expect(
+      filterDateValueError("date", "2025-01-01, 2025-02-01", "between")
+    ).toBeNull();
+    expect(filterDateValueError("date", "2025-01-01,invalid", "between")).toBe(
+      "is not a valid date"
+    );
+    // Only a range splits: a comma elsewhere is part of one value.
+    expect(filterDateValueError("date", "2025-01-01,2025-02-01", "eq")).toBe(
+      "is not a valid date"
+    );
+  });
+
+  // #1398 smoke: an empty date reached Postgres as '' and answered 500.
+  it("refuses an empty, null or missing date", () => {
+    expect(filterDateValueError("date", "")).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", "")).toBe(
+      "is not a valid date and time"
+    );
+    expect(filterDateValueError("date", null)).toBe("is not a valid date");
+    expect(filterDateValueError("date", ["", "2025-12-31"])).toBe(
+      "is not a valid date"
+    );
+    expect(filterDateValueError("date", ["2025-01-01"], "between")).toBe(
+      "is not a valid date"
+    );
+    expect(filterDateValueError("date", "2025-01-01,", "between")).toBe(
+      "is not a valid date"
+    );
+  });
+
+  // #1398 adversarial: a between's two dates kept under ">" reached the
+  // query layer as one "lo,hi" date, a 500.
+  it("refuses a list of dates on any operator but between", () => {
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"], "gt")
+    ).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", ["2025-01-01T00:00"], "eq")).toBe(
+      "is not a valid date and time"
+    );
+    expect(
+      filterDateValueError("date", ["2025-01-01", "2025-12-31"], "between")
+    ).toBeNull();
+  });
+
+  // #1398 smoke: Date.UTC read years 0-99 as 1900-1999.
+  it("accepts a year before 100, as Postgres does", () => {
+    expect(filterDateValueError("date", "0020-03-01")).toBeNull();
+    expect(filterDateValueError("date", "0002-03-01")).toBeNull();
+    expect(filterDateValueError("datetime", "0099-12-31T23:59")).toBeNull();
+    expect(filterDateValueError("date", "0020-02-30")).not.toBeNull();
+  });
+
+  it("leaves other column types alone", () => {
+    expect(filterDateValueError("string", "invalid")).toBeNull();
+    expect(filterDateValueError("string", "")).toBeNull();
+    expect(filterDateValueError("number", "")).toBeNull();
+  });
+
+  it("is refused by validateOperatorTypeCompat, except where no value is needed", () => {
+    const columnTypes: Record<string, ColumnDataType> = {
+      due: "date",
+      at: "datetime",
+    };
+    expect(
+      validateOperatorTypeCompat(
+        group("and", [
+          cond("due", "gt", "invalid"),
+          group("or", [cond("at", "between", ["2025-01-01T00:00", "x"])]),
+          cond("due", "between", "2025-01-01,2025-02-01"),
+          cond("due", "is_empty", "invalid"),
+        ]),
+        columnTypes
+      )
+    ).toEqual([
+      'Value for field "due" is not a valid date',
+      'Value for field "at" is not a valid date and time',
+    ]);
   });
 });
 

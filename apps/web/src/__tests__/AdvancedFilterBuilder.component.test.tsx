@@ -106,6 +106,19 @@ const nestedExpr: FilterExpression = {
   ],
 };
 
+const seenAt: ResolvedColumn = {
+  key: "seen_at",
+  normalizedKey: "seen_at",
+  label: "Seen at",
+  type: "datetime",
+  required: false,
+  enumValues: null,
+  defaultValue: null,
+  validationPattern: null,
+  canonicalFormat: null,
+  format: null,
+};
+
 function makeProps(
   overrides: Partial<AdvancedFilterBuilderProps> = {}
 ): AdvancedFilterBuilderProps {
@@ -357,7 +370,7 @@ describe("AdvancedFilterBuilderUI", () => {
       expect(screen.getByText("True")).toBeInTheDocument();
     });
 
-    it("should render a date input for date columns", () => {
+    it("should render the core date field for date columns (#1398)", () => {
       render(
         <AdvancedFilterBuilderUI
           {...makeProps({
@@ -370,9 +383,12 @@ describe("AdvancedFilterBuilderUI", () => {
           })}
         />
       );
-      const input = screen.getByDisplayValue("2024-01-15");
-      expect(input).toBeInTheDocument();
-      expect(input).toHaveAttribute("type", "date");
+      const field = screen.getByRole("group", { name: "Value" });
+      expect(
+        within(field)
+          .getAllByRole("spinbutton")
+          .map((s) => s.textContent)
+      ).toEqual(["15", "Jan", "2024"]);
     });
 
     it("should not render value input for is_empty operator", () => {
@@ -436,13 +452,15 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
 
   it.each([
     ["number", "age", "spinbutton"],
-    ["date", "created_at", "textbox"],
+    ["date", "created_at", "group"],
+    ["datetime", "seen_at", "group"],
   ] as const)(
     "names a %s between's two fields Minimum and Maximum",
     (_type, field, role) => {
-      const { container } = render(
+      render(
         <AdvancedFilterBuilderUI
           {...makeProps({
+            columnDefinitions: [...columnDefs, seenAt],
             expression: {
               combinator: "and",
               conditions: [{ field, operator: "between", value: ["", ""] }],
@@ -450,18 +468,8 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
           })}
         />
       );
-      // jsdom gives date inputs no role; query by label for those.
-      if (role === "spinbutton") {
-        expect(screen.getByRole(role, { name: "Minimum" })).toBeInTheDocument();
-        expect(screen.getByRole(role, { name: "Maximum" })).toBeInTheDocument();
-      } else {
-        expect(
-          container.querySelector('input[aria-label="Minimum"]')
-        ).not.toBeNull();
-        expect(
-          container.querySelector('input[aria-label="Maximum"]')
-        ).not.toBeNull();
-      }
+      expect(screen.getByRole(role, { name: "Minimum" })).toBeInTheDocument();
+      expect(screen.getByRole(role, { name: "Maximum" })).toBeInTheDocument();
     }
   );
 
@@ -494,5 +502,181 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
       />
     );
     await expectNoAxeViolations(container);
+  });
+});
+
+// ── Date and date-time values (#1398) ───────────────────────────────
+
+describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
+  const user = userEvent.setup();
+
+  // #1398 adversarial: a between's two dates were kept under ">" and sent
+  // as an array, which the API answered with a 500.
+  it.each([
+    ["between", ">", ["2024-01-01", "2024-12-31"], ""],
+    [">", "between", "2024-01-01", ["", ""]],
+  ])(
+    "resets the value when the operator goes from %s to %s",
+    async (from, to, value, reset) => {
+      const onChange = jest.fn<(e: FilterExpression) => void>();
+      const operator = from === ">" ? "gt" : "between";
+      render(
+        <AdvancedFilterBuilderUI
+          {...makeProps({
+            onChange,
+            expression: {
+              combinator: "and",
+              conditions: [{ field: "created_at", operator, value }],
+            },
+          })}
+        />
+      );
+      await user.click(screen.getByRole("combobox", { name: "Operator" }));
+      await user.click(await screen.findByRole("option", { name: to }));
+      expect(onChange).toHaveBeenLastCalledWith({
+        combinator: "and",
+        conditions: [
+          {
+            field: "created_at",
+            operator: to === ">" ? "gt" : "between",
+            value: reset,
+          },
+        ],
+      });
+    }
+  );
+
+  it("keeps the value when the operator takes the same shape", async () => {
+    const onChange = jest.fn<(e: FilterExpression) => void>();
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({
+          onChange,
+          expression: {
+            combinator: "and",
+            conditions: [
+              { field: "created_at", operator: "gt", value: "2024-01-01" },
+            ],
+          },
+        })}
+      />
+    );
+    await user.click(screen.getByRole("combobox", { name: "Operator" }));
+    await user.click(await screen.findByRole("option", { name: "<" }));
+    expect(onChange).toHaveBeenLastCalledWith({
+      combinator: "and",
+      conditions: [
+        { field: "created_at", operator: "lt", value: "2024-01-01" },
+      ],
+    });
+  });
+
+  it("stores a between edit as [min, max]", async () => {
+    const onChange = jest.fn<(e: FilterExpression) => void>();
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({
+          onChange,
+          expression: {
+            combinator: "and",
+            conditions: [
+              {
+                field: "created_at",
+                operator: "between",
+                value: ["2024-01-01", ""],
+              },
+            ],
+          },
+        })}
+      />
+    );
+    const max = screen.getByRole("group", { name: "Maximum" });
+    await user.click(within(max).getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("31Dec2024");
+    expect(onChange).toHaveBeenLastCalledWith({
+      combinator: "and",
+      conditions: [
+        {
+          field: "created_at",
+          operator: "between",
+          value: ["2024-01-01", "2024-12-31"],
+        },
+      ],
+    });
+  });
+
+  it("takes a date-time value, shown in UTC", async () => {
+    const onChange = jest.fn<(e: FilterExpression) => void>();
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({
+          onChange,
+          columnDefinitions: [...columnDefs, seenAt],
+          expression: {
+            combinator: "and",
+            conditions: [{ field: "seen_at", operator: "gt", value: "" }],
+          },
+        })}
+      />
+    );
+    const field = screen.getByRole("group", { name: "Value" });
+    await user.click(within(field).getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("01Feb20251430");
+    expect(onChange).toHaveBeenLastCalledWith({
+      combinator: "and",
+      conditions: [
+        { field: "seen_at", operator: "gt", value: "2025-02-01T14:30" },
+      ],
+    });
+    expect(field).toHaveTextContent(/UTC/);
+  });
+
+  const invalid: FilterExpression = {
+    combinator: "and",
+    conditions: [{ field: "created_at", operator: "gt", value: "invalid" }],
+  };
+
+  it("shows an incomplete date's error once the field is left", async () => {
+    render(
+      <>
+        <AdvancedFilterBuilderUI {...makeProps({ expression: invalid })} />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    expect(screen.queryByText("Enter a date")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Value" })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
+  });
+
+  it("shows every incomplete date's error under showErrors", () => {
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({ expression: invalid, showErrors: true })}
+      />
+    );
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+  });
+
+  it("has no axe violations with a date's calendar open", async () => {
+    render(
+      <AdvancedFilterBuilderUI
+        {...makeProps({
+          expression: {
+            combinator: "and",
+            conditions: [
+              { field: "created_at", operator: "eq", value: "2024-01-15" },
+            ],
+          },
+        })}
+      />
+    );
+    await user.click(screen.getByRole("button", { name: /Choose date/ }));
+    await screen.findByRole("grid");
+    await expectNoAxeViolations(document.body);
   });
 });

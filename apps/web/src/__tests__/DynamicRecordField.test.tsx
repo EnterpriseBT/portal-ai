@@ -9,7 +9,7 @@ jest.unstable_mockModule("react-markdown", () => ({
 }));
 jest.unstable_mockModule("remark-gfm", () => ({ default: () => {} }));
 
-const { render, screen, fireEvent, waitFor, expectNoAxeViolations } =
+const { render, screen, fireEvent, waitFor, within, expectNoAxeViolations } =
   await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { DynamicRecordField } =
@@ -80,29 +80,112 @@ describe("DynamicRecordField — rendering by type", () => {
     expect(screen.getByRole("checkbox")).toBeInTheDocument();
   });
 
-  it("renders type=date input for date type", () => {
+  it("renders the core date field for date type (#1398)", () => {
+    render(
+      <DynamicRecordField
+        column={col("dob", "date")}
+        value="2024-06-15"
+        onChange={noop}
+      />
+    );
+    const group = screen.getByRole("group", { name: /Dob/ });
+    expect(
+      within(group)
+        .getAllByRole("spinbutton")
+        .map((s) => s.textContent)
+    ).toEqual(["15", "Jun", "2024"]);
+    expect(screen.getByRole("button", { name: /Choose date/ })).toBeEnabled();
+  });
+
+  it("renders the core date-time field, in UTC, for datetime type (#1398)", () => {
+    render(
+      <DynamicRecordField
+        column={col("ts", "datetime")}
+        value="2024-06-15T14:30:00.000+00:00"
+        onChange={noop}
+      />
+    );
+    const group = screen.getByRole("group", { name: /Ts/ });
+    expect(group).toHaveTextContent(/14\s*:\s*30\s*UTC/);
+  });
+
+  it("reports a typed date through onChange under its key (#1398)", async () => {
+    const onChange = jest.fn<(key: string, value: unknown) => void>();
     render(
       <DynamicRecordField
         column={col("dob", "date")}
         value=""
-        onChange={noop}
+        onChange={onChange}
       />
     );
-    expect(screen.getByLabelText("Dob")).toHaveAttribute("type", "date");
+    await userEvent.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await userEvent.keyboard("15Jun2024");
+    expect(onChange).toHaveBeenLastCalledWith("dob", "2024-06-15");
   });
 
-  it("renders type=datetime-local input for datetime type", () => {
+  it("marks a required date field, and shows its error once touched (#1398)", () => {
     render(
       <DynamicRecordField
-        column={col("ts", "datetime")}
+        column={col("dob", "date", { required: true })}
         value=""
+        onChange={noop}
+        touched
+        error="Enter a date"
+      />
+    );
+    const group = screen.getByRole("group", { name: /Dob/ });
+    expect(group).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+    expect(screen.getAllByText("*").length).toBeGreaterThan(0);
+  });
+
+  it("focuses a date field's first section through inputRef (#1398)", async () => {
+    const ref = React.createRef<HTMLInputElement>();
+    render(
+      <DynamicRecordField
+        column={col("dob", "date")}
+        value="2024-06-15"
+        onChange={noop}
+        inputRef={ref}
+      />
+    );
+    ref.current?.focus();
+    await waitFor(() =>
+      expect(screen.getByRole("spinbutton", { name: "Day" })).toHaveFocus()
+    );
+  });
+
+  it("calls onBlur when focus leaves a date field, not between its sections (#1398)", async () => {
+    const onBlur = jest.fn();
+    render(
+      <>
+        <DynamicRecordField
+          column={col("dob", "date")}
+          value="2024-06-15"
+          onChange={noop}
+          onBlur={onBlur}
+        />
+        <button type="button">Elsewhere</button>
+      </>
+    );
+    await userEvent.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await userEvent.click(screen.getByRole("spinbutton", { name: "Year" }));
+    expect(onBlur).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Elsewhere" }));
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("has no axe violations with a date field's calendar open (#1398)", async () => {
+    render(
+      <DynamicRecordField
+        column={col("dob", "date")}
+        value="2024-06-15"
         onChange={noop}
       />
     );
-    expect(screen.getByLabelText("Ts")).toHaveAttribute(
-      "type",
-      "datetime-local"
-    );
+    await userEvent.click(screen.getByRole("button", { name: /Choose date/ }));
+    await screen.findByRole("grid");
+    await expectNoAxeViolations(document.body);
   });
 
   it("renders select with options for enum type", () => {

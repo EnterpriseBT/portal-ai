@@ -1,4 +1,7 @@
 import {
+  hasInvalidFilterValues,
+  valueShape,
+  emptyValueFor,
   serializeFilterExpression,
   deserializeFilterExpression,
   isFilterExpressionEmpty,
@@ -12,7 +15,10 @@ import {
   stripInvalidColumns,
 } from "../utils/advanced-filter-builder.util";
 
-import type { FilterExpression } from "@portalai/core/contracts";
+import type {
+  FilterCondition,
+  FilterExpression,
+} from "@portalai/core/contracts";
 
 // ── Serialization round-trip ────────────────────────────────────────
 
@@ -393,5 +399,159 @@ describe("stripInvalidColumns", () => {
     const [cleaned, removed] = stripInvalidColumns(expr, validKeys);
     expect(cleaned.conditions).toHaveLength(0);
     expect(removed).toEqual([]);
+  });
+});
+
+// ── hasInvalidFilterValues (#1398) ──────────────────────────────────
+
+describe("hasInvalidFilterValues", () => {
+  const columns = [
+    { normalizedKey: "due", type: "date" },
+    { normalizedKey: "seen_at", type: "datetime" },
+    { normalizedKey: "name", type: "string" },
+    { normalizedKey: "status", type: "enum" },
+  ] as const;
+
+  it("finds an incomplete date in a condition's value", () => {
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+        },
+        columns
+      )
+    ).toBe(true);
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [{ field: "seen_at", operator: "lt", value: "invalid" }],
+        },
+        columns
+      )
+    ).toBe(true);
+  });
+
+  it("finds one at either end of a between range", () => {
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            {
+              field: "due",
+              operator: "between",
+              value: ["2024-01-01", "invalid"],
+            },
+          ],
+        },
+        columns
+      )
+    ).toBe(true);
+  });
+
+  it("finds one in a nested group, and nothing in a valid expression", () => {
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            { field: "name", operator: "eq", value: "Ada" },
+            {
+              combinator: "or",
+              conditions: [{ field: "due", operator: "eq", value: "invalid" }],
+            },
+          ],
+        },
+        columns
+      )
+    ).toBe(true);
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            {
+              field: "due",
+              operator: "between",
+              value: ["2024-01-01", "2024-12-31"],
+            },
+          ],
+        },
+        columns
+      )
+    ).toBe(false);
+  });
+
+  // #1398 smoke: an empty date reached the API, which answered 500.
+  it("finds an empty or missing date, except where no value is needed", () => {
+    const one = (condition: FilterCondition) =>
+      hasInvalidFilterValues(
+        { combinator: "and", conditions: [condition] },
+        columns
+      );
+    expect(one({ field: "due", operator: "eq", value: "" })).toBe(true);
+    expect(one({ field: "seen_at", operator: "lt", value: "" })).toBe(true);
+    expect(one({ field: "due", operator: "gt", value: null })).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: ["2024-01-01", ""] })
+    ).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: ["2024-01-01"] })
+    ).toBe(true);
+    expect(one({ field: "due", operator: "is_empty", value: null })).toBe(
+      false
+    );
+    expect(one({ field: "due", operator: "is_not_empty", value: "" })).toBe(
+      false
+    );
+    expect(one({ field: "name", operator: "eq", value: "" })).toBe(false);
+  });
+
+  // #1398 adversarial: a list under a one-date operator reached the API.
+  it("finds a list of dates under an operator that takes one, and checks a between string", () => {
+    const one = (condition: FilterCondition) =>
+      hasInvalidFilterValues(
+        { combinator: "and", conditions: [condition] },
+        columns
+      );
+    expect(
+      one({ field: "due", operator: "gt", value: ["2025-01-01", "2025-12-31"] })
+    ).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: "2025-01-01,2025-12-31" })
+    ).toBe(false);
+    expect(
+      one({ field: "due", operator: "between", value: "2025-01-01" })
+    ).toBe(true);
+  });
+
+  it("resets to the value each operator's field shows", () => {
+    expect(valueShape("gt")).toBe("one");
+    expect(valueShape("between")).toBe("range");
+    expect(valueShape("in")).toBe("list");
+    expect(valueShape("is_empty")).toBe("none");
+    expect(emptyValueFor("gt")).toBe("");
+    expect(emptyValueFor("between")).toEqual(["", ""]);
+    expect(emptyValueFor("not_in")).toEqual([]);
+    expect(emptyValueFor("is_not_empty")).toBeNull();
+  });
+
+  // #1398 review: "invalid" is ordinary text anywhere but a date field.
+  it("leaves the word invalid alone on a column that isn't a date", () => {
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            { field: "name", operator: "eq", value: "invalid" },
+            { field: "status", operator: "in", value: ["valid", "invalid"] },
+            { field: "unknown_column", operator: "eq", value: "invalid" },
+          ],
+        },
+        columns
+      )
+    ).toBe(false);
   });
 });

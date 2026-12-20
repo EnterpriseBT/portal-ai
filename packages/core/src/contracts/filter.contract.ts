@@ -223,6 +223,73 @@ export function validateFilterLimits(expression: FilterGroup): string | null {
  * Validates that all filter operators are compatible with their field's column type.
  * Returns an array of error messages (empty if valid).
  */
+/**
+ * `YYYY-MM-DD`, then optionally a time (after `T` or a space), seconds and
+ * an offset (`Z`, `+00`, `+0000` or `+00:00`).
+ */
+const ISO_DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+
+function isRealDate(value: string): boolean {
+  const m = ISO_DATE_TIME.exec(value);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999,
+  // which refused 0020-03-01, a date Postgres reads.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  if (m[4] === undefined) return true;
+  return (
+    Number(m[4]) <= 23 &&
+    Number(m[5]) <= 59 &&
+    (m[6] === undefined || Number(m[6]) <= 59)
+  );
+}
+
+/**
+ * Whether a date or date-time filter value names a real date (#1398):
+ * `YYYY-MM-DD`, optionally with a time and offset, on either column type, as
+ * the query layer casts it (a time on a `date` column is cast away). A
+ * between range is checked end by end, whether an array or one `"lo,hi"`
+ * string, as the query layer splits it. Returns null when the value fits, or
+ * the reason it doesn't. An empty or missing value is refused too: it can't
+ * be compared to a date (is_empty / is_not_empty carry none and aren't
+ * checked). Other column types are never refused here.
+ */
+export function filterDateValueError(
+  colType: ColumnDataType,
+  value: FilterCondition["value"],
+  operator?: FilterOperator
+): string | null {
+  if (colType !== "date" && colType !== "datetime") return null;
+  const values = Array.isArray(value)
+    ? value
+    : operator === "between" && typeof value === "string"
+      ? value.split(",").map((part) => part.trim())
+      : [value];
+  // Every value must be a date: an empty, null or missing one reached the
+  // query layer as '' and failed the cast with a 500 (#1398 smoke).
+  // A list belongs only to between: under another operator the query layer
+  // cast "lo,hi" as one date, a 500 (#1398 adversarial).
+  const bad =
+    (operator !== undefined &&
+      operator !== "between" &&
+      Array.isArray(value)) ||
+    (operator === "between" && values.length < 2) ||
+    values.some((v) => typeof v !== "string" || !isRealDate(v));
+  if (!bad) return null;
+  return colType === "datetime"
+    ? "is not a valid date and time"
+    : "is not a valid date";
+}
+
 export function validateOperatorTypeCompat(
   expression: FilterGroup,
   columnTypes: Record<string, ColumnDataType>
@@ -252,6 +319,14 @@ export function validateOperatorTypeCompat(
           errors.push(
             `Operator "${item.operator}" is not valid for field "${item.field}" of type "${colType}"`
           );
+        }
+        const needsValue =
+          item.operator !== "is_empty" && item.operator !== "is_not_empty";
+        const valueError = needsValue
+          ? filterDateValueError(colType, item.value, item.operator)
+          : null;
+        if (valueError) {
+          errors.push(`Value for field "${item.field}" ${valueError}`);
         }
       }
     }

@@ -14,6 +14,7 @@ const {
   fireEvent,
   pressEnter,
   waitFor,
+  within,
   expectNoAxeViolations,
 } = await import("./test-utils");
 const userEvent = (await import("@testing-library/user-event")).default;
@@ -275,5 +276,79 @@ describe("EditEntityRecordDialog — field validation", () => {
     await userEvent.clear(nameField);
     await userEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(nameField).toHaveFocus());
+  });
+});
+
+// ── Date fields (#1398) ──────────────────────────────────────────────
+
+describe("EditEntityRecordDialog — date fields (#1398)", () => {
+  const dateColumns = [
+    {
+      key: "seen",
+      normalizedKey: "seen",
+      label: "Seen",
+      type: "datetime" as const,
+      required: false,
+      enumValues: null,
+      defaultValue: null,
+      validationPattern: null,
+      canonicalFormat: null,
+      format: null,
+    },
+    {
+      key: "due",
+      normalizedKey: "due",
+      label: "Due",
+      type: "date" as const,
+      required: false,
+      enumValues: null,
+      defaultValue: null,
+      validationPattern: null,
+      canonicalFormat: null,
+      format: null,
+    },
+  ];
+  const stored = { seen: "2025-02-01T14:30:00.000+00:00", due: "2025-03-10" };
+
+  it("shows a stored date-time, and resends it unchanged when another field changes", async () => {
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={dateColumns}
+        normalizedData={stored}
+      />
+    );
+    expect(screen.getByRole("group", { name: /Seen/ })).toHaveTextContent(
+      /01\s*Feb\s*2025\s*14\s*:\s*30\s*UTC/
+    );
+    const due = screen.getByRole("group", { name: /Due/ });
+    await userEvent.click(within(due).getByRole("spinbutton", { name: "Day" }));
+    await userEvent.keyboard("12");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+      normalizedData: {
+        seen: "2025-02-01T14:30:00.000+00:00",
+        due: "2025-03-12",
+      },
+    });
+  });
+
+  it("closes only the calendar on Escape, never the dialog", async () => {
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={dateColumns}
+        normalizedData={stored}
+      />
+    );
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /Choose date/ })[1]
+    );
+    await screen.findByRole("grid");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("grid")).not.toBeInTheDocument()
+    );
+    expect(defaultProps.onClose).not.toHaveBeenCalled();
   });
 });
