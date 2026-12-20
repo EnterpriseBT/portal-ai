@@ -1637,9 +1637,15 @@ describe("usePagination — incomplete filter dates (#1398)", () => {
   const decode = (encoded: unknown) =>
     JSON.parse(Buffer.from(String(encoded), "base64").toString("utf8"));
 
+  const columnDefinitions = [
+    { key: "due", normalizedKey: "due", label: "Due", type: "date" },
+  ] as never;
+
   it("keeps applying the last valid filter while a date is incomplete", () => {
     const onPersist = jest.fn();
-    const { result } = renderHook(() => usePagination({ onPersist }));
+    const { result } = renderHook(() =>
+      usePagination({ onPersist, columnDefinitions })
+    );
     act(() => result.current.setAdvancedFilters(due("2025-01-15")));
     const applied = result.current.queryParams.filters;
     onPersist.mockClear();
@@ -1651,8 +1657,27 @@ describe("usePagination — incomplete filter dates (#1398)", () => {
     expect(onPersist).not.toHaveBeenCalled();
   });
 
+  // #1398 review: only a date column's "invalid" is an incomplete date.
+  it("applies the word invalid on a text column", () => {
+    const { result } = renderHook(() =>
+      usePagination({
+        columnDefinitions: [
+          { key: "name", normalizedKey: "name", label: "Name", type: "string" },
+        ] as never,
+      })
+    );
+    const byName = {
+      combinator: "and",
+      conditions: [{ field: "name", operator: "eq", value: "invalid" }],
+    } as never;
+    act(() => result.current.setAdvancedFilters(byName));
+    expect(decode(result.current.queryParams.filters).conditions[0].value).toBe(
+      "invalid"
+    );
+  });
+
   it("applies the next valid edit", () => {
-    const { result } = renderHook(() => usePagination());
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
     act(() => result.current.setAdvancedFilters(due("invalid")));
     expect(result.current.queryParams.filters).toBeUndefined();
     act(() => result.current.setAdvancedFilters(due("2025-02-01")));
@@ -1681,7 +1706,7 @@ describe("usePagination — incomplete filter dates (#1398)", () => {
   });
 
   it("clears both", () => {
-    const { result } = renderHook(() => usePagination());
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
     act(() => result.current.setAdvancedFilters(due("2025-01-15")));
     act(() => result.current.setAdvancedFilters(due("invalid")));
     act(() => result.current.clearAdvancedFilters());

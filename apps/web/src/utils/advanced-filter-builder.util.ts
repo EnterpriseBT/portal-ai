@@ -14,6 +14,7 @@ import type {
   FilterExpression,
   FilterCondition,
   FilterGroup,
+  ResolvedColumn,
 } from "@portalai/core/contracts";
 
 // ── Serialization ───────────────────────────────────────────────────
@@ -60,17 +61,30 @@ export function countActiveConditions(expr: FilterExpression): number {
 /**
  * Whether any condition holds an incomplete or impossible date (#1398): the
  * date fields report one as `INVALID_DATE`, on a value or either end of a
- * between range. A host applies or saves an expression only when this is
- * false, so an incomplete date is never sent or silently dropped.
+ * between range. Only a condition on a `date` or `datetime` column counts:
+ * elsewhere "invalid" is ordinary text. A host applies or saves an
+ * expression only when this is false, so an incomplete date is never sent or
+ * silently dropped.
  */
-export function hasInvalidFilterValues(expr: FilterExpression): boolean {
-  return expr.conditions.some((item) =>
-    "combinator" in item
-      ? hasInvalidFilterValues(item)
-      : Array.isArray(item.value)
-        ? item.value.includes(INVALID_DATE)
-        : item.value === INVALID_DATE
+export function hasInvalidFilterValues(
+  expr: FilterExpression,
+  columns: readonly Pick<ResolvedColumn, "normalizedKey" | "type">[]
+): boolean {
+  const dateFields = new Set(
+    columns
+      .filter((c) => c.type === "date" || c.type === "datetime")
+      .map((c) => c.normalizedKey)
   );
+  const check = (group: FilterExpression): boolean =>
+    group.conditions.some((item) =>
+      "combinator" in item
+        ? check(item)
+        : dateFields.has(item.field) &&
+          (Array.isArray(item.value)
+            ? item.value.includes(INVALID_DATE)
+            : item.value === INVALID_DATE)
+    );
+  return check(expr);
 }
 
 // ── Factory helpers ─────────────────────────────────────────────────

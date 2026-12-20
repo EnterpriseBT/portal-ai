@@ -400,50 +400,95 @@ describe("stripInvalidColumns", () => {
 // ── hasInvalidFilterValues (#1398) ──────────────────────────────────
 
 describe("hasInvalidFilterValues", () => {
+  const columns = [
+    { normalizedKey: "due", type: "date" },
+    { normalizedKey: "seen_at", type: "datetime" },
+    { normalizedKey: "name", type: "string" },
+    { normalizedKey: "status", type: "enum" },
+  ] as const;
+
   it("finds an incomplete date in a condition's value", () => {
     expect(
-      hasInvalidFilterValues({
-        combinator: "and",
-        conditions: [{ field: "due", operator: "gt", value: "invalid" }],
-      })
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [{ field: "due", operator: "gt", value: "invalid" }],
+        },
+        columns
+      )
+    ).toBe(true);
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [{ field: "seen_at", operator: "lt", value: "invalid" }],
+        },
+        columns
+      )
     ).toBe(true);
   });
 
   it("finds one at either end of a between range", () => {
     expect(
-      hasInvalidFilterValues({
-        combinator: "and",
-        conditions: [
-          {
-            field: "due",
-            operator: "between",
-            value: ["2024-01-01", "invalid"],
-          },
-        ],
-      })
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            {
+              field: "due",
+              operator: "between",
+              value: ["2024-01-01", "invalid"],
+            },
+          ],
+        },
+        columns
+      )
     ).toBe(true);
   });
 
   it("finds one in a nested group, and nothing in a valid expression", () => {
     expect(
-      hasInvalidFilterValues({
-        combinator: "and",
-        conditions: [
-          { field: "name", operator: "eq", value: "Ada" },
-          {
-            combinator: "or",
-            conditions: [{ field: "due", operator: "eq", value: "invalid" }],
-          },
-        ],
-      })
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            { field: "name", operator: "eq", value: "Ada" },
+            {
+              combinator: "or",
+              conditions: [{ field: "due", operator: "eq", value: "invalid" }],
+            },
+          ],
+        },
+        columns
+      )
     ).toBe(true);
     expect(
-      hasInvalidFilterValues({
-        combinator: "and",
-        conditions: [
-          { field: "due", operator: "between", value: ["2024-01-01", ""] },
-        ],
-      })
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            { field: "due", operator: "between", value: ["2024-01-01", ""] },
+          ],
+        },
+        columns
+      )
+    ).toBe(false);
+  });
+
+  // #1398 review: "invalid" is ordinary text anywhere but a date field.
+  it("leaves the word invalid alone on a column that isn't a date", () => {
+    expect(
+      hasInvalidFilterValues(
+        {
+          combinator: "and",
+          conditions: [
+            { field: "name", operator: "eq", value: "invalid" },
+            { field: "status", operator: "in", value: ["valid", "invalid"] },
+            { field: "unknown_column", operator: "eq", value: "invalid" },
+          ],
+        },
+        columns
+      )
     ).toBe(false);
   });
 });

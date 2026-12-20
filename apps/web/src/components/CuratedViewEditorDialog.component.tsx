@@ -482,7 +482,7 @@ const EditorContainer: React.FC<{
     setTouched({ label: true, key: true, filterSql: true });
     const sqlMode = filterMode === "sql";
     // #1398: an incomplete filter date is refused, never saved or dropped.
-    if (!sqlMode && hasInvalidFilterValues(filter)) {
+    if (!sqlMode && hasInvalidFilterValues(filter, columnDefinitions)) {
       setShowFilterErrors(true);
       requestAnimationFrame(() => focusFirstInvalidField());
       return;

@@ -559,6 +559,29 @@ describe("CuratedViewEditorDialog date filters (#1398)", () => {
     );
   });
 
+  // #1398 review: "invalid" on a text column is a value, not a date.
+  it("saves the word invalid on a text column", async () => {
+    render(
+      <CuratedViewEditorDialog
+        open
+        mode="edit"
+        view={
+          {
+            ...(viewWithDate("2025-01-15") as object),
+            filter: {
+              combinator: "and",
+              conditions: [{ field: "age", operator: "eq", value: "invalid" }],
+            },
+          } as never
+        }
+        onClose={onClose}
+        onSaved={jest.fn()}
+      />
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdateMutate).toHaveBeenCalledTimes(1);
+  });
+
   it("saves a real filter date as before", async () => {
     open("2025-01-15");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));

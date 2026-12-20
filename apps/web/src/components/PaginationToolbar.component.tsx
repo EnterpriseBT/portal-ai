@@ -194,6 +194,8 @@ export interface UsePaginationConfig {
   searchDebounceMs?: number;
 }
 
+const NO_COLUMNS: ResolvedColumn[] = [];
+
 export interface UsePaginationReturn {
   search: string;
   filters: Record<string, string[]>;
@@ -252,7 +254,9 @@ export function usePagination(
     limitOptions = [5, 10, 20, 50, 100],
     initialValue,
     onPersist,
-    columnDefinitions = [],
+    // A stable default: callers run effects on setAdvancedFilters, which
+    // depends on it.
+    columnDefinitions = NO_COLUMNS,
     mode = "offset",
     searchDebounceMs = 300,
   } = config;
@@ -636,12 +640,12 @@ export function usePagination(
   const setAdvancedFilters = React.useCallback(
     (expr: FilterExpression) => {
       setAdvancedFiltersRaw(expr);
-      if (hasInvalidFilterValues(expr)) return;
+      if (hasInvalidFilterValues(expr, columnDefinitions)) return;
       setAppliedAdvancedFilters(expr);
       persist({ advancedFilters: expr });
       resetOffset();
     },
-    [resetOffset, persist]
+    [resetOffset, persist, columnDefinitions]
   );
 
   const clearAdvancedFilters = React.useCallback(() => {
