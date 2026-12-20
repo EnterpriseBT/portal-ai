@@ -559,6 +559,19 @@ describe("CuratedViewEditorDialog date filters (#1398)", () => {
     );
   });
 
+  // #1398 smoke: an empty date reached the API, which answered 500.
+  it("refuses to save an empty filter date, showing why only after Save", async () => {
+    open("");
+    expect(screen.queryByText("Enter a date")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(mockUpdateMutate).not.toHaveBeenCalled();
+    expect(screen.getByText("Enter a date")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Value" })).toHaveAttribute(
+      "aria-invalid",
+      "true"
+    );
+  });
+
   // #1398 review: "invalid" on a text column is a value, not a date.
   it("saves the word invalid on a text column", async () => {
     render(

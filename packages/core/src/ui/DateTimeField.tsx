@@ -42,8 +42,11 @@ const toDate = (value: string): Dayjs | null => {
   const [year, month, day, hours, minutes] = m
     .slice(1, 6)
     .map((part) => Number(part ?? 0));
-  const wall = Date.UTC(year, month - 1, day, hours, minutes);
-  const check = new Date(wall);
+  // setUTCFullYear, not Date.UTC, which reads years 0-99 as 1900-1999.
+  const check = new Date(0);
+  check.setUTCFullYear(year, month - 1, day);
+  check.setUTCHours(hours, minutes);
+  const wall = check.getTime();
   // A date or time that doesn't exist (30 Feb, 24:10) rolls over; refuse it.
   if (
     check.getUTCFullYear() !== year ||

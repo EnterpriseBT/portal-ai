@@ -59,13 +59,20 @@ export function countActiveConditions(expr: FilterExpression): number {
 }
 
 /**
- * Whether any condition holds an incomplete or impossible date (#1398): the
- * date fields report one as `INVALID_DATE`, on a value or either end of a
- * between range. Only a condition on a `date` or `datetime` column counts:
- * elsewhere "invalid" is ordinary text. A host applies or saves an
- * expression only when this is false, so an incomplete date is never sent or
- * silently dropped.
+ * Whether any condition holds an incomplete, impossible or missing date
+ * (#1398): the date fields report an incomplete one as `INVALID_DATE`, and an
+ * empty one as `""`, on a value or either end of a between range. The API
+ * refuses both, since neither can be compared to a date. Only a condition on
+ * a `date` or `datetime` column that needs a value counts: elsewhere
+ * "invalid" or "" is ordinary text, and is empty / is not empty carry none. A
+ * host applies or saves an expression only when this is false, so an
+ * incomplete date is never sent or silently dropped.
  */
+/** A date filter value that can't be applied: incomplete, empty or missing. */
+export function isIncompleteDate(value: unknown): boolean {
+  return value === INVALID_DATE || value === "" || value == null;
+}
+
 export function hasInvalidFilterValues(
   expr: FilterExpression,
   columns: readonly Pick<ResolvedColumn, "normalizedKey" | "type">[]
@@ -80,9 +87,11 @@ export function hasInvalidFilterValues(
       "combinator" in item
         ? check(item)
         : dateFields.has(item.field) &&
+          item.operator !== "is_empty" &&
+          item.operator !== "is_not_empty" &&
           (Array.isArray(item.value)
-            ? item.value.includes(INVALID_DATE)
-            : item.value === INVALID_DATE)
+            ? item.value.length < 2 || item.value.some(isIncompleteDate)
+            : isIncompleteDate(item.value))
     );
   return check(expr);
 }

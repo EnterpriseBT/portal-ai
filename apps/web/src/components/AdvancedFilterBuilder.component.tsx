@@ -50,6 +50,7 @@ import {
   getOperatorLabel,
   createDefaultCondition,
   createEmptyGroup,
+  isIncompleteDate,
 } from "../utils/advanced-filter-builder.util";
 
 // ── Props ───────────────────────────────────────────────────────────
@@ -483,8 +484,12 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
       const Field = colType === "date" ? DateField : DateTimeField;
       const message =
         colType === "date" ? "Enter a date" : "Enter a date and time";
+      // An incomplete date shows once left; an empty one only after a
+      // refused save, so picking a date column doesn't flash an error.
       const fieldError = (value: unknown) =>
-        (touched || showErrors) && value === INVALID_DATE;
+        value === INVALID_DATE
+          ? touched || !!showErrors
+          : !!showErrors && isIncompleteDate(value);
       const markTouched = () => setTouched(true);
       if (isBetween) {
         const arr = Array.isArray(condition.value) ? condition.value : ["", ""];

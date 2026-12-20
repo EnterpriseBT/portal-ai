@@ -540,11 +540,36 @@ describe("filterDateValueError", () => {
     );
   });
 
-  it("leaves empty values and other column types alone", () => {
-    expect(filterDateValueError("date", "")).toBeNull();
-    expect(filterDateValueError("date", null)).toBeNull();
-    expect(filterDateValueError("date", ["", ""])).toBeNull();
+  // #1398 smoke: an empty date reached Postgres as '' and answered 500.
+  it("refuses an empty, null or missing date", () => {
+    expect(filterDateValueError("date", "")).toBe("is not a valid date");
+    expect(filterDateValueError("datetime", "")).toBe(
+      "is not a valid date and time"
+    );
+    expect(filterDateValueError("date", null)).toBe("is not a valid date");
+    expect(filterDateValueError("date", ["", "2025-12-31"])).toBe(
+      "is not a valid date"
+    );
+    expect(filterDateValueError("date", ["2025-01-01"], "between")).toBe(
+      "is not a valid date"
+    );
+    expect(filterDateValueError("date", "2025-01-01,", "between")).toBe(
+      "is not a valid date"
+    );
+  });
+
+  // #1398 smoke: Date.UTC read years 0-99 as 1900-1999.
+  it("accepts a year before 100, as Postgres does", () => {
+    expect(filterDateValueError("date", "0020-03-01")).toBeNull();
+    expect(filterDateValueError("date", "0002-03-01")).toBeNull();
+    expect(filterDateValueError("datetime", "0099-12-31T23:59")).toBeNull();
+    expect(filterDateValueError("date", "0020-02-30")).not.toBeNull();
+  });
+
+  it("leaves other column types alone", () => {
     expect(filterDateValueError("string", "invalid")).toBeNull();
+    expect(filterDateValueError("string", "")).toBeNull();
+    expect(filterDateValueError("number", "")).toBeNull();
   });
 
   it("is refused by validateOperatorTypeCompat, except where no value is needed", () => {

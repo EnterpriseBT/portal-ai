@@ -234,7 +234,10 @@ function isRealDate(value: string): boolean {
   const m = ISO_DATE_TIME.exec(value);
   if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  // setUTCFullYear, not Date.UTC: Date.UTC reads years 0-99 as 1900-1999,
+  // which refused 0020-03-01, a date Postgres reads.
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   if (
     date.getUTCFullYear() !== year ||
     date.getUTCMonth() !== month - 1 ||
@@ -256,8 +259,9 @@ function isRealDate(value: string): boolean {
  * the query layer casts it (a time on a `date` column is cast away). A
  * between range is checked end by end, whether an array or one `"lo,hi"`
  * string, as the query layer splits it. Returns null when the value fits, or
- * the reason it doesn't. An empty value is left to its operator, and other
- * column types are never refused here.
+ * the reason it doesn't. An empty or missing value is refused too: it can't
+ * be compared to a date (is_empty / is_not_empty carry none and aren't
+ * checked). Other column types are never refused here.
  */
 export function filterDateValueError(
   colType: ColumnDataType,
@@ -270,9 +274,11 @@ export function filterDateValueError(
     : operator === "between" && typeof value === "string"
       ? value.split(",").map((part) => part.trim())
       : [value];
-  const bad = values.some(
-    (v) => typeof v === "string" && v !== "" && !isRealDate(v)
-  );
+  // Every value must be a date: an empty, null or missing one reached the
+  // query layer as '' and failed the cast with a 500 (#1398 smoke).
+  const bad =
+    (operator === "between" && values.length < 2) ||
+    values.some((v) => typeof v !== "string" || !isRealDate(v));
   if (!bad) return null;
   return colType === "datetime"
     ? "is not a valid date and time"

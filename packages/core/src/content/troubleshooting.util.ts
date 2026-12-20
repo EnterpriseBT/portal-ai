@@ -30,8 +30,8 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A date field says Enter a date",
     cause:
-      "The date in the field isn't complete, or doesn't exist (31 April, for example). An incomplete date isn't saved or applied as empty; a record or view waits for it, and a list keeps its last working filter.",
-    fix: "Fill in the day, month and year (and for a date and time, the hours and minutes), or pick a day from the calendar. To leave an optional date out, clear the field.",
+      "The date in the field isn't complete, or doesn't exist (31 April, for example), or a filter condition on a date has none yet. An incomplete date isn't saved or applied as empty; a record or view waits for it, and a list keeps its last working filter.",
+    fix: "Fill in the day, month and year (and for a date and time, the hours and minutes), or pick a day from the calendar. To leave an optional date out of a record, clear the field. To filter for records with no date, use the is empty condition.",
     aliases: [
       "enter a date and time",
       "date not saving",

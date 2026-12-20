@@ -13,7 +13,10 @@ import {
   stripInvalidColumns,
 } from "../utils/advanced-filter-builder.util";
 
-import type { FilterExpression } from "@portalai/core/contracts";
+import type {
+  FilterCondition,
+  FilterExpression,
+} from "@portalai/core/contracts";
 
 // ── Serialization round-trip ────────────────────────────────────────
 
@@ -467,12 +470,41 @@ describe("hasInvalidFilterValues", () => {
         {
           combinator: "and",
           conditions: [
-            { field: "due", operator: "between", value: ["2024-01-01", ""] },
+            {
+              field: "due",
+              operator: "between",
+              value: ["2024-01-01", "2024-12-31"],
+            },
           ],
         },
         columns
       )
     ).toBe(false);
+  });
+
+  // #1398 smoke: an empty date reached the API, which answered 500.
+  it("finds an empty or missing date, except where no value is needed", () => {
+    const one = (condition: FilterCondition) =>
+      hasInvalidFilterValues(
+        { combinator: "and", conditions: [condition] },
+        columns
+      );
+    expect(one({ field: "due", operator: "eq", value: "" })).toBe(true);
+    expect(one({ field: "seen_at", operator: "lt", value: "" })).toBe(true);
+    expect(one({ field: "due", operator: "gt", value: null })).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: ["2024-01-01", ""] })
+    ).toBe(true);
+    expect(
+      one({ field: "due", operator: "between", value: ["2024-01-01"] })
+    ).toBe(true);
+    expect(one({ field: "due", operator: "is_empty", value: null })).toBe(
+      false
+    );
+    expect(one({ field: "due", operator: "is_not_empty", value: "" })).toBe(
+      false
+    );
+    expect(one({ field: "name", operator: "eq", value: "" })).toBe(false);
   });
 
   // #1398 review: "invalid" is ordinary text anywhere but a date field.

@@ -100,7 +100,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps>;
 ### Core filter value rule (`packages/core/src/contracts/filter.contract.ts`, edited)
 
 ```ts
-/** null when the value fits; a message otherwise. "" and null are left to the operator. */
+/** null when the value fits; a message otherwise, "" and null included. */
 export function filterDateValueError(
   colType: ColumnDataType, value: FilterCondition["value"], operator?: FilterOperator
 ): string | null;
@@ -108,14 +108,15 @@ export function filterDateValueError(
 
 - Both types accept a real date with an optional `[T ]HH:mm(:ss(.s+)?)?(Z|±HH(:?MM)?)?`: no stricter than the Postgres cast the query layer runs, which drops a time on a `date` column (code review: a saved view's `2025-01-01T00:00:00Z` would otherwise stop saving).
 - An array is checked element by element, and so is a `between` value written as one `"lo,hi"` string, split as `parseBetweenValue` splits it. Other types return `null`.
+- An empty, null or non-string value, or a `between` with fewer than two ends, is refused: it reached the query layer as `''` and failed the cast with a 500 (smoke). Years 0000–0099 are real years, as Postgres reads them; the check doesn't go through `Date.UTC`, which maps them to 19xx (smoke).
 - `validateOperatorTypeCompat` calls it for every leaf whose operator needs a value, pushing `Value for field "<field>" is not a valid date` (or `… date and time`).
 - This reaches `ENTITY_RECORD_INVALID_FILTER` (400) through `parseFilterPayload`, and curated-view save through `curated-view.service.ts:125`.
 
 ### `AdvancedFilterBuilder` (edited) and `advanced-filter-builder.util.ts`
 
 - The four date/datetime spots render `DateField`/`DateTimeField` with `aria-label` "Value", "Minimum" or "Maximum" and `size="small"`. The between-range layout and the `[min, max]` storage are unchanged.
-- A new prop `showErrors?: boolean`. A condition whose value holds `INVALID_DATE` shows "Enter a date" (or "Enter a date and time") after its field blurs (local touched state) or once `showErrors` is true.
-- New util: `export function hasInvalidFilterValues(expr: FilterExpression, columns: Pick<ResolvedColumn, "normalizedKey" | "type">[]): boolean`. It is true when a leaf on a `date` or `datetime` column, or one of its between elements, equals `INVALID_DATE`. On any other column "invalid" is ordinary text (code review).
+- A new prop `showErrors?: boolean`. A condition whose value holds `INVALID_DATE` shows "Enter a date" (or "Enter a date and time") after its field blurs (local touched state) or once `showErrors` is true. An empty one shows it only once `showErrors` is true, so picking a date column doesn't flash an error (smoke).
+- New util: `export function hasInvalidFilterValues(expr: FilterExpression, columns: Pick<ResolvedColumn, "normalizedKey" | "type">[]): boolean`. It is true when a leaf on a `date` or `datetime` column whose operator needs a value, or one of its between elements, is incomplete: `INVALID_DATE`, `""` or missing (`isIncompleteDate`; empty added in smoke). On any other column "invalid" or "" is ordinary text (code review).
 
 ### Filter hosts
 

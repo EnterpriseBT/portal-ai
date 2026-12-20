@@ -1657,6 +1657,18 @@ describe("usePagination — incomplete filter dates (#1398)", () => {
     expect(onPersist).not.toHaveBeenCalled();
   });
 
+  // #1398 smoke: picking a date column sent its empty value, a 500.
+  it("doesn't apply a date condition that has no value yet", () => {
+    const { result } = renderHook(() => usePagination({ columnDefinitions }));
+    act(() => result.current.setAdvancedFilters(due("2025-01-15")));
+    const applied = result.current.queryParams.filters;
+    act(() => result.current.setAdvancedFilters(due("")));
+    expect(result.current.advancedFilters).toEqual(due(""));
+    expect(result.current.queryParams.filters).toBe(applied);
+    act(() => result.current.setAdvancedFilters(due(["2025-01-01", ""])));
+    expect(result.current.queryParams.filters).toBe(applied);
+  });
+
   // #1398 review: only a date column's "invalid" is an incomplete date.
   it("applies the word invalid on a text column", () => {
     const { result } = renderHook(() =>

@@ -197,6 +197,8 @@ describe("DateTimeField (#1398)", () => {
     ["2025-03-01 14:30:00+00", ["01", "Mar", "2025", "14", "30"]],
     ["2025-03-01T14:30:00+0000", ["01", "Mar", "2025", "14", "30"]],
     ["2025-03-01T09:30:00-05", ["01", "Mar", "2025", "14", "30"]],
+    // #1398 smoke: Date.UTC read a year before 100 as 19xx.
+    ["0020-03-01T14:30", ["01", "Mar", "0020", "14", "30"]],
   ])("reads the stored form %s", (value, shown) => {
     render(<DateTimeField label="Due" value={value} onChange={() => {}} />);
     expect(sections()).toEqual(shown);
