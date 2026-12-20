@@ -15,6 +15,13 @@
 # purls match nothing there). When the aarch64 builds publish (busybox
 # >= 1.37.0-r33, sqlite-libs >= 3.54.1-r1), delete these entries.
 # Expiry: 2026-12-31, inside the 30-day High SLA from detection on 2026-12-17.
+#
+# #1402: the same lag on Alpine v3.25, which the API image runs (node:22-alpine,
+# 3.25.1). `main` publishes busybox 1.38.0-r13 for x86_64, but its aarch64
+# index still serves 1.38.0-r9, so the API image's arm64 `apk upgrade` can't
+# pick up the CVE-2026-124747 fix. When aarch64 busybox >= 1.38.0-r12
+# publishes, delete that entry.
+# Expiry: 2027-01-15, inside the 30-day High SLA from detection on 2026-12-18.
 vulnerabilities:
   - id: CVE-2026-38754
     purls:
@@ -28,3 +35,10 @@ vulnerabilities:
       - "pkg:apk/alpine/sqlite-libs@3.54.1-r0"
     statement: "#1390: command execution through the sqlite3 shell's .recover command. Only the library ships (a dependency of nodejs); the sqlite3 command-line shell isn't installed and nothing opens a database."
     expired_at: 2026-12-31
+  - id: CVE-2026-124747
+    purls:
+      - "pkg:apk/alpine/busybox@1.38.0-r9"
+      - "pkg:apk/alpine/busybox-binsh@1.38.0-r9"
+      - "pkg:apk/alpine/ssl_client@1.38.0-r9"
+    statement: "#1402: heap overflow in busybox wget's FTP resume. Nothing in the API image runs busybox wget: the Docker and ECS health checks use curl, the container runs node directly, and the API spawns no processes."
+    expired_at: 2027-01-15
