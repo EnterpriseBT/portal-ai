@@ -512,6 +512,34 @@ describe("filterDateValueError", () => {
     ).toBeNull();
   });
 
+  // #1398 review: no stricter than the query layer, which Postgres casts.
+  it("accepts what Postgres reads: a time on a date column, short offsets, a space", () => {
+    expect(filterDateValueError("date", "2025-01-01T00:00:00.000Z")).toBeNull();
+    expect(filterDateValueError("date", "2025-01-01 00:00:00")).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-03-01 14:30:00+00")
+    ).toBeNull();
+    expect(
+      filterDateValueError("datetime", "2025-03-01T14:30:00+0000")
+    ).toBeNull();
+  });
+
+  it("checks a between range written as one comma-separated string", () => {
+    expect(
+      filterDateValueError("date", "2025-01-01,2025-02-01", "between")
+    ).toBeNull();
+    expect(
+      filterDateValueError("date", "2025-01-01, 2025-02-01", "between")
+    ).toBeNull();
+    expect(filterDateValueError("date", "2025-01-01,invalid", "between")).toBe(
+      "is not a valid date"
+    );
+    // Only a range splits: a comma elsewhere is part of one value.
+    expect(filterDateValueError("date", "2025-01-01,2025-02-01", "eq")).toBe(
+      "is not a valid date"
+    );
+  });
+
   it("leaves empty values and other column types alone", () => {
     expect(filterDateValueError("date", "")).toBeNull();
     expect(filterDateValueError("date", null)).toBeNull();
@@ -529,6 +557,7 @@ describe("filterDateValueError", () => {
         group("and", [
           cond("due", "gt", "invalid"),
           group("or", [cond("at", "between", ["2025-01-01T00:00", "x"])]),
+          cond("due", "between", "2025-01-01,2025-02-01"),
           cond("due", "is_empty", "invalid"),
         ]),
         columnTypes

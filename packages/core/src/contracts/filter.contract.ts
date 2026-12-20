@@ -223,13 +223,16 @@ export function validateFilterLimits(expression: FilterGroup): string | null {
  * Validates that all filter operators are compatible with their field's column type.
  * Returns an array of error messages (empty if valid).
  */
-/** `YYYY-MM-DD`, then optionally a time, seconds and an offset. */
+/**
+ * `YYYY-MM-DD`, then optionally a time (after `T` or a space), seconds and
+ * an offset (`Z`, `+00`, `+0000` or `+00:00`).
+ */
 const ISO_DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
 
-function isRealDate(value: string, withTime: boolean): boolean {
+function isRealDate(value: string): boolean {
   const m = ISO_DATE_TIME.exec(value);
-  if (!m || (!withTime && m[4] !== undefined)) return false;
+  if (!m) return false;
   const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
@@ -248,24 +251,32 @@ function isRealDate(value: string, withTime: boolean): boolean {
 }
 
 /**
- * Whether a date or date-time filter value names a real date (#1398): a
- * `date` column takes `YYYY-MM-DD`, a `datetime` column ISO 8601 with an
- * optional time and offset. A between range is checked end by end. Returns
- * null when the value fits, or the reason it doesn't. An empty value is left
- * to its operator, and other column types are never refused here.
+ * Whether a date or date-time filter value names a real date (#1398):
+ * `YYYY-MM-DD`, optionally with a time and offset, on either column type, as
+ * the query layer casts it (a time on a `date` column is cast away). A
+ * between range is checked end by end, whether an array or one `"lo,hi"`
+ * string, as the query layer splits it. Returns null when the value fits, or
+ * the reason it doesn't. An empty value is left to its operator, and other
+ * column types are never refused here.
  */
 export function filterDateValueError(
   colType: ColumnDataType,
-  value: FilterCondition["value"]
+  value: FilterCondition["value"],
+  operator?: FilterOperator
 ): string | null {
   if (colType !== "date" && colType !== "datetime") return null;
-  const withTime = colType === "datetime";
-  const values = Array.isArray(value) ? value : [value];
+  const values = Array.isArray(value)
+    ? value
+    : operator === "between" && typeof value === "string"
+      ? value.split(",").map((part) => part.trim())
+      : [value];
   const bad = values.some(
-    (v) => typeof v === "string" && v !== "" && !isRealDate(v, withTime)
+    (v) => typeof v === "string" && v !== "" && !isRealDate(v)
   );
   if (!bad) return null;
-  return withTime ? "is not a valid date and time" : "is not a valid date";
+  return colType === "datetime"
+    ? "is not a valid date and time"
+    : "is not a valid date";
 }
 
 export function validateOperatorTypeCompat(
@@ -301,7 +312,7 @@ export function validateOperatorTypeCompat(
         const needsValue =
           item.operator !== "is_empty" && item.operator !== "is_not_empty";
         const valueError = needsValue
-          ? filterDateValueError(colType, item.value)
+          ? filterDateValueError(colType, item.value, item.operator)
           : null;
         if (valueError) {
           errors.push(`Value for field "${item.field}" ${valueError}`);
