@@ -27,17 +27,18 @@ Time-only inputs, locale formats, the mobile picker and timezone semantics (all 
 ### `packages/core/src/ui/use-picker-draft.util.ts` (new)
 
 ```ts
-export function usePickerDraft(
+export function usePickerDraft<T>(
   value: string,
-  toDate: (value: string) => Date | null,
-  toValue: (date: Date | null) => string,
-  onChange: (value: string) => void
-): { draft: Date | null; handleChange: (date: Date | null) => void };
+  toDate: (value: string) => T | null,
+  toValue: (date: T | null) => string,
+  onChange: (value: string) => void,
+  invalidDate: T
+): { draft: T | null; handleChange: (date: T | null) => void; /* fieldRef, syncPartial */ };
 ```
 
 This is a straight lift of `DateField.tsx:69-84` plus `handleChange`. An outside `value` replaces the draft unless `toValue(draft) === value`. `onChange` fires only when `toValue(date) !== value`.
 
-The hook also returns the picker's `fieldRef` and a `syncPartial()` (added in slice 2). MUI keeps an empty field's value `null` while it's only partly typed, so after each key-up and on leaving, `syncPartial` reads the sections: some filled with no date reports `INVALID_DATE`, and all cleared again reports `""`.
+The hook also returns the picker's `fieldRef` and a `syncPartial()` (added in slice 2). MUI keeps an empty field's value `null` while it's only partly typed, so after each key-up and on leaving, `syncPartial` reads the sections: some filled with no date reports `INVALID_DATE`, and all cleared again reports `""`. A non-empty value the field couldn't read also shows empty; passing through it reports nothing, so the stored value is kept (code review). Generic over the date type, since `DateField` uses `Date` and `DateTimeField` uses Day.js (code review).
 
 ### Shared field props (`packages/core/src/ui/DateField.tsx`, edited)
 
@@ -78,10 +79,10 @@ export type DateTimeFieldProps = PickerFieldBaseProps & PickerFieldName & {
 export const DateTimeField: React.FC<DateTimeFieldProps>;
 ```
 
-- Built on `DesktopDateTimePicker` with `format="dd MMM yyyy HH:mm"` and `ampm={false}`, under a per-field `LocalizationProvider` with `AdapterDateFns`.
+- Built on `DesktopDateTimePicker` with `format="DD MMM YYYY HH:mm [UTC]"`, `ampm={false}` and `timezone="UTC"`, under a per-field `LocalizationProvider` with `AdapterDayjsUtc` (`ui/utc-date-adapter.util.ts`): MUI's Day.js adapter, whose UTC mode changes dates through UTC setters, with a `parse` that reads typed input in UTC. Code review found the date-fns adapter (and `TZDate`) build on the browser's local clock, so a UTC time inside a local daylight-saving gap shifted an hour. Day.js's plugins register on first use, not at load (core's `sideEffects` guard).
 - **Value grammar.** `""`, `INVALID_DATE`, or `YYYY-MM-DDTHH:mm`.
-- **Read grammar.** It also reads `YYYY-MM-DDTHH:mm(:ss(.SSS)?)?(Z|±HH:MM)`. A value with an offset displays its UTC wall-clock time.
-- **Emit.** On an edit, `format(date, "yyyy-MM-dd'T'HH:mm")`. A partial or impossible input emits `INVALID_DATE` and keeps the typed sections. Clearing emits `""`.
+- **Read grammar.** It also reads `YYYY-MM-DD[T ]HH:mm(:ss(.s+)?)?(Z|±HH|±HHMM|±HH:MM)?`. A value without an offset is UTC; one with an offset displays its instant in UTC.
+- **Emit.** On an edit, the UTC `YYYY-MM-DDTHH:mm`. A partial or impossible input emits `INVALID_DATE` and keeps the typed sections. Clearing emits `""`.
 
 ### `apps/web/src/components/DynamicRecordField.component.tsx` (edited)
 
@@ -101,12 +102,12 @@ export const DateTimeField: React.FC<DateTimeFieldProps>;
 ```ts
 /** null when the value fits; a message otherwise. "" and null are left to the operator. */
 export function filterDateValueError(
-  colType: ColumnDataType, value: FilterCondition["value"]
+  colType: ColumnDataType, value: FilterCondition["value"], operator?: FilterOperator
 ): string | null;
 ```
 
-- `date` accepts a real `YYYY-MM-DD`. `datetime` accepts a real date with an optional `[T ]HH:mm(:ss(.s+)?)?(Z|±HH:?MM)?`, the API's `ISO_8601` grammar.
-- An array is checked element by element. Other types return `null`.
+- Both types accept a real date with an optional `[T ]HH:mm(:ss(.s+)?)?(Z|±HH(:?MM)?)?`: no stricter than the Postgres cast the query layer runs, which drops a time on a `date` column (code review: a saved view's `2025-01-01T00:00:00Z` would otherwise stop saving).
+- An array is checked element by element, and so is a `between` value written as one `"lo,hi"` string, split as `parseBetweenValue` splits it. Other types return `null`.
 - `validateOperatorTypeCompat` calls it for every leaf whose operator needs a value, pushing `Value for field "<field>" is not a valid date` (or `… date and time`).
 - This reaches `ENTITY_RECORD_INVALID_FILTER` (400) through `parseFilterPayload`, and curated-view save through `curated-view.service.ts:125`.
 
@@ -114,7 +115,7 @@ export function filterDateValueError(
 
 - The four date/datetime spots render `DateField`/`DateTimeField` with `aria-label` "Value", "Minimum" or "Maximum" and `size="small"`. The between-range layout and the `[min, max]` storage are unchanged.
 - A new prop `showErrors?: boolean`. A condition whose value holds `INVALID_DATE` shows "Enter a date" (or "Enter a date and time") after its field blurs (local touched state) or once `showErrors` is true.
-- New util: `export function hasInvalidFilterValues(expr: FilterExpression): boolean`. It is true when any leaf value, or any between element, equals `INVALID_DATE`.
+- New util: `export function hasInvalidFilterValues(expr: FilterExpression, columns: Pick<ResolvedColumn, "normalizedKey" | "type">[]): boolean`. It is true when a leaf on a `date` or `datetime` column, or one of its between elements, equals `INVALID_DATE`. On any other column "invalid" is ordinary text (code review).
 
 ### Filter hosts
 

@@ -198,4 +198,29 @@ describe("DateField (#1350)", () => {
     );
     expect(screen.getByRole("button", { name: /Choose date/ })).toBeDisabled();
   });
+
+  // #1398 review: a value the field can't read shows empty, and passing
+  // through it mustn't report that emptiness as a clear.
+  it("keeps a value it can't read when the field is only passed through", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(
+      <>
+        <DateField label="Starts" value="03/01/2025" onChange={onChange} />
+        <button type="button">Next</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("still reports clearing a value it couldn't read once a part is typed", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled initial={INVALID_DATE} onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("{Backspace}");
+    await user.tab();
+    expect(onChange).toHaveBeenLastCalledWith("");
+  });
 });

@@ -1,6 +1,5 @@
 import type React from "react";
-import { format, isValid } from "date-fns";
-import { AdapterDateFns } from "@mui/x-date-pickers/AdapterDateFns";
+import type { Dayjs } from "dayjs";
 import { DesktopDateTimePicker } from "@mui/x-date-pickers/DesktopDateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 
@@ -10,49 +9,62 @@ import {
   type PickerFieldName,
 } from "./DateField.js";
 import { usePickerBlur, usePickerDraft } from "./use-picker-draft.util.js";
-
-/** `YYYY-MM-DD`, then optionally `THH:mm`, seconds and an offset. */
-const DATE_TIME =
-  /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+import { AdapterDayjsUtc, utcDayjs } from "./utc-date-adapter.util.js";
 
 /**
- * The wall-clock date a value names. A stored value carries an offset
- * (`…:00.000+00:00`): it shows in UTC, the zone the API reads a value
- * without one in, so saving it unchanged means the same instant.
+ * `YYYY-MM-DD`, then optionally a time (after `T` or a space), seconds and
+ * an offset (`Z`, `+00`, `+0000` or `+00:00`): the forms a stored or
+ * imported value takes.
  */
-const toDate = (value: string): Date | null => {
+const DATE_TIME =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
+
+/** Minutes east of UTC that an offset names. */
+const offsetMinutes = (offset: string): number => {
+  if (offset === "Z") return 0;
+  const digits = offset.slice(1).replace(":", "");
+  const minutes =
+    Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2) || 0);
+  return offset.startsWith("-") ? -minutes : minutes;
+};
+
+/**
+ * The UTC date and time a value names. A value without an offset is read
+ * as UTC, as the API reads it; one with an offset (a stored
+ * `…:00.000+00:00`) shows its instant in UTC, so saving it unchanged means
+ * the same instant. A UTC Day.js date, never a local `Date`, so a time
+ * missing from the browser's own clock (a daylight-saving gap) still shows
+ * and edits as itself.
+ */
+const toDate = (value: string): Dayjs | null => {
   const m = DATE_TIME.exec(value);
   if (!m) return null;
-  if (m[6]) {
-    const instant = new Date(value);
-    if (!isValid(instant)) return null;
-    return new Date(
-      instant.getUTCFullYear(),
-      instant.getUTCMonth(),
-      instant.getUTCDate(),
-      instant.getUTCHours(),
-      instant.getUTCMinutes()
-    );
-  }
   const [year, month, day, hours, minutes] = m
     .slice(1, 6)
     .map((part) => Number(part ?? 0));
-  const date = new Date(year, month - 1, day, hours, minutes);
-  // A date that doesn't exist (30 Feb) rolls over; refuse it instead.
-  return date.getFullYear() === year &&
-    date.getMonth() === month - 1 &&
-    date.getDate() === day &&
-    date.getHours() === hours &&
-    date.getMinutes() === minutes
-    ? date
-    : null;
+  const wall = Date.UTC(year, month - 1, day, hours, minutes);
+  const check = new Date(wall);
+  // A date or time that doesn't exist (30 Feb, 24:10) rolls over; refuse it.
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hours ||
+    check.getUTCMinutes() !== minutes
+  ) {
+    return null;
+  }
+  return utcDayjs(m[6] ? wall - offsetMinutes(m[6]) * 60_000 : wall);
 };
 
-const toValue = (date: Date | null): string =>
+/** An invalid date, for the draft hook to report an incomplete entry by. */
+const INVALID_DAYJS = utcDayjs(Number.NaN);
+
+const toValue = (date: Dayjs | null): string =>
   date === null
     ? ""
-    : isValid(date)
-      ? format(date, "yyyy-MM-dd'T'HH:mm")
+    : date.isValid()
+      ? date.utc().format("YYYY-MM-DDTHH:mm")
       : INVALID_DATE;
 
 export type DateTimeFieldProps = PickerFieldBaseProps &
@@ -90,19 +102,21 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     value,
     toDate,
     toValue,
-    onChange
+    onChange,
+    INVALID_DAYJS
   );
   const { rootRef, popperId, handleBlur } = usePickerBlur(onBlur, syncPartial);
 
   return (
-    <LocalizationProvider dateAdapter={AdapterDateFns}>
+    <LocalizationProvider dateAdapter={AdapterDayjsUtc}>
       <DesktopDateTimePicker
         label={label}
         value={draft}
-        onChange={handleChange}
+        onChange={(date) => handleChange(date as Dayjs | null)}
         // The time is UTC (the zone the API reads a value without one in),
         // so the field says so; "UTC" is a fixed part, never a section.
-        format="dd MMM yyyy HH:mm 'UTC'"
+        format="DD MMM YYYY HH:mm [UTC]"
+        timezone="UTC"
         ampm={false}
         disabled={disabled}
         referenceDate={

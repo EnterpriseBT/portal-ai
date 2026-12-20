@@ -8,19 +8,21 @@ import type { FieldRef, PickerValidDate } from "@mui/x-date-pickers/models";
  * null would clear the sections being typed. A value set from outside
  * replaces the draft, unless it's the one the draft reported.
  */
-export function usePickerDraft(
+export function usePickerDraft<T>(
   value: string,
-  toDate: (value: string) => Date | null,
-  toValue: (date: Date | null) => string,
-  onChange: (value: string) => void
+  toDate: (value: string) => T | null,
+  toValue: (date: T | null) => string,
+  onChange: (value: string) => void,
+  /** An invalid date of the field's kind: `toValue` gives the sentinel for it. */
+  invalidDate: T
 ): {
-  draft: Date | null;
-  handleChange: (date: Date | null) => void;
+  draft: T | null;
+  handleChange: (date: T | null) => void;
   fieldRef: React.RefObject<FieldRef<PickerValidDate | null> | null>;
   syncPartial: () => void;
 } {
   const fieldRef = useRef<FieldRef<PickerValidDate | null> | null>(null);
-  const [draft, setDraft] = useState<Date | null>(() => toDate(value));
+  const [draft, setDraft] = useState<T | null>(() => toDate(value));
   const [received, setReceived] = useState(value);
   let current = draft;
   if (value !== received) {
@@ -31,7 +33,7 @@ export function usePickerDraft(
     }
   }
 
-  const handleChange = (date: Date | null) => {
+  const handleChange = (date: T | null) => {
     setDraft(date);
     const next = toValue(date);
     if (next !== value) onChange(next);
@@ -39,13 +41,16 @@ export function usePickerDraft(
 
   // The picker keeps its value null while an empty field is only partly
   // typed ("15 Mar"), so read the sections: some filled with no date is an
-  // incomplete date, and all cleared again is no date (#1398).
+  // incomplete date, and all cleared again is no date (#1398). A stored
+  // value the field can't read also shows empty: passing through it isn't
+  // clearing it, so it's kept until the user types.
+  const invalidValue = toValue(invalidDate);
   const syncPartial = () => {
     const sections = fieldRef.current?.getSections();
     if (!sections || current !== null) return;
-    const next = sections.some((section) => section.value !== "")
-      ? toValue(new Date(Number.NaN))
-      : "";
+    const typed = sections.some((section) => section.value !== "");
+    if (!typed && value !== "" && value !== invalidValue) return;
+    const next = typed ? invalidValue : "";
     if (next !== value) onChange(next);
   };
 

@@ -172,4 +172,33 @@ describe("DateTimeField (#1398)", () => {
       expect(screen.getByRole("spinbutton", { name: "Day" })).toHaveFocus()
     );
   });
+
+  // #1398 review: a value the field can't read shows empty, and passing
+  // through it mustn't report that emptiness as a clear.
+  it("keeps a value it can't read when the field is only passed through", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(
+      <>
+        <DateTimeField
+          label="Due"
+          value="03/01/2025 14:30"
+          onChange={onChange}
+        />
+        <button type="button">Next</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.tab();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["2025-03-01 14:30:00+00", ["01", "Mar", "2025", "14", "30"]],
+    ["2025-03-01T14:30:00+0000", ["01", "Mar", "2025", "14", "30"]],
+    ["2025-03-01T09:30:00-05", ["01", "Mar", "2025", "14", "30"]],
+  ])("reads the stored form %s", (value, shown) => {
+    render(<DateTimeField label="Due" value={value} onChange={() => {}} />);
+    expect(sections()).toEqual(shown);
+  });
 });

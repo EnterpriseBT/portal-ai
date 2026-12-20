@@ -87,7 +87,8 @@ export const DateField: React.FC<DateFieldProps> = ({
     value,
     toDate,
     toValue,
-    onChange
+    onChange,
+    new Date(Number.NaN)
   );
   const { rootRef, popperId, handleBlur } = usePickerBlur(onBlur, syncPartial);
 
@@ -96,7 +97,7 @@ export const DateField: React.FC<DateFieldProps> = ({
       <DesktopDatePicker
         label={label}
         value={draft}
-        onChange={handleChange}
+        onChange={(date) => handleChange(date as Date | null)}
         format="dd MMM yyyy"
         disabled={disabled}
         minDate={minDate ? (toDate(minDate) ?? undefined) : undefined}

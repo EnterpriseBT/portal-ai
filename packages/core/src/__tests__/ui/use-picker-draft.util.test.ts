@@ -21,7 +21,7 @@ const setup = (initial: string) => {
   const onChange = jest.fn<(value: string) => void>();
   const hook = renderHook(
     ({ value }: { value: string }) =>
-      usePickerDraft(value, toDate, toValue, onChange),
+      usePickerDraft(value, toDate, toValue, onChange, new Date(Number.NaN)),
     { initialProps: { value: initial } }
   );
   return { ...hook, onChange };
