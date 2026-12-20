@@ -98,15 +98,21 @@ const EditForm: React.FC<{
     // #1408: the PATCH keeps any field it doesn't name, so send only the
     // fields whose value differs from what the form started with. Both sides
     // go through the serializer, so a value that only reformats ("25" → 25)
-    // doesn't count as a change.
+    // doesn't count as a change. A column the record doesn't hold yet shows
+    // its default (or an unchecked box); that value isn't stored, so it is
+    // sent whenever it isn't empty.
     const { data: baseline } = serializeRecordFields(columns, initialValues);
     const changed: Record<string, unknown> = {};
     for (const col of columns) {
       const key = col.normalizedKey;
+      const value = serializedData[key];
+      const unstored = !(key in normalizedData);
       if (
-        JSON.stringify(serializedData[key]) !== JSON.stringify(baseline[key])
+        unstored
+          ? value !== null && value !== undefined
+          : JSON.stringify(value) !== JSON.stringify(baseline[key])
       ) {
-        changed[key] = serializedData[key];
+        changed[key] = value;
       }
     }
 

@@ -207,6 +207,12 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
     canonicalFormat: null,
     format: null,
   });
+  // The dialog focuses its first field after opening; wait for that before
+  // typing elsewhere, or the focus lands mid-typing.
+  const settled = async () => {
+    const first = screen.getAllByRole("textbox")[0];
+    await waitFor(() => expect(first).toHaveFocus());
+  };
   // A record whose stored due / seen_at / amount couldn't be read as their
   // types: the normalized values are null, the raw ones live in `data`.
   const unreadableColumns = [
@@ -225,6 +231,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
         normalizedData={unreadable}
       />
     );
+    await settled();
     await userEvent.type(screen.getByLabelText("notes"), "adv probe");
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).toHaveBeenCalledWith({
@@ -234,6 +241,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
 
   it("sends a cleared field as null", async () => {
     render(<EditEntityRecordDialog {...defaultProps} />);
+    await settled();
     await userEvent.clear(screen.getByLabelText("Age"));
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).toHaveBeenCalledWith({
@@ -241,8 +249,31 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
     });
   });
 
+  it("sends a shown default for a column the record doesn't hold yet", async () => {
+    const withDefault = [
+      { ...typedColumn("status", "string"), defaultValue: "Open" },
+      typedColumn("flag", "boolean"),
+      typedColumn("notes", "string"),
+      typedColumn("amount", "number"),
+    ];
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={withDefault}
+        normalizedData={{ notes: "" }}
+      />
+    );
+    await settled();
+    await userEvent.type(screen.getByLabelText("notes"), "hi");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+      normalizedData: { status: "Open", flag: false, notes: "hi" },
+    });
+  });
+
   it("doesn't count a reformatted but equal value as a change", async () => {
     render(<EditEntityRecordDialog {...defaultProps} />);
+    await settled();
     const age = screen.getByLabelText("Age");
     await userEvent.clear(age);
     await userEvent.type(age, "25.0");
