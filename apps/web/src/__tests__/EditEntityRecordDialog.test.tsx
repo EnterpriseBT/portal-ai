@@ -161,7 +161,7 @@ describe("EditEntityRecordDialog — submission", () => {
     await userEvent.type(nameField, "Bob");
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).toHaveBeenCalledWith({
-      normalizedData: expect.objectContaining({ name: "Bob" }),
+      normalizedData: { name: "Bob" },
     });
   });
 
@@ -188,6 +188,98 @@ describe("EditEntityRecordDialog — submission", () => {
     fireEvent.change(metaField, { target: { value: "{bad" } });
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+  });
+});
+
+describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
+  const typedColumn = (
+    key: string,
+    type: ResolvedColumn["type"]
+  ): ResolvedColumn => ({
+    key,
+    normalizedKey: key,
+    label: key,
+    type,
+    required: false,
+    enumValues: null,
+    defaultValue: null,
+    validationPattern: null,
+    canonicalFormat: null,
+    format: null,
+  });
+  // The dialog focuses its first field after opening; wait for that before
+  // typing elsewhere, or the focus lands mid-typing.
+  const settled = async () => {
+    const first = screen.getAllByRole("textbox")[0];
+    await waitFor(() => expect(first).toHaveFocus());
+  };
+  // A record whose stored due / seen_at / amount couldn't be read as their
+  // types: the normalized values are null, the raw ones live in `data`.
+  const unreadableColumns = [
+    typedColumn("notes", "string"),
+    typedColumn("due", "date"),
+    typedColumn("seen_at", "datetime"),
+    typedColumn("amount", "number"),
+  ];
+  const unreadable = { notes: "", due: null, seen_at: null, amount: null };
+
+  it("leaves unreadable fields out of the patch when another field changes", async () => {
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={unreadableColumns}
+        normalizedData={unreadable}
+      />
+    );
+    await settled();
+    await userEvent.type(screen.getByLabelText("notes"), "adv probe");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+      normalizedData: { notes: "adv probe" },
+    });
+  });
+
+  it("sends a cleared field as null", async () => {
+    render(<EditEntityRecordDialog {...defaultProps} />);
+    await settled();
+    await userEvent.clear(screen.getByLabelText("Age"));
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+      normalizedData: { age: null },
+    });
+  });
+
+  it("sends a shown default for a column the record doesn't hold yet", async () => {
+    const withDefault = [
+      { ...typedColumn("status", "string"), defaultValue: "Open" },
+      typedColumn("flag", "boolean"),
+      typedColumn("notes", "string"),
+      typedColumn("amount", "number"),
+    ];
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={withDefault}
+        normalizedData={{ notes: "" }}
+      />
+    );
+    await settled();
+    await userEvent.type(screen.getByLabelText("notes"), "hi");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+      normalizedData: { status: "Open", flag: false, notes: "hi" },
+    });
+  });
+
+  it("doesn't count a reformatted but equal value as a change", async () => {
+    render(<EditEntityRecordDialog {...defaultProps} />);
+    await settled();
+    const age = screen.getByLabelText("Age");
+    await userEvent.clear(age);
+    await userEvent.type(age, "25.0");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+    expect(defaultProps.onClose).toHaveBeenCalled();
   });
 });
 
@@ -310,7 +402,7 @@ describe("EditEntityRecordDialog — date fields (#1398)", () => {
   ];
   const stored = { seen: "2025-02-01T14:30:00.000+00:00", due: "2025-03-10" };
 
-  it("shows a stored date-time, and resends it unchanged when another field changes", async () => {
+  it("shows a stored date-time, and leaves it out when another field changes", async () => {
     render(
       <EditEntityRecordDialog
         {...defaultProps}
@@ -326,10 +418,7 @@ describe("EditEntityRecordDialog — date fields (#1398)", () => {
     await userEvent.keyboard("12");
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).toHaveBeenCalledWith({
-      normalizedData: {
-        seen: "2025-02-01T14:30:00.000+00:00",
-        due: "2025-03-12",
-      },
+      normalizedData: { due: "2025-03-12" },
     });
   });
 

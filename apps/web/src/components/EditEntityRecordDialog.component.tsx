@@ -48,9 +48,13 @@ const EditForm: React.FC<{
   isPending = false,
   serverError,
 }) => {
-  const [values, setValues] = useState<Record<string, unknown>>(() =>
+  // #1408: the form's starting values, kept so Save can send only the fields
+  // the user changed. A stored value the column can't read arrives here as
+  // null; sending it back would erase the raw value it stands in for.
+  const [initialValues] = useState<Record<string, unknown>>(() =>
     initializeRecordFields(columns, normalizedData)
   );
+  const [values, setValues] = useState<Record<string, unknown>>(initialValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const firstRef = useDialogAutoFocus(true);
@@ -91,24 +95,33 @@ const EditForm: React.FC<{
       return;
     }
 
-    // Change detection: compare serialized values against original normalizedData
-    let hasChanges = false;
+    // #1408: the PATCH keeps any field it doesn't name, so send only the
+    // fields whose value differs from what the form started with. Both sides
+    // go through the serializer, so a value that only reformats ("25" → 25)
+    // doesn't count as a change. A column the record doesn't hold yet shows
+    // its default (or an unchecked box); that value isn't stored, so it is
+    // sent whenever it isn't empty.
+    const { data: baseline } = serializeRecordFields(columns, initialValues);
+    const changed: Record<string, unknown> = {};
     for (const col of columns) {
+      const key = col.normalizedKey;
+      const value = serializedData[key];
+      const unstored = !(key in normalizedData);
       if (
-        JSON.stringify(serializedData[col.normalizedKey]) !==
-        JSON.stringify(normalizedData[col.normalizedKey])
+        unstored
+          ? value !== null && value !== undefined
+          : JSON.stringify(value) !== JSON.stringify(baseline[key])
       ) {
-        hasChanges = true;
-        break;
+        changed[key] = value;
       }
     }
 
-    if (!hasChanges) {
+    if (Object.keys(changed).length === 0) {
       onClose();
       return;
     }
 
-    onSubmit({ normalizedData: serializedData });
+    onSubmit({ normalizedData: changed });
   };
 
   return (
