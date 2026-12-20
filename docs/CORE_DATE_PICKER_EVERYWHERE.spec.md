@@ -216,3 +216,11 @@ Run `npm run test:unit` from `packages/core` and `apps/web` (and `apps/api` for 
 4. The record fields and the serialize check.
 5. The filter builder and host blocking.
 6. The guards, the ACR, troubleshooting and the release note.
+
+## Amendment — bulk edit warning (adversarial)
+
+The adversarial walk found that a bulk edit with a ticked field left empty cleared that field on every selected record without a word. On review, every bulk edit warns:
+
+- `BulkEditRecordsDialog` shows a standing warning (`Alert severity="warning" role="status"`): "Updating replaces the ticked fields on all N records. This can't be undone." ("the record" for one).
+- A ticked, non-required field whose value is empty adds "<Fields> is/are empty, so it/they will be cleared on all N records." A required one is refused by validation instead, so it's left out.
+- `bulkEditWarning(chosen, values, count)` builds both lines; the FAQ's bulk-action answer and this PR's release note say the same.

@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 
+import Alert from "@mui/material/Alert";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
@@ -38,6 +39,40 @@ export interface BulkEditRecordsDialogProps {
 }
 
 const NONE_SET = "Choose at least one field to set";
+
+/** "A", "A and B", "A, B and C". */
+const listOf = (names: string[]) =>
+  names.length < 2
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+const isEmptyValue = (value: unknown) =>
+  value === "" || value == null || (Array.isArray(value) && value.length === 0);
+
+/**
+ * The warning every bulk edit shows (#1398 adversarial): it replaces the
+ * ticked fields on every selected record with no undo, and a ticked field
+ * left empty clears that field on all of them. A required one is left out:
+ * the dialog refuses it instead.
+ */
+export function bulkEditWarning(
+  chosen: ResolvedColumn[],
+  values: Record<string, unknown>,
+  count: number
+): { replaces: string; clears: string | null } {
+  const records =
+    count === 1 ? "the record" : `all ${count.toLocaleString()} records`;
+  const cleared = chosen
+    .filter((c) => !c.required && isEmptyValue(values[c.normalizedKey]))
+    .map((c) => c.label);
+  return {
+    replaces: `Updating replaces the ticked fields on ${records}. This can't be undone.`,
+    clears:
+      cleared.length === 0
+        ? null
+        : `${listOf(cleared)} ${cleared.length === 1 ? "is" : "are"} empty, so ${cleared.length === 1 ? "it" : "they"} will be cleared on ${records}.`,
+  };
+}
 
 /**
  * #1304: set fields on many records at once. Every field is left unchanged
@@ -124,6 +159,7 @@ export const BulkEditRecordsDialog: React.FC<BulkEditRecordsDialogProps> = ({
   };
 
   const noneSetError = errors._form;
+  const warning = bulkEditWarning(chosen, values, count);
 
   return (
     <Modal
@@ -162,6 +198,18 @@ export const BulkEditRecordsDialog: React.FC<BulkEditRecordsDialogProps> = ({
           {count === 1 ? "record" : "records"}. Fields you leave unticked stay
           as they are.
         </Typography>
+        {/* A standing notice, not an alert: a polite region announces the
+            clear line as fields are ticked, and "alert" stays the server
+            error's. */}
+        <Alert severity="warning" role="status">
+          {warning.replaces}
+          {warning.clears && (
+            <>
+              <br />
+              {warning.clears}
+            </>
+          )}
+        </Alert>
         {columns.map((col, i) => {
           const isSet = setKeys.has(col.normalizedKey);
           return (
