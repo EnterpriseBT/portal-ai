@@ -678,6 +678,42 @@ describe("DynamicRecordField — hint", () => {
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
   });
 
+  it.each(["number", "boolean"] as const)(
+    "puts the hint action in the %s field's hint row",
+    (type) => {
+      render(
+        <DynamicRecordField
+          column={col("due", type)}
+          value={type === "boolean" ? null : ""}
+          onChange={noop}
+          hint={HINT}
+          hintAction={<button type="button">Act</button>}
+        />
+      );
+      const hint = screen.getByText(HINT);
+      expect(hint.parentElement).toContainElement(
+        screen.getByRole("button", { name: "Act" })
+      );
+    }
+  );
+
+  it("keeps the hint action beside a field error", () => {
+    render(
+      <DynamicRecordField
+        column={col("due", "number")}
+        value=""
+        onChange={noop}
+        hint={HINT}
+        hintAction={<button type="button">Act</button>}
+        error="Must be a valid number"
+        touched
+      />
+    );
+    expect(
+      screen.getByText("Must be a valid number").parentElement
+    ).toContainElement(screen.getByRole("button", { name: "Act" }));
+  });
+
   it("has no axe violations with a hint on a checkbox", async () => {
     const { container } = render(
       <DynamicRecordField

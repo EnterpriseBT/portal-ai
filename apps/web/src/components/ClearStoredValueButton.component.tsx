@@ -1,6 +1,6 @@
 import React from "react";
 
-import { GatedButton, pendingGate } from "@portalai/core/ui";
+import { GatedButton, Icon, IconName, pendingGate } from "@portalai/core/ui";
 
 export interface ClearStoredValueButtonProps {
   /** The field's label, so each button in a form has its own name. */
@@ -30,6 +30,8 @@ export const ClearStoredValueButton: React.FC<ClearStoredValueButtonProps> = ({
       type="button"
       variant="text"
       size="small"
+      color={cleared ? "primary" : "error"}
+      startIcon={cleared ? undefined : <Icon name={IconName.Close} />}
       onClick={onToggle}
       gate={pendingGate(pending)}
       aria-label={`${label} of ${fieldLabel}`}

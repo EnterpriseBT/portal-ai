@@ -36,6 +36,8 @@ export interface DynamicRecordFieldProps {
    * (#1410: the stored value couldn't be read).
    */
   hint?: string;
+  /** A control shown at the end of the hint's row, wrapping under it when narrow. */
+  hintAction?: React.ReactNode;
 }
 
 const CODE_EDITOR_PLACEHOLDER: Partial<Record<string, string>> = {
@@ -58,13 +60,32 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
   inputRef,
   disabled,
   hint,
+  hintAction,
 }) => {
   const hintId = useId();
   const [localError, setLocalError] = useState<string | undefined>();
 
   const showError = touched && !!(error || localError);
   const errorText = touched ? error || localError : undefined;
-  const helperText = errorText || hint;
+  // The hint's action stays beside whatever text the helper row shows, an
+  // error included, wrapping under it when the row is narrow.
+  const helperMessage = errorText || hint;
+  const helperText =
+    helperMessage && hintAction ? (
+      <Stack
+        component="span"
+        direction="row"
+        flexWrap="wrap"
+        alignItems="center"
+        justifyContent="space-between"
+        columnGap={1}
+      >
+        <span>{helperMessage}</span>
+        {hintAction}
+      </Stack>
+    ) : (
+      helperMessage
+    );
 
   const handleBlurCodeEditor = useCallback(
     (raw: string) => {
@@ -124,7 +145,18 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
       return (
         <Stack>
           {checkbox}
-          <FormHelperText id={hintId}>{hint}</FormHelperText>
+          <FormHelperText component="div">
+            <Stack
+              direction="row"
+              flexWrap="wrap"
+              alignItems="center"
+              justifyContent="space-between"
+              columnGap={1}
+            >
+              <span id={hintId}>{hint}</span>
+              {hintAction}
+            </Stack>
+          </FormHelperText>
         </Stack>
       );
     }

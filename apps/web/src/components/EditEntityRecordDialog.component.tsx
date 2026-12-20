@@ -202,7 +202,8 @@ const EditForm: React.FC<{
             (col.type === "boolean"
               ? !dirty[key]
               : values[key] === "" || values[key] == null);
-          const field = (
+          const canClear = isUnreadable && !col.required;
+          return (
             <DynamicRecordField
               key={key}
               column={col}
@@ -216,21 +217,17 @@ const EditForm: React.FC<{
               hint={
                 isUnreadable ? unreadableFieldHint(col, willClear) : undefined
               }
+              hintAction={
+                canClear ? (
+                  <ClearStoredValueButton
+                    fieldLabel={col.label}
+                    cleared={!!cleared[key]}
+                    onToggle={() => toggleCleared(key)}
+                    pending={isPending}
+                  />
+                ) : undefined
+              }
             />
-          );
-          if (!isUnreadable || col.required) return field;
-          return (
-            <Stack key={key} spacing={0.5}>
-              {field}
-              <Stack direction="row">
-                <ClearStoredValueButton
-                  fieldLabel={col.label}
-                  cleared={!!cleared[key]}
-                  onToggle={() => toggleCleared(key)}
-                  pending={isPending}
-                />
-              </Stack>
-            </Stack>
           );
         })}
         <FormAlert serverError={serverError ?? null} />
