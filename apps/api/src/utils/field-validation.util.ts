@@ -1,6 +1,8 @@
+import { RECORD_REQUIRED_FIELD_MISSING_ERROR } from "@portalai/core/contracts";
+
 export function validateRequired(value: unknown): string | null {
   if (value === null || value === undefined || value === "") {
-    return "Required field is missing";
+    return RECORD_REQUIRED_FIELD_MISSING_ERROR;
   }
   return null;
 }

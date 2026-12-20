@@ -1,6 +1,13 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useId } from "react";
 
-import { TextField, Checkbox, FormControlLabel, MenuItem } from "@mui/material";
+import {
+  TextField,
+  Checkbox,
+  FormControlLabel,
+  FormHelperText,
+  MenuItem,
+  Stack,
+} from "@mui/material";
 import { DateField, DateTimeField } from "@portalai/core/ui";
 import type { ResolvedColumn } from "@portalai/core/contracts";
 
@@ -24,6 +31,11 @@ export interface DynamicRecordFieldProps {
   onBlur?: () => void;
   /** Disable the field (e.g., during submission). */
   disabled?: boolean;
+  /**
+   * Helper text shown while no error shows, read as the field's description
+   * (#1410: the stored value couldn't be read).
+   */
+  hint?: string;
 }
 
 const CODE_EDITOR_PLACEHOLDER: Partial<Record<string, string>> = {
@@ -45,11 +57,14 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
   onBlur,
   inputRef,
   disabled,
+  hint,
 }) => {
+  const hintId = useId();
   const [localError, setLocalError] = useState<string | undefined>();
 
   const showError = touched && !!(error || localError);
   const errorText = touched ? error || localError : undefined;
+  const helperText = errorText || hint;
 
   const handleBlurCodeEditor = useCallback(
     (raw: string) => {
@@ -86,20 +101,33 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
   );
 
   switch (column.type) {
-    case "boolean":
-      return (
+    case "boolean": {
+      const checkbox = (
         <FormControlLabel
           control={
             <Checkbox
               checked={Boolean(value)}
               onChange={(e) => onChange(column.normalizedKey, e.target.checked)}
               disabled={disabled}
-              slotProps={{ input: { ref: inputRef } }}
+              slotProps={{
+                input: {
+                  ref: inputRef,
+                  "aria-describedby": hint ? hintId : undefined,
+                },
+              }}
             />
           }
           label={column.label}
         />
       );
+      if (!hint) return checkbox;
+      return (
+        <Stack>
+          {checkbox}
+          <FormHelperText id={hintId}>{hint}</FormHelperText>
+        </Stack>
+      );
+    }
 
     case "number":
       return (
@@ -115,7 +143,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
           slotProps={{
             htmlInput: {
               step: "any",
@@ -138,7 +166,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
         />
       );
 
@@ -155,7 +183,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
         />
       );
 
@@ -176,7 +204,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
             inputRef={inputRef}
             required={column.required}
             error={showError}
-            helperText={errorText}
+            helperText={helperText}
             slotProps={{
               htmlInput: { "aria-invalid": showError },
             }}
@@ -197,7 +225,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
           slotProps={{
             htmlInput: { "aria-invalid": showError },
           }}
@@ -241,7 +269,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           required={column.required}
           error={showError}
           helperText={
-            errorText ||
+            helperText ||
             (column.type === "geometry" ? GEOMETRY_HELPER_TEXT : undefined)
           }
         />
@@ -263,7 +291,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
           slotProps={{
             htmlInput: { "aria-invalid": showError },
           }}
@@ -284,7 +312,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           inputRef={inputRef}
           required={column.required}
           error={showError}
-          helperText={errorText}
+          helperText={helperText}
           slotProps={{
             htmlInput: { "aria-invalid": showError },
           }}

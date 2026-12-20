@@ -621,3 +621,72 @@ describe("DynamicRecordField — Format (#1220)", () => {
     );
   });
 });
+
+// ── Unreadable stored value hint (#1410) ─────────────────────────────
+
+describe("DynamicRecordField — hint", () => {
+  const HINT =
+    "The stored value couldn't be read as a date. Enter a date, or clear it.";
+
+  it.each([
+    ["string", "textbox"],
+    ["number", "spinbutton"],
+    ["json", "textbox"],
+    ["boolean", "checkbox"],
+  ] as const)("reads the hint as a %s field's description", (type, role) => {
+    render(
+      <DynamicRecordField
+        column={col("due", type)}
+        value={type === "boolean" ? null : ""}
+        onChange={noop}
+        hint={HINT}
+      />
+    );
+    expect(screen.getByRole(role, { name: /Due/ })).toHaveAccessibleDescription(
+      HINT
+    );
+  });
+
+  it("reads the hint as a date field's description", () => {
+    render(
+      <DynamicRecordField
+        column={col("due", "date")}
+        value=""
+        onChange={noop}
+        hint={HINT}
+      />
+    );
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    const described = document.querySelector(
+      `[aria-describedby~="${screen.getByText(HINT).id}"]`
+    );
+    expect(described).not.toBeNull();
+  });
+
+  it("shows the field error in place of the hint", () => {
+    render(
+      <DynamicRecordField
+        column={col("due", "number")}
+        value=""
+        onChange={noop}
+        hint={HINT}
+        error="Must be a valid number"
+        touched
+      />
+    );
+    expect(screen.getByText("Must be a valid number")).toBeInTheDocument();
+    expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+  });
+
+  it("has no axe violations with a hint on a checkbox", async () => {
+    const { container } = render(
+      <DynamicRecordField
+        column={col("flag", "boolean")}
+        value={null}
+        onChange={noop}
+        hint={HINT}
+      />
+    );
+    await expectNoAxeViolations(container);
+  });
+});

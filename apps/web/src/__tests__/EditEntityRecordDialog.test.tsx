@@ -283,6 +283,226 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
   });
 });
 
+// ── Unreadable stored values (#1410) ─────────────────────────────────
+
+describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)", () => {
+  const typedColumn = (
+    key: string,
+    type: ResolvedColumn["type"],
+    required = false
+  ): ResolvedColumn => ({
+    key,
+    normalizedKey: key,
+    label: key,
+    type,
+    required,
+    enumValues: null,
+    defaultValue: null,
+    validationPattern: null,
+    canonicalFormat: null,
+    format: null,
+  });
+  const settled = async () => {
+    const first = screen.getAllByRole("textbox")[0];
+    await waitFor(() => expect(first).toHaveFocus());
+  };
+  const cols = [
+    typedColumn("notes", "string"),
+    typedColumn("due", "date"),
+    typedColumn("amount", "number"),
+    typedColumn("flag", "boolean"),
+    typedColumn("starts", "date", true),
+  ];
+  const data = {
+    notes: "",
+    due: null,
+    amount: null,
+    flag: null,
+    starts: null,
+  };
+  const errors = [
+    { field: "due", error: "Expected a valid date" },
+    { field: "amount", error: "Expected a number" },
+    { field: "flag", error: "Expected a boolean" },
+    { field: "starts", error: "Expected a valid date" },
+  ];
+  const renderDialog = () =>
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        columns={cols}
+        normalizedData={data}
+        validationErrors={errors}
+      />
+    );
+  const DUE_HINT =
+    "The stored value couldn't be read as a date. Enter a date, or clear it.";
+  const CLEARED_HINT = "The stored value will be cleared when you save.";
+
+  it("shows a hint and Clear on optional fields, a hint only on a required one", async () => {
+    renderDialog();
+    await settled();
+    expect(screen.getByText(DUE_HINT)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The stored value couldn't be read as a number. Enter a number, or clear it."
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: "flag" })
+    ).toHaveAccessibleDescription(
+      "The stored value couldn't be read as true or false. Tick or untick the box, or clear it."
+    );
+    expect(
+      screen.getByText(
+        "The stored value couldn't be read as a date. Enter a date."
+      )
+    ).toBeInTheDocument();
+    for (const name of ["due", "amount", "flag"]) {
+      expect(
+        screen.getByRole("button", { name: `Clear stored value of ${name}` })
+      ).toBeInTheDocument();
+    }
+    expect(
+      screen.queryByRole("button", { name: "Clear stored value of starts" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Clear stored value of notes" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("blocks saving a required unreadable field left empty", async () => {
+    renderDialog();
+    await settled();
+    await userEvent.type(screen.getByLabelText("notes"), "x");
+    await userEvent.click(screen.getByText("Save"));
+    expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText("starts is required")).toBeInTheDocument();
+  });
+
+  describe("with no required unreadable field", () => {
+    const optionalCols = cols.slice(0, 4);
+    const optionalErrors = errors.slice(0, 3);
+    const renderOptional = () =>
+      render(
+        <EditEntityRecordDialog
+          {...defaultProps}
+          columns={optionalCols}
+          normalizedData={data}
+          validationErrors={optionalErrors}
+        />
+      );
+
+    it("leaves unreadable fields out when another field changes", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.type(screen.getByLabelText("notes"), "hi");
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { notes: "hi" },
+      });
+    });
+
+    it("sends a cleared field as null, and says so first", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of due" })
+      );
+      expect(screen.getByText(CLEARED_HINT)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Keep stored value of due" })
+      ).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of amount" })
+      );
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { due: null, amount: null },
+      });
+    });
+
+    it("takes the clear back with Keep", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of due" })
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Keep stored value of due" })
+      );
+      expect(screen.getByText(DUE_HINT)).toBeInTheDocument();
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).not.toHaveBeenCalled();
+      expect(defaultProps.onClose).toHaveBeenCalled();
+    });
+
+    it("sends a value typed after Clear", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of amount" })
+      );
+      await userEvent.type(screen.getByLabelText("amount"), "7");
+      expect(screen.queryByText(CLEARED_HINT)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { amount: 7 },
+      });
+    });
+
+    it("falls back to the clear when the typed value is emptied again", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of amount" })
+      );
+      const amount = screen.getByLabelText("amount");
+      await userEvent.type(amount, "7");
+      await userEvent.clear(amount);
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { amount: null },
+      });
+    });
+
+    it("sends false for an unreadable box ticked then unticked", async () => {
+      renderOptional();
+      await settled();
+      const flag = screen.getByRole("checkbox", { name: "flag" });
+      await userEvent.click(flag);
+      await userEvent.click(flag);
+      await userEvent.click(screen.getByText("Save"));
+      expect(defaultProps.onSubmit).toHaveBeenCalledWith({
+        normalizedData: { flag: false },
+      });
+    });
+
+    it("has no axe violations with hints and a cleared field", async () => {
+      renderOptional();
+      await settled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Clear stored value of due" })
+      );
+      await expectNoAxeViolations(await screen.findByRole("dialog"));
+    });
+  });
+
+  it("shows no hint for a field without an error or with a value", async () => {
+    render(
+      <EditEntityRecordDialog
+        {...defaultProps}
+        validationErrors={[{ field: "age", error: "Expected a number" }]}
+      />
+    );
+    await settled();
+    expect(screen.queryByText(/couldn't be read/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Clear stored value/ })
+    ).not.toBeInTheDocument();
+  });
+});
+
 // ── Cancel / Close ───────────────────────────────────────────────────
 
 describe("EditEntityRecordDialog — cancel", () => {

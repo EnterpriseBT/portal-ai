@@ -39,6 +39,14 @@ export const ResolvedColumnSchema = z.object({
 
 export type ResolvedColumn = z.infer<typeof ResolvedColumnSchema>;
 
+/**
+ * The validation error a record carries for a required field with no value
+ * (#1410). Every other error on a field whose normalized value is null means
+ * the stored value couldn't be read as the column's type, which the record
+ * Edit dialog tells apart by this text.
+ */
+export const RECORD_REQUIRED_FIELD_MISSING_ERROR = "Required field is missing";
+
 /** @deprecated Use `ResolvedColumnSchema` instead. */
 export const ColumnDefinitionSummarySchema = ResolvedColumnSchema;
 /** @deprecated Use `ResolvedColumn` instead. */

@@ -4,6 +4,8 @@ import {
   serializeRecordFields,
   validateRequiredFields,
   initializeRecordFields,
+  unreadableFieldHint,
+  unreadableFieldKeys,
 } from "../utils/record-field-serialization.util";
 
 // ── Helpers ──────────────────────────────────────────────────────────
@@ -409,5 +411,90 @@ describe("normalizedKey used as data key (not col.key)", () => {
     const c = col("first_name", "string", { normalizedKey: "fname" });
     const values = initializeRecordFields([c], { fname: "Bob" });
     expect(values.fname).toBe("Bob");
+  });
+});
+
+// ── Unreadable stored values (#1410) ─────────────────────────────────
+
+describe("unreadableFieldKeys", () => {
+  const columns = [
+    col("due", "date"),
+    col("starts", "date", { required: true }),
+    col("missing", "string", { required: true }),
+    col("status", "enum"),
+    col("notes", "string"),
+  ];
+
+  it("marks a null field with a cast error, required or not", () => {
+    const keys = unreadableFieldKeys(
+      columns,
+      { due: null, starts: null, missing: "x", status: "x", notes: "" },
+      [
+        { field: "due", error: "Expected a valid date" },
+        { field: "starts", error: "Expected a valid date" },
+      ]
+    );
+    expect([...keys]).toEqual(["due", "starts"]);
+  });
+
+  it("skips a required field that is simply missing", () => {
+    const keys = unreadableFieldKeys(columns, { missing: null }, [
+      { field: "missing", error: "Required field is missing" },
+    ]);
+    expect(keys.size).toBe(0);
+  });
+
+  it("skips a field with an error but a value (enum, pattern)", () => {
+    const keys = unreadableFieldKeys(columns, { status: "nope" }, [
+      { field: "status", error: "Value must be one of: a, b" },
+    ]);
+    expect(keys.size).toBe(0);
+  });
+
+  it("skips a null field without an error, and handles no errors", () => {
+    expect(unreadableFieldKeys(columns, { due: null }, []).size).toBe(0);
+    expect(unreadableFieldKeys(columns, { due: null }, null).size).toBe(0);
+    expect(unreadableFieldKeys(columns, { due: null }, undefined).size).toBe(0);
+  });
+
+  it("skips a column the record doesn't hold", () => {
+    const keys = unreadableFieldKeys(columns, {}, [
+      { field: "due", error: "Expected a valid date" },
+    ]);
+    expect(keys.size).toBe(0);
+  });
+});
+
+describe("unreadableFieldHint", () => {
+  it.each([
+    ["date", "a date", "Enter a date"],
+    ["datetime", "a date and time", "Enter a date and time"],
+    ["number", "a number", "Enter a number"],
+    ["boolean", "true or false", "Tick or untick the box"],
+    ["json", "JSON", "Enter JSON"],
+    ["array", "a JSON array", "Enter a JSON array"],
+    ["geometry", "a GeoJSON geometry", "Enter a GeoJSON geometry"],
+  ] as const)("names the %s type and offers to clear", (type, as, enter) => {
+    expect(unreadableFieldHint(col("f", type), false)).toBe(
+      `The stored value couldn't be read as ${as}. ${enter}, or clear it.`
+    );
+  });
+
+  it("doesn't offer to clear a required field", () => {
+    expect(
+      unreadableFieldHint(col("f", "date", { required: true }), false)
+    ).toBe("The stored value couldn't be read as a date. Enter a date.");
+  });
+
+  it("falls back for a type without its own wording", () => {
+    expect(unreadableFieldHint(col("f", "reference-array"), false)).toBe(
+      "The stored value couldn't be read as this field's type. Enter a value, or clear it."
+    );
+  });
+
+  it("says the value goes on save once cleared", () => {
+    expect(unreadableFieldHint(col("f", "number"), true)).toBe(
+      "The stored value will be cleared when you save."
+    );
   });
 });

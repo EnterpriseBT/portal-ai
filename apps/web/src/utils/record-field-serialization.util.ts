@@ -1,5 +1,7 @@
 import { INVALID_DATE } from "@portalai/core/ui";
+import { RECORD_REQUIRED_FIELD_MISSING_ERROR } from "@portalai/core/contracts";
 import type { ResolvedColumn } from "@portalai/core/contracts";
+import type { EntityRecord } from "@portalai/core/models";
 
 const GEOJSON_GEOMETRY_TYPES = [
   "Point",
@@ -250,4 +252,60 @@ export function initializeRecordFields(
   }
 
   return values;
+}
+
+/**
+ * The fields whose stored value the column can't read (#1410): null in
+ * `normalizedData` and carrying a validation error. A required field that is
+ * simply empty also reads null with an error, so that error is excluded; an
+ * enum or pattern error keeps its value and is never null here.
+ */
+export function unreadableFieldKeys(
+  columns: ResolvedColumn[],
+  normalizedData: Record<string, unknown>,
+  validationErrors: EntityRecord["validationErrors"] | undefined
+): Set<string> {
+  const keys = new Set<string>();
+  if (!validationErrors || validationErrors.length === 0) return keys;
+  for (const col of columns) {
+    const key = col.normalizedKey;
+    if (!(key in normalizedData) || normalizedData[key] !== null) continue;
+    const unreadable = validationErrors.some(
+      (e) => e.field === key && e.error !== RECORD_REQUIRED_FIELD_MISSING_ERROR
+    );
+    if (unreadable) keys.add(key);
+  }
+  return keys;
+}
+
+const UNREADABLE_TYPE_NOUN: Partial<
+  Record<ResolvedColumn["type"], { as: string; enter: string }>
+> = {
+  date: { as: "a date", enter: "Enter a date" },
+  datetime: { as: "a date and time", enter: "Enter a date and time" },
+  number: { as: "a number", enter: "Enter a number" },
+  boolean: { as: "true or false", enter: "Tick or untick the box" },
+  json: { as: "JSON", enter: "Enter JSON" },
+  array: { as: "a JSON array", enter: "Enter a JSON array" },
+  geometry: { as: "a GeoJSON geometry", enter: "Enter a GeoJSON geometry" },
+};
+
+/**
+ * The helper text under a field whose stored value can't be read (#1410).
+ * It names the column's type, never the stored text. An optional field
+ * offers to clear it; once cleared, it says the value goes on Save.
+ */
+export function unreadableFieldHint(
+  column: ResolvedColumn,
+  cleared: boolean
+): string {
+  if (cleared) return "The stored value will be cleared when you save.";
+  const noun = UNREADABLE_TYPE_NOUN[column.type] ?? {
+    as: "this field's type",
+    enter: "Enter a value",
+  };
+  const action = column.required
+    ? `${noun.enter}.`
+    : `${noun.enter}, or clear it.`;
+  return `The stored value couldn't be read as ${noun.as}. ${action}`;
 }
