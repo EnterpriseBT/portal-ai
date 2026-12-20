@@ -37,6 +37,8 @@ export function usePickerDraft(
 
 This is a straight lift of `DateField.tsx:69-84` plus `handleChange`. An outside `value` replaces the draft unless `toValue(draft) === value`. `onChange` fires only when `toValue(date) !== value`.
 
+The hook also returns the picker's `fieldRef` and a `syncPartial()` (added in slice 2). MUI keeps an empty field's value `null` while it's only partly typed, so after each key-up and on leaving, `syncPartial` reads the sections: some filled with no date reports `INVALID_DATE`, and all cleared again reports `""`.
+
 ### Shared field props (`packages/core/src/ui/DateField.tsx`, edited)
 
 ```ts
@@ -51,8 +53,8 @@ interface PickerFieldBaseProps {
   onBlur?: React.FocusEventHandler;
   required?: boolean; disabled?: boolean; error?: boolean;
   helperText?: React.ReactNode; fullWidth?: boolean; size?: "small" | "medium";
-  /** Resolves to the first section element (role="spinbutton"); null while disabled. */
-  inputRef?: React.Ref<HTMLElement>;
+  /** The picker's hidden input; focusing it puts the caret in the first section. */
+  inputRef?: React.Ref<HTMLInputElement>;
   [key: `data-${string}`]: string;
 }
 
@@ -85,7 +87,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps>;
 
 - The `date` case renders `<DateField label={column.label} …/>` and the `datetime` case renders `<DateTimeField …/>`.
 - Both keep `value={String(value ?? "")}`, `onChange={(v) => onChange(column.normalizedKey, v)}`, `onBlur={blurUnlessDialogControl(() => onBlur?.())}`, `disabled`, `inputRef`, `required={column.required}`, `error={showError}`, `helperText={errorText}`, `size="small"` and `fullWidth`.
-- `inputRef`'s prop type widens to `React.Ref<HTMLElement>`.
+- `inputRef` keeps its `React.Ref<HTMLInputElement>` type, since the picker's hidden input forwards focus to the first section (found in slice 1).
 
 ### `apps/web/src/utils/record-field-serialization.util.ts` (edited)
 
