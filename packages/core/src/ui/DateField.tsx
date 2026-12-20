@@ -83,13 +83,13 @@ export const DateField: React.FC<DateFieldProps> = ({
   inputRef,
   ...rest
 }) => {
-  const { draft, handleChange } = usePickerDraft(
+  const { draft, handleChange, fieldRef, syncPartial } = usePickerDraft(
     value,
     toDate,
     toValue,
     onChange
   );
-  const { rootRef, popperId, handleBlur } = usePickerBlur(onBlur);
+  const { rootRef, popperId, handleBlur } = usePickerBlur(onBlur, syncPartial);
 
   return (
     <LocalizationProvider dateAdapter={AdapterDateFns}>
@@ -115,12 +115,13 @@ export const DateField: React.FC<DateFieldProps> = ({
             size,
             slotProps: {
               // On the root, so leaving from the calendar button counts too.
-              root: { onBlur: handleBlur },
+              root: { onBlur: handleBlur, onKeyUp: syncPartial },
               // The section group carries the name when there's no label.
               ...(ariaLabel ? { input: { "aria-label": ariaLabel } } : {}),
             },
             ...rest,
           },
+          field: { fieldRef },
           popper: { id: popperId },
         }}
       />

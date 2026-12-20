@@ -90,6 +90,16 @@ describe("DateField (#1350)", () => {
     expect(onChange).toHaveBeenLastCalledWith("");
   });
 
+  it("reports a partly typed empty field as invalid, and clearing it as empty", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("15");
+    expect(onChange).toHaveBeenLastCalledWith(INVALID_DATE);
+    await user.keyboard("{Control>}a{/Control}{Backspace}");
+    expect(onChange).toHaveBeenLastCalledWith("");
+  });
+
   it("follows a value set from outside", () => {
     const { rerender } = render(
       <DateField label="Starts" value="2025-02-01" onChange={() => {}} />
