@@ -1,9 +1,9 @@
 /**
  * Organization settings writes (#907) for `PATCH /api/organization/:id`.
  *
- * `apply` writes the rename under a row lock, and returns
- * the name it replaced so the route's `org.update` audit entry records what
- * this write actually changed (two concurrent renames each see the other's
+ * `apply` writes a rename, a time zone (#1407), or both under a row lock,
+ * and returns the values it replaced so the route's `org.update` audit
+ * entries record what this write actually changed (two concurrent renames each see the other's
  * result, never the same stale name). Authorization is the route's job; this
  * service assumes it has already run.
  *
@@ -24,20 +24,23 @@ import { createLogger } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "organization-update" });
 
+/** The fields a write sets; an absent field is left as it is. */
 export interface OrganizationUpdatePatch {
-  name: string;
+  name?: string;
+  timezone?: string;
 }
 
 export interface OrganizationUpdateResult {
   organization: Organization;
-  previousName: string;
+  /** The row's values before this write. */
+  previous: { name: string; timezone: string };
 }
 
 export class OrganizationUpdateService {
   /**
-   * One transaction: lock the row, read its name, write the new name plus
-   * `updated`/`updatedBy`, and return the row with the name it replaced. A
-   * missing or deleted org is `404 ORGANIZATION_NOT_FOUND`.
+   * One transaction: lock the row, read it, write the fields the patch names
+   * plus `updated`/`updatedBy`, and return the row with the values it
+   * replaced. A missing or deleted org is `404 ORGANIZATION_NOT_FOUND`.
    */
   static async apply(
     orgId: string,
@@ -57,12 +60,17 @@ export class OrganizationUpdateService {
 
       const organization = (await DbService.repository.organizations.update(
         orgId,
-        { name: patch.name, updated: Date.now(), updatedBy: userId },
+        {
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
+          updated: Date.now(),
+          updatedBy: userId,
+        },
         tx
       ))!;
       return {
         organization: organization as Organization,
-        previousName: current.name,
+        previous: { name: current.name, timezone: current.timezone },
       };
     });
   }

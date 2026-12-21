@@ -75,17 +75,45 @@ describe("OrganizationUpdateService.apply (#907)", () => {
   });
 
   it("renames and returns the replaced name", async () => {
-    const { organization, previousName } =
-      await OrganizationUpdateService.apply(
-        orgId,
-        { name: "Acme Corp" },
-        userId
-      );
-    expect(previousName).toBe("Acme");
+    const { organization, previous } = await OrganizationUpdateService.apply(
+      orgId,
+      { name: "Acme Corp" },
+      userId
+    );
+    expect(previous.name).toBe("Acme");
     expect(organization.name).toBe("Acme Corp");
     expect(organization.updatedBy).toBe(userId);
     // #1114: the row no longer carries a default station.
     expect(organization).not.toHaveProperty("defaultStationId");
+  });
+
+  // #1407: a partial patch writes only what it names.
+  it("changes only the time zone, returning the one it replaced", async () => {
+    await db
+      .update(schema.organizations)
+      .set({ timezone: "UTC" })
+      .where(eq(schema.organizations.id, orgId));
+    const { organization, previous } = await OrganizationUpdateService.apply(
+      orgId,
+      { timezone: "America/New_York" },
+      userId
+    );
+    expect(previous).toEqual({ name: "Acme", timezone: "UTC" });
+    expect(organization.timezone).toBe("America/New_York");
+    expect(organization.name).toBe("Acme");
+    expect(organization.updatedBy).toBe(userId);
+  });
+
+  it("changes the name and time zone together", async () => {
+    const { organization } = await OrganizationUpdateService.apply(
+      orgId,
+      { name: "Acme Corp", timezone: "Asia/Kolkata" },
+      userId
+    );
+    expect(organization).toMatchObject({
+      name: "Acme Corp",
+      timezone: "Asia/Kolkata",
+    });
   });
 
   it("answers 404 for a deleted organization", async () => {

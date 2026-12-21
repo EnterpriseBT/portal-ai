@@ -204,7 +204,7 @@ describe("PATCH /api/organization/:id — rename (#907)", () => {
 
   it.each([
     ["an empty body", {}],
-    ["an unknown key", { name: "Acme Corp", timezone: "UTC" }],
+    ["an unknown key", { name: "Acme Corp", locale: "en-GB" }],
     // #1114: the default station is gone.
     ["a defaultStationId", { defaultStationId: null }],
     [
@@ -221,11 +221,10 @@ describe("PATCH /api/organization/:id — rename (#907)", () => {
     expect((await orgRow()).name).toBe(ORIGINAL);
   });
 
-  // #1114: the message names the first failing field, so a bare
-  // defaultStationId reads as the missing name; the issues name the key
-  // either way.
+  // #1114: the message names the first failing field; since #1407 made the
+  // name optional, that is the retired key itself. The issues name it too.
   it.each([
-    [{ defaultStationId: "st-1" }, /name/],
+    [{ defaultStationId: "st-1" }, /defaultStationId/],
     [{ name: "Acme Corp", defaultStationId: "st-1" }, /defaultStationId/],
   ])("%j lists defaultStationId in details.issues", async (body, message) => {
     const res = await patch(body);
@@ -273,6 +272,88 @@ describe("PATCH /api/organization/:id — rename (#907)", () => {
     expect(await auditRows()).toHaveLength(0);
   });
 
+  // ── Time zone (#1407) ───────────────────────────────────────────────
+
+  describe("time zone", () => {
+    beforeEach(async () => {
+      await db
+        .update(schema.organizations)
+        .set({ timezone: "UTC" })
+        .where(eq(schema.organizations.id, fx.orgId));
+    });
+
+    it("changes the zone, persists it and records one org.update entry", async () => {
+      currentSub = ADMIN_SUB;
+      const res = await patch({ timezone: "America/New_York" });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.organization.timezone).toBe("America/New_York");
+      expect(await orgRow()).toMatchObject({
+        timezone: "America/New_York",
+        name: ORIGINAL,
+      });
+      const rows = await eventually(auditRows, atLeast(1));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        userId: adminId,
+        targetId: fx.orgId,
+        metadata: { field: "timezone", from: "UTC", to: "America/New_York" },
+      });
+    });
+
+    it("refuses a zone that isn't one, naming the field", async () => {
+      const res = await patch({ timezone: "Mars/Olympus" });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ORGANIZATION_INVALID_PAYLOAD);
+      expect(res.body.message).toMatch(/time zone/i);
+      expect((await orgRow()).timezone).toBe("UTC");
+    });
+
+    it("refuses an empty body as nothing to update", async () => {
+      const res = await patch({});
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.ORGANIZATION_INVALID_PAYLOAD);
+    });
+
+    it("refuses a member without org.write, leaving the zone", async () => {
+      currentSub = MEMBER_SUB;
+      const res = await patch({ timezone: "America/New_York" });
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe(ApiCode.PERMISSION_DENIED);
+      expect((await orgRow()).timezone).toBe("UTC");
+    });
+
+    it("is 404 for another org's id", async () => {
+      const res = await patch({ timezone: "America/New_York" }, fx.otherOrgId);
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe(ApiCode.ORGANIZATION_NOT_FOUND);
+    });
+
+    it("records one entry per changed field for a name and zone together", async () => {
+      expect(
+        (await patch({ name: "Acme Corp", timezone: "Europe/London" })).status
+      ).toBe(200);
+      const rows = await eventually(auditRows, atLeast(2));
+      expect(
+        rows
+          .map((r) => r.metadata)
+          .sort((a, b) =>
+            String((a as { field: string }).field).localeCompare(
+              String((b as { field: string }).field)
+            )
+          )
+      ).toEqual([
+        { field: "name", from: ORIGINAL, to: "Acme Corp" },
+        { field: "timezone", from: "UTC", to: "Europe/London" },
+      ]);
+    });
+
+    it("records nothing for the zone it already has", async () => {
+      expect((await patch({ timezone: "UTC" })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(await auditRows()).toHaveLength(0);
+    });
+  });
+
   // ── Stripe ──────────────────────────────────────────────────────────
 
   describe("with a Stripe customer", () => {
@@ -293,6 +374,15 @@ describe("PATCH /api/organization/:id — rename (#907)", () => {
       const { stripeCustomerId } = await orgRow();
       expect(update).toHaveBeenCalledTimes(1);
       expect(update).toHaveBeenCalledWith(stripeCustomerId, "Acme Corp");
+    });
+
+    it("leaves the customer alone when only the zone changes (#1407)", async () => {
+      const update = jest
+        .spyOn(StripeService, "updateCustomerName")
+        .mockResolvedValue(undefined);
+      expect((await patch({ timezone: "Asia/Kolkata" })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 300));
+      expect(update).not.toHaveBeenCalled();
     });
 
     it("still renames when Stripe fails", async () => {

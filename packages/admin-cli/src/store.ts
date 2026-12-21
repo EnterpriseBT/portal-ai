@@ -210,11 +210,13 @@ export function createAdminStore(
           .returning();
         const org = row as Organization;
 
-        // The same entry the app records (#907 name), committed with the
+        // The same entries the app records (#907 name, #1407 time zone),
+        // one per changed field, committed with the
         // change, attributed to the operator's user when their session sub
         // matches one.
         const audited = [
           changes.name && { field: "name", ...changes.name },
+          changes.timezone && { field: "timezone", ...changes.timezone },
         ].filter(Boolean) as Record<string, unknown>[];
         if (audited.length > 0) {
           const [operatorUser] = await tx

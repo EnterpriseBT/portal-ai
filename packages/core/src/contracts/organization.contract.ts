@@ -7,6 +7,7 @@ import {
   ResourcePermissionMapSchema,
 } from "../models/permission.model.js";
 import { nameField } from "./text-limits.contract.js";
+import { isValidIanaTimeZone } from "../utils/time-zone.util.js";
 
 /**
  * Response payload for the caller's current organization (#576/#620).
@@ -98,13 +99,27 @@ export type DemoOrganizationCreateInput = z.infer<
 >;
 
 /**
- * Request body for PATCH /api/organization/:id (#907): a rename, which needs
- * `org.write`. #1114 removed `defaultStationId`.
+ * Request body for PATCH /api/organization/:id (#907): a rename, a time zone
+ * (#1407), or both, which need `org.write`. #1114 removed
+ * `defaultStationId`.
  */
 // #745: an unknown key is a 400 naming it, not silently dropped.
 export const OrganizationUpdateRequestSchema = z
-  .object({ name: organizationNameField() })
-  .strict();
+  .object({
+    name: organizationNameField().optional(),
+    /** The IANA zone the org's calendars, periods and "today" follow. */
+    timezone: z
+      .string()
+      .refine(isValidIanaTimeZone, {
+        message: "Choose a time zone from the list",
+      })
+      .describe("An IANA time zone, such as America/New_York or UTC.")
+      .optional(),
+  })
+  .strict()
+  .refine((body) => body.name !== undefined || body.timezone !== undefined, {
+    message: "Nothing to update",
+  });
 
 export type OrganizationUpdateRequest = z.infer<
   typeof OrganizationUpdateRequestSchema
