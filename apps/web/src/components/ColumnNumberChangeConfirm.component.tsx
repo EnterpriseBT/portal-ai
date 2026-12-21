@@ -38,6 +38,8 @@ const count = (n: number) => formatNumber(n, { scale: 0, unit: null });
 const plural = (n: number, one: string, many: string) =>
   `${count(n)} ${n === 1 ? one : many}`;
 const unitName = (label: string | null) => label ?? "no unit";
+/** "100 USD", or a bare "100" where there is no unit. */
+const example = (label: string | null) => (label ? `100 ${label}` : "100");
 const placesName = (scale: number | null) =>
   scale === null ? "exact" : plural(scale, "place", "places");
 
@@ -87,8 +89,8 @@ export const ColumnNumberChangeConfirmUI: React.FC<
       {unitChange && (
         <Typography variant="body2">
           Unit: {unitName(unitChange.from)} → {unitName(unitChange.to)}. Every
-          value is relabelled where it shows, and none is converted: 100{" "}
-          {unitName(unitChange.from)} becomes 100 {unitName(unitChange.to)}.
+          value is relabelled where it shows, and none is converted:{" "}
+          {example(unitChange.from)} becomes {example(unitChange.to)}.
         </Typography>
       )}
       {scaleChange && (

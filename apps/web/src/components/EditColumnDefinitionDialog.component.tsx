@@ -264,7 +264,12 @@ const EditForm: React.FC<{
 
     // #1349: a unit or decimal-places change on a number column reaches
     // every entity mapping it, so it asks first, with what it reaches.
+    // A column nothing maps yet reaches nothing, so it saves without asking.
     if (cd.type === "number" && changesNumberSettings(body)) {
+      if (usage?.entities === 0) {
+        onSubmit(body);
+        return;
+      }
       setPendingBody(body);
       setShowNumberChangeConfirm(true);
       return;

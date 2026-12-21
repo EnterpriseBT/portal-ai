@@ -26,6 +26,19 @@ describe("ColumnNumberChangeConfirmUI (#1349)", () => {
     await expectNoAxeViolations(container);
   });
 
+  it("shows a bare number where a side has no unit", () => {
+    render(
+      <ColumnNumberChangeConfirmUI
+        unitChange={{ from: null, to: "GBP" }}
+        usage={{ entities: 1, records: 4 }}
+        onConfirm={jest.fn()}
+      />
+    );
+    expect(screen.getByText(/Unit: no unit → GBP/)).toHaveTextContent(
+      "none is converted: 100 becomes 100 GBP."
+    );
+  });
+
   it("says a change of places re-checks stored values", () => {
     render(
       <ColumnNumberChangeConfirmUI

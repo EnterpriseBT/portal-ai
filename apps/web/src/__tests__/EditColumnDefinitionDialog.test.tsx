@@ -690,6 +690,30 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
       expect(onSubmit).toHaveBeenCalledWith({ scale: 4 });
     });
 
+    it("saves a column nothing maps yet without asking", () => {
+      const onSubmit = jest.fn();
+      render(
+        <EditColumnDefinitionDialog
+          {...defaultProps}
+          columnDefinition={amount}
+          onSubmit={onSubmit}
+          usage={{ entities: 0, records: 0 }}
+          renderNumberSettings={settingsButton(4, "sqft")}
+        />
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Change number settings" })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(screen.queryByText(/everywhere it.s used/)).toBeNull();
+      expect(onSubmit).toHaveBeenCalledWith({
+        scale: 4,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+        unitOrgUnitId: null,
+      });
+    });
+
     it("sends nothing for an unchanged number column", () => {
       const onSubmit = jest.fn();
       const onClose = jest.fn();
