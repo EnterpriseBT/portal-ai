@@ -42,6 +42,20 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
     ],
   },
   {
+    symptom:
+      "A field is empty when I edit a record, but the record says it's invalid",
+    cause:
+      "The record holds a value for that field that can't be read as the field's type, such as text in a date or number field. It's kept as it arrived, and the record is marked invalid until it's fixed, but there is no readable value to show, so the field starts empty.",
+    fix: "Enter a value of the field's type to replace it. If the field is optional, you can instead choose Clear stored value under it and save; a field with a default value then takes the default. Either fixes that field's error. If you leave an optional field empty, its stored value stays as it is while you edit other fields. A required field needs a value before the record can be saved.",
+    aliases: [
+      "record invalid field empty",
+      "clear stored value",
+      "remove invalid value",
+      "field couldn't be read",
+      "can't clear invalid field",
+    ],
+  },
+  {
     symptom: "A connector shows Inactive, or its sync and edits are paused",
     cause:
       "A self-hosted install can be set to offer only some connector types. A type it doesn't offer stays in the catalog marked Inactive, and connections of that type stay readable, but they can't be synced, reconnected or changed, and no new ones can be made.",
