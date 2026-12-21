@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { DateTimeText } from "../../ui/DateTimeText";
@@ -49,6 +49,17 @@ describe("DateTimeText (#1407)", () => {
       "21 Dec 2026, 14:30:05 EST"
     );
     await expectNoAxeViolations(container);
+  });
+
+  it("closes the focused tooltip on Escape, keeping focus (WCAG 1.4.13)", async () => {
+    render(
+      <DateTimeText value={VALUE} zone={NY} variant="relative" nowMs={NOW} />
+    );
+    await user.tab();
+    await screen.findByRole("tooltip");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    expect(screen.getByText("5m ago")).toHaveFocus();
   });
 
   it("shows a bare absolute time with the zone in its tooltip", async () => {

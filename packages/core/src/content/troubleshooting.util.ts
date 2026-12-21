@@ -27,6 +27,26 @@ export interface TroubleshootingEntry {
 }
 
 export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
+  // #1407: the viewer's zone vs the organization's.
+  {
+    symptom: "A time looks wrong",
+    cause:
+      "Times you look at show in your browser's time zone, while calendars, periods and today show in your organization's, so the same moment can read differently in the two places. If the organization's time zone isn't one the app recognises, its times show in UTC, and Settings → Organization says so.",
+    fix: "Check the time zone named beside the time or in its column heading. If it's yours and the time still looks wrong, check your computer's time zone setting. If calendars or periods use the wrong zone, change the organization's time zone in Settings → Organization; that needs permission to change organization settings. Changing it doesn't change any stored time, only how calendars, periods and today are worked out.",
+    related: [
+      { surface: "faq", title: "Which time zone are times shown in?" },
+      { surface: "glossary", title: "Time Zone" },
+    ],
+    aliases: [
+      "wrong time",
+      "time is off by hours",
+      "hours off",
+      "times in UTC",
+      "everything shows UTC",
+      "wrong timezone",
+      "today is wrong",
+    ],
+  },
   {
     symptom: "A date field says Enter a date",
     cause:
