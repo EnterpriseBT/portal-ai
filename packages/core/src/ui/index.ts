@@ -21,6 +21,7 @@ export * from "./Checkbox.js";
 export * from "./DateField.js";
 export * from "./DateTimeField.js";
 export * from "./DateTimeText.js";
+export * from "./NumberText.js";
 export * from "./CalendarDateText.js";
 export * from "./TimeZoneField.js";
 export * from "./Select.js";
