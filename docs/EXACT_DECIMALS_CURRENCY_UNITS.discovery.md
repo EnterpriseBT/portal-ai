@@ -134,6 +134,8 @@ Result units, from where the platform can know them:
 - **Platform functions:** #1370's registry declares how a function's result unit follows from its inputs (e.g. SUM keeps its input's unit). Inputs with different units give a unitless result.
 - **Any other expression** is unitless.
 
+**A declared unit always wins.** Derived units are only a default for ad-hoc results. A unit declared on a column, including a computed column (#1375/#1377, whose definition carries its own unit), overrides anything derivation would give. This matches the usual pattern: Power BI measure formats, Looker's `value_format` and Airtable formula-field formatting all let the user's declaration win. It deliberately doesn't copy the spreadsheet habit of inheriting the first operand's format, which labels `$A1 + €B1` as dollars.
+
 ### Decision 8 — Display
 
 **A. One number display rule on #1407's pattern:** core `number-display.util.ts` (`Intl.NumberFormat`: currency style for codes, suffix for named units, `currency / unit` for rates, the browser locale's separators, the column's scale), a `NumberText` component, and a guard test against stray `toLocaleString`/`toFixed` on values. **B. Extend `Formatter.numberWithFormat`.**
@@ -157,6 +159,7 @@ Result units, from where the platform can know them:
 6. Units are descriptive metadata, and nothing refuses a mix:
    - `_meta_columns` projects scale and unit.
    - A directly projected result column carries its source column's unit, and a #1370 function's result carries the unit its registry rule derives.
+   - A unit declared on a column (computed columns included) always overrides a derived one.
    - Inputs with different units, or any other expression, give a unitless result: labelled honestly, never guessed, never refused.
 7. One core number display rule (`number-display.util.ts`, `NumberText`, guard test) formats every surface. `visualize_d3`'s schema carries scale and unit, and the codegen prompt formats axes from them.
 8. The pure-UI pieces are built first with stories for product sign-off: unit picker, scale field, `NumberText` variants (including unitless), Units settings tab.
