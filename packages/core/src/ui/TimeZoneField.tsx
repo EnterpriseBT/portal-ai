@@ -15,13 +15,14 @@ export interface TimeZoneFieldProps extends SelectBaseProps {
 
 const toOption = (tz: string) => ({
   value: tz,
-  label: `${tz} (${timeZoneOffsetLabel(tz)})`,
+  label: `${tz} (${timeZoneOffsetLabel(tz) ?? "not recognised"})`,
 });
 
 /**
  * Picks an IANA time zone (#1407), each listed with its current offset:
  * "America/New_York (GMT-05:00)". Typing filters the list. A current value
- * the browser doesn't list stays an option, so it can still be saved.
+ * the browser doesn't list stays an option, so it can still be saved, and
+ * one it doesn't recognise at all reads "(not recognised)" until replaced.
  */
 export const TimeZoneField: React.FC<TimeZoneFieldProps> = ({
   value,

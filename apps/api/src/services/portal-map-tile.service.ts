@@ -56,6 +56,7 @@ import {
 import { portalMessagesRepo } from "../db/repositories/portal-messages.repository.js";
 import { portalResultsRepo } from "../db/repositories/portal-results.repository.js";
 import { PinDefinerService } from "./pin-definer.service.js";
+import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import {
   AdmissionGate,
@@ -1265,12 +1266,17 @@ export class PortalMapTileService {
     }
     // #660: refuse (503) rather than run the pipeline as the API's role.
     await PortalSqlReaderRoleService.assertUsable();
+    // #1407: the org's clock, as the agent's run of the same SQL had;
+    // resolved before the transaction holds a connection (#314).
+    const { timeZone } =
+      await OrganizationTimeZoneService.resolve(organizationId);
     try {
       // #660: the txn always rolls back (the result rides out on a sentinel),
       // so this build's temp views never persist on the pooled connection.
       await db.transaction(async (tx) => {
         await openSqlSession(tx, build, {
           statementTimeoutMs: TILE_STATEMENT_TIMEOUT_MS,
+          timeZone,
         });
 
         // #727: a 42703 from the tile query (not from the session-view DDL

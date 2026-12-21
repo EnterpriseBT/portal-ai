@@ -24,6 +24,7 @@ import {
 } from "../../services/portal-sql.service.js";
 import { PinDefinerService } from "../../services/pin-definer.service.js";
 import { PortalSqlReaderRoleService } from "../../services/portal-sql-reader-role.service.js";
+import { OrganizationTimeZoneService } from "../../services/organization-time-zone.service.js";
 import {
   tileSimplifyTolerance,
   coverageSnapTolerance,
@@ -267,6 +268,9 @@ async function runDissolve(
   // #660: refuse rather than run the pipeline as the API's role. Not
   // UnrecoverableError: provisioning the role lets a retry succeed.
   await PortalSqlReaderRoleService.assertUsable();
+  // #1407: the org's clock, as the agent's run of the same SQL had.
+  const { timeZone } =
+    await OrganizationTimeZoneService.resolve(organizationId);
 
   type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
   const reader = quoteIdent(PortalSqlReaderRoleService.roleName());
@@ -279,6 +283,7 @@ async function runDissolve(
   const openStagedSession = (tx: Tx) =>
     openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
+      timeZone,
       readOnly: false,
       beforeRole: async (t) => {
         await t.execute(
@@ -301,6 +306,7 @@ async function runDissolve(
   const distinctCount = await db.transaction(async (tx) => {
     await openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
+      timeZone,
     });
     const countExpr = colorByColumn
       ? `count(DISTINCT (${quoteIdent(colorByColumn)})::text)`

@@ -77,7 +77,7 @@ const orgZoneText = (timezone: string): string => {
   const zone = resolveDisplayZone(timezone);
   return zone.fallback
     ? "UTC (fallback: the saved zone isn't recognised)"
-    : `${zone.timeZone} (${timeZoneOffsetLabel(zone.timeZone)})`;
+    : `${zone.timeZone} (${timeZoneOffsetLabel(zone.timeZone) ?? "GMT+00:00"})`;
 };
 
 export const SettingsView = () => {

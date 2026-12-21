@@ -16,7 +16,7 @@ import { visuallyHidden } from "./visually-hidden.js";
 import { DateTimeText } from "./DateTimeText.js";
 import {
   isOffsetInstantString,
-  zoneLabel,
+  columnZoneLabel,
   type DisplayZone,
 } from "../utils/date-display.util.js";
 
@@ -184,7 +184,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
     );
   }, [zone, columns, rows]);
   const header = (col: string) =>
-    zone && instantColumns.has(col) ? `${col} (${zoneLabel(zone)})` : col;
+    zone && instantColumns.has(col) ? `${col} (${columnZoneLabel(zone)})` : col;
 
   const sortedRows = useMemo(() => {
     if (paging || !sortColumn) return filteredRows;

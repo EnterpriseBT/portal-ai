@@ -29,7 +29,26 @@ describe("DataTableBlock", () => {
           zone={zone}
         />
       );
-      expect(screen.getByText("at (EST)")).toBeInTheDocument();
+      expect(screen.getByText("at (America/New_York)")).toBeInTheDocument();
+      expect(screen.getByText("15 Dec 2025, 14:30")).toBeInTheDocument();
+      expect(screen.getByText("16 Dec 2025, 09:00")).toBeInTheDocument();
+    });
+
+    it("formats Postgres's own timestamptz text, hour-only offsets included", () => {
+      render(
+        <DataTableBlock
+          label="Results"
+          columns={["created_at"]}
+          rows={[
+            { created_at: "2025-12-15 14:30:00-05" },
+            { created_at: "2025-12-16 14:00:00.5+00" },
+          ]}
+          zone={zone}
+        />
+      );
+      expect(
+        screen.getByText("created_at (America/New_York)")
+      ).toBeInTheDocument();
       expect(screen.getByText("15 Dec 2025, 14:30")).toBeInTheDocument();
       expect(screen.getByText("16 Dec 2025, 09:00")).toBeInTheDocument();
     });

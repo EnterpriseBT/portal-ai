@@ -2,7 +2,7 @@ import React from "react";
 
 import type { ColumnDataType } from "@portalai/core/models";
 import { CalendarDateText, DateTimeText } from "@portalai/core/ui";
-import type { DisplayZone } from "@portalai/core/utils";
+import { datetimeFieldInstant, type DisplayZone } from "@portalai/core/utils";
 import Typography from "@mui/material/Typography";
 
 import { HighlightedCode } from "./HighlightedCode.component";
@@ -71,7 +71,7 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
   ) {
     return (
       <Typography variant="body2">
-        <DateTimeText value={value} zone={zone} />
+        <DateTimeText value={datetimeFieldInstant(value)} zone={zone} />
       </Typography>
     );
   }

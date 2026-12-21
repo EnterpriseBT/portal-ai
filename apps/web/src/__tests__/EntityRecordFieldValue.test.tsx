@@ -18,6 +18,17 @@ describe("EntityRecordFieldValue", () => {
     expect(screen.getByText("15 Dec 2025, 14:30 EST")).toBeInTheDocument();
   });
 
+  it("reads a zoneless datetime as UTC, as the API does", () => {
+    render(
+      <EntityRecordFieldValue
+        zone={NY}
+        value="2025-06-15T10:00"
+        type="datetime"
+      />
+    );
+    expect(screen.getByText("15 Jun 2025, 06:00 EDT")).toBeInTheDocument();
+  });
+
   it("renders a date as written, ignoring the column's canonicalFormat", () => {
     render(
       <EntityRecordFieldValue

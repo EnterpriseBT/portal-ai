@@ -24,7 +24,7 @@ Discovery D1–D9 and Q1–Q6 are ratified here, with the leans confirmed:
 2. **One format** (D3): `21 Dec 2026`, `14:30` (24-hour), joined as `21 Dec 2026, 14:30 EST`. Seconds appear only at `second` precision, used in hover detail and job timing. There is one relative wording, `5m ago`; `formatAgo`'s "5 min ago" is retired.
 3. **How the zone is shown** (D4).
    - A standalone value shows the zone inline.
-   - A table column carries it in the header (`Updated (EST)`), and cells omit it.
+   - A table column carries it in the header by the zone's IANA name (`Updated (America/New_York)`, or `UTC`), since a column's rows can span both sides of daylight saving; cells omit it, and each cell's tooltip gives its own EST or EDT. (Changed at code review: an abbreviation header misread summer rows in winter.)
    - Relative text reveals the absolute time and zone in a focusable tooltip.
    - The org-zone fallback is labelled `UTC`.
 4. **Placement** (D5). The pure functions and a pure `<DateTimeText>` live in core. The web resolves the zone through `useViewerTimeZone()` / `useOrgTimeZone()`, with no new React context. `Formatter.date`/`datetime` delegate to core, and `DateFactory` keeps arithmetic only.

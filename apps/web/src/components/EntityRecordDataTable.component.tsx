@@ -8,7 +8,11 @@ import type {
 } from "@portalai/core/contracts";
 import { SORTABLE_COLUMN_TYPES } from "@portalai/core/models";
 import { CalendarDateText, DateTimeText, Stack } from "@portalai/core/ui";
-import { zoneLabel, type DisplayZone } from "@portalai/core/utils";
+import {
+  columnZoneLabel,
+  datetimeFieldInstant,
+  type DisplayZone,
+} from "@portalai/core/utils";
 import {
   DataTable,
   useColumnConfig,
@@ -127,13 +131,13 @@ function toDataTableColumns(
     if (col.type === "datetime") {
       return {
         key: col.normalizedKey,
-        label: `${headerLabel} (${zoneLabel(opts.zone)})`,
+        label: `${headerLabel} (${columnZoneLabel(opts.zone)})`,
         caption,
         sortable: SORTABLE_COLUMN_TYPES.has(col.type),
         render: (value: unknown) =>
           typeof value === "string" || typeof value === "number" ? (
             <DateTimeText
-              value={value}
+              value={datetimeFieldInstant(value)}
               zone={opts.zone}
               variant="absolute-bare"
             />

@@ -67,6 +67,13 @@ describe("TimeZoneField (#1407)", () => {
     }
   });
 
+  it("shows a saved zone the runtime doesn't recognise without crashing", () => {
+    render(<Controlled initial="Mars/Olympus" onChange={() => {}} />);
+    expect(screen.getByRole("combobox", { name: /time zone/i })).toHaveValue(
+      "Mars/Olympus (not recognised)"
+    );
+  });
+
   it("marks the field required and shows its error", () => {
     render(
       <TimeZoneField

@@ -18,10 +18,10 @@ const renderTable = (zone: DisplayZone, value: unknown, empty?: string) =>
   );
 
 describe("timeColumn (#1407)", () => {
-  it("names the zone once, in the header", () => {
+  it("names the zone once, in the header, by a name DST doesn't change", () => {
     renderTable(NY, AT);
     expect(
-      screen.getByRole("columnheader", { name: /^When \((EST|EDT)\)/ })
+      screen.getByRole("columnheader", { name: /^When \(America\/New_York\)/ })
     ).toBeInTheDocument();
   });
 

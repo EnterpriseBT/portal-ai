@@ -1,5 +1,6 @@
 import type { ColumnDataType } from "@portalai/core/models";
 import {
+  datetimeFieldInstant,
   formatCalendarDate,
   formatInstantWithZone,
   resolveDisplayZone,
@@ -115,11 +116,14 @@ export class Formatter {
     );
   }
 
-  /** An instant in `zone`, with the zone: "15 Jun 2025, 14:30 EDT". */
+  /**
+   * A `datetime` field's value in `zone`, with the zone: "15 Jun 2025, 14:30
+   * EDT". A zoneless value is read as UTC (`datetimeFieldInstant`).
+   */
   static datetime(value: unknown, zone: DisplayZone = UTC_ZONE): string {
     return (
       ((typeof value === "string" || typeof value === "number") &&
-        formatInstantWithZone(value, zone)) ||
+        formatInstantWithZone(datetimeFieldInstant(value), zone)) ||
       String(value)
     );
   }

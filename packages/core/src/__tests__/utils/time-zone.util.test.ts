@@ -47,6 +47,11 @@ describe("timeZoneOffsetLabel", () => {
     ).toBe("GMT-04:00");
   });
 
+  it("returns null for a zone the runtime doesn't recognise", () => {
+    expect(timeZoneOffsetLabel("Mars/Olympus")).toBeNull();
+    expect(timeZoneOffsetLabel("")).toBeNull();
+  });
+
   it("writes UTC's offset out in full", () => {
     expect(timeZoneOffsetLabel("UTC")).toBe("GMT+00:00");
   });

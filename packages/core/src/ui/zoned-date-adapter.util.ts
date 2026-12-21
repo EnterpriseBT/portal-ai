@@ -33,17 +33,40 @@ export const wallTimeIn = (ms: number, timeZone: string): Dayjs => {
   return d.utc(d(ms).tz(timeZone).format(WALL));
 };
 
+const ISO_OFFSET = "YYYY-MM-DDTHH:mm:ssZ";
+const HOUR_MS = 3_600_000;
+
+/** `timeZone`'s offset from UTC at `ms`, in minutes. */
+export const zoneOffsetMinutes = (ms: number, timeZone: string): number =>
+  Math.round((wallTimeIn(ms, timeZone).valueOf() - ms) / 60_000);
+
 /**
  * A wall time in `timeZone` as ISO 8601 with that zone's offset
  * ("2026-12-21T14:30:00-05:00"). A time the zone skips moves forward, as
- * its clocks do.
+ * its clocks do. A time it repeats (01:30 when clocks go back) is in the
+ * occurrence whose offset is `preferOffsetMinutes`, when that's one of them:
+ * the field passes the offset of the value it's editing, so a change to
+ * another part doesn't move it an hour.
  */
-export const instantFromWallTime = (wall: Dayjs, timeZone: string): string => {
+export const instantFromWallTime = (
+  wall: Dayjs,
+  timeZone: string,
+  preferOffsetMinutes?: number
+): string => {
   const d = withZonePlugins();
   const text = wall.utc().format(WALL);
-  return (timeZone === "UTC" ? d.utc(text) : d.tz(text, timeZone)).format(
-    "YYYY-MM-DDTHH:mm:ssZ"
-  );
+  if (timeZone === "UTC") return d.utc(text).format(ISO_OFFSET);
+  const chosen = d.tz(text, timeZone);
+  if (preferOffsetMinutes === undefined) return chosen.format(ISO_OFFSET);
+  // The other occurrence, if any, lies within a few hours either side.
+  const wallMs = d.utc(text).valueOf();
+  const at = chosen.valueOf();
+  const preferred = wallMs - preferOffsetMinutes * 60_000;
+  const isOccurrence =
+    preferred !== at &&
+    Math.abs(preferred - at) <= 3 * HOUR_MS &&
+    zoneOffsetMinutes(preferred, timeZone) === preferOffsetMinutes;
+  return (isOccurrence ? d(preferred).tz(timeZone) : chosen).format(ISO_OFFSET);
 };
 
 /**

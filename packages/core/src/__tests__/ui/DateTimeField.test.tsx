@@ -312,6 +312,34 @@ describe("DateTimeField in a zone (#1407)", () => {
     expect(sections()).toEqual(["21", "Dec", "2026", "14", "30"]);
   });
 
+  // 01:00-02:00 happens twice in New York on 1 Nov 2026: EDT, then EST.
+  it.each([
+    [
+      "the second (EST)",
+      "2026-11-01T06:30:00Z",
+      "EST",
+      "2026-11-01T01:45:00-05:00",
+    ],
+    [
+      "the first (EDT)",
+      "2026-11-01T05:30:00Z",
+      "EDT",
+      "2026-11-01T01:45:00-04:00",
+    ],
+  ])(
+    "keeps a time in %s repeated hour in that hour when edited",
+    async (_which, initial, label, expected) => {
+      const onChange = jest.fn<(value: string) => void>();
+      render(<Controlled zone={NY} initial={initial} onChange={onChange} />);
+      expect(screen.getByRole("group", { name: /Due/ })).toHaveTextContent(
+        new RegExp(`01\\s*:\\s*30\\s*${label}`)
+      );
+      await user.click(screen.getByRole("spinbutton", { name: "Minutes" }));
+      await user.keyboard("45");
+      expect(onChange).toHaveBeenLastCalledWith(expected);
+    }
+  );
+
   it("moves a time the zone skips forward, as its clocks do", async () => {
     const onChange = jest.fn<(value: string) => void>();
     render(<Controlled zone={NY} onChange={onChange} />);

@@ -5,6 +5,9 @@ import {
   formatInstant,
   formatInstantWithZone,
   formatRelative,
+  columnZoneLabel,
+  datetimeFieldInstant,
+  instantEpoch,
   isOffsetInstantString,
   resolveDisplayZone,
   zoneLabel,
@@ -93,6 +96,51 @@ describe("zoneLabel", () => {
   });
 });
 
+describe("columnZoneLabel", () => {
+  it("names the zone itself, so a header holds across DST", () => {
+    expect(columnZoneLabel(NY)).toBe("America/New_York");
+  });
+
+  it("labels UTC and a fallback zone as UTC", () => {
+    expect(columnZoneLabel(UTC)).toBe("UTC");
+    expect(columnZoneLabel(FALLBACK)).toBe("UTC");
+  });
+});
+
+describe("Postgres timestamptz text", () => {
+  it("reads an hour-only offset as that offset", () => {
+    expect(instantEpoch("2025-06-15 06:00:00-04")).toBe(
+      Date.parse("2025-06-15T10:00:00Z")
+    );
+    expect(formatInstantWithZone("2025-06-15 06:00:00-04", NY)).toBe(
+      "15 Jun 2025, 06:00 EDT"
+    );
+  });
+});
+
+describe("datetimeFieldInstant", () => {
+  it("keeps a value with an offset as it is", () => {
+    expect(datetimeFieldInstant("2025-06-15T10:00:00-04:00")).toBe(
+      "2025-06-15T10:00:00-04:00"
+    );
+    expect(datetimeFieldInstant(1_750_000_000_000)).toBe(1_750_000_000_000);
+  });
+
+  it("reads a zoneless date-time as UTC, as the API and DateTimeField do", () => {
+    expect(
+      formatInstantWithZone(datetimeFieldInstant("2025-06-15T10:00"), NY)
+    ).toBe("15 Jun 2025, 06:00 EDT");
+    expect(instantEpoch(datetimeFieldInstant("2025-06-15 10:00:30.5"))).toBe(
+      Date.parse("2025-06-15T10:00:30.500Z")
+    );
+  });
+
+  it("leaves anything else for the caller to show as it came", () => {
+    expect(datetimeFieldInstant("next tuesday")).toBe("next tuesday");
+    expect(datetimeFieldInstant("2025-06-15")).toBe("2025-06-15");
+  });
+});
+
 describe("formatInstantWithZone", () => {
   it("appends the zone label", () => {
     expect(formatInstantWithZone(WINTER, NY)).toBe("21 Dec 2026, 14:30 EST");
@@ -161,6 +209,9 @@ describe("isOffsetInstantString", () => {
     "2026-12-21T14:30:00-05:00",
     "2026-12-21T14:30+0530",
     "2026-12-21 14:30:00+00:00",
+    // Postgres's own timestamptz text, as agent SQL returns it.
+    "2025-06-15 06:00:00-04",
+    "2025-06-15 06:00:00.123456+00",
   ])("accepts %p", (value) => {
     expect(isOffsetInstantString(value)).toBe(true);
   });

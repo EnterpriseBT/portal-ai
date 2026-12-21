@@ -41,7 +41,11 @@ const MONTHS = [
 ] as const;
 
 const OFFSET_INSTANT =
-  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}(?::?\d{2})?)$/;
+
+/** A date-time with no zone at all, as a `datetime` field may hold. */
+const ZONELESS_DATE_TIME =
+  /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
 
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:$|T| )/;
 
@@ -58,11 +62,20 @@ const isRealDay = (year: number, month: number, day: number): boolean => {
   );
 };
 
-/** `+0530` isn't an offset every engine parses, nor a space for `T`: write them out. */
+/**
+ * `+0530`, Postgres's hour-only `-04` and a space for `T` aren't forms every
+ * engine parses: write them out as `±hh:mm` and `T`.
+ */
 const normaliseInstant = (value: string): string =>
-  value.replace(" ", "T").replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
+  value
+    .replace(" ", "T")
+    .replace(/([+-]\d{2})(\d{2})$/, "$1:$2")
+    .replace(/([+-]\d{2})$/, "$1:00");
 
-/** True when `value` is an ISO 8601 date-time string carrying `Z` or `±hh:mm`. */
+/**
+ * True when `value` is an ISO 8601 date-time string carrying `Z` or an
+ * offset (`±hh:mm`, `±hhmm`, or Postgres's hour-only `±hh`).
+ */
 export function isOffsetInstantString(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const m = OFFSET_INSTANT.exec(value);
@@ -159,6 +172,31 @@ export function zoneLabel(zone: DisplayZone, at?: InstantInput): string {
       .formatToParts(ms)
       .find((p) => p.type === "timeZoneName")?.value ?? "UTC"
   );
+}
+
+/**
+ * A table column's zone, named once in its header: the zone itself
+ * ("America/New_York"), never its short name, which changes with daylight
+ * saving while the column's rows span both. UTC, and a fallback, read "UTC".
+ */
+export function columnZoneLabel(zone: DisplayZone): string {
+  return zone.fallback || zone.timeZone === "UTC" || zone.timeZone === "Etc/UTC"
+    ? "UTC"
+    : zone.timeZone;
+}
+
+/**
+ * A `datetime` field's stored value as an instant. One without a zone (a
+ * legacy `YYYY-MM-DDTHH:mm`, an import) is read as UTC, as the API and
+ * `DateTimeField` read it. Only for values whose field says they're
+ * instants: a zoneless time from anywhere else (an agent table's
+ * `timestamp`) is a wall time, not a moment. Anything else is returned
+ * unchanged, for the caller to show as it came.
+ */
+export function datetimeFieldInstant(value: string | number): string | number {
+  return typeof value === "string" && ZONELESS_DATE_TIME.test(value)
+    ? `${value.replace(" ", "T")}Z`
+    : value;
 }
 
 /** `formatInstant` plus the zone label: "21 Dec 2026, 14:30 EST". */

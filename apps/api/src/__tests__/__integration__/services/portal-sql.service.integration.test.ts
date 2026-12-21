@@ -2397,7 +2397,10 @@ describe("PortalSqlService integration tests", () => {
       const attempt = (q: string) =>
         appDb
           .transaction(async (tx) => {
-            await openSqlSession(tx, build, { statementTimeoutMs: 5000 });
+            await openSqlSession(tx, build, {
+              statementTimeoutMs: 5000,
+              timeZone: null,
+            });
             await tx.execute(sql.raw(q));
             throw READ;
           })

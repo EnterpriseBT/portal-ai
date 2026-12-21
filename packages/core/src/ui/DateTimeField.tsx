@@ -15,6 +15,7 @@ import {
   AdapterDayjsWallTime,
   instantFromWallTime,
   wallTimeIn,
+  zoneOffsetMinutes,
 } from "./zoned-date-adapter.util.js";
 
 /**
@@ -111,11 +112,16 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     const ms = toInstant(text);
     return ms === null ? null : wallTimeIn(ms, tz);
   };
+  // A time in the hour the zone repeats stays in the occurrence the current
+  // value is in, so editing another part never moves it an hour.
+  const currentMs = toInstant(value);
+  const currentOffset =
+    currentMs === null ? undefined : zoneOffsetMinutes(currentMs, tz);
   const toValue = (date: Dayjs | null): string =>
     date === null
       ? ""
       : date.isValid()
-        ? instantFromWallTime(date, tz)
+        ? instantFromWallTime(date, tz, currentOffset)
         : INVALID_DATE;
   const { draft, handleChange, fieldRef, syncPartial } = usePickerDraft(
     value,
@@ -130,7 +136,7 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
   // dropping a digit mid-entry, so it holds while the field has focus.
   const shownZone = zoneLabel(
     timeZone,
-    draft?.isValid() ? instantFromWallTime(draft, tz) : undefined
+    draft?.isValid() ? instantFromWallTime(draft, tz, currentOffset) : undefined
   );
   const [heldLabel, setHeldLabel] = useState<string | null>(null);
   const shownLabel = heldLabel ?? shownZone;

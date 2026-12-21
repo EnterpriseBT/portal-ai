@@ -531,10 +531,12 @@ export interface OpenSqlSessionOptions {
   /** #644: let a SQL-filtered view's creation error propagate instead of
    *  serving that view empty. The authoring dry-run needs Postgres's reason. */
   failOnGuardedError?: boolean;
-  /** #1407: the organization's IANA zone (already validated). `now()`,
-   *  `::date` and `date_trunc` follow it, so the agent's "today" is the
-   *  org's. Omitted, the session keeps the server's UTC. */
-  timeZone?: string;
+  /** #1407: the organization's IANA zone (already validated), from
+   *  `OrganizationTimeZoneService.resolve`. `now()`, `::date` and
+   *  `date_trunc` follow it, so every session over an org's data (the
+   *  agent's, a view's page, a map's tiles) has the org's "today". Required,
+   *  so no session forgets it; `null` keeps the server's UTC. */
+  timeZone: string | null;
 }
 
 /**
@@ -1248,6 +1250,7 @@ export class PortalSqlServiceImpl {
       client
     );
     const rows = await this.runInViewSession(
+      organizationId,
       build,
       client,
       async (tx) =>
@@ -1524,6 +1527,7 @@ export class PortalSqlServiceImpl {
       client
     );
     const { rowsRes, total } = await this.runInViewSession(
+      organizationId,
       build,
       client,
       async (tx) => {
@@ -1943,6 +1947,7 @@ export class PortalSqlServiceImpl {
     );
     try {
       await this.runInViewSession(
+        organizationId,
         build,
         client,
         (tx) =>
@@ -2003,6 +2008,7 @@ export class PortalSqlServiceImpl {
     let rows: Record<string, unknown>[];
     try {
       rows = await this.runInViewSession(
+        organizationId,
         build,
         client,
         async (tx) =>
@@ -2062,6 +2068,7 @@ export class PortalSqlServiceImpl {
       )
       .join(", ");
     const rows = await this.runInViewSession(
+      organizationId,
       build,
       client,
       async (tx) =>
@@ -2141,17 +2148,22 @@ export class PortalSqlServiceImpl {
    * CURATED_VIEW_FILTER_SQL_BROKEN`, never an empty page passed off as data.
    */
   private async runInViewSession<T>(
+    organizationId: string,
     build: SessionViewBuild,
     client: DbClient,
     fn: (tx: SessionTx) => Promise<T>,
     opts: { failOnGuardedError?: boolean } = {}
   ): Promise<T> {
     await PortalSqlReaderRoleService.assertUsable();
+    // #1407: resolved before the transaction holds a connection (#314).
+    const { timeZone } =
+      await OrganizationTimeZoneService.resolve(organizationId);
     try {
       await (client as typeof db).transaction(async (tx) => {
         const opened = await openSqlSession(tx, build, {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           failOnGuardedError: opts.failOnGuardedError,
+          timeZone,
         });
         if (opened.degradedViewKeys.has(SINGLE_VIEW)) {
           throw new ApiError(

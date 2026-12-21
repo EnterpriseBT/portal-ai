@@ -32,8 +32,16 @@ export function timeZoneOptions(): readonly string[] {
   return ["UTC", ...list.filter((tz) => tz !== "UTC")];
 }
 
-/** The zone's offset at `at` (now by default): "GMT-05:00", "GMT+00:00". */
-export function timeZoneOffsetLabel(tz: string, at: Date = new Date()): string {
+/**
+ * The zone's offset at `at` (now by default): "GMT-05:00", "GMT+00:00".
+ * Null for a zone the runtime doesn't recognise, such as an org zone saved
+ * before validation existed.
+ */
+export function timeZoneOffsetLabel(
+  tz: string,
+  at: Date = new Date()
+): string | null {
+  if (!isValidIanaTimeZone(tz)) return null;
   const part = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
     timeZoneName: "longOffset",

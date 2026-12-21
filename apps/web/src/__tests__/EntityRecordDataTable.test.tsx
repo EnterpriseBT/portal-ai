@@ -91,6 +91,26 @@ describe("EntityRecordDataTableUI", () => {
 
   // #1407: an instant column says its zone once, in the header; each cell
   // is the bare time, with the full time and zone on hover or focus.
+  it("reads a zoneless datetime value as UTC, as the API does", () => {
+    render(
+      <EntityRecordDataTableUI
+        zone={NY}
+        connectorEntityId={connectorEntityId}
+        rows={[{ seen_at: "2025-07-04T18:30" }]}
+        columns={[
+          {
+            ...columns[0],
+            key: "seen_at",
+            normalizedKey: "seen_at",
+            label: "Seen",
+            type: "datetime" as const,
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText("04 Jul 2025, 14:30").tagName).toBe("TIME");
+  });
+
   it("shows a datetime column in the viewer's zone, zoned in the header", () => {
     const dateColumns = [
       {
@@ -118,7 +138,7 @@ describe("EntityRecordDataTableUI", () => {
         columns={dateColumns}
       />
     );
-    expect(screen.getByText(/^seen_at \(E[SD]T\)$/)).toBeInTheDocument();
+    expect(screen.getByText("seen_at (America/New_York)")).toBeInTheDocument();
     expect(screen.getByText("15 Dec 2025, 14:30").tagName).toBe("TIME");
     expect(screen.getByText("born_on")).toBeInTheDocument();
     expect(screen.getByText("01 Jan 1990")).toBeInTheDocument();

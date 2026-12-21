@@ -126,6 +126,12 @@ describe("Formatter", () => {
       );
     });
 
+    it("reads a zoneless datetime as UTC", () => {
+      expect(Formatter.datetime("2025-06-15T10:00", NY)).toBe(
+        "15 Jun 2025, 06:00 EDT"
+      );
+    });
+
     it("returns raw value for invalid datetime", () => {
       expect(Formatter.datetime("nope", NY)).toBe("nope");
     });

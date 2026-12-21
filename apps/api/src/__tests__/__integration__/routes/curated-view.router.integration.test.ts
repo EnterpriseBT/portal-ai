@@ -2125,6 +2125,33 @@ describe("curated-view.router integration", () => {
     ).toEqual(["x@y.co"]);
   });
 
+  it("#1407: a view's SQL filter runs on the organization's clock", async () => {
+    await entitleSqlFilters(true);
+    const dbT = db as ReturnType<typeof drizzle>;
+    // True only where the session's zone is UTC+14.
+    const created = await sqlView(
+      "kiritimati_clock",
+      "age > 30 AND EXTRACT(TIMEZONE FROM now()) = 50400"
+    );
+    expect(created.status).toBe(201);
+    const id = created.body.payload.curatedView.id;
+    const emails = async () =>
+      (
+        (await request(app).get(`/api/curated-views/${id}/records`)).body
+          .payload.records as Array<Record<string, unknown>>
+      ).map((r) => r.email);
+
+    await dbT.execute(
+      sql`update organizations set timezone = 'Pacific/Kiritimati' where id = ${orgId}`
+    );
+    expect(await emails()).toEqual(["x@y.co"]);
+
+    await dbT.execute(
+      sql`update organizations set timezone = 'UTC' where id = ${orgId}`
+    );
+    expect(await emails()).toEqual([]);
+  });
+
   it("#644: a tier without advanced view filters can't save one (403)", async () => {
     const res = await sqlView("not_entitled", "age > 30");
     expect(res.status).toBe(403);

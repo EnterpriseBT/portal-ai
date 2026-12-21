@@ -1,6 +1,6 @@
 import { DateTimeText, type DataTableColumn } from "@portalai/core/ui";
 import {
-  zoneLabel,
+  columnZoneLabel,
   type DisplayZone,
   type InstantPrecision,
 } from "@portalai/core/utils";
@@ -22,7 +22,7 @@ export function timeColumn(
 ): DataTableColumn {
   return {
     key,
-    label: `${label} (${zoneLabel(zone)})`,
+    label: `${label} (${columnZoneLabel(zone)})`,
     sortable: opts.sortable,
     render: (value) =>
       typeof value === "number" || typeof value === "string" ? (
