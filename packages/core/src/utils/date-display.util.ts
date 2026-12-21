@@ -77,7 +77,7 @@ export function isOffsetInstantString(value: unknown): value is string {
 }
 
 /** The epoch ms an instant names, or `null`. A string without a zone is refused, never guessed. */
-const toEpoch = (value: InstantInput): number | null => {
+export function instantEpoch(value: InstantInput): number | null {
   if (value instanceof Date) {
     const ms = value.getTime();
     return Number.isNaN(ms) ? null : ms;
@@ -86,7 +86,7 @@ const toEpoch = (value: InstantInput): number | null => {
   return isOffsetInstantString(value)
     ? Date.parse(normaliseInstant(value))
     : null;
-};
+}
 
 const partsFormatters = new Map<string, Intl.DateTimeFormat>();
 const nameFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -132,7 +132,7 @@ export function formatInstant(
   zone: DisplayZone,
   precision: InstantPrecision = "minute"
 ): string {
-  const ms = toEpoch(value);
+  const ms = instantEpoch(value);
   if (ms === null) return "";
   const parts: Record<string, number> = {};
   for (const part of partsFormatter(zone.timeZone).formatToParts(ms)) {
@@ -153,7 +153,7 @@ export function formatInstant(
 export function zoneLabel(zone: DisplayZone, at?: InstantInput): string {
   if (zone.fallback || zone.timeZone === "UTC" || zone.timeZone === "Etc/UTC")
     return "UTC";
-  const ms = at === undefined ? Date.now() : (toEpoch(at) ?? Date.now());
+  const ms = at === undefined ? Date.now() : (instantEpoch(at) ?? Date.now());
   return (
     nameFormatter(zone.timeZone)
       .formatToParts(ms)
@@ -191,7 +191,7 @@ export function formatRelative(
   value: InstantInput,
   nowMs: number = Date.now()
 ): string {
-  const ms = toEpoch(value);
+  const ms = instantEpoch(value);
   if (ms === null) return "";
   const seconds = Math.floor(Math.max(0, nowMs - ms) / 1000);
   if (seconds < 60) return "just now";

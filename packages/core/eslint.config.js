@@ -103,10 +103,16 @@ export default [
       // 2.1.1; axe's scrollable-region-focusable), and a named region is
       // the role that carries it: Markdown's tables and code blocks
       // (#1138), as web's HighlightedCode (#799). Strict allows only
-      // tabpanel by default.
+      // tabpanel by default. A `<time>` is a tab stop where its full
+      // time and zone sit in a tooltip (DateTimeText, #1407), so a keyboard
+      // reaches what a pointer reaches by hover (WCAG 1.4.13, 2.1.1).
       "jsx-a11y/no-noninteractive-tabindex": [
         "error",
-        { tags: [], roles: ["tabpanel", "region"], allowExpressionValues: true },
+        {
+          tags: ["time"],
+          roles: ["tabpanel", "region"],
+          allowExpressionValues: true,
+        },
       ],
     },
     settings: {
