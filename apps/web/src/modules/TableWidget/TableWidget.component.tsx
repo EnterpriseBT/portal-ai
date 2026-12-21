@@ -12,9 +12,10 @@ import {
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
 import { READ_HANDLE_TTL_MS } from "@portalai/core/constants";
-import { partialDataNote } from "@portalai/core/utils";
+import { partialDataNote, type DisplayZone } from "@portalai/core/utils";
 
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
+import { useViewerTimeZone } from "../../utils/time-zone.util";
 import { StoredResultNoticeUI } from "../../components/StoredResultNotice.component";
 import {
   HANDLE_PAGE_SIZE,
@@ -29,6 +30,8 @@ import type { DataTableBlockContent } from "@portalai/core/contracts";
 
 export interface TableWidgetUIProps {
   columns: string[];
+  /** The viewer's zone: a column of instants shows in it (#1407). */
+  zone?: DisplayZone;
   rows: Record<string, unknown>[];
   /** Staged total for a handle-backed table — drives the row-cap notice. */
   rowCount?: number;
@@ -66,6 +69,7 @@ export interface TableWidgetUIProps {
 
 export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
   columns,
+  zone,
   rows,
   rowCount = 0,
   truncated,
@@ -169,6 +173,7 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
         columns={columns}
         rows={rows}
         paging={paging}
+        zone={zone}
       />
       {pageError ? (
         <Box
@@ -218,6 +223,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   content,
   blockRef,
 }) => {
+  const zone = useViewerTimeZone();
   const parsed = useMemo(
     () => DataTableBlockContentSchema.safeParse(content),
     [content]
@@ -388,6 +394,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
 
   return (
     <TableWidgetUI
+      zone={zone}
       columns={columns}
       rows={rows}
       rowCount={freshHandle?.rowCount ?? parsedContent.rowCount}

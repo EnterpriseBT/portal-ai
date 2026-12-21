@@ -8,6 +8,53 @@ import { DataTableBlock } from "../../ui/DataTableBlock";
 import { expectNoAxeViolations } from "../axe.util";
 
 describe("DataTableBlock", () => {
+  // #1407: an agent's table shows an instant column in the viewer's zone.
+  describe("instant columns (#1407)", () => {
+    const zone = { timeZone: "America/New_York", fallback: false };
+    const rows = [
+      {
+        at: "2025-12-15T19:30:00Z",
+        note: "2025-12-15T19:30:00Z",
+        day: "2025-12-15",
+      },
+      { at: "2025-12-16T09:00:00-05:00", note: "free text", day: "2025-12-16" },
+    ];
+
+    it("formats a column of offset instants, with the zone in its header", () => {
+      render(
+        <DataTableBlock
+          label="Results"
+          columns={["at", "note", "day"]}
+          rows={rows}
+          zone={zone}
+        />
+      );
+      expect(screen.getByText("at (EST)")).toBeInTheDocument();
+      expect(screen.getByText("15 Dec 2025, 14:30")).toBeInTheDocument();
+      expect(screen.getByText("16 Dec 2025, 09:00")).toBeInTheDocument();
+    });
+
+    it("leaves a mixed column and a zoneless date as returned", () => {
+      render(
+        <DataTableBlock
+          label="Results"
+          columns={["at", "note", "day"]}
+          rows={rows}
+          zone={zone}
+        />
+      );
+      expect(screen.getByText("note")).toBeInTheDocument();
+      expect(screen.getByText("free text")).toBeInTheDocument();
+      expect(screen.getByText("2025-12-15")).toBeInTheDocument();
+    });
+
+    it("shows values as returned when no zone is given", () => {
+      render(<DataTableBlock label="Results" columns={["at"]} rows={rows} />);
+      expect(screen.getByText("at")).toBeInTheDocument();
+      expect(screen.getByText("2025-12-15T19:30:00Z")).toBeInTheDocument();
+    });
+  });
+
   const columns = ["id", "name", "revenue"];
   const rows = [
     { id: 1, name: "Alice", revenue: 100 },

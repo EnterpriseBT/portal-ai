@@ -5,6 +5,7 @@ const meta = {
   title: "Components/EntityRecordFieldValue",
   component: EntityRecordFieldValue,
   parameters: { layout: "centered" },
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   tags: ["autodocs"],
 } satisfies Meta<typeof EntityRecordFieldValue>;
 

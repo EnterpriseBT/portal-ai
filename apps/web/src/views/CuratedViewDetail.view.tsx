@@ -6,6 +6,7 @@ import type {
   ResolvedColumn,
 } from "@portalai/core/contracts";
 import { isSessionGenerated } from "@portalai/core/models";
+import type { DisplayZone } from "@portalai/core/utils";
 import {
   Box,
   GatedButton,
@@ -39,6 +40,7 @@ import { sdk } from "../api/sdk";
 import { queryKeys } from "../api/keys";
 import { useQueryClient } from "@tanstack/react-query";
 import { decideActionGate } from "../utils/action-gate.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useToast } from "../utils/toast.context";
 import { toServerError } from "../utils/api.util";
 import { freshData } from "../utils/query-result.util";
@@ -56,6 +58,8 @@ type RecordRow = CuratedViewRecordsResponsePayload["records"][number];
 
 export interface CuratedViewDetailUIProps {
   view: CuratedView;
+  /** The zone its times show in (#1407). */
+  zone: DisplayZone;
   /** #678: the caller's readable projected columns (server-resolved), in the
    *  entity table's ResolvedColumn shape. The whole set the table can show,
    *  sort, reorder or hide. */
@@ -84,6 +88,7 @@ export interface CuratedViewDetailUIProps {
 
 export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
   view,
+  zone,
   columns,
   records,
   recordsLoading,
@@ -134,6 +139,7 @@ export const CuratedViewDetailUI: React.FC<CuratedViewDetailUIProps> = ({
     // no Cached/Live chip. Column config is remembered per view.
     recordsBody = (
       <EntityRecordDataTableUI
+        zone={zone}
         connectorEntityId={view.connectorEntityId}
         columns={columns}
         rows={records as unknown as Record<string, unknown>[]}
@@ -248,6 +254,7 @@ export const CuratedViewDetail: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const zone = useViewerTimeZone();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -371,6 +378,7 @@ export const CuratedViewDetail: React.FC = () => {
   return (
     <Stack spacing={4}>
       <CuratedViewDetailUI
+        zone={zone}
         view={view}
         columns={recordsResult.data?.columns ?? columns}
         // The keyset last page arrives in reverse (#433); transformPage puts

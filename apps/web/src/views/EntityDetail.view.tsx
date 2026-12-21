@@ -18,6 +18,7 @@ import type {
   ConnectorEntityImpactResponsePayload,
 } from "@portalai/core/contracts";
 import type { BulkSelection } from "@portalai/core/models";
+import type { DisplayZone } from "@portalai/core/utils";
 import {
   Box,
   BulkActionBar,
@@ -39,6 +40,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { sdk, queryKeys } from "../api/sdk";
 import { connectorEntityDeleteKeys } from "../utils/delete-invalidation.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { useObjectTags } from "../utils/use-object-tags.util";
 import { TagsDialogUI } from "../components/TagsDialog.component";
@@ -105,6 +107,8 @@ export interface BidirectionalFieldMappingRef {
 
 export interface EntityDetailViewUIProps {
   entity: ConnectorEntityGetResponsePayload["connectorEntity"];
+  /** The zone its times show in (#1407). */
+  zone: DisplayZone;
   connectorInstanceName?: string;
   recordCount?: number;
   lastSyncAt?: number | null;
@@ -189,6 +193,7 @@ export interface EntityDetailViewUIProps {
 
 export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
   entity,
+  zone,
   connectorInstanceName,
   recordCount,
   lastSyncAt,
@@ -520,6 +525,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
                             setColumns={setColumnDefs}
                           >
                             <EntityRecordDataTableUI
+                              zone={zone}
                               connectorEntityId={entity.id}
                               rows={rows}
                               columns={records.columns}
@@ -696,6 +702,7 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
+  const zone = useViewerTimeZone();
   // #1115: the entity's tags, as a metadata row with an Edit dialog.
   const entityTags = useObjectTags({ type: "entity", id: entityId });
 
@@ -959,6 +966,7 @@ export const EntityDetailView: React.FC<EntityDetailViewProps> = ({
         return (
           <>
             <EntityDetailViewUI
+              zone={zone}
               entity={entity}
               connectorInstanceName={instance?.name}
               recordCount={countData?.total}

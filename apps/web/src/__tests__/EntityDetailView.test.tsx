@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 
+import type { DisplayZone } from "@portalai/core/utils";
+
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+
 // ── Mocks ───────────────────────────────────────────────────────────
 
 const mockEntityGet = jest.fn();
@@ -138,13 +142,13 @@ describe("EntityDetailViewUI", () => {
   });
 
   it("renders breadcrumbs with Dashboard, Entities, and entity label", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByText("Entities")).toBeInTheDocument();
   });
 
   it("renders entity label as heading", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(
       screen.getByRole("heading", { name: "Contacts" })
     ).toBeInTheDocument();
@@ -153,20 +157,21 @@ describe("EntityDetailViewUI", () => {
   // #988: the records search matches text columns only (#821), and its
   // name says so.
   it('names the records search "Search text columns"', () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(
       screen.getByRole("textbox", { name: "Search text columns" })
     ).toBeInTheDocument();
   });
 
   it("renders entity key chip", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(screen.getByText("contacts")).toBeInTheDocument();
   });
 
   it("renders entity metadata when provided", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         connectorInstanceName="My CSV"
         recordCount={150}
@@ -182,6 +187,7 @@ describe("EntityDetailViewUI", () => {
   it("badges an entity an agent session created", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={{ ...stubEntity, sourcePortalId: "portal-1" }}
       />
     );
@@ -189,14 +195,16 @@ describe("EntityDetailViewUI", () => {
   });
 
   it("doesn't badge an entity made by hand", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(
       screen.queryByText("Created in a portal session")
     ).not.toBeInTheDocument();
   });
 
   it("never renders a Sync button (entity-level sync was removed; sync now happens at the connector instance level)", () => {
-    render(<EntityDetailViewUI entity={stubEntity} isWriteEnabled={true} />);
+    render(
+      <EntityDetailViewUI zone={NY} entity={stubEntity} isWriteEnabled={true} />
+    );
     expect(
       screen.queryByRole("button", { name: /^sync/i })
     ).not.toBeInTheDocument();
@@ -205,7 +213,7 @@ describe("EntityDetailViewUI", () => {
   // #794: opening a record is navigation, so it's a link a keyboard reaches.
   it("links each record row to its record page", () => {
     mockRecordsList.mockReturnValue(stubRecordsList);
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     const table = screen.getByRole("table", { name: "Records" });
     const hrefs = within(table)
       .getAllByRole("link")
@@ -214,7 +222,7 @@ describe("EntityDetailViewUI", () => {
   });
 
   it("does not render any warning banners when no bidirectionalFieldMappings are provided", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -228,6 +236,7 @@ describe("EntityDetailViewUI", () => {
     });
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         bidirectionalFieldMappings={[
           { id: "fm-1", sourceField: "related_contacts" },
@@ -244,6 +253,7 @@ describe("EntityDetailViewUI", () => {
     });
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         bidirectionalFieldMappings={[{ id: "fm-1", sourceField: "tags" }]}
       />
@@ -255,6 +265,7 @@ describe("EntityDetailViewUI", () => {
   it("appends the tags row it's given to its metadata list", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         tagsItem={{ label: "Tags", value: <span>Important</span> }}
       />
@@ -264,7 +275,7 @@ describe("EntityDetailViewUI", () => {
   });
 
   it("renders no tags row when none is given", () => {
-    render(<EntityDetailViewUI entity={stubEntity} />);
+    render(<EntityDetailViewUI zone={NY} entity={stubEntity} />);
     expect(screen.queryByText("Tags")).not.toBeInTheDocument();
   });
 
@@ -276,14 +287,24 @@ describe("EntityDetailViewUI", () => {
 
   it("shows a read-only entity without Edit or Delete", () => {
     render(
-      <EntityDetailViewUI entity={readOnlyEntity} isWriteEnabled={true} />
+      <EntityDetailViewUI
+        zone={NY}
+        entity={readOnlyEntity}
+        isWriteEnabled={true}
+      />
     );
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More actions" })).toBeNull();
   });
 
   it("keeps entity Delete when the connector's writes are off (the route doesn't check the flag)", async () => {
-    render(<EntityDetailViewUI entity={stubEntity} isWriteEnabled={false} />);
+    render(
+      <EntityDetailViewUI
+        zone={NY}
+        entity={stubEntity}
+        isWriteEnabled={false}
+      />
+    );
     const edit = screen.getByRole("button", { name: "Edit" });
     expect(edit).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -303,6 +324,7 @@ describe("EntityDetailViewUI", () => {
     mockRecordsList.mockReturnValue(stubRecordsList);
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         bidirectionalFieldMappings={[{ id: "fm-1", sourceField: "tags" }]}
       />
@@ -328,6 +350,7 @@ describe("EntityDetailViewUI — New Record button", () => {
   it("shows New Record button when isWriteEnabled and columns exist", async () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         isWriteEnabled={true}
         onOpenCreateRecordDialog={jest.fn()}
@@ -344,6 +367,7 @@ describe("EntityDetailViewUI — New Record button", () => {
   it("disables New Record, naming the reason, when the connector's writes are off", async () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         isWriteEnabled={false}
         onOpenCreateRecordDialog={jest.fn()}
@@ -367,6 +391,7 @@ describe("EntityDetailViewUI — New Record button", () => {
   it("hides New Record without write on the entity (#829)", async () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={{
           ...stubEntity,
           capabilities: { read: true, write: false, delete: false },
@@ -389,6 +414,7 @@ describe("EntityDetailViewUI — New Record button", () => {
     mockRecordsList.mockReturnValue(emptyRecordsList);
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         isWriteEnabled={true}
         onOpenCreateRecordDialog={jest.fn()}
@@ -406,6 +432,7 @@ describe("EntityDetailViewUI — New Record button", () => {
     const onOpen = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         isWriteEnabled={true}
         onOpenCreateRecordDialog={onOpen}
@@ -423,6 +450,7 @@ describe("EntityDetailViewUI — New Record button", () => {
   it("renders CreateEntityRecordDialog when createRecordDialogOpen is true", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         isWriteEnabled={true}
         onOpenCreateRecordDialog={jest.fn()}
@@ -491,6 +519,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
     const onOpen = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         onOpenClearRecordsDialog={onOpen}
@@ -504,6 +533,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
   it("disables the action while a job locks the entity (case 28)", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         runningJobs={[
@@ -526,6 +556,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
   it("#769: a revalidation on the entity disables it, saying it runs on this entity", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         runningJobs={[
@@ -553,6 +584,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
   it("disables the action when the instance lacks write capability (case 29)", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         isWriteEnabled={false}
@@ -565,6 +597,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
     const onClear = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         clearRecordsDialogOpen={true}
@@ -580,6 +613,7 @@ describe("EntityDetailViewUI — Delete records (#453)", () => {
   it("keeps the dialog open with FormAlert on a server error (case 31)", () => {
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         {...clearProps}
         clearRecordsDialogOpen={true}
@@ -607,6 +641,7 @@ describe("EntityDetailViewUI — Create view (#1368)", () => {
     const onOpenCreateView = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         createViewGate={{ kind: "allow" }}
         onOpenCreateView={onOpenCreateView}
@@ -631,6 +666,7 @@ describe("EntityDetailViewUI — Pin (#1389)", () => {
     const onPin = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         pinGate={{ kind: "allow" }}
         onPin={onPin}
@@ -647,6 +683,7 @@ describe("EntityDetailViewUI — Pin (#1389)", () => {
     const onPin = jest.fn();
     render(
       <EntityDetailViewUI
+        zone={NY}
         entity={stubEntity}
         pinGate={{ kind: "allow" }}
         onPin={onPin}
@@ -687,13 +724,16 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
     screen.getByRole("checkbox", { name: /Select record Jane/ });
 
   it("offers no selection without the bulk handler, or without write on the entity", () => {
-    const { unmount } = render(<EntityDetailViewUI entity={stubEntity} />);
+    const { unmount } = render(
+      <EntityDetailViewUI zone={NY} entity={stubEntity} />
+    );
     expect(
       screen.queryByRole("checkbox", { name: /Select record/ })
     ).toBeNull();
     unmount();
     render(
       <EntityDetailViewUI
+        zone={NY}
         {...bulkProps()}
         entity={{
           ...stubEntity,
@@ -708,7 +748,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
 
   it("deletes the selected records: confirm with the count, send the ids, clear the selection", async () => {
     const props = bulkProps();
-    render(<EntityDetailViewUI {...props} />);
+    render(<EntityDetailViewUI zone={NY} {...props} />);
     await userEvent.click(rowBox());
     expect(screen.getAllByText("1 selected").length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
@@ -736,7 +776,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
   it("all matching sends the list's filter and asks for the entity's name", async () => {
     mockRecordsList.mockReturnValue(manyRecords);
     const props = bulkProps();
-    render(<EntityDetailViewUI {...props} />);
+    render(<EntityDetailViewUI zone={NY} {...props} />);
     await userEvent.click(rowBox());
     await userEvent.click(
       screen.getByRole("button", { name: "Select all 30 matching" })
@@ -760,7 +800,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
 
   it("edit sends the fields set", async () => {
     const props = bulkProps();
-    render(<EntityDetailViewUI {...props} />);
+    render(<EntityDetailViewUI zone={NY} {...props} />);
     await userEvent.click(rowBox());
     await userEvent.click(screen.getByRole("button", { name: "Edit fields" }));
     const dialog = await screen.findByRole("dialog");
@@ -783,7 +823,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
 
   it("disables the actions, naming the reason, when the connector's writes are off or a job runs", async () => {
     const { unmount } = render(
-      <EntityDetailViewUI {...bulkProps({ isWriteEnabled: false })} />
+      <EntityDetailViewUI zone={NY} {...bulkProps({ isWriteEnabled: false })} />
     );
     await userEvent.click(rowBox());
     expect(screen.getByRole("button", { name: "Delete" })).toHaveAttribute(
@@ -793,6 +833,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
     unmount();
     render(
       <EntityDetailViewUI
+        zone={NY}
         {...bulkProps({
           runningJobs: [
             {
@@ -820,7 +861,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
         throw new Error("refused");
       }),
     });
-    const { rerender } = render(<EntityDetailViewUI {...props} />);
+    const { rerender } = render(<EntityDetailViewUI zone={NY} {...props} />);
     await userEvent.click(rowBox());
     await userEvent.click(screen.getByRole("button", { name: "Delete" }));
     await userEvent.click(
@@ -830,6 +871,7 @@ describe("EntityDetailViewUI — bulk actions (#1304)", () => {
     );
     rerender(
       <EntityDetailViewUI
+        zone={NY}
         {...props}
         bulkServerError={{
           message: "A job is running",

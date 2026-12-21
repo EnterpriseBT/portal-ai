@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 
+import type { DisplayZone } from "@portalai/core/utils";
+
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+
 // The pure UI does no fetching; the module also exports the container which
 // imports the SDK + dialogs (which import the SDK) — stub it.
 jest.unstable_mockModule("../api/sdk", () => ({
@@ -111,6 +115,7 @@ describe("CuratedViewDetailUI", () => {
   it("appends the tags row it's given to its metadata list", () => {
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         tagsItem={{
           label: "Tags",
@@ -126,6 +131,7 @@ describe("CuratedViewDetailUI", () => {
   it("renders the title action beside the heading", () => {
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         titleAction={<button type="button">Favorite it</button>}
       />
@@ -138,6 +144,7 @@ describe("CuratedViewDetailUI", () => {
   it("#645: marks a view created in a portal session", () => {
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{ ...view, sourcePortalId: "portal-1" }}
       />
@@ -147,7 +154,7 @@ describe("CuratedViewDetailUI", () => {
 
   // #794: a failed load is an error, announced as an alert, not an empty list.
   it("shows a failed records load as an alert, not as no results", () => {
-    render(<CuratedViewDetailUI {...baseProps} recordsError />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} recordsError />);
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Couldn't load this view's rows."
     );
@@ -155,14 +162,14 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("#645: shows no provenance chip on a view made on the page", () => {
-    render(<CuratedViewDetailUI {...baseProps} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} />);
     expect(
       screen.queryByText("Created in a portal session")
     ).not.toBeInTheDocument();
   });
 
   it("renders the records table with data columns (excluding internal keys)", () => {
-    render(<CuratedViewDetailUI {...baseProps} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} />);
     expect(screen.getByText("Acme")).toBeInTheDocument();
     expect(screen.getByText("Globex")).toBeInTheDocument();
     // Internal identifier keys are not rendered as columns.
@@ -171,7 +178,7 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("#678: headers are field-mapping keys with a label · type caption, distinct for a shared definition", () => {
-    render(<CuratedViewDetailUI {...baseProps} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} />);
     for (const h of ["name", "region", "tags", "alias"]) {
       expect(screen.getByText(h)).toBeInTheDocument();
     }
@@ -182,7 +189,7 @@ describe("CuratedViewDetailUI", () => {
 
   it("#678: a json column isn't sortable; a string column is", () => {
     const onSort = jest.fn();
-    render(<CuratedViewDetailUI {...baseProps} onSort={onSort} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} onSort={onSort} />);
     fireEvent.click(screen.getByText("tags"));
     expect(onSort).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("region"));
@@ -190,7 +197,7 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("#678: the column picker lists exactly the view's columns (no validity column)", async () => {
-    render(<CuratedViewDetailUI {...baseProps} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} />);
     fireEvent.click(screen.getByRole("button", { name: "Configure columns" }));
     const handles = await screen.findAllByLabelText(/^Drag to reorder /);
     expect(
@@ -218,13 +225,14 @@ describe("CuratedViewDetailUI", () => {
     localStorage.setItem(key, JSON.stringify(saved));
     const { rerender } = render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         columns={[]}
         records={[]}
         recordsLoading
       />
     );
-    rerender(<CuratedViewDetailUI {...baseProps} />);
+    rerender(<CuratedViewDetailUI zone={NY} {...baseProps} />);
 
     expect(screen.getByText("name")).toBeInTheDocument();
     expect(screen.queryByText("region")).not.toBeInTheDocument();
@@ -233,12 +241,15 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("#678: the Row filter metadata still reads Filtered / All rows", () => {
-    const { unmount } = render(<CuratedViewDetailUI {...baseProps} />);
+    const { unmount } = render(
+      <CuratedViewDetailUI zone={NY} {...baseProps} />
+    );
     expect(screen.getByText("All rows")).toBeInTheDocument();
     unmount();
     // #680: a reader without write gets filter: null and filtered: true.
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{ ...view, filter: null, filtered: true }}
       />
@@ -249,6 +260,7 @@ describe("CuratedViewDetailUI", () => {
   it("#680: Columns reads `projected`: the reader's count, never 'All columns' for a projected view", () => {
     const { unmount } = render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{ ...view, projected: true, fieldMappingIds: ["fm-1", "fm-2"] }}
       />
@@ -258,6 +270,7 @@ describe("CuratedViewDetailUI", () => {
     // A projected view whose columns the reader can't read any of.
     const second = render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{ ...view, projected: true, fieldMappingIds: [] }}
       />
@@ -267,6 +280,7 @@ describe("CuratedViewDetailUI", () => {
     second.unmount();
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{ ...view, projected: false, fieldMappingIds: [] }}
       />
@@ -275,7 +289,7 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("#688: shows Edit, and Delete in the menu, with write and delete", () => {
-    render(<CuratedViewDetailUI {...baseProps} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} />);
     expect(screen.getByRole("button", { name: /edit/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     expect(
@@ -286,6 +300,7 @@ describe("CuratedViewDetailUI", () => {
   it("#688: a read-only view shows neither Edit nor Delete, so the editor is unreachable", () => {
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{
           ...view,
@@ -309,6 +324,7 @@ describe("CuratedViewDetailUI", () => {
   it("#688: write without delete shows Edit only", () => {
     render(
       <CuratedViewDetailUI
+        zone={NY}
         {...baseProps}
         view={{
           ...view,
@@ -328,7 +344,7 @@ describe("CuratedViewDetailUI", () => {
   });
 
   it("renders an empty state when there are no rows", () => {
-    render(<CuratedViewDetailUI {...baseProps} records={[]} />);
+    render(<CuratedViewDetailUI zone={NY} {...baseProps} records={[]} />);
     expect(screen.getByText("No rows")).toBeInTheDocument();
   });
 
@@ -340,6 +356,7 @@ describe("CuratedViewDetailUI", () => {
       const onPin = jest.fn();
       render(
         <CuratedViewDetailUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "allow" }}
           onPin={onPin}
@@ -356,6 +373,7 @@ describe("CuratedViewDetailUI", () => {
       const onPin = jest.fn();
       render(
         <CuratedViewDetailUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "disable", reason: "Needs pin create" }}
           onPin={onPin}
@@ -372,6 +390,7 @@ describe("CuratedViewDetailUI", () => {
     it("reads as pinning while the pin is created", () => {
       render(
         <CuratedViewDetailUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "allow" }}
           onPin={jest.fn()}
@@ -387,6 +406,7 @@ describe("CuratedViewDetailUI", () => {
     it("leaves Pin out when the caller can't have it", () => {
       render(
         <CuratedViewDetailUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "hide" }}
           onPin={jest.fn()}

@@ -27,6 +27,7 @@ const meta = {
   title: "Components/EntityRecordMetadata",
   component: EntityRecordMetadata,
   parameters: { layout: "padded" },
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   tags: ["autodocs"],
 } satisfies Meta<typeof EntityRecordMetadata>;
 

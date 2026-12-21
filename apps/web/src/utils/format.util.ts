@@ -1,19 +1,15 @@
 import type { ColumnDataType } from "@portalai/core/models";
-import { DateFactory } from "@portalai/core/utils";
+import {
+  formatCalendarDate,
+  formatInstantWithZone,
+  resolveDisplayZone,
+  type DisplayZone,
+} from "@portalai/core/utils";
 
-const dates = new DateFactory("UTC");
+/** A datetime formatted with no zone given is labelled UTC, never local. */
+const UTC_ZONE: DisplayZone = resolveDisplayZone("UTC");
 
 // ── Options ─────────────────────────────────────────────────────────
-
-export interface DateFormatOptions {
-  /** date-fns format string (default: `"yyyy-MM-dd"`). */
-  format?: string;
-}
-
-export interface DatetimeFormatOptions {
-  /** date-fns format string (default: `"yyyy-MM-dd HH:mm:ss"`). */
-  format?: string;
-}
 
 export interface BooleanFormatOptions {
   /** Label for truthy values (default: `"Yes"`). */
@@ -23,8 +19,8 @@ export interface BooleanFormatOptions {
 }
 
 export interface FormatOptions {
-  date?: DateFormatOptions;
-  datetime?: DatetimeFormatOptions;
+  /** The zone a `datetime` shows in (#1407); labelled UTC when omitted. */
+  zone?: DisplayZone;
   boolean?: BooleanFormatOptions;
 }
 
@@ -33,7 +29,9 @@ export interface FormatOptions {
 /**
  * Provides static formatting methods for each column data type.
  *
- * Uses {@link DateFactory} for timezone-aware date/datetime formatting.
+ * Dates and times follow the app's one rule (#1407, `date-display.util`
+ * in core): a `date` is a calendar day shown as written, a `datetime` an
+ * instant shown in the caller's zone, with the zone.
  *
  * Use {@link Formatter.format} for type-dispatched formatting,
  * or call individual methods directly (e.g. {@link Formatter.number}).
@@ -43,8 +41,8 @@ export class Formatter {
    * Null-safe entry point — returns a dash for null/undefined values,
    * otherwise delegates to the type-specific static method.
    *
-   * When `canonicalFormat` is provided, it overrides the default format
-   * for date/datetime types and applies display formatting for numbers.
+   * A `canonicalFormat` applies display formatting to numbers. It doesn't
+   * change how a date or datetime shows: there it governs parsing (#1407).
    */
   static format(
     value: unknown,
@@ -55,12 +53,9 @@ export class Formatter {
     const cf = options?.canonicalFormat;
     switch (type) {
       case "date":
-        return Formatter.date(value, cf ? { format: cf } : options?.date);
+        return Formatter.date(value);
       case "datetime":
-        return Formatter.datetime(
-          value,
-          cf ? { format: cf } : options?.datetime
-        );
+        return Formatter.datetime(value, options?.zone ?? UTC_ZONE);
       case "boolean":
         return Formatter.boolean(value, options?.boolean);
       case "number":
@@ -113,22 +108,20 @@ export class Formatter {
     return value ? trueLabel : falseLabel;
   }
 
-  static date(value: unknown, options?: DateFormatOptions): string {
-    try {
-      const fmt = options?.format ?? "yyyy-MM-dd";
-      return dates.format(value as string | number, fmt);
-    } catch {
-      return String(value);
-    }
+  /** A calendar date, "15 Jun 2025", never moved through a zone. */
+  static date(value: unknown): string {
+    return (
+      (typeof value === "string" && formatCalendarDate(value)) || String(value)
+    );
   }
 
-  static datetime(value: unknown, options?: DatetimeFormatOptions): string {
-    try {
-      const fmt = options?.format ?? "yyyy-MM-dd HH:mm:ss";
-      return dates.format(value as string | number, fmt);
-    } catch {
-      return String(value);
-    }
+  /** An instant in `zone`, with the zone: "15 Jun 2025, 14:30 EDT". */
+  static datetime(value: unknown, zone: DisplayZone = UTC_ZONE): string {
+    return (
+      ((typeof value === "string" || typeof value === "number") &&
+        formatInstantWithZone(value, zone)) ||
+      String(value)
+    );
   }
 
   static enum(value: unknown): string {

@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useMemo } from "react";
 
 import type { ConnectorEntity, EntityRecord } from "@portalai/core/models";
+import type { DisplayZone } from "@portalai/core/utils";
 import type {
   ResolvedColumn,
   ConnectorEntityGetResponsePayload,
@@ -39,6 +40,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import type { ServerError } from "../utils/api.util";
 import DataResult from "../components/DataResult.component";
 import { DeleteEntityRecordDialog } from "../components/DeleteEntityRecordDialog.component";
@@ -238,6 +240,8 @@ export interface EntityRecordDetailViewUIProps {
   /** The record, with the caller's `capabilities` on it (#689). */
   record: EntityRecordGetResponsePayload["record"];
   columns: ResolvedColumn[];
+  /** The zone the record's times show in (#1407). */
+  zone: DisplayZone;
   groups?: EntityGroup[];
   isWriteEnabled?: boolean;
   /** #1276: the install offers the connector's type. Omitted = yes. */
@@ -270,6 +274,7 @@ export const EntityRecordDetailViewUI: React.FC<
   entity,
   record,
   columns,
+  zone,
   groups = [],
   isWriteEnabled,
   isTypeActive = true,
@@ -356,7 +361,7 @@ export const EntityRecordDetailViewUI: React.FC<
           {/* Metadata */}
           <PageGridItem>
             <PageSection title="Metadata" variant="outlined">
-              <EntityRecordMetadata record={record} />
+              <EntityRecordMetadata record={record} zone={zone} />
               {groups.length > 0 && (
                 <MetadataList
                   data-testid="entity-groups-metadata"
@@ -403,6 +408,7 @@ export const EntityRecordDetailViewUI: React.FC<
                   label: col.normalizedKey,
                   value: (
                     <EntityRecordFieldValue
+                      zone={zone}
                       value={record.normalizedData[col.normalizedKey]}
                       type={col.type}
                       canonicalFormat={col.canonicalFormat}
@@ -465,6 +471,7 @@ export const EntityRecordDetailView: React.FC<EntityRecordDetailViewProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
 
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -545,6 +552,7 @@ export const EntityRecordDetailView: React.FC<EntityRecordDetailViewProps> = ({
         record: EntityRecordGetResponsePayload;
       }) => (
         <EntityRecordDetailViewUI
+          zone={zone}
           entity={entityPayload.connectorEntity}
           record={recordPayload.record}
           columns={recordPayload.columns}

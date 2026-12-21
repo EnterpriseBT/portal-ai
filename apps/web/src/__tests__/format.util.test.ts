@@ -1,4 +1,8 @@
+import type { DisplayZone } from "@portalai/core/utils";
+
 import { Formatter } from "../utils/format.util";
+
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 describe("Formatter", () => {
   // ── format (dispatch) ───────────────────────────────────────────
@@ -25,16 +29,8 @@ describe("Formatter", () => {
       ).toBe("Active");
 
       expect(
-        Formatter.format("2025-06-15", "date", {
-          date: { format: "dd/MM/yyyy" },
-        })
-      ).toBe("15/06/2025");
-
-      expect(
-        Formatter.format("2025-06-15T10:30:00Z", "datetime", {
-          datetime: { format: "HH:mm" },
-        })
-      ).toBe("10:30");
+        Formatter.format("2025-06-15T10:30:00Z", "datetime", { zone: NY })
+      ).toBe("15 Jun 2025, 06:30 EDT");
     });
   });
 
@@ -93,28 +89,15 @@ describe("Formatter", () => {
     });
   });
 
-  // ── date ────────────────────────────────────────────────────────
+  // ── date (#1407: a calendar date, shown as written) ──────────
 
   describe("date", () => {
-    it("formats as yyyy-MM-dd by default", () => {
-      expect(Formatter.date("2025-06-15")).toBe("2025-06-15");
+    it("formats a calendar date in the app's format", () => {
+      expect(Formatter.date("2025-06-15")).toBe("15 Jun 2025");
     });
 
-    it("formats a timestamp as yyyy-MM-dd", () => {
-      const ts = 1718409600000;
-      expect(Formatter.date(ts)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    });
-
-    it("accepts a custom format string", () => {
-      expect(Formatter.date("2025-06-15", { format: "dd/MM/yyyy" })).toBe(
-        "15/06/2025"
-      );
-    });
-
-    it("accepts a short format", () => {
-      expect(Formatter.date("2025-06-15", { format: "MMM d, yyyy" })).toBe(
-        "Jun 15, 2025"
-      );
+    it("never moves the day through a zone", () => {
+      expect(Formatter.date("2025-01-01T00:00:00-10:00")).toBe("01 Jan 2025");
     });
 
     it("returns raw value for invalid date", () => {
@@ -122,30 +105,29 @@ describe("Formatter", () => {
     });
   });
 
-  // ── datetime ────────────────────────────────────────────────────
+  // ── datetime (#1407: an instant, in a zone, labelled) ───────────
 
   describe("datetime", () => {
-    it("formats as yyyy-MM-dd HH:mm:ss by default", () => {
-      const result = Formatter.datetime("2025-06-15T10:30:00Z");
-      expect(result).toBe("2025-06-15 10:30:00");
+    it("formats an instant in the given zone, with the zone", () => {
+      expect(Formatter.datetime("2025-12-15T19:30:00Z", NY)).toBe(
+        "15 Dec 2025, 14:30 EST"
+      );
     });
 
-    it("accepts a custom format string", () => {
-      expect(
-        Formatter.datetime("2025-06-15T10:30:00Z", {
-          format: "dd MMM yyyy, HH:mm",
-        })
-      ).toBe("15 Jun 2025, 10:30");
+    it("formats epoch milliseconds (a record's created time)", () => {
+      expect(Formatter.datetime(Date.parse("2025-12-15T19:30:00Z"), NY)).toBe(
+        "15 Dec 2025, 14:30 EST"
+      );
     });
 
-    it("accepts a time-only format", () => {
-      expect(
-        Formatter.datetime("2025-06-15T10:30:00Z", { format: "HH:mm" })
-      ).toBe("10:30");
+    it("labels UTC when no zone is given, never a silent local time", () => {
+      expect(Formatter.format("2025-06-15T10:30:00Z", "datetime")).toBe(
+        "15 Jun 2025, 10:30 UTC"
+      );
     });
 
     it("returns raw value for invalid datetime", () => {
-      expect(Formatter.datetime("nope")).toBe("nope");
+      expect(Formatter.datetime("nope", NY)).toBe("nope");
     });
   });
 
@@ -196,20 +178,22 @@ describe("Formatter", () => {
   // ── canonicalFormat support ────────────────────────────────────
 
   describe("format with canonicalFormat", () => {
-    it("applies canonicalFormat to date type (overrides default)", () => {
+    // #1407: a column's canonicalFormat governs parsing, not display.
+    it("ignores canonicalFormat for a date", () => {
       expect(
         Formatter.format("2025-06-15", "date", {
           canonicalFormat: "dd/MM/yyyy",
         })
-      ).toBe("15/06/2025");
+      ).toBe("15 Jun 2025");
     });
 
-    it("applies canonicalFormat to datetime type", () => {
+    it("ignores canonicalFormat for a datetime", () => {
       expect(
         Formatter.format("2025-06-15T10:30:00Z", "datetime", {
           canonicalFormat: "HH:mm",
+          zone: NY,
         })
-      ).toBe("10:30");
+      ).toBe("15 Jun 2025, 06:30 EDT");
     });
 
     it("applies canonicalFormat to number type with currency prefix", () => {
@@ -231,7 +215,7 @@ describe("Formatter", () => {
     it("ignores canonicalFormat when null", () => {
       expect(
         Formatter.format("2025-06-15", "date", { canonicalFormat: null })
-      ).toBe("2025-06-15");
+      ).toBe("15 Jun 2025");
     });
 
     it("ignores canonicalFormat for string type", () => {

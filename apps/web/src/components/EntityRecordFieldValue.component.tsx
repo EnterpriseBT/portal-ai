@@ -1,6 +1,8 @@
 import React from "react";
 
 import type { ColumnDataType } from "@portalai/core/models";
+import { CalendarDateText, DateTimeText } from "@portalai/core/ui";
+import type { DisplayZone } from "@portalai/core/utils";
 import Typography from "@mui/material/Typography";
 
 import { HighlightedCode } from "./HighlightedCode.component";
@@ -12,6 +14,8 @@ export interface EntityRecordFieldValueProps {
   value: unknown;
   type: ColumnDataType;
   canonicalFormat?: string | null;
+  /** The zone a `datetime` shows in, with its label (#1407). */
+  zone: DisplayZone;
   /**
    * Names a JSON value's code block while it scrolls (a focusable region
    * needs a name), e.g. "meta value". Distinct per page.
@@ -25,6 +29,7 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
   value,
   type,
   canonicalFormat,
+  zone,
   label = "Field value",
 }) => {
   if (value == null) {
@@ -58,9 +63,29 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
     );
   }
 
+  // #1407: a datetime shows in the viewer's zone with the zone; a date is
+  // a calendar day shown as written.
+  if (
+    type === "datetime" &&
+    (typeof value === "string" || typeof value === "number")
+  ) {
+    return (
+      <Typography variant="body2">
+        <DateTimeText value={value} zone={zone} />
+      </Typography>
+    );
+  }
+  if (type === "date" && typeof value === "string") {
+    return (
+      <Typography variant="body2">
+        <CalendarDateText value={value} />
+      </Typography>
+    );
+  }
+
   return (
     <Typography variant="body2">
-      {Formatter.format(value, type, { canonicalFormat })}
+      {Formatter.format(value, type, { canonicalFormat, zone })}
     </Typography>
   );
 };
