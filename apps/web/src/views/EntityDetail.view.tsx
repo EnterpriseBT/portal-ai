@@ -619,6 +619,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
           onCloseCreateRecordDialog &&
           onCreateRecord && (
             <CreateEntityRecordDialog
+              zone={zone}
               open={!!createRecordDialogOpen}
               onClose={onCloseCreateRecordDialog}
               columns={columnDefs}
@@ -664,6 +665,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
               onClose={() => openBulkDialog(null)}
             />
             <BulkEditRecordsDialog
+              zone={zone}
               open={bulkDialog === "edit"}
               columns={columnDefs}
               count={bulkCount}

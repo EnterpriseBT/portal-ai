@@ -13,6 +13,7 @@ import {
   Stack,
   Typography,
 } from "@portalai/core/ui";
+import type { DisplayZone } from "@portalai/core/utils";
 
 import { DynamicRecordField } from "./DynamicRecordField.component";
 import { FormAlert } from "./FormAlert.component";
@@ -28,6 +29,8 @@ import {
 export interface BulkEditRecordsDialogProps {
   open: boolean;
   columns: ResolvedColumn[];
+  /** The zone a date and time is entered in (#1407). */
+  zone: DisplayZone;
   /** Records the edit applies to. */
   count: number;
   isPending: boolean;
@@ -83,6 +86,7 @@ export function bulkEditWarning(
 export const BulkEditRecordsDialog: React.FC<BulkEditRecordsDialogProps> = ({
   open,
   columns,
+  zone,
   count,
   isPending,
   serverError,
@@ -237,6 +241,7 @@ export const BulkEditRecordsDialog: React.FC<BulkEditRecordsDialogProps> = ({
               />
               {isSet && (
                 <DynamicRecordField
+                  zone={zone}
                   column={col}
                   value={values[col.normalizedKey]}
                   onChange={handleChange}

@@ -10,6 +10,7 @@ import {
 } from "@mui/material";
 import { DateField, DateTimeField } from "@portalai/core/ui";
 import type { ResolvedColumn } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
 
 import { CodeFieldUI } from "./CodeField.component";
 import { geoJsonGeometryError } from "../utils/record-field-serialization.util";
@@ -20,6 +21,8 @@ import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 export interface DynamicRecordFieldProps {
   column: ResolvedColumn;
   value: unknown;
+  /** The zone a date and time is entered in (#1407). */
+  zone: DisplayZone;
   onChange: (key: string, value: unknown) => void;
   /** Field-level error message (from validation). */
   error?: string;
@@ -53,6 +56,7 @@ const GEOMETRY_HELPER_TEXT =
 export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
   column,
   value,
+  zone,
   onChange,
   error,
   touched,
@@ -206,6 +210,7 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
       return (
         <DateTimeField
           label={column.label}
+          timeZone={zone}
           value={String(value ?? "")}
           onChange={(next) => onChange(column.normalizedKey, next)}
           onBlur={blurUnlessDialogControl(() => onBlur?.())}

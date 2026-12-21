@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 
 import type { ResolvedColumn } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // Mock react-markdown and remark-gfm so jsdom doesn't choke on ESM
 jest.unstable_mockModule("react-markdown", () => ({
@@ -99,7 +103,7 @@ beforeEach(() => {
 
 describe("EditEntityRecordDialog — rendering", () => {
   it("renders dialog title and fields when open={true}", () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     expect(screen.getByText("Edit Record")).toBeInTheDocument();
     expect(screen.getByLabelText(/Name/)).toBeInTheDocument();
     expect(screen.getByLabelText("Age")).toBeInTheDocument();
@@ -108,13 +112,14 @@ describe("EditEntityRecordDialog — rendering", () => {
   });
 
   it("has no axe violations when open (#793)", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     await expectNoAxeViolations(await screen.findByRole("dialog"));
   });
 
   it("has no axe violations with a server error (#793)", async () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         serverError={{ message: "Something went wrong", code: "TEST_ERROR" }}
       />
@@ -124,12 +129,12 @@ describe("EditEntityRecordDialog — rendering", () => {
   });
 
   it("does not render when open={false}", () => {
-    render(<EditEntityRecordDialog {...defaultProps} open={false} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} open={false} />);
     expect(screen.queryByText("Edit Record")).not.toBeInTheDocument();
   });
 
   it("renders type-appropriate inputs", () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     // boolean → checkbox
     expect(screen.getByRole("checkbox")).toBeInTheDocument();
     // number → type=number
@@ -139,14 +144,14 @@ describe("EditEntityRecordDialog — rendering", () => {
   });
 
   it("deserializes existing json to pretty-printed string", () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     expect(screen.getByLabelText("Metadata")).toHaveValue(
       '{\n  "key": "val"\n}'
     );
   });
 
   it("deserializes existing number to string", () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     expect(screen.getByLabelText("Age")).toHaveValue(25);
   });
 });
@@ -155,7 +160,7 @@ describe("EditEntityRecordDialog — rendering", () => {
 
 describe("EditEntityRecordDialog — submission", () => {
   it("calls onSubmit with updated normalizedData on Save click", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const nameField = screen.getByLabelText(/Name/);
     await userEvent.clear(nameField);
     await userEvent.type(nameField, "Bob");
@@ -166,7 +171,7 @@ describe("EditEntityRecordDialog — submission", () => {
   });
 
   it("calls onSubmit on Enter key (form submit)", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const nameField = screen.getByLabelText(/Name/);
     await userEvent.clear(nameField);
     await userEvent.type(nameField, "Charlie");
@@ -175,14 +180,14 @@ describe("EditEntityRecordDialog — submission", () => {
   });
 
   it("calls onClose without onSubmit when no changes made", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     await userEvent.click(screen.getByText("Save"));
     expect(defaultProps.onSubmit).not.toHaveBeenCalled();
     expect(defaultProps.onClose).toHaveBeenCalled();
   });
 
   it("does not call onSubmit when JSON field is invalid", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const metaField = screen.getByLabelText("Metadata");
     await userEvent.clear(metaField);
     fireEvent.change(metaField, { target: { value: "{bad" } });
@@ -226,6 +231,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
   it("leaves unreadable fields out of the patch when another field changes", async () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         columns={unreadableColumns}
         normalizedData={unreadable}
@@ -240,7 +246,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
   });
 
   it("sends a cleared field as null", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     await settled();
     await userEvent.clear(screen.getByLabelText("Age"));
     await userEvent.click(screen.getByText("Save"));
@@ -258,6 +264,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
     ];
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         columns={withDefault}
         normalizedData={{ notes: "" }}
@@ -272,7 +279,7 @@ describe("EditEntityRecordDialog — sends only changed fields (#1408)", () => {
   });
 
   it("doesn't count a reformatted but equal value as a change", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     await settled();
     const age = screen.getByLabelText("Age");
     await userEvent.clear(age);
@@ -329,6 +336,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
   const renderDialog = () =>
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         columns={cols}
         normalizedData={data}
@@ -386,6 +394,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
     const renderOptional = () =>
       render(
         <EditEntityRecordDialog
+          zone={NY}
           {...defaultProps}
           columns={optionalCols}
           normalizedData={data}
@@ -525,6 +534,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
   it("shows no hint for a field without an error or with a value", async () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         validationErrors={[{ field: "age", error: "Expected a number" }]}
       />
@@ -541,7 +551,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
 
 describe("EditEntityRecordDialog — cancel", () => {
   it("calls onClose on Cancel click", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     await userEvent.click(screen.getByText("Cancel"));
     expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
   });
@@ -551,7 +561,9 @@ describe("EditEntityRecordDialog — cancel", () => {
 
 describe("EditEntityRecordDialog — loading", () => {
   it("shows Saving... and disables buttons when isPending", () => {
-    render(<EditEntityRecordDialog {...defaultProps} isPending={true} />);
+    render(
+      <EditEntityRecordDialog zone={NY} {...defaultProps} isPending={true} />
+    );
     expect(screen.getByText("Saving...")).toBeInTheDocument();
     expect(screen.getByText("Saving...")).toHaveAttribute(
       "aria-disabled",
@@ -567,6 +579,7 @@ describe("EditEntityRecordDialog — server errors", () => {
   it("renders FormAlert when serverError is provided", () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         serverError={{
           message: "Server exploded",
@@ -579,7 +592,9 @@ describe("EditEntityRecordDialog — server errors", () => {
   });
 
   it("does not render FormAlert when serverError is null", () => {
-    render(<EditEntityRecordDialog {...defaultProps} serverError={null} />);
+    render(
+      <EditEntityRecordDialog zone={NY} {...defaultProps} serverError={null} />
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
@@ -588,7 +603,7 @@ describe("EditEntityRecordDialog — server errors", () => {
 
 describe("EditEntityRecordDialog — field validation", () => {
   it("shows required error when clearing a required field and submitting", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const nameField = screen.getByLabelText(/Name/);
     await userEvent.clear(nameField);
     await userEvent.click(screen.getByText("Save"));
@@ -597,7 +612,7 @@ describe("EditEntityRecordDialog — field validation", () => {
   });
 
   it("shows JSON parse error for invalid JSON on submit", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const metaField = screen.getByLabelText("Metadata");
     await userEvent.clear(metaField);
     fireEvent.change(metaField, { target: { value: "{bad" } });
@@ -606,7 +621,7 @@ describe("EditEntityRecordDialog — field validation", () => {
   });
 
   it("sets aria-invalid=true on invalid fields", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const nameField = screen.getByLabelText(/Name/);
     await userEvent.clear(nameField);
     await userEvent.click(screen.getByText("Save"));
@@ -615,7 +630,7 @@ describe("EditEntityRecordDialog — field validation", () => {
 
   // #789 smoke §9.4: the focus waits for the render that sets aria-invalid.
   it("focuses the first invalid field after a click on Save", async () => {
-    render(<EditEntityRecordDialog {...defaultProps} />);
+    render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
     const nameField = screen.getByLabelText(/Name/);
     // The open's auto-focus lands on Name first, so it can't pass this.
     await waitFor(() => expect(nameField).toHaveFocus());
@@ -659,13 +674,15 @@ describe("EditEntityRecordDialog — date fields (#1398)", () => {
   it("shows a stored date-time, and leaves it out when another field changes", async () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         columns={dateColumns}
         normalizedData={stored}
       />
     );
     expect(screen.getByRole("group", { name: /Seen/ })).toHaveTextContent(
-      /01\s*Feb\s*2025\s*14\s*:\s*30\s*UTC/
+      // #1407: a stored UTC instant shows in the viewer's zone.
+      /01\s*Feb\s*2025\s*09\s*:\s*30\s*EST/
     );
     const due = screen.getByRole("group", { name: /Due/ });
     await userEvent.click(within(due).getByRole("spinbutton", { name: "Day" }));
@@ -679,6 +696,7 @@ describe("EditEntityRecordDialog — date fields (#1398)", () => {
   it("closes only the calendar on Escape, never the dialog", async () => {
     render(
       <EditEntityRecordDialog
+        zone={NY}
         {...defaultProps}
         columns={dateColumns}
         normalizedData={stored}

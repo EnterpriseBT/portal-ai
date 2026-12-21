@@ -433,6 +433,7 @@ export const EntityRecordDetailViewUI: React.FC<
 
         {editDialogOpen !== undefined && onCloseEditDialog && onUpdate && (
           <EditEntityRecordDialog
+            zone={zone}
             open={!!editDialogOpen}
             onClose={onCloseEditDialog}
             columns={columns}

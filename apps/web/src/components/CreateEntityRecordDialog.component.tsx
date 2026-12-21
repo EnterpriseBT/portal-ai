@@ -5,6 +5,7 @@ import type {
   ResolvedColumn,
 } from "@portalai/core/contracts";
 import { GatedButton, Modal, pendingGate, Stack } from "@portalai/core/ui";
+import type { DisplayZone } from "@portalai/core/utils";
 
 import { DynamicRecordField } from "./DynamicRecordField.component";
 import { FormAlert } from "./FormAlert.component";
@@ -21,6 +22,8 @@ export interface CreateEntityRecordDialogProps {
   open: boolean;
   onClose: () => void;
   columns: ResolvedColumn[];
+  /** The zone a date and time is entered in (#1407). */
+  zone: DisplayZone;
   onSubmit: (body: EntityRecordCreateRequestBody) => void;
   isPending?: boolean;
   serverError?: ServerError | null;
@@ -28,11 +31,12 @@ export interface CreateEntityRecordDialogProps {
 
 const CreateForm: React.FC<{
   columns: ResolvedColumn[];
+  zone: DisplayZone;
   onSubmit: (body: EntityRecordCreateRequestBody) => void;
   onClose: () => void;
   isPending?: boolean;
   serverError?: ServerError | null;
-}> = ({ columns, onSubmit, onClose, isPending = false, serverError }) => {
+}> = ({ columns, zone, onSubmit, onClose, isPending = false, serverError }) => {
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     initializeRecordFields(columns)
   );
@@ -112,6 +116,7 @@ const CreateForm: React.FC<{
       <Stack spacing={2} sx={{ pt: 1 }}>
         {columns.map((col, i) => (
           <DynamicRecordField
+            zone={zone}
             key={col.normalizedKey}
             column={col}
             value={values[col.normalizedKey]}
@@ -131,13 +136,22 @@ const CreateForm: React.FC<{
 
 export const CreateEntityRecordDialog: React.FC<
   CreateEntityRecordDialogProps
-> = ({ open, onClose, columns, onSubmit, isPending = false, serverError }) => {
+> = ({
+  open,
+  onClose,
+  columns,
+  zone,
+  onSubmit,
+  isPending = false,
+  serverError,
+}) => {
   if (!open) return null;
 
   return (
     <CreateForm
       key="create-record"
       columns={columns}
+      zone={zone}
       onSubmit={onSubmit}
       onClose={onClose}
       isPending={isPending}

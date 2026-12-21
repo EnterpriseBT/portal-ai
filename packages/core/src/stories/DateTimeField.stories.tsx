@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 
 import { DateTimeField, type DateTimeFieldProps } from "../ui/DateTimeField";
 
-/** A date and time typed section by section or picked, as `YYYY-MM-DDTHH:mm`. */
+/** A date and time typed section by section or picked, reported with its zone's offset. */
 const Controlled = (args: DateTimeFieldProps) => {
   const [value, setValue] = useState(args.value);
   return (
@@ -25,7 +25,8 @@ const meta = {
   tags: ["autodocs"],
   args: {
     label: "Due",
-    value: "2025-01-08T14:30",
+    value: "2025-01-08T14:30:00-05:00",
+    timeZone: { timeZone: "America/New_York", fallback: false },
     onChange: () => {},
   },
   render: (args) => <Controlled {...args} />,
@@ -51,9 +52,14 @@ export const Error: Story = {
   },
 };
 
-/** A value read back from the API carries an offset; it shows in UTC. */
+/** A value read back from the API is a UTC instant; it shows in the field's zone. */
 export const StoredOffsetValue: Story = {
   args: { value: "2025-02-01T14:30:00.000+00:00" },
+};
+
+/** A zone the org hasn't set (or this browser doesn't know) shows as UTC. */
+export const FallbackZone: Story = {
+  args: { timeZone: { timeZone: "UTC", fallback: true } },
 };
 
 export const Disabled: Story = { args: { disabled: true } };

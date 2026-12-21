@@ -5,16 +5,22 @@ import { jest } from "@jest/globals";
 
 import { INVALID_DATE } from "../../ui/DateField";
 import { DateTimeField } from "../../ui/DateTimeField";
+import type { DisplayZone } from "../../utils/date-display.util";
 import { expectNoAxeViolations } from "../axe.util";
+
+const UTC: DisplayZone = { timeZone: "UTC", fallback: false };
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const sections = () =>
   screen.getAllByRole("spinbutton").map((s) => s.textContent);
 
 const Controlled = ({
   initial = "",
+  zone = UTC,
   onChange,
 }: {
   initial?: string;
+  zone?: DisplayZone;
   onChange: (value: string) => void;
 }) => {
   const [value, setValue] = useState(initial);
@@ -22,6 +28,7 @@ const Controlled = ({
     <DateTimeField
       label="Due"
       value={value}
+      timeZone={zone}
       onChange={(next) => {
         onChange(next);
         setValue(next);
@@ -36,6 +43,7 @@ describe("DateTimeField (#1398)", () => {
   it("shows its value by day, month, year, hours and minutes, with no axe violations", async () => {
     const { container } = render(
       <DateTimeField
+        timeZone={UTC}
         label="Due"
         value="2025-02-01T14:30"
         onChange={() => {}}
@@ -50,12 +58,12 @@ describe("DateTimeField (#1398)", () => {
     await expectNoAxeViolations(container);
   });
 
-  it("reports a typed date and time as YYYY-MM-DDTHH:mm", async () => {
+  it("reports a typed date and time with its offset", async () => {
     const onChange = jest.fn<(value: string) => void>();
     render(<Controlled onChange={onChange} />);
     await user.click(screen.getByRole("spinbutton", { name: "Day" }));
     await user.keyboard("15Mar20250905");
-    expect(onChange).toHaveBeenLastCalledWith("2025-03-15T09:05");
+    expect(onChange).toHaveBeenLastCalledWith("2025-03-15T09:05:00+00:00");
   });
 
   it("reports an incomplete entry as invalid and keeps what was typed", async () => {
@@ -74,7 +82,7 @@ describe("DateTimeField (#1398)", () => {
     const calendar = await screen.findByRole("grid");
     await expectNoAxeViolations(document.body);
     await user.click(within(calendar).getByRole("gridcell", { name: "14" }));
-    expect(onChange).toHaveBeenCalledWith("2025-02-14T09:30");
+    expect(onChange).toHaveBeenCalledWith("2025-02-14T09:30:00+00:00");
     // Axe over the open picker (calendar plus hour and minute lists) runs
     // under a second locally but passed 5s on a loaded CI runner: web's
     // budget, not a hang.
@@ -83,6 +91,7 @@ describe("DateTimeField (#1398)", () => {
   it("opens an empty field's calendar at its reference date", async () => {
     render(
       <DateTimeField
+        timeZone={UTC}
         label="Due"
         value=""
         onChange={() => {}}
@@ -105,6 +114,7 @@ describe("DateTimeField (#1398)", () => {
     const onChange = jest.fn<(value: string) => void>();
     render(
       <DateTimeField
+        timeZone={UTC}
         label="Due"
         value="2025-02-01T14:30:00.000+00:00"
         onChange={onChange}
@@ -116,19 +126,32 @@ describe("DateTimeField (#1398)", () => {
 
   it("follows a value set from outside", () => {
     const { rerender } = render(
-      <DateTimeField label="Due" value="2025-02-01T14:30" onChange={() => {}} />
+      <DateTimeField
+        timeZone={UTC}
+        label="Due"
+        value="2025-02-01T14:30"
+        onChange={() => {}}
+      />
     );
     rerender(
-      <DateTimeField label="Due" value="2026-07-09T08:15" onChange={() => {}} />
+      <DateTimeField
+        timeZone={UTC}
+        label="Due"
+        value="2026-07-09T08:15"
+        onChange={() => {}}
+      />
     );
     expect(sections()).toEqual(["09", "Jul", "2026", "08", "15"]);
-    rerender(<DateTimeField label="Due" value="" onChange={() => {}} />);
+    rerender(
+      <DateTimeField timeZone={UTC} label="Due" value="" onChange={() => {}} />
+    );
     expect(sections()).toEqual(["DD", "MMMM", "YYYY", "hh", "mm"]);
   });
 
   it("marks an error for assistive technology", async () => {
     const { container } = render(
       <DateTimeField
+        timeZone={UTC}
         label="Due"
         value={INVALID_DATE}
         onChange={() => {}}
@@ -147,6 +170,7 @@ describe("DateTimeField (#1398)", () => {
   it("can be named without a visible label, and can't open its calendar while disabled", () => {
     render(
       <DateTimeField
+        timeZone={UTC}
         aria-label="Maximum"
         value="2025-02-01T14:30"
         onChange={() => {}}
@@ -161,6 +185,7 @@ describe("DateTimeField (#1398)", () => {
     const ref = React.createRef<HTMLInputElement>();
     render(
       <DateTimeField
+        timeZone={UTC}
         label="Due"
         value="2025-02-01T14:30"
         onChange={() => {}}
@@ -180,6 +205,7 @@ describe("DateTimeField (#1398)", () => {
     render(
       <>
         <DateTimeField
+          timeZone={UTC}
           label="Due"
           value="03/01/2025 14:30"
           onChange={onChange}
@@ -200,7 +226,125 @@ describe("DateTimeField (#1398)", () => {
     // #1398 smoke: Date.UTC read a year before 100 as 19xx.
     ["0020-03-01T14:30", ["01", "Mar", "0020", "14", "30"]],
   ])("reads the stored form %s", (value, shown) => {
-    render(<DateTimeField label="Due" value={value} onChange={() => {}} />);
+    render(
+      <DateTimeField
+        timeZone={UTC}
+        label="Due"
+        value={value}
+        onChange={() => {}}
+      />
+    );
     expect(sections()).toEqual(shown);
+  });
+});
+
+describe("DateTimeField in a zone (#1407)", () => {
+  const user = userEvent.setup();
+
+  it("names its zone, by the date shown", () => {
+    const { rerender } = render(
+      <DateTimeField
+        label="Due"
+        value="2026-12-21T19:30:00Z"
+        timeZone={NY}
+        onChange={() => {}}
+      />
+    );
+    const group = () => screen.getByRole("group", { name: /Due/ });
+    expect(group()).toHaveTextContent(/14\s*:\s*30\s*EST/);
+    rerender(
+      <DateTimeField
+        label="Due"
+        value="2026-07-08T18:30:00Z"
+        timeZone={NY}
+        onChange={() => {}}
+      />
+    );
+    expect(group()).toHaveTextContent(/14\s*:\s*30\s*EDT/);
+  });
+
+  it("reports 14:30 typed in New York with New York's offset", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled zone={NY} onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("21Dec20261430");
+    expect(onChange).toHaveBeenLastCalledWith("2026-12-21T14:30:00-05:00");
+  });
+
+  it("settles its zone label to the typed date's once the field is left", async () => {
+    render(
+      <>
+        <Controlled zone={NY} onChange={() => {}} />
+        <button type="button">Next</button>
+      </>
+    );
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    await user.keyboard("08Jul20261430");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("group", { name: /Due/ })).toHaveTextContent(
+      /14\s*:\s*30\s*EDT/
+    );
+  });
+
+  it("shows a stored UTC instant in its zone, and reports nothing until edited", () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(
+      <DateTimeField
+        label="Due"
+        value="2026-12-21T19:30:00.000Z"
+        timeZone={NY}
+        onChange={onChange}
+      />
+    );
+    expect(sections()).toEqual(["21", "Dec", "2026", "14", "30"]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("reads a legacy value with no offset as UTC", () => {
+    render(
+      <DateTimeField
+        label="Due"
+        value="2026-12-21T19:30"
+        timeZone={NY}
+        onChange={() => {}}
+      />
+    );
+    expect(sections()).toEqual(["21", "Dec", "2026", "14", "30"]);
+  });
+
+  it("moves a time the zone skips forward, as its clocks do", async () => {
+    const onChange = jest.fn<(value: string) => void>();
+    render(<Controlled zone={NY} onChange={onChange} />);
+    await user.click(screen.getByRole("spinbutton", { name: "Day" }));
+    // 02:30 doesn't exist in New York on 8 March 2026.
+    await user.keyboard("08Mar20260230");
+    expect(onChange).toHaveBeenLastCalledWith("2026-03-08T03:30:00-04:00");
+  });
+
+  it("keeps a value it reported unchanged when shown again", () => {
+    const value = "2026-07-08T14:30:00-04:00";
+    const onChange = jest.fn<(value: string) => void>();
+    render(
+      <DateTimeField
+        label="Due"
+        value={value}
+        timeZone={NY}
+        onChange={onChange}
+      />
+    );
+    expect(sections()).toEqual(["08", "Jul", "2026", "14", "30"]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("has no axe violations in a zone", async () => {
+    const { container } = render(
+      <DateTimeField
+        label="Due"
+        value="2026-12-21T14:30:00-05:00"
+        timeZone={NY}
+        onChange={() => {}}
+      />
+    );
+    await expectNoAxeViolations(container);
   });
 });
