@@ -118,6 +118,21 @@ describe("Postgres timestamptz text", () => {
   });
 });
 
+describe("epoch milliseconds as text", () => {
+  it("reads a digits-only string as epoch ms, as the API sends bigint columns", () => {
+    expect(instantEpoch("1797827092085")).toBe(1797827092085);
+    expect(formatInstantWithZone("1700000000000", NY)).toBe(
+      "14 Nov 2023, 17:13 EST"
+    );
+  });
+
+  it("still refuses other zoneless text", () => {
+    expect(instantEpoch("2025-06-15T10:00")).toBeNull();
+    expect(instantEpoch("12.5")).toBeNull();
+    expect(instantEpoch("")).toBeNull();
+  });
+});
+
 describe("datetimeFieldInstant", () => {
   it("keeps a value with an offset as it is", () => {
     expect(datetimeFieldInstant("2025-06-15T10:00:00-04:00")).toBe(

@@ -89,13 +89,18 @@ export function isOffsetInstantString(value: unknown): value is string {
   );
 }
 
-/** The epoch ms an instant names, or `null`. A string without a zone is refused, never guessed. */
+/**
+ * The epoch ms an instant names, or `null`. A digits-only string is epoch ms
+ * (the API sends bigint columns, such as a record's `created`, as text). Any
+ * other string without a zone is refused, never guessed.
+ */
 export function instantEpoch(value: InstantInput): number | null {
   if (value instanceof Date) {
     const ms = value.getTime();
     return Number.isNaN(ms) ? null : ms;
   }
   if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (/^\d+$/.test(value)) return Number(value);
   return isOffsetInstantString(value)
     ? Date.parse(normaliseInstant(value))
     : null;

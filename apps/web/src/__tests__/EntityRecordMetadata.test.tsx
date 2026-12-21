@@ -73,6 +73,23 @@ describe("EntityRecordMetadata", () => {
     expect(cells.length).toBeGreaterThan(0);
   });
 
+  it("formats times the API sends as epoch-ms strings", () => {
+    // bigint columns arrive as numeric strings at runtime
+    const record = {
+      ...stubRecord,
+      syncedAt: "1718438400000",
+      created: "1700000000000",
+    } as unknown as EntityRecord;
+    render(<EntityRecordMetadata zone={NY} record={record} />);
+    expect(
+      screen.getAllByText("15 Jun 2024, 04:00 EDT").length
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("14 Nov 2023, 17:13 EST").length
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText("1718438400000")).toBeNull();
+  });
+
   it("renders — when updated is null", () => {
     const record = { ...stubRecord, updated: null, updatedBy: null };
     render(<EntityRecordMetadata zone={NY} record={record} />);
