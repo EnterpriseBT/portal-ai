@@ -4,6 +4,8 @@ import type { OrgUnit } from "@portalai/core/models";
 import { BUILTIN_UNITS, CURRENCIES } from "@portalai/core/registries";
 import {
   GatedButton,
+  Icon,
+  IconName,
   SearchableSelect,
   Stack,
   Typography,
@@ -113,8 +115,10 @@ export const UnitPickerUI: React.FC<UnitPickerUIProps> = ({
           variant="outlined"
           gate={addGate}
           onClick={onAddUnit}
+          startIcon={<Icon name={IconName.Add} />}
+          aria-label="Add unit"
         >
-          Add unit
+          Add
         </GatedButton>
       </Stack>
       <Typography variant="body2" color="text.secondary">

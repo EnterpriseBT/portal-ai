@@ -92,10 +92,12 @@ describe("UnitPickerUI (#1349)", () => {
     );
   });
 
-  it("opens the add-unit dialog", async () => {
+  it("opens the add-unit dialog from a button reading Add", async () => {
     const onAddUnit = jest.fn();
     render(<UnitPickerUI {...props} onAddUnit={onAddUnit} />);
-    await user.click(screen.getByRole("button", { name: "Add unit" }));
+    const add = screen.getByRole("button", { name: "Add unit" });
+    expect(add).toHaveTextContent(/^Add$/);
+    await user.click(add);
     expect(onAddUnit).toHaveBeenCalledTimes(1);
   });
 
