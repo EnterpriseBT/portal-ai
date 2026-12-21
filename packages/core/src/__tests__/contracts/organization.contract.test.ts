@@ -190,6 +190,15 @@ describe("OrganizationUpdateRequestSchema (#907)", () => {
     }
   );
 
+  it.each([
+    ["america/new_york", "America/New_York"],
+    ["US/Pacific-New", "America/Los_Angeles"],
+  ])("stores %p by its canonical name, %p", (timezone, canonical) => {
+    const result = OrganizationUpdateRequestSchema.safeParse({ timezone });
+    expect(result.success).toBe(true);
+    expect(result.data?.timezone).toBe(canonical);
+  });
+
   it("accepts a name and a time zone together", () => {
     expect(
       OrganizationUpdateRequestSchema.safeParse({

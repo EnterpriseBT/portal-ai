@@ -7,7 +7,10 @@ import {
   ResourcePermissionMapSchema,
 } from "../models/permission.model.js";
 import { nameField } from "./text-limits.contract.js";
-import { isValidIanaTimeZone } from "../utils/time-zone.util.js";
+import {
+  canonicalTimeZone,
+  isValidIanaTimeZone,
+} from "../utils/time-zone.util.js";
 
 /**
  * Response payload for the caller's current organization (#576/#620).
@@ -113,6 +116,9 @@ export const OrganizationUpdateRequestSchema = z
       .refine(isValidIanaTimeZone, {
         message: "Choose a time zone from the list",
       })
+      // Stored by its canonical name: an alias Postgres doesn't know would
+      // fail the org's every SQL session.
+      .overwrite((tz) => canonicalTimeZone(tz) ?? tz)
       .describe("An IANA time zone, such as America/New_York or UTC.")
       .optional(),
   })

@@ -300,6 +300,16 @@ describe("PATCH /api/organization/:id — rename (#907)", () => {
       });
     });
 
+    it("stores a zone by its canonical name", async () => {
+      currentSub = ADMIN_SUB;
+      const res = await patch({ timezone: "US/Pacific-New" });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.organization.timezone).toBe(
+        "America/Los_Angeles"
+      );
+      expect((await orgRow()).timezone).toBe("America/Los_Angeles");
+    });
+
     it("refuses a zone that isn't one, naming the field", async () => {
       const res = await patch({ timezone: "Mars/Olympus" });
       expect(res.status).toBe(400);

@@ -1230,6 +1230,15 @@ describe("a turn's timeZone (#1407)", () => {
     expect(result.data).toMatchObject({ timeZone: "Asia/Tokyo" });
   });
 
+  it.each(bodies)(
+    "%s carries a zone by its canonical name",
+    (_name, schema, body) => {
+      const result = schema.safeParse({ ...body, timeZone: "US/Pacific-New" });
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ timeZone: "America/Los_Angeles" });
+    }
+  );
+
   it.each(bodies)("%s refuses a zone that isn't one", (_name, schema, body) => {
     const result = schema.safeParse({ ...body, timeZone: "Mars/Olympus" });
     expect(result.success).toBe(false);

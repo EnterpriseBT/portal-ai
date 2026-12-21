@@ -12,7 +12,7 @@
  *
  * The format is fixed, not the viewer's locale: "21 Dec 2026, 14:30".
  */
-import { isValidIanaTimeZone } from "./time-zone.util.js";
+import { canonicalTimeZone } from "./time-zone.util.js";
 
 /** The zone a surface shows instants in. `fallback`: the org zone was unset or unrecognised, so this is UTC. */
 export interface DisplayZone {
@@ -246,13 +246,15 @@ export function formatRelative(
 }
 
 /**
- * A stored zone as a display zone: a recognised zone as itself, anything
+ * A stored zone as a display zone: a recognised zone by its canonical name
+ * (`canonicalTimeZone`), anything
  * else (unset, misspelt, unknown to this browser) as a UTC that says so.
  */
 export function resolveDisplayZone(
   timeZone: string | null | undefined
 ): DisplayZone {
-  return timeZone && isValidIanaTimeZone(timeZone)
-    ? { timeZone, fallback: false }
+  const canonical = timeZone ? canonicalTimeZone(timeZone) : null;
+  return canonical
+    ? { timeZone: canonical, fallback: false }
     : { timeZone: "UTC", fallback: true };
 }

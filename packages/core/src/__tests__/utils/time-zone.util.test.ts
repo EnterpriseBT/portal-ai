@@ -1,4 +1,5 @@
 import {
+  canonicalTimeZone,
   isValidIanaTimeZone,
   timeZoneOffsetLabel,
   timeZoneOptions,
@@ -14,6 +15,23 @@ describe("isValidIanaTimeZone", () => {
 
   it.each(["", "Mars/Olympus", "not a real tz"])("rejects %p", (tz) => {
     expect(isValidIanaTimeZone(tz)).toBe(false);
+  });
+});
+
+describe("canonicalTimeZone", () => {
+  it.each([
+    ["America/New_York", "America/New_York"],
+    ["america/new_york", "America/New_York"],
+    // An alias Intl accepts but Postgres doesn't (#1407 adversarial walk).
+    ["US/Pacific-New", "America/Los_Angeles"],
+    ["UCT", "UTC"],
+    ["UTC", "UTC"],
+  ])("%p is stored as %p", (tz, canonical) => {
+    expect(canonicalTimeZone(tz)).toBe(canonical);
+  });
+
+  it.each(["", "Mars/Olympus", "not a real tz"])("is null for %p", (tz) => {
+    expect(canonicalTimeZone(tz)).toBeNull();
   });
 });
 

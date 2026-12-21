@@ -13,7 +13,7 @@ import type { Organization } from "@portalai/core/models";
 
 import type { ListOrgsOptions, OrgPatch } from "../store.js";
 import { OrganizationUpdateRequestSchema } from "@portalai/core/contracts";
-import { isValidIanaTimeZone } from "@portalai/core/utils";
+import { canonicalTimeZone } from "@portalai/core/utils";
 
 import { AdminConflictError, AdminInvalidInputError } from "../errors.js";
 import { audit, beginMutation, withStore, type MutateFlags } from "./common.js";
@@ -60,15 +60,21 @@ const stripeTarget = (def: EnvironmentDefinition) =>
 
 /** #936: the app's PATCH rules for a name (#907) and a time zone (#1407), so
  *  the CLI can't write what the app would refuse. Returns the patch as
- *  stored (the name trimmed). */
+ *  stored (the name trimmed, the zone canonical). */
 function validatePatch(patch: OrgPatch): OrgPatch {
   if (Object.keys(patch).length === 0) {
     throw new AdminInvalidInputError(
       "Nothing to update: pass --name or --timezone"
     );
   }
-  if (patch.timezone !== undefined && !isValidIanaTimeZone(patch.timezone)) {
-    throw new AdminInvalidInputError(`Unknown time zone: ${patch.timezone}`);
+  if (patch.timezone !== undefined) {
+    // Stored by its canonical name, as the app stores it: an alias Postgres
+    // doesn't know would fail the org's SQL sessions.
+    const timezone = canonicalTimeZone(patch.timezone);
+    if (!timezone) {
+      throw new AdminInvalidInputError(`Unknown time zone: ${patch.timezone}`);
+    }
+    patch = { ...patch, timezone };
   }
   if (patch.name === undefined) return patch;
   const parsed = OrganizationUpdateRequestSchema.safeParse({

@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import { nameField, portalMessageField } from "./text-limits.contract.js";
-import { isValidIanaTimeZone } from "../utils/time-zone.util.js";
+import {
+  canonicalTimeZone,
+  isValidIanaTimeZone,
+} from "../utils/time-zone.util.js";
 
 import { withCapabilities } from "./capabilities.contract.js";
 
@@ -126,6 +129,7 @@ const turnTimeZoneField = () =>
   z
     .string()
     .refine(isValidIanaTimeZone, { message: "Unknown time zone" })
+    .overwrite((tz) => canonicalTimeZone(tz) ?? tz)
     .describe(
       "The sender's IANA time zone (their browser's), such as Asia/Tokyo. The agent states their times in it; periods stay the organization's."
     )

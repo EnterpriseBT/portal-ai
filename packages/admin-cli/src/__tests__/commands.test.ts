@@ -129,6 +129,19 @@ describe("org update — the time zone", () => {
       expect.anything()
     );
   });
+
+  it("writes a zone by its canonical name", async () => {
+    mockStore.updateOrg.mockResolvedValue({
+      org: { id: "o-1", name: "Acme", timezone: "America/Los_Angeles" },
+      changes: { timezone: { from: "UTC", to: "America/Los_Angeles" } },
+    });
+    await orgUpdate(local, "o-1", { timezone: "US/Pacific-New" }, {});
+    expect(mockStore.updateOrg).toHaveBeenCalledWith(
+      "o-1",
+      { timezone: "America/Los_Angeles" },
+      expect.anything()
+    );
+  });
 });
 
 describe("org update — the Stripe name step", () => {

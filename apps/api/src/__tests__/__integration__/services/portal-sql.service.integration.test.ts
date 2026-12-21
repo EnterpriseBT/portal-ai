@@ -907,6 +907,26 @@ describe("PortalSqlService integration tests", () => {
       expect(clock.today).toBe(todayIn("UTC"));
     });
 
+    // The adversarial walk stored "US/Pacific-New", which Intl accepts and
+    // Postgres doesn't, and every SQL session for the org failed.
+    it("runs a stored alias Postgres doesn't know on its canonical zone (#1407)", async () => {
+      await setOrgZone("US/Pacific-New");
+      const clock = await sessionOffsetSeconds();
+      expect(clock.offset).toBe(offsetOf("America/Los_Angeles"));
+    });
+
+    // A canonical zone is one Intl lists, so SET LOCAL can take any of them.
+    it("Postgres knows every zone Intl lists (#1407)", async () => {
+      const rows = (await (db as ReturnType<typeof drizzle>).execute(
+        sql`SELECT name FROM pg_timezone_names`
+      )) as unknown as { name: string }[];
+      const known = new Set(rows.map((r) => r.name));
+      const listed = (
+        Intl as unknown as { supportedValuesOf: (k: string) => string[] }
+      ).supportedValuesOf("timeZone");
+      expect(listed.filter((tz) => !known.has(tz))).toEqual([]);
+    });
+
     // Case 42
     it("SELECT COUNT(*) FROM contacts returns 1 row", async () => {
       await seedContacts(3);

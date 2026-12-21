@@ -210,6 +210,14 @@ describe("resolveDisplayZone", () => {
     expect(resolveDisplayZone("America/New_York")).toEqual(NY);
   });
 
+  it("names a recognised zone by its canonical name", () => {
+    expect(resolveDisplayZone("america/new_york")).toEqual(NY);
+    expect(resolveDisplayZone("US/Pacific-New")).toEqual({
+      timeZone: "America/Los_Angeles",
+      fallback: false,
+    });
+  });
+
   it.each([[""], [null], [undefined], ["Mars/Olympus"]])(
     "falls back to a labelled UTC for %p",
     (value) => {

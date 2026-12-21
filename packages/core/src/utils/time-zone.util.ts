@@ -16,6 +16,19 @@ export function isValidIanaTimeZone(tz: string): boolean {
 }
 
 /**
+ * The zone's canonical name, or null when `tz` isn't one. Intl accepts any
+ * case and legacy aliases ("america/new_york", "US/Pacific-New"); Postgres
+ * doesn't know every alias, and a stored one would fail `SET LOCAL TIME
+ * ZONE` for the org's every SQL session. So a zone is stored, and read, by
+ * the name Intl resolves it to, one of the zones it lists.
+ */
+export function canonicalTimeZone(tz: string): string | null {
+  if (!isValidIanaTimeZone(tz)) return null;
+  return new Intl.DateTimeFormat("en-US", { timeZone: tz }).resolvedOptions()
+    .timeZone;
+}
+
+/**
  * The zones a picker offers: `UTC` first (`Intl.supportedValuesOf` leaves
  * it out), then every canonical IANA zone. A runtime that can't list zones
  * offers `UTC` alone; the picker adds the current value itself.
