@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { tool } from "ai";
 
+import { isValidIanaTimeZone } from "@portalai/core/utils";
+
 import { AnalyticsService } from "../services/analytics.service.js";
 import { DbService } from "../services/db.service.js";
 import { EntitlementService } from "../services/entitlement.service.js";
@@ -18,7 +20,6 @@ import {
 import { TierService } from "../services/tier.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { resolveEntityCapabilities } from "../utils/resolve-capabilities.util.js";
-import { isValidIanaTimezone } from "../utils/timezone.util.js";
 import { Tool } from "../types/tools.js";
 
 /**
@@ -261,7 +262,7 @@ export class StationContextTool extends Tool<typeof InputSchema> {
           ),
         ]);
         const rawTz = org?.timezone ?? "UTC";
-        const timezone = isValidIanaTimezone(rawTz) ? rawTz : "UTC";
+        const timezone = isValidIanaTimeZone(rawTz) ? rawTz : "UTC";
 
         const response: StationContextResponse = {
           station: {

@@ -5,10 +5,9 @@ import { DbService } from "../services/db.service.js";
 import { PeriodSetService } from "../services/period-set.service.js";
 import { Tool } from "../types/tools.js";
 import { createLogger } from "../utils/logger.util.js";
-import {
-  isValidIanaTimezone,
-  formatIsoWithOffset,
-} from "../utils/timezone.util.js";
+import { isValidIanaTimeZone } from "@portalai/core/utils";
+
+import { formatIsoWithOffset } from "../utils/timezone.util.js";
 
 const logger = createLogger({ module: "current-time-tool" });
 
@@ -22,7 +21,7 @@ export async function resolveOrgTimezone(
 ): Promise<string> {
   const org = await DbService.repository.organizations.findById(organizationId);
   const rawTz = org?.timezone ?? "UTC";
-  if (isValidIanaTimezone(rawTz)) return rawTz;
+  if (isValidIanaTimeZone(rawTz)) return rawTz;
   logger.warn(
     { organizationId, badValue: rawTz },
     "Org timezone is not a recognized IANA name, falling back to UTC"

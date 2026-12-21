@@ -34,6 +34,7 @@ import {
   toModelAttribution,
   type AiModelAttribution,
 } from "@portalai/core/registries";
+import { isValidIanaTimeZone } from "@portalai/core/utils";
 import { eq, and } from "drizzle-orm";
 
 import { AiService } from "./ai.service.js";
@@ -69,7 +70,6 @@ import {
   resolveEntityCapabilities,
   resolveStationCapabilities,
 } from "../utils/resolve-capabilities.util.js";
-import { isValidIanaTimezone } from "../utils/timezone.util.js";
 import { getRedisClient } from "../utils/redis.util.js";
 import { stationInstancesRepo } from "../db/repositories/station-instances.repository.js";
 import { connectorInstancesRepo } from "../db/repositories/connector-instances.repository.js";
@@ -2098,7 +2098,7 @@ export async function loadOrganizationTimezone(
 ): Promise<string> {
   const org = await DbService.repository.organizations.findById(organizationId);
   const rawTz = org?.timezone ?? "UTC";
-  if (isValidIanaTimezone(rawTz)) return rawTz;
+  if (isValidIanaTimeZone(rawTz)) return rawTz;
   logger.warn(
     { organizationId, badValue: rawTz },
     "Org timezone is not a recognized IANA name, falling back to UTC"

@@ -1,13 +1,3 @@
-export function isValidIanaTimezone(tz: string): boolean {
-  if (!tz) return false;
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const PART_TYPES = [
   "year",
   "month",
