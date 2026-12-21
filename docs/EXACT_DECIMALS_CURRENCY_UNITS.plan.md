@@ -36,7 +36,7 @@ cd apps/web && npm run test:unit -- --testPathPattern <pattern>
 - **Slice 6:** exact coercion on write, plus the scale-change re-coerce. It produces decimal strings before anything reads them as strings.
 - **Slice 7:** decimal-string reads, the riskiest contract change, isolated with its consumer sweep.
 - **Slice 8:** `sql_query` metadata and result units. **#1370 unblocks after this slice:** it has exact numerics and unit metadata to build its registry on.
-- **Slice 9:** tools and charts, which consume slice 8's handle schema.
+- **Slice 9:** tools and charts, which consume slice 8's handle schema, and the mapping recommenders, which read slice 4's unit fields.
 - **Slice 10:** wiring the signed-off UI to the API, and the web display delegation.
 - **Slice 11:** Help content, agent-facing docs, conventions.
 
@@ -281,9 +281,11 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 
 ---
 
-## Slice 9 — Tools and charts
+## Slice 9 — Tools, charts and the mapping recommender
 
 **Files**
+
+- Edit (mapping recommender, spec "Mapping recommender"): `packages/spreadsheet-parsing/src/interpret/types.ts` and `interpret/llm/prompt.ts` (catalog `unit` and `scale`, the prefer-matching-unit line); `apps/api/src/services/layout-plan-interpret.service.ts` (`loadCatalog` resolves units); `apps/api/src/adapters/rest-api/classifier.types.ts`, `classifier.prompt.ts` and the REST catalog builder. Tests: the parser's prompt test, a `loadCatalog` test and the REST classifier prompt test.
 
 - Edit: `apps/api/src/tools/compute-input.util.ts` (`toFiniteNumber`) and its callers `services/analytics.service.ts`, `tools/portfolio-metrics.tool.ts` and `tools/var-cvar.tool.ts`.
 - Edit: `apps/api/src/tools/visualize-d3.tool.ts` (`inferType` from the schema type, and the `CodegenSchemaColumn` unit and scale) and `prompts/visualize-d3.prompt.ts` (the example axis uses `api.format`).
@@ -296,7 +298,7 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 2. **Implement.** Green.
 3. Lint, type-check, root build, and `npm run lint:web-bundle`. `big.js` now reaches the bundle through core; raise the budget in the commit with its reason if needed.
 
-**Done when:** a D3 chart's axis and the agent's data tables show unit-formatted values.
+**Done when:** a D3 chart's axis and the agent's data tables show unit-formatted values, and both mapping recommenders' prompts show each definition's unit and scale.
 
 **Risk:** the sandbox's `validateProgram` rejects calls it doesn't recognise, so add `api.format` to its allowlist in the same slice.
 

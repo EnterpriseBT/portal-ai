@@ -49,6 +49,8 @@ This spec makes a number column an exact decimal with a declared scale and an op
 
 ### Out of scope
 
+- Proposing or creating a column definition during a connector's mapping step (decided 2026-12-21: the recommender sees units but picks only existing definitions).
+
 - Currency or unit conversion and exchange rates.
 - Per-record currency.
 - Unit algebra (deriving `USD / sqft` from a division).
@@ -244,6 +246,15 @@ The PATCH already runs under `withUnlocked` on the column definition, which cove
   - The sandbox API gains `api.format(columnName, value): string`, backed by `formatNumber`.
   - The codegen prompt's example formats the value axis with `api.format`.
 - **`DataTableBlock`** (`packages/core/src/ui/DataTableBlock.tsx:432`) renders a cell whose column schema type is `numeric` through `NumberText`, with that column's `unit`/`scale`.
+
+### Mapping recommender (decided 2026-12-21)
+
+The connector workflows' column recommender sees each definition's unit and scale, so it can prefer "Area (sq ft)" over a generic number when a header or sample values name a unit. It still only picks an existing definition: proposing or creating one during mapping is out of scope.
+
+- **Spreadsheet path:** `ColumnDefinitionCatalogEntry` (`packages/spreadsheet-parsing/src/interpret/types.ts`) gains optional `unit?: string | null` (the resolved label, such as `"USD / sq ft"`) and `scale?: number | null`. `formatCatalogEntry` (`interpret/llm/prompt.ts`) prints them when set, and the prompt adds one line: when a header or sample values name a unit or currency, prefer a definition with that unit.
+- **REST path:** the same two fields on `apps/api/src/adapters/rest-api/classifier.types.ts`'s catalog entry, printed by `classifier.prompt.ts`.
+- **Catalog builders:** `layout-plan-interpret.service.ts` `loadCatalog` and the REST classifier's catalog load the org's units once and set `unit` through `resolveColumnUnit`.
+- The heuristic (non-LLM) path is unchanged: it matches headers to labels and keys only.
 
 ### Number display rule — `packages/core/src/utils/number-display.util.ts` (new)
 
