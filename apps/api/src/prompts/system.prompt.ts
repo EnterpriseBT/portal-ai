@@ -539,7 +539,7 @@ export const PACK_PROMPT_SECTIONS: Record<
           "`validationPattern` (regex), `validationMessage`, and `canonicalFormat` (display/storage format). " +
           "Field mappings define per-source attributes: `normalizedKey`, `required`, `defaultValue`, `format`, and `enumValues`. " +
           "Available types: string, number, boolean, date, datetime, enum, json, array, reference, reference-array. " +
-          'There is no `currency` type — use `number` with `canonicalFormat` (e.g. "USD") instead.'
+          "There is no `currency` type: a `number` column has decimal places (`scale`) and a unit (a currency, a named unit such as sq ft, or a rate), which are labels only."
       );
       lines.push("");
       lines.push(
@@ -1397,10 +1397,12 @@ export function buildSystemPrompt(
     stable.push(
       "- `_meta_columns` — joined column catalog across every readable entity. " +
         "Columns: `entity_key`, `column_key`, `normalized_key`, " +
-        "`wide_column_name`, `label`, `type`, `description`, " +
-        "`ref_entity_key`, `ref_normalized_key`. Use `wide_column_name` " +
+        "`wide_column_name`, `label`, `type`, `description`, `scale`, " +
+        "`unit`, `ref_entity_key`, `ref_normalized_key`. Use `wide_column_name` " +
         "when writing SELECT lists (it's the physical column name on the " +
-        "entity table, e.g. `c_email`)."
+        "entity table, e.g. `c_email`). `unit` labels a number column " +
+        '("USD", "sq ft", "USD / sq ft"); values are never converted, so ' +
+        "name the units when a result adds or compares columns whose units differ."
     );
     stable.push(
       "- `_meta_column_catalog` — the organization's curated column-definition " +

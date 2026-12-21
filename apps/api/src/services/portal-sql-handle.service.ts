@@ -318,14 +318,33 @@ export class PortalSqlHandleService {
         ? (result.totalCount ?? rowsRaw.length)
         : rowsRaw.length;
 
-    // Schema: derive from the first row's keys + value types.
+    // #1349: the schema comes from the result's row description, with the
+    // unit and scale of a column projected from an entity's number column.
+    // Sampling the first row is the fallback when there's no description.
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
-    const schema = firstRow
-      ? Object.keys(firstRow).map((name) => ({
+    const columnMeta = (
+      result as {
+        columnMeta?: Array<{
+          name: string;
+          type: string;
+          unit: string | null;
+          scale: number | null;
+        }>;
+      }
+    ).columnMeta;
+    const schema = columnMeta
+      ? columnMeta.map(({ name, type, unit, scale }) => ({
           name,
-          type: detectPgType(firstRow[name]),
+          type,
+          unit,
+          scale,
         }))
-      : [];
+      : firstRow
+        ? Object.keys(firstRow).map((name) => ({
+            name,
+            type: detectPgType(firstRow[name]),
+          }))
+        : [];
 
     const samplePeek = capSamplePeek(rowsRaw.slice(0, SAMPLE_PEEK_SIZE));
 

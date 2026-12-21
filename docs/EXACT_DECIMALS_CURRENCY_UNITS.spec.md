@@ -237,7 +237,8 @@ The PATCH already runs under `withUnlocked` on the column definition, which cove
 - **Result units:**
   - **Source:** a result column whose row description names a source relation (`columns[i].table`, `columns[i].number`) that is one of the session's entity temp views resolves to that view column's field mapping. It then carries its definition's resolved `unit` and `scale` in the handle schema: `{ name, type, unit: string | null, scale: number | null }`.
   - **Everything else** has `unit: null`.
-  - **To verify in the first slice:** that postgres.js reports the temp view's OID and attnum for a projected view column. If it doesn't, the fallback is the same mapping by a `pg_attribute` lookup on the reported OID.
+  - **Verified (slice 8 spike):** postgres.js reports the temp view's OID and attnum for a projected view column, and 0 for a computed one. `describeResultColumns` (`portal-sql.service.ts`) joins them through `pg_attribute`/`pg_class` to `_meta_columns` in a savepoint, in the query's own session, and also names each column's type with `format_type`.
+  - **Inline results** carry `columnUnits: { <column>: <unit label> }`, only when some column has a unit, so a result without units costs no extra tokens.
 - **Rows** carry numeric values as strings, as today.
 
 ### Tools

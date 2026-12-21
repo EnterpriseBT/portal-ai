@@ -43,6 +43,12 @@ export const QueryHandleEnvelopeFieldsSchema = z.object({
     z.object({
       name: z.string(),
       type: z.string(),
+      /** #1349: the unit label ("USD", "sq ft", "USD / sq ft") of a column
+       *  projected straight from an entity's number column; null for a
+       *  computed column (an aggregate or expression has no unit). */
+      unit: z.string().nullable().optional(),
+      /** #1349: that source column's decimal places; null when none. */
+      scale: z.number().int().nullable().optional(),
     })
   ),
   /** True when the staged result hit `HANDLE_ROW_CAP` — `rowCount` is then

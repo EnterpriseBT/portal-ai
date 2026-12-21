@@ -489,12 +489,23 @@ export class AnalyticsService {
     rowCap?: number;
     cellCap?: number;
     payloadCap?: number;
-  }): Promise<PortalSqlResponse> {
+  }): Promise<PortalSqlResponse & { columnUnits?: Record<string, string> }> {
     logger.info(
       { stationId: params.stationId, sql: params.sql },
       "Executing portal sql_query against Postgres"
     );
-    return PortalSqlService.runSqlQuery(params);
+    const { columnMeta, ...result } =
+      await PortalSqlService.runSqlQuery(params);
+    // #1349: an inline result names the unit of each column projected from
+    // an entity's number column, and nothing when none has one.
+    const columnUnits = Object.fromEntries(
+      (columnMeta ?? [])
+        .filter((c) => c.unit !== null)
+        .map((c) => [c.name, c.unit as string])
+    );
+    return Object.keys(columnUnits).length > 0
+      ? { ...(result as PortalSqlResponse), columnUnits }
+      : (result as PortalSqlResponse);
   }
 
   /**

@@ -77,6 +77,7 @@ import {
   type WideTableCachedColumn,
 } from "./wide-table-statement.cache.js";
 import { STATEMENT_TIMEOUT_MS } from "@portalai/core/constants";
+import { BUILTIN_UNITS } from "@portalai/core/registries";
 
 import {
   assertRelationsAllowed,
@@ -105,6 +106,107 @@ import {
   buildResponse,
   type PortalSqlResponse,
 } from "./portal-sql-response.util.js";
+
+/** #1349: the built-in named units, as a VALUES list `_meta_columns` joins. */
+const BUILTIN_UNIT_VALUES_SQL = BUILTIN_UNITS.map(
+  (u) => `(${quoteLiteral(u.key)}, ${quoteLiteral(u.suffix)})`
+).join(", ");
+
+/** #1349: a column's unit label, by `resolveColumnUnit`'s rule: a currency, a
+ *  named unit's suffix, or a rate ("USD / sq ft"); null without a unit. */
+const META_UNIT_LABEL_SQL =
+  `CASE WHEN cd."unit_currency" IS NOT NULL AND COALESCE(bu."suffix", ou."suffix") IS NOT NULL ` +
+  `THEN cd."unit_currency" || ' / ' || COALESCE(bu."suffix", ou."suffix") ` +
+  `ELSE COALESCE(cd."unit_currency", bu."suffix", ou."suffix") END`;
+
+/** The transaction a portal query runs in. */
+type PortalSqlTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** A result column as postgres.js describes it: the source relation's OID
+ *  and column number are 0 for a computed column. */
+interface DescribedResultColumn {
+  name: string;
+  type: number;
+  table?: number;
+  number?: number;
+}
+
+/** #1349: a result column's type name, and its source column's unit. */
+export interface ResultColumnMeta {
+  name: string;
+  type: string;
+  unit: string | null;
+  scale: number | null;
+}
+
+/** Short names for the types `format_type` spells out. */
+const TYPE_ALIASES: Record<string, string> = {
+  "timestamp with time zone": "timestamptz",
+  "timestamp without time zone": "timestamp",
+  "character varying": "varchar",
+};
+
+/**
+ * #1349: describes a query's result columns in its own session. A column
+ * that is a plain reference to an entity view's column (the row description
+ * names the view and the column number) takes that column's unit and scale
+ * from `_meta_columns`; a computed column (an aggregate, arithmetic) has
+ * none, so `SUM(a) + SUM(b)` over two currencies is unitless, never
+ * refused. Runs in a savepoint: a failure here leaves the session usable
+ * and the columns typed as unknown, without units.
+ */
+async function describeResultColumns(
+  tx: PortalSqlTx,
+  fields: DescribedResultColumn[]
+): Promise<ResultColumnMeta[]> {
+  const fallback = fields.map((f) => ({
+    name: f.name,
+    type: "unknown",
+    unit: null,
+    scale: null,
+  }));
+  if (fields.length === 0) return [];
+  const int = (n: number | undefined) =>
+    Number.isInteger(n) && (n as number) >= 0 ? (n as number) : 0;
+  const values = fields
+    .map(
+      (f, i) =>
+        `(${i}, ${int(f.type)}::oid, ${int(f.table)}::oid, ${int(f.number)}::int2)`
+    )
+    .join(", ");
+  try {
+    const described = (await tx.transaction(async (sp) =>
+      sp.execute(
+        sql.raw(
+          `SELECT r.i, format_type(r.typ, NULL) AS "type", m."scale", m."unit"\n` +
+            `FROM (VALUES ${values}) r(i, typ, rel, num)\n` +
+            `  LEFT JOIN pg_attribute a ON a.attrelid = r.rel AND a.attnum = r.num AND r.num > 0\n` +
+            `  LEFT JOIN pg_class c ON c.oid = a.attrelid\n` +
+            `  LEFT JOIN "_meta_columns" m\n` +
+            `    ON m."entity_key" = c.relname AND m."wide_column_name" = a.attname\n` +
+            `ORDER BY r.i`
+        )
+      )
+    )) as Array<{
+      i: number;
+      type: string | null;
+      scale: number | null;
+      unit: string | null;
+    }>;
+    return fields.map((f, i) => {
+      const d = described.find((row) => Number(row.i) === i);
+      const type = d?.type ?? "unknown";
+      return {
+        name: f.name,
+        type: TYPE_ALIASES[type] ?? type,
+        unit: d?.unit ?? null,
+        scale: d?.scale ?? null,
+      };
+    });
+  } catch {
+    return fallback;
+  }
+}
 
 const logger = createLogger({ module: "portal-sql-service" });
 
@@ -1873,6 +1975,11 @@ export class PortalSqlServiceImpl {
         `    cd."label" AS "label",\n` +
         `    cd."type"::text AS "type",\n` +
         `    cd."description" AS "description",\n` +
+        // #1349: a number column's decimal places (null: kept as stored) and
+        // its unit label ("USD", "sq ft", "USD / sq ft"), as the app shows
+        // it. Units are labels: nothing here converts a value.
+        `    cd."scale" AS "scale",\n` +
+        `    ${META_UNIT_LABEL_SQL} AS "unit",\n` +
         `    fm."ref_entity_key" AS "ref_entity_key",\n` +
         `    fm."ref_normalized_key" AS "ref_normalized_key"\n` +
         `  FROM "granted" g\n` +
@@ -1880,6 +1987,9 @@ export class PortalSqlServiceImpl {
         `    JOIN "column_definitions" cd ON cd."id" = fm."column_definition_id"\n` +
         `    JOIN "connector_entities" ce ON ce."id" = fm."connector_entity_id"\n` +
         `    JOIN "wide_table_columns" wtc ON wtc."field_mapping_id" = fm."id"\n` +
+        `    LEFT JOIN (VALUES ${BUILTIN_UNIT_VALUES_SQL}) bu("key", "suffix")\n` +
+        `      ON bu."key" = cd."unit_builtin"\n` +
+        `    LEFT JOIN "units" ou ON ou."id" = cd."unit_org_unit_id"\n` +
         `  WHERE cd."organization_id" = ${orgLiteral}\n` +
         `    AND cd."deleted" IS NULL\n` +
         `    AND fm."deleted" IS NULL\n` +
@@ -2345,6 +2455,7 @@ export class PortalSqlServiceImpl {
       appliedOrder?: HandleOrder | null;
       viewSql?: string;
       resultColumns?: string[];
+      columnMeta?: ResultColumnMeta[];
     }
   > {
     const caps = {
@@ -2464,15 +2575,21 @@ export class PortalSqlServiceImpl {
         // the result has twice included and present with no rows, so a
         // handle can refuse a sort before a build is charged.
         let resultColumns: string[] | undefined;
+        let fields: DescribedResultColumn[] | undefined;
         try {
           const result = await tx.execute(sql.raw(executedSql));
           rows = result as unknown as Record<string, unknown>[];
-          const fields = (result as unknown as { columns?: ResultColumn[] })
+          fields = (result as unknown as { columns?: DescribedResultColumn[] })
             .columns;
           if (fields) resultColumns = fields.map((c) => c.name);
         } catch (err) {
           throw translateExecutionError(err);
         }
+        // #1349: each result column's type, and the unit and scale of one
+        // projected straight from an entity view column.
+        const columnMeta = fields
+          ? await describeResultColumns(tx, fields)
+          : undefined;
 
         // #340: exact total via a same-txn COUNT(*) over the UNWRAPPED query
         // (no LIMIT). The staged rows are already fetched above, so a count
@@ -2520,6 +2637,7 @@ export class PortalSqlServiceImpl {
             appliedOrder?: HandleOrder | null;
             viewSql?: string;
             resultColumns?: string[];
+            columnMeta?: ResultColumnMeta[];
           }
         >({
           ...envelope,
@@ -2529,6 +2647,7 @@ export class PortalSqlServiceImpl {
           ...((params.stableOrder || params.view) && resultColumns
             ? { resultColumns }
             : {}),
+          ...(columnMeta ? { columnMeta } : {}),
         });
       });
     } catch (err) {
@@ -2538,6 +2657,7 @@ export class PortalSqlServiceImpl {
           appliedOrder?: HandleOrder | null;
           viewSql?: string;
           resultColumns?: string[];
+          columnMeta?: ResultColumnMeta[];
         };
       }
       throw err;

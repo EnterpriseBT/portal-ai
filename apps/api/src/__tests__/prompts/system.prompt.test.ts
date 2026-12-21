@@ -775,7 +775,9 @@ describe("buildSystemPrompt — entity management notes", () => {
     );
 
     expect(prompt).toContain("no `currency` type");
-    expect(prompt).not.toMatch(/\btype.*currency\b(?!.*no)/);
+    // The list of available types never names currency (#1349: money is a
+    // number column whose unit is a currency).
+    expect(prompt).not.toMatch(/Available types:[^.]*currency/);
   });
 
   it('omits "Entity Management Notes" when entity_management not in toolPacks', () => {
