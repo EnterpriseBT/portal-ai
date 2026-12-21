@@ -1,6 +1,6 @@
 import React from "react";
 
-import { Stack, Typography } from "@portalai/core/ui";
+import { CalendarDateText, Stack, Typography } from "@portalai/core/ui";
 import {
   releaseVersionSlug,
   type ReleaseNoteRecord,
@@ -32,17 +32,6 @@ const GROUPS = [
   { key: "updates", label: "Updates", Icon: UpdateOutlinedIcon },
   { key: "fixes", label: "Bug fixes", Icon: BuildOutlinedIcon },
 ] as const;
-
-/** "2026-12-10" → "December 10, 2026", read as the UTC date it names. */
-function formatReleaseDate(date: string): string {
-  const parsed = new Date(`${date}T00:00:00Z`);
-  return Number.isNaN(parsed.getTime())
-    ? date
-    : parsed.toLocaleDateString(undefined, {
-        dateStyle: "long",
-        timeZone: "UTC",
-      });
-}
 
 /**
  * Help → Version history (#1128): every release's notes, newest first, one
@@ -96,9 +85,8 @@ export const VersionHistoryUI: React.FC<VersionHistoryUIProps> = ({
                   color="text.secondary"
                   component="span"
                 >
-                  <time dateTime={record.date}>
-                    {formatReleaseDate(record.date)}
-                  </time>
+                  {/* #1407: a calendar date, never shifted by a zone. */}
+                  <CalendarDateText value={record.date} />
                 </Typography>
                 {index === 0 && (
                   <Chip

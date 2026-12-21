@@ -159,7 +159,7 @@ portalRouter.post(
       }
 
       const { organizationId, userId } = req.application!.metadata;
-      const { stationId, initialMessage } = parsed.data;
+      const { stationId, initialMessage, timeZone } = parsed.data;
 
       // #685: a portal opens only on a station the caller can read
       // (unreadable == absent), and creating one is an owned write.
@@ -185,6 +185,7 @@ portalRouter.post(
         organizationId,
         userId,
         initialMessage,
+        timeZone,
       });
 
       logger.info(
@@ -1098,7 +1099,11 @@ portalRouter.post(
 
         await PortalService.addMessage(
           id,
-          { role: "user", content: parsed.data.message },
+          {
+            role: "user",
+            content: parsed.data.message,
+            timeZone: parsed.data.timeZone,
+          },
           req.application!.metadata.userId
         );
         written = true;

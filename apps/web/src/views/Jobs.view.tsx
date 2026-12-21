@@ -14,6 +14,7 @@ import { JobDataStream } from "../components/Job.component";
 import DataResult from "../components/DataResult.component";
 import { EmptyResults } from "../components/EmptyResults.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { JobCard, JobDataList } from "../components/Job.component";
 import {
   PaginationToolbar,
@@ -23,6 +24,7 @@ import { SyncTotal } from "../components/SyncTotal.component";
 
 export const JobsView = () => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
 
   const pagination = usePagination({
     defaultSortBy: "created",
@@ -94,6 +96,7 @@ export const JobsView = () => {
                           {(stream) => (
                             <JobCard
                               job={job}
+                              zone={zone}
                               headingLevel={2}
                               status={stream.status ?? undefined}
                               progress={

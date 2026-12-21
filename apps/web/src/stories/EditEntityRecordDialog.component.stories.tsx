@@ -61,6 +61,7 @@ const meta = {
   args: {
     open: true,
     columns,
+    zone: { timeZone: "America/New_York", fallback: false },
     normalizedData,
     validationErrors,
     isPending: false,

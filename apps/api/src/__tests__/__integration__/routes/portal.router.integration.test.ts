@@ -279,6 +279,28 @@ describe("Portal Router", () => {
         ]);
       });
 
+      // #1407: the sender's zone is stored on the message it sent.
+      it("stores the sender's time zone on the initial message", async () => {
+        const { organizationId } = await seedUserAndOrg(
+          db as ReturnType<typeof drizzle>,
+          AUTH0_ID
+        );
+        const station = createStation(organizationId);
+        await insertStation(db as ReturnType<typeof drizzle>, station);
+
+        const res = await request(app)
+          .post("/api/portals")
+          .send({
+            stationId: station.id,
+            initialMessage: "What time is it?",
+            timeZone: "Asia/Tokyo",
+          })
+          .expect(201);
+
+        const [message] = await messagesOf(res.body.payload.portal.id);
+        expect(message.timeZone).toBe("Asia/Tokyo");
+      });
+
       it("without one, answers no initialMessage and writes no message", async () => {
         const { organizationId } = await seedUserAndOrg(
           db as ReturnType<typeof drizzle>,
@@ -1489,6 +1511,57 @@ describe("Portal Router", () => {
         .where(eq(schema.portalMessages.portalId, portal.id));
       expect(messages).toHaveLength(1);
       expect(messages[0].role).toBe("user");
+    });
+
+    // #1407: the turn answering this message resolves the sender's times
+    // in the zone stored on it.
+    it("stores the sender's time zone on the message, and none without one", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+
+      await request(app)
+        .post(`/api/portals/${portal.id}/messages`)
+        .send({ message: "Book it for tomorrow 9am", timeZone: "Asia/Tokyo" })
+        .expect(200);
+
+      const [message] = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.portalMessages)
+        .where(eq(schema.portalMessages.portalId, portal.id));
+      expect(message.timeZone).toBe("Asia/Tokyo");
+    });
+
+    it("refuses a time zone that isn't one, writing nothing", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const station = createStation(organizationId);
+      await insertStation(db as ReturnType<typeof drizzle>, station);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+
+      const res = await request(app)
+        .post(`/api/portals/${portal.id}/messages`)
+        .send({ message: "Hi", timeZone: "Mars/Olympus" })
+        .expect(400);
+      expect(res.body.code).toBe(ApiCode.PORTAL_INVALID_PAYLOAD);
+      expect(res.body.message).toMatch(/timeZone/);
+      const messages = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(schema.portalMessages)
+        .where(eq(schema.portalMessages.portalId, portal.id));
+      expect(messages).toHaveLength(0);
     });
 
     it("returns 404 for unknown portal", async () => {

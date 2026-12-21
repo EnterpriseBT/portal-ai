@@ -1,29 +1,20 @@
-import { formatAgo } from "../utils/relative-time.util";
+import { isOlderThan, isPast } from "../utils/relative-time.util";
 
-const NOW = 1_800_000_000_000;
+// #1407: the "ago" wording moved to core's `formatRelative`; these two
+// render-safe time checks stay here.
+const NOW = Date.UTC(2026, 11, 21, 12, 0);
 
-describe("formatAgo (#391)", () => {
-  it("reads 'just now' under a minute", () => {
-    expect(formatAgo(NOW - 5_000, NOW)).toBe("just now");
-    expect(formatAgo(NOW - 59_000, NOW)).toBe("just now");
+describe("isPast", () => {
+  it("is true only for a moment before now", () => {
+    expect(isPast(NOW - 1, NOW)).toBe(true);
+    expect(isPast(NOW, NOW)).toBe(false);
+    expect(isPast(NOW + 1, NOW)).toBe(false);
   });
+});
 
-  it("reads minutes between 1m and 1h", () => {
-    expect(formatAgo(NOW - 60_000, NOW)).toBe("1 min ago");
-    expect(formatAgo(NOW - 35 * 60_000, NOW)).toBe("35 min ago");
-  });
-
-  it("reads hours between 1h and 1d", () => {
-    expect(formatAgo(NOW - 60 * 60_000, NOW)).toBe("1 h ago");
-    expect(formatAgo(NOW - 23 * 60 * 60_000, NOW)).toBe("23 h ago");
-  });
-
-  it("reads days from 24h up", () => {
-    expect(formatAgo(NOW - 24 * 60 * 60_000, NOW)).toBe("1 d ago");
-    expect(formatAgo(NOW - 3 * 24 * 60 * 60_000, NOW)).toBe("3 d ago");
-  });
-
-  it("clamps a future timestamp to 'just now' rather than going negative", () => {
-    expect(formatAgo(NOW + 10_000, NOW)).toBe("just now");
+describe("isOlderThan", () => {
+  it("is true only past the threshold", () => {
+    expect(isOlderThan(NOW - 15 * 60_000 - 1, 15 * 60_000, NOW)).toBe(true);
+    expect(isOlderThan(NOW - 15 * 60_000, 15 * 60_000, NOW)).toBe(false);
   });
 });

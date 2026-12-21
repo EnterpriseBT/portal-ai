@@ -8,6 +8,10 @@ import type {
   FilterExpression,
   ResolvedColumn,
 } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // ── Test data ───────────────────────────────────────────────────────
 
@@ -135,20 +139,23 @@ function makeProps(
 describe("AdvancedFilterBuilderUI", () => {
   describe("empty state", () => {
     it("should render the AND/OR toggle", () => {
-      render(<AdvancedFilterBuilderUI {...makeProps()} />);
+      render(<AdvancedFilterBuilderUI zone={NY} {...makeProps()} />);
       expect(screen.getByText("AND")).toBeInTheDocument();
       expect(screen.getByText("OR")).toBeInTheDocument();
     });
 
     it("should render add condition and add group buttons", () => {
-      render(<AdvancedFilterBuilderUI {...makeProps()} />);
+      render(<AdvancedFilterBuilderUI zone={NY} {...makeProps()} />);
       expect(screen.getByText("Condition")).toBeInTheDocument();
       expect(screen.getByText("Group")).toBeInTheDocument();
     });
 
     it("should show message when no column definitions", () => {
       render(
-        <AdvancedFilterBuilderUI {...makeProps({ columnDefinitions: [] })} />
+        <AdvancedFilterBuilderUI
+          zone={NY}
+          {...makeProps({ columnDefinitions: [] })}
+        />
       );
       expect(screen.getByText(/no columns available/i)).toBeInTheDocument();
     });
@@ -158,6 +165,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render condition rows for each condition", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({ expression: multiConditionExpr })}
         />
       );
@@ -169,6 +177,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render operator selects with type-appropriate operators", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -183,7 +192,10 @@ describe("AdvancedFilterBuilderUI", () => {
 
     it("should render nested groups", () => {
       render(
-        <AdvancedFilterBuilderUI {...makeProps({ expression: nestedExpr })} />
+        <AdvancedFilterBuilderUI
+          zone={NY}
+          {...makeProps({ expression: nestedExpr })}
+        />
       );
       // Should have multiple AND/OR toggles (root + nested)
       const andButtons = screen.getAllByText("AND");
@@ -195,7 +207,9 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should call onChange with a new condition when add condition is clicked", async () => {
       const user = userEvent.setup();
       const onChange = jest.fn();
-      render(<AdvancedFilterBuilderUI {...makeProps({ onChange })} />);
+      render(
+        <AdvancedFilterBuilderUI zone={NY} {...makeProps({ onChange })} />
+      );
 
       await user.click(screen.getByText("Condition"));
 
@@ -211,7 +225,9 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should call onChange with a new nested group when add group is clicked", async () => {
       const user = userEvent.setup();
       const onChange = jest.fn();
-      render(<AdvancedFilterBuilderUI {...makeProps({ onChange })} />);
+      render(
+        <AdvancedFilterBuilderUI zone={NY} {...makeProps({ onChange })} />
+      );
 
       await user.click(screen.getByText("Group"));
 
@@ -229,6 +245,7 @@ describe("AdvancedFilterBuilderUI", () => {
       const onChange = jest.fn();
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({ expression: singleConditionExpr, onChange })}
         />
       );
@@ -255,6 +272,7 @@ describe("AdvancedFilterBuilderUI", () => {
       const onChange = jest.fn();
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: singleConditionExpr,
             onChange,
@@ -294,7 +312,10 @@ describe("AdvancedFilterBuilderUI", () => {
       };
 
       render(
-        <AdvancedFilterBuilderUI {...makeProps({ expression: deepExpr })} />
+        <AdvancedFilterBuilderUI
+          zone={NY}
+          {...makeProps({ expression: deepExpr })}
+        />
       );
 
       // The innermost "Group" button should be disabled
@@ -317,7 +338,10 @@ describe("AdvancedFilterBuilderUI", () => {
       };
 
       render(
-        <AdvancedFilterBuilderUI {...makeProps({ expression: maxExpr })} />
+        <AdvancedFilterBuilderUI
+          zone={NY}
+          {...makeProps({ expression: maxExpr })}
+        />
       );
 
       const conditionButtons = screen.getAllByText("Condition");
@@ -331,6 +355,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render a text input for string columns", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({ expression: singleConditionExpr })}
         />
       );
@@ -343,6 +368,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render a number input for number columns", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -359,6 +385,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render a switch for boolean columns", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -373,6 +400,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render the core date field for date columns (#1398)", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -394,6 +422,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should not render value input for is_empty operator", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -411,6 +440,7 @@ describe("AdvancedFilterBuilderUI", () => {
     it("should render two number inputs for between operator on number", () => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             expression: {
               combinator: "and",
@@ -432,6 +462,7 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
   it("names each condition's group and its column, operator and value", () => {
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({ expression: multiConditionExpr })}
       />
     );
@@ -459,6 +490,7 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
     (_type, field, role) => {
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             columnDefinitions: [...columnDefs, seenAt],
             expression: {
@@ -474,13 +506,16 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
   );
 
   it("names the AND/OR toggle", () => {
-    render(<AdvancedFilterBuilderUI {...makeProps()} />);
+    render(<AdvancedFilterBuilderUI zone={NY} {...makeProps()} />);
     expect(screen.getByRole("group", { name: "Match" })).toBeInTheDocument();
   });
 
   it("has no axe violations with nested groups", async () => {
     const { container } = render(
-      <AdvancedFilterBuilderUI {...makeProps({ expression: nestedExpr })} />
+      <AdvancedFilterBuilderUI
+        zone={NY}
+        {...makeProps({ expression: nestedExpr })}
+      />
     );
     await expectNoAxeViolations(container);
   });
@@ -488,6 +523,7 @@ describe("AdvancedFilterBuilderUI accessibility (#793)", () => {
   it("has no axe violations with between and empty operators", async () => {
     const { container } = render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({
           expression: {
             combinator: "and",
@@ -522,6 +558,7 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
       const operator = from === ">" ? "gt" : "between";
       render(
         <AdvancedFilterBuilderUI
+          zone={NY}
           {...makeProps({
             onChange,
             expression: {
@@ -550,6 +587,7 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
     const onChange = jest.fn<(e: FilterExpression) => void>();
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({
           onChange,
           expression: {
@@ -575,6 +613,7 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
     const onChange = jest.fn<(e: FilterExpression) => void>();
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({
           onChange,
           expression: {
@@ -605,10 +644,11 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
     });
   });
 
-  it("takes a date-time value, shown in UTC", async () => {
+  it("takes a date-time value in the viewer's zone, with its offset (#1407)", async () => {
     const onChange = jest.fn<(e: FilterExpression) => void>();
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({
           onChange,
           columnDefinitions: [...columnDefs, seenAt],
@@ -625,10 +665,14 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
     expect(onChange).toHaveBeenLastCalledWith({
       combinator: "and",
       conditions: [
-        { field: "seen_at", operator: "gt", value: "2025-02-01T14:30" },
+        {
+          field: "seen_at",
+          operator: "gt",
+          value: "2025-02-01T14:30:00-05:00",
+        },
       ],
     });
-    expect(field).toHaveTextContent(/UTC/);
+    expect(field).toHaveTextContent(/EST/);
   });
 
   const invalid: FilterExpression = {
@@ -639,7 +683,10 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
   it("shows an incomplete date's error once the field is left", async () => {
     render(
       <>
-        <AdvancedFilterBuilderUI {...makeProps({ expression: invalid })} />
+        <AdvancedFilterBuilderUI
+          zone={NY}
+          {...makeProps({ expression: invalid })}
+        />
         <button type="button">Elsewhere</button>
       </>
     );
@@ -656,6 +703,7 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
   it("shows every incomplete date's error under showErrors", () => {
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({ expression: invalid, showErrors: true })}
       />
     );
@@ -665,6 +713,7 @@ describe("AdvancedFilterBuilderUI — date values (#1398)", () => {
   it("has no axe violations with a date's calendar open", async () => {
     render(
       <AdvancedFilterBuilderUI
+        zone={NY}
         {...makeProps({
           expression: {
             combinator: "and",

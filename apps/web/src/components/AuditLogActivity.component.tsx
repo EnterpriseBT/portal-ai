@@ -13,9 +13,12 @@ import {
 import { AUDIT_ACTIONS } from "@portalai/core/models";
 import type { AuditLogEntry } from "@portalai/core/models";
 import type { AuditLogListRequestQuery } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { auditActionSummary } from "../utils/audit-summary.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
+import { timeColumn } from "../utils/time-column.util";
 import {
   PaginationToolbar,
   usePagination,
@@ -35,13 +38,8 @@ const monospace = (value: unknown) => {
 };
 
 /** `created` is the only sortable key — it mirrors the read API's allow-map. */
-const AUDIT_COLUMNS: DataTableColumn[] = [
-  {
-    key: "created",
-    label: "When",
-    sortable: true,
-    format: (value) => new Date(Number(value)).toLocaleString(),
-  },
+const auditColumns = (zone: DisplayZone): DataTableColumn[] => [
+  timeColumn("created", "When", zone, { sortable: true }),
   { key: "userId", label: "Actor", render: monospace },
   {
     key: "action",
@@ -119,6 +117,8 @@ export interface AuditLogActivityUIProps {
   /** A fetch failure renders inline (not a blank panel), per the house
    *  render-not-toast convention for query errors. */
   error?: Error | null;
+  /** The zone the When column shows in, named in its header (#1407). */
+  zone: DisplayZone;
 }
 
 export const AuditLogActivityUI: React.FC<AuditLogActivityUIProps> = ({
@@ -129,6 +129,7 @@ export const AuditLogActivityUI: React.FC<AuditLogActivityUIProps> = ({
   onSort,
   isLoading = false,
   error = null,
+  zone,
 }) => (
   <Stack spacing={2}>
     <PaginationToolbar {...toolbarProps} />
@@ -141,7 +142,7 @@ export const AuditLogActivityUI: React.FC<AuditLogActivityUIProps> = ({
     ) : (
       <DataTable
         label="Audit log"
-        columns={AUDIT_COLUMNS}
+        columns={auditColumns(zone)}
         rows={entries as unknown as Record<string, unknown>[]}
         sortColumn={sortBy}
         sortDirection={sortOrder}
@@ -159,6 +160,7 @@ export const AuditLogActivityUI: React.FC<AuditLogActivityUIProps> = ({
  *  active. The server enforces the owner gate (403); this view assumes the
  *  caller cleared it. */
 export const AuditLogActivity: React.FC = () => {
+  const zone = useViewerTimeZone();
   const pagination = usePagination({
     sortFields: [{ field: "created", label: "When" }],
     defaultSortBy: "created",
@@ -201,6 +203,7 @@ export const AuditLogActivity: React.FC = () => {
 
   return (
     <AuditLogActivityUI
+      zone={zone}
       entries={auditQuery.data?.entries ?? []}
       toolbarProps={pagination.toolbarProps}
       sortBy={pagination.sortBy}

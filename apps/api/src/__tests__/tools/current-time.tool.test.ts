@@ -44,13 +44,26 @@ beforeEach(() => {
 
 type Response = {
   now: string;
-  timezone: string;
-  localTime: string;
-  periods: unknown[];
+  viewer: {
+    timeZone: string;
+    localTime: string;
+    source: "browser" | "organization";
+  };
+  organization: {
+    timeZone: string;
+    localTime: string;
+    fallback: boolean;
+    periods: unknown[];
+  };
 };
 
-const exec = async (organizationId = "org-1"): Promise<Response> => {
-  const result = await new CurrentTimeTool().build(organizationId).execute!(
+const exec = async (
+  organizationId = "org-1",
+  viewerTimeZone?: string
+): Promise<Response> => {
+  const result = await new CurrentTimeTool().build(organizationId, {
+    viewerTimeZone,
+  }).execute!(
     {},
     {
       toolCallId: "t",
@@ -61,14 +74,17 @@ const exec = async (organizationId = "org-1"): Promise<Response> => {
   return result as Response;
 };
 
+const OFFSET_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/;
+
 describe("CurrentTimeTool", () => {
-  it("returns now, timezone, and localTime for a valid org timezone", async () => {
+  it("returns now and the organization's local time", async () => {
     const r = await exec();
-    expect(r.timezone).toBe("America/Los_Angeles");
     expect(r.now).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    expect(r.localTime).toMatch(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/
-    );
+    expect(r.organization).toMatchObject({
+      timeZone: "America/Los_Angeles",
+      fallback: false,
+    });
+    expect(r.organization.localTime).toMatch(OFFSET_ISO);
   });
 
   it("now is a valid ISO 8601 UTC instant within 1s of Date.now()", async () => {
@@ -77,23 +93,51 @@ describe("CurrentTimeTool", () => {
     expect(drift).toBeLessThan(1000);
   });
 
-  it("localTime parses to the same instant as now", async () => {
-    const r = await exec();
-    // localTime drops sub-second precision; compare at the second
-    // granularity so the assertion isn't flaky.
+  it("both local times are the same instant as now", async () => {
+    const r = await exec("org-1", "Asia/Tokyo");
+    // Local times drop sub-second precision; compare at the second.
     const nowSec = Math.floor(Date.parse(r.now) / 1000);
-    const localSec = Math.floor(Date.parse(r.localTime) / 1000);
-    expect(localSec).toBe(nowSec);
+    expect(Math.floor(Date.parse(r.viewer.localTime) / 1000)).toBe(nowSec);
+    expect(Math.floor(Date.parse(r.organization.localTime) / 1000)).toBe(
+      nowSec
+    );
   });
 
-  it("falls back to UTC when the org's timezone is not a valid IANA name", async () => {
+  // #1407: the person asking has a zone of their own.
+  it("gives the viewer's local time in the zone their turn carried", async () => {
+    const r = await exec("org-1", "Asia/Tokyo");
+    expect(r.viewer).toMatchObject({
+      timeZone: "Asia/Tokyo",
+      source: "browser",
+    });
+    expect(r.viewer.localTime.endsWith("+09:00")).toBe(true);
+  });
+
+  it("uses the organization's zone for the viewer when the turn carried none", async () => {
+    const r = await exec();
+    expect(r.viewer).toMatchObject({
+      timeZone: "America/Los_Angeles",
+      source: "organization",
+    });
+    expect(r.viewer.localTime).toBe(r.organization.localTime);
+  });
+
+  it("ignores a viewer zone that isn't one", async () => {
+    const r = await exec("org-1", "Mars/Olympus");
+    expect(r.viewer).toMatchObject({
+      timeZone: "America/Los_Angeles",
+      source: "organization",
+    });
+  });
+
+  it("flags the UTC fallback when the org's timezone is not a valid IANA name", async () => {
     mockFindById.mockResolvedValueOnce({
       id: "org-1",
       timezone: "Mars/Olympus",
     });
     const r = await exec();
-    expect(r.timezone).toBe("UTC");
-    expect(r.localTime.endsWith("+00:00")).toBe(true);
+    expect(r.organization).toMatchObject({ timeZone: "UTC", fallback: true });
+    expect(r.organization.localTime.endsWith("+00:00")).toBe(true);
     expect(mockWarn).toHaveBeenCalledTimes(1);
     const [meta, msg] = mockWarn.mock.calls[0] as [
       Record<string, unknown>,
@@ -106,23 +150,34 @@ describe("CurrentTimeTool", () => {
     expect(msg).toMatch(/UTC/i);
   });
 
-  it("resolves periods on the org's local date, not UTC's (#1350)", async () => {
-    jest.useFakeTimers({ now: new Date("2025-03-01T05:00:00Z") });
+  it("resolves periods on the org's date, not the viewer's (#1350, #1407)", async () => {
+    jest.useFakeTimers({ now: new Date("2025-03-01T04:00:00Z") });
     try {
+      mockFindById.mockResolvedValueOnce({
+        id: "org-1",
+        timezone: "America/New_York",
+      });
       const periods = [{ set: "calendar_year", period: { name: "2025" } }];
       mockResolveDate.mockResolvedValueOnce(periods);
-      const r = await exec();
-      // 05:00 UTC on Mar 1 is still Feb 28 in Los Angeles.
-      expect(r.localTime.startsWith("2025-02-28T21:00:00")).toBe(true);
+      const r = await exec("org-1", "Asia/Tokyo");
+      // 04:00 UTC on 1 Mar is 13:00 on 1 Mar in Tokyo, but still 28 Feb
+      // in New York: the org's day decides the period.
+      expect(r.viewer.localTime.startsWith("2025-03-01T13:00:00")).toBe(true);
+      expect(r.organization.localTime.startsWith("2025-02-28T23:00:00")).toBe(
+        true
+      );
       expect(mockResolveDate).toHaveBeenCalledWith("org-1", "2025-02-28");
-      expect(r.periods).toBe(periods);
+      expect(r.organization.periods).toBe(periods);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it("says what periods means in its description (#1350)", () => {
-    expect(new CurrentTimeTool().description).toContain(
+  it("says which time to state and which to resolve periods on", () => {
+    const { description } = new CurrentTimeTool();
+    expect(description).toContain("`viewer.localTime`");
+    expect(description).toContain("`organization.localTime`");
+    expect(description).toContain(
       "`fiscalYear: true` marks the organization's fiscal year"
     );
   });
@@ -130,7 +185,7 @@ describe("CurrentTimeTool", () => {
   it("falls back to UTC when the org row is missing entirely", async () => {
     mockFindById.mockResolvedValueOnce(undefined);
     const r = await exec();
-    expect(r.timezone).toBe("UTC");
-    expect(r.localTime.endsWith("+00:00")).toBe(true);
+    expect(r.organization).toMatchObject({ timeZone: "UTC", fallback: true });
+    expect(r.organization.localTime.endsWith("+00:00")).toBe(true);
   });
 });

@@ -67,6 +67,7 @@ describe("portals.api", () => {
       portals.create();
       expect(mockUseAuthMutation).toHaveBeenCalledWith({
         url: "/api/portals",
+        body: expect.any(Function),
         onPermissionDenied: { invalidate: expect.any(Function) },
       });
       const config = mockUseAuthMutation.mock.calls[0][0] as {
@@ -84,8 +85,50 @@ describe("portals.api", () => {
       portals.sendMessage("portal-123");
       expect(mockUseAuthMutation).toHaveBeenCalledWith({
         url: "/api/portals/portal-123/messages",
+        body: expect.any(Function),
         onPermissionDenied: { invalidate: expect.any(Function) },
       });
+    });
+  });
+
+  // #1407: every turn carries the sender's browser zone, so the agent
+  // states their times in it.
+  describe("a turn's time zone", () => {
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const bodyOf = (call: () => unknown, vars: Record<string, unknown>) => {
+      call();
+      const config = mockUseAuthMutation.mock.calls[0][0] as {
+        body: (v: Record<string, unknown>) => unknown;
+      };
+      return config.body(vars);
+    };
+
+    it("create sends it with the station and first message", () => {
+      expect(
+        bodyOf(() => portals.create(), {
+          stationId: "st-1",
+          initialMessage: "Hi",
+        })
+      ).toEqual({
+        stationId: "st-1",
+        initialMessage: "Hi",
+        timeZone: browserZone,
+      });
+    });
+
+    it("sendMessage sends it with the message", () => {
+      expect(
+        bodyOf(() => portals.sendMessage("portal-123"), { message: "Hi" })
+      ).toEqual({ message: "Hi", timeZone: browserZone });
+    });
+
+    it("sendMessageTo sends it, but not the portal id", () => {
+      expect(
+        bodyOf(() => portals.sendMessageTo(), {
+          portalId: "portal-123",
+          message: "Hi",
+        })
+      ).toEqual({ message: "Hi", timeZone: browserZone });
     });
   });
 

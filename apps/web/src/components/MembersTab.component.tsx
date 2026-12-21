@@ -29,10 +29,12 @@ import type {
   InviteCreateRequest,
   EmailDelivery,
 } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { queryKeys } from "../api/keys";
 import { accessChangeKeys } from "../utils/access-change-invalidation.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useActionGate } from "../utils/use-action-gate.util";
 import { useCustomRbacEntitled } from "../utils/use-custom-rbac-entitled.util";
@@ -88,6 +90,8 @@ export interface LastInvite {
 
 export interface MembersTabUIProps {
   members: Member[];
+  /** The zone its dates are in (#1407). */
+  zone: DisplayZone;
   seatUsage: SeatUsage;
   invitations: InvitationResponse[];
   /** Whether the caller may assign roles (`can("member.role.assign")`). */
@@ -142,6 +146,7 @@ const seatUsageLabel = ({ used, max }: SeatUsage): string =>
 
 export const MembersTabUI: React.FC<MembersTabUIProps> = ({
   members,
+  zone,
   seatUsage,
   invitations,
   canManageRoles,
@@ -311,6 +316,7 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
             </BulkActionBar>
           )}
           <MemberListUI
+            zone={zone}
             members={members}
             canManageRoles={canManageRoles}
             canRemove={canRemove}
@@ -365,6 +371,7 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
         </BulkActionBar>
       )}
       <PendingInvitationListUI
+        zone={zone}
         selection={
           invitationsSelectable ? invitationSelection.selection : undefined
         }
@@ -464,6 +471,7 @@ export const MembersTabUI: React.FC<MembersTabUIProps> = ({
  * pending invites can be resent (fresh link) or revoked.
  */
 export const MembersTab: React.FC = () => {
+  const zone = useViewerTimeZone();
   const { can } = useCapabilities();
   const { gate } = useActionGate();
   // #622: member-centric group assignment shows only for an entitled org whose
@@ -674,6 +682,7 @@ export const MembersTab: React.FC = () => {
   return (
     <>
       <MembersTabUI
+        zone={zone}
         members={members}
         seatUsage={seatUsage}
         invitations={invitations}

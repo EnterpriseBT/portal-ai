@@ -10,6 +10,7 @@ import {
   Stack,
   StatusMessage,
 } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import {
@@ -19,10 +20,13 @@ import {
 } from "./AttentionJobRow.component";
 import DataResult from "./DataResult.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 
 export interface NeedsAttentionUIProps {
   /** Running, stalled, waiting or failed jobs, most recent first. */
   jobs: AttentionJob[];
+  /** The viewer's zone, for the default row's times (#1407). */
+  zone: DisplayZone;
   /** How to render each job; defaults to the plain row. The container
    *  passes the live one (#1083). */
   renderJob?: (job: AttentionJob) => React.ReactNode;
@@ -35,7 +39,8 @@ export interface NeedsAttentionUIProps {
  */
 export const NeedsAttentionUI: React.FC<NeedsAttentionUIProps> = ({
   jobs,
-  renderJob = (job) => <AttentionJobRowUI key={job.id} job={job} />,
+  zone,
+  renderJob = (job) => <AttentionJobRowUI key={job.id} job={job} zone={zone} />,
 }) => {
   if (jobs.length === 0) {
     return (
@@ -106,6 +111,7 @@ const listParams = (status: string, include?: string) => ({
  *   next visit, since every read refetches on each mount.
  */
 export const NeedsAttention: React.FC = () => {
+  const zone = useViewerTimeZone();
   // Read once per mount: the window is "since you opened the dashboard".
   const [now] = useState(() => Date.now());
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
@@ -180,6 +186,7 @@ export const NeedsAttention: React.FC = () => {
         }));
         return (
           <NeedsAttentionUI
+            zone={zone}
             jobs={jobs}
             renderJob={(job) => (
               <AttentionJobRow

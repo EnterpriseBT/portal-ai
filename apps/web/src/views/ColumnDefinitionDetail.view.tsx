@@ -11,6 +11,7 @@ import type {
   FieldMappingUpdateRequestBody,
 } from "@portalai/core/contracts";
 import {
+  DateTimeText,
   Box,
   DataTable,
   GatedButton,
@@ -38,6 +39,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { sdk, queryKeys } from "../api/sdk";
 import { RouterLink } from "../components/RouterLink.component";
 import { toServerError } from "../utils/api.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { decideActionGate } from "../utils/action-gate.util";
 import { fieldMappingRowGates } from "../utils/entity-actions.util";
 import { isConnectorTypeActive } from "../utils/connector-type.util";
@@ -69,6 +71,7 @@ export const ColumnDefinitionDetailView: React.FC<
   ColumnDefinitionDetailViewProps
 > = ({ columnDefinitionId }) => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
   const queryClient = useQueryClient();
 
   // #829: a mapping is part of its entity, so creating one needs write on
@@ -239,6 +242,7 @@ export const ColumnDefinitionDetailView: React.FC<
               return (
                 <Stack spacing={4}>
                   <ConnectorInstanceLockAlertUI
+                    zone={zone}
                     runningJobs={runningJobs}
                     paused="Editing or deleting this column definition and changing its field mappings"
                   />
@@ -333,7 +337,9 @@ export const ColumnDefinitionDetailView: React.FC<
                         },
                         {
                           label: "Created",
-                          value: new Date(cd.created).toLocaleString(),
+                          value: (
+                            <DateTimeText value={cd.created} zone={zone} />
+                          ),
                         },
                       ]}
                     />

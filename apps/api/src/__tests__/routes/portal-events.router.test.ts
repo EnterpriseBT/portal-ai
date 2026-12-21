@@ -365,6 +365,33 @@ describe("authorization (#685)", () => {
     ]);
   });
 
+  // #1407: the turn states the author's times in the zone they sent from,
+  // whoever's connection runs it.
+  it("runs the turn in the zone stored on the pending message", async () => {
+    mockGetPortal.mockResolvedValue({
+      ...pendingTurn,
+      messages: [{ ...USER_ROW, timeZone: "Asia/Tokyo" }],
+    });
+    mockAcquire.mockResolvedValue("tok");
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockBuildStationContext.mock.calls[0]).toEqual([
+      expect.objectContaining({ viewerTimeZone: "Asia/Tokyo" }),
+    ]);
+  });
+
+  it("runs a turn whose message carried no zone in the organization's", async () => {
+    mockGetPortal.mockResolvedValue(pendingTurn);
+    mockAcquire.mockResolvedValue("tok");
+
+    await request(app).get(STREAM_URL);
+
+    expect(mockBuildStationContext.mock.calls[0]).toEqual([
+      expect.objectContaining({ viewerTimeZone: undefined }),
+    ]);
+  });
+
   it("an inaccessible portal is refused before anything is read or streamed", async () => {
     mockAccessLoad.mockRejectedValue(
       new ApiError(404, "PORTAL_NOT_FOUND" as never, "Portal not found")

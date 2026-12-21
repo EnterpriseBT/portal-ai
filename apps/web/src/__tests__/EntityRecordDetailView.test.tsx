@@ -42,6 +42,10 @@ import type {
   ResolvedColumn,
 } from "@portalai/core/contracts";
 
+import type { DisplayZone } from "@portalai/core/utils";
+
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+
 const stubEntity: ConnectorEntity = {
   id: "ent-1",
   organizationId: "org-1",
@@ -183,6 +187,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders entity label in breadcrumbs", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -194,6 +199,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders record sourceId in breadcrumbs", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -205,6 +211,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders all metadata fields", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -218,6 +225,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders normalized keys (not column-definition labels) in the fields section", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -235,6 +243,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders string field value", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -246,6 +255,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders json field as a <pre> code block", () => {
     const { container } = render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -259,6 +269,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders array field as a <pre> code block", () => {
     const { container } = render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -284,6 +295,7 @@ describe("EntityRecordDetailViewUI", () => {
     };
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={[...stubColumns, extraColumn]}
@@ -300,6 +312,7 @@ describe("EntityRecordDetailViewUI", () => {
 
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -318,6 +331,7 @@ describe("EntityRecordDetailViewUI", () => {
 
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -331,6 +345,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("hides entity groups from metadata when no group memberships", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -345,6 +360,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("hides Related Records section when entity has no group memberships", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -364,6 +380,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("offers Edit, Delete and Re-validate to a writer", async () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -381,6 +398,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders no actions for a caller who can only read the record", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={{
           ...stubRecord,
@@ -397,6 +415,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("disables Edit and Delete, naming why, when the connector's writes are off", async () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -419,6 +438,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("shows the lock alert and disables Edit and Delete while a job runs", async () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -446,6 +466,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("renders no lock alert when nothing is running", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -459,6 +480,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("hides Re-validate without record write", async () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -474,6 +496,7 @@ describe("EntityRecordDetailViewUI", () => {
   it("hides Related Records section when groups prop is omitted", () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={stubRecord}
         columns={stubColumns}
@@ -489,6 +512,7 @@ describe("EntityRecordDetailViewUI — edit dialog (#1410)", () => {
   it("passes the record's validation errors, so an unreadable field says why it's empty", async () => {
     render(
       <EntityRecordDetailViewUI
+        zone={NY}
         entity={stubEntity}
         record={{
           ...stubRecord,

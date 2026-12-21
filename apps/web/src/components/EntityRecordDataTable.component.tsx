@@ -7,7 +7,12 @@ import type {
   ResolvedColumn,
 } from "@portalai/core/contracts";
 import { SORTABLE_COLUMN_TYPES } from "@portalai/core/models";
-import { Stack } from "@portalai/core/ui";
+import { CalendarDateText, DateTimeText, Stack } from "@portalai/core/ui";
+import {
+  columnZoneLabel,
+  datetimeFieldInstant,
+  type DisplayZone,
+} from "@portalai/core/utils";
 import {
   DataTable,
   useColumnConfig,
@@ -93,7 +98,7 @@ const VALID_COLUMN: DataTableColumn = {
 
 function toDataTableColumns(
   columns: ResolvedColumn[],
-  opts: { showValidity: boolean }
+  opts: { showValidity: boolean; zone: DisplayZone }
 ): DataTableColumn[] {
   const cols: DataTableColumn[] = columns.map((col) => {
     // Use normalizedKey as the header label since it's the field-mapping-level
@@ -120,6 +125,43 @@ function toDataTableColumns(
         ),
       };
     }
+    // #1407: an instant column names its zone once, in the header; each
+    // cell is the bare time, its full time and zone on hover or focus. A
+    // date is a calendar day, shown as written.
+    if (col.type === "datetime") {
+      return {
+        key: col.normalizedKey,
+        label: `${headerLabel} (${columnZoneLabel(opts.zone)})`,
+        caption,
+        sortable: SORTABLE_COLUMN_TYPES.has(col.type),
+        render: (value: unknown) =>
+          typeof value === "string" || typeof value === "number" ? (
+            <DateTimeText
+              value={datetimeFieldInstant(value)}
+              zone={opts.zone}
+              variant="absolute-bare"
+            />
+          ) : (
+            <TruncatedCell
+              text={Formatter.format(value, col.type, { zone: opts.zone })}
+            />
+          ),
+      };
+    }
+    if (col.type === "date") {
+      return {
+        key: col.normalizedKey,
+        label: headerLabel,
+        caption,
+        sortable: SORTABLE_COLUMN_TYPES.has(col.type),
+        render: (value: unknown) =>
+          typeof value === "string" ? (
+            <CalendarDateText value={value} />
+          ) : (
+            <TruncatedCell text={Formatter.format(value, col.type)} />
+          ),
+      };
+    }
     return {
       key: col.normalizedKey,
       label: headerLabel,
@@ -134,6 +176,7 @@ function toDataTableColumns(
       render: (value: unknown) => {
         const formatted = Formatter.format(value, col.type, {
           canonicalFormat: col.canonicalFormat,
+          zone: opts.zone,
         });
         return <TruncatedCell text={formatted} />;
       },
@@ -151,6 +194,8 @@ export interface EntityRecordDataTableUIProps {
   connectorEntityId: string;
   rows: Record<string, unknown>[];
   columns: ResolvedColumn[];
+  /** The zone datetime columns show in, named in their headers (#1407). */
+  zone: DisplayZone;
   /** The Cached/Live chip. Omitted → no chip (#678: a curated view has none). */
   source?: "cache" | "live";
   /** #678: include the `isValid` column (default true; views have no is_valid). */
@@ -178,6 +223,7 @@ export const EntityRecordDataTableUI: React.FC<
   connectorEntityId,
   rows,
   columns,
+  zone,
   source,
   showValidity = true,
   columnConfigKey,
@@ -193,8 +239,8 @@ export const EntityRecordDataTableUI: React.FC<
   const isSmallScreen = useMediaQuery(theme.breakpoints.down("md"));
 
   const dataTableColumns = React.useMemo(
-    () => toDataTableColumns(columns, { showValidity }),
-    [columns, showValidity]
+    () => toDataTableColumns(columns, { showValidity, zone }),
+    [columns, showValidity, zone]
   );
 
   const { value: storedConfig, setValue: persistConfig } = useStorage<

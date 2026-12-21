@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 
 import type { JobStreamState } from "../api/jobs.api";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // #1083: the container's reads and each row's stream. The UI tests never
 // touch them.
@@ -78,7 +82,7 @@ const job = (id: string) => ({
 describe("NeedsAttentionUI", () => {
   it("lists each job", async () => {
     const { container } = render(
-      <NeedsAttentionUI jobs={[job("j1"), job("j2")]} />
+      <NeedsAttentionUI zone={NY} jobs={[job("j1"), job("j2")]} />
     );
     const list = screen.getByRole("list", { name: "Jobs needing attention" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(2);
@@ -86,7 +90,7 @@ describe("NeedsAttentionUI", () => {
   });
 
   it("says All clear with nothing waiting", async () => {
-    const { container } = render(<NeedsAttentionUI jobs={[]} />);
+    const { container } = render(<NeedsAttentionUI zone={NY} jobs={[]} />);
     expect(screen.getByText("All clear")).toBeInTheDocument();
     // #1148: its sentence and a link to Help.
     expectEmptyListHelp("needsAttention");

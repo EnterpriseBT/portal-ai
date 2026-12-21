@@ -24,6 +24,7 @@ import { useNavigate } from "@tanstack/react-router";
 
 import { sdk } from "../api/sdk";
 import { connectorInstanceDeleteKeys } from "../utils/delete-invalidation.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useConnectorCreateParam } from "../utils/use-connector-create-param.util";
 import { UnauthorizedState } from "../components/UnauthorizedState.component";
@@ -73,6 +74,7 @@ const WORKFLOW_REGISTRY: Record<
 };
 
 export const ConnectorView = () => {
+  const zone = useViewerTimeZone();
   const { tabsProps, getTabProps, getTabPanelProps } = useTabs();
   const navigate = useNavigate();
   const { canOnResource, capabilitiesKnown } = useCapabilities();
@@ -249,6 +251,7 @@ export const ConnectorView = () => {
                           {connectorInstances.connectorInstances.map((ci) => (
                             <ConnectorInstanceCardUI
                               key={ci.id}
+                              zone={zone}
                               connectorInstance={ci}
                               connectorDefinition={
                                 ci.connectorDefinition ?? undefined

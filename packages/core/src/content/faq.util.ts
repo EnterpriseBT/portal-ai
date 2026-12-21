@@ -407,6 +407,21 @@ export const FAQ_ENTRIES: FAQEntry[] = [
     category: FAQCategory.Organization,
     relatedGlossaryTerms: ["Activity Log"],
   },
+  // #1407: which zone a time is shown in.
+  {
+    question: "Which time zone are times shown in?",
+    answer:
+      "Your own. Times show in your browser's time zone, with the zone named beside each one or in its column heading, such as 14:30 EST. Calendars, periods and what counts as today follow your organization's time zone instead, and say so: Today in America/New_York. The assistant tells you times in your time zone too, and when you give it one, such as tomorrow at 9am, it takes it as your time. A date without a time is the same everywhere. To change the organization's time zone, open Settings → Organization and choose Change beside Time zone; that needs permission to change organization settings. Changing it doesn't change any stored time.",
+    category: FAQCategory.Organization,
+    relatedGlossaryTerms: ["Time Zone"],
+    aliases: [
+      "timezone",
+      "what timezone",
+      "change time zone",
+      "organization timezone",
+      "times in UTC",
+    ],
+  },
   // #1350: the organization's own calendar.
   {
     question: "How do I set my fiscal year?",

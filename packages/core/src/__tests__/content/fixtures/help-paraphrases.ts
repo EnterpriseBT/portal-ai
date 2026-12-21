@@ -8,6 +8,24 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1407: which time zone a time is in.
+  { query: "timezone", expect: "glossary:time-zone" },
+  {
+    query: "what timezone are times in",
+    expect: "faq:which-time-zone-are-times-shown-in",
+  },
+  {
+    query: "change the organization timezone",
+    expect: "faq:which-time-zone-are-times-shown-in",
+  },
+  {
+    query: "time is off by a few hours",
+    expect: "troubleshooting:a-time-looks-wrong",
+  },
+  {
+    query: "everything shows UTC",
+    expect: "troubleshooting:a-time-looks-wrong",
+  },
   // #1350: the fiscal calendar and period sets.
   { query: "financial year", expect: "glossary:fiscal-year" },
   {

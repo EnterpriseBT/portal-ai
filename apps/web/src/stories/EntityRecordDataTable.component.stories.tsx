@@ -5,6 +5,7 @@ const meta = {
   title: "Components/EntityRecordDataTableUI",
   component: EntityRecordDataTableUI,
   parameters: { layout: "padded" },
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   tags: ["autodocs"],
 } satisfies Meta<typeof EntityRecordDataTableUI>;
 

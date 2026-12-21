@@ -823,6 +823,8 @@ const _portalInferredToModel: _PortalInferredToModel = true;
 // #1179: drizzle-zod widens the `model` jsonb column to a generic JSON union,
 // and core makes it optional for messages stored before attribution. The
 // inferred-row check (which honours `$type<>()`) holds it.
+// #1407: `timeZone` is optional in core too (only a user message sent with a
+// zone has one), so the model → drizzle check leaves it out as well.
 
 type _PortalMsgDrizzleToModel = IsAssignable<
   Omit<PortalMessageSelect, "model">,
@@ -831,8 +833,8 @@ type _PortalMsgDrizzleToModel = IsAssignable<
 const _portalMsgDrizzleToModel: _PortalMsgDrizzleToModel = true;
 
 type _PortalMsgModelToDrizzle = IsAssignable<
-  Omit<PortalMessage, "model">,
-  Omit<PortalMessageSelect, "model">
+  Omit<PortalMessage, "model" | "timeZone">,
+  Omit<PortalMessageSelect, "model" | "timeZone">
 >;
 const _portalMsgModelToDrizzle: _PortalMsgModelToDrizzle = true;
 

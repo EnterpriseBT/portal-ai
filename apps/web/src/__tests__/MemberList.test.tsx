@@ -10,6 +10,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { MemberListUI } from "../components/MemberList.component";
 import type { Member, RoleRef } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // System roles are always assignable; slug == name for them.
 const ASSIGNABLE_ROLES: RoleRef[] = [
@@ -52,6 +56,7 @@ describe("MemberListUI (#620)", () => {
   it("canManageRoles: every row shows a roles multi-select", () => {
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner, admin]}
         canManageRoles
@@ -70,6 +75,7 @@ describe("MemberListUI (#620)", () => {
   it("#622: shows the Groups column only when canManageGroups", () => {
     const { rerender } = render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner]}
         canManageRoles
@@ -84,6 +90,7 @@ describe("MemberListUI (#620)", () => {
 
     rerender(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner]}
         canManageRoles
@@ -102,6 +109,7 @@ describe("MemberListUI (#620)", () => {
   it("#622: the Groups column renders a member's current groups by name", () => {
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[member({ email: "m@x.com", groupIds: ["g-1"] })]}
         canManageRoles
@@ -124,6 +132,7 @@ describe("MemberListUI (#620)", () => {
   it("without canManageRoles: roles render as chips, no selects", () => {
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner, admin, plain]}
         canManageRoles={false}
@@ -142,6 +151,7 @@ describe("MemberListUI (#620)", () => {
   it("remove is disabled for self and for the last owner", () => {
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner, plain]}
         canManageRoles
@@ -161,6 +171,7 @@ describe("MemberListUI (#620)", () => {
     const onRemove = jest.fn();
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner, admin]} // caller is owner; admin is removable
         canManageRoles
@@ -178,6 +189,7 @@ describe("MemberListUI (#620)", () => {
     const onSetRoles = jest.fn();
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[
           member({ userId: "u-1", email: "m@x.com", roles: ["member"] }),
@@ -203,6 +215,7 @@ describe("MemberListUI (#620)", () => {
     const onSetRoles = jest.fn();
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[member({ userId: "u-1", email: "m@x.com" })]}
         canManageRoles
@@ -228,6 +241,7 @@ describe("MemberListUI (#620)", () => {
   it("#691: without member.remove there is no Remove control on any row", () => {
     render(
       <MemberListUI
+        zone={NY}
         members={[owner, admin]}
         canManageRoles
         canRemove={false}
@@ -243,6 +257,7 @@ describe("MemberListUI (#620)", () => {
   it("#691: with member.remove, Remove shows, and your own row says why it's disabled", () => {
     render(
       <MemberListUI
+        zone={NY}
         members={[owner, admin]}
         canManageRoles
         canRemove
@@ -267,6 +282,7 @@ describe("MemberListUI grid (#794)", () => {
   const renderGrid = () =>
     render(
       <MemberListUI
+        zone={NY}
         canRemove
         members={[owner, plain]}
         canManageRoles

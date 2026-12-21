@@ -144,11 +144,14 @@ async function orgRoleFields(userId: string, organizationId: string) {
  *       - Organization
  *     summary: Update organization settings
  *     description: >-
- *       Renames the caller's current organization (#907). `name` is required
- *       and needs `org.write`; any other key (including the retired
- *       `defaultStationId`, #1114) is a 400 listing it in `details.issues`.
- *       The message names the first failing field. A rename is audited as
- *       `org.update` and, best effort, copied to the org's Stripe customer.
+ *       Renames the caller's current organization (#907), changes its time
+ *       zone (#1407), or both; either needs `org.write`. The time zone is an
+ *       IANA zone, which the org's calendars, periods and "today" follow. A
+ *       body with neither, or with any other key (including the retired
+ *       `defaultStationId`, #1114), is a 400 listing it in
+ *       `details.issues`; the message names the first failing field. Each
+ *       changed field is audited as its own `org.update` entry, and a new
+ *       name is, best effort, copied to the org's Stripe customer.
  *     security:
  *       - bearerAuth: []
  *     parameters:
@@ -171,7 +174,7 @@ async function orgRoleFields(userId: string, organizationId: string) {
  *             schema:
  *               $ref: '#/components/schemas/OrganizationUpdateResponse'
  *       400:
- *         description: Invalid payload — a missing, blank or over-long name, or an unknown key (ORGANIZATION_INVALID_PAYLOAD)
+ *         description: Invalid payload — nothing to update, a blank or over-long name, a time zone that isn't one, or an unknown key (ORGANIZATION_INVALID_PAYLOAD)
  *         content:
  *           application/json:
  *             schema:
@@ -224,29 +227,34 @@ organizationRouter.patch(
           )
         );
       }
-      const { name } = parsed.data;
+      const { name, timezone } = parsed.data;
 
-      // #907: a rename needs class `write org`.
+      // #907: a rename (and #1407 a time zone) needs class `write org`.
       const set = await PermissionService.loadSet(req.application!.metadata);
       set.check("org.write");
 
-      const { organization, previousName } =
-        await OrganizationUpdateService.apply(id, { name }, userId);
+      const { organization, previous } = await OrganizationUpdateService.apply(
+        id,
+        { name, timezone },
+        userId
+      );
 
-      // #907: post-commit and fail-open, only when the name actually changed.
-      if (organization.name !== previousName) {
+      // #907, #1407: post-commit and fail-open, one entry per field that
+      // actually changed.
+      const audit = (field: "name" | "timezone", from: string, to: string) =>
         void AuditService.record({
           ...auditContextFromRequest(req),
           action: "org.update",
           targetType: "organization",
           targetId: id,
-          metadata: {
-            field: "name",
-            from: previousName,
-            to: organization.name,
-          },
+          metadata: { field, from, to },
         });
+      if (organization.name !== previous.name) {
+        audit("name", previous.name, organization.name);
         void OrganizationUpdateService.syncStripeCustomerName(id);
+      }
+      if (organization.timezone !== previous.timezone) {
+        audit("timezone", previous.timezone, organization.timezone);
       }
 
       return HttpService.success<OrganizationUpdateResponse>(res, {

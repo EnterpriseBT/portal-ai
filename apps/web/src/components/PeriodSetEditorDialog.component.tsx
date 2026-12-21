@@ -26,7 +26,11 @@ import {
   StatusMessage,
   Typography,
 } from "@portalai/core/ui";
-import { isYearSet, type FiscalYearContext } from "@portalai/core/utils";
+import {
+  formatCalendarDate,
+  isYearSet,
+  type FiscalYearContext,
+} from "@portalai/core/utils";
 
 import { FormAlert } from "./FormAlert.component";
 import { sdk } from "../api/sdk";
@@ -37,11 +41,7 @@ import {
   focusFirstInvalidField,
   type FormErrors,
 } from "../utils/form-validation.util";
-import {
-  MONTH_LABELS,
-  WEEKDAY_LABELS,
-  formatPeriodDate,
-} from "../utils/period-set-display.util";
+import { MONTH_LABELS, WEEKDAY_LABELS } from "../utils/period-set-display.util";
 import {
   EMPTY_PERIOD_SET_FORM,
   NOT_A_YEAR_REASON,
@@ -631,12 +631,12 @@ export const PeriodSetEditorDialogUI: React.FC<
                 {
                   key: "start",
                   label: "Starts",
-                  format: (v) => formatPeriodDate(String(v)),
+                  format: (v) => formatCalendarDate(String(v)),
                 },
                 {
                   key: "end",
                   label: "Ends",
-                  format: (v) => formatPeriodDate(String(v)),
+                  format: (v) => formatCalendarDate(String(v)),
                 },
               ]}
               rows={preview.periods.map((p) => ({ id: `${p.start}`, ...p }))}

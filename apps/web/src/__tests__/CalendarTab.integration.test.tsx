@@ -25,6 +25,14 @@ let remove = mutation();
 const mockList = jest.fn();
 const mockPeriods = jest.fn();
 const mockCan = jest.fn<(action: string) => boolean>();
+const mockCurrent = jest.fn();
+const orgQuery = (timezone: string) => ({
+  data: { organization: { timezone } },
+  error: null,
+  isLoading: false,
+  isError: false,
+  isSuccess: true,
+});
 
 jest.unstable_mockModule("../api/sdk", () => ({
   sdk: {
@@ -36,10 +44,7 @@ jest.unstable_mockModule("../api/sdk", () => ({
       remove: () => remove,
     },
     organizations: {
-      current: () => ({
-        data: { organization: { timezone: "UTC" } },
-        isLoading: false,
-      }),
+      current: mockCurrent,
     },
   },
 }));
@@ -84,6 +89,62 @@ describe("CalendarTab (#1350)", () => {
     mockCan.mockImplementation((action) => action === "org.write");
     mockList.mockReturnValue(query(LIST));
     mockPeriods.mockReturnValue(query({ periods: [] }));
+    mockCurrent.mockReturnValue(orgQuery("UTC"));
+  });
+
+  // #1407: "today" is the organization's, and follows a change to its zone.
+  describe("today in the organization's zone", () => {
+    beforeEach(() => {
+      // 03:00 UTC on 21 Dec is still 20 Dec in New York.
+      jest.useFakeTimers({
+        now: new Date("2026-12-21T03:00:00Z"),
+        doNotFake: [
+          "setTimeout",
+          "clearTimeout",
+          "setInterval",
+          "clearInterval",
+          "setImmediate",
+          "clearImmediate",
+          "queueMicrotask",
+          "nextTick",
+          "requestAnimationFrame",
+          "cancelAnimationFrame",
+          "requestIdleCallback",
+          "cancelIdleCallback",
+          "hrtime",
+          "performance",
+        ],
+      });
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it("moves when the organization's zone changes, without a remount", async () => {
+      const { rerender } = render(<CalendarTab />);
+      expect(await screen.findByText(/^Today in UTC/)).toHaveTextContent(
+        "Today in UTC: 21 Dec 2026"
+      );
+      const table = screen.getByRole("table", { name: "Period sets" });
+
+      mockCurrent.mockReturnValue(orgQuery("America/New_York"));
+      rerender(<CalendarTab />);
+      expect(
+        await screen.findByText(/^Today in America\/New_York/)
+      ).toHaveTextContent("Today in America/New_York: 20 Dec 2026");
+      expect(screen.getByRole("table", { name: "Period sets" })).toBe(table);
+    });
+
+    it("waits for the organization before showing a day", () => {
+      mockCurrent.mockReturnValue({
+        data: undefined,
+        error: null,
+        isLoading: true,
+        isError: false,
+        isSuccess: false,
+      });
+      render(<CalendarTab />);
+      expect(screen.queryByText(/^Today in/)).toBeNull();
+      expect(screen.queryByRole("table", { name: "Period sets" })).toBeNull();
+    });
   });
 
   it("lists the calendar, with no axe violations", async () => {

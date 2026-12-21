@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event";
 import type { PortalResult } from "@portalai/core/models";
 import type { UseMutationResult } from "@tanstack/react-query";
 import type { ToastApi } from "../utils/toast.context";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // ── Mocks (container tests, #286) ────────────────────────────────────
 
@@ -193,6 +197,7 @@ describe("PinnedResultDetailUI", () => {
   it("appends the tags row it's given to its metadata list", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         tagsItem={{
           label: "Tags",
@@ -208,6 +213,7 @@ describe("PinnedResultDetailUI", () => {
   it("renders the title action beside the heading", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         titleAction={<button type="button">Favorite it</button>}
       />
@@ -222,7 +228,7 @@ describe("PinnedResultDetailUI", () => {
   });
 
   it("should render result name and type chip", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     expect(
       screen.getByRole("heading", { name: "Revenue Summary" })
     ).toBeInTheDocument();
@@ -245,7 +251,7 @@ describe("PinnedResultDetailUI", () => {
 
     it("keeps the header and its actions, and shows the error with Retry", async () => {
       const { container } = render(
-        <PinnedResultDetailUI {...defaultProps} result={broken} />
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={broken} />
       );
       expect(
         screen.getByRole("heading", { level: 1, name: /Revenue Summary/ })
@@ -263,7 +269,9 @@ describe("PinnedResultDetailUI", () => {
     it("tries again on Retry, keeping focus in the section when it fails again", async () => {
       const { default: userEvent } =
         await import("@testing-library/user-event");
-      render(<PinnedResultDetailUI {...defaultProps} result={broken} />);
+      render(
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={broken} />
+      );
       await userEvent.click(screen.getByRole("button", { name: "Retry" }));
       // Still broken: the error is back, and focus stayed in the section
       // (not lost to the page), with Retry its next Tab.
@@ -287,7 +295,9 @@ describe("PinnedResultDetailUI", () => {
         type: "flaky-1144" as PortalResult["type"],
         content: { value: 1 } as unknown as PortalResult["content"],
       });
-      render(<PinnedResultDetailUI {...defaultProps} result={flaky} />);
+      render(
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={flaky} />
+      );
       expect(
         screen.getByText("Couldn't load this result.")
       ).toBeInTheDocument();
@@ -301,7 +311,7 @@ describe("PinnedResultDetailUI", () => {
 
     it("gives new content a fresh attempt without Retry", () => {
       const { rerender } = render(
-        <PinnedResultDetailUI {...defaultProps} result={broken} />
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={broken} />
       );
       expect(
         screen.getByText("Couldn't load this result.")
@@ -309,6 +319,7 @@ describe("PinnedResultDetailUI", () => {
       // The same pin, refetched with content that draws.
       rerender(
         <PinnedResultDetailUI
+          zone={NY}
           {...defaultProps}
           result={{ ...broken, content: { columns: ["a"], rows: [{ a: 1 }] } }}
         />
@@ -319,13 +330,14 @@ describe("PinnedResultDetailUI", () => {
 
     it("lets a data refusal replace the render error", () => {
       const { rerender } = render(
-        <PinnedResultDetailUI {...defaultProps} result={broken} />
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={broken} />
       );
       expect(
         screen.getByText("Couldn't load this result.")
       ).toBeInTheDocument();
       rerender(
         <PinnedResultDetailUI
+          zone={NY}
           {...defaultProps}
           result={broken}
           dataRefusal="access-lost"
@@ -340,13 +352,14 @@ describe("PinnedResultDetailUI", () => {
 
     it("starts clean on another pin", () => {
       const { rerender } = render(
-        <PinnedResultDetailUI {...defaultProps} result={broken} />
+        <PinnedResultDetailUI zone={NY} {...defaultProps} result={broken} />
       );
       expect(
         screen.getByText("Couldn't load this result.")
       ).toBeInTheDocument();
       rerender(
         <PinnedResultDetailUI
+          zone={NY}
           {...defaultProps}
           result={makePinnedResult({ id: "result-2" })}
         />
@@ -358,6 +371,7 @@ describe("PinnedResultDetailUI", () => {
   it("should render Table chip for data-table type", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({
           type: "data-table",
@@ -373,6 +387,7 @@ describe("PinnedResultDetailUI", () => {
   it("renders Chart / Map chips for d3 / geo types", () => {
     const { unmount } = render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({
           type: "d3",
@@ -385,6 +400,7 @@ describe("PinnedResultDetailUI", () => {
 
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({
           type: "geo",
@@ -407,6 +423,7 @@ describe("PinnedResultDetailUI", () => {
     ));
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({
           type: "d3",
@@ -424,6 +441,7 @@ describe("PinnedResultDetailUI", () => {
   it("marks a tombstoned source portal instead of offering the link", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({ portalId: null })}
       />
@@ -441,6 +459,7 @@ describe("PinnedResultDetailUI", () => {
   it("renders no page-level refresh control — the widget owns it", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({
           type: "data-table",
@@ -455,17 +474,17 @@ describe("PinnedResultDetailUI", () => {
   });
 
   it("should render relative created timestamp", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     expect(screen.getByText("1h ago")).toBeInTheDocument();
   });
 
   it("should render text content", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     expect(screen.getByTestId("result-content")).toBeInTheDocument();
   });
 
   it("should render breadcrumbs with Dashboard and Pinned Results links", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     expect(screen.getByText("Dashboard")).toBeInTheDocument();
     expect(screen.getByText("Pinned Results")).toBeInTheDocument();
     // "Revenue Summary" appears in both breadcrumb and heading
@@ -478,7 +497,11 @@ describe("PinnedResultDetailUI", () => {
   it("asks to open the rename dialog from the actions menu", () => {
     const onRenameClick = jest.fn();
     render(
-      <PinnedResultDetailUI {...defaultProps} onRenameClick={onRenameClick} />
+      <PinnedResultDetailUI
+        zone={NY}
+        {...defaultProps}
+        onRenameClick={onRenameClick}
+      />
     );
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Rename/i }));
@@ -488,7 +511,11 @@ describe("PinnedResultDetailUI", () => {
   it("asks to open the delete confirmation from the actions menu", () => {
     const onDeleteClick = jest.fn();
     render(
-      <PinnedResultDetailUI {...defaultProps} onDeleteClick={onDeleteClick} />
+      <PinnedResultDetailUI
+        zone={NY}
+        {...defaultProps}
+        onDeleteClick={onDeleteClick}
+      />
     );
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Delete/i }));
@@ -503,6 +530,7 @@ describe("PinnedResultDetailUI", () => {
     const onDeleteClick = jest.fn();
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         canDelete
         removing
@@ -535,6 +563,7 @@ describe("PinnedResultDetailUI", () => {
     it("links its source for a reader who can open it", async () => {
       const { container } = render(
         <PinnedResultDetailUI
+          zone={NY}
           {...sourceProps}
           source={{
             kind: "curated_view",
@@ -554,6 +583,7 @@ describe("PinnedResultDetailUI", () => {
     it("names its source as text for a reader who can't open it", () => {
       render(
         <PinnedResultDetailUI
+          zone={NY}
           {...sourceProps}
           source={{
             kind: "curated_view",
@@ -570,6 +600,7 @@ describe("PinnedResultDetailUI", () => {
     it("says its source was deleted", () => {
       render(
         <PinnedResultDetailUI
+          zone={NY}
           {...sourceProps}
           source={{
             kind: "connector_entity",
@@ -585,6 +616,7 @@ describe("PinnedResultDetailUI", () => {
     it("offers no Open Portal", () => {
       render(
         <PinnedResultDetailUI
+          zone={NY}
           {...sourceProps}
           source={{
             kind: "curated_view",
@@ -602,7 +634,11 @@ describe("PinnedResultDetailUI", () => {
 
     it("shows the deleted-source notice in place of its data", () => {
       render(
-        <PinnedResultDetailUI {...sourceProps} dataRefusal="source-deleted" />
+        <PinnedResultDetailUI
+          zone={NY}
+          {...sourceProps}
+          dataRefusal="source-deleted"
+        />
       );
       expect(screen.getByTestId("pinned-source-deleted")).toHaveTextContent(
         "This pin's source was deleted."
@@ -613,7 +649,7 @@ describe("PinnedResultDetailUI", () => {
   // #1139: "Open Portal" with the portal icon, like every way to continue a
   // portal, and a link, since it changes the route.
   it("should render Open Portal in actions menu when portalId is present", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     const item = screen.getByRole("menuitem", { name: "Open Portal" });
     expect(item.tagName).toBe("A");
@@ -622,7 +658,7 @@ describe("PinnedResultDetailUI", () => {
   });
 
   it("should link Open Portal to the pin's portal", () => {
-    render(<PinnedResultDetailUI {...defaultProps} />);
+    render(<PinnedResultDetailUI zone={NY} {...defaultProps} />);
     fireEvent.click(screen.getByRole("button", { name: /More actions/i }));
     expect(
       screen.getByRole("menuitem", { name: "Open Portal" })
@@ -632,6 +668,7 @@ describe("PinnedResultDetailUI", () => {
   it("should link Open Portal to the pin's message when present on the result", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({ messageId: "msg-42", blockIndex: 0 })}
       />
@@ -644,13 +681,17 @@ describe("PinnedResultDetailUI", () => {
 
   it("should call onUnpin when Unpin button is clicked", () => {
     const onUnpin = jest.fn();
-    render(<PinnedResultDetailUI {...defaultProps} onUnpin={onUnpin} />);
+    render(
+      <PinnedResultDetailUI zone={NY} {...defaultProps} onUnpin={onUnpin} />
+    );
     fireEvent.click(screen.getByTestId("unpin-btn"));
     expect(onUnpin).toHaveBeenCalled();
   });
 
   it("#1127: hides Open Portal when the viewer can't open that portal", () => {
-    render(<PinnedResultDetailUI {...defaultProps} canOpenPortal={false} />);
+    render(
+      <PinnedResultDetailUI zone={NY} {...defaultProps} canOpenPortal={false} />
+    );
     expect(
       screen.queryByRole("menuitem", { name: "Open Portal" })
     ).not.toBeInTheDocument();
@@ -659,6 +700,7 @@ describe("PinnedResultDetailUI", () => {
   it("should not render Open Portal button when portalId is null", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         result={makePinnedResult({ portalId: null })}
       />
@@ -671,6 +713,7 @@ describe("PinnedResultDetailUI", () => {
   it("hides Unpin, and the Rename/Delete/Share actions, for a read-only grantee", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         canShare={false}
         canWrite={false}
@@ -698,6 +741,7 @@ describe("PinnedResultDetailUI", () => {
   it("shows Rename but not Delete/Unpin for a read-write (non-delete) grantee", () => {
     render(
       <PinnedResultDetailUI
+        zone={NY}
         {...defaultProps}
         canShare={false}
         canWrite={true}

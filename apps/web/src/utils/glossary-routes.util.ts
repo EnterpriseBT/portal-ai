@@ -95,6 +95,8 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, GlossaryPage>> = {
   "Job Status": GLOSSARY_PAGES.Jobs,
   "Data Lock": GLOSSARY_PAGES.Jobs,
   Organization: GLOSSARY_PAGES.Settings,
+  // #1407: changed in Settings → Organization.
+  "Time Zone": GLOSSARY_PAGES.Settings,
   "Subscription Plan": GLOSSARY_PAGES.Settings,
   "AI Model": GLOSSARY_PAGES.AiModels,
   "Provider Account": GLOSSARY_PAGES.AiModels,

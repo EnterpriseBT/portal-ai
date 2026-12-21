@@ -1,33 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
 
-const { isValidIanaTimezone, formatIsoWithOffset } =
-  await import("../../utils/timezone.util.js");
-
-describe("isValidIanaTimezone", () => {
-  it("accepts a real IANA name (America/Los_Angeles)", () => {
-    expect(isValidIanaTimezone("America/Los_Angeles")).toBe(true);
-  });
-
-  it("accepts a real IANA name (Europe/London)", () => {
-    expect(isValidIanaTimezone("Europe/London")).toBe(true);
-  });
-
-  it("accepts UTC", () => {
-    expect(isValidIanaTimezone("UTC")).toBe(true);
-  });
-
-  it("rejects a fabricated IANA-shaped string", () => {
-    expect(isValidIanaTimezone("Mars/Olympus")).toBe(false);
-  });
-
-  it("rejects the empty string", () => {
-    expect(isValidIanaTimezone("")).toBe(false);
-  });
-
-  it("rejects a free-text non-IANA value", () => {
-    expect(isValidIanaTimezone("not a real tz")).toBe(false);
-  });
-});
+const { formatIsoWithOffset } = await import("../../utils/timezone.util.js");
 
 describe("formatIsoWithOffset", () => {
   it("renders PDT offset for America/Los_Angeles in June", () => {

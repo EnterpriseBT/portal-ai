@@ -13,6 +13,12 @@ import TableSortLabel from "@mui/material/TableSortLabel";
 import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import { visuallyHidden } from "./visually-hidden.js";
+import { DateTimeText } from "./DateTimeText.js";
+import {
+  isOffsetInstantString,
+  columnZoneLabel,
+  type DisplayZone,
+} from "../utils/date-display.util.js";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50, 100];
@@ -112,6 +118,10 @@ export interface DataTableBlockProps {
    *  (#1305), a partial result renders neither search nor sort. Absent ⇒
    *  client-side search, sort and paging over `rows`. */
   paging?: DataTableBlockPaging;
+  /** The viewer's zone (#1407). Given, a column whose values are all
+   *  instants with an offset shows them in it, its header naming the zone.
+   *  Any other cell shows as returned. */
+  zone?: DisplayZone;
 }
 
 export const DataTableBlock: React.FC<DataTableBlockProps> = ({
@@ -119,6 +129,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   columns,
   rows,
   paging,
+  zone,
 }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
@@ -157,6 +168,23 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
       })
     );
   }, [rows, columns, search, paging]);
+
+  // #1407: columns of instants with an offset, read in the viewer's zone.
+  // A column with any other value (free text, a zoneless date) is left as
+  // returned, so a value is never reinterpreted.
+  const instantColumns = useMemo(() => {
+    if (!zone) return new Set<string>();
+    return new Set(
+      columns.filter((col) => {
+        const values = rows
+          .map((r) => r[col])
+          .filter((v) => v != null && v !== "");
+        return values.length > 0 && values.every(isOffsetInstantString);
+      })
+    );
+  }, [zone, columns, rows]);
+  const header = (col: string) =>
+    zone && instantColumns.has(col) ? `${col} (${columnZoneLabel(zone)})` : col;
 
   const sortedRows = useMemo(() => {
     if (paging || !sortColumn) return filteredRows;
@@ -352,12 +380,12 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
                       }
                       onClick={() => handleServerSort(paging.sort!, col)}
                     >
-                      {col}
+                      {header(col)}
                     </TableSortLabel>
                   </TableCell>
                 ) : paging ? (
                   <TableCell key={col} sx={{ fontWeight: 600 }}>
-                    {col}
+                    {header(col)}
                   </TableCell>
                 ) : (
                   <TableCell
@@ -371,7 +399,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
                       direction={sortColumn === col ? sortDirection : "asc"}
                       onClick={() => handleSort(col)}
                     >
-                      {col}
+                      {header(col)}
                     </TableSortLabel>
                   </TableCell>
                 )
@@ -390,7 +418,19 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
               <TableRow key={rowIdx}>
                 {columns.map((col) => (
                   <TableCell key={col}>
-                    {row[col] == null ? "" : String(row[col])}
+                    {zone &&
+                    instantColumns.has(col) &&
+                    isOffsetInstantString(row[col]) ? (
+                      <DateTimeText
+                        value={row[col] as string}
+                        zone={zone}
+                        variant="absolute-bare"
+                      />
+                    ) : row[col] == null ? (
+                      ""
+                    ) : (
+                      String(row[col])
+                    )}
                   </TableCell>
                 ))}
               </TableRow>

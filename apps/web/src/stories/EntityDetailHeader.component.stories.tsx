@@ -23,6 +23,7 @@ const meta = {
   component: EntityDetailHeaderUI,
   parameters: { layout: "padded" },
   args: {
+    zone: { timeZone: "America/New_York", fallback: false },
     entity,
     connectorInstanceName: "CRM",
     recordCount: 1200,

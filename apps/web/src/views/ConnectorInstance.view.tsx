@@ -8,6 +8,7 @@ import type {
   ConnectorInstancePatchRequestBody,
 } from "@portalai/core/contracts";
 import {
+  DateTimeText,
   Box,
   GatedButton,
   Icon,
@@ -28,6 +29,7 @@ import { upperFirst } from "lodash-es";
 
 import { sdk, queryKeys } from "../api/sdk";
 import { connectorInstanceDeleteKeys } from "../utils/delete-invalidation.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { sse } from "../api/sse.api";
 import { awaitJobCompletion } from "../utils/job-stream.util";
 import { toServerError } from "../utils/api.util";
@@ -117,6 +119,7 @@ export const ConnectorInstanceView = ({
   connectorInstanceId,
 }: ConnectorInstanceViewProps) => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
   const queryClient = useQueryClient();
   const { canOnResource } = useCapabilities();
   // #1115: the connector's tags, as a metadata row with an Edit dialog.
@@ -472,7 +475,10 @@ export const ConnectorInstanceView = ({
               ];
               return (
                 <Stack spacing={4}>
-                  <ConnectorInstanceLockAlertUI runningJobs={runningJobs} />
+                  <ConnectorInstanceLockAlertUI
+                    zone={zone}
+                    runningJobs={runningJobs}
+                  />
                   {!isTypeActive && <ConnectorTypeInactiveAlertUI />}
                   <PageHeader
                     breadcrumbs={[
@@ -529,9 +535,11 @@ export const ConnectorInstanceView = ({
                         },
                         {
                           label: "Last sync",
-                          value: ci.lastSyncAt
-                            ? new Date(ci.lastSyncAt).toLocaleString()
-                            : "",
+                          value: ci.lastSyncAt ? (
+                            <DateTimeText value={ci.lastSyncAt} zone={zone} />
+                          ) : (
+                            ""
+                          ),
                           hidden: !ci.lastSyncAt,
                         },
                         {
@@ -553,7 +561,9 @@ export const ConnectorInstanceView = ({
                         },
                         {
                           label: "Created",
-                          value: new Date(ci.created).toLocaleString(),
+                          value: (
+                            <DateTimeText value={ci.created} zone={zone} />
+                          ),
                         },
                         {
                           label: "Capabilities",

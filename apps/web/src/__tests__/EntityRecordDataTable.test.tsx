@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 
+import type { DisplayZone } from "@portalai/core/utils";
+
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+
 // ── Mocks ───────────────────────────────────────────────────────────
 
 jest.unstable_mockModule("../api/sdk", () => ({
@@ -85,9 +89,65 @@ describe("EntityRecordDataTableUI", () => {
     { first_name: "Bob", email: "bob@ex.com", active: false },
   ];
 
+  // #1407: an instant column says its zone once, in the header; each cell
+  // is the bare time, with the full time and zone on hover or focus.
+  it("reads a zoneless datetime value as UTC, as the API does", () => {
+    render(
+      <EntityRecordDataTableUI
+        zone={NY}
+        connectorEntityId={connectorEntityId}
+        rows={[{ seen_at: "2025-07-04T18:30" }]}
+        columns={[
+          {
+            ...columns[0],
+            key: "seen_at",
+            normalizedKey: "seen_at",
+            label: "Seen",
+            type: "datetime" as const,
+          },
+        ]}
+      />
+    );
+    expect(screen.getByText("04 Jul 2025, 14:30").tagName).toBe("TIME");
+  });
+
+  it("shows a datetime column in the viewer's zone, zoned in the header", () => {
+    const dateColumns = [
+      {
+        ...columns[0],
+        key: "seen_at",
+        normalizedKey: "seen_at",
+        label: "Seen",
+        type: "datetime" as const,
+      },
+      {
+        ...columns[0],
+        key: "born_on",
+        normalizedKey: "born_on",
+        label: "Born",
+        type: "date" as const,
+      },
+    ];
+    render(
+      <EntityRecordDataTableUI
+        zone={NY}
+        connectorEntityId={connectorEntityId}
+        rows={[
+          { seen_at: "2025-12-15T19:30:00.000+00:00", born_on: "1990-01-01" },
+        ]}
+        columns={dateColumns}
+      />
+    );
+    expect(screen.getByText("seen_at (America/New_York)")).toBeInTheDocument();
+    expect(screen.getByText("15 Dec 2025, 14:30").tagName).toBe("TIME");
+    expect(screen.getByText("born_on")).toBeInTheDocument();
+    expect(screen.getByText("01 Jan 1990")).toBeInTheDocument();
+  });
+
   it("renders column headers from columns prop", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -103,6 +163,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders correct number of rows", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -118,6 +179,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders type-aware cells for booleans", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -131,6 +193,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders empty state when rows is empty", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[]}
         columns={[]}
@@ -143,6 +206,7 @@ describe("EntityRecordDataTableUI", () => {
   it("displays source badge for cache", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -155,6 +219,7 @@ describe("EntityRecordDataTableUI", () => {
   it("displays source badge for live", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -168,6 +233,7 @@ describe("EntityRecordDataTableUI", () => {
     const onSort = jest.fn();
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -183,6 +249,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders json column as a <code> element", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ data: { id: 1 } }]}
         columns={[
@@ -212,6 +279,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders array column as a <code> element", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ tags: ["a", "b"] }]}
         columns={[
@@ -241,6 +309,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders reference-array column as a <code> element", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ refs: ["id-1", "id-2"] }]}
         columns={[
@@ -271,6 +340,7 @@ describe("EntityRecordDataTableUI", () => {
   it("is named Records and links each row to rowHref", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -290,6 +360,7 @@ describe("EntityRecordDataTableUI", () => {
   it("names each record link by its first value, or its row number", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ first_name: "Jane" }, { first_name: "" }]}
         columns={columns}
@@ -308,6 +379,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders column type as caption in each header", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -323,6 +395,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders correct caption for json column type", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ data: { id: 1 } }]}
         columns={[
@@ -348,6 +421,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders correct caption for reference-array column type", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ refs: ["id-1"] }]}
         columns={[
@@ -373,6 +447,7 @@ describe("EntityRecordDataTableUI", () => {
   it("renders null values as dash", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[{ first_name: null, email: "a@b.com", active: null }]}
         columns={columns}
@@ -388,6 +463,7 @@ describe("EntityRecordDataTableUI", () => {
   it("#678: shows the validity column by default and drops it with showValidity={false}", () => {
     const { unmount } = render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -403,6 +479,7 @@ describe("EntityRecordDataTableUI", () => {
 
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -417,6 +494,7 @@ describe("EntityRecordDataTableUI", () => {
   it("#678: renders no Cached/Live chip when source is omitted", () => {
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -440,6 +518,7 @@ describe("EntityRecordDataTableUI", () => {
     );
     const { unmount } = render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -453,6 +532,7 @@ describe("EntityRecordDataTableUI", () => {
     localStorage.setItem("column-config:curated-view:v-1", hideEmail);
     render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -467,6 +547,7 @@ describe("EntityRecordDataTableUI", () => {
   it("has no axe violations with linked, sortable rows", async () => {
     const { container } = render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={rows}
         columns={columns}
@@ -481,6 +562,7 @@ describe("EntityRecordDataTableUI", () => {
   it("has no axe violations in the empty state", async () => {
     const { container } = render(
       <EntityRecordDataTableUI
+        zone={NY}
         connectorEntityId={connectorEntityId}
         rows={[]}
         columns={[]}

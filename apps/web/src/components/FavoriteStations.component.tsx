@@ -13,7 +13,7 @@ import {
   pendingGate,
   type ActionGate,
 } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { formatRelative } from "@portalai/core/utils";
 
 import DataResult from "./DataResult.component";
 import { RouterLink } from "./RouterLink.component";
@@ -75,7 +75,7 @@ export const FavoriteStationsUI: React.FC<FavoriteStationsUIProps> = ({
           secondary:
             lastActivity === null
               ? "No portals yet"
-              : `Last portal ${DateFactory.relativeTime(lastActivity)}`,
+              : `Last portal ${formatRelative(lastActivity)}`,
           action: (
             <GatedButton
               size="small"

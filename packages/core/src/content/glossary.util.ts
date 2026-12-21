@@ -134,10 +134,10 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Canonical Format",
     category: GlossaryCategory.DataModeling,
     definition:
-      "A standard display form for a column's values — for example, ISO-8601 for dates — applied consistently across sources.",
+      "The form a column's values are written in at the source, such as a date written month first. It's how they're read when they arrive, and the form the assistant writes them in. It doesn't change how they're shown: every date in the app reads the same way, such as 13 Apr 2026.",
     example:
-      'A canonical date format ensures "2026-04-13" is shown identically whether the source stored it as "4/13/26" or "13 Apr 2026".',
-    relatedTerms: ["Column Definition", "Normalized Data"],
+      'With a canonical format of MM/dd/yy, "4/13/26" is read as 13 April 2026, and shown as 13 Apr 2026.',
+    relatedTerms: ["Column Definition", "Normalized Data", "Time Zone"],
   },
   {
     term: "Primary Key",
@@ -603,6 +603,17 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     relatedTerms: ["Subscription Plan", "Organization"],
   },
   // #1350: the organization's own calendar.
+  // #1407: which zone a time is shown in.
+  {
+    term: "Time Zone",
+    category: GlossaryCategory.Organization,
+    definition:
+      "Every time in the app names its time zone, beside it or in its column heading: 21 Dec 2026, 14:30 EST. Times you look at, such as when a record changed or a job ran, are in your browser's time zone, so people in different places each see their own. Calendars, periods, what counts as today and the assistant's queries use the organization's time zone, set in Settings → Organization by someone with permission to change organization settings. A date without a time, such as a due date, is the same everywhere. If the organization's time zone isn't one the app recognises, its times show in UTC.",
+    example:
+      "A job that ran at 09:30 EST in New York shows as 23:30 JST to someone in Tokyo. Both see the same quarter, because quarters follow the organization's time zone.",
+    relatedTerms: ["Fiscal Year", "Period Set", "Canonical Format"],
+    aliases: ["timezone", "UTC", "local time", "time zone setting", "clock"],
+  },
   {
     term: "Fiscal Year",
     category: GlossaryCategory.Organization,

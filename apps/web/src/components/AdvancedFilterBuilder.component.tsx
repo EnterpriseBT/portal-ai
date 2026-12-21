@@ -25,6 +25,7 @@ import {
   Button,
   DateField,
   DateTimeField,
+  type DateFieldProps,
   INVALID_DATE,
   Typography,
 } from "@portalai/core/ui";
@@ -45,6 +46,7 @@ import type {
   ResolvedColumn,
 } from "@portalai/core/contracts";
 import type { ColumnDataType } from "@portalai/core/models";
+import type { DisplayZone } from "@portalai/core/utils";
 
 import {
   getOperatorLabel,
@@ -54,6 +56,7 @@ import {
   isIncompleteDate,
   valueShape,
 } from "../utils/advanced-filter-builder.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 
 // ── Props ───────────────────────────────────────────────────────────
 
@@ -65,14 +68,16 @@ export interface AdvancedFilterBuilderProps {
   showErrors?: boolean;
 }
 
+export interface AdvancedFilterBuilderUIProps extends AdvancedFilterBuilderProps {
+  /** The zone a date-and-time value is entered in (#1407). */
+  zone: DisplayZone;
+}
+
 // ── Main component ──────────────────────────────────────────────────
 
-export const AdvancedFilterBuilderUI: React.FC<AdvancedFilterBuilderProps> = ({
-  expression,
-  onChange,
-  columnDefinitions,
-  showErrors,
-}) => {
+export const AdvancedFilterBuilderUI: React.FC<
+  AdvancedFilterBuilderUIProps
+> = ({ expression, onChange, columnDefinitions, showErrors, zone }) => {
   const totalConditions = countConditions(expression);
   const depth = measureDepth(expression);
   const canAddCondition = totalConditions < MAX_CONDITIONS;
@@ -95,6 +100,7 @@ export const AdvancedFilterBuilderUI: React.FC<AdvancedFilterBuilderProps> = ({
         group={expression}
         onChange={onChange}
         columnDefinitions={columnDefinitions}
+        zone={zone}
         depth={1}
         canAddCondition={canAddCondition}
         canAddGroup={canAddGroup}
@@ -105,7 +111,10 @@ export const AdvancedFilterBuilderUI: React.FC<AdvancedFilterBuilderProps> = ({
   );
 };
 
-export const AdvancedFilterBuilder = AdvancedFilterBuilderUI;
+/** The filter builder, entering times in the viewer's zone (#1407). */
+export const AdvancedFilterBuilder: React.FC<AdvancedFilterBuilderProps> = (
+  props
+) => <AdvancedFilterBuilderUI {...props} zone={useViewerTimeZone()} />;
 
 // ── FilterGroupEditor ───────────────────────────────────────────────
 
@@ -114,6 +123,7 @@ interface FilterGroupEditorProps {
   onChange: (group: FilterGroup) => void;
   onRemove?: () => void;
   columnDefinitions: ResolvedColumn[];
+  zone: DisplayZone;
   depth: number;
   canAddCondition: boolean;
   canAddGroup: boolean;
@@ -126,6 +136,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
   onChange,
   onRemove,
   columnDefinitions,
+  zone,
   depth,
   canAddCondition,
   canAddGroup,
@@ -227,6 +238,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
                 onChange={(updated) => handleConditionChange(index, updated)}
                 onRemove={() => handleRemoveCondition(index)}
                 columnDefinitions={columnDefinitions}
+                zone={zone}
                 depth={depth + 1}
                 canAddCondition={canAddCondition}
                 canAddGroup={depth + 1 < MAX_FILTER_DEPTH && canAddCondition}
@@ -242,6 +254,7 @@ const FilterGroupEditor: React.FC<FilterGroupEditorProps> = ({
               onChange={(updated) => handleConditionChange(index, updated)}
               onRemove={() => handleRemoveCondition(index)}
               columnDefinitions={columnDefinitions}
+              zone={zone}
               showErrors={showErrors}
             />
           );
@@ -282,6 +295,7 @@ interface FilterConditionEditorProps {
   onChange: (condition: FilterCondition) => void;
   onRemove: () => void;
   columnDefinitions: ResolvedColumn[];
+  zone: DisplayZone;
   showErrors?: boolean;
 }
 
@@ -291,6 +305,7 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
   onChange,
   onRemove,
   columnDefinitions,
+  zone,
   showErrors,
 }) => {
   const colDef = columnDefinitions.find(
@@ -378,6 +393,7 @@ const FilterConditionEditor: React.FC<FilterConditionEditorProps> = ({
             colType={colType}
             isBetween={isBetween}
             onChange={onChange}
+            zone={zone}
             showErrors={showErrors}
           />
         </Box>
@@ -403,6 +419,8 @@ interface FilterValueInputProps {
   colType: ColumnDataType;
   isBetween: boolean;
   onChange: (condition: FilterCondition) => void;
+  /** The zone a date-and-time value is entered in (#1407). */
+  zone: DisplayZone;
   /** Show every incomplete date's error, as after a refused save (#1398). */
   showErrors?: boolean;
 }
@@ -412,6 +430,7 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
   colType,
   isBetween,
   onChange,
+  zone,
   showErrors,
 }) => {
   // A date's error shows once its field has been left (#1398).
@@ -486,9 +505,14 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
 
     case "date":
     case "datetime": {
-      // #1398: the core fields, in the same `YYYY-MM-DD` /
-      // `YYYY-MM-DDTHH:mm` shapes the native inputs gave.
-      const Field = colType === "date" ? DateField : DateTimeField;
+      // #1398: the core fields. A date is `YYYY-MM-DD`; a date and time is
+      // entered in the viewer's zone and carries its offset (#1407).
+      const renderField = (props: DateFieldProps) =>
+        colType === "date" ? (
+          <DateField {...props} />
+        ) : (
+          <DateTimeField {...props} timeZone={zone} />
+        );
       const message =
         colType === "date" ? "Enter a date" : "Enter a date and time";
       // An incomplete date shows once left; an empty one only after a
@@ -502,46 +526,42 @@ const FilterValueInput: React.FC<FilterValueInputProps> = ({
         const arr = Array.isArray(condition.value) ? condition.value : ["", ""];
         return (
           <Box sx={{ display: "flex", gap: 0.5, alignItems: "center" }}>
-            <Field
-              aria-label="Minimum"
-              size="small"
-              fullWidth
-              value={String(arr[0] ?? "")}
-              onChange={(next) =>
-                onChange({ ...condition, value: [next, String(arr[1] ?? "")] })
-              }
-              onBlur={markTouched}
-              error={fieldError(arr[0])}
-              helperText={fieldError(arr[0]) ? message : undefined}
-            />
+            {renderField({
+              "aria-label": "Minimum",
+              size: "small",
+              fullWidth: true,
+              value: String(arr[0] ?? ""),
+              onChange: (next) =>
+                onChange({ ...condition, value: [next, String(arr[1] ?? "")] }),
+              onBlur: markTouched,
+              error: fieldError(arr[0]),
+              helperText: fieldError(arr[0]) ? message : undefined,
+            })}
             <Typography variant="body2">-</Typography>
-            <Field
-              aria-label="Maximum"
-              size="small"
-              fullWidth
-              value={String(arr[1] ?? "")}
-              onChange={(next) =>
-                onChange({ ...condition, value: [String(arr[0] ?? ""), next] })
-              }
-              onBlur={markTouched}
-              error={fieldError(arr[1])}
-              helperText={fieldError(arr[1]) ? message : undefined}
-            />
+            {renderField({
+              "aria-label": "Maximum",
+              size: "small",
+              fullWidth: true,
+              value: String(arr[1] ?? ""),
+              onChange: (next) =>
+                onChange({ ...condition, value: [String(arr[0] ?? ""), next] }),
+              onBlur: markTouched,
+              error: fieldError(arr[1]),
+              helperText: fieldError(arr[1]) ? message : undefined,
+            })}
           </Box>
         );
       }
-      return (
-        <Field
-          aria-label="Value"
-          size="small"
-          fullWidth
-          value={String(condition.value ?? "")}
-          onChange={(next) => onChange({ ...condition, value: next })}
-          onBlur={markTouched}
-          error={fieldError(condition.value)}
-          helperText={fieldError(condition.value) ? message : undefined}
-        />
-      );
+      return renderField({
+        "aria-label": "Value",
+        size: "small",
+        fullWidth: true,
+        value: String(condition.value ?? ""),
+        onChange: (next) => onChange({ ...condition, value: next }),
+        onBlur: markTouched,
+        error: fieldError(condition.value),
+        helperText: fieldError(condition.value) ? message : undefined,
+      });
     }
 
     case "enum": {

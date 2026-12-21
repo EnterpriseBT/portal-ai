@@ -1206,3 +1206,42 @@ describe("PinViewerSourceChoiceBodySchema (#1248)", () => {
     ).toBe(false);
   });
 });
+
+// ── The viewer's time zone (#1407) ────────────────────────────────────
+
+describe("a turn's timeZone (#1407)", () => {
+  const bodies = [
+    ["CreatePortalBodySchema", CreatePortalBodySchema, { stationId: "st-1" }],
+    [
+      "StartPortalBodySchema",
+      StartPortalBodySchema,
+      { stationId: "st-1", initialMessage: "Hi" },
+    ],
+    ["SendMessageBodySchema", SendMessageBodySchema, { message: "Hi" }],
+  ] as const;
+
+  it.each(bodies)("%s leaves timeZone optional", (_name, schema, body) => {
+    expect(schema.safeParse(body).success).toBe(true);
+  });
+
+  it.each(bodies)("%s carries a valid zone", (_name, schema, body) => {
+    const result = schema.safeParse({ ...body, timeZone: "Asia/Tokyo" });
+    expect(result.success).toBe(true);
+    expect(result.data).toMatchObject({ timeZone: "Asia/Tokyo" });
+  });
+
+  it.each(bodies)(
+    "%s carries a zone by its canonical name",
+    (_name, schema, body) => {
+      const result = schema.safeParse({ ...body, timeZone: "US/Pacific-New" });
+      expect(result.success).toBe(true);
+      expect(result.data).toMatchObject({ timeZone: "America/Los_Angeles" });
+    }
+  );
+
+  it.each(bodies)("%s refuses a zone that isn't one", (_name, schema, body) => {
+    const result = schema.safeParse({ ...body, timeZone: "Mars/Olympus" });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.path).toEqual(["timeZone"]);
+  });
+});

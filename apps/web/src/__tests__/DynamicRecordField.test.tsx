@@ -2,6 +2,10 @@ import React from "react";
 import { jest } from "@jest/globals";
 
 import type { ResolvedColumn } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // Mock react-markdown and remark-gfm so jsdom doesn't choke on ESM
 jest.unstable_mockModule("react-markdown", () => ({
@@ -49,6 +53,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders text input for string type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -61,6 +66,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders type=number input for number type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("age", "number")}
         value=""
         onChange={noop}
@@ -72,6 +78,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders checkbox for boolean type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("active", "boolean")}
         value={false}
         onChange={noop}
@@ -83,6 +90,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders the core date field for date type (#1398)", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("dob", "date")}
         value="2024-06-15"
         onChange={noop}
@@ -97,22 +105,24 @@ describe("DynamicRecordField — rendering by type", () => {
     expect(screen.getByRole("button", { name: /Choose date/ })).toBeEnabled();
   });
 
-  it("renders the core date-time field, in UTC, for datetime type (#1398)", () => {
+  it("renders the core date-time field, in the viewer's zone, for datetime type (#1398, #1407)", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("ts", "datetime")}
         value="2024-06-15T14:30:00.000+00:00"
         onChange={noop}
       />
     );
     const group = screen.getByRole("group", { name: /Ts/ });
-    expect(group).toHaveTextContent(/14\s*:\s*30\s*UTC/);
+    expect(group).toHaveTextContent(/10\s*:\s*30\s*EDT/);
   });
 
   it("reports a typed date through onChange under its key (#1398)", async () => {
     const onChange = jest.fn<(key: string, value: unknown) => void>();
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("dob", "date")}
         value=""
         onChange={onChange}
@@ -126,6 +136,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("marks a required date field, and shows its error once touched (#1398)", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("dob", "date", { required: true })}
         value=""
         onChange={noop}
@@ -143,6 +154,7 @@ describe("DynamicRecordField — rendering by type", () => {
     const ref = React.createRef<HTMLInputElement>();
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("dob", "date")}
         value="2024-06-15"
         onChange={noop}
@@ -160,6 +172,7 @@ describe("DynamicRecordField — rendering by type", () => {
     render(
       <>
         <DynamicRecordField
+          zone={NY}
           column={col("dob", "date")}
           value="2024-06-15"
           onChange={noop}
@@ -178,6 +191,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("has no axe violations with a date field's calendar open (#1398)", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("dob", "date")}
         value="2024-06-15"
         onChange={noop}
@@ -191,6 +205,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders select with options for enum type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("status", "enum", { enumValues: ["active", "inactive"] })}
         value="active"
         onChange={noop}
@@ -202,6 +217,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders plain text field for enum when enumValues is null", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("status", "enum")}
         value=""
         onChange={noop}
@@ -214,6 +230,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders multiline monospace field for json type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value=""
         onChange={noop}
@@ -226,6 +243,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders multiline field with a GeoJSON hint for geometry type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("geom", "geometry")}
         value=""
         onChange={noop}
@@ -241,6 +259,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders multiline monospace field for array type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("tags", "array")}
         value=""
         onChange={noop}
@@ -253,6 +272,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders text input for reference type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("ref", "reference")}
         value=""
         onChange={noop}
@@ -265,6 +285,7 @@ describe("DynamicRecordField — rendering by type", () => {
   it("renders multiline field for reference-array type", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("refs", "reference-array")}
         value=""
         onChange={noop}
@@ -281,6 +302,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("shows placeholder {} for empty json field", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value=""
         onChange={noop}
@@ -292,6 +314,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("shows placeholder [] for empty array field", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("tags", "array")}
         value=""
         onChange={noop}
@@ -308,6 +331,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   ])("leaves valid %s text as typed on blur", (key, type, value) => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col(key, type)}
         value={value}
         onChange={noop}
@@ -324,6 +348,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("shows parse error on blur for invalid JSON", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value="{bad"
         onChange={noop}
@@ -337,6 +362,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("shows GeoJSON parse error on blur for invalid geometry", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("geom", "geometry")}
         value="not json"
         onChange={noop}
@@ -350,6 +376,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("rejects non-object geometry JSON on blur", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("geom", "geometry")}
         value="[1,2]"
         onChange={noop}
@@ -365,6 +392,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("rejects an object without a GeoJSON type on blur", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("geom", "geometry")}
         value='{"lat":1,"lng":2}'
         onChange={noop}
@@ -381,6 +409,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("clears error when corrected and blurred", () => {
     const { rerender } = render(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value="{bad"
         onChange={noop}
@@ -392,6 +421,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
 
     rerender(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value='{"a":1}'
         onChange={noop}
@@ -405,6 +435,7 @@ describe("DynamicRecordField — JSON/Array code-editor", () => {
   it("validates array type rejects non-array JSON", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("tags", "array")}
         value='{"a":1}'
         onChange={noop}
@@ -422,6 +453,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("shows error when touched and error are set", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -435,6 +467,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("does not show error when touched is false", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -448,6 +481,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("sets aria-invalid=true when touched and error", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -464,6 +498,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("sets required attribute when column.required is true", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string", { required: true })}
         value=""
         onChange={noop}
@@ -475,6 +510,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("boolean field does not show required", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("active", "boolean", { required: true })}
         value={false}
         onChange={noop}
@@ -503,7 +539,12 @@ describe("DynamicRecordField — validation and accessibility", () => {
     "has no axe violations for a %s field",
     async (_t, column, value) => {
       const { container } = render(
-        <DynamicRecordField column={column} value={value} onChange={noop} />
+        <DynamicRecordField
+          zone={NY}
+          column={column}
+          value={value}
+          onChange={noop}
+        />
       );
       await expectNoAxeViolations(container);
     }
@@ -512,6 +553,7 @@ describe("DynamicRecordField — validation and accessibility", () => {
   it("has no axe violations showing a field error", async () => {
     const { container } = render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string", { required: true })}
         value=""
         onChange={noop}
@@ -529,6 +571,7 @@ describe("DynamicRecordField — interaction", () => {
   it("calls onChange with string value for text fields", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -541,6 +584,7 @@ describe("DynamicRecordField — interaction", () => {
   it("calls onChange with string value for number fields", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("age", "number")}
         value=""
         onChange={noop}
@@ -553,6 +597,7 @@ describe("DynamicRecordField — interaction", () => {
   it("calls onChange with boolean value for checkbox", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("active", "boolean")}
         value={false}
         onChange={noop}
@@ -565,6 +610,7 @@ describe("DynamicRecordField — interaction", () => {
   it("calls onChange with string value for enum select", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("status", "enum", { enumValues: ["active", "inactive"] })}
         value=""
         onChange={noop}
@@ -578,6 +624,7 @@ describe("DynamicRecordField — interaction", () => {
   it("disables input when disabled is true", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -591,6 +638,7 @@ describe("DynamicRecordField — interaction", () => {
     const ref = React.createRef<HTMLInputElement>();
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("name", "string")}
         value=""
         onChange={noop}
@@ -605,6 +653,7 @@ describe("DynamicRecordField — Format (#1220)", () => {
   it("formats a JSON value when asked, never on blur", async () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("meta", "json")}
         value='{"a":1,"b":[2]}'
         onChange={noop}
@@ -636,6 +685,7 @@ describe("DynamicRecordField — hint", () => {
   ] as const)("reads the hint as a %s field's description", (type, role) => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("due", type)}
         value={type === "boolean" ? null : ""}
         onChange={noop}
@@ -650,6 +700,7 @@ describe("DynamicRecordField — hint", () => {
   it("reads the hint as a date field's description", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("due", "date")}
         value=""
         onChange={noop}
@@ -666,6 +717,7 @@ describe("DynamicRecordField — hint", () => {
   it("shows the field error in place of the hint", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("due", "number")}
         value=""
         onChange={noop}
@@ -683,6 +735,7 @@ describe("DynamicRecordField — hint", () => {
     (type) => {
       render(
         <DynamicRecordField
+          zone={NY}
           column={col("due", type)}
           value={type === "boolean" ? null : ""}
           onChange={noop}
@@ -700,6 +753,7 @@ describe("DynamicRecordField — hint", () => {
   it("keeps the hint action beside a field error", () => {
     render(
       <DynamicRecordField
+        zone={NY}
         column={col("due", "number")}
         value=""
         onChange={noop}
@@ -717,6 +771,7 @@ describe("DynamicRecordField — hint", () => {
   it("has no axe violations with a hint on a checkbox", async () => {
     const { container } = render(
       <DynamicRecordField
+        zone={NY}
         column={col("flag", "boolean")}
         value={null}
         onChange={noop}

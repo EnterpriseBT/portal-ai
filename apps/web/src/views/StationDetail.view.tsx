@@ -7,6 +7,7 @@ import type {
   PortalListResponsePayload,
 } from "@portalai/core/contracts";
 import {
+  DateTimeText,
   Box,
   CardList,
   Button,
@@ -21,7 +22,6 @@ import {
   Typography,
   pendingGate,
 } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import ShareIcon from "@mui/icons-material/IosShare";
@@ -29,6 +29,7 @@ import { useNavigate } from "@tanstack/react-router";
 import DataResult from "../components/DataResult.component";
 import { RouterLink } from "../components/RouterLink.component";
 import { usePortalLauncherContext } from "../utils/portal-launcher.context";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { STATION_PAGE_INCLUDE } from "../utils/portal-station.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { PortalCardUI } from "../components/PortalCard.component";
@@ -99,6 +100,7 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
   stationId,
 }) => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
   // #1076: the palette's Recent. The same read (and key) as the page's.
   const stationRead = sdk.stations.get(stationId, {
     include: STATION_PAGE_INCLUDE,
@@ -335,7 +337,13 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
                           },
                           {
                             label: "Created",
-                            value: DateFactory.relativeTime(station.created),
+                            value: (
+                              <DateTimeText
+                                value={station.created}
+                                zone={zone}
+                                variant="relative"
+                              />
+                            ),
                           },
                           stationTags.metadataItem({
                             canWrite: station.capabilities.write,
@@ -398,6 +406,7 @@ export const StationDetailView: React.FC<StationDetailViewProps> = ({
                                     <CardList aria-label="Portals">
                                       {portals.portals.map((portal) => (
                                         <PortalCardUI
+                                          zone={zone}
                                           key={portal.id}
                                           id={portal.id}
                                           name={portal.name}

@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { formatInstant, resolveDisplayZone } from "@portalai/core/utils";
 import type { UseMutationResult } from "@tanstack/react-query";
 import type { PortalMessageResponse } from "@portalai/core/contracts";
 import type { ToastApi } from "../utils/toast.context";
@@ -139,7 +140,7 @@ describe("PortalMessageUI", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("renders a local date+time timestamp from `created` (#180)", () => {
+    it("renders the timestamp from `created` in the viewer's zone (#180, #1407)", () => {
       const created = new Date("2026-07-08T20:34:00Z").getTime();
       const message = makeMessage({ role: "user", created });
       render(
@@ -151,12 +152,10 @@ describe("PortalMessageUI", () => {
           onUnpin={jest.fn()}
         />
       );
-      const expected = new Intl.DateTimeFormat(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(created);
+      const expected = formatInstant(
+        created,
+        resolveDisplayZone(Intl.DateTimeFormat().resolvedOptions().timeZone)
+      );
       expect(screen.getByText(expected)).toBeInTheDocument();
     });
   });

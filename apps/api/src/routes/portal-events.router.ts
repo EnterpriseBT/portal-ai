@@ -348,6 +348,8 @@ portalEventsRouter.get(
           // #599 / #685: scope the roster to the identity the session runs
           // as: the pending message's author, never the portal's creator.
           userId: turnUserId,
+          // #1407: the zone the pending message was sent from.
+          viewerTimeZone: last.timeZone ?? undefined,
         });
 
         sse = new SseUtil(res);

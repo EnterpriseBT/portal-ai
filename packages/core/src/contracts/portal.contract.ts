@@ -1,6 +1,10 @@
 import { z } from "zod";
 
 import { nameField, portalMessageField } from "./text-limits.contract.js";
+import {
+  canonicalTimeZone,
+  isValidIanaTimeZone,
+} from "../utils/time-zone.util.js";
 
 import { withCapabilities } from "./capabilities.contract.js";
 
@@ -115,6 +119,22 @@ export type PortalGetResponsePayload = z.infer<
 
 // ── Create ────────────────────────────────────────────────────────────
 
+/**
+ * #1407: the sender's browser zone, stored on the message it sends. The
+ * agent answers "what time is it" and writes times the sender gives in it;
+ * periods and "today" stay the organization's. Absent, the turn uses the
+ * organization's zone.
+ */
+const turnTimeZoneField = () =>
+  z
+    .string()
+    .refine(isValidIanaTimeZone, { message: "Unknown time zone" })
+    .overwrite((tz) => canonicalTimeZone(tz) ?? tz)
+    .describe(
+      "The sender's IANA time zone (their browser's), such as Asia/Tokyo. The agent states their times in it; periods stay the organization's."
+    )
+    .optional();
+
 // #745: an unknown key is a 400 naming it, not silently dropped.
 // #1079: `initialMessage` starts the portal with its first message; without
 // it, a create is exactly what it was.
@@ -122,6 +142,7 @@ export const CreatePortalBodySchema = z
   .object({
     stationId: z.string().min(1),
     initialMessage: portalMessageField("Initial message").optional(),
+    timeZone: turnTimeZoneField(),
   })
   .strict();
 
@@ -133,6 +154,7 @@ export const StartPortalBodySchema = z
   .object({
     stationId: z.string().min(1, "Pick a station"),
     initialMessage: portalMessageField("Question"),
+    timeZone: turnTimeZoneField(),
   })
   .strict();
 
@@ -170,6 +192,7 @@ export const SendMessageBodySchema = z
   .object({
     // #1079: the same limit as a create's first message.
     message: portalMessageField("Message"),
+    timeZone: turnTimeZoneField(),
   })
   .strict();
 

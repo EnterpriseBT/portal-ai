@@ -15,6 +15,7 @@ import { PinnedResultCardUI } from "../components/PinnedResultCard.component";
 import DataResult from "../components/DataResult.component";
 import { EmptyResults } from "../components/EmptyResults.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import {
   PaginationToolbar,
   usePagination,
@@ -53,6 +54,7 @@ const PinnedResultsDataList: React.FC<PinnedResultsDataListProps> = ({
 
 export const PinnedResultsListView: React.FC = () => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
   const queryClient = useQueryClient();
   const toast = useToast();
   const removeMutation = sdk.portalResults.remove();
@@ -132,6 +134,7 @@ export const PinnedResultsListView: React.FC = () => {
                     <CardList aria-label="Pinned results">
                       {results.map((result) => (
                         <PinnedResultCardUI
+                          zone={zone}
                           key={result.id}
                           result={result}
                           headingLevel={2}

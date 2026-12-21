@@ -29,6 +29,8 @@ const meta = {
     onEdit: fn(),
     onDelete: fn(),
     onViewPeriods: fn(),
+    zone: { timeZone: "America/New_York", fallback: false },
+    today: "2026-12-21",
   },
 } satisfies Meta<typeof CalendarTabUI>;
 

@@ -104,6 +104,46 @@ describe("the session requirement (staging/prod mutations)", () => {
 
 // #936: portalai holds no Stripe credential, so a rename of an org with a
 // Stripe customer reports the command that keeps the customer's name in step.
+// #1407: the CLI refuses a time zone the app would, before anything runs.
+describe("org update — the time zone", () => {
+  it.each([["Mars/Olympus"], ["EST5"], [""]])(
+    "refuses %j as an unknown time zone (exit 2), writing nothing",
+    async (timezone) => {
+      const { AdminInvalidInputError } = await import("../errors.js");
+      const p = orgUpdate(local, "o-1", { timezone }, {});
+      await expect(p).rejects.toBeInstanceOf(AdminInvalidInputError);
+      await expect(p).rejects.toThrow(`Unknown time zone: ${timezone}`);
+      expect(mockStore.updateOrg).not.toHaveBeenCalled();
+    }
+  );
+
+  it("writes a valid zone", async () => {
+    mockStore.updateOrg.mockResolvedValue({
+      org: { id: "o-1", name: "Acme", timezone: "America/New_York" },
+      changes: { timezone: { from: "UTC", to: "America/New_York" } },
+    });
+    await orgUpdate(local, "o-1", { timezone: "America/New_York" }, {});
+    expect(mockStore.updateOrg).toHaveBeenCalledWith(
+      "o-1",
+      { timezone: "America/New_York" },
+      expect.anything()
+    );
+  });
+
+  it("writes a zone by its canonical name", async () => {
+    mockStore.updateOrg.mockResolvedValue({
+      org: { id: "o-1", name: "Acme", timezone: "America/Los_Angeles" },
+      changes: { timezone: { from: "UTC", to: "America/Los_Angeles" } },
+    });
+    await orgUpdate(local, "o-1", { timezone: "US/Pacific-New" }, {});
+    expect(mockStore.updateOrg).toHaveBeenCalledWith(
+      "o-1",
+      { timezone: "America/Los_Angeles" },
+      expect.anything()
+    );
+  });
+});
+
 describe("org update — the Stripe name step", () => {
   const renamed = (stripeCustomerId: string | null) => ({
     org: { id: "o-1", name: "Acme Corp", stripeCustomerId },

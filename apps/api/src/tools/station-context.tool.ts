@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { tool } from "ai";
 
+import { OrganizationTimeZoneService } from "../services/organization-time-zone.service.js";
+
 import { AnalyticsService } from "../services/analytics.service.js";
 import { DbService } from "../services/db.service.js";
 import { EntitlementService } from "../services/entitlement.service.js";
@@ -18,7 +20,6 @@ import {
 import { TierService } from "../services/tier.service.js";
 import { createLogger } from "../utils/logger.util.js";
 import { resolveEntityCapabilities } from "../utils/resolve-capabilities.util.js";
-import { isValidIanaTimezone } from "../utils/timezone.util.js";
 import { Tool } from "../types/tools.js";
 
 /**
@@ -260,8 +261,11 @@ export class StationContextTool extends Tool<typeof InputSchema> {
             userId
           ),
         ]);
-        const rawTz = org?.timezone ?? "UTC";
-        const timezone = isValidIanaTimezone(rawTz) ? rawTz : "UTC";
+        // #1407: the same resolution every org-zone reader uses.
+        const { timeZone: timezone } = OrganizationTimeZoneService.fromStored(
+          organizationId,
+          org?.timezone
+        );
 
         const response: StationContextResponse = {
           station: {

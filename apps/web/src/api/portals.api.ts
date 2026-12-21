@@ -12,6 +12,7 @@ import type {
 
 import { useAuthQuery, useAuthMutation } from "../utils/api.util";
 import { buildUrl } from "../utils/url.util";
+import { viewerTimeZoneForTurn } from "../utils/viewer-time-zone.util";
 import { queryKeys } from "./keys";
 import type { QueryOptions } from "./types";
 
@@ -42,6 +43,8 @@ export const portals = {
   create: () =>
     useAuthMutation<PortalCreateResponsePayload, CreatePortalBody>({
       url: "/api/portals",
+      // #1407: a first message carries the sender's zone, like a send.
+      body: (vars) => ({ ...vars, timeZone: viewerTimeZoneForTurn() }),
       // #1075: a refusal means the caller's portal permissions changed under
       // them; refetching re-renders the launchers' gates from them. #1080: a
       // 404 STATION_NOT_FOUND means the station is gone for them, so the
@@ -60,7 +63,7 @@ export const portals = {
     useAuthMutation<void, SendMessageBody & { portalId: string }>({
       url: ({ portalId }) =>
         `/api/portals/${encodeURIComponent(portalId)}/messages`,
-      body: ({ message }) => ({ message }),
+      body: ({ message }) => ({ message, timeZone: viewerTimeZoneForTurn() }),
       // #699: a 404 STATION_NOT_FOUND means the portal's station is gone
       // for the caller (or the portal is), so the lists refetch.
       onPermissionDenied: {
@@ -71,6 +74,8 @@ export const portals = {
   sendMessage: (portalId: string) =>
     useAuthMutation<void, SendMessageBody>({
       url: `/api/portals/${encodeURIComponent(portalId)}/messages`,
+      // #1407: the agent states the sender's times in their zone.
+      body: (vars) => ({ ...vars, timeZone: viewerTimeZoneForTurn() }),
       // #699: a 404 STATION_NOT_FOUND means the portal's station is gone for
       // the caller; refetching it locks the composer with the reason.
       onPermissionDenied: {

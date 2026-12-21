@@ -212,6 +212,29 @@ describe("updateOrg — audit_log", () => {
     });
   });
 
+  // #1407: the app audits a time zone change; so does the CLI.
+  it("a time zone change records org.update { field: timezone, from, to, via }", async () => {
+    const out = await store.updateOrg(
+      "o-1",
+      { timezone: "America/New_York" },
+      "actor-1"
+    );
+    expect(out.changes).toEqual({
+      timezone: { from: "UTC", to: "America/New_York" },
+    });
+    const rows = await entries();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      action: "org.update",
+      metadata: {
+        field: "timezone",
+        from: "UTC",
+        to: "America/New_York",
+        via: "portalai",
+      },
+    });
+  });
+
   it("an unchanged value records nothing and doesn't stamp the row", async () => {
     const out = await store.updateOrg(
       "o-1",

@@ -2,12 +2,12 @@
 import Page from "../layouts/Page.astro";
 import { siteUrl, adminEmail } from "../lib/site-context.js";
 import { breadcrumbLd } from "../lib/jsonld.js";
+import { legalDate } from "../lib/legal-date.js";
 
 // Legal contact is the admin address (#369), not support.
 
 /** Effective/last-updated date, rendered from a single constant (#506). */
-const EFFECTIVE_DATE_ISO = "2026-10-22";
-const EFFECTIVE_DATE_LABEL = "October 22, 2026";
+const effective = legalDate("2026-10-22");
 
 /**
  * A section body is a sequence of paragraphs (plain strings) and bullet
@@ -115,9 +115,7 @@ const jsonLd = [
   <h1>Terms of service</h1>
 
   <p class="effective-date">
-    Last updated: <time datetime={EFFECTIVE_DATE_ISO}
-      >{EFFECTIVE_DATE_LABEL}</time
-    >
+    Last updated: <time datetime={effective.iso}>{effective.label}</time>
   </p>
 
   {

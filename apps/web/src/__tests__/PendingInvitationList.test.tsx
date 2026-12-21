@@ -2,6 +2,10 @@ import { jest } from "@jest/globals";
 import { expectNoAxeViolations, render, screen } from "./test-utils";
 import { PendingInvitationListUI } from "../components/PendingInvitationList.component";
 import type { InvitationResponse } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const NOW = 1_784_000_000_000;
 
@@ -31,6 +35,7 @@ describe("PendingInvitationListUI", () => {
   it("renders a row per pending invitation", () => {
     render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={[
           invite(),
           invite({ id: "inv-2", email: "b@example.com" }),
@@ -47,6 +52,7 @@ describe("PendingInvitationListUI", () => {
   it("shows an empty message when there are no invitations", () => {
     render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={[]}
         onResend={jest.fn()}
         onRevoke={jest.fn()}
@@ -62,6 +68,7 @@ describe("PendingInvitationListUI", () => {
     const row = invite();
     render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={[row]}
         onResend={onResend}
         onRevoke={onRevoke}
@@ -77,6 +84,7 @@ describe("PendingInvitationListUI", () => {
   it("flags an invitation past its expiry", () => {
     render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={[invite({ expiresAt: NOW - 1 })]}
         onResend={jest.fn()}
         onRevoke={jest.fn()}
@@ -91,6 +99,7 @@ describe("PendingInvitationListUI delivery (#1184)", () => {
   const renderWith = (rows: InvitationResponse[], showDelivery = true) =>
     render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={rows}
         onResend={jest.fn()}
         onRevoke={jest.fn()}
@@ -139,6 +148,7 @@ describe("PendingInvitationListUI accessibility", () => {
   it("has no axe violations with an active and an expired invitation", async () => {
     const { container } = render(
       <PendingInvitationListUI
+        zone={NY}
         invitations={[
           invite(),
           invite({

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  DateTimeText,
   Avatar,
   Box,
   Button,
@@ -18,7 +19,11 @@ import {
   PageHeader,
   PageSection,
 } from "@portalai/core/ui";
-import { formatSeats } from "@portalai/core/utils";
+import {
+  formatSeats,
+  resolveDisplayZone,
+  timeZoneOffsetLabel,
+} from "@portalai/core/utils";
 import { Chip } from "@mui/material";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
@@ -29,9 +34,11 @@ import { CalendarTab } from "../components/CalendarTab.component";
 import { MembersTab } from "../components/MembersTab.component";
 import { AccessAuthoring } from "../modules/AccessAuthoring";
 import { useCustomRbacEntitled } from "../utils/use-custom-rbac-entitled.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { DataResult } from "../components/DataResult.component";
 import { DeleteOrganizationDialog } from "../components/DeleteOrganizationDialog.component";
 import { RenameOrganizationDialogUI } from "../components/RenameOrganizationDialog.component";
+import { EditOrganizationTimezoneDialog } from "../components/EditOrganizationTimezoneDialog.component";
 import { UsageLedgerDialog } from "../components/UsageLedgerDialog.component";
 import { SubscriptionBilling } from "../components/SubscriptionBilling.component";
 import { sdk } from "../api/sdk";
@@ -62,7 +69,19 @@ const formatTierName = (slug: string): string =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join(" ");
 
+/**
+ * #1407: the org's saved zone with its offset, or, when the saved value isn't
+ * a zone this browser knows, the UTC every org-zone surface falls back to.
+ */
+const orgZoneText = (timezone: string): string => {
+  const zone = resolveDisplayZone(timezone);
+  return zone.fallback
+    ? "UTC (fallback: the saved zone isn't recognised)"
+    : `${zone.timeZone} (${timeZoneOffsetLabel(zone.timeZone) ?? "GMT+00:00"})`;
+};
+
 export const SettingsView = () => {
+  const viewerZone = useViewerTimeZone();
   // #284: unentitled-toolpack affordances link to /settings?tab=billing, so
   // the tab is seeded from the param at mount. Read the same way as the
   // ?billing= checkout return below; clicking a tab does not rewrite it.
@@ -156,8 +175,9 @@ export const SettingsView = () => {
   const canManageMembers = can("member.invite");
   const canViewActivity = can("org.audit.read");
   const canDeleteOrg = can("org.delete");
-  // #907: renaming is class `write org`; a caller without it sees no Rename.
-  const renameGate = decideActionGate({ allowed: can("org.write") });
+  // #907, #1407: renaming and changing the time zone are class `write org`;
+  // a caller without it sees neither Rename nor Change.
+  const orgWriteGate = decideActionGate({ allowed: can("org.write") });
   // #622: the Access (custom RBAC) tab shows to owner/admin (the capability);
   // the entitlement toggles the authoring module vs. a locked upgrade state.
   const canAuthorAccess = can("member.role.assign");
@@ -224,6 +244,15 @@ export const SettingsView = () => {
         onSuccess: () => setRenameDialogOpen(false),
       }
     );
+
+  // #1407: the org's time zone, which its calendars and periods follow.
+  // Keyed per opening like Rename, so the dialog starts from the saved zone.
+  const [timezoneDialogOpen, setTimezoneDialogOpen] = useState(false);
+  const [timezoneDialogKey, setTimezoneDialogKey] = useState(0);
+  const openTimezoneDialog = () => {
+    setTimezoneDialogKey((k) => k + 1);
+    setTimezoneDialogOpen(true);
+  };
 
   // #691: lets the upgrade affordances inside a tab switch to Billing
   // (a navigation to ?tab=billing wouldn't move this read-once tab).
@@ -296,9 +325,14 @@ export const SettingsView = () => {
                         { label: "Email", value: profile.email },
                         {
                           label: "Last login",
-                          value: profileResult.lastLogin
-                            ? new Date(profileResult.lastLogin).toLocaleString()
-                            : "",
+                          value: profileResult.lastLogin ? (
+                            <DateTimeText
+                              value={profileResult.lastLogin}
+                              zone={viewerZone}
+                            />
+                          ) : (
+                            ""
+                          ),
                           hidden: !profileResult.lastLogin,
                         },
                       ]}
@@ -380,9 +414,9 @@ export const SettingsView = () => {
                         >
                           {organization.name}
                         </Typography>
-                        {renameGate.kind !== "hide" && (
+                        {orgWriteGate.kind !== "hide" && (
                           <GatedButton
-                            gate={renameGate}
+                            gate={orgWriteGate}
                             size="small"
                             variant="outlined"
                             startIcon={<Icon name={IconName.Edit} />}
@@ -398,18 +432,51 @@ export const SettingsView = () => {
                         layout={metadataLayout}
                         direction="vertical"
                         items={[
-                          { label: "Timezone", value: organization.timezone },
+                          {
+                            label: "Time zone",
+                            value: (
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                alignItems="center"
+                                flexWrap="wrap"
+                              >
+                                <span>
+                                  {orgZoneText(organization.timezone)}
+                                </span>
+                                {orgWriteGate.kind !== "hide" && (
+                                  <GatedButton
+                                    gate={orgWriteGate}
+                                    size="small"
+                                    variant="text"
+                                    aria-label="Change time zone"
+                                    onClick={openTimezoneDialog}
+                                  >
+                                    Change
+                                  </GatedButton>
+                                )}
+                              </Stack>
+                            ),
+                          },
                           {
                             label: "Created",
-                            value: new Date(
-                              organization.created
-                            ).toLocaleString(),
+                            value: (
+                              <DateTimeText
+                                value={organization.created}
+                                zone={viewerZone}
+                              />
+                            ),
                           },
                           {
                             label: "Updated",
-                            value: organization.updated
-                              ? new Date(organization.updated).toLocaleString()
-                              : "",
+                            value: organization.updated ? (
+                              <DateTimeText
+                                value={organization.updated}
+                                zone={viewerZone}
+                              />
+                            ) : (
+                              ""
+                            ),
                             hidden: !organization.updated,
                           },
                         ]}
@@ -519,6 +586,14 @@ export const SettingsView = () => {
                     onSubmit={handleRename}
                     isPending={renameMutation.isPending}
                     serverError={toServerError(renameMutation.error)}
+                  />
+
+                  <EditOrganizationTimezoneDialog
+                    key={timezoneDialogKey}
+                    open={timezoneDialogOpen}
+                    onClose={() => setTimezoneDialogOpen(false)}
+                    organizationId={organization.id}
+                    currentTimeZone={organization.timezone}
                   />
 
                   <DeleteOrganizationDialog

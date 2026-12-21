@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 import type { QueryResultLike } from "../components/DataResult.component";
 import type { HealthGetResponse } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const makeQuery = (
   overrides: Partial<QueryResultLike<HealthGetResponse>> = {}
@@ -33,6 +37,7 @@ describe("HealthCheckUI Component", () => {
   it("should render a green indicator", () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{
           timestamp: "2026-02-27T12:00:00.000Z",
           version: "v1.0.0",
@@ -47,6 +52,7 @@ describe("HealthCheckUI Component", () => {
   it("should show healthy tooltip with timestamp on hover", async () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{
           timestamp: "2026-02-27T12:00:00.000Z",
           version: "v1.0.0",
@@ -66,6 +72,7 @@ describe("HealthCheckUI Component", () => {
   it("should show 'unknown' when timestamp is empty", async () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{ timestamp: "", version: "dev", sha: "unknown" }}
         data-testid="health"
       />
@@ -79,6 +86,7 @@ describe("HealthCheckUI Component", () => {
   it("should pass className", () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{ timestamp: "", version: "dev", sha: "unknown" }}
         className="my-class"
         data-testid="health"
@@ -90,6 +98,7 @@ describe("HealthCheckUI Component", () => {
   it("should pass data attributes", () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{ timestamp: "", version: "dev", sha: "unknown" }}
         data-testid="health-indicator"
       />
@@ -214,6 +223,7 @@ describe("HealthCheckUI accessibility (#797)", () => {
   it("is an image named by its status, so its tooltip label is allowed", () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{
           timestamp: "2026-02-27T12:00:00.000Z",
           version: "v1",
@@ -229,6 +239,7 @@ describe("HealthCheckUI accessibility", () => {
   it("has no axe violations with its tooltip open", async () => {
     render(
       <HealthCheckUI
+        zone={NY}
         data={{
           timestamp: "2026-02-27T12:00:00.000Z",
           version: "v1.0.0",

@@ -14,14 +14,14 @@ import {
   DISCLOSURE_PARAGRAPHS,
 } from "../lib/security-page.js";
 import { subprocessorLine } from "../lib/subprocessor-line.js";
+import { legalDate } from "../lib/legal-date.js";
 
 // The public security posture (#613). Every claim lives in `src/lib`, where
 // tests hold it to its evidence and to FORBIDDEN_CLAIMS; this file only lays
 // it out. The subprocessor list is the shared one privacy renders too.
 
 /** Effective/last-updated date, rendered from a single constant (#506). */
-const EFFECTIVE_DATE_ISO = "2026-12-12";
-const EFFECTIVE_DATE_LABEL = "December 12, 2026";
+const effective = legalDate("2026-12-12");
 
 const jsonLd = [
   breadcrumbLd(siteUrl, [
@@ -40,9 +40,7 @@ const jsonLd = [
   <h1>Security</h1>
 
   <p class="effective-date">
-    Last updated: <time datetime={EFFECTIVE_DATE_ISO}
-      >{EFFECTIVE_DATE_LABEL}</time
-    >
+    Last updated: <time datetime={effective.iso}>{effective.label}</time>
   </p>
 
   <p>

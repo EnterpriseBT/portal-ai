@@ -1,7 +1,8 @@
 import React from "react";
 
 import type { Toolpack, ToolpackTool } from "@portalai/core/contracts";
-import { Box, Modal, Stack, Typography } from "@portalai/core/ui";
+import { DateTimeText, Box, Modal, Stack, Typography } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { HighlightedCode } from "./HighlightedCode.component";
 import { UpgradeLink } from "./UpgradeLink.component";
@@ -11,6 +12,8 @@ import Chip from "@mui/material/Chip";
 
 export interface ToolpackMetadataModalUIProps {
   toolpack: Toolpack | null;
+  /** The zone the refresh time is in (#1407). */
+  zone: DisplayZone;
   open: boolean;
   onClose: () => void;
   /**
@@ -29,7 +32,7 @@ export interface ToolpackMetadataModalUIProps {
  */
 export const ToolpackMetadataModalUI: React.FC<
   ToolpackMetadataModalUIProps
-> = ({ toolpack, open, onClose, entitled = true }) => {
+> = ({ toolpack, zone, open, onClose, entitled = true }) => {
   return (
     <Modal
       open={open && toolpack !== null}
@@ -106,7 +109,10 @@ export const ToolpackMetadataModalUI: React.FC<
                     {toolpack.authHeadersStatus.has ? "set" : "not set"}
                     {" • "}
                     Last refreshed:{" "}
-                    {new Date(toolpack.schemaFetchedAt).toLocaleString()}
+                    <DateTimeText
+                      value={toolpack.schemaFetchedAt}
+                      zone={zone}
+                    />
                   </Typography>
                 </Stack>
               </Box>

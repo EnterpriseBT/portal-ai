@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 
 import type { RunningJobSummary } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, expectNoAxeViolations } = await import("./test-utils");
 const { ConnectorInstanceLockAlertUI } =
@@ -25,13 +29,13 @@ function job(overrides: Partial<RunningJobSummary> = {}): RunningJobSummary {
 describe("ConnectorInstanceLockAlertUI", () => {
   it("renders nothing when there are no running jobs", () => {
     const { container } = render(
-      <ConnectorInstanceLockAlertUI runningJobs={[]} />
+      <ConnectorInstanceLockAlertUI zone={NY} runningJobs={[]} />
     );
     expect(container.firstChild).toBeNull();
   });
 
   it("shows a singular alert title for a single layout_plan_commit job", () => {
-    render(<ConnectorInstanceLockAlertUI runningJobs={[job()]} />);
+    render(<ConnectorInstanceLockAlertUI zone={NY} runningJobs={[job()]} />);
     expect(screen.getByText(/Import is running/i)).toBeInTheDocument();
     // Singular verb form on the body too.
     expect(screen.getByText(/until this job finishes/i)).toBeInTheDocument();
@@ -40,6 +44,7 @@ describe("ConnectorInstanceLockAlertUI", () => {
   it("joins multiple running jobs with 'and' and switches to plural", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({ id: "j1", type: "layout_plan_commit" }),
           job({ id: "j2", type: "connector_sync" }),
@@ -55,6 +60,7 @@ describe("ConnectorInstanceLockAlertUI", () => {
   it("uses oxford-comma form when three or more jobs are listed", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({ id: "j1", type: "layout_plan_commit" }),
           job({ id: "j2", type: "connector_sync" }),
@@ -70,6 +76,7 @@ describe("ConnectorInstanceLockAlertUI", () => {
   it("falls back to the raw type string for unknown job types", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[job({ type: "future_kind" })]}
       />
     );
@@ -83,16 +90,20 @@ describe("ConnectorInstanceLockAlertUI — age + stuck hint (#391)", () => {
   it("shows 'started X ago' for a fresh job, with no stuck hint", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[job({ startedAt: Date.now() - 2 * 60_000 })]}
       />
     );
-    expect(screen.getByText(/started 2 min ago/i)).toBeInTheDocument();
+    // #1407: one relative wording; the time is its own (focusable) element.
+    expect(screen.getByText("2m ago")).toBeInTheDocument();
+    expect(screen.getByText(/started/i)).toBeInTheDocument();
     expect(screen.queryByText(/may be stuck/i)).not.toBeInTheDocument();
   });
 
   it("adds the stuck hint and a View-job link once a job passes the hint threshold", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({ id: "job-stuck", startedAt: Date.now() - 20 * 60_000 }),
         ]}
@@ -106,6 +117,7 @@ describe("ConnectorInstanceLockAlertUI — age + stuck hint (#391)", () => {
   it("hints only the stale job in a mixed list", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({
             id: "fresh",
@@ -130,17 +142,21 @@ describe("ConnectorInstanceLockAlertUI — age + stuck hint (#391)", () => {
   it("falls back to `created` when startedAt is null", () => {
     render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({ startedAt: null, created: Date.now() - 5 * 60_000 }),
         ]}
       />
     );
-    expect(screen.getByText(/started 5 min ago/i)).toBeInTheDocument();
+    // #1407: one relative wording; the time is its own (focusable) element.
+    expect(screen.getByText("5m ago")).toBeInTheDocument();
+    expect(screen.getByText(/started/i)).toBeInTheDocument();
   });
 
   it("has no axe violations with a fresh and a stuck job", async () => {
     const { container } = render(
       <ConnectorInstanceLockAlertUI
+        zone={NY}
         runningJobs={[
           job({
             id: "fresh",

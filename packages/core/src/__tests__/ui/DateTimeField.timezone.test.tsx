@@ -13,6 +13,9 @@ import userEvent from "@testing-library/user-event";
 import { jest } from "@jest/globals";
 
 import { DateTimeField } from "../../ui/DateTimeField";
+import type { DisplayZone } from "../../utils/date-display.util";
+
+const UTC: DisplayZone = { timeZone: "UTC", fallback: false };
 
 const sections = () =>
   screen.getAllByRole("spinbutton").map((s) => s.textContent);
@@ -27,6 +30,7 @@ const Controlled = ({
   const [value, setValue] = useState(initial);
   return (
     <DateTimeField
+      timeZone={UTC}
       label="Due"
       value={value}
       onChange={(next) => {
@@ -47,7 +51,14 @@ describe("DateTimeField across a local daylight-saving gap (#1398)", () => {
   it.each(["2025-03-09T02:30:00.000+00:00", "2025-03-09T02:30"])(
     "shows %s at 02:30",
     (value) => {
-      render(<DateTimeField label="Due" value={value} onChange={() => {}} />);
+      render(
+        <DateTimeField
+          label="Due"
+          value={value}
+          timeZone={UTC}
+          onChange={() => {}}
+        />
+      );
       expect(sections()).toEqual(["09", "Mar", "2025", "02", "30"]);
     }
   );
@@ -60,7 +71,7 @@ describe("DateTimeField across a local daylight-saving gap (#1398)", () => {
     await user.click(screen.getByRole("button", { name: /Choose date/ }));
     const calendar = await screen.findByRole("grid");
     await user.click(within(calendar).getByRole("gridcell", { name: "14" }));
-    expect(onChange).toHaveBeenCalledWith("2025-03-14T02:30");
+    expect(onChange).toHaveBeenCalledWith("2025-03-14T02:30:00+00:00");
   }, 15_000);
 
   it("takes 02:30 typed on that day", async () => {
@@ -68,7 +79,7 @@ describe("DateTimeField across a local daylight-saving gap (#1398)", () => {
     render(<Controlled onChange={onChange} />);
     await user.click(screen.getByRole("spinbutton", { name: "Day" }));
     await user.keyboard("09Mar20250230");
-    expect(onChange).toHaveBeenLastCalledWith("2025-03-09T02:30");
+    expect(onChange).toHaveBeenLastCalledWith("2025-03-09T02:30:00+00:00");
   });
 
   it("keeps 02:30 when the gap's own day is picked", async () => {
@@ -77,7 +88,7 @@ describe("DateTimeField across a local daylight-saving gap (#1398)", () => {
     await user.click(screen.getByRole("button", { name: /Choose date/ }));
     const calendar = await screen.findByRole("grid");
     await user.click(within(calendar).getByRole("gridcell", { name: "9" }));
-    expect(onChange).toHaveBeenCalledWith("2025-03-09T02:30");
+    expect(onChange).toHaveBeenCalledWith("2025-03-09T02:30:00+00:00");
   }, 15_000);
 
   it("steps the hour into the gap with the arrow key", async () => {
@@ -85,6 +96,6 @@ describe("DateTimeField across a local daylight-saving gap (#1398)", () => {
     render(<Controlled initial="2025-03-09T01:30" onChange={onChange} />);
     await user.click(screen.getByRole("spinbutton", { name: "Hours" }));
     await user.keyboard("{ArrowUp}");
-    expect(onChange).toHaveBeenLastCalledWith("2025-03-09T02:30");
+    expect(onChange).toHaveBeenLastCalledWith("2025-03-09T02:30:00+00:00");
   });
 });

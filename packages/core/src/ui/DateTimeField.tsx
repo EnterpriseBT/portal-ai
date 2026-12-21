@@ -1,4 +1,5 @@
 import type React from "react";
+import { useState } from "react";
 import type { Dayjs } from "dayjs";
 import { DesktopDateTimePicker } from "@mui/x-date-pickers/DesktopDateTimePicker";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
@@ -9,7 +10,13 @@ import {
   type PickerFieldName,
 } from "./DateField.js";
 import { usePickerBlur, usePickerDraft } from "./use-picker-draft.util.js";
-import { AdapterDayjsUtc, utcDayjs } from "./utc-date-adapter.util.js";
+import { zoneLabel, type DisplayZone } from "../utils/date-display.util.js";
+import {
+  AdapterDayjsWallTime,
+  instantFromWallTime,
+  wallTimeIn,
+  zoneOffsetMinutes,
+} from "./zoned-date-adapter.util.js";
 
 /**
  * `YYYY-MM-DD`, then optionally a time (after `T` or a space), seconds and
@@ -29,14 +36,11 @@ const offsetMinutes = (offset: string): number => {
 };
 
 /**
- * The UTC date and time a value names. A value without an offset is read
- * as UTC, as the API reads it; one with an offset (a stored
- * `…:00.000+00:00`) shows its instant in UTC, so saving it unchanged means
- * the same instant. A UTC Day.js date, never a local `Date`, so a time
- * missing from the browser's own clock (a daylight-saving gap) still shows
- * and edits as itself.
+ * The instant a value names (epoch ms), or null. A value with an offset
+ * names its instant; one without (a legacy `YYYY-MM-DDTHH:mm`, an import)
+ * is read as UTC, as the API reads it.
  */
-const toDate = (value: string): Dayjs | null => {
+const toInstant = (value: string): number | null => {
   const m = DATE_TIME.exec(value);
   if (!m) return null;
   const [year, month, day, hours, minutes] = m
@@ -57,33 +61,33 @@ const toDate = (value: string): Dayjs | null => {
   ) {
     return null;
   }
-  return utcDayjs(m[6] ? wall - offsetMinutes(m[6]) * 60_000 : wall);
+  return m[6] ? wall - offsetMinutes(m[6]) * 60_000 : wall;
 };
 
 /** An invalid date, for the draft hook to report an incomplete entry by. */
-const INVALID_DAYJS = utcDayjs(Number.NaN);
-
-const toValue = (date: Dayjs | null): string =>
-  date === null
-    ? ""
-    : date.isValid()
-      ? date.utc().format("YYYY-MM-DDTHH:mm")
-      : INVALID_DATE;
+const INVALID_DAYJS = wallTimeIn(Number.NaN, "UTC");
 
 export type DateTimeFieldProps = PickerFieldBaseProps &
   PickerFieldName & {
-    /** A `YYYY-MM-DDTHH:mm` value, `""` for none, or `INVALID_DATE`. */
+    /**
+     * ISO 8601 with an offset (`2026-12-21T14:30:00-05:00`), a legacy
+     * zoneless `YYYY-MM-DDTHH:mm` (read as UTC), `""` for none, or
+     * `INVALID_DATE`.
+     */
     value: string;
+    /** The zone the field shows and takes times in (#1407). */
+    timeZone: DisplayZone;
     /** Where an empty field's calendar opens: `YYYY-MM-DDTHH:mm` or `YYYY-MM-DD`; now otherwise. */
     referenceDate?: string;
   };
 
 /**
  * A date and time typed section by section or picked from a calendar
- * (#1398), as the `YYYY-MM-DDTHH:mm` string a `datetime-local` input gave,
- * so callers' values don't change. It shows "01 Feb 2025 14:30 UTC" in
- * every locale. Incomplete or impossible input reports `INVALID_DATE` and keeps
- * what was typed.
+ * (#1398), in the zone it's given (#1407): "21 Dec 2026 14:30 EST" in every
+ * locale. It reports ISO 8601 with that zone's offset
+ * (`2026-12-21T14:30:00-05:00`), so the instant never depends on how the
+ * API reads a zoneless value. Incomplete or impossible input reports
+ * `INVALID_DATE` and keeps what was typed.
  */
 export const DateTimeField: React.FC<DateTimeFieldProps> = ({
   label,
@@ -97,10 +101,28 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
   helperText,
   fullWidth,
   referenceDate,
+  timeZone,
   size,
   inputRef,
   ...rest
 }) => {
+  const tz = timeZone.timeZone;
+  const [openedAt] = useState(() => Date.now());
+  const toDate = (text: string): Dayjs | null => {
+    const ms = toInstant(text);
+    return ms === null ? null : wallTimeIn(ms, tz);
+  };
+  // A time in the hour the zone repeats stays in the occurrence the current
+  // value is in, so editing another part never moves it an hour.
+  const currentMs = toInstant(value);
+  const currentOffset =
+    currentMs === null ? undefined : zoneOffsetMinutes(currentMs, tz);
+  const toValue = (date: Dayjs | null): string =>
+    date === null
+      ? ""
+      : date.isValid()
+        ? instantFromWallTime(date, tz, currentOffset)
+        : INVALID_DATE;
   const { draft, handleChange, fieldRef, syncPartial } = usePickerDraft(
     value,
     toDate,
@@ -109,21 +131,34 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
     INVALID_DAYJS
   );
   const { rootRef, popperId, handleBlur } = usePickerBlur(onBlur, syncPartial);
+  // The field names its zone (EST or EDT, by the date shown). The label is
+  // part of the picker's format, and a format change rebuilds the sections,
+  // dropping a digit mid-entry, so it holds while the field has focus.
+  const shownZone = zoneLabel(
+    timeZone,
+    draft?.isValid() ? instantFromWallTime(draft, tz, currentOffset) : undefined
+  );
+  const [heldLabel, setHeldLabel] = useState<string | null>(null);
+  const shownLabel = heldLabel ?? shownZone;
 
   return (
-    <LocalizationProvider dateAdapter={AdapterDayjsUtc}>
+    <LocalizationProvider dateAdapter={AdapterDayjsWallTime}>
       <DesktopDateTimePicker
         label={label}
         value={draft}
         onChange={(date) => handleChange(date as Dayjs | null)}
-        // The time is UTC (the zone the API reads a value without one in),
-        // so the field says so; "UTC" is a fixed part, never a section.
-        format="DD MMM YYYY HH:mm [UTC]"
+        // The field names its zone (EST or EDT, by the date shown); the
+        // label is a fixed part, never a section.
+        format={`DD MMM YYYY HH:mm [${shownLabel}]`}
+        // The picker edits the zone's wall time as UTC (see
+        // zoned-date-adapter.util.ts), so it runs in UTC.
         timezone="UTC"
         ampm={false}
         disabled={disabled}
+        // An empty field's calendar opens at now in the field's zone.
         referenceDate={
-          referenceDate ? (toDate(referenceDate) ?? undefined) : undefined
+          (referenceDate ? toDate(referenceDate) : null) ??
+          wallTimeIn(openedAt, tz)
         }
         slotProps={{
           textField: {
@@ -136,7 +171,15 @@ export const DateTimeField: React.FC<DateTimeFieldProps> = ({
             size,
             slotProps: {
               // On the root, so leaving from the calendar button counts too.
-              root: { onBlur: handleBlur, onKeyUp: syncPartial },
+              root: {
+                onFocus: () => setHeldLabel((held) => held ?? shownZone),
+                onBlur: (event: React.FocusEvent) => {
+                  handleBlur(event);
+                  if (!rootRef.current?.contains(event.relatedTarget as Node))
+                    setHeldLabel(null);
+                },
+                onKeyUp: syncPartial,
+              },
               // The section group carries the name when there's no label.
               ...(ariaLabel ? { input: { "aria-label": ariaLabel } } : {}),
             },

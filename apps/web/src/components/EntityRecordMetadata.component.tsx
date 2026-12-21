@@ -1,29 +1,37 @@
 import React from "react";
 
 import { isSessionGenerated, type EntityRecord } from "@portalai/core/models";
-import { MetadataList, Stack, Typography } from "@portalai/core/ui";
+import {
+  DateTimeText,
+  MetadataList,
+  Stack,
+  Typography,
+} from "@portalai/core/ui";
+import type { DisplayZone } from "@portalai/core/utils";
 import Alert from "@mui/material/Alert";
 import Chip from "@mui/material/Chip";
 
-import { Formatter } from "../utils/format.util";
 import { SessionGeneratedChipUI } from "./SessionGeneratedChip.component";
 
 // ── Types ────────────────────────────────────────────────────────────
 
 export interface EntityRecordMetadataProps {
   record: EntityRecord;
+  /** The zone its times show in, with the zone (#1407). */
+  zone: DisplayZone;
 }
 
 // ── Component ────────────────────────────────────────────────────────
 
 export const EntityRecordMetadata: React.FC<EntityRecordMetadataProps> = ({
   record,
+  zone,
 }) => {
-  const syncedAt =
-    record.syncedAt != null ? Formatter.datetime(record.syncedAt) : "—";
-  const created = Formatter.datetime(record.created);
-  const updated =
-    record.updated != null ? Formatter.datetime(record.updated) : "—";
+  const time = (value: number | null | undefined) =>
+    value != null ? <DateTimeText value={value} zone={zone} /> : "—";
+  const syncedAt = time(record.syncedAt);
+  const created = time(record.created);
+  const updated = time(record.updated);
 
   return (
     <Stack spacing={1}>

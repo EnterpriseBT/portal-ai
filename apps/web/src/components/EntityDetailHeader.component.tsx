@@ -6,6 +6,7 @@ import PushPinIcon from "@mui/icons-material/PushPin";
 
 import { isSessionGenerated } from "@portalai/core/models";
 import {
+  DateTimeText,
   GatedButton,
   Icon,
   IconName,
@@ -17,9 +18,12 @@ import { SessionGeneratedChipUI } from "./SessionGeneratedChip.component";
 
 import type { ConnectorEntityGetResponsePayload } from "@portalai/core/contracts";
 import type { ActionGate, MetadataItem } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 
 export interface EntityDetailHeaderUIProps {
   entity: ConnectorEntityGetResponsePayload["connectorEntity"];
+  /** The zone the last sync time is in (#1407). */
+  zone: DisplayZone;
   connectorInstanceName?: string;
   recordCount?: number;
   lastSyncAt?: number | null;
@@ -41,6 +45,7 @@ export interface EntityDetailHeaderUIProps {
 /** The entity page's header: breadcrumbs, title, actions and metadata. */
 export const EntityDetailHeaderUI: React.FC<EntityDetailHeaderUIProps> = ({
   entity,
+  zone,
   connectorInstanceName,
   recordCount,
   lastSyncAt,
@@ -123,7 +128,11 @@ export const EntityDetailHeaderUI: React.FC<EntityDetailHeaderUIProps> = ({
         },
         {
           label: "Last sync",
-          value: lastSyncAt ? new Date(lastSyncAt).toLocaleString() : "",
+          value: lastSyncAt ? (
+            <DateTimeText value={lastSyncAt} zone={zone} />
+          ) : (
+            ""
+          ),
           hidden: !lastSyncAt,
         },
         {

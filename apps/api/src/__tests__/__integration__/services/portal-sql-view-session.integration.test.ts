@@ -348,6 +348,7 @@ describe("curated views with a SQL filter in the reader session (#644)", () => {
       await db.transaction(async (tx) => {
         const opened = await openSqlSession(tx as never, build, {
           statementTimeoutMs: 10_000,
+          timeZone: null,
         });
         const rows = (await tx.execute(sql.raw(probe))) as unknown as unknown[];
         captured = { degraded: opened.degradedViewKeys, rows };

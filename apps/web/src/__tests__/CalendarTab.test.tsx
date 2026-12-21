@@ -19,11 +19,28 @@ const props = {
   onEdit: jest.fn(),
   onDelete: jest.fn(),
   onViewPeriods: jest.fn(),
+  zone: { timeZone: "America/New_York", fallback: false },
+  today: "2026-12-21",
 };
 
 describe("CalendarTabUI (#1350)", () => {
   const user = userEvent.setup();
   beforeEach(() => jest.clearAllMocks());
+
+  // #1407: the calendar runs on the organization's zone, and says so.
+  it("says which day it is in the organization's zone", () => {
+    render(<CalendarTabUI {...props} />);
+    const line = screen.getByText(/^Today in America\/New_York/);
+    expect(line).toHaveTextContent("Today in America/New_York: 21 Dec 2026");
+    expect(within(line).getByText("21 Dec 2026").tagName).toBe("TIME");
+  });
+
+  it("names the UTC fallback when the saved zone isn't recognised", () => {
+    render(
+      <CalendarTabUI {...props} zone={{ timeZone: "UTC", fallback: true }} />
+    );
+    expect(screen.getByText(/^Today in UTC/)).toBeInTheDocument();
+  });
 
   it("lists built-in and stored sets with no axe violations", async () => {
     const { container } = render(<CalendarTabUI {...props} />);
@@ -44,7 +61,7 @@ describe("CalendarTabUI (#1350)", () => {
       within(table).getByText("2,400 periods · 1950 – 2149")
     ).toBeInTheDocument();
     expect(
-      within(table).getByText("Every 2 weeks from 8 Jan 2025")
+      within(table).getByText("Every 2 weeks from 08 Jan 2025")
     ).toBeInTheDocument();
     await expectNoAxeViolations(container);
   });

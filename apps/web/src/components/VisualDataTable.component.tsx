@@ -6,10 +6,11 @@ import {
   PartialDataNotice,
   StatusMessage,
 } from "@portalai/core/ui";
-import { partialDataNote } from "@portalai/core/utils";
+import { partialDataNote, type DisplayZone } from "@portalai/core/utils";
 
 import { useHandlePages } from "../modules/TableWidget/utils/use-handle-pages.util";
 import { toServerError } from "../utils/api.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 
 import type { DataTableBlockPaging } from "@portalai/core/ui";
@@ -44,6 +45,8 @@ export interface VisualDataTableUIProps {
   /** The table's name: "Data for <title>". */
   label: string;
   columns: string[];
+  /** The viewer's zone: a column of instants shows in it (#1407). */
+  zone?: DisplayZone;
   rows: Record<string, unknown>[];
   /** Server paging for a handle-backed result. Absent ⇒ client-side table. */
   paging?: DataTableBlockPaging;
@@ -63,6 +66,7 @@ export interface VisualDataTableUIProps {
 
 export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
   label,
+  zone,
   columns,
   rows,
   paging,
@@ -119,6 +123,7 @@ export const VisualDataTableUI: React.FC<VisualDataTableUIProps> = ({
         columns={columns}
         rows={rows}
         paging={paging}
+        zone={zone}
       />
     </Box>
   );
@@ -142,6 +147,7 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   source,
   onRefresh,
 }) => {
+  const zone = useViewerTimeZone();
   const pages = useHandlePages(
     source.kind === "handle" ? source.handleId : null,
     { serverView: true, pageSize: DEFAULT_ROWS_PER_PAGE }
@@ -150,6 +156,7 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
   if (source.kind === "inline") {
     return (
       <VisualDataTableUI
+        zone={zone}
         label={label}
         columns={source.columns ?? Object.keys(source.rows[0] ?? {})}
         rows={source.rows}
@@ -192,6 +199,7 @@ export const VisualDataTable: React.FC<VisualDataTableProps> = ({
 
   return (
     <VisualDataTableUI
+      zone={zone}
       label={label}
       columns={source.columns ?? Object.keys(pages.rows[0] ?? {})}
       rows={pages.rows}

@@ -76,6 +76,7 @@ const meta = {
   parameters: { layout: "fullscreen" },
   tags: ["autodocs"],
   args: {
+    zone: { timeZone: "America/New_York", fallback: false },
     view,
     columns,
     records,

@@ -256,8 +256,8 @@ describe("describePeriodSet", () => {
       RETAIL_445,
       "4-4-5 weeks, year ending on the Saturday nearest the end of January",
     ],
-    [SPRINTS, "Every 2 weeks from 8 Jan 2025"],
-    [ENDED_SPRINTS, "Every 3 weeks from 3 Jan 2024 until 31 Dec 2024"],
+    [SPRINTS, "Every 2 weeks from 08 Jan 2025"],
+    [ENDED_SPRINTS, "Every 3 weeks from 03 Jan 2024 until 31 Dec 2024"],
     [GOAL_WINDOW, "1 listed period"],
   ])("describes %#", (set, text) => {
     expect(describePeriodSet(set.definition)).toBe(text);

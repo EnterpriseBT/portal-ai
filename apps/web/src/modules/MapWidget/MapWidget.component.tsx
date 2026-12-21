@@ -27,6 +27,7 @@ import { partialDataNote, deriveVisualSummary } from "@portalai/core/utils";
 import { PartialDataNotice, StatusMessage, THEME_MAP } from "@portalai/core/ui";
 
 import { useAuth } from "../../providers/Auth.provider";
+import { useViewerTimeZone } from "../../utils/time-zone.util";
 import { resolveApiUrl } from "../../utils/api.util";
 import { getInstallBasemap } from "../../utils/runtime-config.util";
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
@@ -77,6 +78,7 @@ import {
 
 import type { BlockRef } from "@portalai/core";
 import type { GeoBlockContent, MapSpec } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 import type { InstallBasemap } from "../../utils/runtime-config.util";
 import type { AttributionPart } from "./utils/attribution.util";
 import type { MapColours, MapLegend } from "./utils/map-config.util";
@@ -125,6 +127,8 @@ const readInstallBasemapOnce = (): InstallBasemap =>
 
 export interface MapWidgetUIProps {
   spec: MapSpec;
+  /** The viewer's zone, for the freshness cue's full time (#1407). */
+  zone?: DisplayZone;
   rows: Record<string, unknown>[];
   mode: "light" | "dark";
   /** The theme's data colours (#1022). The container passes the live
@@ -176,6 +180,7 @@ export interface MapWidgetUIProps {
 
 export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   spec,
+  zone,
   rows,
   mode,
   colours: coloursProp,
@@ -879,6 +884,7 @@ export const MapWidgetUI: React.FC<MapWidgetUIProps> = ({
   const header = (
     <WidgetFreshnessBar
       title={title}
+      zone={zone}
       lastUpdatedAt={lastUpdatedAt}
       isRefreshing={isRefreshing}
       canRefresh={canRefresh}
@@ -1107,6 +1113,7 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
   blockRef,
   onReady,
 }) => {
+  const zone = useViewerTimeZone();
   const muiTheme = useTheme();
   const mode = muiTheme.palette.mode === "dark" ? "dark" : "light";
   const colours = muiTheme.palette.dataViz;
@@ -1257,6 +1264,7 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
 
   return (
     <MapWidgetUI
+      zone={zone}
       spec={parsedContent.spec}
       rows={rows}
       mode={mode}

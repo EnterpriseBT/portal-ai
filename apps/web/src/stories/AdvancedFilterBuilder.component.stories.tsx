@@ -232,6 +232,7 @@ const meta = {
   args: {
     onChange: fn(),
     columnDefinitions: sampleColumns,
+    zone: { timeZone: "America/New_York", fallback: false },
   },
 } satisfies Meta<typeof AdvancedFilterBuilderUI>;
 
@@ -299,6 +300,7 @@ const InteractiveContent: React.FC = () => {
         expression={expression}
         onChange={setExpression}
         columnDefinitions={sampleColumns}
+        zone={{ timeZone: "America/New_York", fallback: false }}
       />
       <Box
         component="pre"

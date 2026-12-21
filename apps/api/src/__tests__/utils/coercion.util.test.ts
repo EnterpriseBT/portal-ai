@@ -372,6 +372,24 @@ describe("impossible ISO dates (#968)", () => {
   });
 });
 
+// #1407: the date-time field and the agent send an instant with the offset
+// of the zone it was entered in; the stored value is that instant, in UTC.
+describe("datetime with a zone offset (#1407)", () => {
+  it.each([
+    ["2026-12-21T14:30:00-05:00", "2026-12-21T19:30:00.000Z"],
+    ["2026-06-01T09:00:00+09:00", "2026-06-01T00:00:00.000Z"],
+    ["2026-03-08T03:30:00-04:00", "2026-03-08T07:30:00.000Z"],
+  ])("stores %p as the instant %p", (input, stored) => {
+    expect(coerceDatetime(input)).toEqual({ value: stored });
+  });
+
+  it("keeps the instant across an offset that crosses midnight", () => {
+    expect(coerceDatetime("2026-12-31T23:30:00-08:00")).toEqual({
+      value: "2027-01-01T07:30:00.000Z",
+    });
+  });
+});
+
 // #968: a format describes how a text date is written. A typed spreadsheet
 // date arrives as ISO 8601 (or a Date), which is unambiguous, so it parses
 // even when it doesn't match the binding's format.

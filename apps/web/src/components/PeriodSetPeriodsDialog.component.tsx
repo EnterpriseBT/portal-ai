@@ -5,6 +5,7 @@ import type { PeriodSetDefinition } from "@portalai/core/models";
 import {
   Button,
   DataTable,
+  CalendarDateText,
   GatedButton,
   GatedIconButton,
   IconName,
@@ -20,7 +21,6 @@ import { generatePeriods } from "@portalai/core/utils";
 import { sdk } from "../api/sdk";
 import { serverErrorMessage } from "../utils/permission-denied.util";
 import {
-  formatPeriodDate,
   formatPeriodLength,
   periodLengthUnit,
   periodsInYear,
@@ -105,15 +105,24 @@ export const PeriodSetPeriodsDialogUI: React.FC<
         </Stack>
       ),
     },
-    { key: "start", label: "Starts" },
-    { key: "end", label: "Ends" },
+    // #1407: calendar dates, never converted or zone-labelled.
+    {
+      key: "start",
+      label: "Starts",
+      render: (value) => <CalendarDateText value={String(value)} />,
+    },
+    {
+      key: "end",
+      label: "Ends",
+      render: (value) => <CalendarDateText value={String(value)} />,
+    },
     { key: "length", label: "Length" },
   ];
   const rows = periods.map((p) => ({
     id: `${p.start}-${p.name}`,
     name: p.name,
-    start: formatPeriodDate(p.start),
-    end: formatPeriodDate(p.end),
+    start: p.start,
+    end: p.end,
     length: formatPeriodLength(p.start, p.end, lengthUnit),
     current: p.start <= today && today <= p.end,
   }));

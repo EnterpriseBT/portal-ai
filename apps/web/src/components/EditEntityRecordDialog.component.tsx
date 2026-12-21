@@ -12,6 +12,7 @@ import {
   Stack,
   Typography,
 } from "@portalai/core/ui";
+import type { DisplayZone } from "@portalai/core/utils";
 
 import { ClearStoredValueButton } from "./ClearStoredValueButton.component";
 import { DynamicRecordField } from "./DynamicRecordField.component";
@@ -31,6 +32,8 @@ export interface EditEntityRecordDialogProps {
   open: boolean;
   onClose: () => void;
   columns: ResolvedColumn[];
+  /** The zone a date and time is entered in (#1407). */
+  zone: DisplayZone;
   normalizedData: Record<string, unknown>;
   /** The record's validation errors; they mark a stored value its column can't read (#1410). */
   validationErrors?: EntityRecord["validationErrors"];
@@ -41,6 +44,7 @@ export interface EditEntityRecordDialogProps {
 
 const EditForm: React.FC<{
   columns: ResolvedColumn[];
+  zone: DisplayZone;
   normalizedData: Record<string, unknown>;
   validationErrors?: EntityRecord["validationErrors"];
   onSubmit: (body: EntityRecordPatchRequestBody) => void;
@@ -49,6 +53,7 @@ const EditForm: React.FC<{
   serverError?: ServerError | null;
 }> = ({
   columns,
+  zone,
   normalizedData,
   validationErrors,
   onSubmit,
@@ -218,6 +223,7 @@ const EditForm: React.FC<{
           const canClear = isUnreadable && !col.required;
           return (
             <DynamicRecordField
+              zone={zone}
               key={key}
               column={col}
               value={values[key]}
@@ -253,6 +259,7 @@ export const EditEntityRecordDialog: React.FC<EditEntityRecordDialogProps> = ({
   open,
   onClose,
   columns,
+  zone,
   normalizedData,
   validationErrors,
   onSubmit,
@@ -265,6 +272,7 @@ export const EditEntityRecordDialog: React.FC<EditEntityRecordDialogProps> = ({
     <EditForm
       key={JSON.stringify(normalizedData)}
       columns={columns}
+      zone={zone}
       normalizedData={normalizedData}
       validationErrors={validationErrors}
       onSubmit={onSubmit}

@@ -155,6 +155,7 @@ const meta = {
   title: "Views/EntityRecordDetailViewUI",
   component: EntityRecordDetailViewUI,
   parameters: { layout: "padded" },
+  args: { zone: { timeZone: "America/New_York", fallback: false } },
   tags: ["autodocs"],
 } satisfies Meta<typeof EntityRecordDetailViewUI>;
 

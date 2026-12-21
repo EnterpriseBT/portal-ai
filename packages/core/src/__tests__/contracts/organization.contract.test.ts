@@ -174,9 +174,50 @@ describe("OrganizationUpdateRequestSchema (#907)", () => {
     ).toBe(true);
   });
 
-  it("rejects an empty body: a rename is the only update (#1114)", () => {
-    expect(OrganizationUpdateRequestSchema.safeParse({}).success).toBe(false);
+  it("rejects an empty body as nothing to update (#1407)", () => {
+    const result = OrganizationUpdateRequestSchema.safeParse({});
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe("Nothing to update");
   });
+
+  // #1407: the org's time zone is editable.
+  it.each([["America/New_York"], ["UTC"], ["Asia/Kolkata"]])(
+    "accepts a time zone alone: %s",
+    (timezone) => {
+      expect(
+        OrganizationUpdateRequestSchema.safeParse({ timezone }).success
+      ).toBe(true);
+    }
+  );
+
+  it.each([
+    ["america/new_york", "America/New_York"],
+    ["US/Pacific-New", "America/Los_Angeles"],
+  ])("stores %p by its canonical name, %p", (timezone, canonical) => {
+    const result = OrganizationUpdateRequestSchema.safeParse({ timezone });
+    expect(result.success).toBe(true);
+    expect(result.data?.timezone).toBe(canonical);
+  });
+
+  it("accepts a name and a time zone together", () => {
+    expect(
+      OrganizationUpdateRequestSchema.safeParse({
+        name: "Acme",
+        timezone: "Europe/London",
+      }).success
+    ).toBe(true);
+  });
+
+  it.each([["Mars/Olympus"], [""], ["EST5"]])(
+    "rejects a zone that isn't one: %j",
+    (timezone) => {
+      const result = OrganizationUpdateRequestSchema.safeParse({ timezone });
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.message).toBe(
+        "Choose a time zone from the list"
+      );
+    }
+  );
 
   // #1114: the default station is gone; the strict schema names the key.
   it.each([
@@ -199,7 +240,7 @@ describe("OrganizationUpdateRequestSchema (#907)", () => {
     expect(
       OrganizationUpdateRequestSchema.safeParse({
         name: "Acme",
-        timezone: "UTC",
+        locale: "en-GB",
       }).success
     ).toBe(false);
   });

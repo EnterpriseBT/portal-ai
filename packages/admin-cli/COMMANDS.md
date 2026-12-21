@@ -8,7 +8,7 @@ Machine-oriented reference. Agent-operability contract (exit codes, server-enfor
 |---|---|
 | 0 | success |
 | 1 | unclassified error |
-| 2 | usage error, incl. `ADMIN_INVALID_INPUT` — input the app would refuse (e.g. an invalid org name, an empty `org update`) |
+| 2 | usage error, incl. `ADMIN_INVALID_INPUT` — input the app would refuse (e.g. an invalid org name or time zone, an empty `org update`) |
 | 3 | `ENV_NOT_CONFIGURED` — unknown env / local missing `DATABASE_URL` |
 | 4 | `ENV_NOT_AUTHORIZED` — no device-flow session for a staging/prod mutation (run `portalai login --env <env>`), or AWS credentials lapsed |
 | 5 | `ENV_CONFIRMATION_REQUIRED` — missing `--yes` / `--confirm-prod` |
@@ -53,7 +53,8 @@ Unless `--no-email`, the owner is then emailed that the org is ready, with a sig
 
 ### `portalai org update <id> [--name] [--timezone] --env <env> --yes [--json]`
 Mutation, in one transaction with the org row locked. Pass at least one field (else `ADMIN_INVALID_INPUT`, exit 2). `--name` follows the app's rule: trimmed, 1–120 characters, one line (else exit 2, nothing runs). A value equal to the current one writes nothing (the row isn't stamped as edited).
-- **Activity (#936):** a changed `--name` records the same `org.update` entry the app does: `{ field: "name", from, to }` (#907), plus `via: "portalai"`. Entries commit with the change and are attributed to your user when your `portalai login` session matches one (else the session `sub`, or the OS username locally). An unchanged value records nothing. `--timezone` isn't recorded in Activity.
+- **Time zone (#1407):** `--timezone` takes an IANA zone (`America/New_York`, `UTC`), the one the org's calendars, periods and "today" follow. It is stored by its canonical name, as the app stores it: `america/new_york` becomes `America/New_York`, and an alias such as `US/Pacific-New` becomes `America/Los_Angeles`, since Postgres doesn't know every alias. Anything else exits `2` (`ADMIN_INVALID_INPUT`, "Unknown time zone: <tz>") before anything is written.
+- **Activity (#936):** each changed field records the same `org.update` entry the app does: `{ field: "name" | "timezone", from, to }` (#907, #1407), plus `via: "portalai"`. Entries commit with the change and are attributed to your user when your `portalai login` session matches one (else the session `sub`, or the OS username locally). An unchanged value records nothing.
 - **No default station (#1114):** the org-wide default station is gone; `--default-station-id` is a usage error (exit 2).
 - **Stripe:** `portalai` holds no Stripe credential. When the name changed and the org has a Stripe customer, the result carries the step that keeps the customer's name (invoices, billing portal) in step, and human output warns on stderr. Run it with the env's Stripe CLI.
 - `--json`: `{ "org": Organization, "stripe"?: { "action": "update_customer_name", "customerId", "name", "command" } }`. The command targets the env's Stripe account: `stripe customers update '<cus>' --name='<name>'`, plus `--project-name <env>` for app-dev, and `--project-name prod --live` for prod.

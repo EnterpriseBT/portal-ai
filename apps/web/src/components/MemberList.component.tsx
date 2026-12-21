@@ -18,6 +18,9 @@ import {
   type DataTableSelection,
 } from "@portalai/core/ui";
 import type { Member, RoleRef } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
+
+import { timeColumn } from "../utils/time-column.util";
 
 /** A selectable custom group for the member-centric assignment column (#622). */
 export interface GroupOption {
@@ -27,6 +30,8 @@ export interface GroupOption {
 
 export interface MemberListUIProps {
   members: Member[];
+  /** The zone its dates are in (#1407). */
+  zone: DisplayZone;
   /** Whether the caller may assign roles (`can("member.role.assign")`) — the
    *  multi-select editor is shown only then. The server enforces the finer
    *  owner/admin gating (owner-only), surfacing a 403 the container toasts. */
@@ -64,6 +69,7 @@ export interface MemberListUIProps {
  */
 export const MemberListUI: React.FC<MemberListUIProps> = ({
   members,
+  zone,
   canManageRoles,
   canRemove,
   callerUserId,
@@ -195,11 +201,7 @@ export const MemberListUI: React.FC<MemberListUIProps> = ({
         );
       },
     },
-    {
-      key: "joinedAt",
-      label: "Joined",
-      render: (v) => new Date(Number(v)).toLocaleDateString(),
-    },
+    timeColumn("joinedAt", "Joined", zone, { precision: "date" }),
     {
       key: "actions",
       label: "",

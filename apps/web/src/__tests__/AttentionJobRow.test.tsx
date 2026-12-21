@@ -3,6 +3,10 @@ import { jest } from "@jest/globals";
 import { JOB_TYPE_LABELS } from "@portalai/core/models";
 
 import type { JobStreamState } from "../api/jobs.api";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // #1083: the container's stream. The UI tests never touch it.
 const idle: JobStreamState = {
@@ -37,7 +41,7 @@ const job = {
 
 describe("AttentionJobRowUI", () => {
   it("names the job by its label and where it ran, linking to it", async () => {
-    const { container } = render(<AttentionJobRowUI job={job} />);
+    const { container } = render(<AttentionJobRowUI zone={NY} job={job} />);
     const name = `${JOB_TYPE_LABELS.connector_sync} on Salesforce`;
     expect(screen.getByRole("heading", { level: 3, name })).toBeInTheDocument();
     expect(screen.getByRole("link", { name })).toHaveAttribute(
@@ -52,6 +56,7 @@ describe("AttentionJobRowUI", () => {
   it("uses the label alone without a location", () => {
     render(
       <AttentionJobRowUI
+        zone={NY}
         job={{
           ...job,
           type: "layout_plan_commit",

@@ -1,4 +1,8 @@
 import { jest } from "@jest/globals";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -100,6 +104,7 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   it("renders rows in the DataTable with tool, class, units, and who", () => {
     render(
       <UsageLedgerDialogUI
+        zone={NY}
         {...uiProps}
         entries={[
           entry({ toolName: "web_search", units: 2, userId: "user-9" }),
@@ -119,6 +124,7 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   it("has no axe violations when open (#793)", async () => {
     render(
       <UsageLedgerDialogUI
+        zone={NY}
         {...uiProps}
         entries={[
           entry({ toolName: "web_search", units: 2, userId: "user-9" }),
@@ -132,18 +138,18 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   // #988: the toolbar no longer focuses itself, so the dialog focuses its
   // first field, the search, on open.
   it("focuses the search field when it opens", async () => {
-    render(<UsageLedgerDialogUI {...uiProps} />);
+    render(<UsageLedgerDialogUI zone={NY} {...uiProps} />);
     const search = screen.getByRole("textbox", { name: "Search" });
     await waitFor(() => expect(search).toHaveFocus());
   });
 
   it("does not render when closed", () => {
-    render(<UsageLedgerDialogUI {...uiProps} open={false} />);
+    render(<UsageLedgerDialogUI zone={NY} {...uiProps} open={false} />);
     expect(screen.queryByText("Itemized usage")).not.toBeInTheDocument();
   });
 
   it("shows the DataTable empty state when there are no entries", () => {
-    render(<UsageLedgerDialogUI {...uiProps} entries={[]} />);
+    render(<UsageLedgerDialogUI zone={NY} {...uiProps} entries={[]} />);
     expect(
       screen.getByText("No charged tool calls match the current filters.")
     ).toBeInTheDocument();
@@ -152,6 +158,7 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   it("renders the pagination toolbar (page controls from props)", () => {
     render(
       <UsageLedgerDialogUI
+        zone={NY}
         {...uiProps}
         entries={[entry()]}
         toolbarProps={toolbarProps({ total: 25, totalPages: 3 })}
@@ -165,7 +172,12 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
   it("clicking a sortable column header forwards to onSort", async () => {
     const onSort = jest.fn();
     render(
-      <UsageLedgerDialogUI {...uiProps} entries={[entry()]} onSort={onSort} />
+      <UsageLedgerDialogUI
+        zone={NY}
+        {...uiProps}
+        entries={[entry()]}
+        onSort={onSort}
+      />
     );
 
     await userEvent.click(screen.getByText("Tool"));
@@ -174,7 +186,7 @@ describe("UsageLedgerDialogUI (#179 slice 3)", () => {
 
   it("calls onClose from the Close action", async () => {
     const onClose = jest.fn();
-    render(<UsageLedgerDialogUI {...uiProps} onClose={onClose} />);
+    render(<UsageLedgerDialogUI zone={NY} {...uiProps} onClose={onClose} />);
     await userEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
   });

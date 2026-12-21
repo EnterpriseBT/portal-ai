@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 
 import type { ResolvedColumn } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const {
   render,
@@ -42,7 +46,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("renders with every field left unchanged", () => {
-    render(<BulkEditRecordsDialog {...props} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} />);
     expect(screen.getByText("Edit records")).toBeInTheDocument();
     expect(
       screen.getByRole("checkbox", { name: "Set Region" })
@@ -51,15 +55,16 @@ describe("BulkEditRecordsDialog (#1304)", () => {
   });
 
   it("does not render when closed", () => {
-    render(<BulkEditRecordsDialog {...props} open={false} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} open={false} />);
     expect(screen.queryByText("Edit records")).not.toBeInTheDocument();
   });
 
   it("has no axe violations, with and without a server error", async () => {
-    const { rerender } = render(<BulkEditRecordsDialog {...props} />);
+    const { rerender } = render(<BulkEditRecordsDialog zone={NY} {...props} />);
     await expectNoAxeViolations(await screen.findByRole("dialog"));
     rerender(
       <BulkEditRecordsDialog
+        zone={NY}
         {...props}
         serverError={{ message: "Locked", code: "ENTITY_LOCKED_BY_JOB" }}
       />
@@ -69,7 +74,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
 
   it("refuses to submit with no field set", async () => {
     const onSubmit = jest.fn();
-    render(<BulkEditRecordsDialog {...props} onSubmit={onSubmit} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} onSubmit={onSubmit} />);
     fireEvent.click(update());
     expect(onSubmit).not.toHaveBeenCalled();
     expect(
@@ -82,7 +87,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
 
   it("sends only the fields set, and submits on Enter", async () => {
     const onSubmit = jest.fn();
-    render(<BulkEditRecordsDialog {...props} onSubmit={onSubmit} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} onSubmit={onSubmit} />);
     await userEvent.click(screen.getByRole("checkbox", { name: "Set Region" }));
     const field = screen.getByRole("textbox", { name: /Region/ });
     await userEvent.type(field, "EMEA");
@@ -94,6 +99,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
     const onSubmit = jest.fn();
     render(
       <BulkEditRecordsDialog
+        zone={NY}
         {...props}
         columns={[col("due", { type: "date" })]}
         onSubmit={onSubmit}
@@ -109,7 +115,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
 
   it("validates a required field that's set but empty", async () => {
     const onSubmit = jest.fn();
-    render(<BulkEditRecordsDialog {...props} onSubmit={onSubmit} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} onSubmit={onSubmit} />);
     await userEvent.click(screen.getByRole("checkbox", { name: "Set Label" }));
     fireEvent.click(update());
     expect(onSubmit).not.toHaveBeenCalled();
@@ -122,7 +128,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
   // #1398 adversarial: a ticked field left empty cleared every selected
   // record with no warning.
   it("warns that an update replaces the ticked fields, with no undo", () => {
-    render(<BulkEditRecordsDialog {...props} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} />);
     expect(screen.getByRole("status")).toHaveTextContent(
       "Updating replaces the ticked fields on all 3 records. This can't be undone."
     );
@@ -132,6 +138,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
     const user = userEvent.setup();
     render(
       <BulkEditRecordsDialog
+        zone={NY}
         {...props}
         columns={[...props.columns, col("notes")]}
       />
@@ -150,7 +157,7 @@ describe("BulkEditRecordsDialog (#1304)", () => {
 
   it("leaves a required field out of the clear warning, and says the record for one", async () => {
     const user = userEvent.setup();
-    render(<BulkEditRecordsDialog {...props} count={1} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} count={1} />);
     await user.click(screen.getByRole("checkbox", { name: "Set Label" }));
     expect(screen.getByRole("status")).toHaveTextContent(
       "Updating replaces the ticked fields on the record."
@@ -160,14 +167,16 @@ describe("BulkEditRecordsDialog (#1304)", () => {
 
   it("Cancel closes", () => {
     const onClose = jest.fn();
-    render(<BulkEditRecordsDialog {...props} onClose={onClose} />);
+    render(<BulkEditRecordsDialog zone={NY} {...props} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("while pending: relabels, and nothing closes it", async () => {
     const onClose = jest.fn();
-    render(<BulkEditRecordsDialog {...props} isPending onClose={onClose} />);
+    render(
+      <BulkEditRecordsDialog zone={NY} {...props} isPending onClose={onClose} />
+    );
     expect(screen.getByRole("button", { name: /Starting/ })).toHaveAttribute(
       "aria-disabled",
       "true"
@@ -178,10 +187,11 @@ describe("BulkEditRecordsDialog (#1304)", () => {
   });
 
   it("shows a server error only when there is one", () => {
-    const { rerender } = render(<BulkEditRecordsDialog {...props} />);
+    const { rerender } = render(<BulkEditRecordsDialog zone={NY} {...props} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     rerender(
       <BulkEditRecordsDialog
+        zone={NY}
         {...props}
         serverError={{ message: "Locked", code: "ENTITY_LOCKED_BY_JOB" }}
       />
