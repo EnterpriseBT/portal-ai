@@ -310,7 +310,8 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 
 - New: `apps/web/src/api/units.api.ts`. Edit `api/sdk.ts` and `api/keys.ts` (`queryKeys.units.root`, `onPermissionDenied` on PATCH and DELETE).
 - Edit, adding containers beside the slice-3 UI in the same files: `UnitPicker` (with inline create), `UnitsTab`, `UnitDialog`, `DeleteUnitDialog`.
-- Edit: `CreateColumnDefinitionDialog` and `EditColumnDefinitionDialog` render `NumberColumnSettingsUI` with `UnitPicker`. The scale-change toast reads `revalidation.pendingEntityIds` and offers Revalidate. The toast goes in the call's `toast` option.
+- New: `components/ColumnNumberChangeConfirm.component.tsx` (`ColumnNumberChangeConfirmUI`, spec "Unit and scale changes confirm first") with its stories and test. **Its stories go to product for sign-off** before the Edit dialog wires it.
+- Edit: `CreateColumnDefinitionDialog` and `EditColumnDefinitionDialog` render `NumberColumnSettingsUI` with `UnitPicker`; the Edit dialog confirms a unit or scale change through `ColumnNumberChangeConfirmUI`, with the impact counts. The scale-change toast reads `revalidation.pendingEntityIds` and offers Revalidate. The toast goes in the call's `toast` option.
 - Edit: `views/Settings.view.tsx` (the Units tab, gated by `can("org.write")` for writes) and `utils/routes.util.ts` (the tab index).
 - Edit: `apps/web/src/utils/format.util.ts` (`Formatter.number`/`numberWithFormat` deleted; `format` delegates to `formatNumber`), with its callers `EntityRecordDataTable.component.tsx` and `EntityRecordFieldValue.component.tsx`.
 - New: `apps/web/src/__tests__/number-format.guard.test.ts`, with `tier-format.util.ts` and count formatters allowed, each with its reason.
@@ -370,7 +371,7 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 | 6 | exact coercion, format retirement, scale re-coerce | coercion and router cases |
 | 7 | decimal-string reads, record field | `0.1 + 0.2 = 0.3` end to end |
 | 8 | `sql_query` scale, unit, result units; agent docs | portal-sql-units; prompt budgets; **#1370 unblocked** |
-| 9 | tools, D3 `api.format`, `DataTableBlock` | tool and widget tests, bundle budget |
+| 9 | tools, D3 `api.format`, `DataTableBlock`, mapping recommenders see units | tool, widget and prompt tests, bundle budget |
 | 10 | UI wiring, `Formatter` delegation, web guard | screens match stories |
 | 11 | Help, glossary, FAQ, troubleshooting, CLAUDE.md | findability, copy guards |
 

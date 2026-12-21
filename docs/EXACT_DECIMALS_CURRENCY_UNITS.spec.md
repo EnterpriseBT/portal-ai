@@ -283,6 +283,7 @@ Each item is a `*.component.tsx` on the `XUI` / `X` split, with stories renderin
 | `UnitsTabUI` / `UnitsTab` | `components/UnitsTab.component.tsx` | empty, list, read-only (no `org.write`) |
 | `UnitDialogUI` / `UnitDialog` | `components/UnitDialog.component.tsx` | create, rename, key taken, pending |
 | `DeleteUnitDialogUI` / `DeleteUnitDialog` | `components/DeleteUnitDialog.component.tsx` | confirm, in use (names + "and 2 more you can't see") |
+| `ColumnNumberChangeConfirmUI` (decided 2026-12-21) | `components/ColumnNumberChangeConfirm.component.tsx` | unit change, scale change, both, counts loading, nothing mapped yet |
 
 - **Wiring, after sign-off:**
   - `CreateColumnDefinitionDialog` and `EditColumnDefinitionDialog` render `NumberColumnSettingsUI` for `number` in place of the canonical-format select;
@@ -290,6 +291,7 @@ Each item is a `*.component.tsx` on the `XUI` / `X` split, with stories renderin
   - the Settings view adds a **Units** tab (index in `utils/routes.util.ts`);
   - `api/units.api.ts` provides `sdk.units.list/create/update/remove`, with `queryKeys.units.root` and `onPermissionDenied` on per-object mutations;
   - the scale-change toast reads `revalidation.pendingEntityIds`.
+  - **Unit and scale changes confirm first** (decided 2026-12-21). When an edit changes a number column's unit or decimal places, `EditColumnDefinitionDialog` shows `ColumnNumberChangeConfirmUI` before saving, as it does today for a validation-rule change. It names the entities and records the column touches, from `GET /api/column-definitions/:id/impact`, and says what happens: a unit change relabels every value everywhere the column shows and **doesn't convert them**; a scale change re-checks stored values from their source. A column mapped nowhere saves without the step.
 - **Dialogs** follow the Form & Dialog Pattern and the Test Checklist.
 
 ## Migration
