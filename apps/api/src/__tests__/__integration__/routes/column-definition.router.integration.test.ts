@@ -894,6 +894,151 @@ describe("Column Definition Router", () => {
 
   // ── DELETE /api/column-definitions/:id ───────────────────────────
 
+  describe("number scale and unit (#1349)", () => {
+    const post = (body: Record<string, unknown>) =>
+      request(app)
+        .post("/api/column-definitions")
+        .set("Authorization", "Bearer test-token")
+        .send(body);
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(app)
+        .patch(`/api/column-definitions/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send(body);
+
+    async function orgUnit(organizationId: string) {
+      const unit = {
+        id: generateId(),
+        organizationId,
+        key: `desk_${generateId().replace(/-/g, "").slice(0, 6)}`,
+        label: "Desks",
+        suffix: "desks",
+        created: now,
+        createdBy: "SYSTEM_TEST",
+      };
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.units)
+        .values(unit as never);
+      return unit.id;
+    }
+
+    it("creates a rate column: scale, currency and a built-in unit", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const res = await post({
+        key: "rent_psf",
+        label: "Rent per sq ft",
+        type: "number",
+        scale: 2,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.payload.columnDefinition).toMatchObject({
+        scale: 2,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+        unitOrgUnitId: null,
+        canonicalFormat: null,
+      });
+    });
+
+    it("creates a column with the organization's own unit", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const unitId = await orgUnit(organizationId);
+      const res = await post({
+        key: "desks",
+        label: "Desks",
+        type: "number",
+        unitOrgUnitId: unitId,
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.payload.columnDefinition.unitOrgUnitId).toBe(unitId);
+    });
+
+    it("refuses another organization's unit, or one that doesn't exist", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const { organizationId: otherOrg } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|other-org-user"
+      );
+      const foreign = await orgUnit(otherOrg);
+      for (const unitOrgUnitId of [foreign, generateId()]) {
+        const res = await post({
+          key: `c_${generateId().replace(/-/g, "").slice(0, 6)}`,
+          label: "Desks",
+          type: "number",
+          unitOrgUnitId,
+        });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_UNIT_UNKNOWN);
+      }
+    });
+
+    it("refuses scale or unit on a non-number column, and a format on a number", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const onString = await post({
+        key: "name",
+        label: "Name",
+        type: "string",
+        scale: 2,
+      });
+      expect(onString.status).toBe(400);
+      expect(onString.body.code).toBe(
+        ApiCode.COLUMN_DEFINITION_INVALID_PAYLOAD
+      );
+      const withFormat = await post({
+        key: "amount",
+        label: "Amount",
+        type: "number",
+        canonicalFormat: "$#,##0.00",
+      });
+      expect(withFormat.status).toBe(400);
+    });
+
+    it("patches scale and unit, and switching named unit clears the other", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const unitId = await orgUnit(organizationId);
+      const colDef = createColumnDefinition(organizationId, {
+        type: "number",
+        unitBuiltin: "sqft",
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+
+      const res = await patch(colDef.id, {
+        scale: 3,
+        unitOrgUnitId: unitId,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition).toMatchObject({
+        scale: 3,
+        unitBuiltin: null,
+        unitOrgUnitId: unitId,
+      });
+    });
+
+    it("refuses scale on a stored string column", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const colDef = createColumnDefinition(organizationId);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+      const res = await patch(colDef.id, { scale: 2 });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_INVALID_PAYLOAD);
+    });
+  });
+
   describe("DELETE /api/column-definitions/:id", () => {
     it("should return 404 when column definition does not exist", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);

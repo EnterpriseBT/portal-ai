@@ -148,8 +148,8 @@ The schema every API slice reads.
 - Edit: `apps/api/src/services/seed.service.ts` (number entries: scale and unit, with no `canonicalFormat`) and `apps/api/src/demo/dataset-manifest.ts`.
 - Edit: `apps/api/src/routes/column-definition.router.ts`.
   - **POST and PATCH** accept and persist the fields.
-  - **`unitOrgUnitId`** must name a live unit in the org (`400 COLUMN_DEFINITION_UNIT_NOT_FOUND`), checked under the shared unit lock from `utils/unit-lock.util.ts`, which is new here.
-- Edit: `apps/api/src/constants/api-codes.constants.ts` (`COLUMN_DEFINITION_UNIT_NOT_FOUND`).
+  - **`unitOrgUnitId`** must name a live unit in the org (`400 COLUMN_DEFINITION_UNIT_UNKNOWN`), checked under the shared unit lock from `utils/unit-lock.util.ts`, which is new here.
+- Edit: `apps/api/src/constants/api-codes.constants.ts` (`COLUMN_DEFINITION_UNIT_UNKNOWN`).
 - Edit (web, so the contract's number refine doesn't break the dialogs):
   - `CreateColumnDefinitionDialog` and `EditColumnDefinitionDialog` stop offering a canonical format for `number`;
   - `NUMBER_CANONICAL_FORMAT_OPTIONS` is deleted from `column-definition-form.util.ts`;

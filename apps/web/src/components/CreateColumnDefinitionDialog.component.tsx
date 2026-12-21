@@ -178,6 +178,12 @@ export const CreateColumnDefinitionDialog: React.FC<
       // is consumed by the map (#314). Seeded lat/lng columns carry it; a
       // manually-created column defaults to null.
       geoRole: null,
+      // #1349: decimal places and unit are set from the column's number
+      // settings once they're wired into this dialog.
+      scale: null,
+      unitCurrency: null,
+      unitBuiltin: null,
+      unitOrgUnitId: null,
     };
     onSubmit(body);
   };

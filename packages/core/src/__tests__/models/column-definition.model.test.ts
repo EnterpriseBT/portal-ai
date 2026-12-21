@@ -25,6 +25,10 @@ const validColumnFields = {
   canonicalFormat: null,
   system: false,
   geoRole: null,
+  scale: null,
+  unitCurrency: null,
+  unitBuiltin: null,
+  unitOrgUnitId: null,
   updated: null,
   updatedBy: null,
   deleted: null,
@@ -138,6 +142,10 @@ describe("ColumnDefinitionSchema system field", () => {
     validationMessage: null,
     canonicalFormat: null,
     geoRole: null,
+    scale: null,
+    unitCurrency: null,
+    unitBuiltin: null,
+    unitOrgUnitId: null,
     createdBy: "user-1",
     created: Date.now(),
     updated: null,
@@ -378,5 +386,38 @@ describe("ColumnDefinitionModelFactory", () => {
         expect(paths).toContain("type");
       }
     });
+  });
+});
+
+describe("number scale and unit (#1349)", () => {
+  const base = {
+    ...validColumnFields,
+    id: "cd-num",
+    createdBy: "user-1",
+    created: 1,
+    type: "number" as const,
+  };
+
+  it("holds a scale and a rate's currency and unit", () => {
+    expect(
+      ColumnDefinitionSchema.safeParse({
+        ...base,
+        scale: 2,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a scale past 12, an unknown currency or built-in", () => {
+    for (const extra of [
+      { scale: 13 },
+      { unitCurrency: "XYZ" },
+      { unitBuiltin: "furlong" },
+    ]) {
+      expect(
+        ColumnDefinitionSchema.safeParse({ ...base, ...extra }).success
+      ).toBe(false);
+    }
   });
 });

@@ -144,7 +144,7 @@ It adds the index `column_definitions_org_unit_idx (unit_org_unit_id) WHERE dele
 - **The update response** gains `revalidation: { pendingEntityIds: string[] }`, always present and empty when nothing was skipped.
 
 **Routes (`apps/api/src/routes/column-definition.router.ts`):**
-- **POST and PATCH** validate that `unitOrgUnitId` names a live unit in the caller's org; otherwise `400 COLUMN_DEFINITION_UNIT_NOT_FOUND`.
+- **POST and PATCH** validate that `unitOrgUnitId` names a live unit in the caller's org; otherwise `400 COLUMN_DEFINITION_UNIT_UNKNOWN`.
 - **PATCH:**
   - `REVALIDATION_FIELDS` gains `scale`;
   - a change to `scale` alone enqueues revalidation per mapped entity through `RevalidationService.enqueueForScaleChange` (below);
@@ -188,7 +188,7 @@ Every row is loaded org-scoped first; another org's id is a 404.
 
 **`ApiCode` additions:**
 - `UNIT_INVALID_PAYLOAD`, `UNIT_INVALID_QUERY`, `UNIT_NOT_FOUND`, `UNIT_KEY_TAKEN`, `UNIT_KEY_RESERVED`, `UNIT_LIMIT_REACHED`, `UNIT_IN_USE`, `UNIT_WRITE_FAILED`;
-- `COLUMN_DEFINITION_UNIT_NOT_FOUND`;
+- `COLUMN_DEFINITION_UNIT_UNKNOWN`;
 - `RECORD_NUMBER_TOO_LARGE` (the coercion message: "Number has more than 28 digits before the decimal point").
 
 ### Coercion and normalization

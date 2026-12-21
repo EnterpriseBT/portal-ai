@@ -26,6 +26,10 @@ const validColumnDefinition = {
   canonicalFormat: null,
   system: false,
   geoRole: null,
+  scale: null,
+  unitCurrency: null,
+  unitBuiltin: null,
+  unitOrgUnitId: null,
   created: Date.now(),
   createdBy: "user-1",
   updated: null,
@@ -325,5 +329,78 @@ describe("ColumnDefinitionGetResponsePayloadSchema capabilities (#688)", () => {
         columnDefinition: validColumnDefinition,
       }).success
     ).toBe(false);
+  });
+});
+
+describe("number scale and unit (#1349)", () => {
+  const number = { key: "rent", label: "Rent", type: "number" as const };
+
+  it("defaults scale and unit to null on create", () => {
+    const parsed = ColumnDefinitionCreateRequestBodySchema.parse(number);
+    expect(parsed).toMatchObject({
+      scale: null,
+      unitCurrency: null,
+      unitBuiltin: null,
+      unitOrgUnitId: null,
+    });
+  });
+
+  it("accepts a rate: a currency per built-in unit, with a scale", () => {
+    const parsed = ColumnDefinitionCreateRequestBodySchema.parse({
+      ...number,
+      scale: 2,
+      unitCurrency: "USD",
+      unitBuiltin: "sqft",
+    });
+    expect(parsed.unitCurrency).toBe("USD");
+    expect(parsed.unitBuiltin).toBe("sqft");
+  });
+
+  it("refuses an unknown currency or built-in, and a scale past 12", () => {
+    for (const extra of [
+      { unitCurrency: "XYZ" },
+      { unitBuiltin: "furlong" },
+      { scale: 13 },
+      { scale: 1.5 },
+    ]) {
+      expect(
+        ColumnDefinitionCreateRequestBodySchema.safeParse({
+          ...number,
+          ...extra,
+        }).success
+      ).toBe(false);
+    }
+  });
+
+  it("keeps scale and unit to number columns", () => {
+    const result = ColumnDefinitionCreateRequestBodySchema.safeParse({
+      key: "name",
+      label: "Name",
+      type: "string",
+      scale: 2,
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(["scale"]);
+  });
+
+  it("refuses a canonical format on a number column", () => {
+    const result = ColumnDefinitionCreateRequestBodySchema.safeParse({
+      ...number,
+      canonicalFormat: "$#,##0.00",
+    });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0].path).toEqual(["canonicalFormat"]);
+  });
+
+  it("allows one named unit, not both kinds", () => {
+    expect(
+      ColumnDefinitionUpdateRequestBodySchema.safeParse({
+        unitBuiltin: "sqft",
+        unitOrgUnitId: "u1",
+      }).success
+    ).toBe(false);
+    expect(
+      ColumnDefinitionUpdateRequestBodySchema.safeParse({ scale: 3 }).success
+    ).toBe(true);
   });
 });

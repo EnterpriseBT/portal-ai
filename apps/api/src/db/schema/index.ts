@@ -42,6 +42,7 @@ export { organizationToolpacks } from "./organization-toolpacks.table.js";
 export { organizationAiModels } from "./organization-ai-models.table.js";
 export { organizationAiCredentials } from "./organization-ai-credentials.table.js";
 export { periodSets } from "./period-sets.table.js";
+export { units } from "./units.table.js";
 export { periodSetPeriods } from "./period-set-periods.table.js";
 export { periodSetReferences } from "./period-set-references.table.js";
 export { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";

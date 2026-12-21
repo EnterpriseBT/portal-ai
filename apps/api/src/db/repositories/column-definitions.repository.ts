@@ -117,6 +117,14 @@ export class ColumnDefinitionsRepository extends Repository<
           // instruction to null the column.
           ...(data.geoRole !== undefined ? { geoRole: data.geoRole } : {}),
           ...(data.system !== undefined ? { system: data.system } : {}),
+          // #1349: a re-seed converges number columns' scale and unit too.
+          ...(data.scale !== undefined ? { scale: data.scale } : {}),
+          ...(data.unitCurrency !== undefined
+            ? { unitCurrency: data.unitCurrency }
+            : {}),
+          ...(data.unitBuiltin !== undefined
+            ? { unitBuiltin: data.unitBuiltin }
+            : {}),
           updated: data.updated ?? Date.now(),
           updatedBy: data.updatedBy,
         } as never,

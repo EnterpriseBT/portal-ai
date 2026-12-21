@@ -17,6 +17,69 @@ import {
   PaginatedResponsePayloadSchema,
   PaginationRequestQuerySchema,
 } from "./pagination.contract.js";
+import {
+  BuiltinUnitKeySchema,
+  CurrencyCodeSchema,
+} from "../registries/units.js";
+import { MAX_SCALE } from "../utils/decimal.util.js";
+
+// ── Number scale and unit (#1349) ────────────────────────────────────
+
+const scaleField = () => z.number().int().min(0).max(MAX_SCALE).nullable();
+
+const NUMBER_ONLY_FIELDS = [
+  "scale",
+  "unitCurrency",
+  "unitBuiltin",
+  "unitOrgUnitId",
+] as const;
+
+interface NumberFieldsBody {
+  type?: string;
+  canonicalFormat?: string | null;
+  scale?: number | null;
+  unitCurrency?: string | null;
+  unitBuiltin?: string | null;
+  unitOrgUnitId?: string | null;
+}
+
+/**
+ * Scale and unit belong to number columns, which carry no canonical format
+ * (their display follows the scale and unit). A column names at most one
+ * named unit. A body without `type` (an update) is checked against the
+ * stored type by the route.
+ */
+export function refineNumberFields(
+  body: NumberFieldsBody,
+  ctx: z.RefinementCtx
+): void {
+  if (body.type !== undefined && body.type !== "number") {
+    for (const field of NUMBER_ONLY_FIELDS) {
+      if (body[field] != null) {
+        ctx.addIssue({
+          code: "custom",
+          path: [field],
+          message: "Only number columns have decimal places and a unit",
+        });
+      }
+    }
+  }
+  if (body.type === "number" && body.canonicalFormat != null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["canonicalFormat"],
+      message:
+        "Number columns set decimal places and a unit instead of a format",
+    });
+  }
+  if (body.unitBuiltin != null && body.unitOrgUnitId != null) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["unitOrgUnitId"],
+      message: "Pick one unit",
+    });
+  }
+}
 
 // ── List ──────────────────────────────────────────────────────────────
 
@@ -70,8 +133,13 @@ export const ColumnDefinitionCreateRequestBodySchema = z
       .default(null),
     canonicalFormat: z.string().nullable().optional().default(null),
     geoRole: GeoRoleSchema.nullable().optional().default(null),
+    scale: scaleField().optional().default(null),
+    unitCurrency: CurrencyCodeSchema.nullable().optional().default(null),
+    unitBuiltin: BuiltinUnitKeySchema.nullable().optional().default(null),
+    unitOrgUnitId: z.string().nullable().optional().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine(refineNumberFields);
 
 export type ColumnDefinitionCreateRequestBody = z.infer<
   typeof ColumnDefinitionCreateRequestBodySchema
@@ -99,8 +167,13 @@ export const ColumnDefinitionUpdateRequestBodySchema = z
       .optional(),
     canonicalFormat: z.string().nullable().optional(),
     geoRole: GeoRoleSchema.nullable().optional(),
+    scale: scaleField().optional(),
+    unitCurrency: CurrencyCodeSchema.nullable().optional(),
+    unitBuiltin: BuiltinUnitKeySchema.nullable().optional(),
+    unitOrgUnitId: z.string().nullable().optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(refineNumberFields);
 
 export type ColumnDefinitionUpdateRequestBody = z.infer<
   typeof ColumnDefinitionUpdateRequestBodySchema

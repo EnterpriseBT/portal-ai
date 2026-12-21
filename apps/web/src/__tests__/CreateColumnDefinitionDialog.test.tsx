@@ -123,6 +123,10 @@ describe("CreateColumnDefinitionDialog", () => {
         validationMessage: null,
         canonicalFormat: null,
         geoRole: null,
+        scale: null,
+        unitCurrency: null,
+        unitBuiltin: null,
+        unitOrgUnitId: null,
       });
     });
   });
@@ -162,6 +166,10 @@ describe("CreateColumnDefinitionDialog", () => {
         validationMessage: "Must be a valid email",
         canonicalFormat: "lowercase",
         geoRole: null,
+        scale: null,
+        unitCurrency: null,
+        unitBuiltin: null,
+        unitOrgUnitId: null,
       });
     });
   });
@@ -423,6 +431,20 @@ describe("CreateColumnDefinitionDialog", () => {
     // Change type to boolean (no canonical format)
     fireEvent.mouseDown(screen.getByLabelText(/^Type/));
     fireEvent.click(screen.getByRole("option", { name: "boolean" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/^Canonical Format/)).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+    });
+  });
+
+  // #1349 — a number column's display follows its decimal places and unit,
+  // so it has no canonical format.
+  it("offers no canonical format for number", async () => {
+    render(<CreateColumnDefinitionDialog {...defaultProps} />);
+    fireEvent.mouseDown(screen.getByLabelText(/^Type/));
+    fireEvent.click(screen.getByRole("option", { name: "number" }));
     await waitFor(() => {
       expect(screen.getByLabelText(/^Canonical Format/)).toHaveAttribute(
         "aria-disabled",

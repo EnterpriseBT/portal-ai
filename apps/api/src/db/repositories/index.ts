@@ -39,6 +39,7 @@ export * from "./organization-toolpacks.repository.js";
 export * from "./organization-ai-models.repository.js";
 export * from "./organization-ai-credentials.repository.js";
 export * from "./period-sets.repository.js";
+export * from "./units.repository.js";
 export * from "./period-set-periods.repository.js";
 export * from "./period-set-references.repository.js";
 export * from "./connector-instance-layout-plans.repository.js";

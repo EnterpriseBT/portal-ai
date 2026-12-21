@@ -45,6 +45,11 @@ interface SystemColumnDefinitionSpec {
   system: true;
   /** #316: coordinate-pair role; omitted (⇒ null) for every non-geo row. */
   geoRole?: GeoRole | null;
+  /** #1349: a number column's decimal places and unit; omitted (⇒ null)
+   *  for every other row. */
+  scale?: number | null;
+  unitCurrency?: string | null;
+  unitBuiltin?: string | null;
 }
 
 /**
@@ -204,7 +209,8 @@ export const SYSTEM_COLUMN_DEFINITIONS: SystemColumnDefinitionSpec[] = [
     description: "Whole number without decimals",
     validationPattern: "^-?\\d+$",
     validationMessage: "Must be a whole number",
-    canonicalFormat: "#,##0",
+    canonicalFormat: null,
+    scale: 0,
     system: true,
   },
   {
@@ -214,7 +220,8 @@ export const SYSTEM_COLUMN_DEFINITIONS: SystemColumnDefinitionSpec[] = [
     description: "Number with decimal precision",
     validationPattern: null,
     validationMessage: null,
-    canonicalFormat: "#,##0.00",
+    canonicalFormat: null,
+    scale: 2,
     system: true,
   },
   {
@@ -224,7 +231,9 @@ export const SYSTEM_COLUMN_DEFINITIONS: SystemColumnDefinitionSpec[] = [
     description: "Percentage value",
     validationPattern: null,
     validationMessage: null,
-    canonicalFormat: "0.00%",
+    canonicalFormat: null,
+    scale: 2,
+    unitBuiltin: "percent",
     system: true,
   },
   {
@@ -234,7 +243,9 @@ export const SYSTEM_COLUMN_DEFINITIONS: SystemColumnDefinitionSpec[] = [
     description: "Monetary amount with 2 decimal places",
     validationPattern: null,
     validationMessage: null,
-    canonicalFormat: "$#,##0.00",
+    canonicalFormat: null,
+    scale: 2,
+    unitCurrency: "USD",
     system: true,
   },
   {
@@ -244,7 +255,8 @@ export const SYSTEM_COLUMN_DEFINITIONS: SystemColumnDefinitionSpec[] = [
     description: "Count or measurable quantity",
     validationPattern: null,
     validationMessage: null,
-    canonicalFormat: "#,##0",
+    canonicalFormat: null,
+    scale: 0,
     system: true,
   },
   {
@@ -596,6 +608,10 @@ export class SeedService {
             ...spec,
             // spec.geoRole is optional; the model requires the key (nullable).
             geoRole: spec.geoRole ?? null,
+            scale: spec.scale ?? null,
+            unitCurrency: spec.unitCurrency ?? null,
+            unitBuiltin: spec.unitBuiltin ?? null,
+            unitOrgUnitId: null,
           })
           .parse();
       }

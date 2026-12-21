@@ -38,23 +38,14 @@ export const TYPE_COLOR: Record<ColumnDataType, ColumnTypeChipColor> = {
 
 // ── Canonical Format Options ────────────────────────────────────────
 
+// Number columns have no canonical format: their display follows the
+// column's decimal places and unit (#1349).
 export const STRING_CANONICAL_FORMAT_OPTIONS: SelectOption[] = [
   { value: "", label: "None" },
   { value: "lowercase", label: "Lowercase — e.g. jane@example.com" },
   { value: "uppercase", label: "Uppercase — e.g. US" },
   { value: "trim", label: "Trim — removes leading/trailing whitespace" },
   { value: "phone", label: "Phone — normalizes to +1XXXXXXXXXX" },
-];
-
-export const NUMBER_CANONICAL_FORMAT_OPTIONS: SelectOption[] = [
-  { value: "", label: "None" },
-  { value: "$#,##0.00", label: "USD — $1,234.56" },
-  { value: "€#,##0.00", label: "EUR — €1,234.56" },
-  { value: "£#,##0.00", label: "GBP — £1,234.56" },
-  { value: "¥#,##0", label: "JPY — ¥1,234" },
-  { value: "#,##0.00", label: "2 decimals — 1,234.56" },
-  { value: "#,##0.000", label: "3 decimals — 1,234.567" },
-  { value: "#,##0", label: "Integer — 1,234" },
 ];
 
 // ── Validation Presets ──────────────────────────────────────────────
@@ -120,10 +111,7 @@ export const TYPE_FIELD_CONFIG: Record<ColumnDataType, TypeFieldConfig> = {
         "e.g. currency for 2 decimals, precision:N for N decimals, eu for European format (1.234,56)",
     },
     validation: { enabled: true },
-    canonicalFormat: {
-      enabled: true,
-      options: NUMBER_CANONICAL_FORMAT_OPTIONS,
-    },
+    canonicalFormat: { enabled: false, options: [] },
   },
   boolean: {
     format: {
