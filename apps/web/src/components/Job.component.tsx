@@ -7,6 +7,7 @@ import {
   JobListResponsePayload,
 } from "@portalai/core/contracts";
 import {
+  DateTimeText,
   Box,
   DetailCard,
   Stack,
@@ -16,15 +17,13 @@ import {
 } from "@portalai/core/ui";
 import { JobModel } from "@portalai/core/models";
 import type { Job, JobProgressDetail, JobStatus } from "@portalai/core/models";
-import { DateFactory } from "@portalai/core/utils";
+import type { DisplayZone } from "@portalai/core/utils";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { runningJobLabel } from "../utils/running-job-label.util";
 import type { JobStreamState } from "../api/jobs.api";
 import { sdk } from "../api/sdk";
 import { ApiError } from "../utils";
 import { RouterLink } from "./RouterLink.component";
-
-const dates = new DateFactory("UTC");
 
 export interface JobDataListProps {
   query: JobListRequestQuery;
@@ -61,11 +60,10 @@ export const JobDataStream = ({ job, children }: JobDataStreamProps) => {
   return <>{children(stream)}</>;
 };
 
-const formatDate = (timestamp: number | null) =>
-  timestamp ? dates.format(timestamp, "MM/dd/yyyy hh:mm:ss a") : "—";
-
 export interface JobCardProps {
   job: Job;
+  /** The zone the created time is in (#1407). */
+  zone: DisplayZone;
   status?: JobStatus;
   progress?: number;
   /** Live structured progress from a stream; falls back to the row's (#458). */
@@ -76,6 +74,7 @@ export interface JobCardProps {
 
 export const JobCard = ({
   job,
+  zone,
   status,
   progress,
   progressDetail,
@@ -101,7 +100,7 @@ export const JobCard = ({
         spacing={1}
       >
         <Typography variant="body2" color="text.secondary">
-          {formatDate(job.created)}
+          <DateTimeText value={job.created} zone={zone} precision="second" />
         </Typography>
         <Box sx={{ width: { xs: "100%", sm: 200 } }}>
           {displayStatus === "active" ? (

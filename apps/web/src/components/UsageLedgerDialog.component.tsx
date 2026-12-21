@@ -12,6 +12,7 @@ import {
 } from "@portalai/core/ui";
 import type { ToolUsageLedgerEntry } from "@portalai/core/models";
 import type { UsageLedgerListRequestQuery } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import {
@@ -20,6 +21,8 @@ import {
   type PaginationToolbarProps,
 } from "./PaginationToolbar.component";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
+import { timeColumn } from "../utils/time-column.util";
 
 // ── Columns ────────────────────────────────────────────────────────────
 
@@ -30,7 +33,7 @@ const monospace = (value: unknown) => (
 );
 
 /** Sortable keys mirror the endpoint's allow-map: created | units | toolName. */
-const LEDGER_COLUMNS: DataTableColumn[] = [
+const ledgerColumns = (zone: DisplayZone): DataTableColumn[] => [
   { key: "toolName", label: "Tool", sortable: true, render: monospace },
   {
     key: "costClass",
@@ -40,12 +43,7 @@ const LEDGER_COLUMNS: DataTableColumn[] = [
     ),
   },
   { key: "units", label: "Units", sortable: true },
-  {
-    key: "created",
-    label: "When",
-    sortable: true,
-    format: (value) => new Date(Number(value)).toLocaleString(),
-  },
+  timeColumn("created", "When", zone, { sortable: true }),
   { key: "userId", label: "Who", render: monospace },
 ];
 
@@ -61,9 +59,12 @@ export interface UsageLedgerDialogUIProps {
   sortOrder: "asc" | "desc";
   onSort: (column: string) => void;
   isLoading?: boolean;
+  /** The zone the When column shows in, named in its header (#1407). */
+  zone: DisplayZone;
 }
 
 export const UsageLedgerDialogUI: React.FC<UsageLedgerDialogUIProps> = ({
+  zone,
   open,
   onClose,
   entries,
@@ -102,7 +103,7 @@ export const UsageLedgerDialogUI: React.FC<UsageLedgerDialogUIProps> = ({
         ) : (
           <DataTable
             label="Usage ledger"
-            columns={LEDGER_COLUMNS}
+            columns={ledgerColumns(zone)}
             rows={entries as unknown as Record<string, unknown>[]}
             sortColumn={sortBy}
             sortDirection={sortOrder}
@@ -129,6 +130,7 @@ export const UsageLedgerDialog: React.FC<UsageLedgerDialogProps> = ({
   onClose,
   defaultPeriodId,
 }) => {
+  const zone = useViewerTimeZone();
   const pagination = usePagination({
     sortFields: [
       { field: "created", label: "When" },
@@ -185,6 +187,7 @@ export const UsageLedgerDialog: React.FC<UsageLedgerDialogProps> = ({
 
   return (
     <UsageLedgerDialogUI
+      zone={zone}
       open={open}
       onClose={onClose}
       entries={ledgerQuery.data?.entries ?? []}

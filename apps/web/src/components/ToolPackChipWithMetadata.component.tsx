@@ -5,9 +5,11 @@ import {
   isBuiltinToolpackSlug,
 } from "@portalai/core/registries";
 import type { Toolpack } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { useBuiltinEntitlements } from "../utils/use-builtin-entitlements.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { ToolPackChip } from "./ToolPackChip.component";
 import { ToolpackMetadataModalUI } from "./ToolpackMetadataModal.component";
 
@@ -53,6 +55,8 @@ export interface ToolPackChipWithMetadataUIProps {
   pack: string;
   /** Resolved `Toolpack` record, or `null` while loading / unresolved. */
   toolpack: Toolpack | null;
+  /** The zone the metadata's refresh time is in (#1407). */
+  zone: DisplayZone;
   /**
    * #1063: the pack's name as the station read gives it. Shown when
    * `toolpack` didn't resolve, as for a member, who can't list the
@@ -77,7 +81,16 @@ export interface ToolPackChipWithMetadataUIProps {
  */
 export const ToolPackChipWithMetadataUI: React.FC<
   ToolPackChipWithMetadataUIProps
-> = ({ pack, toolpack, name, open, onOpen, onClose, entitled = true }) => {
+> = ({
+  pack,
+  toolpack,
+  zone,
+  name,
+  open,
+  onOpen,
+  onClose,
+  entitled = true,
+}) => {
   const clickable = toolpack !== null;
   return (
     <>
@@ -89,6 +102,7 @@ export const ToolPackChipWithMetadataUI: React.FC<
         entitled={entitled}
       />
       <ToolpackMetadataModalUI
+        zone={zone}
         toolpack={toolpack}
         open={open}
         onClose={onClose}
@@ -120,6 +134,7 @@ export interface ToolPackChipWithMetadataProps {
 export const ToolPackChipWithMetadata: React.FC<
   ToolPackChipWithMetadataProps
 > = ({ pack, name, entitled }) => {
+  const zone = useViewerTimeZone();
   const [open, setOpen] = useState(false);
   const listResult = sdk.toolpacks.list();
   const listData = listResult.data;
@@ -132,6 +147,7 @@ export const ToolPackChipWithMetadata: React.FC<
 
   return (
     <ToolPackChipWithMetadataUI
+      zone={zone}
       pack={pack}
       toolpack={toolpack}
       name={name}

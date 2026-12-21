@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 import type { Toolpack } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, fireEvent } = await import("./test-utils");
 const { ToolPackChipWithMetadataUI } =
@@ -30,6 +34,7 @@ describe("ToolPackChipWithMetadataUI", () => {
   it("renders the chip and no open modal when open is false", () => {
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open={false}
@@ -49,6 +54,7 @@ describe("ToolPackChipWithMetadataUI", () => {
   it("renders the modal with the toolpack content when open is true and toolpack is non-null", () => {
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open
@@ -67,6 +73,7 @@ describe("ToolPackChipWithMetadataUI", () => {
     const onOpen = jest.fn();
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open={false}
@@ -83,6 +90,7 @@ describe("ToolPackChipWithMetadataUI", () => {
     const onOpen = jest.fn();
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={null}
         open={false}
@@ -99,6 +107,7 @@ describe("ToolPackChipWithMetadataUI", () => {
   it("forwards entitled=false to the chip", () => {
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open={false}
@@ -118,6 +127,7 @@ describe("ToolPackChipWithMetadataUI", () => {
     // its own sx, which used to overwrite the muted/dashed treatment.
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open={false}
@@ -134,6 +144,7 @@ describe("ToolPackChipWithMetadataUI", () => {
   it("forwards entitled=false to the metadata modal", () => {
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open
@@ -151,6 +162,7 @@ describe("ToolPackChipWithMetadataUI", () => {
     const onClose = jest.fn();
     render(
       <ToolPackChipWithMetadataUI
+        zone={NY}
         pack="data_query"
         toolpack={builtinPack}
         open

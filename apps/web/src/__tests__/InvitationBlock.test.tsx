@@ -1,6 +1,10 @@
 import { jest } from "@jest/globals";
 import userEvent from "@testing-library/user-event";
 import type { InvitationBlockContent } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, expectNoAxeViolations } = await import("./test-utils");
 const { InvitationBlockUI } =
@@ -19,6 +23,7 @@ describe("InvitationBlockUI (#847)", () => {
   it("shows who it's for, the role and the expiry, and never a link", () => {
     render(
       <InvitationBlockUI
+        zone={NY}
         content={content}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "allow" }}
@@ -38,6 +43,7 @@ describe("InvitationBlockUI (#847)", () => {
   it("says it was emailed only when the email went (#1184)", () => {
     const { rerender } = render(
       <InvitationBlockUI
+        zone={NY}
         content={{ ...content, emailDelivery: { status: "sent" } }}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "allow" }}
@@ -50,6 +56,7 @@ describe("InvitationBlockUI (#847)", () => {
 
     rerender(
       <InvitationBlockUI
+        zone={NY}
         content={{ ...content, emailDelivery: { status: "failed" } }}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "allow" }}
@@ -63,6 +70,7 @@ describe("InvitationBlockUI (#847)", () => {
     const onGetLink = jest.fn();
     const { rerender } = render(
       <InvitationBlockUI
+        zone={NY}
         content={content}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "allow" }}
@@ -76,6 +84,7 @@ describe("InvitationBlockUI (#847)", () => {
 
     rerender(
       <InvitationBlockUI
+        zone={NY}
         content={content}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "hide" }}
@@ -91,6 +100,7 @@ describe("InvitationBlockUI (#847)", () => {
     const onGetLink = jest.fn();
     render(
       <InvitationBlockUI
+        zone={NY}
         content={content}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "disable", reason: "Generating a link…" }}
@@ -107,6 +117,7 @@ describe("InvitationBlockUI (#847)", () => {
   it("has no axe violations", async () => {
     const { container } = render(
       <InvitationBlockUI
+        zone={NY}
         content={content}
         expiresAt={content.expiresAt}
         getLinkGate={{ kind: "allow" }}

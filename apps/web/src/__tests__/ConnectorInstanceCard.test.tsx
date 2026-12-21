@@ -5,6 +5,10 @@
 import { jest } from "@jest/globals";
 
 import type { ConnectorInstanceCardUIProps } from "../components/ConnectorInstance.component";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen } = await import("./test-utils");
 const { ConnectorInstanceCardUI } =
@@ -37,6 +41,7 @@ describe("ConnectorInstanceCardUI", () => {
   it("shows the connector's tags, and no tag row without any", () => {
     const { rerender } = render(
       <ConnectorInstanceCardUI
+        zone={NY}
         connectorInstance={{
           ...instance(true),
           tags: [
@@ -62,6 +67,7 @@ describe("ConnectorInstanceCardUI", () => {
     expect(screen.getByText("Finance")).toBeInTheDocument();
     rerender(
       <ConnectorInstanceCardUI
+        zone={NY}
         connectorInstance={instance(true)}
         onDelete={jest.fn()}
       />
@@ -72,6 +78,7 @@ describe("ConnectorInstanceCardUI", () => {
   it("offers Delete when the caller may delete the instance", () => {
     render(
       <ConnectorInstanceCardUI
+        zone={NY}
         connectorInstance={instance(true)}
         onDelete={jest.fn()}
       />
@@ -82,6 +89,7 @@ describe("ConnectorInstanceCardUI", () => {
   it("hides Delete without delete on the instance", () => {
     render(
       <ConnectorInstanceCardUI
+        zone={NY}
         connectorInstance={instance(false)}
         onDelete={jest.fn()}
       />
@@ -96,6 +104,7 @@ describe("ConnectorInstanceCardUI favorites (#1072)", () => {
     const ci = instance(true);
     render(
       <ConnectorInstanceCardUI
+        zone={NY}
         connectorInstance={ci}
         href={`/connectors/${ci.id}`}
         titleAction={

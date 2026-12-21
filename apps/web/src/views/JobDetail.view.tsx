@@ -2,6 +2,7 @@ import {
   Box,
   GatedButton,
   Icon,
+  DateTimeText,
   IconName,
   MetadataList,
   PageHeader,
@@ -18,7 +19,6 @@ import {
   ConnectorSyncResultSchema,
   JobModel,
 } from "@portalai/core/models";
-import { DateFactory } from "@portalai/core/utils";
 import { useNavigate } from "@tanstack/react-router";
 
 import { JobDataStream } from "../components/Job.component";
@@ -31,11 +31,7 @@ import { sdk } from "../api/sdk";
 import { formatJobProgress } from "../utils/job-progress.util";
 import { runningJobLabel } from "../utils/running-job-label.util";
 import { decideActionGate } from "../utils/action-gate.util";
-
-const dates = new DateFactory("UTC");
-
-const formatDate = (timestamp: number | null) =>
-  timestamp ? dates.format(timestamp, "MM/dd/yyyy hh:mm:ss a") : "—";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 
 interface JobDetailViewProps {
   jobId: string;
@@ -43,6 +39,14 @@ interface JobDetailViewProps {
 
 export const JobDetailView = ({ jobId }: JobDetailViewProps) => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
+  // #1407: to the second, in the viewer's zone, with the zone.
+  const formatDate = (timestamp: number | null) =>
+    timestamp ? (
+      <DateTimeText value={timestamp} zone={zone} precision="second" />
+    ) : (
+      "—"
+    );
   const { mutate: cancel, isPending: isCancelling } = sdk.jobs.cancel(jobId);
 
   return (

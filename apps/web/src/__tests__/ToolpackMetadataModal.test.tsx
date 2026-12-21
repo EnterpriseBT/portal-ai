@@ -1,4 +1,8 @@
 import { jest } from "@jest/globals";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, expectNoAxeViolations } = await import("./test-utils");
 const { ToolpackMetadataModalUI } =
@@ -39,6 +43,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("renders pack name, description, and tool sections", () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -54,6 +59,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("has no axe violations when open (#793)", async () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -66,6 +72,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("renders the parameterSchema as JSON text", () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -81,6 +88,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("renders examples when present", () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -102,7 +110,12 @@ describe("ToolpackMetadataModalUI", () => {
       ],
     };
     render(
-      <ToolpackMetadataModalUI toolpack={noExamples} open onClose={jest.fn()} />
+      <ToolpackMetadataModalUI
+        zone={NY}
+        toolpack={noExamples}
+        open
+        onClose={jest.fn()}
+      />
     );
 
     expect(screen.getByText("No examples provided.")).toBeInTheDocument();
@@ -117,6 +130,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("states the plan limit and offers the upgrade path when entitled is false", () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -135,6 +149,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("renders no plan notice when entitled is omitted or true", () => {
     const { unmount } = render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -147,6 +162,7 @@ describe("ToolpackMetadataModalUI", () => {
 
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={fixturePack}
         open
         onClose={jest.fn()}
@@ -161,6 +177,7 @@ describe("ToolpackMetadataModalUI", () => {
   it("does not render content when toolpack is null", () => {
     render(
       <ToolpackMetadataModalUI
+        zone={NY}
         toolpack={null}
         open={false}
         onClose={jest.fn()}

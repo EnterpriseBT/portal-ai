@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  DateTimeText,
   Avatar,
   Box,
   Button,
@@ -29,6 +30,7 @@ import { CalendarTab } from "../components/CalendarTab.component";
 import { MembersTab } from "../components/MembersTab.component";
 import { AccessAuthoring } from "../modules/AccessAuthoring";
 import { useCustomRbacEntitled } from "../utils/use-custom-rbac-entitled.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { DataResult } from "../components/DataResult.component";
 import { DeleteOrganizationDialog } from "../components/DeleteOrganizationDialog.component";
 import { RenameOrganizationDialogUI } from "../components/RenameOrganizationDialog.component";
@@ -63,6 +65,7 @@ const formatTierName = (slug: string): string =>
     .join(" ");
 
 export const SettingsView = () => {
+  const viewerZone = useViewerTimeZone();
   // #284: unentitled-toolpack affordances link to /settings?tab=billing, so
   // the tab is seeded from the param at mount. Read the same way as the
   // ?billing= checkout return below; clicking a tab does not rewrite it.
@@ -296,9 +299,14 @@ export const SettingsView = () => {
                         { label: "Email", value: profile.email },
                         {
                           label: "Last login",
-                          value: profileResult.lastLogin
-                            ? new Date(profileResult.lastLogin).toLocaleString()
-                            : "",
+                          value: profileResult.lastLogin ? (
+                            <DateTimeText
+                              value={profileResult.lastLogin}
+                              zone={viewerZone}
+                            />
+                          ) : (
+                            ""
+                          ),
                           hidden: !profileResult.lastLogin,
                         },
                       ]}
@@ -401,15 +409,23 @@ export const SettingsView = () => {
                           { label: "Timezone", value: organization.timezone },
                           {
                             label: "Created",
-                            value: new Date(
-                              organization.created
-                            ).toLocaleString(),
+                            value: (
+                              <DateTimeText
+                                value={organization.created}
+                                zone={viewerZone}
+                              />
+                            ),
                           },
                           {
                             label: "Updated",
-                            value: organization.updated
-                              ? new Date(organization.updated).toLocaleString()
-                              : "",
+                            value: organization.updated ? (
+                              <DateTimeText
+                                value={organization.updated}
+                                zone={viewerZone}
+                              />
+                            ) : (
+                              ""
+                            ),
                             hidden: !organization.updated,
                           },
                         ]}

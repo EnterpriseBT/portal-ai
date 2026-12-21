@@ -2,8 +2,10 @@ import React from "react";
 import { Box, Stack, Tooltip, Typography } from "@portalai/core/ui";
 import { keyframes } from "@mui/material/styles";
 import type { HealthGetResponse } from "@portalai/core/contracts";
+import { formatInstantWithZone, type DisplayZone } from "@portalai/core/utils";
 import { DataResult } from "./DataResult.component";
 import { sdk } from "../api/sdk";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 
 const glow = (color: string) =>
   keyframes`
@@ -26,18 +28,21 @@ const indicatorStyles = {
 
 export interface HealthCheckUIProps {
   data: HealthGetResponse;
+  /** The zone the last check's time is in (#1407). */
+  zone: DisplayZone;
   className?: string;
   [key: `data-${string}`]: string;
 }
 
 export const HealthCheckUI: React.FC<HealthCheckUIProps> = ({
   data,
+  zone,
   className,
   ...rest
 }) => {
-  const timestamp = data.timestamp
-    ? new Date(data.timestamp).toLocaleString()
-    : "unknown";
+  const timestamp =
+    (data.timestamp && formatInstantWithZone(data.timestamp, zone)) ||
+    "unknown";
 
   return (
     <Tooltip title={`Healthy — last checked: ${timestamp}`}>
@@ -68,6 +73,7 @@ export const HealthCheck: React.FC<HealthCheckProps> = ({
   className,
   ...rest
 }) => {
+  const zone = useViewerTimeZone();
   const query = sdk.health.check();
 
   const withLabel = (indicator: React.ReactNode, label: string) =>
@@ -124,7 +130,12 @@ export const HealthCheck: React.FC<HealthCheckProps> = ({
     >
       {({ health }) =>
         withLabel(
-          <HealthCheckUI data={health} className={className} {...rest} />,
+          <HealthCheckUI
+            data={health}
+            zone={zone}
+            className={className}
+            {...rest}
+          />,
           `API connected — ${health.version} (${health.sha})`
         )
       }

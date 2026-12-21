@@ -4,6 +4,7 @@ import Chip from "@mui/material/Chip";
 import Card from "@mui/material/Card";
 import CardContent from "@mui/material/CardContent";
 import {
+  DateTimeText,
   GatedButton,
   pendingGate,
   Stack,
@@ -11,10 +12,12 @@ import {
   type ActionGate,
 } from "@portalai/core/ui";
 import type { InvitationBlockContent } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
 import { queryKeys } from "../api/keys";
 import { decideActionGate } from "../utils/action-gate.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
 import { useToast } from "../utils/toast.context";
 import { toServerError } from "../utils/api.util";
@@ -35,6 +38,8 @@ export interface InvitationBlockUIProps {
   content: InvitationBlockContent;
   /** The expiry to show: the tool's, or a newer one after a resend. */
   expiresAt: number;
+  /** The zone the expiry date is in (#1407). */
+  zone: DisplayZone;
   /** Whether the viewer may get a link, and whether one is being made. */
   getLinkGate: ActionGate;
   onGetLink: () => void;
@@ -48,6 +53,7 @@ export interface InvitationBlockUIProps {
 export const InvitationBlockUI: React.FC<InvitationBlockUIProps> = ({
   content,
   expiresAt,
+  zone,
   getLinkGate,
   onGetLink,
 }) => (
@@ -71,9 +77,12 @@ export const InvitationBlockUI: React.FC<InvitationBlockUIProps> = ({
         </Stack>
         <Typography variant="body2" color="text.secondary">
           Invitation pending · expires{" "}
-          {new Date(expiresAt).toLocaleDateString(undefined, {
-            dateStyle: "medium",
-          } as Intl.DateTimeFormatOptions)}
+          <DateTimeText
+            value={expiresAt}
+            zone={zone}
+            precision="date"
+            variant="absolute-bare"
+          />
         </Typography>
         {content.emailDelivery?.status === "sent" && (
           <Typography variant="body2">Emailed to {content.email}</Typography>
@@ -111,6 +120,7 @@ export interface InvitationBlockProps {
 export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   content,
 }) => {
+  const zone = useViewerTimeZone();
   const { can } = useCapabilities();
   const toast = useToast();
   const resend = sdk.invitations.resend();
@@ -195,6 +205,7 @@ export const InvitationBlock: React.FC<InvitationBlockProps> = ({
   return (
     <>
       <InvitationBlockUI
+        zone={zone}
         content={{ ...content, emailDelivery }}
         expiresAt={expiresAt}
         getLinkGate={getLinkGate}

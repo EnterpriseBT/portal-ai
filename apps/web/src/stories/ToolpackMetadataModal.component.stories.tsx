@@ -35,6 +35,7 @@ const meta = {
   },
   tags: ["autodocs"],
   args: {
+    zone: { timeZone: "America/New_York", fallback: false },
     toolpack: builtinPack,
     open: true,
     onClose: fn(),

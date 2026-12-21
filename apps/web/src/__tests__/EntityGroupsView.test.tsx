@@ -1,4 +1,8 @@
 import { jest } from "@jest/globals";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // ── Mocks ───────────────────────────────────────────────────────────
 
@@ -106,6 +110,7 @@ describe("EntityGroupsView", () => {
   it("renders the page title", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -119,6 +124,7 @@ describe("EntityGroupsView", () => {
   it("renders breadcrumbs with Dashboard link", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -130,6 +136,7 @@ describe("EntityGroupsView", () => {
   it("renders group cards with name and description", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -147,6 +154,7 @@ describe("EntityGroupsView", () => {
 
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -161,6 +169,7 @@ describe("EntityGroupsView", () => {
   it("renders search bar in pagination toolbar", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -172,6 +181,7 @@ describe("EntityGroupsView", () => {
   it("renders Create Group button", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -186,6 +196,7 @@ describe("EntityGroupsView", () => {
     const user = userEvent.setup();
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -198,6 +209,7 @@ describe("EntityGroupsView", () => {
   it("renders member count on cards", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -210,6 +222,7 @@ describe("EntityGroupsView", () => {
   it("does not render description for group with null description", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -227,6 +240,7 @@ describe("EntityGroupsView", () => {
   it("offers Delete only on groups the caller may delete", () => {
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "allow" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}
@@ -241,6 +255,7 @@ describe("EntityGroupsView", () => {
     const user = userEvent.setup();
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{
           kind: "disable",
           reason: "Ask for access to create entity groups",
@@ -259,6 +274,7 @@ describe("EntityGroupsView", () => {
     mockEntityGroupList.mockReturnValue(emptyGroups);
     render(
       <EntityGroupsViewUI
+        zone={NY}
         createGate={{ kind: "hide" }}
         onCreateGroup={mockOnCreateGroup}
         onDeleteGroup={mockOnDeleteGroup}

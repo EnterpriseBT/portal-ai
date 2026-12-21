@@ -58,7 +58,10 @@ describe("VersionHistoryUI (#1128)", () => {
     expect(
       screen
         .getAllByRole("heading", { level: 3 })
-        .map((h) => h.textContent?.match(/^Version [\d.]+/)?.[0])
+        // The date ("01 Feb 2027") follows the version with no separator.
+        .map(
+          (h) => h.textContent?.match(/^Version [\d.]+?(?=\d{2} [A-Z])/)?.[0]
+        )
     ).toEqual(["Version 1.10.0", "Version 1.9.0"]);
   });
 
@@ -74,7 +77,8 @@ describe("VersionHistoryUI (#1128)", () => {
 
     const time = summary("1.10.0").querySelector("time");
     expect(time).toHaveAttribute("dateTime", "2027-02-01");
-    expect(time?.textContent).toMatch(/2027/);
+    // #1407: a calendar date, in the fixed format, never shifted by a zone.
+    expect(time?.textContent).toBe("01 Feb 2027");
   });
 
   it("opens the versions it's handed and keeps the rest collapsed", () => {

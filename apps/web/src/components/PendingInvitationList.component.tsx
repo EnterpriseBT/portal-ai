@@ -3,6 +3,7 @@ import React from "react";
 import { IconButton, Tooltip, Chip } from "@mui/material";
 
 import {
+  DateTimeText,
   DataTable,
   Icon,
   IconName,
@@ -10,12 +11,15 @@ import {
   type DataTableSelection,
 } from "@portalai/core/ui";
 import type { InvitationResponse } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { isPast } from "../utils/relative-time.util";
 import { EMAIL_STATUS_LABEL } from "../utils/invitation-delivery.util";
 
 export interface PendingInvitationListUIProps {
   invitations: InvitationResponse[];
+  /** The zone its dates are in (#1407). */
+  zone: DisplayZone;
   onResend: (invitation: InvitationResponse) => void;
   onRevoke: (invitation: InvitationResponse) => void;
   /** A mutation is in flight — disable the row controls. */
@@ -41,6 +45,7 @@ export const PendingInvitationListUI: React.FC<
   PendingInvitationListUIProps
 > = ({
   invitations,
+  zone,
   onResend,
   onRevoke,
   isPending = false,
@@ -61,7 +66,14 @@ export const PendingInvitationListUI: React.FC<
       label: "Expires",
       render: (v) => {
         const expired = isPast(Number(v), now);
-        const when = new Date(Number(v)).toLocaleDateString();
+        const when = (
+          <DateTimeText
+            value={Number(v)}
+            zone={zone}
+            precision="date"
+            variant="absolute-bare"
+          />
+        );
         return expired ? (
           <Chip
             size="small"

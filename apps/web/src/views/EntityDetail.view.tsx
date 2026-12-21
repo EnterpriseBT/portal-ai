@@ -364,6 +364,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
     <Box>
       <Stack spacing={4}>
         <EntityDetailHeaderUI
+          zone={zone}
           entity={entity}
           connectorInstanceName={connectorInstanceName}
           recordCount={recordCount}

@@ -3,6 +3,10 @@ import type { Job } from "@portalai/core/models";
 
 import { JobDataStream, JobDataStreamProps } from "../components/Job.component";
 import { JobCard } from "../components/Job.component";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const baseJob: Job = {
   id: "job-abc-123",
@@ -44,6 +48,7 @@ export const TerminalJob: Story = {
     job: baseJob,
     children: (stream) => (
       <JobCard
+        zone={NY}
         job={baseJob}
         status={stream.status ?? undefined}
         progress={stream.status !== null ? stream.progress : undefined}
@@ -57,6 +62,7 @@ export const ActiveJob: Story = {
     job: { ...baseJob, status: "active", progress: 45, completedAt: null },
     children: (stream) => (
       <JobCard
+        zone={NY}
         job={{ ...baseJob, status: "active", progress: 45, completedAt: null }}
         status={stream.status ?? undefined}
         progress={stream.status !== null ? stream.progress : undefined}

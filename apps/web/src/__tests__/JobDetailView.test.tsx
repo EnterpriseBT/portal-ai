@@ -5,6 +5,10 @@ import type {
   JobCancelResponsePayload,
 } from "@portalai/core/contracts";
 import type { Job } from "@portalai/core/models";
+import {
+  formatInstantWithZone,
+  resolveDisplayZone,
+} from "@portalai/core/utils";
 import type { JobStreamState } from "../api/jobs.api";
 import type { ApiError } from "../utils";
 
@@ -168,6 +172,26 @@ describe("JobDetailView", () => {
     expect(screen.getByText("job-1")).toBeInTheDocument();
     expect(screen.getByText("100%")).toBeInTheDocument();
     expect(screen.getByText("1 / 3")).toBeInTheDocument();
+  });
+
+  // #1407: job times are to the second, in the viewer's zone, with the zone.
+  it("shows the created time to the second in the viewer's zone", () => {
+    currentGetQuery = {
+      data: { job: makeJob() },
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+    } as Partial<GetQuery>;
+    const zone = resolveDisplayZone(
+      Intl.DateTimeFormat().resolvedOptions().timeZone
+    );
+
+    render(<JobDetailView jobId="job-1" />);
+    // Created and Started share the fixture's timestamp.
+    expect(
+      screen.getAllByText(formatInstantWithZone(1710000000000, zone, "second"))
+        .length
+    ).toBeGreaterThan(0);
   });
 
   it("should display lost executions when nonzero (#464)", () => {

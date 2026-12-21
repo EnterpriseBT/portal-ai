@@ -10,8 +10,9 @@ import type {
   ObjectCapabilities,
 } from "@portalai/core/contracts";
 import type { ConnectorDefinition } from "@portalai/core/models";
-import { DetailCard, MetadataList } from "@portalai/core/ui";
+import { DateTimeText, DetailCard, MetadataList } from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 import Chip from "@mui/material/Chip";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { upperFirst } from "lodash-es";
@@ -83,6 +84,8 @@ export interface ConnectorInstanceCardUIProps {
     capabilities: ObjectCapabilities;
   };
   connectorDefinition?: ConnectorDefinition;
+  /** The zone the last sync date is in (#1407). */
+  zone: DisplayZone;
   /** Where the card leads (#794): its title links there. */
   href?: string;
   onDelete?: (connectorInstance: ConnectorInstanceApi) => void;
@@ -95,6 +98,7 @@ export interface ConnectorInstanceCardUIProps {
 export const ConnectorInstanceCardUI = ({
   connectorInstance: ci,
   connectorDefinition: cd,
+  zone,
   href,
   onDelete,
   headingLevel,
@@ -137,9 +141,16 @@ export const ConnectorInstanceCardUI = ({
           { label: "Connector", value: cd?.display ?? "Unknown connector" },
           {
             label: "Last sync",
-            value: ci.lastSyncAt
-              ? new Date(ci.lastSyncAt).toLocaleDateString()
-              : "",
+            value: ci.lastSyncAt ? (
+              <DateTimeText
+                value={ci.lastSyncAt}
+                zone={zone}
+                precision="date"
+                variant="absolute-bare"
+              />
+            ) : (
+              ""
+            ),
             hidden: !ci.lastSyncAt,
           },
           {

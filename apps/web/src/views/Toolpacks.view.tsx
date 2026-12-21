@@ -13,6 +13,7 @@ import {
   type ActionGate,
   type DataTableColumn,
 } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 import Chip from "@mui/material/Chip";
 import Link from "@mui/material/Link";
 import CircularProgress from "@mui/material/CircularProgress";
@@ -35,6 +36,8 @@ import { DeleteToolpackDialogUI } from "../components/DeleteToolpackDialog.compo
 import { SigningSecretRevealDialogUI } from "../components/SigningSecretRevealDialog.component";
 import { sdk, queryKeys } from "../api/sdk";
 import { toServerError } from "../utils/api.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
+import { timeColumn } from "../utils/time-column.util";
 import {
   ALL_BUILTIN_SLUGS,
   isBuiltinPackEntitled,
@@ -47,9 +50,9 @@ import { serverErrorMessage } from "../utils/permission-denied.util";
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
-function formatLastRefreshed(toolpack: Toolpack): string {
-  if (toolpack.kind !== "custom") return "—";
-  return new Date(toolpack.schemaFetchedAt).toLocaleString();
+/** A custom pack's last schema fetch; a built-in pack has none. */
+function lastRefreshedAt(toolpack: Toolpack): number | null {
+  return toolpack.kind === "custom" ? toolpack.schemaFetchedAt : null;
 }
 
 interface ToolpackRow {
@@ -60,13 +63,15 @@ interface ToolpackRow {
   slug: string;
   description: string;
   toolCount: number;
-  lastRefreshed: string;
+  lastRefreshed: number | null;
 }
 
 // ── Pure UI ─────────────────────────────────────────────────────────
 
 export interface ToolpacksUIProps {
   toolpacks: Toolpack[];
+  /** The zone refresh times are in (#1407). */
+  zone: DisplayZone;
   selected: Toolpack | null;
   onSelect: (toolpack: Toolpack) => void;
   onCloseModal: () => void;
@@ -109,6 +114,7 @@ export const NOT_ENTITLED_TOOLTIP =
 
 export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
   toolpacks,
+  zone,
   selected,
   onSelect,
   onCloseModal,
@@ -214,10 +220,7 @@ export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
         label: "# Tools",
         sortable: true,
       },
-      {
-        key: "lastRefreshed",
-        label: "Last refreshed",
-      },
+      timeColumn("lastRefreshed", "Last refreshed", zone, { empty: "—" }),
     ];
 
     if (!showActions) return base;
@@ -298,6 +301,7 @@ export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
     showActions,
     customToolpacksEntitled,
     entitledBuiltinSlugs,
+    zone,
   ]);
 
   const rows: ToolpackRow[] = useMemo(
@@ -310,7 +314,7 @@ export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
           slug: t.slug,
           description: t.description ?? "",
           toolCount: t.tools.length,
-          lastRefreshed: formatLastRefreshed(t),
+          lastRefreshed: lastRefreshedAt(t),
         })
       ),
     [filtered]
@@ -385,6 +389,7 @@ export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
       </Stack>
 
       <ToolpackMetadataModalUI
+        zone={zone}
         toolpack={selected}
         open={selected !== null}
         onClose={onCloseModal}
@@ -406,6 +411,7 @@ export const ToolpacksUI: React.FC<ToolpacksUIProps> = ({
 const TOOLPACK_KEYS = [queryKeys.toolpacks.root];
 
 export const Toolpacks: React.FC = () => {
+  const zone = useViewerTimeZone();
   const [selected, setSelected] = useState<Toolpack | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [editing, setEditing] = useState<Toolpack | null>(null);
@@ -453,6 +459,7 @@ export const Toolpacks: React.FC = () => {
       <DataResult pageTitle="Toolpacks" results={{ list: listResult }}>
         {({ list }) => (
           <ToolpacksUI
+            zone={zone}
             toolpacks={list.toolpacks as Toolpack[]}
             selected={selected}
             onSelect={setSelected}

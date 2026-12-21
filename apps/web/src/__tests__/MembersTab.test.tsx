@@ -8,6 +8,10 @@ import {
 } from "./test-utils";
 import { MembersTabUI } from "../components/MembersTab.component";
 import type { Member, SeatUsage } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const owner: Member = {
   userId: "u-owner",
@@ -44,24 +48,27 @@ const base = {
 describe("MembersTabUI seat-usage indicator", () => {
   it("shows 'N / M seats used' when a cap is set", () => {
     const seatUsage: SeatUsage = { used: 2, max: 5 };
-    render(<MembersTabUI {...base} seatUsage={seatUsage} />);
+    render(<MembersTabUI zone={NY} {...base} seatUsage={seatUsage} />);
     expect(screen.getByText("2 / 5 seats used")).toBeInTheDocument();
   });
 
   it("shows a plain member count when the cap is unlimited (max null)", () => {
     const seatUsage: SeatUsage = { used: 1, max: null };
-    render(<MembersTabUI {...base} seatUsage={seatUsage} />);
+    render(<MembersTabUI zone={NY} {...base} seatUsage={seatUsage} />);
     expect(screen.getByText("1 member")).toBeInTheDocument();
   });
 
   it("renders the member list", () => {
-    render(<MembersTabUI {...base} seatUsage={{ used: 1, max: null }} />);
+    render(
+      <MembersTabUI zone={NY} {...base} seatUsage={{ used: 1, max: null }} />
+    );
     expect(screen.getByText("owner@x.com")).toBeInTheDocument();
   });
 
   it("surfaces a load error inline", () => {
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         seatUsage={{ used: 0, max: null }}
         error={new Error("boom")}
@@ -77,6 +84,7 @@ describe("MembersTabUI invite + pending (#585)", () => {
     const onInviteClick = jest.fn();
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         seatUsage={{ used: 1, max: 5 }}
         onInviteClick={onInviteClick}
@@ -93,6 +101,7 @@ describe("MembersTabUI invite + pending (#585)", () => {
       "Seat limit reached (5 / 5). Remove a member or upgrade to invite more.";
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         onInviteClick={onInviteClick}
         seatUsage={{ used: 5, max: 5 }}
@@ -112,6 +121,7 @@ describe("MembersTabUI invite + pending (#585)", () => {
     const onCopyLink = jest.fn();
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         seatUsage={{ used: 2, max: 5 }}
         lastInvite={{
@@ -134,6 +144,7 @@ describe("MembersTabUI invite + pending (#585)", () => {
   it("renders pending invitations", () => {
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         seatUsage={{ used: 2, max: 5 }}
         invitations={[
@@ -175,6 +186,7 @@ describe("MembersTabUI invitation email (#1184)", () => {
   it("after an emailed invite, says so and keeps the link behind Copy link instead", () => {
     render(
       <MembersTabUI
+        zone={NY}
         {...base}
         seatUsage={{ used: 2, max: 5 }}
         lastInvite={last("sent")}
@@ -195,6 +207,7 @@ describe("MembersTabUI invitation email (#1184)", () => {
     (delivery) => {
       render(
         <MembersTabUI
+          zone={NY}
           {...base}
           seatUsage={{ used: 2, max: 5 }}
           lastInvite={last(delivery)}
@@ -211,13 +224,18 @@ describe("MembersTabUI invitation email (#1184)", () => {
 
   it("shows the Delivery column only when email is on", () => {
     const { rerender } = render(
-      <MembersTabUI {...base} seatUsage={{ used: 2, max: 5 }} />
+      <MembersTabUI zone={NY} {...base} seatUsage={{ used: 2, max: 5 }} />
     );
     expect(
       screen.queryByRole("columnheader", { name: "Delivery" })
     ).not.toBeInTheDocument();
     rerender(
-      <MembersTabUI {...base} seatUsage={{ used: 2, max: 5 }} emailEnabled />
+      <MembersTabUI
+        zone={NY}
+        {...base}
+        seatUsage={{ used: 2, max: 5 }}
+        emailEnabled
+      />
     );
     expect(
       screen.getByRole("columnheader", { name: "Delivery" })
@@ -237,6 +255,7 @@ describe("MembersTabUI accessibility", () => {
     };
     const { container } = render(
       <MembersTabUI
+        zone={NY}
         {...base}
         members={[owner, member]}
         seatUsage={{ used: 3, max: 5 }}
@@ -303,7 +322,10 @@ describe("MembersTabUI bulk actions (#1304)", () => {
 
   it("offers no member selection without a member permission", () => {
     render(
-      <MembersTabUI {...bulk({ canManageRoles: false, canRemove: false })} />
+      <MembersTabUI
+        zone={NY}
+        {...bulk({ canManageRoles: false, canRemove: false })}
+      />
     );
     expect(
       screen.queryByRole("checkbox", { name: "Select alice@x.com" })
@@ -318,7 +340,7 @@ describe("MembersTabUI bulk actions (#1304)", () => {
 
   it("removes the selected members after confirming", async () => {
     const props = bulk();
-    render(<MembersTabUI {...props} />);
+    render(<MembersTabUI zone={NY} {...props} />);
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Select alice@x.com" })
     );
@@ -335,7 +357,7 @@ describe("MembersTabUI bulk actions (#1304)", () => {
   });
 
   it("hides the role actions without member.role.assign", () => {
-    render(<MembersTabUI {...bulk({ canManageRoles: false })} />);
+    render(<MembersTabUI zone={NY} {...bulk({ canManageRoles: false })} />);
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Select alice@x.com" })
     );
@@ -345,7 +367,7 @@ describe("MembersTabUI bulk actions (#1304)", () => {
 
   it("resends the selected invitations, emailing the links when email is on", async () => {
     const props = bulk({ emailEnabled: true });
-    render(<MembersTabUI {...props} />);
+    render(<MembersTabUI zone={NY} {...props} />);
     fireEvent.click(
       screen.getByRole("checkbox", {
         name: "Select the invitation to new@x.com",
@@ -368,7 +390,7 @@ describe("MembersTabUI bulk actions (#1304)", () => {
 
   it("revokes the selected invitations", async () => {
     const props = bulk();
-    render(<MembersTabUI {...props} />);
+    render(<MembersTabUI zone={NY} {...props} />);
     fireEvent.click(
       screen.getByRole("checkbox", {
         name: "Select the invitation to new@x.com",
@@ -388,7 +410,7 @@ describe("MembersTabUI bulk actions (#1304)", () => {
   });
 
   it("has no axe violations with rows selected", async () => {
-    const { container } = render(<MembersTabUI {...bulk()} />);
+    const { container } = render(<MembersTabUI zone={NY} {...bulk()} />);
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Select alice@x.com" })
     );

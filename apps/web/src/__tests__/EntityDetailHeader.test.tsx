@@ -1,4 +1,8 @@
 import { jest } from "@jest/globals";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, within, expectNoAxeViolations } =
   await import("./test-utils");
@@ -36,6 +40,7 @@ describe("EntityDetailHeaderUI", () => {
   it("renders the entity's title, Edit and metadata", async () => {
     const { container } = render(
       <EntityDetailHeaderUI
+        zone={NY}
         {...baseProps}
         connectorInstanceName="CRM"
         recordCount={1200}
@@ -55,6 +60,7 @@ describe("EntityDetailHeaderUI", () => {
     const onOpenDeleteDialog = jest.fn();
     render(
       <EntityDetailHeaderUI
+        zone={NY}
         {...baseProps}
         onOpenEditDialog={onOpenEditDialog}
         onOpenDeleteDialog={onOpenDeleteDialog}
@@ -74,6 +80,7 @@ describe("EntityDetailHeaderUI", () => {
       const onPin = jest.fn();
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "allow" }}
           onPin={onPin}
@@ -90,6 +97,7 @@ describe("EntityDetailHeaderUI", () => {
       const onPin = jest.fn();
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "disable", reason: "Needs pin create" }}
           onPin={onPin}
@@ -106,6 +114,7 @@ describe("EntityDetailHeaderUI", () => {
     it("leaves Pin out when the caller can't have it", async () => {
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           pinGate={{ kind: "hide" }}
           onPin={jest.fn()}
@@ -122,6 +131,7 @@ describe("EntityDetailHeaderUI", () => {
       const onOpenCreateView = jest.fn();
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           createViewGate={{ kind: "allow" }}
           onOpenCreateView={onOpenCreateView}
@@ -143,6 +153,7 @@ describe("EntityDetailHeaderUI", () => {
       const onOpenCreateView = jest.fn();
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           createViewGate={{
             kind: "disable",
@@ -166,6 +177,7 @@ describe("EntityDetailHeaderUI", () => {
     it("leaves Create view out when the caller can't have it", async () => {
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           createViewGate={{ kind: "hide" }}
           onOpenCreateView={jest.fn()}
@@ -179,7 +191,7 @@ describe("EntityDetailHeaderUI", () => {
     });
 
     it("leaves Create view out when no handler is given", async () => {
-      render(<EntityDetailHeaderUI {...baseProps} />);
+      render(<EntityDetailHeaderUI zone={NY} {...baseProps} />);
       await openMenu();
       await screen.findByRole("menuitem", { name: /delete/i });
       expect(
@@ -190,6 +202,7 @@ describe("EntityDetailHeaderUI", () => {
     it("gives a reader who can't change the entity a menu of Create view alone", async () => {
       render(
         <EntityDetailHeaderUI
+          zone={NY}
           {...baseProps}
           editGate={{ kind: "hide" }}
           deleteGate={{ kind: "hide" }}

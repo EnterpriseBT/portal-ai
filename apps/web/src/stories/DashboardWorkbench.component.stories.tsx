@@ -29,6 +29,10 @@ import {
   FixtureMap,
   FixtureTable,
 } from "./dashboard-tile-fixtures";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const PINS: FavoritePinItem[] = [
   {
@@ -53,6 +57,7 @@ const PINS: FavoritePinItem[] = [
 const header = (
   <Stack direction="row" alignItems="center" spacing={1}>
     <HealthCheckUI
+      zone={NY}
       data={{
         timestamp: new Date().toISOString(),
         version: "dev",

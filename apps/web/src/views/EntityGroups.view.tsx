@@ -6,6 +6,7 @@ import {
   type EntityGroupListResponsePayload,
 } from "@portalai/core/contracts";
 import {
+  DateTimeText,
   Box,
   Icon,
   IconName,
@@ -18,7 +19,7 @@ import {
   Stack,
 } from "@portalai/core/ui";
 import type { ActionGate, ActionSuiteItem } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import type { DisplayZone } from "@portalai/core/utils";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { useNavigate } from "@tanstack/react-router";
@@ -28,6 +29,7 @@ import DataResult from "../components/DataResult.component";
 import { DeleteEntityGroupDialog } from "../components/DeleteEntityGroupDialog.component";
 import { EmptyResults } from "../components/EmptyResults.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { SyncTotal } from "../components/SyncTotal.component";
 import { RouterLink } from "../components/RouterLink.component";
 import {
@@ -54,18 +56,18 @@ const EntityGroupDataList: React.FC<EntityGroupDataListProps> = ({
   return <>{children(res)}</>;
 };
 
-const dates = new DateFactory("UTC");
-
 // ── Entity Group card ────────────────────────────────────────────────
 
 interface EntityGroupCardProps {
   group: EntityGroupListResponsePayload["entityGroups"][number];
   onDelete: () => void;
+  zone: DisplayZone;
 }
 
 const EntityGroupCard: React.FC<EntityGroupCardProps> = ({
   group,
   onDelete,
+  zone,
 }) => {
   const actions: ActionSuiteItem[] = [
     {
@@ -100,7 +102,14 @@ const EntityGroupCard: React.FC<EntityGroupCardProps> = ({
           },
           {
             label: "Created",
-            value: dates.format(group.created, "MM/dd/yyyy"),
+            value: (
+              <DateTimeText
+                value={group.created}
+                zone={zone}
+                precision="date"
+                variant="absolute-bare"
+              />
+            ),
           },
         ]}
       />
@@ -117,9 +126,12 @@ export interface EntityGroupsViewUIProps {
   ) => void;
   /** How Create renders for this caller (#689). */
   createGate: ActionGate;
+  /** The zone each group's created date is in (#1407). */
+  zone: DisplayZone;
 }
 
 export const EntityGroupsViewUI: React.FC<EntityGroupsViewUIProps> = ({
+  zone,
   onCreateGroup,
   onDeleteGroup,
   createGate,
@@ -199,6 +211,7 @@ export const EntityGroupsViewUI: React.FC<EntityGroupsViewUIProps> = ({
                           <EntityGroupCard
                             key={group.id}
                             group={group}
+                            zone={zone}
                             onDelete={() => onDeleteGroup(group)}
                           />
                         ))}
@@ -218,6 +231,7 @@ export const EntityGroupsViewUI: React.FC<EntityGroupsViewUIProps> = ({
 // ── Container (wires hooks) ─────────────────────────────────────────
 
 export const EntityGroupsView: React.FC = () => {
+  const zone = useViewerTimeZone();
   // #708: Create decides from the create route's own check.
   const createGate = useCreateGate(
     "entity_group",
@@ -274,6 +288,7 @@ export const EntityGroupsView: React.FC = () => {
   return (
     <>
       <EntityGroupsViewUI
+        zone={zone}
         onCreateGroup={handleOpenCreate}
         onDeleteGroup={handleDeleteGroup}
         createGate={createGate}

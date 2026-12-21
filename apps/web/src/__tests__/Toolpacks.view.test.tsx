@@ -1,6 +1,10 @@
 import React from "react";
 import { jest } from "@jest/globals";
 import type { ToolpackWithCapabilities as Toolpack } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 const { render, screen, fireEvent } = await import("./test-utils");
 const { ToolpacksUI } = await import("../views/Toolpacks.view");
@@ -65,6 +69,7 @@ function renderUI(
   overrides: Partial<React.ComponentProps<typeof ToolpacksUI>> = {}
 ) {
   const defaults: React.ComponentProps<typeof ToolpacksUI> = {
+    zone: NY,
     toolpacks: PACKS,
     selected: null,
     onSelect: jest.fn(),
@@ -294,6 +299,7 @@ describe("ToolpacksUI", () => {
 
     rerender(
       <ToolpacksUI
+        zone={NY}
         toolpacks={[customPack]}
         selected={null}
         onSelect={jest.fn()}

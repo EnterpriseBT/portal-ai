@@ -1,4 +1,8 @@
 import { jest } from "@jest/globals";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 // ── Mocks ────────────────────────────────────────────────────────────
 
@@ -71,6 +75,7 @@ const toolbarProps = (over: Partial<ToolbarProps> = {}): ToolbarProps => ({
 
 const uiProps: import("../components/AuditLogActivity.component").AuditLogActivityUIProps =
   {
+    zone: NY,
     entries: [],
     toolbarProps: toolbarProps(),
     sortBy: "created",
@@ -208,7 +213,8 @@ describe("AuditLogActivityUI (#596)", () => {
     render(
       <AuditLogActivityUI {...uiProps} entries={[entry()]} onSort={onSort} />
     );
-    await userEvent.click(screen.getByText("When"));
+    // #1407: the header names the zone its times are in.
+    await userEvent.click(screen.getByText(/^When \(/));
     expect(onSort).toHaveBeenCalledWith("created");
   });
 
