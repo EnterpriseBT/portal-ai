@@ -25,6 +25,9 @@ export const PortalMessageSchema = CoreSchema.extend({
    *  it ran on. `null` for a user message, a message written without a model
    *  call, or one from before attribution. */
   model: AiModelAttributionSchema.nullable().optional(),
+  /** #1407: the sender's browser zone, for a user message sent with one.
+   *  The turn answering it resolves the viewer's times in it. */
+  timeZone: z.string().nullable().optional(),
 });
 
 export type PortalMessage = z.infer<typeof PortalMessageSchema>;

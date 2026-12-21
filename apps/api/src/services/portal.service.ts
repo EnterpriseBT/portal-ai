@@ -58,6 +58,7 @@ import { DissolvePrecomputeService } from "./dissolve-precompute.service.js";
 import { EntitlementService } from "./entitlement.service.js";
 import { ToolService } from "./tools.service.js";
 import { DbService } from "./db.service.js";
+import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
 import { AgentTurnCeilingService } from "./agent-turn-ceiling.service.js";
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -984,11 +985,14 @@ export class PortalService {
     organizationId,
     userId,
     initialMessage,
+    timeZone,
   }: {
     stationId: string;
     organizationId: string;
     userId: string;
     initialMessage?: string;
+    /** #1407: the sender's browser zone, stored on the initial message. */
+    timeZone?: string;
   }): Promise<CreatePortalResult> {
     const repo = DbService.repository;
 
@@ -1053,6 +1057,7 @@ export class PortalService {
             organizationId,
             role: "user",
             blocks: [{ type: "text", content: initialMessage }],
+            timeZone: timeZone ?? null,
             created: now,
             createdBy: userId,
             updated: null,
@@ -1082,6 +1087,7 @@ export class PortalService {
       station,
       organizationId,
       userId,
+      viewerTimeZone: timeZone,
     });
 
     logger.info(
@@ -1164,7 +1170,16 @@ export class PortalService {
    */
   static async addMessage(
     portalId: string,
-    { role, content }: { role: "user" | "assistant"; content: string },
+    {
+      role,
+      content,
+      timeZone,
+    }: {
+      role: "user" | "assistant";
+      content: string;
+      /** #1407: the sender's browser zone, when the send carried one. */
+      timeZone?: string;
+    },
     /** #685: the caller who sent it; the message is theirs. */
     userId: string
   ): Promise<PortalMessageSelect> {
@@ -1184,6 +1199,7 @@ export class PortalService {
       organizationId: portal.organizationId,
       role,
       blocks,
+      timeZone: timeZone ?? null,
       created: now,
       createdBy: userId,
       updated: null,
@@ -1481,7 +1497,8 @@ export class PortalService {
         organizationId,
         stationContext.stationId,
         userId,
-        portalId
+        portalId,
+        { viewerTimeZone: stationContext.viewerTimezone }
       ),
       AiModelSelectionService.forCall(organizationId, "agent"),
     ]);
@@ -2087,26 +2104,6 @@ function reconstructModelMessages(
  * `config`, `credentials`, or `lastErrorMessage`.
  */
 /**
- * Resolve the IANA timezone for an organization. Falls back to "UTC"
- * with a logger.warn when the stored value isn't a recognized IANA
- * name. Shared by `createPortal` (session start) and the events router
- * (reconnect) so both code paths produce a `StationContext` with the
- * same timezone semantics.
- */
-export async function loadOrganizationTimezone(
-  organizationId: string
-): Promise<string> {
-  const org = await DbService.repository.organizations.findById(organizationId);
-  const rawTz = org?.timezone ?? "UTC";
-  if (isValidIanaTimeZone(rawTz)) return rawTz;
-  logger.warn(
-    { organizationId, badValue: rawTz },
-    "Org timezone is not a recognized IANA name, falling back to UTC"
-  );
-  return "UTC";
-}
-
-/**
  * Build a fresh StationContext from current DB state. Called by both
  * the portal-creation path AND the per-message stream path
  * (`portal-events.router.ts`) so each chat turn sees up-to-date
@@ -2132,6 +2129,8 @@ export async function buildStationContext(args: {
    *  (the same resolution the SQL session uses), so a member is never told
    *  about entities/columns they cannot query. */
   userId: string;
+  /** #1407: the zone the pending message was sent from, if any. */
+  viewerTimeZone?: string;
 }): Promise<StationContext> {
   const { station, organizationId, userId } = args;
 
@@ -2205,7 +2204,13 @@ export async function buildStationContext(args: {
           (c) => c.capabilities.write
         )
       : undefined;
-  const organizationTimezone = await loadOrganizationTimezone(organizationId);
+  // #1407: the org's zone, and the sender's when their message carried one.
+  const { timeZone: organizationTimezone } =
+    await OrganizationTimeZoneService.resolve(organizationId);
+  const viewerTimezone =
+    args.viewerTimeZone && isValidIanaTimeZone(args.viewerTimeZone)
+      ? args.viewerTimeZone
+      : undefined;
 
   // #599: the roster shows the caller's granted curated views (view key is the
   // queryable name), with each view's columns filtered to what the caller may
@@ -2241,6 +2246,7 @@ export async function buildStationContext(args: {
     stationName: station.name,
     caller: await callerPromise,
     organizationTimezone,
+    viewerTimezone,
     entities,
     // #648: scope the entity-group section to the same granted views as the
     // roster above — otherwise it leaks structure metadata for entities the

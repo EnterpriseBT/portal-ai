@@ -34,7 +34,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_list: 850,
   curated_view_share: 2_150, // #845 group and role grantees in the input schema
   curated_view_update: 2_150, // trimmed (slice 6)
-  current_time: 550, // #1350 periods in the result
+  current_time: 700, // #1407: 613, the viewer and organization zones, plus 10%
   depreciation: 1_150, // trimmed (slice 5)
   display_entity_records: 1_300, // trimmed (slice 7)
   entity_record_create: 1_000, // trimmed (slice 5)
@@ -106,7 +106,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
 export const PROMPT_CHAR_BUDGETS: { stable: number; variable: number } = {
   stable: 27_500, // #1355: 24,965 without the summary paragraphs, plus 10%
-  variable: 3_350,
+  variable: 3_750, // #1407: 3,374, naming the viewer's zone, plus 10%
 };
 
 /** Every built-in pack, as the e2e Playground station has them. */

@@ -31,4 +31,7 @@ export const portalMessages = pgTable("portal_messages", {
   /** #1179: the model that wrote an assistant turn; null on user turns and
    *  on turns stored before attribution. */
   model: jsonb("model").$type<AiModelAttribution | null>(),
+  /** #1407: the sender's browser zone on a user message sent with one;
+   *  the turn answering it states the viewer's times in it. */
+  timeZone: text("time_zone"),
 });

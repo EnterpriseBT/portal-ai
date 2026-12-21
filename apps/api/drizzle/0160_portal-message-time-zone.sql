@@ -1,0 +1,1 @@
+ALTER TABLE "portal_messages" ADD COLUMN "time_zone" text;

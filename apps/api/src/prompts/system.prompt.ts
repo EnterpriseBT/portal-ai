@@ -142,6 +142,9 @@ export interface StationContext {
    *  the agent can resolve relative time expressions against the org's
    *  local clock without a tool round-trip just for the timezone. */
   organizationTimezone: string;
+  /** #1407: the zone of the browser that sent this turn's message, when it
+   *  sent one (validated). The agent states the asker's times in it. */
+  viewerTimezone?: string;
 }
 
 // ── The declared capability surface (#284) ────────────────────────────
@@ -1150,13 +1153,16 @@ export function buildSystemPrompt(
     ...(stationContext.caller ? callerSection(stationContext.caller) : []),
     "## Current time",
     "",
-    `The organization's timezone is **${stationContext.organizationTimezone}**.`,
-    'Before resolving any relative time expression ("today", "this Friday", "next week", "in 3 days", "end of month", etc.), call the `current_time` tool. Resolve the expression against the timestamp in `localTime` (the org\'s timezone), not your training cutoff.',
+    // #1407: the asker's times are theirs; periods and "today" the org's.
+    stationContext.viewerTimezone
+      ? `The person asking is in **${stationContext.viewerTimezone}**; the organization's time zone is **${stationContext.organizationTimezone}**.`
+      : `The organization's time zone is **${stationContext.organizationTimezone}**. The person asking didn't share their time zone, so theirs is the organization's.`,
+    'Before resolving any relative time expression ("today", "this Friday", "next week", "in 3 days", "end of month", etc.), call the `current_time` tool, never your training cutoff. Their times are in their zone; periods and the business "today" in the organization\'s.',
     'Named periods ("Q2", "FY2027", "the goal window") are the organization\'s own; resolve them with `period_lookup`, never by assuming a January year. The fiscal year and period sets are changed in Settings → Calendar, not here.',
     "",
     "When writing a `date` or `datetime` value into an entity:",
     "- If `_meta_columns.canonicalFormat` is set for the column, emit the value in that exact format.",
-    "- Otherwise: `date` columns → `YYYY-MM-DD`; `datetime` columns → ISO 8601 with the org's UTC offset (e.g. `2026-06-01T15:00:00-07:00`).",
+    "- Otherwise: `date` columns → `YYYY-MM-DD`; `datetime` columns → ISO 8601 with the UTC offset of the zone you resolved it in (e.g. `2026-06-01T15:00:00-07:00`).",
     "",
     "## Available Data",
     "",

@@ -280,7 +280,9 @@ export interface OrganizationUpdateResult { organization: Organization; previous
 
 ## Migration
 
-No schema change: `organizations.timezone` is already `text NOT NULL`. No backfill: existing values stay, and an invalid one renders as the labelled UTC fallback until it is edited.
+`organizations.timezone` is already `text NOT NULL`, so the org zone needs no schema change.
+
+**Added in implementation (slice 9):** `portal_messages.time_zone text NULL` (`0160_portal-message-time-zone.sql`, additive). A turn runs on the SSE stream, possibly on a later connection than the send, and as the pending message's author. So the sender's zone is stored on the message it was sent with, and the stream reads it from there. Assistant messages and messages sent before this leave it null, and their turns use the org zone (`viewer.source: "organization"`). No backfill: existing values stay, and an invalid one renders as the labelled UTC fallback until it is edited.
 
 ## Seed
 

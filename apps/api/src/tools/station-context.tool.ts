@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { tool } from "ai";
 
-import { isValidIanaTimeZone } from "@portalai/core/utils";
+import { OrganizationTimeZoneService } from "../services/organization-time-zone.service.js";
 
 import { AnalyticsService } from "../services/analytics.service.js";
 import { DbService } from "../services/db.service.js";
@@ -261,8 +261,11 @@ export class StationContextTool extends Tool<typeof InputSchema> {
             userId
           ),
         ]);
-        const rawTz = org?.timezone ?? "UTC";
-        const timezone = isValidIanaTimeZone(rawTz) ? rawTz : "UTC";
+        // #1407: the same resolution every org-zone reader uses.
+        const { timeZone: timezone } = OrganizationTimeZoneService.fromStored(
+          organizationId,
+          org?.timezone
+        );
 
         const response: StationContextResponse = {
           station: {

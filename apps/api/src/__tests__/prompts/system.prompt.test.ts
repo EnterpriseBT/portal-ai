@@ -1729,6 +1729,41 @@ describe("buildSystemPrompt — Current time (#90)", () => {
     );
   });
 
+  // #1407: the asker's zone and the organization's are both named.
+  it("names the viewer's zone and the organization's", () => {
+    const prompt = render(
+      makeContext({
+        organizationTimezone: "America/New_York",
+        viewerTimezone: "Asia/Tokyo",
+      })
+    );
+    const section = prompt.split("## Current time")[1].split("## ")[0];
+    expect(section).toContain("**Asia/Tokyo**");
+    expect(section).toContain("**America/New_York**");
+    // Their times in theirs, periods in the org's. Which field holds which
+    // is current_time's description's to say, once (#1232).
+    expect(section).toContain(
+      'Their times are in their zone; periods and the business "today" in the organization\'s.'
+    );
+  });
+
+  it("says the organization's zone stands in when the turn carried none", () => {
+    const section = render(
+      makeContext({ organizationTimezone: "America/New_York" })
+    )
+      .split("## Current time")[1]
+      .split("## ")[0];
+    expect(section).toContain("**America/New_York**");
+    expect(section).toMatch(/didn't share their time zone/);
+  });
+
+  it("writes a datetime with the offset of the zone it was resolved in", () => {
+    const prompt = render(makeContext({ viewerTimezone: "Asia/Tokyo" }));
+    expect(prompt).toContain(
+      "ISO 8601 with the UTC offset of the zone you resolved it in"
+    );
+  });
+
   it("renders ## Current time even when no toolpacks are enabled", () => {
     // Temporal context is universal — not gated on data_query /
     // entity_management.
@@ -2972,6 +3007,12 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
       })
     );
     expect(a.stable).toBe(b.stable);
+  });
+
+  it("keeps the viewer's zone out of the stable part (#1407)", () => {
+    expect(buildSystemPrompt(base()).stable).toBe(
+      buildSystemPrompt(base({ viewerTimezone: "Asia/Tokyo" })).stable
+    );
   });
 
   it("gives every org timezone the same stable part", () => {

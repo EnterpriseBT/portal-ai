@@ -535,6 +535,32 @@ describe("PortalService", () => {
       expect(result.stationContext.organizationTimezone).toBe("Europe/London");
     });
 
+    // #1407: the creator's browser zone reaches the context, if it's one.
+    it.each([
+      ["Asia/Tokyo", "Asia/Tokyo"],
+      ["Mars/Olympus", undefined],
+      [undefined, undefined],
+    ])(
+      "carries the viewer's zone %j into the context as %j",
+      async (timeZone, expected) => {
+        mockFindById_station.mockResolvedValue(STATION);
+        mockFindByStationId_toolpacks.mockResolvedValue(
+          makeToolpackRows(["data_query"])
+        );
+        mockCreate_portal.mockResolvedValue(PORTAL);
+        mockLoadStation.mockResolvedValue(STATION_DATA);
+
+        const result = await PortalService.createPortal({
+          stationId: STATION_ID,
+          organizationId: ORG_ID,
+          userId: USER_ID,
+          timeZone,
+        });
+
+        expect(result.stationContext.viewerTimezone).toBe(expected);
+      }
+    );
+
     it("falls back to UTC with a warn log when the org's timezone is not a valid IANA name", async () => {
       mockFindById_station.mockResolvedValue(STATION);
       mockFindByStationId_toolpacks.mockResolvedValue(
@@ -2666,10 +2692,33 @@ describe("PortalService", () => {
         ORG_ID,
         STATION_ID,
         "user-001",
-        PORTAL_ID
+        PORTAL_ID,
+        { viewerTimeZone: undefined }
       );
       // #1244: the same tools, each run recorded (`trackToolRuns`).
       expect(capturedTools).toEqual(tools);
+    });
+
+    it("builds the tools with the zone the turn was sent from (#1407)", async () => {
+      mockBuildAnalyticsTools.mockResolvedValue({});
+      (mockStreamText as any).mockImplementation(() => ({
+        fullStream: makeStream([{ type: "finish" }]),
+      }));
+      await PortalService.streamResponse({
+        portalId: PORTAL_ID,
+        messages: [],
+        stationContext: { ...stationContext, viewerTimezone: "Asia/Tokyo" },
+        organizationId: ORG_ID,
+        userId: "user-001",
+        sse: makeSse() as any,
+      });
+      expect(mockBuildAnalyticsTools).toHaveBeenCalledWith(
+        ORG_ID,
+        STATION_ID,
+        "user-001",
+        PORTAL_ID,
+        { viewerTimeZone: "Asia/Tokyo" }
+      );
     });
 
     it("passes the always-available help tool through to streamText (#367)", async () => {

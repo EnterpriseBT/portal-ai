@@ -1,68 +1,75 @@
 import { z } from "zod";
 import { tool } from "ai";
 
-import { DbService } from "../services/db.service.js";
-import { PeriodSetService } from "../services/period-set.service.js";
-import { Tool } from "../types/tools.js";
-import { createLogger } from "../utils/logger.util.js";
 import { isValidIanaTimeZone } from "@portalai/core/utils";
 
+import { OrganizationTimeZoneService } from "../services/organization-time-zone.service.js";
+import { PeriodSetService } from "../services/period-set.service.js";
+import { Tool } from "../types/tools.js";
 import { formatIsoWithOffset } from "../utils/timezone.util.js";
-
-const logger = createLogger({ module: "current-time-tool" });
 
 const InputSchema = z
   .object({})
   .describe("No arguments — returns the current server time.");
 
-/** The org's IANA timezone, or UTC when it's unset or unrecognized. */
-export async function resolveOrgTimezone(
-  organizationId: string
-): Promise<string> {
-  const org = await DbService.repository.organizations.findById(organizationId);
-  const rawTz = org?.timezone ?? "UTC";
-  if (isValidIanaTimeZone(rawTz)) return rawTz;
-  logger.warn(
-    { organizationId, badValue: rawTz },
-    "Org timezone is not a recognized IANA name, falling back to UTC"
-  );
-  return "UTC";
-}
-
 /** Today's date (`YYYY-MM-DD`) in the org's timezone. */
 export async function orgLocalDate(organizationId: string): Promise<string> {
-  const timezone = await resolveOrgTimezone(organizationId);
-  return formatIsoWithOffset(new Date(), timezone).slice(0, 10);
+  const { timeZone } =
+    await OrganizationTimeZoneService.resolve(organizationId);
+  return formatIsoWithOffset(new Date(), timeZone).slice(0, 10);
+}
+
+export interface CurrentTimeBuildOptions {
+  /** #1407: the zone of the browser that sent this turn, when it sent one. */
+  viewerTimeZone?: string;
 }
 
 export class CurrentTimeTool extends Tool<typeof InputSchema> {
   slug = "current_time";
   name = "Current Time";
   description =
-    'Return the current date and time: UTC (`now`) and the organization\'s `localTime`. Call it before resolving a relative time ("today", "next week", "end of month"), and resolve against `localTime`. `periods` gives the current period in every period set; `fiscalYear: true` marks the organization\'s fiscal year.';
+    'The current time: UTC (`now`), the asker\'s (`viewer`) and the organization\'s (`organization`). State times, and resolve one the asker gives ("tomorrow 9am"), in `viewer.localTime`; resolve periods and the business "today" in `organization.localTime`. Name the zone with every time; say UTC when `organization.fallback`. `organization.periods` is the current period in every set; `fiscalYear: true` marks the organization\'s fiscal year.';
 
   get schema() {
     return InputSchema;
   }
 
-  build(organizationId: string) {
+  build(organizationId: string, options: CurrentTimeBuildOptions = {}) {
+    const viewerZone =
+      options.viewerTimeZone && isValidIanaTimeZone(options.viewerTimeZone)
+        ? options.viewerTimeZone
+        : null;
     return tool({
       description: this.description,
       inputSchema: this.schema,
       execute: async () => {
-        const timezone = await resolveOrgTimezone(organizationId);
+        const org = await OrganizationTimeZoneService.resolve(organizationId);
         const nowDate = new Date();
-        const localTime = formatIsoWithOffset(nowDate, timezone);
+        const orgLocalTime = formatIsoWithOffset(nowDate, org.timeZone);
         return {
           now: nowDate.toISOString(),
-          timezone,
-          localTime,
-          // #1350: the date part of localTime, so a period follows the
-          // org's day, not UTC's.
-          periods: await PeriodSetService.resolveDate(
-            organizationId,
-            localTime.slice(0, 10)
-          ),
+          viewer: viewerZone
+            ? {
+                timeZone: viewerZone,
+                localTime: formatIsoWithOffset(nowDate, viewerZone),
+                source: "browser" as const,
+              }
+            : {
+                timeZone: org.timeZone,
+                localTime: orgLocalTime,
+                source: "organization" as const,
+              },
+          organization: {
+            timeZone: org.timeZone,
+            localTime: orgLocalTime,
+            fallback: org.fallback,
+            // #1350: the date part of the org's local time, so a period
+            // follows the org's day, not UTC's or the viewer's.
+            periods: await PeriodSetService.resolveDate(
+              organizationId,
+              orgLocalTime.slice(0, 10)
+            ),
+          },
         };
       },
     });

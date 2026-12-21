@@ -538,7 +538,9 @@ export class ToolService {
      * completion). Optional for back-compat with non-portal callers
      * (tests, scratch scripts); production always supplies it.
      */
-    portalId?: string
+    portalId?: string,
+    /** #1407: the zone of the browser that sent the turn, when it sent one. */
+    options: { viewerTimeZone?: string } = {}
   ): Promise<Record<string, Tool>> {
     const repo = DbService.repository;
 
@@ -637,7 +639,9 @@ export class ToolService {
     //   - `station_context` — on-demand lookup of attached entities,
     //     connector instances, column inventory, and capabilities.
     if (SYSTEM_TOOL_CAPABILITIES.current_time?.alwaysAvailable) {
-      tools.current_time = new CurrentTimeTool().build(organizationId);
+      tools.current_time = new CurrentTimeTool().build(organizationId, {
+        viewerTimeZone: options.viewerTimeZone,
+      });
     }
     // #1350: the org's named periods ("Q2", "FY2027", "Sprint 14").
     if (SYSTEM_TOOL_CAPABILITIES.period_lookup?.alwaysAvailable) {

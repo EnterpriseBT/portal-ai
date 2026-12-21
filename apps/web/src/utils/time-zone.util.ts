@@ -3,17 +3,15 @@ import { useMemo } from "react";
 import { resolveDisplayZone, type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
+import { viewerTimeZone } from "./viewer-time-zone.util";
 
 /**
  * The zone a viewer-zone surface shows instants in (#1407): the browser's
- * own. A later per-user setting slots in here, ahead of the browser zone,
- * without touching a call site.
+ * own. A later per-user setting slots in here (`viewerTimeZone`), ahead of
+ * the browser zone, without touching a call site.
  */
 export function useViewerTimeZone(): DisplayZone {
-  return useMemo(
-    () => resolveDisplayZone(Intl.DateTimeFormat().resolvedOptions().timeZone),
-    []
-  );
+  return useMemo(() => viewerTimeZone(), []);
 }
 
 /**

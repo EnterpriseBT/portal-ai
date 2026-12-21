@@ -93,6 +93,7 @@ import {
 } from "./portal-sql-order.util.js";
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
+import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
 import {
   renderViewFilterSql,
   validateViewFilterSql,
@@ -530,6 +531,10 @@ export interface OpenSqlSessionOptions {
   /** #644: let a SQL-filtered view's creation error propagate instead of
    *  serving that view empty. The authoring dry-run needs Postgres's reason. */
   failOnGuardedError?: boolean;
+  /** #1407: the organization's IANA zone (already validated). `now()`,
+   *  `::date` and `date_trunc` follow it, so the agent's "today" is the
+   *  org's. Omitted, the session keeps the server's UTC. */
+  timeZone?: string;
 }
 
 /**
@@ -538,7 +543,7 @@ export interface OpenSqlSessionOptions {
  *
  * 1. `DISCARD TEMP`: no temp view a previous build left on this pooled
  *    connection survives into this session.
- * 2. `statement_timeout`.
+ * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
  * 3. The caller's temp-view DDL (`build.views`).
  * 4. `beforeRole`, if given.
  * 5. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
@@ -560,6 +565,11 @@ export async function openSqlSession(
       `SET LOCAL statement_timeout = '${Math.trunc(opts.statementTimeoutMs)}ms'`
     )
   );
+  if (opts.timeZone) {
+    await tx.execute(
+      sql.raw(`SET LOCAL TIME ZONE ${quoteLiteral(opts.timeZone)}`)
+    );
+  }
   for (const ddl of build.views) {
     await tx.execute(sql.raw(ddl));
   }
@@ -2371,12 +2381,16 @@ export class PortalSqlServiceImpl {
     assertRelationsAllowed(relations, build);
     // #660: refuse (503) rather than run as the API's role.
     await PortalSqlReaderRoleService.assertUsable();
+    // #1407: the org's clock, read before the txn holds a connection (#314).
+    const { timeZone } = await OrganizationTimeZoneService.resolve(
+      params.organizationId
+    );
 
     try {
       await db.transaction(async (tx) => {
         // #660: views, then the reader role, then read-only. From here the
         // gate-passed LLM SQL can read only this session's views.
-        await openSqlSession(tx, build, { statementTimeoutMs });
+        await openSqlSession(tx, build, { statementTimeoutMs, timeZone });
 
         let rows: Record<string, unknown>[];
         // #1267: read the result's columns (a zero-row run), then stage in
@@ -2573,11 +2587,16 @@ export class PortalSqlServiceImpl {
     // before the txn — nothing reaches Postgres otherwise.
     assertRelationsAllowed(relations, build);
     await PortalSqlReaderRoleService.assertUsable();
+    // #1407: the same clock as runSqlQuery, so the plan matches the run.
+    const { timeZone } = await OrganizationTimeZoneService.resolve(
+      params.organizationId
+    );
 
     try {
       await db.transaction(async (tx) => {
         await openSqlSession(tx, build, {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
+          timeZone,
         });
 
         const res = await tx.execute(

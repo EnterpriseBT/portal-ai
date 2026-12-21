@@ -857,6 +857,56 @@ describe("PortalSqlService integration tests", () => {
       return ids;
     }
 
+    // #1407: the agent's SQL runs on the organization's clock, so
+    // `now()::date` is the org's "today" and `date_trunc` cuts its days.
+    // The session's UTC offset now, in seconds (agent SQL can't read
+    // `current_setting`, so the clock is observed through `now()`).
+    const sessionOffsetSeconds = async () => {
+      await seedContacts(1);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT EXTRACT(TIMEZONE FROM now()) AS tz_offset, to_char(now(), 'YYYY-MM-DD') AS today FROM contacts LIMIT 1`,
+        stationId,
+        organizationId: orgId,
+      });
+      const row = ("rows" in res ? res.rows[0] : {}) as Record<string, unknown>;
+      return { offset: Number(row.tz_offset), today: String(row.today) };
+    };
+    /** The zone's offset from UTC right now, in seconds. */
+    const offsetOf = (timeZone: string) => {
+      const name = new Intl.DateTimeFormat("en-US", {
+        timeZone,
+        timeZoneName: "longOffset",
+      })
+        .formatToParts(new Date())
+        .find((p) => p.type === "timeZoneName")!.value;
+      const m = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
+      return m ? (m[1] === "-" ? -1 : 1) * (+m[2] * 3600 + +m[3] * 60) : 0;
+    };
+    const todayIn = (timeZone: string) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+    const setOrgZone = (timezone: string) =>
+      (db as ReturnType<typeof drizzle>)
+        .update(schema.organizations)
+        .set({ timezone })
+        .where(sql`${schema.organizations.id} = ${orgId}`);
+
+    it("runs in the organization's time zone (#1407)", async () => {
+      await setOrgZone("Pacific/Kiritimati");
+      const clock = await sessionOffsetSeconds();
+      // UTC+14: its date differs from UTC's for most of the day.
+      expect(clock.offset).toBe(offsetOf("Pacific/Kiritimati"));
+      expect(clock.offset).toBe(14 * 3600);
+      expect(clock.today).toBe(todayIn("Pacific/Kiritimati"));
+    });
+
+    it("runs in UTC when the organization's zone isn't one (#1407)", async () => {
+      await setOrgZone("Mars/Olympus");
+      const clock = await sessionOffsetSeconds();
+      expect(clock.offset).toBe(0);
+      expect(clock.today).toBe(todayIn("UTC"));
+    });
+
     // Case 42
     it("SELECT COUNT(*) FROM contacts returns 1 row", async () => {
       await seedContacts(3);
