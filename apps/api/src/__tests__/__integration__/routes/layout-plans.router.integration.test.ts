@@ -1565,6 +1565,107 @@ describe("Layout Plans Draft Router", () => {
       expect(jobs).toHaveLength(0);
     });
 
+    // #1349 review: a number binding can't carry a retired format.
+    it("refuses a number binding with precision:2, naming the column, and creates nothing", async () => {
+      const ids = {
+        name: await seedColumnDefinition(db as Db, organizationId, "name"),
+        energyCost: await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "energy_cost",
+          "Energy cost",
+          "number"
+        ),
+        researchedAt: await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "researched_at",
+          "Researched at",
+          "datetime"
+        ),
+      };
+      const uploadSessionId = await seedUploadSession(
+        db as Db,
+        organizationId,
+        makeTypedWorkbook(),
+        userId
+      );
+      const plan = makeTypedPlan(ids);
+      plan.regions[0]!.columnBindings = plan.regions[0]!.columnBindings.map(
+        (b) =>
+          b.columnDefinitionId === ids.energyCost
+            ? { ...b, format: "precision:2" }
+            : b
+      );
+
+      const res = await request(app)
+        .post("/api/layout-plans/commit")
+        .set("Authorization", "Bearer test-token")
+        .send({
+          connectorDefinitionId,
+          name: "Retired format commit",
+          plan,
+          uploadSessionId,
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.FIELD_MAPPING_INVALID_FORMAT);
+      expect(res.body.message).toBe(
+        "Energy cost: Set decimal places on the column instead."
+      );
+      const instances = await (db as Db)
+        .select()
+        .from(connectorInstances)
+        .where(eq(connectorInstances.name, "Retired format commit"));
+      expect(instances).toHaveLength(0);
+    });
+
+    it("commits a stored plan's retired number format as no format", async () => {
+      const ids = {
+        name: await seedColumnDefinition(db as Db, organizationId, "name"),
+        energyCost: await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "energy_cost",
+          "Energy cost",
+          "number"
+        ),
+        researchedAt: await seedColumnDefinition(
+          db as Db,
+          organizationId,
+          "researched_at",
+          "Researched at",
+          "datetime"
+        ),
+      };
+      const uploadSessionId = await seedUploadSession(
+        db as Db,
+        organizationId,
+        makeTypedWorkbook(),
+        userId
+      );
+      const plan = makeTypedPlan(ids);
+      plan.regions[0]!.columnBindings = plan.regions[0]!.columnBindings.map(
+        (b) =>
+          b.columnDefinitionId === ids.energyCost
+            ? { ...b, format: "currency" }
+            : b
+      );
+
+      // The processor path a sync's stored plan takes: no route check.
+      await runDraftCommitInline({
+        connectorDefinitionId,
+        name: "Stored retired format",
+        plan,
+        uploadSessionId,
+      });
+      const [mapping] = await (db as Db)
+        .select()
+        .from(schema.fieldMappings)
+        .where(eq(schema.fieldMappings.columnDefinitionId, ids.energyCost));
+      expect(mapping?.format).toBeNull();
+    });
+
     describe("C1 duplicate-target guard", () => {
       it("returns 400 LAYOUT_PLAN_DUPLICATE_ENTITY when the plan has two regions with the same targetEntityDefinitionId", async () => {
         const emailId = await seedColumnDefinition(

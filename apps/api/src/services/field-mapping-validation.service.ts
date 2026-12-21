@@ -23,6 +23,13 @@ export interface FieldMappingCascadeResult {
  * Shared validation and cascade logic for field mapping operations.
  * Used by both the REST router and entity management tools.
  */
+/** #1349: the number formats a column's decimal places replaced. */
+export function isRetiredNumberFormat(
+  format: string | null | undefined
+): boolean {
+  return format === "currency" || (format?.startsWith("precision:") ?? false);
+}
+
 export class FieldMappingValidationService {
   /**
    * Validate that `normalizedKey` matches the required format: lowercase
@@ -130,14 +137,13 @@ export class FieldMappingValidationService {
     // pattern), never how many places to keep.
     if (
       columnType === "number" &&
-      (format === "currency" ||
-        format.startsWith("precision:") ||
+      (isRetiredNumberFormat(format) ||
         /[A-Za-z]/.test(format.replace(/^eu$/, "")))
     ) {
       throw new ApiError(
         400,
         ApiCode.FIELD_MAPPING_INVALID_FORMAT,
-        format === "currency" || format.startsWith("precision:")
+        isRetiredNumberFormat(format)
           ? "Set decimal places on the column instead."
           : `Invalid format for number type: "${format}". Use eu, or a pattern such as #.##0,00 that shows the separators.`
       );

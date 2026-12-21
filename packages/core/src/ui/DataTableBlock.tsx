@@ -38,11 +38,15 @@ function compareValues(a: unknown, b: unknown): number {
     return Number(a) - Number(b);
   // #1349: a number column's value is a decimal string. localeCompare's
   // numeric mode reads "1.5" < "1.25" and "-10" > "-5", so order by value.
+  // Numbers sort before other text, so a column mixing both still has one
+  // consistent order (a numeric pair by value, a text pair by collation).
   const x =
     typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
   const y =
     typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
   if (x !== null && y !== null) return compareDecimals(x, y);
+  if (x !== null) return -1;
+  if (y !== null) return 1;
 
   return String(a).localeCompare(String(b), undefined, {
     numeric: true,

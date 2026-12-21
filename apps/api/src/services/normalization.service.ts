@@ -161,10 +161,15 @@ export class NormalizationService {
         }
       }
 
-      // 6. Pattern validation
+      // 6. Pattern validation. A number column checks the value as given,
+      // before rounding to its scale (#1349): an Integer column's "12.7" is
+      // still not a whole number, though it rounds to "13".
       if (cd.validationPattern !== null) {
         const patternError = validatePattern(
-          finalValue,
+          cd.type === "number" && cd.scale !== null
+            ? coerce("number", sourceValue, mapping.format, { scale: null })
+                .value
+            : finalValue,
           cd.validationPattern,
           cd.validationMessage ?? null
         );

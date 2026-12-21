@@ -307,6 +307,32 @@ describe("sandboxAdapter", () => {
       );
     });
 
+    // #1349 review: only a number column compares by value. A text column's
+    // "02134" is not "2134", and text never orders as a number.
+    it("filters a text column by its text, never by a number it looks like", async () => {
+      const records = [
+        {
+          ...stubRecords[0],
+          normalizedData: { first_name: "02134", email: "a@ex.com" },
+        },
+        {
+          ...stubRecords[1],
+          normalizedData: { first_name: "2134", email: "b@ex.com" },
+        },
+      ];
+      setupMocks({ records });
+      const eq = await sandboxAdapter.queryRows(
+        stubInstance,
+        baseQuery({ filters: { first_name: { op: "eq", value: "2134" } } })
+      );
+      expect(eq.rows).toEqual([{ first_name: "2134", email: "b@ex.com" }]);
+      const gt = await sandboxAdapter.queryRows(
+        stubInstance,
+        baseQuery({ filters: { first_name: { op: "gt", value: "100" } } })
+      );
+      expect(gt.rows).toEqual([]);
+    });
+
     it("returns empty result for unknown entity key", async () => {
       setupMocks({ entity: null });
       const result = await sandboxAdapter.queryRows(

@@ -354,6 +354,15 @@ describe("ResetService integration tests (#295)", () => {
       expect(colDefs).toHaveLength(0);
     });
 
+    // #1349 review: the org's units go with the columns that named them.
+    it("leaves none of the organization's units behind", async () => {
+      const left = await db
+        .select()
+        .from(schema.units)
+        .where(eq(schema.units.organizationId, target.orgId));
+      expect(left).toHaveLength(0);
+    });
+
     // #1114: the org row survives the reset; there's no default station to
     // re-point.
     it("keeps the org row and re-provisions its stations (case 6)", async () => {
@@ -414,13 +423,18 @@ describe("ResetService integration tests (#295)", () => {
       expect(await wideTableExists(db, control.connectorEntityId)).toBe(true);
 
       // The re-seed is org-scoped: the control org's own (non-system)
-      // column definition is untouched.
+      // column definitions and its unit are untouched.
       const colDefs = await db
         .select()
         .from(schema.columnDefinitions)
         .where(eq(schema.columnDefinitions.organizationId, control.orgId));
-      expect(colDefs).toHaveLength(1);
-      expect(colDefs[0].system).toBe(false);
+      expect(colDefs.map((c) => c.key).sort()).toEqual(["desks", "email"]);
+      expect(colDefs.every((c) => !c.system)).toBe(true);
+      const controlUnits = await db
+        .select()
+        .from(schema.units)
+        .where(eq(schema.units.organizationId, control.orgId));
+      expect(controlUnits).toHaveLength(1);
 
       const members = await db
         .select()

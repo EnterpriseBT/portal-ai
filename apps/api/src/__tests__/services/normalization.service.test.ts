@@ -315,6 +315,37 @@ describe("NormalizationService.normalize", () => {
     expect(result.normalizedData.amount).toBe(expected);
   });
 
+  // #1349 review: the pattern sees the value as given, not rounded.
+  it.each([
+    ["12.7", false, "Must be a whole number"],
+    ["12", true, undefined],
+  ])(
+    "checks an Integer column's pattern before rounding %p",
+    async (input, valid, error) => {
+      mockFindMany.mockResolvedValue([
+        mapping({
+          sourceField: "Seats",
+          normalizedKey: "seats",
+          columnDefinition: {
+            key: "integer",
+            type: "number",
+            validationPattern: "^-?\\d+$",
+            validationMessage: "Must be a whole number",
+            canonicalFormat: null,
+            scale: 0,
+          },
+        }),
+      ]);
+      const result = await NormalizationService.normalize("ce-1", {
+        Seats: input,
+      });
+      expect(result.isValid).toBe(valid);
+      expect(result.validationErrors).toEqual(
+        error ? [{ field: "seats", error }] : null
+      );
+    }
+  );
+
   it("still refuses unit text in a number cell", async () => {
     mockFindMany.mockResolvedValue([
       mapping({

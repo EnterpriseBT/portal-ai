@@ -31,6 +31,7 @@ import {
   PortalSqlHandleService,
   resolveTiebreaker,
 } from "../services/portal-sql-handle.service.js";
+import { isNumberResultType } from "../services/portal-sql-response.util.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { ComputeRecord } from "./compute-input.util.js";
@@ -120,18 +121,22 @@ export async function resolveRecordSource(
  *  by instant, everything else by string order (ISO timestamps sort
  *  chronologically). Nulls sort first. Mirrors the engine's `ASC` intent so
  *  the in-memory paths order the same way the cursor's `ORDER BY` does. */
-function cmpByKey(a: unknown, b: unknown): number {
+function cmpByKey(a: unknown, b: unknown, numeric: boolean): number {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
   // #1349: a number column's value is a decimal string; order it by value.
-  const ad =
-    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
-  const bd =
-    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
-  if (ad !== null && bd !== null) return compareDecimals(ad, bd);
+  // Only a column the result types as a number: text that looks like one
+  // ("10", "9") orders as text, as the cursor's ORDER BY does.
+  if (numeric) {
+    const ad =
+      typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+    const bd =
+      typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+    if (ad !== null && bd !== null) return compareDecimals(ad, bd);
+  }
   const as = String(a);
   const bs = String(b);
   return as < bs ? -1 : as > bs ? 1 : 0;
@@ -141,10 +146,11 @@ function cmpByKey(a: unknown, b: unknown): number {
  *  returned as-is (identity preserved). */
 function orderInMemory(
   rows: ComputeRecord[],
-  orderBy?: string
+  orderBy?: string,
+  numeric = false
 ): ComputeRecord[] {
   if (orderBy == null) return rows;
-  return [...rows].sort((x, y) => cmpByKey(x[orderBy], y[orderBy]));
+  return [...rows].sort((x, y) => cmpByKey(x[orderBy], y[orderBy], numeric));
 }
 
 /**
@@ -196,7 +202,11 @@ export async function* resolveRecordStream(
   // bounded tier owns it — materialize ≤cap and order in-memory; >cap →
   // onOverflow.
   const { rows } = await resolveRecordSource(input, consumption);
-  yield orderInMemory(rows, opts.orderBy);
+  yield orderInMemory(
+    rows,
+    opts.orderBy,
+    isNumberResultType(meta.schema.find((c) => c.name === opts.orderBy)?.type)
+  );
 }
 
 /** Apply the contract's overflow behavior once N exceeds the bound. */

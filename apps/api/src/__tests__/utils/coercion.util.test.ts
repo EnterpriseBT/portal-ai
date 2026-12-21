@@ -13,6 +13,7 @@ import {
   coerceReferenceArray,
   coerce,
   NUMBER_TOO_LARGE_MESSAGE,
+  NUMBER_TOO_SMALL_MESSAGE,
 } from "../../utils/coercion.util.js";
 
 // ── coerceString ────────────────────────────────────────────────────
@@ -134,6 +135,23 @@ describe("coerceNumber", () => {
       });
     }
   );
+
+  it.each(["1e999999999", "1e" + "9".repeat(40)])(
+    "rejects %p without expanding it",
+    (input) => {
+      expect(coerceNumber(input)).toEqual({
+        value: null,
+        error: NUMBER_TOO_LARGE_MESSAGE,
+      });
+    }
+  );
+
+  it("rejects a value too small to keep exactly, saying so", () => {
+    expect(coerceNumber("1e-999999999")).toEqual({
+      value: null,
+      error: NUMBER_TOO_SMALL_MESSAGE,
+    });
+  });
 
   it("keeps 28 digits before the point", () => {
     expect(coerceNumber("9".repeat(28))).toEqual({ value: "9".repeat(28) });

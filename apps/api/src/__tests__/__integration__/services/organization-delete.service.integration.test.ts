@@ -128,6 +128,8 @@ describe("OrganizationDeleteService integration tests", () => {
         ["entity_groups", schema.entityGroups],
         ["entity_tags", schema.entityTags],
         ["column_definitions", schema.columnDefinitions],
+        // #1349: after the column definitions that name them.
+        ["units", schema.units],
         ["wide_table_columns", schema.wideTableColumns],
         ["api_endpoint_configs", schema.apiEndpointConfigs],
         ["organization_toolpacks", schema.organizationToolpacks],
@@ -222,6 +224,7 @@ describe("OrganizationDeleteService integration tests", () => {
         "portals",
         "station_views",
         "stations",
+        "units",
         "wide_table_columns",
       ]);
       const RETAINED: Record<string, string> = {

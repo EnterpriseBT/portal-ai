@@ -193,6 +193,12 @@ const NUMBER_RESULT_TYPES = new Set([
   "double precision",
 ]);
 
+/** #1349: whether a result column's Postgres type is a number, so its values
+ *  (decimal strings for `numeric`) order and compare by value. */
+export function isNumberResultType(type: string | undefined): boolean {
+  return type !== undefined && NUMBER_RESULT_TYPES.has(type);
+}
+
 /**
  * #1349: a result's number columns, keyed by name, each with the unit and
  * scale of the entity column it was read from (null for a computed one).

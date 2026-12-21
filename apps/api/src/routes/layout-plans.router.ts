@@ -242,6 +242,11 @@ layoutPlansRouter.post(
             planForRefs.data
           )
         );
+        // #1349: a number binding can't carry a retired format.
+        await LayoutPlanCommitService.assertBindingFormats(
+          planForRefs.data,
+          organizationId
+        );
       }
       const prepared = await LayoutPlanDraftService.prepareDraftCommit(
         organizationId,

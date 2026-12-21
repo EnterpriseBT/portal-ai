@@ -248,6 +248,20 @@ describe("0161 exact-decimals-units (#1349)", () => {
     );
   });
 
+  // #1349 review: free text held any digits; a long run can't overflow int.
+  it("caps a precision too long for an integer, rather than failing", async () => {
+    let id = "";
+    await withPreMigration(
+      async (tx) => {
+        id = await column(tx, "number", null);
+        await mapping(tx, id, "precision:99999999999999999999");
+      },
+      async (tx) => {
+        expect((await read(tx, id)).scale).toBe(12);
+      }
+    );
+  });
+
   it("leaves a mapping's other formats alone", async () => {
     let id = "";
     let eu = "";

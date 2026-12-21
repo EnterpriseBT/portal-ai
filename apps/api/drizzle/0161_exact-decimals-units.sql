@@ -53,7 +53,7 @@ WHERE "type" = 'number';--> statement-breakpoint
 WITH "mapping_scales" AS (
 	SELECT "column_definition_id",
 		CASE WHEN "format" = 'currency' THEN 2
-			ELSE LEAST(substring("format" FROM 11)::int, 12) END AS "scale"
+			ELSE LEAST(substring("format" FROM 11)::numeric, 12)::int END AS "scale"
 	FROM "field_mappings"
 	WHERE "deleted" IS NULL
 		AND ("format" = 'currency' OR "format" ~ '^precision:[0-9]+$')

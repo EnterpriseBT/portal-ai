@@ -19,6 +19,7 @@ import {
   entityGroups,
   entityTags,
   columnDefinitions,
+  units,
   jobs,
   organizationUsers,
   portalResults,
@@ -296,6 +297,14 @@ export class ResetService {
       logger.info(
         `Deleted ${deletedColumnDefinitions.length} column definitions`
       );
+
+      // #1349: the organization's units go with the columns that used them
+      // (after them, for the FK); the built-in units need no rows.
+      const deletedUnits = await tx
+        .delete(units)
+        .where(eq(units.organizationId, organizationId))
+        .returning({ id: units.id });
+      logger.info(`Deleted ${deletedUnits.length} units`);
 
       // Re-provision the scaffolding every organization is created with —
       // system column definitions, the Sandbox instance, the provisioned

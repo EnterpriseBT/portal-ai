@@ -217,6 +217,21 @@ describe("DataTableBlock", () => {
     expect(cells).toEqual(["-10", "-5", "1.25", "1.5", "10"]);
   });
 
+  it("sorts a column mixing numbers and text in one consistent order", () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Query results"
+        columns={["code"]}
+        rows={[{ code: "abc" }, { code: "10" }, { code: "9" }, { code: "B2" }]}
+      />
+    );
+    fireEvent.click(screen.getByText("code"));
+    const cells = within(container.querySelector("tbody")!)
+      .getAllByRole("row")
+      .map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(cells).toEqual(["9", "10", "abc", "B2"]);
+  });
+
   it("sorts string column alphabetically", () => {
     const { container } = render(
       <DataTableBlock label="Query results" columns={columns} rows={rows} />

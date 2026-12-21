@@ -2,6 +2,7 @@ import { isValid, parse } from "date-fns";
 
 import {
   DateFactory,
+  MAX_FRACTION_DIGITS,
   MAX_INTEGER_DIGITS,
   parseDecimal,
   roundHalfEven,
@@ -54,6 +55,7 @@ export interface CoerceOptions {
 }
 
 export const NUMBER_TOO_LARGE_MESSAGE = `Number has more than ${MAX_INTEGER_DIGITS} digits before the decimal point`;
+export const NUMBER_TOO_SMALL_MESSAGE = `Number has more than ${MAX_FRACTION_DIGITS} digits after the decimal point`;
 
 /**
  * A number column's value as an exact decimal string (#1349), rounded
@@ -94,7 +96,12 @@ export function coerceNumber(
 
   const decimal = parseDecimal(literal);
   if (decimal === null) {
-    return { value: null, error: NUMBER_TOO_LARGE_MESSAGE };
+    return {
+      value: null,
+      error: /e-\d/i.test(literal)
+        ? NUMBER_TOO_SMALL_MESSAGE
+        : NUMBER_TOO_LARGE_MESSAGE,
+    };
   }
   const scale = options.scale;
   return {

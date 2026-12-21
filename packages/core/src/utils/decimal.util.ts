@@ -11,6 +11,11 @@ import Big from "big.js";
 export const MAX_INTEGER_DIGITS = 28;
 /** The largest scale (decimal places) a number column may declare. */
 export const MAX_SCALE = 12;
+/** How far past the point the first significant digit of a value written
+ *  with an exponent ("1e-150") may sit. An unscaled column keeps values
+ *  exactly, so this bounds how long an exponent can make one; smaller is a
+ *  record error, like a value too large. */
+export const MAX_FRACTION_DIGITS = 100;
 
 /** A private constructor, so the rounding mode never leaks to other `big.js`
  *  users in the process. `2` is `Big.roundHalfEven`. */
@@ -20,6 +25,36 @@ Decimal.RM = 2;
 /** A whole numeric literal: optional sign, digits with an optional point, an
  *  optional exponent. Nothing else, so "10 HP" or "1,000" is refused. */
 const NUMERIC_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+
+/**
+ * The power of ten of a literal's first significant digit (0 for "5", 2 for
+ * "500", -1 for "0.5"), read from its text before anything is expanded, so
+ * "1e999999999" never becomes a billion-digit string. Null for zero.
+ */
+function leadingExponent(literal: string): number | null {
+  const [mantissa, exponentText = "0"] = literal
+    .replace(/^[+-]/, "")
+    .toLowerCase()
+    .split("e");
+  const [integer = "", fraction = ""] = mantissa.split(".");
+  const significantInteger = integer.replace(/^0+/, "");
+  let lead: number;
+  if (significantInteger.length > 0) {
+    lead = significantInteger.length - 1;
+  } else {
+    const zeros = fraction.match(/^0*/)![0].length;
+    if (zeros === fraction.length) return null;
+    lead = -(zeros + 1);
+  }
+  // An exponent too long to read is out of range either way.
+  const exponent =
+    exponentText.replace(/^[+-]?0*/, "").length > 9
+      ? exponentText.startsWith("-")
+        ? -Infinity
+        : Infinity
+      : Number(exponentText);
+  return lead + exponent;
+}
 
 function integerDigits(plain: string): number {
   const unsigned = plain.startsWith("-") ? plain.slice(1) : plain;
@@ -43,6 +78,14 @@ export function parseDecimal(input: string | number): string | null {
   if (typeof input === "number" && !Number.isFinite(input)) return null;
   const text = String(input).trim();
   if (!NUMERIC_LITERAL.test(text)) return null;
+  const lead = leadingExponent(text);
+  if (lead !== null) {
+    if (lead >= MAX_INTEGER_DIGITS) return null;
+    // Only an exponent can make a literal longer than itself.
+    if (lead < -MAX_FRACTION_DIGITS && /e/i.test(text)) return null;
+  }
+  // Every digit of the mantissa is written out too: a long fraction shifted
+  // left is still bounded by the input's own length.
   const result = plain(new Decimal(text.replace(/^\+/, "")));
   return integerDigits(result) > MAX_INTEGER_DIGITS ? null : result;
 }
@@ -59,23 +102,6 @@ export function roundHalfEven(decimal: string, scale: number): string {
 /** Orders two decimal strings exactly: -1, 0 or 1. */
 export function compareDecimals(a: string, b: string): -1 | 0 | 1 {
   return new Decimal(a).cmp(new Decimal(b)) as -1 | 0 | 1;
-}
-
-/**
- * Orders two record values where either may be a number column's decimal
- * string (#1349): two numeric values (numbers or decimal strings) by value,
- * anything else as text. Nulls and undefined sort last.
- */
-export function compareRecordValues(a: unknown, b: unknown): number {
-  const aNil = a === null || a === undefined;
-  const bNil = b === null || b === undefined;
-  if (aNil || bNil) return aNil === bNil ? 0 : aNil ? 1 : -1;
-  const x =
-    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
-  const y =
-    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
-  if (x !== null && y !== null) return compareDecimals(x, y);
-  return String(a).localeCompare(String(b), undefined, { numeric: true });
 }
 
 /** The exact sum of decimal strings. */

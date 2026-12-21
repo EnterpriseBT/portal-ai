@@ -137,21 +137,29 @@ export async function importModeQueryRows(
     return filtered;
   });
 
+  // #1349: a number column's value is a decimal string, compared by value.
+  // Only number columns: a text column's "02134" never equals "2134".
+  const numberKeys = new Set(
+    columns
+      .filter((c) => c.type === "number")
+      .flatMap((c) => [c.key, c.normalizedKey])
+  );
+  const orderOf = (key: string, a: unknown, b: unknown) =>
+    numberKeys.has(key) ? numericOrder(a, b) : null;
+
   // Apply filters on normalizedData
   if (query.filters) {
     for (const [key, filter] of Object.entries(query.filters)) {
       rows = rows.filter((row) => {
         const val = row[key];
         switch (filter.op) {
-          // #1349: a number column's value is a decimal string, so numeric
-          // filters compare by value.
           case "eq":
             return (
-              val === filter.value || numericOrder(val, filter.value) === 0
+              val === filter.value || orderOf(key, val, filter.value) === 0
             );
           case "neq":
             return !(
-              val === filter.value || numericOrder(val, filter.value) === 0
+              val === filter.value || orderOf(key, val, filter.value) === 0
             );
           case "contains":
             return (
@@ -159,10 +167,20 @@ export async function importModeQueryRows(
               typeof filter.value === "string" &&
               val.toLowerCase().includes(filter.value.toLowerCase())
             );
+          // A JS number compares as before; a number column's decimal
+          // string by value; anything else never matches.
           case "gt":
-            return (numericOrder(val, filter.value) ?? 0) > 0;
+            return (
+              (typeof val === "number" && typeof filter.value === "number"
+                ? val - filter.value
+                : (orderOf(key, val, filter.value) ?? 0)) > 0
+            );
           case "lt":
-            return (numericOrder(val, filter.value) ?? 0) < 0;
+            return (
+              (typeof val === "number" && typeof filter.value === "number"
+                ? val - filter.value
+                : (orderOf(key, val, filter.value) ?? 0)) < 0
+            );
           default:
             return true;
         }
@@ -179,7 +197,7 @@ export async function importModeQueryRows(
       if (aVal == null && bVal == null) return 0;
       if (aVal == null) return 1;
       if (bVal == null) return -1;
-      const byValue = numericOrder(aVal, bVal);
+      const byValue = orderOf(column, aVal, bVal);
       if (byValue !== null) {
         return direction === "asc" ? byValue : -byValue;
       }

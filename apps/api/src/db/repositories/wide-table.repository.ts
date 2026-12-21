@@ -140,9 +140,27 @@ export function wideValueExpr(
     // digit passes through a float. A JS number (a record normalized before
     // #1349, whose stored data still holds one) is read by its shortest
     // round-trip decimal, as coercion reads one.
-    if (value === null || value === undefined) return sql`NULL::numeric`;
+    //
+    // The mirror reflects what the record holds and never fails a batch:
+    // - a finite JS number always binds, by its exact decimal or, past the
+    //   28-digit limit (stored before it existed), its own "1e+30" text,
+    //   which Postgres reads exactly; the record is invalid until revalidated;
+    // - a string binds when it's a numeric literal in range;
+    // - anything else (unparseable text a failed coercion kept, a boolean,
+    //   an object, a non-finite number) is NULL: that record already failed
+    //   validation, and one bad cell mustn't fail every row's upsert.
     const text =
-      typeof value === "number" ? parseDecimal(value) : String(value);
+      typeof value === "number"
+        ? Number.isFinite(value)
+          ? (parseDecimal(value) ?? String(value))
+          : null
+        : typeof value === "string"
+          ? // Bound as written, so a scale's padding ("1.00") is kept.
+            parseDecimal(value) === null
+            ? null
+            : value.trim()
+          : null;
+    if (text === null) return sql`NULL::numeric`;
     return sql`${text}::numeric`;
   }
   if (pgType.startsWith("geometry")) {

@@ -30,6 +30,7 @@ import { ApiCode } from "../constants/api-codes.constants.js";
 import {
   apiEndpointConfigs,
   columnDefinitions,
+  units,
   connectorEntities,
   connectorInstanceLayoutPlans,
   connectorInstances,
@@ -279,6 +280,8 @@ export class OrganizationDeleteService {
       await tx
         .delete(columnDefinitions)
         .where(eq(columnDefinitions.organizationId, organizationId));
+      // #1349: after the column definitions that name them (FK order).
+      await tx.delete(units).where(eq(units.organizationId, organizationId));
 
       // #1350: references first (their RESTRICT FK guards the sets), then
       // the derived periods (which would cascade anyway) and the sets.

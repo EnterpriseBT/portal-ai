@@ -56,7 +56,10 @@ import {
   type TransformDescriptor,
 } from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
-import { capSamplePeek } from "./portal-sql-response.util.js";
+import {
+  capSamplePeek,
+  isNumberResultType,
+} from "./portal-sql-response.util.js";
 import {
   decodeHandleCursor,
   encodeHandleCursor,
@@ -1235,7 +1238,13 @@ export class PortalSqlHandleService {
         if (snap.rows.length === 0) break;
         all.push(...snap.rows);
       }
-      all.sort((a, b) => compareByKey(a, b, orderBy, idCol));
+      const numeric = (name: string) =>
+        isNumberResultType(meta.schema.find((c) => c.name === name)?.type);
+      const orderNumeric = numeric(orderBy);
+      const idNumeric = numeric(idCol);
+      all.sort((a, b) =>
+        compareByKey(a, b, orderBy, idCol, orderNumeric, idNumeric)
+      );
       for (let i = 0; i < all.length; i += BATCH_SIZE) {
         yield all.slice(i, i + BATCH_SIZE);
       }
@@ -1321,16 +1330,21 @@ export function resolveTiebreaker(
   return null;
 }
 
-function cmpValue(a: unknown, b: unknown): number {
+/** `numeric`: the column is a number column (#1349). Postgres numerics
+ *  arrive as decimal strings, so they order by value, as `ORDER BY` does; any
+ *  other column orders as its values compare, never by a number it looks
+ *  like, so "10" stays before "9" in text as it does in the cursor. */
+function cmpValue(a: unknown, b: unknown, numeric: boolean): number {
   if (a === b) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
-  // #1349: Postgres numerics arrive as decimal strings; order them by value.
-  const ad =
-    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
-  const bd =
-    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
-  if (ad !== null && bd !== null) return compareDecimals(ad, bd);
+  if (numeric) {
+    const ad =
+      typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+    const bd =
+      typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+    if (ad !== null && bd !== null) return compareDecimals(ad, bd);
+  }
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -1339,9 +1353,14 @@ function compareByKey(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
   orderBy: string,
-  idCol: string
+  idCol: string,
+  orderNumeric: boolean,
+  idNumeric: boolean
 ): number {
-  return cmpValue(a[orderBy], b[orderBy]) || cmpValue(a[idCol], b[idCol]);
+  return (
+    cmpValue(a[orderBy], b[orderBy], orderNumeric) ||
+    cmpValue(a[idCol], b[idCol], idNumeric)
+  );
 }
 
 /**

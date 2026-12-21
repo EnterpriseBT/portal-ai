@@ -2,7 +2,6 @@ import { describe, it, expect } from "@jest/globals";
 
 import {
   compareDecimals,
-  compareRecordValues,
   MAX_INTEGER_DIGITS,
   MAX_SCALE,
   parseDecimal,
@@ -106,23 +105,30 @@ describe("compareDecimals (#1349)", () => {
   });
 });
 
-describe("compareRecordValues (#1349)", () => {
-  it("orders decimal strings and numbers by value, not as text", () => {
-    expect(["10", "9", "1.25", "-5", 2].sort(compareRecordValues)).toEqual([
-      "-5",
-      "1.25",
-      2,
-      "9",
-      "10",
-    ]);
+describe("parseDecimal bounds before expanding (#1349 review)", () => {
+  it.each([
+    "1e999999999",
+    "1e9999999",
+    "-1e999999999",
+    "1e" + "9".repeat(40),
+    "123e27",
+    "1e-999999999",
+    "1e-101",
+  ])("refuses %p without expanding it", (literal) => {
+    const started = Date.now();
+    expect(parseDecimal(literal)).toBeNull();
+    // Expanding any of these takes seconds or exhausts the heap.
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
-  it("orders text as text and puts nulls last", () => {
-    expect(["b", null, "a", undefined].sort(compareRecordValues)).toEqual([
-      "a",
-      "b",
-      null,
-      undefined,
-    ]);
+  it.each([
+    ["1e27", "1" + "0".repeat(27)],
+    ["9.9e27", "99" + "0".repeat(26)],
+    ["1e-100", "0." + "0".repeat(99) + "1"],
+    ["0e999999999", "0"],
+    ["0.000e-999999999", "0"],
+    ["12345e-3", "12.345"],
+  ])("keeps %p", (literal, expected) => {
+    expect(parseDecimal(literal)).toBe(expected);
   });
 });
