@@ -19,6 +19,7 @@ export * from "./organization.contract.js";
 export * from "./organization-ai-models.contract.js";
 export * from "./ai-credentials.contract.js";
 export * from "./period-sets.contract.js";
+export * from "./units.contract.js";
 
 /** Organization invitation / seats contracts (#584) */
 export * from "./invitation.contract.js";
