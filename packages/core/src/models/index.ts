@@ -113,6 +113,7 @@ export * from "./audit-log.model.js";
 
 /** Period sets: fiscal calendar and custom periods (#1350) */
 export * from "./period-set.model.js";
+export * from "./unit.model.js";
 
 /** Organization invitation (#584) */
 export * from "./invitation.model.js";

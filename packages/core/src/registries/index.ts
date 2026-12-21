@@ -21,3 +21,5 @@ export * from "./station-data-packs.js";
 export * from "./ai-model-roles.js";
 // #1304: the bulk actions a table can offer over a selection.
 export * from "./bulk-actions.js";
+// #1349: currencies and built-in named units a number column can declare.
+export * from "./units.js";
