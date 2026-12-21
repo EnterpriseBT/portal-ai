@@ -633,13 +633,14 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
       await expectNoAxeViolations(await screen.findByRole("dialog"));
     });
 
-    it("sends a unit change at once, with only the unit fields", async () => {
+    it("asks before a unit change, naming both units and what uses the column", async () => {
       const onSubmit = jest.fn();
       render(
         <EditColumnDefinitionDialog
           {...defaultProps}
           columnDefinition={amount}
           onSubmit={onSubmit}
+          usage={{ entities: 3, records: 1200 }}
           renderNumberSettings={settingsButton(2, "sqft")}
         />
       );
@@ -647,6 +648,15 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
         screen.getByRole("button", { name: "Change number settings" })
       );
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.getByText(/everywhere it.s used/)).toBeInTheDocument();
+      expect(screen.getByText(/^Unit: USD → USD \/ /)).toBeInTheDocument();
+      expect(
+        screen.getByText(/used by 3 entities with 1,200 records/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^Decimal places:/)).toBeNull();
+      await expectNoAxeViolations(await screen.findByRole("dialog"));
+      fireEvent.click(screen.getByRole("button", { name: "Confirm & Save" }));
       await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
       expect(onSubmit.mock.calls[0][0]).toEqual({
         unitCurrency: "USD",
@@ -671,7 +681,10 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(onSubmit).not.toHaveBeenCalled();
       expect(
-        screen.getByText(/decimal\s+places will trigger/)
+        screen.getByText(/^Decimal places: 2 places → 4 places/)
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(/Counting what uses this column/)
       ).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Confirm & Save" }));
       expect(onSubmit).toHaveBeenCalledWith({ scale: 4 });

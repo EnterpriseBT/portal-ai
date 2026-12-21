@@ -117,9 +117,12 @@ export const ColumnDefinitionDetailView: React.FC<
       enabled: !!deletingFieldMapping,
     }
   );
+  // #1349: also counted while the column is edited, so a unit or
+  // decimal-places change says what it reaches.
   const impactQuery = sdk.columnDefinitions.impact(columnDefinitionId, {
-    enabled: deleteDialogOpen,
+    enabled: deleteDialogOpen || editDialogOpen,
   });
+  const unitsQuery = sdk.units.list({ limit: 200 });
 
   // #769: jobs running on any entity that maps this column definition. While
   // any runs, editing or deleting it (and its entities' mappings) is paused;
@@ -514,6 +517,15 @@ export const ColumnDefinitionDetailView: React.FC<
                     isPending={updateMutation.isPending}
                     serverError={toServerError(updateMutation.error)}
                     warnings={updateWarnings}
+                    orgUnits={unitsQuery.data?.units ?? []}
+                    usage={
+                      impactQuery.data
+                        ? {
+                            entities: impactQuery.data.fieldMappings,
+                            records: impactQuery.data.entityRecords,
+                          }
+                        : null
+                    }
                     renderNumberSettings={(settings) => (
                       <NumberColumnSettings {...settings} />
                     )}

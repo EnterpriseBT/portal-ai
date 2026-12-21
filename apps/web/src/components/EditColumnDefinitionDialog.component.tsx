@@ -4,8 +4,12 @@ import {
   ColumnDefinitionUpdateRequestBodySchema,
   type ColumnDefinitionUpdateRequestBody,
 } from "@portalai/core/contracts";
-import { ColumnDataTypeEnum } from "@portalai/core/models";
-import type { ColumnDefinition, ColumnDataType } from "@portalai/core/models";
+import { ColumnDataTypeEnum, resolveColumnUnit } from "@portalai/core/models";
+import type {
+  ColumnDefinition,
+  ColumnDataType,
+  OrgUnit,
+} from "@portalai/core/models";
 import {
   Button,
   GatedButton,
@@ -41,6 +45,10 @@ import {
   type RenderNumberSettings,
 } from "./NumberColumnSettings.component";
 import type { UnitChoice } from "./UnitPicker.component";
+import {
+  ColumnNumberChangeConfirmUI,
+  type ColumnUsage,
+} from "./ColumnNumberChangeConfirm.component";
 
 /**
  * Allowlist of permitted column definition type transitions.
@@ -71,6 +79,10 @@ const storedUnit = (cd: ColumnDefinition): UnitChoice => ({
   orgUnitId: cd.unitOrgUnitId ?? null,
 });
 
+const changesNumberSettings = (
+  body: ColumnDefinitionUpdateRequestBody
+): boolean => body.scale !== undefined || body.unitCurrency !== undefined;
+
 const sameUnit = (a: UnitChoice, b: UnitChoice): boolean =>
   a.currency === b.currency &&
   a.builtin === b.builtin &&
@@ -88,6 +100,11 @@ export interface EditColumnDefinitionDialogProps {
   /** #1349: renders a number column's settings; the page passes the wired
    *  `NumberColumnSettings`. Without it only built-in units are offered. */
   renderNumberSettings?: RenderNumberSettings;
+  /** #1349: the organization's units, to name a unit change. */
+  orgUnits?: readonly OrgUnit[];
+  /** #1349: what uses the column, shown before a unit or decimal-places
+   *  change; null while it's counted. */
+  usage?: ColumnUsage | null;
 }
 
 const EditForm: React.FC<{
@@ -98,6 +115,8 @@ const EditForm: React.FC<{
   serverError?: ServerError | null;
   warnings?: string[];
   renderNumberSettings?: RenderNumberSettings;
+  orgUnits?: readonly OrgUnit[];
+  usage?: ColumnUsage | null;
 }> = ({
   columnDefinition,
   onSubmit,
@@ -106,6 +125,8 @@ const EditForm: React.FC<{
   serverError,
   warnings,
   renderNumberSettings,
+  orgUnits = [],
+  usage = null,
 }) => {
   // #1053: the definition as the dialog opened on it, and the only place the
   // form reads `columnDefinition`. The page refetches behind an open dialog;
@@ -136,6 +157,7 @@ const EditForm: React.FC<{
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [showRevalidationWarning, setShowRevalidationWarning] = useState(false);
+  const [showNumberChangeConfirm, setShowNumberChangeConfirm] = useState(false);
   const [pendingBody, setPendingBody] =
     useState<ColumnDefinitionUpdateRequestBody | null>(null);
   const labelRef = useDialogAutoFocus(true);
@@ -240,6 +262,14 @@ const EditForm: React.FC<{
       return;
     }
 
+    // #1349: a unit or decimal-places change on a number column reaches
+    // every entity mapping it, so it asks first, with what it reaches.
+    if (cd.type === "number" && changesNumberSettings(body)) {
+      setPendingBody(body);
+      setShowNumberChangeConfirm(true);
+      return;
+    }
+
     if (needsRevalidation(body)) {
       setPendingBody(body);
       setShowRevalidationWarning(true);
@@ -253,8 +283,29 @@ const EditForm: React.FC<{
     if (pendingBody) {
       onSubmit(pendingBody);
       setShowRevalidationWarning(false);
+      setShowNumberChangeConfirm(false);
       setPendingBody(null);
     }
+  };
+
+  const unitLabel = (choice: UnitChoice) =>
+    resolveColumnUnit(
+      {
+        unitCurrency: choice.currency,
+        unitBuiltin: choice.builtin,
+        unitOrgUnitId: choice.orgUnitId,
+      },
+      new Map(orgUnits.map((u) => [u.id, u]))
+    )?.label ?? null;
+  const numberChange = pendingBody && {
+    unitChange:
+      pendingBody.unitCurrency !== undefined
+        ? { from: unitLabel(storedUnit(cd)), to: unitLabel(unit) }
+        : null,
+    scaleChange:
+      pendingBody.scale !== undefined
+        ? { from: cd.scale ?? null, to: pendingBody.scale }
+        : null,
   };
 
   const numberSettings = {
@@ -464,6 +515,17 @@ const EditForm: React.FC<{
           />
         )}
 
+        {/* #1349: a unit or decimal-places change */}
+        {showNumberChangeConfirm && numberChange && (
+          <ColumnNumberChangeConfirmUI
+            unitChange={numberChange.unitChange}
+            scaleChange={numberChange.scaleChange}
+            usage={usage}
+            onConfirm={handleConfirmRevalidation}
+            pending={isPending}
+          />
+        )}
+
         {/* Revalidation confirmation */}
         {showRevalidationWarning && (
           <Alert
@@ -518,6 +580,8 @@ export const EditColumnDefinitionDialog: React.FC<
   serverError,
   warnings,
   renderNumberSettings,
+  orgUnits,
+  usage,
 }) => {
   if (!open) return null;
 
@@ -531,6 +595,8 @@ export const EditColumnDefinitionDialog: React.FC<
       serverError={serverError}
       warnings={warnings}
       renderNumberSettings={renderNumberSettings}
+      orgUnits={orgUnits}
+      usage={usage}
     />
   );
 };
