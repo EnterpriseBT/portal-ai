@@ -6,6 +6,7 @@ import {
   UnitCreateRequestBodySchema,
   type UnitCreateRequestBody,
 } from "@portalai/core/contracts";
+import type { OrgUnit } from "@portalai/core/models";
 import {
   GatedButton,
   Modal,
@@ -16,7 +17,9 @@ import {
 } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
-import type { ServerError } from "../utils/api.util";
+import { sdk } from "../api/sdk";
+import { unitSaveKeys } from "../api/units.api";
+import { toServerError, type ServerError } from "../utils/api.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
 import {
   focusFirstInvalidField,
@@ -174,5 +177,70 @@ export const UnitDialogUI: React.FC<UnitDialogUIProps> = ({
         <FormAlert serverError={serverError ?? null} />
       </Stack>
     </Modal>
+  );
+};
+
+export interface UnitDialogProps {
+  open: boolean;
+  /** The unit being renamed; null adds a new one. */
+  editing: OrgUnit | null;
+  onClose: () => void;
+  /** Called with the saved unit, before the dialog closes. */
+  onSaved?: (unit: OrgUnit) => void;
+}
+
+/** Adds or renames a unit (#1349): its create or update, refreshing the units
+ *  and the column definitions that show the unit's label. */
+export const UnitDialog: React.FC<UnitDialogProps> = ({
+  open,
+  editing,
+  onClose,
+  onSaved,
+}) => {
+  const create = sdk.units.create();
+  const update = sdk.units.update();
+
+  const handleClose = () => {
+    create.reset();
+    update.reset();
+    onClose();
+  };
+
+  const handleSubmit = (body: UnitCreateRequestBody) => {
+    const options = {
+      invalidate: unitSaveKeys(),
+      toast: { success: editing ? "Unit saved" : "Unit added" },
+    };
+    const saved = editing
+      ? update.mutateAsync(
+          { id: editing.id, body: { label: body.label, suffix: body.suffix } },
+          options
+        )
+      : create.mutateAsync(body, options);
+    saved.then(
+      ({ unit }) => {
+        onSaved?.(unit);
+        handleClose();
+      },
+      () => undefined
+    );
+  };
+
+  return (
+    <UnitDialogUI
+      key={`${open}-${editing?.id ?? "new"}`}
+      open={open}
+      editing={
+        editing
+          ? { key: editing.key, label: editing.label, suffix: editing.suffix }
+          : null
+      }
+      isPending={editing ? update.isPending : create.isPending}
+      serverError={
+        editing ? toServerError(update.error) : toServerError(create.error)
+      }
+      onSubmit={handleSubmit}
+      onClose={handleClose}
+    />
   );
 };

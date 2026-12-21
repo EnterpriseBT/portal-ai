@@ -1,8 +1,13 @@
-import type { DisplayZone } from "@portalai/core/utils";
+import { formatNumber } from "@portalai/core/utils";
+import type { DisplayZone, NumberDisplay } from "@portalai/core/utils";
 
 import { Formatter } from "../utils/format.util";
 
 const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+const USD: NumberDisplay = {
+  scale: 2,
+  unit: { currency: "USD", named: null, label: "USD" },
+};
 
 describe("Formatter", () => {
   // ── format (dispatch) ───────────────────────────────────────────
@@ -46,12 +51,22 @@ describe("Formatter", () => {
   // ── number ──────────────────────────────────────────────────────
 
   describe("number", () => {
-    it("formats a number with locale", () => {
-      expect(Formatter.number(1000)).toBe((1000).toLocaleString());
+    it("shows a number by formatNumber, exactly as stored without a display", () => {
+      expect(Formatter.number(1000)).toBe(
+        formatNumber(1000, { scale: null, unit: null })
+      );
+      // #1349: the exact digits, never through a float.
+      expect(Formatter.number("12345678901234567890.12")).toBe(
+        formatNumber("12345678901234567890.12", { scale: null, unit: null })
+      );
+      expect(Formatter.number("12345678901234567890.12")).toContain(".12");
     });
 
-    it("parses a numeric string", () => {
-      expect(Formatter.number("1234")).toBe((1234).toLocaleString());
+    it("shows a column's places and unit", () => {
+      expect(Formatter.number("1234.5", USD)).toBe(formatNumber("1234.5", USD));
+      expect(Formatter.format("1234.5", "number", { display: USD })).toMatch(
+        /^\$1.234.50$/
+      );
     });
 
     it("returns string as-is for non-numeric input", () => {
@@ -202,20 +217,10 @@ describe("Formatter", () => {
       ).toBe("15 Jun 2025, 06:30 EDT");
     });
 
-    it("applies canonicalFormat to number type with currency prefix", () => {
-      const result = Formatter.format(1234.5, "number", {
-        canonicalFormat: "$#,##0.00",
-      });
-      expect(result).toMatch(/^\$/);
-      expect(result).toContain("1");
-    });
-
-    it("applies canonicalFormat to number with fixed decimals", () => {
-      const result = Formatter.format(42, "number", {
-        canonicalFormat: "#,##0.00",
-      });
-      // Should have 2 decimal places
-      expect(result).toMatch(/42[.,]00/);
+    it("never formats a number by canonicalFormat (#1349)", () => {
+      expect(
+        Formatter.format(42, "number", { canonicalFormat: "$#,##0.00" })
+      ).toBe(formatNumber(42, { scale: null, unit: null }));
     });
 
     it("ignores canonicalFormat when null", () => {
@@ -228,24 +233,6 @@ describe("Formatter", () => {
       expect(
         Formatter.format("hello", "string", { canonicalFormat: "UPPER" })
       ).toBe("hello");
-    });
-  });
-
-  // ── numberWithFormat ──────────────────────────────────────────
-
-  describe("numberWithFormat", () => {
-    it("formats with currency prefix", () => {
-      const result = Formatter.numberWithFormat(1234.5, "$#,##0.00");
-      expect(result).toMatch(/^\$/);
-    });
-
-    it("formats with fixed decimal places", () => {
-      const result = Formatter.numberWithFormat(42, "#,##0.00");
-      expect(result).toMatch(/42[.,]00/);
-    });
-
-    it("returns string for NaN input", () => {
-      expect(Formatter.numberWithFormat("abc", "$#,##0.00")).toBe("abc");
     });
   });
 });

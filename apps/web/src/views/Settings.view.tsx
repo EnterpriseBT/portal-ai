@@ -31,6 +31,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { AiModelsSection } from "../components/AiModelsSection.component";
 import { AuditLogActivity } from "../components/AuditLogActivity.component";
 import { CalendarTab } from "../components/CalendarTab.component";
+import { UnitsTab } from "../components/UnitsTab.component";
 import { MembersTab } from "../components/MembersTab.component";
 import { AccessAuthoring } from "../modules/AccessAuthoring";
 import { useCustomRbacEntitled } from "../utils/use-custom-rbac-entitled.util";
@@ -271,6 +272,7 @@ export const SettingsView = () => {
           {canViewActivity && <Tab label="Activity" {...getTabProps(4)} />}
           {canAuthorAccess && <Tab label="Access" {...getTabProps(5)} />}
           <Tab label="Calendar" {...getTabProps(6)} />
+          <Tab label="Units" {...getTabProps(7)} />
         </Tabs>
         <TabPanel {...getTabPanelProps(0)}>
           <PageSection title="Profile" variant="outlined">
@@ -669,6 +671,10 @@ export const SettingsView = () => {
         <TabPanel {...getTabPanelProps(6)}>
           {/* #1350: mounted only while active so its queries fire on-tab. */}
           {tabsProps.value === 6 && <CalendarTab />}
+        </TabPanel>
+        <TabPanel {...getTabPanelProps(7)}>
+          {/* #1349: mounted only while active so its queries fire on-tab. */}
+          {tabsProps.value === 7 && <UnitsTab />}
         </TabPanel>
       </Box>
     </SettingsTabSwitchContext.Provider>

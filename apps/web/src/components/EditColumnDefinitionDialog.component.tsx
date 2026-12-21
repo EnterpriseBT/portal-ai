@@ -36,6 +36,11 @@ import {
   validateRegex,
 } from "../utils/column-definition-form.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
+import {
+  NumberColumnSettingsUI,
+  type RenderNumberSettings,
+} from "./NumberColumnSettings.component";
+import type { UnitChoice } from "./UnitPicker.component";
 
 /**
  * Allowlist of permitted column definition type transitions.
@@ -59,6 +64,18 @@ const BLOCKED_TYPES = new Set(["reference", "reference-array"]);
 // out of the type maps in `column-definition-form.util.ts`.
 const ALL_TYPES: readonly ColumnDataType[] = ColumnDataTypeEnum.options;
 
+/** The unit a column definition stores, as the picker's choice. */
+const storedUnit = (cd: ColumnDefinition): UnitChoice => ({
+  currency: cd.unitCurrency ?? null,
+  builtin: cd.unitBuiltin ?? null,
+  orgUnitId: cd.unitOrgUnitId ?? null,
+});
+
+const sameUnit = (a: UnitChoice, b: UnitChoice): boolean =>
+  a.currency === b.currency &&
+  a.builtin === b.builtin &&
+  a.orgUnitId === b.orgUnitId;
+
 export interface EditColumnDefinitionDialogProps {
   open: boolean;
   onClose: () => void;
@@ -68,6 +85,9 @@ export interface EditColumnDefinitionDialogProps {
   serverError?: ServerError | null;
   /** Warnings returned by the API after a successful update (e.g. removed enum values). */
   warnings?: string[];
+  /** #1349: renders a number column's settings; the page passes the wired
+   *  `NumberColumnSettings`. Without it only built-in units are offered. */
+  renderNumberSettings?: RenderNumberSettings;
 }
 
 const EditForm: React.FC<{
@@ -77,6 +97,7 @@ const EditForm: React.FC<{
   isPending?: boolean;
   serverError?: ServerError | null;
   warnings?: string[];
+  renderNumberSettings?: RenderNumberSettings;
 }> = ({
   columnDefinition,
   onSubmit,
@@ -84,6 +105,7 @@ const EditForm: React.FC<{
   isPending = false,
   serverError,
   warnings,
+  renderNumberSettings,
 }) => {
   // #1053: the definition as the dialog opened on it, and the only place the
   // form reads `columnDefinition`. The page refetches behind an open dialog;
@@ -108,6 +130,9 @@ const EditForm: React.FC<{
   const [canonicalFormat, setCanonicalFormat] = useState(
     cd.canonicalFormat ?? ""
   );
+  // #1349: a number column's decimal places and unit.
+  const [scale, setScale] = useState<number | null>(cd.scale ?? null);
+  const [unit, setUnit] = useState<UnitChoice>(() => storedUnit(cd));
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [showRevalidationWarning, setShowRevalidationWarning] = useState(false);
@@ -179,6 +204,15 @@ const EditForm: React.FC<{
       body.validationMessage = trimValidationMessage || null;
     if (trimCanonicalFormat !== (cd.canonicalFormat ?? ""))
       body.canonicalFormat = trimCanonicalFormat || null;
+    // #1349: leaving `number` clears these on the server.
+    if (type === "number") {
+      if (scale !== (cd.scale ?? null)) body.scale = scale;
+      if (!sameUnit(unit, storedUnit(cd))) {
+        body.unitCurrency = unit.currency;
+        body.unitBuiltin = unit.builtin;
+        body.unitOrgUnitId = unit.orgUnitId;
+      }
+    }
 
     return body;
   };
@@ -186,7 +220,10 @@ const EditForm: React.FC<{
   const needsRevalidation = (
     body: ColumnDefinitionUpdateRequestBody
   ): boolean =>
-    body.validationPattern !== undefined || body.canonicalFormat !== undefined;
+    body.validationPattern !== undefined ||
+    body.canonicalFormat !== undefined ||
+    // #1349: a scale change re-checks the stored values; a unit only relabels.
+    body.scale !== undefined;
 
   const handleSubmit = () => {
     setTouched({ label: true, validationPattern: true });
@@ -218,6 +255,15 @@ const EditForm: React.FC<{
       setShowRevalidationWarning(false);
       setPendingBody(null);
     }
+  };
+
+  const numberSettings = {
+    scale,
+    unit,
+    onScaleChange: setScale,
+    onUnitChange: setUnit,
+    scaleChanged: cd.type === "number" && scale !== (cd.scale ?? null),
+    disabled: isPending,
   };
 
   return (
@@ -387,21 +433,36 @@ const EditForm: React.FC<{
           }
         />
 
+        {/* #1349: a number column's places and unit replace its format. */}
+        {type === "number" &&
+          (renderNumberSettings ? (
+            renderNumberSettings(numberSettings)
+          ) : (
+            <NumberColumnSettingsUI
+              {...numberSettings}
+              orgUnits={[]}
+              addUnitGate={{ kind: "hide" }}
+              onAddUnit={() => undefined}
+            />
+          ))}
+
         {/* Canonical Format */}
-        <Select
-          label="Canonical Format"
-          value={canonicalFormat}
-          onChange={(e) => setCanonicalFormat(e.target.value)}
-          options={typeConfig.canonicalFormat.options}
-          fullWidth
-          size="small"
-          disabled={!typeConfig.canonicalFormat.enabled}
-          helperText={
-            !typeConfig.canonicalFormat.enabled
-              ? "Not applicable for this column type"
-              : "Normalizes the stored value before saving"
-          }
-        />
+        {type !== "number" && (
+          <Select
+            label="Canonical Format"
+            value={canonicalFormat}
+            onChange={(e) => setCanonicalFormat(e.target.value)}
+            options={typeConfig.canonicalFormat.options}
+            fullWidth
+            size="small"
+            disabled={!typeConfig.canonicalFormat.enabled}
+            helperText={
+              !typeConfig.canonicalFormat.enabled
+                ? "Not applicable for this column type"
+                : "Normalizes the stored value before saving"
+            }
+          />
+        )}
 
         {/* Revalidation confirmation */}
         {showRevalidationWarning && (
@@ -419,8 +480,9 @@ const EditForm: React.FC<{
             }
           >
             <Typography variant="body2">
-              Changing validation pattern or canonical format will trigger
-              re-validation of affected records. This may take a moment.
+              Changing the validation pattern, canonical format or decimal
+              places will trigger re-validation of affected records. This may
+              take a moment.
             </Typography>
           </Alert>
         )}
@@ -455,6 +517,7 @@ export const EditColumnDefinitionDialog: React.FC<
   isPending = false,
   serverError,
   warnings,
+  renderNumberSettings,
 }) => {
   if (!open) return null;
 
@@ -467,6 +530,7 @@ export const EditColumnDefinitionDialog: React.FC<
       isPending={isPending}
       serverError={serverError}
       warnings={warnings}
+      renderNumberSettings={renderNumberSettings}
     />
   );
 };

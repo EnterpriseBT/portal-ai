@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import type { OrgUnit } from "@portalai/core/models";
 import { MAX_SCALE } from "@portalai/core/utils";
@@ -10,7 +10,11 @@ import {
   type SelectOption,
 } from "@portalai/core/ui";
 
+import { UnitDialog } from "./UnitDialog.component";
 import { UnitPickerUI, type UnitChoice } from "./UnitPicker.component";
+import { sdk } from "../api/sdk";
+import { decideActionGate } from "../utils/action-gate.util";
+import { useCapabilities } from "../utils/use-capabilities.util";
 
 export interface NumberColumnSettingsUIProps {
   /** Decimal places stored and shown; null keeps values exactly as given. */
@@ -82,3 +86,53 @@ export const NumberColumnSettingsUI: React.FC<NumberColumnSettingsUIProps> = ({
     />
   </Stack>
 );
+
+export type NumberColumnSettingsProps = Omit<
+  NumberColumnSettingsUIProps,
+  "orgUnits" | "addUnitGate" | "onAddUnit"
+>;
+
+/** How a column definition dialog renders a number column's settings: the
+ *  page passes the wired `NumberColumnSettings`, keeping the dialog pure. */
+export type RenderNumberSettings = (
+  props: NumberColumnSettingsProps
+) => React.ReactNode;
+
+/**
+ * A number column's settings, wired (#1349): the organization's units, and
+ * an add-unit dialog whose new unit is picked once it saves. Adding a unit
+ * needs `org.write` or permission to create columns, as the route checks.
+ */
+export const NumberColumnSettings: React.FC<NumberColumnSettingsProps> = (
+  props
+) => {
+  const { can, canOnResource } = useCapabilities();
+  const units = sdk.units.list({ limit: 200 });
+  const [adding, setAdding] = useState(false);
+  const addUnitGate = decideActionGate({
+    allowed: can("org.write") || canOnResource("column_definition", "create"),
+  });
+
+  return (
+    <>
+      <NumberColumnSettingsUI
+        {...props}
+        orgUnits={units.data?.units ?? []}
+        addUnitGate={addUnitGate}
+        onAddUnit={() => setAdding(true)}
+      />
+      <UnitDialog
+        open={adding}
+        editing={null}
+        onClose={() => setAdding(false)}
+        onSaved={(unit) =>
+          props.onUnitChange({
+            ...props.unit,
+            builtin: null,
+            orgUnitId: unit.id,
+          })
+        }
+      />
+    </>
+  );
+};

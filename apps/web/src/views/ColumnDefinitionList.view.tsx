@@ -26,6 +26,7 @@ import {
   ColumnDefinitionCardUI,
 } from "../components/ColumnDefinition.component";
 import { CreateColumnDefinitionDialog } from "../components/CreateColumnDefinitionDialog.component";
+import { NumberColumnSettings } from "../components/NumberColumnSettings.component";
 import { DeleteColumnDefinitionDialog } from "../components/DeleteColumnDefinitionDialog.component";
 import { EmptyResults } from "../components/EmptyResults.component";
 import { emptyListHelp } from "../utils/empty-list-help.util";
@@ -238,6 +239,9 @@ export const ColumnDefinitionListView: React.FC = () => {
         onSubmit={handleCreateSubmit}
         isPending={createMutation.isPending}
         serverError={toServerError(createMutation.error)}
+        renderNumberSettings={(settings) => (
+          <NumberColumnSettings {...settings} />
+        )}
       />
 
       <DeleteColumnDefinitionDialog

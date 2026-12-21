@@ -226,3 +226,19 @@ export function validateRegex(pattern: string): string | null {
 export function getTypeConfig(type: string): TypeFieldConfig {
   return TYPE_FIELD_CONFIG[type as ColumnDataType] ?? DEFAULT_TYPE_CONFIG;
 }
+
+/**
+ * #1349: what a decimal-places change reports. Stored values are re-checked
+ * at the new places; an entity another job holds isn't, and is named so its
+ * records can be revalidated from its page once that job finishes.
+ */
+export function scaleChangeMessage(revalidation: {
+  pendingEntityIds: string[];
+}): string {
+  const pending = revalidation.pendingEntityIds.length;
+  if (pending === 0) {
+    return "Decimal places saved. Stored values are being re-checked.";
+  }
+  const entities = pending === 1 ? "1 entity was" : `${pending} entities were`;
+  return `Decimal places saved, but ${entities} busy with another job and not re-checked. Revalidate their records from the entity page once it finishes.`;
+}

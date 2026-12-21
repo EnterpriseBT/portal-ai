@@ -580,4 +580,117 @@ describe("EditColumnDefinitionDialog — another editor's changes while open (#1
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  // ── #1349: number settings ─────────────────────────────────────────
+
+  describe("number columns (#1349)", () => {
+    const amount = makeColumnDefinition({
+      key: "amount",
+      label: "Amount",
+      type: "number",
+      scale: 2,
+      unitCurrency: "USD",
+    });
+
+    const settingsButton =
+      (scale: number | null, builtin: string | null) =>
+      (settings: {
+        onScaleChange: (s: number | null) => void;
+        onUnitChange: (u: {
+          currency: string | null;
+          builtin: string | null;
+          orgUnitId: string | null;
+        }) => void;
+      }) => (
+        <button
+          type="button"
+          onClick={() => {
+            settings.onScaleChange(scale);
+            settings.onUnitChange({
+              currency: "USD",
+              builtin,
+              orgUnitId: null,
+            });
+          }}
+        >
+          Change number settings
+        </button>
+      );
+
+    it("shows decimal places and a unit, not a canonical format", async () => {
+      render(
+        <EditColumnDefinitionDialog
+          {...defaultProps}
+          columnDefinition={amount}
+        />
+      );
+      expect(
+        screen.getByRole("combobox", { name: "Decimal places" })
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByLabelText(/^Canonical Format/)
+      ).not.toBeInTheDocument();
+      await expectNoAxeViolations(await screen.findByRole("dialog"));
+    });
+
+    it("sends a unit change at once, with only the unit fields", async () => {
+      const onSubmit = jest.fn();
+      render(
+        <EditColumnDefinitionDialog
+          {...defaultProps}
+          columnDefinition={amount}
+          onSubmit={onSubmit}
+          renderNumberSettings={settingsButton(2, "sqft")}
+        />
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Change number settings" })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+      expect(onSubmit.mock.calls[0][0]).toEqual({
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+        unitOrgUnitId: null,
+      });
+    });
+
+    it("asks before a scale change, which re-checks stored values", async () => {
+      const onSubmit = jest.fn();
+      render(
+        <EditColumnDefinitionDialog
+          {...defaultProps}
+          columnDefinition={amount}
+          onSubmit={onSubmit}
+          renderNumberSettings={settingsButton(4, null)}
+        />
+      );
+      fireEvent.click(
+        screen.getByRole("button", { name: "Change number settings" })
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(
+        screen.getByText(/decimal\s+places will trigger/)
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Confirm & Save" }));
+      expect(onSubmit).toHaveBeenCalledWith({ scale: 4 });
+    });
+
+    it("sends nothing for an unchanged number column", () => {
+      const onSubmit = jest.fn();
+      const onClose = jest.fn();
+      render(
+        <EditColumnDefinitionDialog
+          {...defaultProps}
+          columnDefinition={amount}
+          onSubmit={onSubmit}
+          onClose={onClose}
+        />
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(onClose).toHaveBeenCalled();
+    });
+  });
 });

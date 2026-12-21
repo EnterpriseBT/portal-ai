@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 import Chip from "@mui/material/Chip";
 
@@ -16,6 +16,13 @@ import {
   type ActionGate,
   type DataTableColumn,
 } from "@portalai/core/ui";
+
+import { DataResult } from "./DataResult.component";
+import { DeleteUnitDialog } from "./DeleteUnitDialog.component";
+import { UnitDialog } from "./UnitDialog.component";
+import { sdk } from "../api/sdk";
+import { decideActionGate } from "../utils/action-gate.util";
+import { useCapabilities } from "../utils/use-capabilities.util";
 
 export interface UnitsTabUIProps {
   /** The organization's own units. */
@@ -153,5 +160,44 @@ export const UnitsTabUI: React.FC<UnitsTabUIProps> = ({
         <DataTable label="Units" columns={columns} rows={rows} />
       </Stack>
     </PageSection>
+  );
+};
+
+/** Settings → Units (#1349): the units, with their add, rename and delete
+ *  dialogs. Changes need `org.write`. */
+export const UnitsTab: React.FC = () => {
+  const { can } = useCapabilities();
+  const editGate = decideActionGate({ allowed: can("org.write") });
+  const listQuery = sdk.units.list({ limit: 200 });
+  const [editor, setEditor] = useState<{
+    open: boolean;
+    editing: OrgUnit | null;
+  }>({ open: false, editing: null });
+  const [deleting, setDeleting] = useState<OrgUnit | null>(null);
+
+  return (
+    <DataResult results={{ list: listQuery }} loadingMessage="Loading units…">
+      {({ list }) => (
+        <>
+          <UnitsTabUI
+            units={list.units}
+            editGate={editGate}
+            onAdd={() => setEditor({ open: true, editing: null })}
+            onEdit={(unit) => setEditor({ open: true, editing: unit })}
+            onDelete={setDeleting}
+          />
+          <UnitDialog
+            open={editor.open}
+            editing={editor.editing}
+            onClose={() => setEditor({ open: false, editing: null })}
+          />
+          <DeleteUnitDialog
+            open={deleting !== null}
+            unit={deleting}
+            onClose={() => setDeleting(null)}
+          />
+        </>
+      )}
+    </DataResult>
   );
 };

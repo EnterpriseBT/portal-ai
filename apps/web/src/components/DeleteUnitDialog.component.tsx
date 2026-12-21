@@ -1,6 +1,10 @@
 import React from "react";
 
-import type { UnitInUseDetails } from "@portalai/core/contracts";
+import {
+  UnitInUseDetailsSchema,
+  type UnitInUseDetails,
+} from "@portalai/core/contracts";
+import type { OrgUnit } from "@portalai/core/models";
 import {
   GatedButton,
   LinkList,
@@ -12,7 +16,14 @@ import {
 } from "@portalai/core/ui";
 
 import { FormAlert } from "./FormAlert.component";
-import type { ServerError } from "../utils/api.util";
+import { RouterLink } from "./RouterLink.component";
+import { sdk } from "../api/sdk";
+import { unitSaveKeys } from "../api/units.api";
+import {
+  toServerError,
+  type ApiError,
+  type ServerError,
+} from "../utils/api.util";
 
 export interface DeleteUnitDialogUIProps {
   open: boolean;
@@ -119,5 +130,54 @@ export const DeleteUnitDialogUI: React.FC<DeleteUnitDialogUIProps> = ({
         ) : null}
       </Stack>
     </Modal>
+  );
+};
+
+export interface DeleteUnitDialogProps {
+  open: boolean;
+  unit: OrgUnit | null;
+  onClose: () => void;
+}
+
+/** Deletes a unit (#1349); a refusal lists the columns that use it. */
+export const DeleteUnitDialog: React.FC<DeleteUnitDialogProps> = ({
+  open,
+  unit,
+  onClose,
+}) => {
+  const remove = sdk.units.remove();
+
+  const handleClose = () => {
+    remove.reset();
+    onClose();
+  };
+
+  const handleConfirm = () => {
+    if (!unit) return;
+    remove
+      .mutateAsync(
+        { id: unit.id },
+        { invalidate: unitSaveKeys(), toast: { success: "Unit deleted" } }
+      )
+      .then(handleClose, () => undefined);
+  };
+
+  const error = remove.error as ApiError | null;
+  const inUse =
+    error?.code === "UNIT_IN_USE"
+      ? (UnitInUseDetailsSchema.safeParse(error.details).data ?? null)
+      : null;
+
+  return (
+    <DeleteUnitDialogUI
+      open={open}
+      unitLabel={unit?.label ?? ""}
+      inUse={inUse}
+      isPending={remove.isPending}
+      serverError={toServerError(remove.error)}
+      linkComponent={RouterLink}
+      onConfirm={handleConfirm}
+      onClose={handleClose}
+    />
   );
 };

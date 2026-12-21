@@ -177,6 +177,8 @@ function toDataTableColumns(
         const formatted = Formatter.format(value, col.type, {
           canonicalFormat: col.canonicalFormat,
           zone: opts.zone,
+          // #1349: a number column's places and unit.
+          display: { scale: col.scale ?? null, unit: col.unit ?? null },
         });
         return <TruncatedCell text={formatted} />;
       },

@@ -29,6 +29,11 @@ import {
   validateRegex,
 } from "../utils/column-definition-form.util";
 import { blurUnlessDialogControl } from "../utils/dialog-blur.util";
+import {
+  NumberColumnSettingsUI,
+  type RenderNumberSettings,
+} from "./NumberColumnSettings.component";
+import { NO_UNIT, type UnitChoice } from "./UnitPicker.component";
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -41,6 +46,9 @@ interface ColumnDefinitionFormState {
   validationPattern: string;
   validationMessage: string;
   canonicalFormat: string;
+  /** #1349: a number column's decimal places and unit. */
+  scale: number | null;
+  unit: UnitChoice;
 }
 
 const CreateColumnDefinitionFormSchema = z.object({
@@ -61,6 +69,8 @@ const INITIAL_FORM: ColumnDefinitionFormState = {
   validationPattern: "",
   validationMessage: "",
   canonicalFormat: "",
+  scale: null,
+  unit: NO_UNIT,
 };
 
 function validateForm(form: ColumnDefinitionFormState): FormErrors {
@@ -85,11 +95,22 @@ export interface CreateColumnDefinitionDialogProps {
   onSubmit: (body: ColumnDefinitionCreateRequestBody) => void;
   isPending: boolean;
   serverError: ServerError | null;
+  /** #1349: renders a number column's settings; the page passes the wired
+   *  `NumberColumnSettings`. Without it, the pure UI shows only the built-in
+   *  units, with no way to add one. */
+  renderNumberSettings?: RenderNumberSettings;
 }
 
 export const CreateColumnDefinitionDialog: React.FC<
   CreateColumnDefinitionDialogProps
-> = ({ open, onClose, onSubmit, isPending, serverError }) => {
+> = ({
+  open,
+  onClose,
+  onSubmit,
+  isPending,
+  serverError,
+  renderNumberSettings,
+}) => {
   const [form, setForm] = useState<ColumnDefinitionFormState>(INITIAL_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -178,14 +199,31 @@ export const CreateColumnDefinitionDialog: React.FC<
       // is consumed by the map (#314). Seeded lat/lng columns carry it; a
       // manually-created column defaults to null.
       geoRole: null,
-      // #1349: decimal places and unit are set from the column's number
-      // settings once they're wired into this dialog.
-      scale: null,
-      unitCurrency: null,
-      unitBuiltin: null,
-      unitOrgUnitId: null,
+      // #1349: a number column's decimal places and unit; null otherwise.
+      ...(form.type === "number"
+        ? {
+            scale: form.scale,
+            unitCurrency: form.unit.currency,
+            unitBuiltin: form.unit.builtin,
+            unitOrgUnitId: form.unit.orgUnitId,
+          }
+        : {
+            scale: null,
+            unitCurrency: null,
+            unitBuiltin: null,
+            unitOrgUnitId: null,
+          }),
     };
     onSubmit(body);
+  };
+
+  const numberSettings = {
+    scale: form.scale,
+    unit: form.unit,
+    onScaleChange: (scale: number | null) => setForm((f) => ({ ...f, scale })),
+    onUnitChange: (unit: UnitChoice) => setForm((f) => ({ ...f, unit })),
+    scaleChanged: false,
+    disabled: isPending,
   };
 
   return (
@@ -316,19 +354,32 @@ export const CreateColumnDefinitionDialog: React.FC<
               : "Shown when the pattern doesn't match"
           }
         />
-        <Select
-          label="Canonical Format"
-          value={form.canonicalFormat}
-          onChange={(e) => handleChange("canonicalFormat", e.target.value)}
-          options={typeConfig.canonicalFormat.options}
-          fullWidth
-          disabled={!typeConfig.canonicalFormat.enabled}
-          helperText={
-            !typeConfig.canonicalFormat.enabled
-              ? "Not applicable for this column type"
-              : "Normalizes the stored value before saving"
-          }
-        />
+        {form.type === "number" &&
+          (renderNumberSettings ? (
+            renderNumberSettings(numberSettings)
+          ) : (
+            <NumberColumnSettingsUI
+              {...numberSettings}
+              orgUnits={[]}
+              addUnitGate={{ kind: "hide" }}
+              onAddUnit={() => undefined}
+            />
+          ))}
+        {form.type !== "number" && (
+          <Select
+            label="Canonical Format"
+            value={form.canonicalFormat}
+            onChange={(e) => handleChange("canonicalFormat", e.target.value)}
+            options={typeConfig.canonicalFormat.options}
+            fullWidth
+            disabled={!typeConfig.canonicalFormat.enabled}
+            helperText={
+              !typeConfig.canonicalFormat.enabled
+                ? "Not applicable for this column type"
+                : "Normalizes the stored value before saving"
+            }
+          />
+        )}
         <FormAlert serverError={serverError} />
       </Stack>
     </Modal>

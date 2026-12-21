@@ -3,8 +3,10 @@ import {
   datetimeFieldInstant,
   formatCalendarDate,
   formatInstantWithZone,
+  formatNumber,
   resolveDisplayZone,
   type DisplayZone,
+  type NumberDisplay,
 } from "@portalai/core/utils";
 
 /** A datetime formatted with no zone given is labelled UTC, never local. */
@@ -22,6 +24,9 @@ export interface BooleanFormatOptions {
 export interface FormatOptions {
   /** The zone a `datetime` shows in (#1407); labelled UTC when omitted. */
   zone?: DisplayZone;
+  /** A `number` column's decimal places and unit (#1349); without it the
+   *  value shows as stored, with the viewer's separators. */
+  display?: NumberDisplay;
   boolean?: BooleanFormatOptions;
 }
 
@@ -42,8 +47,9 @@ export class Formatter {
    * Null-safe entry point — returns a dash for null/undefined values,
    * otherwise delegates to the type-specific static method.
    *
-   * A `canonicalFormat` applies display formatting to numbers. It doesn't
-   * change how a date or datetime shows: there it governs parsing (#1407).
+   * A number shows by the app's one rule (#1349, `formatNumber`), with its
+   * column's `display`. A `canonicalFormat` never changes how a value shows:
+   * on a date or datetime it governs parsing (#1407).
    */
   static format(
     value: unknown,
@@ -51,7 +57,6 @@ export class Formatter {
     options?: FormatOptions & { canonicalFormat?: string | null }
   ): string {
     if (value == null) return "—";
-    const cf = options?.canonicalFormat;
     switch (type) {
       case "date":
         return Formatter.date(value);
@@ -60,8 +65,7 @@ export class Formatter {
       case "boolean":
         return Formatter.boolean(value, options?.boolean);
       case "number":
-        if (cf) return Formatter.numberWithFormat(value, cf);
-        return Formatter.number(value);
+        return Formatter.number(value, options?.display);
       default:
         return this.formatters[type](value);
     }
@@ -71,36 +75,14 @@ export class Formatter {
     return String(value);
   }
 
-  static number(value: unknown): string {
-    if (typeof value === "number") return value.toLocaleString();
-    const n = Number(value);
-    return isNaN(n) ? String(value) : n.toLocaleString();
-  }
-
-  /**
-   * Format a number using a canonical format pattern.
-   * Supports currency-style prefixes (e.g., `"$#,##0.00"`) and
-   * fixed-decimal patterns (e.g., `"#,##0.00"`).
-   */
-  static numberWithFormat(value: unknown, canonicalFormat: string): string {
-    const n = typeof value === "number" ? value : Number(value);
-    if (isNaN(n)) return String(value);
-
-    // Extract prefix (e.g., "$", "€") and decimal places from pattern
-    const prefixMatch = canonicalFormat.match(/^([^#0]*)/);
-    const prefix = prefixMatch?.[1] ?? "";
-    const decimalMatch = canonicalFormat.match(/\.([0#]+)$/);
-    const decimals = decimalMatch ? decimalMatch[1].length : undefined;
-
-    const formatted =
-      decimals !== undefined
-        ? n.toLocaleString(undefined, {
-            minimumFractionDigits: decimals,
-            maximumFractionDigits: decimals,
-          })
-        : n.toLocaleString();
-
-    return `${prefix}${formatted}`;
+  /** A stored number by the display rule; anything else as it came. */
+  static number(
+    value: unknown,
+    display: NumberDisplay = { scale: null, unit: null }
+  ): string {
+    return typeof value === "string" || typeof value === "number"
+      ? formatNumber(value, display)
+      : String(value);
   }
 
   static boolean(value: unknown, options?: BooleanFormatOptions): string {
@@ -168,7 +150,7 @@ export class Formatter {
     (value: unknown) => string
   > = {
     string: Formatter.string,
-    number: Formatter.number,
+    number: (value) => Formatter.number(value),
     boolean: Formatter.boolean,
     date: Formatter.date,
     datetime: Formatter.datetime,

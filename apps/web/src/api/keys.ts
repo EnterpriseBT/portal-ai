@@ -79,6 +79,11 @@ export const queryKeys = {
     root: ["billing"] as const,
     tiers: () => [...queryKeys.billing.root, "tiers"] as const,
   },
+  units: {
+    root: ["units"] as const,
+    list: (params?: object) =>
+      [...queryKeys.units.root, "list", params ?? {}] as const,
+  },
   periodSets: {
     root: ["periodSets"] as const,
     list: () => [...queryKeys.periodSets.root, "list"] as const,
