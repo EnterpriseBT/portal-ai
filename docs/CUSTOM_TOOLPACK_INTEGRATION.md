@@ -337,10 +337,12 @@ Portals AI resolves the dataset (a query handle the agent already has, or inline
 
 ```json
 { "tool": "sum_revenue", "input": { "column": "amount" },
-  "records": [ { "amount": 12.5 }, { "amount": 9.0 } ] }
+  "records": [ { "amount": "12.50" }, { "amount": "9.00" } ] }
 ```
 
 Compute over `records` and return your result inline (≤ 1 MB).
+
+**Numbers from a column arrive as exact decimal strings** (`"12.50"`), never as JSON numbers, so a value past 15 significant digits isn't rounded on the way to you. Parse them with a decimal library where exactness matters, or `Number(value)` where a float is fine. Each column's decimal places and unit (a currency, a named unit or both) belong to its column definition and aren't sent with the rows; a value the agent computed (a sum, a ratio) may arrive as a number or a string. Rows the agent passes inline arrive as it wrote them.
 
 ### `streaming` — pull-on-read (any N)
 

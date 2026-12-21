@@ -27,6 +27,48 @@ export interface TroubleshootingEntry {
 }
 
 export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
+  // #1349: number formats moved to the column.
+  {
+    symptom:
+      "A number field mapping says Set decimal places on the column instead",
+    cause:
+      "A number field mapping's format only says how the source writes numbers: eu for 1.234,56, or a separator pattern. Decimal places and currency are set on the column definition now, so they show the same wherever the column is used, and the currency and precision formats are gone. Mappings that used them were moved onto their column when this changed.",
+    fix: "Clear the mapping's format, or set it to how the source writes numbers. Then open the column definition and set its decimal places and unit; that needs permission to edit the column definition.",
+    related: [
+      { surface: "glossary", title: "Decimal Places" },
+      { surface: "glossary", title: "Unit" },
+    ],
+    aliases: [
+      "currency format",
+      "precision format",
+      "precision:2",
+      "number format rejected",
+    ],
+  },
+  {
+    symptom: "A total or chart shows no unit",
+    cause:
+      "A value the assistant calculates, such as a sum, an average or a ratio, isn't read straight from a column, so it has no unit of its own. The platform never guesses one, because a calculation can change it (dollars divided by square feet) or mix columns with different units.",
+    fix: "Values read straight from a column keep its unit and decimal places. For a calculated one, ask the assistant to name the unit in its answer or the chart's labels. If it adds up columns with different units, convert them into one first.",
+    related: [
+      { surface: "glossary", title: "Unit" },
+      { surface: "faq", title: "My data mixes currencies. How do I total it?" },
+    ],
+    aliases: [
+      "missing currency",
+      "no dollar sign",
+      "unit missing",
+      "sum has no currency",
+    ],
+  },
+  {
+    symptom: "A number has more than 28 digits before the decimal point",
+    cause:
+      "Numbers are stored exactly, with up to 28 digits before the point and up to 12 after. A bigger value can't be stored exactly, so the record saves it as invalid rather than rounding it.",
+    fix: "Check the source value: a number that long is usually an identifier, such as an account or barcode number, read as a number. Map it to a text column instead, or correct the value at its source and sync or import again.",
+    related: [{ surface: "glossary", title: "Decimal Places" }],
+    aliases: ["number too large", "number too big", "too many digits"],
+  },
   // #1407: the viewer's zone vs the organization's.
   {
     symptom: "A time looks wrong",

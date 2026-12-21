@@ -112,6 +112,43 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       'A "price" column uses the number type; a "tags" column uses the array type; a "boundary" column uses the geometry type.',
     relatedTerms: ["Column Definition", "Validation Pattern", "Geometry"],
   },
+  // #1349: a number column's decimal places and unit.
+  {
+    term: "Decimal Places",
+    category: GlossaryCategory.DataModeling,
+    definition:
+      "How many digits after the point a number column keeps, from 0 to 12, or exact as given when unset. Values are stored exactly, never through a rounded floating-point number, with up to 28 digits before the point. A value with more places than the column keeps is rounded to the nearest, and a tie goes to the even digit. Changing a column's decimal places re-checks its stored values from their source and rounds them to the new places; that needs permission to edit the column definition.",
+    example:
+      "With 2 decimal places, 2.345 is stored as 2.34 and 2.355 as 2.36, so ties don't all round up and push a total upward.",
+    relatedTerms: ["Unit", "Column Definition", "Data Types"],
+    aliases: [
+      "scale",
+      "precision",
+      "rounding",
+      "decimals",
+      "round half even",
+      "banker's rounding",
+    ],
+  },
+  {
+    term: "Unit",
+    category: GlossaryCategory.DataModeling,
+    definition:
+      "What a number column's values count: a currency, such as US dollars; a named unit, such as square feet; or a currency per named unit, such as US dollars per square foot. It shows wherever the values appear, in records, tables, charts and the assistant's answers. A unit is a label: nothing is converted, and a column has one unit, so data that mixes currencies or units needs cleaning into one per column. Built-in units and every currency are always available. Your organization's own units are in Settings → Units, where anyone with permission to change organization settings adds, renames or deletes them; a unit a column uses can't be deleted. A value the assistant calculates, such as a total or a ratio, shows a unit only when it's read straight from a column, because the platform never guesses one.",
+    example:
+      "An asking rent column with the unit USD / sq ft shows 32.5 as $32.50 / sq ft. Changing its unit to EUR / sq ft shows the same 32.5 as €32.50 / sq ft: the value isn't converted.",
+    relatedTerms: ["Decimal Places", "Column Definition"],
+    aliases: [
+      "currency",
+      "set a currency",
+      "units",
+      "unit of measure",
+      "measurement unit",
+      "dollars",
+      "square feet",
+      "money",
+    ],
+  },
   {
     term: "Geometry",
     category: GlossaryCategory.DataModeling,
