@@ -5,6 +5,7 @@ import type {
 import type { PeriodSetDefinition } from "@portalai/core/models";
 import {
   BUILTIN_PERIOD_SETS,
+  formatCalendarDate,
   generatePeriods,
   isYearSet,
   type FiscalYearContext,
@@ -38,12 +39,6 @@ export const WEEKDAY_LABELS = [
   "Saturday",
 ];
 
-/** "8 Jan 2025" from "2025-01-08", without time zones. */
-export function formatPeriodDate(iso: string): string {
-  const [y, m, d] = iso.split("-").map(Number);
-  return `${d} ${MONTH_LABELS[m - 1].slice(0, 3)} ${y}`;
-}
-
 /** One line saying how a set divides time. */
 export function describePeriodSet(def: PeriodSetDefinition): string {
   if (def.kind === "listed") {
@@ -58,8 +53,10 @@ export function describePeriodSet(def: PeriodSetDefinition): string {
         : weeks
           ? `Every ${weeks} weeks`
           : `Every ${def.lengthDays} days`;
-    const until = def.endDate ? ` until ${formatPeriodDate(def.endDate)}` : "";
-    return `${every} from ${formatPeriodDate(def.startDate)}${until}`;
+    const until = def.endDate
+      ? ` until ${formatCalendarDate(def.endDate)}`
+      : "";
+    return `${every} from ${formatCalendarDate(def.startDate)}${until}`;
   }
   if (def.unit === "months") {
     const size =

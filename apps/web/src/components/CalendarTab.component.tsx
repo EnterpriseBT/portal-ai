@@ -7,6 +7,7 @@ import type {
   PeriodSetSummary,
 } from "@portalai/core/contracts";
 import {
+  CalendarDateText,
   DataTable,
   GatedButton,
   GatedIconButton,
@@ -19,7 +20,7 @@ import {
 } from "@portalai/core/ui";
 
 import type { PeriodSetDefinition } from "@portalai/core/models";
-import { BUILTIN_PERIOD_SETS } from "@portalai/core/utils";
+import { BUILTIN_PERIOD_SETS, type DisplayZone } from "@portalai/core/utils";
 
 import { DataResult } from "./DataResult.component";
 import { DeletePeriodSetDialog } from "./DeletePeriodSetDialog.component";
@@ -34,6 +35,7 @@ import { periodSetSaveKeys } from "../api/period-sets.api";
 import { decideActionGate } from "../utils/action-gate.util";
 import { toServerError } from "../utils/api.util";
 import { useCapabilities } from "../utils/use-capabilities.util";
+import { useOrgTimeZone } from "../utils/time-zone.util";
 import type { ServerError } from "../utils/api.util";
 import {
   BUILTIN_DESCRIPTIONS,
@@ -76,6 +78,10 @@ export interface CalendarTabUIProps {
   onDelete: (set: PeriodSetSummary) => void;
   /** Anyone who can see the tab can view a set's periods. */
   onViewPeriods: (set: PeriodSetRef) => void;
+  /** The organization's zone, which every period and "today" follow (#1407). */
+  zone: DisplayZone;
+  /** Today in `zone`, as `YYYY-MM-DD`. */
+  today: string;
 }
 
 const VIEW_GATE: ActionGate = { kind: "allow" };
@@ -97,6 +103,8 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
   onEdit,
   onDelete,
   onViewPeriods,
+  zone,
+  today,
 }) => {
   const { choices, followerCount } = fiscalYearChoices(
     periodSets,
@@ -203,6 +211,11 @@ export const CalendarTabUI: React.FC<CalendarTabUIProps> = ({
 
   return (
     <Stack spacing={3}>
+      <Typography variant="body2" color="text.secondary">
+        Today in {zone.fallback ? "UTC" : zone.timeZone}:{" "}
+        <CalendarDateText value={today} />. Periods follow the
+        organization&rsquo;s time zone.
+      </Typography>
       <PageSection title="Fiscal year">
         <FiscalYearMarkerUI
           value={fiscalYearKey}
@@ -251,7 +264,10 @@ export const CalendarTab: React.FC = () => {
   const { can } = useCapabilities();
   const editGate = decideActionGate({ allowed: can("org.write") });
   const listQuery = sdk.periodSets.list();
+  // #1407: null until the organization loads; the tab shows its loading
+  // state until then rather than a day in the wrong zone.
   const organization = sdk.organizations.current();
+  const zone = useOrgTimeZone();
   const mark = sdk.periodSets.update();
 
   const [editor, setEditor] = useState<{
@@ -261,7 +277,7 @@ export const CalendarTab: React.FC = () => {
   const [deleting, setDeleting] = useState<PeriodSetSummary | null>(null);
   const [viewing, setViewing] = useState<PeriodSetRef | null>(null);
   const [proposedKey, setProposedKey] = useState<string | null>(null);
-  const today = orgToday(organization.data?.organization.timezone ?? "UTC");
+  const today = zone ? orgToday(zone.timeZone) : null;
 
   const propose = (key: string | null) => {
     mark.reset();
@@ -270,10 +286,12 @@ export const CalendarTab: React.FC = () => {
 
   return (
     <DataResult
-      results={{ list: listQuery }}
+      results={{ list: listQuery, organization }}
       loadingMessage="Loading the calendar…"
     >
       {({ list }) => {
+        // Loaded with the organization; this only narrows the type.
+        if (!zone || !today) return null;
         const handleMark = (key: string) => {
           // The calendar year is no set: choosing it unmarks the marked one.
           const target =
@@ -349,6 +367,8 @@ export const CalendarTab: React.FC = () => {
               onEdit={(set) => setEditor({ open: true, editing: set })}
               onDelete={setDeleting}
               onViewPeriods={setViewing}
+              zone={zone}
+              today={today}
             />
             <PeriodSetEditorDialog
               open={editor.open}

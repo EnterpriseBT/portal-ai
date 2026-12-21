@@ -237,3 +237,73 @@ describe("SettingsView — Rename organization (#907)", () => {
     expect(renameField()).toHaveValue("Acme Corp");
   });
 });
+
+describe("SettingsView — Organization time zone (#1407)", () => {
+  const zoneField = () => screen.getByRole("combobox", { name: /time zone/i });
+
+  it("shows the saved zone with its offset", async () => {
+    await openOrganizationTab();
+    expect(screen.getByText("UTC (GMT+00:00)")).toBeInTheDocument();
+  });
+
+  it("names an unrecognised saved zone as the UTC fallback", async () => {
+    mockCurrent.mockReturnValue(
+      loaded({
+        ...orgData,
+        organization: { ...orgData.organization, timezone: "Mars/Olympus" },
+      })
+    );
+    await openOrganizationTab();
+    expect(
+      screen.getByText("UTC (fallback: the saved zone isn't recognised)")
+    ).toBeInTheDocument();
+  });
+
+  it("shows Change to a caller with org.write", async () => {
+    await openOrganizationTab();
+    expect(
+      screen.getByRole("button", { name: "Change time zone" })
+    ).toBeInTheDocument();
+  });
+
+  it("hides Change from a caller without org.write", async () => {
+    mockCurrent.mockReturnValue(
+      loaded({ ...orgData, roles: ["member"], capabilities: memberCaps })
+    );
+    await openOrganizationTab();
+    expect(screen.getByText("UTC (GMT+00:00)")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Change time zone" })
+    ).toBeNull();
+  });
+
+  it("submits the picked zone with a toast, refreshes the org and closes", async () => {
+    await openOrganizationTab();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Change time zone" })
+    );
+    await waitFor(() => expect(zoneField()).toHaveFocus());
+    await userEvent.clear(zoneField());
+    await userEvent.type(zoneField(), "America/New_York");
+    await userEvent.click(
+      await screen.findByRole("option", { name: /^America\/New_York \(/ })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() =>
+      expect(mockMutate).toHaveBeenCalledWith(
+        { timezone: "America/New_York" },
+        expect.objectContaining({
+          toast: { success: "Time zone changed to America/New_York." },
+          invalidate: [queryKeys.organizations.root, queryKeys.auditLog.root],
+          onSuccess: expect.any(Function),
+        })
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Change time zone", { selector: "h2" })
+      ).toBeNull()
+    );
+  });
+});

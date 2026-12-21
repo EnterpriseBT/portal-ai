@@ -38,7 +38,7 @@ describe("PeriodSetPeriodsDialogUI (#1350)", () => {
       name: "Quarters periods in 2025",
     });
     const q1 = within(table).getByText("FY2026 Q1").closest("tr")!;
-    expect(q1).toHaveTextContent("1 Feb 2025");
+    expect(q1).toHaveTextContent("01 Feb 2025");
     expect(q1).toHaveTextContent("30 Apr 2025");
     expect(q1).toHaveTextContent("3 months");
     expect(within(q1).queryByText("Current")).toBeNull();
