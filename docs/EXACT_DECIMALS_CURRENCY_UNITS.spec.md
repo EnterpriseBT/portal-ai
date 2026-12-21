@@ -238,18 +238,20 @@ The PATCH already runs under `withUnlocked` on the column definition, which cove
   - **Source:** a result column whose row description names a source relation (`columns[i].table`, `columns[i].number`) that is one of the session's entity temp views resolves to that view column's field mapping. It then carries its definition's resolved `unit` and `scale` in the handle schema: `{ name, type, unit: string | null, scale: number | null }`.
   - **Everything else** has `unit: null`.
   - **Verified (slice 8 spike):** postgres.js reports the temp view's OID and attnum for a projected view column, and 0 for a computed one. `describeResultColumns` (`portal-sql.service.ts`) joins them through `pg_attribute`/`pg_class` to `_meta_columns` in a savepoint, in the query's own session, and also names each column's type with `format_type`.
-  - **Inline results** carry `columnUnits: { <column>: <unit label> }`, only when some column has a unit, so a result without units costs no extra tokens.
+  - **Inline results** carry `numberColumns: { <column>: { unit, scale, currency? } }` for every number column (a computed one with `unit: null`), only when the result has one, so a result without numbers costs no extra tokens. The handle schema carries `currency` beside `unit` only when set; `_meta_columns` projects `unit_currency` for it. A display is built from the label and currency by core's `resultColumnDisplay` (the named part is what follows `"<currency> / "`).
 - **Rows** carry numeric values as strings, as today.
 
 ### Tools
 
-- **Compute inputs** (`tools/compute-input.util.ts`): one `toFiniteNumber(value: unknown): number | null` converts decimal strings for statistical tools (`analytics.service.ts`, `portfolio-metrics.tool.ts`, `var-cvar.tool.ts`). They compute in floats, as before; their outputs carry no unit.
+- **Compute inputs:** no change. The statistical tools already read every value through `Number()` (`AnalyticsService.extractNumericColumn` and the streaming folds), which takes a decimal string. They compute in floats, as before; their outputs carry no unit. (Verified in slice 9; the planned `toFiniteNumber` had no job.)
 - **`visualize_d3`:**
   - `CodegenSchemaColumn` gains `unit: string | null; scale: number | null`, taken from the handle schema.
-  - `inferType` returns `"number"` for a column whose schema type is `numeric`.
-  - The sandbox API gains `api.format(columnName, value): string`, backed by `formatNumber`.
+  - A handle column of a number type (`numeric`, `integer`, `bigint`, …), or an inline result's `numberColumns` entry, reaches the codegen as `number`, with its unit and places printed beside it. The block carries `numberColumns` inline.
+  - The sandbox hands a number column's values to the program as JS numbers (a chart computes in floats).
+  - The sandbox API gains `api.format(columnName, value): string`: the `formatNumber` rule re-stated in the frame (it can't import core), held to `formatNumber` by a parity test (`sandbox-format.test.ts`). A computed float shows at most 6 places when its column names none.
+  - `validateProgram` checks syntax and colours only, so `api.format` needs no allowlist.
   - The codegen prompt's example formats the value axis with `api.format`.
-- **`DataTableBlock`** (`packages/core/src/ui/DataTableBlock.tsx:432`) renders a cell whose column schema type is `numeric` through `NumberText`, with that column's `unit`/`scale`.
+- **`DataTableBlock`** (`packages/core/src/ui/DataTableBlock.tsx`) takes `numberDisplays` (core `resultNumberDisplays`, from a handle schema or `numberColumns`) and renders a cell of such a column through `NumberText`. Only a column read from an entity's number column (one with a unit or places) is formatted: a computed one (a sum, `EXTRACT(YEAR …)`) shows as returned, so a year never reads "2,024". `TableWidget` passes it for in-turn, refreshed and persisted tables; inline content and the refresh endpoint's inline response carry `numberColumns`.
 
 ### Mapping recommender (decided 2026-12-21)
 

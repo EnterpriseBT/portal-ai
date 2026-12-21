@@ -41,7 +41,7 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   description =
     "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. " +
     CAPPED_RESULT_RULE +
-    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `columnUnits`); computed ones don't." +
+    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't." +
     " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
 
   get schema() {

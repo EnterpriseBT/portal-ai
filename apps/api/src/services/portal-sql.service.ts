@@ -137,6 +137,8 @@ export interface ResultColumnMeta {
   type: string;
   unit: string | null;
   scale: number | null;
+  /** The unit's currency, when it is or includes one. */
+  currency: string | null;
 }
 
 /** Short names for the types `format_type` spells out. */
@@ -164,6 +166,7 @@ async function describeResultColumns(
     type: "unknown",
     unit: null,
     scale: null,
+    currency: null,
   }));
   if (fields.length === 0) return [];
   const int = (n: number | undefined) =>
@@ -178,7 +181,7 @@ async function describeResultColumns(
     const described = (await tx.transaction(async (sp) =>
       sp.execute(
         sql.raw(
-          `SELECT r.i, format_type(r.typ, NULL) AS "type", m."scale", m."unit"\n` +
+          `SELECT r.i, format_type(r.typ, NULL) AS "type", m."scale", m."unit", m."unit_currency"\n` +
             `FROM (VALUES ${values}) r(i, typ, rel, num)\n` +
             `  LEFT JOIN pg_attribute a ON a.attrelid = r.rel AND a.attnum = r.num AND r.num > 0\n` +
             `  LEFT JOIN pg_class c ON c.oid = a.attrelid\n` +
@@ -192,6 +195,7 @@ async function describeResultColumns(
       type: string | null;
       scale: number | null;
       unit: string | null;
+      unit_currency: string | null;
     }>;
     return fields.map((f, i) => {
       const d = described.find((row) => Number(row.i) === i);
@@ -201,6 +205,7 @@ async function describeResultColumns(
         type: TYPE_ALIASES[type] ?? type,
         unit: d?.unit ?? null,
         scale: d?.scale ?? null,
+        currency: d?.unit_currency ?? null,
       };
     });
   } catch {
@@ -1980,6 +1985,7 @@ export class PortalSqlServiceImpl {
         // it. Units are labels: nothing here converts a value.
         `    cd."scale" AS "scale",\n` +
         `    ${META_UNIT_LABEL_SQL} AS "unit",\n` +
+        `    cd."unit_currency" AS "unit_currency",\n` +
         `    fm."ref_entity_key" AS "ref_entity_key",\n` +
         `    fm."ref_normalized_key" AS "ref_normalized_key"\n` +
         `  FROM "granted" g\n` +

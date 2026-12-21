@@ -14,6 +14,8 @@ import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import { visuallyHidden } from "./visually-hidden.js";
 import { DateTimeText } from "./DateTimeText.js";
+import { NumberText } from "./NumberText.js";
+import type { NumberDisplay } from "../utils/number-display.util.js";
 import {
   isOffsetInstantString,
   columnZoneLabel,
@@ -130,6 +132,10 @@ export interface DataTableBlockProps {
    *  instants with an offset shows them in it, its header naming the zone.
    *  Any other cell shows as returned. */
   zone?: DisplayZone;
+  /** #1349: the displays of columns read from an entity's number column
+   *  (`resultNumberDisplays`). A cell in one shows its value with the
+   *  column's unit and decimal places; any other cell shows as returned. */
+  numberDisplays?: Readonly<Record<string, NumberDisplay>>;
 }
 
 export const DataTableBlock: React.FC<DataTableBlockProps> = ({
@@ -138,6 +144,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   rows,
   paging,
   zone,
+  numberDisplays,
 }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
@@ -436,6 +443,13 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
                       />
                     ) : row[col] == null ? (
                       ""
+                    ) : numberDisplays?.[col] &&
+                      (typeof row[col] === "string" ||
+                        typeof row[col] === "number") ? (
+                      <NumberText
+                        value={row[col] as string | number}
+                        display={numberDisplays[col]}
+                      />
                     ) : (
                       String(row[col])
                     )}

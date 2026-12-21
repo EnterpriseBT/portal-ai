@@ -329,15 +329,17 @@ export class PortalSqlHandleService {
           type: string;
           unit: string | null;
           scale: number | null;
+          currency: string | null;
         }>;
       }
     ).columnMeta;
     const schema = columnMeta
-      ? columnMeta.map(({ name, type, unit, scale }) => ({
+      ? columnMeta.map(({ name, type, unit, scale, currency }) => ({
           name,
           type,
           unit,
           scale,
+          ...(currency ? { currency } : {}),
         }))
       : firstRow
         ? Object.keys(firstRow).map((name) => ({

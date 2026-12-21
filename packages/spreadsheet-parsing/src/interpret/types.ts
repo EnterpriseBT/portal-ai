@@ -149,6 +149,10 @@ export interface ColumnDefinitionCatalogEntry {
   normalizedKey?: string;
   description?: string;
   type?: string;
+  /** #1349: the definition's resolved unit label (e.g. "USD / sq ft"). */
+  unit?: string | null;
+  /** #1349: the definition's decimal places. */
+  scale?: number | null;
 }
 
 export interface LlmUsage {

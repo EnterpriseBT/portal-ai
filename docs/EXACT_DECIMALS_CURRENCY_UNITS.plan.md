@@ -303,6 +303,8 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 
 **Risk:** the sandbox's `validateProgram` rejects calls it doesn't recognise, so add `api.format` to its allowlist in the same slice.
 
+**As built:** no `toFiniteNumber` (the compute tools already take decimal strings through `Number()`); `validateProgram` has no call allowlist. Inline results carry `numberColumns`, which the table and chart widgets read alongside a handle's schema; the frame's `api.format` is held to `formatNumber` by a parity test.
+
 ---
 
 ## Slice 10 — Wire the signed-off UI

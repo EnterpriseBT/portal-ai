@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { D3SandboxTheme } from "./sandbox-theme.util";
+import type { NumberDisplay } from "@portalai/core/utils";
 
 /**
  * Parent-side of the sandbox postMessage protocol (#268). The in-frame
@@ -72,9 +73,17 @@ export type SandboxOutMessage = z.infer<typeof SandboxOutMessageSchema>;
 
 // ── Bridge surface ───────────────────────────────────────────────────
 
+/** #1349: the numeric columns the frame hands to the program as numbers,
+ *  and each unit column's display for `api.format`. */
+export interface SandboxNumbers {
+  columns: string[];
+  displays: Record<string, NumberDisplay>;
+}
+
 export interface SandboxBridgeInit {
   program: string;
   params?: Record<string, unknown>;
+  numbers?: SandboxNumbers;
   theme: D3SandboxTheme;
   size: { width: number; height: number };
 }
@@ -156,6 +165,7 @@ export function createSandboxBridge(
         type: "init",
         program: init.program,
         params: init.params ?? {},
+        numbers: init.numbers ?? { columns: [], displays: {} },
         theme: init.theme,
         size: init.size,
       });

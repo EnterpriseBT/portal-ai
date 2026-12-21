@@ -77,3 +77,56 @@ export function formatNumber(
     ? `${number} / ${named.suffix}`
     : joinSuffix(number, named.suffix);
 }
+
+/** A SQL result column's unit, as `sql_query` reports it (#1349). */
+export interface ResultColumnUnit {
+  unit?: string | null;
+  scale?: number | null;
+  currency?: string | null;
+}
+
+/**
+ * The display of a SQL result column from its reported unit label and
+ * currency. The label is built from them ("USD", "sq ft", "USD / sq ft"), so
+ * the named part is what follows the currency, exactly.
+ */
+export function resultColumnDisplay(column: ResultColumnUnit): NumberDisplay {
+  const scale = column.scale ?? null;
+  const label = column.unit ?? null;
+  if (!label) return { scale, unit: null };
+  const currency = column.currency ?? null;
+  const suffix = !currency
+    ? label
+    : label.startsWith(`${currency} / `)
+      ? label.slice(currency.length + 3)
+      : null;
+  return {
+    scale,
+    unit: {
+      currency,
+      named: suffix ? { key: suffix, label: suffix, suffix } : null,
+      label,
+    },
+  };
+}
+
+/**
+ * The displays of a result's columns taken from an entity's number column:
+ * those with a unit or decimal places. A computed column (a sum, a year) has
+ * neither and shows as returned.
+ */
+export function resultNumberDisplays(source: {
+  schema?: ReadonlyArray<{ name: string } & ResultColumnUnit>;
+  numberColumns?: Readonly<Record<string, ResultColumnUnit>>;
+}): Record<string, NumberDisplay> {
+  const entries: Array<[string, ResultColumnUnit]> = source.schema
+    ? source.schema.map((c) => [c.name, c])
+    : Object.entries(source.numberColumns ?? {});
+  return Object.fromEntries(
+    entries
+      .filter(
+        ([, c]) => (c.unit ?? null) !== null || (c.scale ?? null) !== null
+      )
+      .map(([name, c]) => [name, resultColumnDisplay(c)])
+  );
+}

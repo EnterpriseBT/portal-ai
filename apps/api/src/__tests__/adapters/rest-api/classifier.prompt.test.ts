@@ -58,6 +58,46 @@ describe("buildApiClassifierPrompt", () => {
     expect(prompt).toContain('type: "string"');
   });
 
+  it("prints an entry's unit and scale when set, with the unit-preference line (#1349)", () => {
+    const prompt = buildApiClassifierPrompt({
+      candidates: [
+        { sourceField: "price_usd", inferredType: "number", samples: [12.5] },
+      ],
+      catalog: [
+        {
+          id: "cd-price",
+          label: "Price",
+          normalizedKey: "price",
+          type: "number",
+          unit: "USD",
+          scale: 2,
+        },
+      ],
+    });
+    expect(prompt).toContain('  type: "number"\n  unit: "USD"\n  scale: 2');
+    expect(prompt).toContain(
+      "When a field name or sample values name a unit or currency, prefer a definition with that unit."
+    );
+  });
+
+  it("prints no unit, scale or unit-preference line when no entry has a unit (#1349)", () => {
+    const prompt = buildApiClassifierPrompt({
+      candidates: [{ sourceField: "x", inferredType: "number", samples: [1] }],
+      catalog: [
+        {
+          id: "cd-n",
+          label: "N",
+          normalizedKey: "n",
+          type: "number",
+          unit: null,
+          scale: null,
+        },
+      ],
+    });
+    expect(prompt).not.toContain("unit");
+    expect(prompt).not.toContain("scale");
+  });
+
   it("sorts catalog entries by normalizedKey (then label) for stable output", () => {
     const prompt = buildApiClassifierPrompt({
       candidates: [],

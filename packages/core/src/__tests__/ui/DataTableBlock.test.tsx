@@ -774,3 +774,29 @@ describe("DataTableBlock announces the applied search (#1305)", () => {
     expect(screen.queryByText("No rows match your search.")).toBeNull();
   });
 });
+
+describe("DataTableBlock number columns (#1349)", () => {
+  it("shows a unit column's cells with its unit and places, and other cells as returned", async () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Leases"
+        columns={["name", "rent", "total"]}
+        rows={[{ name: "a", rent: "12.5", total: "15000.00" }]}
+        numberDisplays={{
+          rent: {
+            scale: 2,
+            unit: {
+              currency: "USD",
+              named: { key: "sq ft", label: "sq ft", suffix: "sq ft" },
+              label: "USD / sq ft",
+            },
+          },
+        }}
+      />
+    );
+    const cells = screen.getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent(/\$12\.50 \/ sq ft/);
+    expect(cells[2]).toHaveTextContent("15000.00");
+    await expectNoAxeViolations(container);
+  });
+});

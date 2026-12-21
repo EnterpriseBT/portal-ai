@@ -93,6 +93,27 @@ describe("createSandboxBridge — init handshake", () => {
     bridge.dispose();
   });
 
+  it("passes the numbers in init, and none when not given (#1349)", () => {
+    const numbers = { columns: ["rent"], displays: {} };
+    const withNumbers = makeIframe();
+    const a = createSandboxBridge(
+      withNumbers.iframe,
+      { ...INIT, numbers },
+      makeCallbacks()
+    );
+    frameMessage(withNumbers.iframe, READY);
+    expect(withNumbers.posted()[0]).toMatchObject({ numbers });
+    a.dispose();
+
+    const without = makeIframe();
+    const b = createSandboxBridge(without.iframe, INIT, makeCallbacks());
+    frameMessage(without.iframe, READY);
+    expect(without.posted()[0]).toMatchObject({
+      numbers: { columns: [], displays: {} },
+    });
+    b.dispose();
+  });
+
   it("ignores a ready message from a different source", () => {
     const { iframe, posted } = makeIframe();
     const bridge = createSandboxBridge(iframe, INIT, makeCallbacks());

@@ -227,3 +227,27 @@ describe("VISUALIZE_D3_CODEGEN_SYSTEM interactivity (#1320)", () => {
     expect(D3_LEGEND_TOGGLE_SNIPPET).toContain("aria-disabled");
   });
 });
+
+describe("number formatting in charts (#1349)", () => {
+  it("offers api.format and the example uses it for its axis and labels", () => {
+    expect(VISUALIZE_D3_CODEGEN_SYSTEM).toMatch(/api\.format\(column, value\)/);
+    expect(D3_EXAMPLE_PROGRAM).toContain(
+      'tickFormat(v => api.format("value", v))'
+    );
+    expect(D3_EXAMPLE_PROGRAM).toContain('api.format("value", d.value)');
+    expect(validateProgram(D3_EXAMPLE_PROGRAM)).toEqual({ ok: true });
+  });
+
+  it("names a column's unit and decimal places, and nothing for one without", () => {
+    const p = buildCodegenPrompt({
+      instruction: "x",
+      schema: [
+        { name: "rent", type: "number", unit: "USD / sq ft", scale: 2 },
+        { name: "n", type: "number", unit: null, scale: null },
+      ],
+      samplePeek: [],
+    });
+    expect(p).toContain("  - rent (number, USD / sq ft, 2 decimal places)");
+    expect(p).toContain("  - n (number)\n");
+  });
+});

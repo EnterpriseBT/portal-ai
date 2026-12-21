@@ -41,6 +41,8 @@ import {
 import { scopeEntityGroupsToEntities } from "../utils/entity-group-scope.util.js";
 import { PortalSqlHandleService } from "./portal-sql-handle.service.js";
 import type { PortalSqlResponse } from "./portal-sql-response.util.js";
+import { numberColumnsOf } from "./portal-sql-response.util.js";
+import type { ResultNumberColumns } from "@portalai/core/contracts";
 
 const logger = createLogger({ module: "analytics-service" });
 
@@ -489,22 +491,18 @@ export class AnalyticsService {
     rowCap?: number;
     cellCap?: number;
     payloadCap?: number;
-  }): Promise<PortalSqlResponse & { columnUnits?: Record<string, string> }> {
+  }): Promise<PortalSqlResponse & { numberColumns?: ResultNumberColumns }> {
     logger.info(
       { stationId: params.stationId, sql: params.sql },
       "Executing portal sql_query against Postgres"
     );
     const { columnMeta, ...result } =
       await PortalSqlService.runSqlQuery(params);
-    // #1349: an inline result names the unit of each column projected from
-    // an entity's number column, and nothing when none has one.
-    const columnUnits = Object.fromEntries(
-      (columnMeta ?? [])
-        .filter((c) => c.unit !== null)
-        .map((c) => [c.name, c.unit as string])
-    );
-    return Object.keys(columnUnits).length > 0
-      ? { ...(result as PortalSqlResponse), columnUnits }
+    // #1349: an inline result names its number columns, with the unit and
+    // scale of one projected straight from an entity's number column.
+    const numberColumns = numberColumnsOf(columnMeta);
+    return numberColumns
+      ? { ...(result as PortalSqlResponse), numberColumns }
       : (result as PortalSqlResponse);
   }
 

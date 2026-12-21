@@ -1,6 +1,10 @@
 import { describe, it, expect } from "@jest/globals";
 
-import { formatNumber } from "../../utils/number-display.util.js";
+import {
+  formatNumber,
+  resultColumnDisplay,
+  resultNumberDisplays,
+} from "../../utils/number-display.util.js";
 import type { ResolvedUnit } from "../../models/unit.model.js";
 
 // #1349: the number display rule. Expected strings are written by hand.
@@ -102,5 +106,57 @@ describe("formatNumber", () => {
 
   it("shows a value that isn't a number as it came", () => {
     expect(formatNumber("n/a", { scale: 2, unit: usd }, "en-US")).toBe("n/a");
+  });
+});
+
+describe("resultColumnDisplay / resultNumberDisplays (#1349)", () => {
+  it("rebuilds a rate, a currency and a named unit from label and currency", () => {
+    expect(
+      resultColumnDisplay({ unit: "USD / sq ft", scale: 2, currency: "USD" })
+    ).toEqual({
+      scale: 2,
+      unit: {
+        currency: "USD",
+        named: { key: "sq ft", label: "sq ft", suffix: "sq ft" },
+        label: "USD / sq ft",
+      },
+    });
+    expect(
+      resultColumnDisplay({ unit: "EUR", scale: 2, currency: "EUR" })
+    ).toEqual({
+      scale: 2,
+      unit: { currency: "EUR", named: null, label: "EUR" },
+    });
+    // An org unit whose suffix looks like a code is still a named unit.
+    expect(resultColumnDisplay({ unit: "BTU", scale: null })).toEqual({
+      scale: null,
+      unit: {
+        currency: null,
+        named: { key: "BTU", label: "BTU", suffix: "BTU" },
+        label: "BTU",
+      },
+    });
+  });
+
+  it("keeps only columns with a unit or places, from a schema or numberColumns", () => {
+    const schema = [
+      { name: "rent", unit: "USD", scale: 2, currency: "USD" },
+      { name: "total", unit: null, scale: null },
+      { name: "area", unit: null, scale: 0 },
+    ];
+    expect(Object.keys(resultNumberDisplays({ schema }))).toEqual([
+      "rent",
+      "area",
+    ]);
+    expect(
+      Object.keys(
+        resultNumberDisplays({
+          numberColumns: {
+            n: { unit: null, scale: null },
+            fee: { unit: "EUR", scale: 2, currency: "EUR" },
+          },
+        })
+      )
+    ).toEqual(["fee"]);
   });
 });

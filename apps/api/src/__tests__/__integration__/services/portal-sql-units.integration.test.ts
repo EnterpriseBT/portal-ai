@@ -275,10 +275,28 @@ describe("sql_query units (#1349)", () => {
       `SELECT c_name, c_rent, c_area AS footage, c_rent * c_area AS total FROM leases_view ORDER BY c_name`
     );
     expect(res.columnMeta).toEqual([
-      { name: "c_name", type: "text", unit: null, scale: null },
-      { name: "c_rent", type: "numeric", unit: "USD / sq ft", scale: 2 },
-      { name: "footage", type: "numeric", unit: "sq ft", scale: 0 },
-      { name: "total", type: "numeric", unit: null, scale: null },
+      { name: "c_name", type: "text", unit: null, scale: null, currency: null },
+      {
+        name: "c_rent",
+        type: "numeric",
+        unit: "USD / sq ft",
+        scale: 2,
+        currency: "USD",
+      },
+      {
+        name: "footage",
+        type: "numeric",
+        unit: "sq ft",
+        scale: 0,
+        currency: null,
+      },
+      {
+        name: "total",
+        type: "numeric",
+        unit: null,
+        scale: null,
+        currency: null,
+      },
     ]);
     expect("rows" in res && res.rows[0]).toMatchObject({
       c_rent: "12.50",
@@ -294,28 +312,58 @@ describe("sql_query units (#1349)", () => {
       { mixed: "321.05", fees: "300.30" },
     ]);
     expect(res.columnMeta).toEqual([
-      { name: "mixed", type: "numeric", unit: null, scale: null },
-      { name: "fees", type: "numeric", unit: null, scale: null },
+      {
+        name: "mixed",
+        type: "numeric",
+        unit: null,
+        scale: null,
+        currency: null,
+      },
+      {
+        name: "fees",
+        type: "numeric",
+        unit: null,
+        scale: null,
+        currency: null,
+      },
     ]);
   });
 
-  it("names units on an inline result only where a column has one", async () => {
+  it("lists an inline result's number columns, with their units", async () => {
     const withUnits = await AnalyticsService.sqlQuery({
       userId,
       sql: `SELECT c_name, c_fee FROM leases_view`,
       stationId,
       organizationId: orgId,
     });
-    expect(withUnits).toMatchObject({ columnUnits: { c_fee: "EUR" } });
+    expect(withUnits).toMatchObject({
+      numberColumns: { c_fee: { unit: "EUR", scale: 2, currency: "EUR" } },
+    });
+    expect(
+      (withUnits as { numberColumns: Record<string, unknown> }).numberColumns
+    ).not.toHaveProperty("c_name");
     expect(withUnits).not.toHaveProperty("columnMeta");
 
     const without = await AnalyticsService.sqlQuery({
       userId,
-      sql: `SELECT COUNT(*) AS n FROM leases_view`,
+      sql: `SELECT c_name FROM leases_view`,
       stationId,
       organizationId: orgId,
     });
-    expect(without).not.toHaveProperty("columnUnits");
+    expect(without).not.toHaveProperty("numberColumns");
+    const counted = await AnalyticsService.sqlQuery({
+      userId,
+      sql: `SELECT COUNT(*) AS n, SUM(c_rent) AS total FROM leases_view`,
+      stationId,
+      organizationId: orgId,
+    });
+    // A computed number column is listed, unitless.
+    expect(counted).toMatchObject({
+      numberColumns: {
+        n: { unit: null, scale: null },
+        total: { unit: null, scale: null },
+      },
+    });
   });
 
   it("carries units into a staged handle's schema", async () => {
@@ -327,7 +375,13 @@ describe("sql_query units (#1349)", () => {
     });
     expect(envelope.schema).toEqual([
       { name: "c_name", type: "text", unit: null, scale: null },
-      { name: "c_rent", type: "numeric", unit: "USD / sq ft", scale: 2 },
+      {
+        name: "c_rent",
+        type: "numeric",
+        unit: "USD / sq ft",
+        scale: 2,
+        currency: "USD",
+      },
       { name: "c_desks", type: "numeric", unit: "desks", scale: 0 },
     ]);
   });

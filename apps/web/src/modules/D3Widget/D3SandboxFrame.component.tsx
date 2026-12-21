@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import CHART_SANDBOX_URL from "virtual:chart-sandbox-url";
 
-import { createSandboxBridge } from "./utils/bridge.util";
+import { createSandboxBridge, type SandboxNumbers } from "./utils/bridge.util";
 import { rafCoalesce } from "./utils/raf-coalesce.util";
 import {
   FALLBACK_FRAME_WIDTH,
@@ -21,6 +21,8 @@ export interface D3SandboxFrameUIProps {
   /** Function-body render program (see d3-widget.contract.ts). */
   program: string;
   params?: Record<string, unknown>;
+  /** #1349: numeric columns and unit displays (see `SandboxNumbers`). */
+  numbers?: SandboxNumbers;
   theme: D3SandboxTheme;
   /** Ordered batches; new entries are forwarded to the frame as they land. */
   batches: ProgressiveBatch[];
@@ -45,6 +47,7 @@ export interface D3SandboxFrameUIProps {
 export const D3SandboxFrameUI: React.FC<D3SandboxFrameUIProps> = ({
   program,
   params,
+  numbers,
   theme,
   batches,
   onRendered,
@@ -105,6 +108,7 @@ export const D3SandboxFrameUI: React.FC<D3SandboxFrameUIProps> = ({
       {
         program,
         params,
+        numbers,
         theme: themeRef.current,
         size: {
           width: containerWidthRef.current,

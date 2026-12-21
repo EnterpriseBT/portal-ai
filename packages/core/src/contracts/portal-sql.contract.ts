@@ -20,6 +20,24 @@ import { z } from "zod";
  * `QueryHandleEnvelopeSchema` a `ZodEffects`, which cannot be extended —
  * hence the split. Behavior of the refined schema is unchanged.
  */
+/**
+ * #1349: a number column of an inline SQL result — its unit label and scale
+ * when projected straight from an entity's number column, null for a
+ * computed one. Keyed by result column; only number columns appear.
+ */
+export const ResultNumberColumnSchema = z.object({
+  unit: z.string().nullable(),
+  scale: z.number().int().nullable(),
+  /** Set only when the unit is or includes a currency. */
+  currency: z.string().optional(),
+});
+export type ResultNumberColumn = z.infer<typeof ResultNumberColumnSchema>;
+export const ResultNumberColumnsSchema = z.record(
+  z.string(),
+  ResultNumberColumnSchema
+);
+export type ResultNumberColumns = z.infer<typeof ResultNumberColumnsSchema>;
+
 export const QueryHandleEnvelopeFieldsSchema = z.object({
   queryHandle: z.string(),
   /** Number of rows the handle represents. **Exact when `truncated` is
@@ -49,6 +67,8 @@ export const QueryHandleEnvelopeFieldsSchema = z.object({
       unit: z.string().nullable().optional(),
       /** #1349: that source column's decimal places; null when none. */
       scale: z.number().int().nullable().optional(),
+      /** #1349: the unit's currency, set only when it has one. */
+      currency: z.string().optional(),
     })
   ),
   /** True when the staged result hit `HANDLE_ROW_CAP` — `rowCount` is then
@@ -178,6 +198,8 @@ export const WidgetRefreshResponseSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("inline"),
     rows: z.array(z.record(z.string(), z.unknown())),
+    /** #1349: the result's number columns, with their units. */
+    numberColumns: ResultNumberColumnsSchema.optional(),
   }),
   QueryHandleEnvelopeFieldsSchema.extend({ kind: z.literal("handle") }),
   // #640: a tiled map pin draws only from its tile endpoint, so its data read

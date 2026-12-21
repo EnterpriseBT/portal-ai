@@ -30,7 +30,33 @@ const findByOrganizationId = jest.fn(async () => [
     type: "string",
     createdBy: "OWNER",
   },
+  {
+    id: "cd-rent",
+    key: "rent_psf",
+    label: "Rent per sq ft",
+    description: null,
+    type: "number",
+    createdBy: "SYS",
+    scale: 2,
+    unitCurrency: "USD",
+    unitBuiltin: null,
+    unitOrgUnitId: "unit-sqft",
+  },
 ]);
+const loadColumnOrgUnits = jest.fn(
+  async (_colDefs: unknown) =>
+    new Map([
+      [
+        "unit-sqft",
+        {
+          id: "unit-sqft",
+          key: "sq_ft",
+          label: "Square feet",
+          suffix: "sq ft",
+        },
+      ],
+    ])
+);
 const interpret = jest.fn<(...args: unknown[]) => Promise<LayoutPlan>>();
 
 jest.unstable_mockModule("../../services/db.service.js", () => ({
@@ -38,7 +64,14 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
     repository: { columnDefinitions: { findByOrganizationId } },
   },
 }));
+jest.unstable_mockModule("../../utils/resolve-columns.util.js", () => ({
+  loadColumnOrgUnits,
+}));
+// #1349: the real module, so `@portalai/core/models` (which re-exports its
+// schemas) loads for the real `resolveColumnUnit`; only `interpret` is faked.
+const spreadsheetParsing = await import("@portalai/spreadsheet-parsing");
 jest.unstable_mockModule("@portalai/spreadsheet-parsing", () => ({
+  ...spreadsheetParsing,
   interpret,
 }));
 const createInterpretDeps = jest.fn((_opts: unknown) => ({}));
@@ -97,6 +130,7 @@ const planWith = (bound: string, pivot: string): LayoutPlan =>
 beforeEach(() => {
   interpret.mockReset();
   createInterpretDeps.mockClear();
+  loadColumnOrgUnits.mockClear();
 });
 
 describe("LayoutPlanInterpretService (#834)", () => {
@@ -106,13 +140,30 @@ describe("LayoutPlanInterpretService (#834)", () => {
       member
     );
     expect(findByOrganizationId).toHaveBeenCalledWith("org-1");
-    expect(catalog.map((c) => c.id)).toEqual(["cd-sys", "cd-text"]);
+    expect(catalog.map((c) => c.id)).toEqual(["cd-sys", "cd-text", "cd-rent"]);
     expect(catalog[0]).toEqual({
       id: "cd-sys",
       label: "Email",
       normalizedKey: "email",
       description: undefined,
       type: "string",
+    });
+  });
+
+  it("loadCatalog gives a number definition its unit label and scale (#1349)", async () => {
+    const catalog = await LayoutPlanInterpretService.loadCatalog(
+      "org-1",
+      member
+    );
+    expect(loadColumnOrgUnits).toHaveBeenCalledTimes(1);
+    expect(catalog.find((c) => c.id === "cd-rent")).toEqual({
+      id: "cd-rent",
+      label: "Rent per sq ft",
+      normalizedKey: "rent_psf",
+      description: undefined,
+      type: "number",
+      unit: "USD / sq ft",
+      scale: 2,
     });
   });
 

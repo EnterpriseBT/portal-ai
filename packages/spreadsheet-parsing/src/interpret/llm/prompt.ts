@@ -40,6 +40,8 @@ function formatCatalogEntry(e: ColumnDefinitionCatalogEntry): string {
   if (e.description)
     parts.push(`  description: ${JSON.stringify(e.description)}`);
   if (e.type) parts.push(`  type: ${JSON.stringify(e.type)}`);
+  if (e.unit) parts.push(`  unit: ${JSON.stringify(e.unit)}`);
+  if (e.scale != null) parts.push(`  scale: ${e.scale}`);
   return parts.join("\n");
 }
 
@@ -65,6 +67,11 @@ export function buildClassifierPrompt(args: {
     "You are matching spreadsheet source columns to a catalog of ColumnDefinitions.",
     "For each candidate, choose the single best ColumnDefinition id, or null if none fits.",
     "Emit confidence in [0, 1] and a short rationale.",
+    ...(catalog.some((e) => e.unit)
+      ? [
+          "When a header or sample values name a unit or currency, prefer a definition with that unit.",
+        ]
+      : []),
     "",
     "## Candidates",
     candidatesSection,
