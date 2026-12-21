@@ -142,12 +142,7 @@ export const ConnectorInstanceCardUI = ({
           {
             label: "Last sync",
             value: ci.lastSyncAt ? (
-              <DateTimeText
-                value={ci.lastSyncAt}
-                zone={zone}
-                precision="date"
-                variant="absolute-bare"
-              />
+              <DateTimeText value={ci.lastSyncAt} zone={zone} />
             ) : (
               ""
             ),

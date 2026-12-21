@@ -100,6 +100,7 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
   const header = (
     <WidgetFreshnessBar
       title={title}
+      zone={zone}
       lastUpdatedAt={lastUpdatedAt}
       isRefreshing={isRefreshing}
       canRefresh={canRefresh}

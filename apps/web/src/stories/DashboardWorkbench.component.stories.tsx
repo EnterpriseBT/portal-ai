@@ -95,7 +95,7 @@ const POPULATED: DashboardWorkbenchUIProps = {
     />
   ),
   tags: <BrowseByTagExample />,
-  attention: <NeedsAttentionUI jobs={ATTENTION_JOBS} />,
+  attention: <NeedsAttentionUI zone={NY} jobs={ATTENTION_JOBS} />,
 };
 
 /** A brand-new org: every section shows its teaching empty state. */
@@ -106,7 +106,7 @@ const NEW_ORG: DashboardWorkbenchUIProps = {
   pins: <FavoritePinsUI pins={[]} />,
   recent: <DashboardRecentPortalsUI portals={[]} />,
   tags: <BrowseByTagExample tags={[]} />,
-  attention: <NeedsAttentionUI jobs={[]} />,
+  attention: <NeedsAttentionUI zone={NY} jobs={[]} />,
 };
 
 /** Some sections full, some empty, a tile loading and one failed. */
@@ -124,7 +124,7 @@ const MIXED: DashboardWorkbenchUIProps = {
     />
   ),
   recent: <DashboardRecentPortalsUI portals={RECENT_PORTALS.slice(0, 2)} />,
-  attention: <NeedsAttentionUI jobs={[]} />,
+  attention: <NeedsAttentionUI zone={NY} jobs={[]} />,
 };
 
 /**

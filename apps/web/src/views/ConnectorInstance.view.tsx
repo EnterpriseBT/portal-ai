@@ -475,7 +475,10 @@ export const ConnectorInstanceView = ({
               ];
               return (
                 <Stack spacing={4}>
-                  <ConnectorInstanceLockAlertUI runningJobs={runningJobs} />
+                  <ConnectorInstanceLockAlertUI
+                    zone={zone}
+                    runningJobs={runningJobs}
+                  />
                   {!isTypeActive && <ConnectorTypeInactiveAlertUI />}
                   <PageHeader
                     breadcrumbs={[

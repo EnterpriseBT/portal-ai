@@ -8,7 +8,11 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import RefreshIcon from "@mui/icons-material/Refresh";
 
-import { DateFactory } from "../utils/date.factory.js";
+import {
+  resolveDisplayZone,
+  type DisplayZone,
+} from "../utils/date-display.util.js";
+import { DateTimeText } from "./DateTimeText.js";
 
 /**
  * Shared freshness chrome for every visualization (#349).
@@ -38,6 +42,9 @@ export interface WidgetFreshnessBarProps {
   title?: string;
   /** Epoch ms of the last hydration. Null/absent ⇒ no cue is rendered. */
   lastUpdatedAt?: number | null;
+  /** The viewer's zone, for the cue's full time (#1407). Absent ⇒ UTC,
+   *  labelled as such. */
+  zone?: DisplayZone;
   isRefreshing?: boolean;
   /** The refresh affordance is available (a block ref and a pipeline exist). */
   canRefresh?: boolean;
@@ -63,6 +70,7 @@ export interface WidgetFreshnessBarProps {
 export const WidgetFreshnessBar: React.FC<WidgetFreshnessBarProps> = ({
   title,
   lastUpdatedAt = null,
+  zone = resolveDisplayZone(undefined),
   isRefreshing = false,
   canRefresh = false,
   notRefreshable = false,
@@ -107,9 +115,16 @@ export const WidgetFreshnessBar: React.FC<WidgetFreshnessBarProps> = ({
           size="small"
           variant="outlined"
           color="warning"
-          label={`Couldn't update — showing data from ${DateFactory.relativeTime(
-            lastUpdatedAt
-          )}`}
+          label={
+            <>
+              Couldn&apos;t update — showing data from{" "}
+              <DateTimeText
+                value={lastUpdatedAt}
+                zone={zone}
+                variant="relative"
+              />
+            </>
+          }
           data-testid="widget-freshness-degraded"
         />
       ) : showCue ? (
@@ -118,7 +133,8 @@ export const WidgetFreshnessBar: React.FC<WidgetFreshnessBarProps> = ({
           color="text.secondary"
           data-testid="widget-freshness-updated"
         >
-          Updated {DateFactory.relativeTime(lastUpdatedAt)}
+          Updated{" "}
+          <DateTimeText value={lastUpdatedAt} zone={zone} variant="relative" />
         </Typography>
       ) : null}
 

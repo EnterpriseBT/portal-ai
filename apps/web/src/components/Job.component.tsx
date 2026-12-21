@@ -100,7 +100,7 @@ export const JobCard = ({
         spacing={1}
       >
         <Typography variant="body2" color="text.secondary">
-          <DateTimeText value={job.created} zone={zone} precision="second" />
+          <DateTimeText value={job.created} zone={zone} variant="relative" />
         </Typography>
         <Box sx={{ width: { xs: "100%", sm: 200 } }}>
           {displayStatus === "active" ? (

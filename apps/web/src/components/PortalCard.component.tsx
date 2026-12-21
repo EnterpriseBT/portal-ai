@@ -1,8 +1,8 @@
 import React from "react";
 
-import { DetailCard, Typography } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { DateTimeText, DetailCard, Typography } from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
 
 import { decideActionGate } from "../utils/action-gate.util";
@@ -13,6 +13,8 @@ interface PortalCardUIProps {
   name: string;
   created: number;
   lastOpened: number | null;
+  /** The viewer's zone, for the full time on hover or focus (#1407). */
+  zone: DisplayZone;
   /** #690: the portal's `capabilities.delete`. */
   canDelete: boolean;
   onDelete: (id: string) => void;
@@ -22,6 +24,7 @@ export const PortalCardUI: React.FC<PortalCardUIProps> = ({
   id,
   name,
   created,
+  zone,
   lastOpened,
   canDelete,
   onDelete,
@@ -46,9 +49,12 @@ export const PortalCardUI: React.FC<PortalCardUIProps> = ({
       data-testid={`portal-card-${id}`}
     >
       <Typography variant="caption" color="text.secondary">
-        {lastOpened
-          ? `Opened ${DateFactory.relativeTime(lastOpened)}`
-          : `Created ${DateFactory.relativeTime(created)}`}
+        {lastOpened ? "Opened " : "Created "}
+        <DateTimeText
+          value={lastOpened ?? created}
+          zone={zone}
+          variant="relative"
+        />
       </Typography>
     </DetailCard>
   );

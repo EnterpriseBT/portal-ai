@@ -1,8 +1,10 @@
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { jest } from "@jest/globals";
+import userEvent from "@testing-library/user-event";
 
 import { WidgetFreshnessBar } from "../../ui/WidgetFreshnessBar";
+import type { DisplayZone } from "../../utils/date-display.util";
 import { expectNoAxeViolations } from "../axe.util";
 
 /**
@@ -23,6 +25,33 @@ describe("WidgetFreshnessBar", () => {
     expect(screen.getByTestId("widget-freshness-updated")).toHaveTextContent(
       /^Updated /
     );
+  });
+
+  // #1407: one relative wording, its full time and zone on focus.
+  it("reads the cue as '<n>m ago', with the full time and zone on focus", async () => {
+    const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+    render(
+      <WidgetFreshnessBar
+        lastUpdatedAt={NOW - 5 * 60_000}
+        zone={NY}
+        refreshLabel="Refresh table"
+      />
+    );
+    expect(screen.getByTestId("widget-freshness-updated")).toHaveTextContent(
+      "Updated 5m ago"
+    );
+    await userEvent.setup().hover(screen.getByText("5m ago"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /^\d{2} [A-Z][a-z]{2} \d{4}, \d{2}:\d{2}:\d{2} E[SD]T$/
+    );
+  });
+
+  it("labels the time UTC when no zone is given", async () => {
+    render(
+      <WidgetFreshnessBar lastUpdatedAt={NOW - 60_000} refreshLabel="Refresh" />
+    );
+    await userEvent.setup().hover(screen.getByText("1m ago"));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/ UTC$/);
   });
 
   it("renders no cue when lastUpdatedAt is null", () => {

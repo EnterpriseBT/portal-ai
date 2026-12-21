@@ -242,6 +242,7 @@ export const ColumnDefinitionDetailView: React.FC<
               return (
                 <Stack spacing={4}>
                   <ConnectorInstanceLockAlertUI
+                    zone={zone}
                     runningJobs={runningJobs}
                     paused="Editing or deleting this column definition and changing its field mappings"
                   />

@@ -402,6 +402,7 @@ export const EntityDetailViewUI: React.FC<EntityDetailViewUIProps> = ({
         {/* Running-job lock notice (#453 / Async Job State rules) */}
         {isLockedByJob && (
           <ConnectorInstanceLockAlertUI
+            zone={zone}
             runningJobs={runningJobs ?? []}
             paused="Editing this entity, changing its records, and re-validating"
           />

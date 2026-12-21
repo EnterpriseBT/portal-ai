@@ -1,5 +1,9 @@
 import { jest } from "@jest/globals";
 import type { PortalResultListResponsePayload } from "@portalai/core/contracts";
+import type { DisplayZone } from "@portalai/core/utils";
+
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
 
 type PortalResultWithIncludes =
   PortalResultListResponsePayload["portalResults"][number];
@@ -76,6 +80,7 @@ describe("PinnedResultCardUI", () => {
   it("shows the pin's tags", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         {...defaultCardProps}
         result={{
           ...result1,
@@ -104,19 +109,19 @@ describe("PinnedResultCardUI", () => {
   });
 
   it("shows no Tags row for an untagged pin", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} />);
+    render(<PinnedResultCardUI zone={NY} {...defaultCardProps} />);
     expect(screen.queryByText("Tags")).toBeNull();
   });
 
   it("should render result name and relative timestamp", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} />);
+    render(<PinnedResultCardUI zone={NY} {...defaultCardProps} />);
     expect(screen.getByText("Revenue Summary")).toBeInTheDocument();
     expect(screen.getByText("1h ago")).toBeInTheDocument();
   });
 
   // #794: the card opens its result through its title's link.
   it("links its title to the result", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} />);
+    render(<PinnedResultCardUI zone={NY} {...defaultCardProps} />);
     expect(
       screen.getByRole("link", { name: "Revenue Summary" })
     ).toHaveAttribute("href", "/portal-results/result-1");
@@ -124,13 +129,15 @@ describe("PinnedResultCardUI", () => {
 
   it("should call onUnpin with result id when unpin button is clicked", () => {
     const onUnpin = jest.fn();
-    render(<PinnedResultCardUI {...defaultCardProps} onUnpin={onUnpin} />);
+    render(
+      <PinnedResultCardUI zone={NY} {...defaultCardProps} onUnpin={onUnpin} />
+    );
     fireEvent.click(screen.getByRole("button", { name: "Unpin" }));
     expect(onUnpin).toHaveBeenCalledWith("result-1");
   });
 
   it("describes Unpin by the card's title", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} />);
+    render(<PinnedResultCardUI zone={NY} {...defaultCardProps} />);
     expect(
       screen.getByRole("button", { name: "Unpin" })
     ).toHaveAccessibleDescription("Revenue Summary");
@@ -140,6 +147,7 @@ describe("PinnedResultCardUI", () => {
   it("names the definer on a data pin the viewer didn't define", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           type: "data-table",
           viewerIsDefiner: false,
@@ -156,6 +164,7 @@ describe("PinnedResultCardUI", () => {
   it("names no definer on the viewer's own pin, or on a text pin", () => {
     const { rerender } = render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({ type: "data-table", viewerIsDefiner: true })}
         onUnpin={jest.fn()}
       />
@@ -163,6 +172,7 @@ describe("PinnedResultCardUI", () => {
     expect(screen.queryByTestId("pinned-result-definer")).toBeNull();
     rerender(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({ type: "text", viewerIsDefiner: false })}
         onUnpin={jest.fn()}
       />
@@ -174,6 +184,7 @@ describe("PinnedResultCardUI", () => {
   it("names a view or entity pin's source, or that it was deleted", () => {
     const { unmount } = render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           sourceKind: "curated_view",
           sourceName: "Big deals",
@@ -188,6 +199,7 @@ describe("PinnedResultCardUI", () => {
     unmount();
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           sourceKind: "connector_entity",
           sourceName: "Deals",
@@ -204,6 +216,7 @@ describe("PinnedResultCardUI", () => {
   it("names no source on a pin of a portal result", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({ sourceKind: "station", sourceName: null })}
         onUnpin={jest.fn()}
       />
@@ -213,30 +226,40 @@ describe("PinnedResultCardUI", () => {
 
   it("should render portal name when portalName is provided", () => {
     const result = makePinnedResult({ portalName: "Research Portal" });
-    render(<PinnedResultCardUI result={result} onUnpin={jest.fn()} />);
+    render(
+      <PinnedResultCardUI zone={NY} result={result} onUnpin={jest.fn()} />
+    );
     expect(screen.getByText("from Research Portal")).toBeInTheDocument();
   });
 
   it("should not render portal name when portalName is null", () => {
     const result = makePinnedResult({ portalName: null });
-    render(<PinnedResultCardUI result={result} onUnpin={jest.fn()} />);
+    render(
+      <PinnedResultCardUI zone={NY} result={result} onUnpin={jest.fn()} />
+    );
     expect(screen.queryByText(/from/)).not.toBeInTheDocument();
   });
 
   it("should not render portal name when portalName is absent", () => {
     const result = makePinnedResult();
-    render(<PinnedResultCardUI result={result} onUnpin={jest.fn()} />);
+    render(
+      <PinnedResultCardUI zone={NY} result={result} onUnpin={jest.fn()} />
+    );
     expect(screen.queryByText(/from/)).not.toBeInTheDocument();
   });
 
   // #312: durable viz kinds get their own type icons.
   it("should render a chart icon for d3 results", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} result={d3Result} />);
+    render(
+      <PinnedResultCardUI zone={NY} {...defaultCardProps} result={d3Result} />
+    );
     expect(screen.getByTestId("InsertChartOutlinedIcon")).toBeInTheDocument();
   });
 
   it("should render a map icon for geo results", () => {
-    render(<PinnedResultCardUI {...defaultCardProps} result={geoResult} />);
+    render(
+      <PinnedResultCardUI zone={NY} {...defaultCardProps} result={geoResult} />
+    );
     expect(screen.getByTestId("MapOutlinedIcon")).toBeInTheDocument();
   });
 });
@@ -244,7 +267,11 @@ describe("PinnedResultCardUI", () => {
 describe("PinnedResultCardUI gates (#690)", () => {
   it("shows Unpin on a pin the caller may delete", () => {
     render(
-      <PinnedResultCardUI result={makePinnedResult()} onUnpin={jest.fn()} />
+      <PinnedResultCardUI
+        zone={NY}
+        result={makePinnedResult()}
+        onUnpin={jest.fn()}
+      />
     );
     expect(screen.getByRole("button", { name: "Unpin" })).toBeInTheDocument();
   });
@@ -252,6 +279,7 @@ describe("PinnedResultCardUI gates (#690)", () => {
   it("hides Unpin on a pin shared with the caller read-only", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           capabilities: {
             read: true,
@@ -272,6 +300,7 @@ describe("PinnedResultCardUI favorites (#1072)", () => {
   it("renders its title action beside the name, outside the heading", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={result1}
         onUnpin={jest.fn()}
         titleAction={
@@ -296,6 +325,7 @@ describe("PinnedResultCardUI accessibility", () => {
   it("has no axe violations for a shared, read-only pin", async () => {
     const { container } = render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           id: "result-geo-shared",
           name: "Parcel Map",
@@ -321,6 +351,7 @@ describe("PinnedResultCardUI accessibility", () => {
   it("labels a group pin and a pin that runs as each viewer", () => {
     const { unmount } = render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           type: "data-table",
           mode: "group",
@@ -336,6 +367,7 @@ describe("PinnedResultCardUI accessibility", () => {
     unmount();
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           type: "data-table",
           mode: "viewer",
@@ -353,6 +385,7 @@ describe("PinnedResultCardUI accessibility", () => {
   it("warns that a pin whose group was deleted shows no data", () => {
     render(
       <PinnedResultCardUI
+        zone={NY}
         result={makePinnedResult({
           type: "data-table",
           mode: "group",

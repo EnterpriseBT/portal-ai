@@ -12,6 +12,7 @@ import { partialDataNote, deriveVisualSummary } from "@portalai/core/utils";
 import { D3SandboxFrameUI } from "./D3SandboxFrame.component";
 import { useProgressiveHandleRows } from "./utils/progressive-rows.util";
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
+import { useViewerTimeZone } from "../../utils/time-zone.util";
 import { StoredResultNoticeUI } from "../../components/StoredResultNotice.component";
 import { buildSandboxTheme } from "./utils/sandbox-theme.util";
 import { VisualFigureUI } from "../../components/VisualFigure.component";
@@ -21,6 +22,7 @@ import { toSummaryInput } from "../../utils/visual-summary-input.util";
 import type { BlockRef } from "@portalai/core";
 
 import type { D3BlockContent } from "@portalai/core/contracts";
+import { type DisplayZone } from "@portalai/core/utils";
 import type { ProgressiveBatch } from "./utils/progressive-rows.util";
 import type { D3SandboxTheme } from "./utils/sandbox-theme.util";
 
@@ -47,6 +49,8 @@ const CHART_BOUNDS: React.CSSProperties = {
 
 export interface D3WidgetUIProps {
   program: string;
+  /** The viewer's zone, for the freshness cue's full time (#1407). */
+  zone?: DisplayZone;
   title?: string;
   /** Text alternative (#796), resolved through `deriveVisualSummary`. */
   summary: string;
@@ -99,6 +103,7 @@ export interface D3WidgetUIProps {
 
 export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   program,
+  zone,
   title,
   summary,
   data,
@@ -140,6 +145,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   const header = (
     <WidgetFreshnessBar
       title={title}
+      zone={zone}
       lastUpdatedAt={lastUpdatedAt}
       isRefreshing={isRefreshing}
       canRefresh={canRefresh}
@@ -265,6 +271,7 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
   blockRef,
   onReady,
 }) => {
+  const zone = useViewerTimeZone();
   const muiTheme = useTheme();
   const sandboxTheme = useMemo(() => buildSandboxTheme(muiTheme), [muiTheme]);
   const [frameError, setFrameError] = useState<string | null>(null);
@@ -454,6 +461,7 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
 
   return (
     <D3WidgetUI
+      zone={zone}
       attribution={
         <ModelAttributionLabel model={parsedContent.model} verb="Written by" />
       }

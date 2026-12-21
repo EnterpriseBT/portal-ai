@@ -8,10 +8,11 @@ import {
   type JobStatus,
   type JobType,
 } from "@portalai/core/models";
-import { DetailCard, Stack, Typography } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { DateTimeText, DetailCard, Stack, Typography } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 
 import { sdk } from "../api/sdk";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { RouterLink } from "./RouterLink.component";
 
 /** A job that needs the caller's attention. */
@@ -47,6 +48,8 @@ const STATUS_COLORS: Partial<Record<JobStatus, "error" | "warning" | "info">> =
 
 export interface AttentionJobRowUIProps {
   job: AttentionJob;
+  /** The viewer's zone, for the full time on hover or focus (#1407). */
+  zone: DisplayZone;
 }
 
 /**
@@ -56,6 +59,7 @@ export interface AttentionJobRowUIProps {
  */
 export const AttentionJobRowUI: React.FC<AttentionJobRowUIProps> = ({
   job,
+  zone,
 }) => {
   const label = JOB_TYPE_LABELS[job.type] ?? job.type;
   return (
@@ -73,7 +77,7 @@ export const AttentionJobRowUI: React.FC<AttentionJobRowUIProps> = ({
           color={STATUS_COLORS[job.status] ?? "default"}
         />
         <Typography variant="caption" color="text.secondary">
-          {DateFactory.relativeTime(job.updated)}
+          <DateTimeText value={job.updated} zone={zone} variant="relative" />
         </Typography>
       </Stack>
     </DetailCard>
@@ -103,6 +107,7 @@ export const AttentionJobRow: React.FC<AttentionJobRowProps> = ({
   onSettled,
   stream: follow = true,
 }) => {
+  const zone = useViewerTimeZone();
   const isLive = !JobModel.isTerminalStatus(job.status);
   const stream = sdk.jobs.stream(isLive && follow ? job.id : null);
   const status =
@@ -119,6 +124,7 @@ export const AttentionJobRow: React.FC<AttentionJobRowProps> = ({
 
   return (
     <AttentionJobRowUI
+      zone={zone}
       job={{
         ...job,
         status,

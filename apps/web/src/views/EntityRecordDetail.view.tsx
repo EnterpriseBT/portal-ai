@@ -352,6 +352,7 @@ export const EntityRecordDetailViewUI: React.FC<
 
         {runningJobs.length > 0 && (
           <ConnectorInstanceLockAlertUI
+            zone={zone}
             runningJobs={runningJobs}
             paused="Editing, deleting, and re-validating this record"
           />

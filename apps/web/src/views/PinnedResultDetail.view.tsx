@@ -2,6 +2,7 @@ import React, { useCallback, useRef, useState } from "react";
 
 import type { PortalResult } from "@portalai/core/models";
 import {
+  DateTimeText,
   Box,
   Button,
   GatedButton,
@@ -14,7 +15,7 @@ import {
   StatusMessage,
 } from "@portalai/core/ui";
 import type { MetadataItem } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { type DisplayZone } from "@portalai/core/utils";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
 import ManageAccountsOutlinedIcon from "@mui/icons-material/ManageAccountsOutlined";
@@ -35,6 +36,7 @@ import {
 } from "../utils/pin-access-label.util";
 import { RouterLink } from "../components/RouterLink.component";
 import { decideActionGate } from "../utils/action-gate.util";
+import { useViewerTimeZone } from "../utils/time-zone.util";
 import { useRecordRecentVisit } from "../utils/use-recent-visits.util";
 import { DeletePinnedResultDialog } from "../components/DeletePinnedResultDialog.component";
 import { RenamePinnedResultDialog } from "../components/RenamePinnedResultDialog.component";
@@ -71,6 +73,8 @@ const TYPE_LABELS: Record<string, string> = {
 
 export interface PinnedResultDetailUIProps {
   result: PortalResult;
+  /** The viewer's zone, for the full time on hover or focus (#1407). */
+  zone: DisplayZone;
   /** #621: per-object capabilities — gate Share / Rename / Delete+Unpin so a
    *  read-only grantee isn't shown an action that 403s. */
   canShare?: boolean;
@@ -115,6 +119,7 @@ export interface PinnedResultDetailUIProps {
 
 export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
   result,
+  zone,
   canShare = false,
   canWrite = false,
   canDelete = false,
@@ -254,7 +259,13 @@ export const PinnedResultDetailUI: React.FC<PinnedResultDetailUIProps> = ({
               },
               {
                 label: "Created",
-                value: DateFactory.relativeTime(result.created),
+                value: (
+                  <DateTimeText
+                    value={result.created}
+                    zone={zone}
+                    variant="relative"
+                  />
+                ),
               },
               // Portal/station delete detaches pins (tombstone copy) — say
               // so instead of silently dropping the source link (#312).
@@ -362,6 +373,7 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
   portalResultId,
 }) => {
   const navigate = useNavigate();
+  const zone = useViewerTimeZone();
   const queryClient = useQueryClient();
   const toast = useToast();
 
@@ -486,6 +498,7 @@ export const PinnedResultDetailView: React.FC<PinnedResultDetailViewProps> = ({
         return (
           <>
             <PinnedResultDetailUI
+              zone={zone}
               result={portalResult}
               canShare={capabilities?.share ?? false}
               canWrite={capabilities?.write ?? false}

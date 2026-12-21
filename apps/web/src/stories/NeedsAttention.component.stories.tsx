@@ -8,7 +8,10 @@ const meta = {
   title: "Dashboard/NeedsAttention",
   component: NeedsAttentionUI,
   parameters: { layout: "padded" },
-  args: { jobs: ATTENTION_JOBS },
+  args: {
+    zone: { timeZone: "America/New_York", fallback: false },
+    jobs: ATTENTION_JOBS,
+  },
 } satisfies Meta<typeof NeedsAttentionUI>;
 
 export default meta;

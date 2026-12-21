@@ -1,3 +1,7 @@
+import type { DisplayZone } from "@portalai/core/utils";
+// #1407: a fixed viewer zone, so times render the same on any runner.
+const NY: DisplayZone = { timeZone: "America/New_York", fallback: false };
+
 const { expectNoAxeViolations, render, screen, within } =
   await import("./test-utils");
 const { DashboardWorkbenchUI } =
@@ -78,6 +82,7 @@ const sections = (empty: boolean) => ({
   ),
   attention: (
     <NeedsAttentionUI
+      zone={NY}
       jobs={
         empty
           ? []

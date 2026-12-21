@@ -9,7 +9,7 @@ import {
   LinkList,
   type ActionGate,
 } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { formatRelative } from "@portalai/core/utils";
 
 import DataResult from "./DataResult.component";
 import { RouterLink } from "./RouterLink.component";
@@ -69,7 +69,8 @@ export const DashboardRecentPortalsUI: React.FC<
         primary: portal.name,
         secondary: [
           portal.stationName,
-          DateFactory.relativeTime(portal.lastOpened ?? portal.created),
+          // #1407: the row is a link, so no focusable time inside it.
+          formatRelative(portal.lastOpened ?? portal.created),
         ]
           .filter(Boolean)
           .join(" · "),

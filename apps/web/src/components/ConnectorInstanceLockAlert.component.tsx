@@ -11,7 +11,9 @@ import type { RunningJobSummary } from "@portalai/core/contracts";
 
 import { runningJobLabel } from "../utils/running-job-label.util";
 import { joinRunningJobLabels } from "../utils/running-job-label.util";
-import { formatAgo, isOlderThan } from "../utils/relative-time.util";
+import { isOlderThan } from "../utils/relative-time.util";
+import { DateTimeText } from "@portalai/core/ui";
+import { type DisplayZone } from "@portalai/core/utils";
 
 /**
  * Age past which a running job's line carries a "may be stuck" hint with a
@@ -30,6 +32,8 @@ export interface ConnectorInstanceLockAlertUIProps {
    * (lists each running job by its human-readable label + age).
    */
   runningJobs: RunningJobSummary[];
+  /** The viewer's zone, for the full time on hover or focus (#1407). */
+  zone: DisplayZone;
   /**
    * #769: what the jobs pause on this page, as a sentence subject ("Sync,
    * rename, … are paused"). Defaults to the connector page's actions.
@@ -60,6 +64,7 @@ export const ConnectorInstanceLockAlertUI: React.FC<
   ConnectorInstanceLockAlertUIProps
 > = ({
   runningJobs,
+  zone,
   paused = "Sync, rename, delete, plan edits, and creating new entities",
 }) => {
   if (runningJobs.length === 0) return null;
@@ -79,7 +84,12 @@ export const ConnectorInstanceLockAlertUI: React.FC<
           const isStale = isOlderThan(startedEpoch, STALE_JOB_HINT_MS);
           return (
             <Typography key={j.id} variant="body2" component="div">
-              {runningJobLabel(j)} — started {formatAgo(startedEpoch)}
+              {runningJobLabel(j)} — started{" "}
+              <DateTimeText
+                value={startedEpoch}
+                zone={zone}
+                variant="relative"
+              />
               {isStale && (
                 <>
                   {" — this job may be stuck. "}

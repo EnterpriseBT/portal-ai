@@ -1,9 +1,15 @@
 import React from "react";
 
 import type { PortalResultListResponsePayload } from "@portalai/core/contracts";
-import { DetailCard, MetadataList, Stack, Typography } from "@portalai/core/ui";
+import {
+  DateTimeText,
+  DetailCard,
+  MetadataList,
+  Stack,
+  Typography,
+} from "@portalai/core/ui";
 import type { ActionSuiteItem } from "@portalai/core/ui";
-import { DateFactory } from "@portalai/core/utils";
+import { type DisplayZone } from "@portalai/core/utils";
 import TextSnippetOutlinedIcon from "@mui/icons-material/TextSnippetOutlined";
 import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
 import InsertChartOutlinedIcon from "@mui/icons-material/InsertChartOutlined";
@@ -37,6 +43,8 @@ function resultTypeIcon(type: string): React.ReactElement {
 export interface PinnedResultCardUIProps {
   result: PinnedResultRow;
   onUnpin: (id: string) => void;
+  /** The viewer's zone, for the full time on hover or focus (#1407). */
+  zone: DisplayZone;
   /** The title's heading level (#794): 2 directly under a page's h1. Default 3. */
   headingLevel?: 2 | 3;
   /** #1072: a control beside the name (the favorite star). */
@@ -46,6 +54,7 @@ export interface PinnedResultCardUIProps {
 export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
   result,
   onUnpin,
+  zone,
   headingLevel,
   titleAction,
 }) => {
@@ -93,7 +102,7 @@ export const PinnedResultCardUI: React.FC<PinnedResultCardUIProps> = ({
           </Typography>
         )}
         <Typography variant="caption" color="text.secondary">
-          {DateFactory.relativeTime(result.created)}
+          <DateTimeText value={result.created} zone={zone} variant="relative" />
         </Typography>
         {/* #640/#1248: whose access the pin's data runs with. */}
         {access && (
