@@ -29,7 +29,7 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai` with type `Bug`, and
   Lease,Rent / sq ft,Monthly rent,Desks,Share
   A-100,12.345,10000.10,12,0.1
   B-200,12.355,2500.20,8,0.2
-  C-300,$1,234.5,1.005,4,0.125
+  C-300,"$1,234.5",1.005,4,0.125
   D-400,32.5,0.30,1,0.0
   ```
 
@@ -76,8 +76,8 @@ app-dev and prod hold no real orgs (confirmed 2026-12-21), so preserving existin
 - [ ] As owner, go to **Column Definitions** and click **Create**, with Type **Number**. Expect:
   - the canonical-format select is **gone**;
   - **Decimal places** appears, with the helper "Values are rounded to this many places when they're saved, ties to the nearest even digit." and an "Exact, as given" option;
-  - a **Unit** picker appears, offering Currency, Built-in and "Your organization's".
-- [ ] Create **Rent** with key `rent_sqft`, Decimal places 2, Currency **USD**, per Built-in **Square feet**. The preview ("Shown as") reads `$12.50 / sq ft`. Save.
+  - a **Currency** field and a **Unit** field appear, with an **Add** button beside Unit; each unit option says whether it's "Built-in" or "Your organization's".
+- [ ] Create **Rent** with key `rent_sqft`, Decimal places 2, Currency **USD**, Unit **Square feet (sq ft)**. Save. The column's page shows its unit as `USD / sq ft`.
 - [ ] Create **Seat count**, Decimal places 0. In the unit picker, click **Add** (plus icon) and add org unit "Workstations", key `workstation`, suffix "ws".
   - The new unit is selected at once.
   - It appears in Settings → Units.
@@ -122,9 +122,12 @@ app-dev and prod hold no real orgs (confirmed 2026-12-21), so preserving existin
 ## §6: `sql_query` sums and units (AC 1, 4)
 
 - [ ] Prompt "What is the exact total of the Share column across all leases?" Expect:
-  - the answer is **0.425** (0.1 + 0.2 + 0.125 + 0.0), exactly;
-  - the tool result's row value is `"0.425"`.
-- [ ] Prompt "What's the total monthly rent?" The answer is labelled in USD. The tool result's `numberColumns` gives the column `unit: "USD"`, if the SUM is projected directly; otherwise the column is unitless.
+  - the answer is **0.42** (0.10 + 0.20 + 0.12 + 0.00), exactly: Share is a 2-place column, so C-300's `0.125` is stored as `0.12`;
+  - the tool result's row value is `"0.42"`.
+- [ ] Prompt "What's the total monthly rent?" Expect:
+  - the total is exact;
+  - the tool result's `numberColumns` gives the summed column `unit: null`, because a calculated value carries no unit;
+  - the answer names USD only because `_meta_columns` says the source column is USD. The platform labels nothing it calculates.
 - [ ] Prompt "Using sql_query, add rent per square foot to monthly rent for each lease." Expect:
   - an exact result;
   - **not refused**;
@@ -156,8 +159,8 @@ app-dev and prod hold no real orgs (confirmed 2026-12-21), so preserving existin
 ## §8: Deleting an in-use unit (AC 5)
 
 - [ ] Settings → Units → **Delete Workstations**. The delete is refused, with:
-  - "Change these columns' unit first";
-  - a list headed "Columns that use Workstations" naming **Seat count**.
+  - "Workstations is used by columns. Change their unit first." (`UNIT_IN_USE`);
+  - "Used by" naming **Seat count**.
 - [ ] Make Seat count unreadable to the member, then as the member delete Workstations — backend, or with a member given `org.write` for this step. Expect:
   - the refusal says "and 1 more you can't see" instead of naming the column;
   - nothing about the hidden column's records is shown.

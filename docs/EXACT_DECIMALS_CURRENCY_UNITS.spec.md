@@ -393,7 +393,7 @@ Run with `npm run test:unit` / `npm run test:integration` from each package, sco
 - [ ] 0.1 + 0.2 summed over records (`sql_query` `SUM`) is exactly `0.3`, and the record API returns `"0.1"`/`"0.2"`.
 - [ ] A value with more places than its column's scale is stored rounded half-even, the same through import, sync, record edit and agent write.
 - [ ] A rent column in USD / sq ft shows "$12.50 / sq ft" (locale separators) in the records table, record detail, edit field, agent tables and a D3 chart axis.
-- [ ] Summing a USD column returns a total labelled USD; `usd_col + eur_col` returns an exact, unitless result, neither refused nor labelled with a guessed unit.
+- [ ] Summing a USD column returns an exact total, and `_meta_columns` tells the agent the column is USD; the total itself, like `usd_col + eur_col`, is unitless (D7), neither refused nor labelled with a guessed unit.
 - [ ] An org unit can be added from a column's unit picker by someone who can create columns. Renaming and deleting units on Settings → Units needs `org.write`. Deleting a unit in use is refused, naming the columns.
 - [ ] Changing a populated column's scale re-coerces its values, and writes to its entities 409 while that runs. A unit change re-labels instead.
 - [ ] Existing number columns keep their currency and decimals after the migration.
