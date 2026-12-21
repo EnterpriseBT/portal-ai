@@ -56,6 +56,11 @@ import {
   PeriodSetGetResponseSchema,
   PeriodSetPeriodsResponseSchema,
   PeriodSetInUseDetailsSchema,
+  UnitCreateRequestBodySchema,
+  UnitUpdateRequestBodySchema,
+  UnitListResponsePayloadSchema,
+  UnitResponsePayloadSchema,
+  UnitInUseDetailsSchema,
   OrganizationUpdateResponseSchema,
   MemberRolesSetRequestSchema,
   MemberRolesSetResponseSchema,
@@ -520,6 +525,21 @@ const orgDeleteSchemas: Record<string, unknown> = {
     AiCredentialReplaceBodySchema,
     JSON_SCHEMA_OPTS
   ),
+  // #1349: an organization's units.
+  UnitListResponse: z.toJSONSchema(
+    UnitListResponsePayloadSchema,
+    JSON_SCHEMA_OPTS
+  ),
+  UnitResponse: z.toJSONSchema(UnitResponsePayloadSchema, JSON_SCHEMA_OPTS),
+  UnitCreateRequest: z.toJSONSchema(
+    UnitCreateRequestBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  UnitUpdateRequest: z.toJSONSchema(
+    UnitUpdateRequestBodySchema,
+    JSON_SCHEMA_OPTS
+  ),
+  UnitInUseDetails: z.toJSONSchema(UnitInUseDetailsSchema, JSON_SCHEMA_OPTS),
   // #1350: period sets.
   PeriodSetListResponse: z.toJSONSchema(
     PeriodSetListResponseSchema,

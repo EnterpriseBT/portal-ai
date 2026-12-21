@@ -204,4 +204,42 @@ describe("auditActionSummary — AI models (#1179)", () => {
       ).toBeNull();
     });
   });
+
+  describe("units (#1349)", () => {
+    const desk = { key: "desk", label: "Desks", suffix: "desks" };
+
+    it("names an added and a deleted unit", () => {
+      expect(
+        auditActionSummary({ action: "unit.create", metadata: desk })
+      ).toBe('Added the unit "Desks"');
+      expect(
+        auditActionSummary({ action: "unit.delete", metadata: desk })
+      ).toBe('Deleted the unit "Desks"');
+    });
+
+    it("reads a rename, then a suffix change", () => {
+      expect(
+        auditActionSummary({
+          action: "unit.update",
+          metadata: {
+            ...desk,
+            label: "Workstations",
+            before: { label: "Desks", suffix: "desks" },
+          },
+        })
+      ).toBe('Renamed the unit "Desks" to "Workstations"');
+      expect(
+        auditActionSummary({
+          action: "unit.update",
+          metadata: { ...desk, before: { label: "Desks", suffix: "desk" } },
+        })
+      ).toBe('Changed how "Desks" shows, from "desk" to "desks"');
+    });
+
+    it("says nothing for metadata it can't read", () => {
+      expect(
+        auditActionSummary({ action: "unit.update", metadata: {} })
+      ).toBeNull();
+    });
+  });
 });

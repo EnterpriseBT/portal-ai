@@ -31,3 +31,17 @@ export async function lockUnit(
       : sql`SELECT pg_advisory_xact_lock(${key}::bigint)`
   );
 }
+
+/** Takes the org's unit-create lock until `tx` ends, so two creates can't
+ *  both pass the limit or the key check. */
+export async function lockOrgUnitCreates(
+  organizationId: string,
+  tx: DbClient
+): Promise<void> {
+  const key = crypto
+    .createHash("sha256")
+    .update(`unit_creates:${organizationId}`)
+    .digest()
+    .readBigInt64BE(0);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(${key}::bigint)`);
+}

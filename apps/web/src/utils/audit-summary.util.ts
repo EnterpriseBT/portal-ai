@@ -29,6 +29,29 @@ export function auditActionSummary(
     entry.action === "period_set.delete"
   )
     return periodSetSummary(entry.action, entry.metadata ?? {});
+  if (
+    entry.action === "unit.create" ||
+    entry.action === "unit.update" ||
+    entry.action === "unit.delete"
+  )
+    return unitSummary(entry.action, entry.metadata ?? {});
+  return null;
+}
+
+/** #1349: what happened to one of the organization's units. */
+function unitSummary(
+  action: "unit.create" | "unit.update" | "unit.delete",
+  metadata: Record<string, unknown>
+): string | null {
+  const { label, suffix, before } = metadata;
+  if (typeof label !== "string") return null;
+  if (action === "unit.create") return `Added the unit "${label}"`;
+  if (action === "unit.delete") return `Deleted the unit "${label}"`;
+  const prior = before as { label?: unknown; suffix?: unknown } | undefined;
+  if (typeof prior?.label === "string" && prior.label !== label)
+    return `Renamed the unit "${prior.label}" to "${label}"`;
+  if (typeof prior?.suffix === "string" && prior.suffix !== suffix)
+    return `Changed how "${label}" shows, from "${prior.suffix}" to "${String(suffix)}"`;
   return null;
 }
 

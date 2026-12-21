@@ -77,6 +77,11 @@ export const AUDIT_ACTIONS = [
   "period_set.create",
   "period_set.update",
   "period_set.delete",
+  /** #1349: an organization's unit created, edited or deleted; metadata
+   *  `{ key, label, suffix, before? }`. */
+  "unit.create",
+  "unit.update",
+  "unit.delete",
   "data.export",
   "data.delete",
   "data.bulk_delete",

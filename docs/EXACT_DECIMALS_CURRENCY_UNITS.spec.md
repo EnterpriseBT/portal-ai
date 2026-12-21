@@ -175,7 +175,7 @@ It also gets `zod.ts`/`type-checks.ts` entries and `UnitsRepository` on `DbServi
 - `remove(ctx, id)`. It takes `pg_advisory_xact_lock` on the unit (`utils/unit-lock.util.ts`, a namespace beside `period-set-lock.util.ts`), counts live column definitions with `unit_org_unit_id = id`, and refuses `409 UNIT_IN_USE` with readable names and a `hiddenCount`. Column-definition POST/PATCH that set `unitOrgUnitId` take the same lock (shared), so a unit can't be attached mid-delete.
 - `limit`: 200 units per org; beyond that, `409 UNIT_LIMIT_REACHED`.
 
-Writes are audited as `unit.created`, `unit.updated` and `unit.deleted`.
+Writes are audited as `unit.create`, `unit.update` and `unit.delete`, like `period_set.*`.
 
 **Routes `apps/api/src/routes/units.router.ts`**, mounted at `/api/units`, each with `@openapi` and `$ref` components, classified in `route-authorization.map.ts`:
 
