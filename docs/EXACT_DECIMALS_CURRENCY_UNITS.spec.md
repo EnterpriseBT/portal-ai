@@ -216,8 +216,10 @@ export function coerce(type: ColumnDataType, value: unknown, format?: string | n
 
 ### Writes and reads
 
-- **Write:** `wideValueExpr` (`db/repositories/wide-table.repository.ts`) binds a `numeric` column's value as a text parameter cast `::numeric`. A JS number reaching it is a programming error, and a unit test pins that.
+- **Write:** `wideValueExpr` (`db/repositories/wide-table.repository.ts`) binds a `numeric` column's value as a text parameter cast `::numeric`. A JS number reaching it (a seed or fixture writing a wide row directly) is read by its shortest round-trip decimal, as coercion reads one; a unit test pins both.
 - **Read:** `readValueExpr` (`services/wide-table-statement.cache.ts:173`) returns `to_jsonb(${ref}::text)` for `numeric`, so every record payload (`entity-records.repository.ts:850,1018`) carries number values as decimal strings. Null stays JSON `null`.
+- **Resolved columns:** `ResolvedColumnSchema` (`contracts/entity-record.contract.ts`) gains optional `scale` and `unit` (`ResolvedUnitSchema`, from `models/unit.model.ts`); both `resolveColumns` (`utils/resolve-columns.util.ts`, `utils/adapter.util.ts`) always send them, resolving org units in one read. Absent reads as neither, so older fixtures stay valid.
+- **In-memory ordering:** every comparator that orders record values in memory orders two numeric values (a number or a decimal string) by value with `compareDecimals` (core `decimal.util.ts`): `DataTableBlock`'s sort, `record-source.ts`, `portal-sql-handle.service.ts`, and `adapter.util.ts`'s filter and sort. A group's link overlap compares number columns by their unpadded decimal (`"100.00"` links to `"100"`).
 - **Web edit:** `record-field-serialization.util.ts` `case "number"` keeps the trimmed string and validates it with `parseDecimal` ("Must be a valid number"). The number field is `TextField` `inputMode="decimal"` (not `type="number"`, which round-trips through a float), with the unit as an end adornment.
 
 ### Scale-change re-coerce

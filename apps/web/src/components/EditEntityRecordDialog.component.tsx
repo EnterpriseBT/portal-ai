@@ -21,6 +21,7 @@ import type { ServerError } from "../utils/api.util";
 import { useDialogAutoFocus } from "../utils/use-dialog-autofocus.util";
 import { focusFirstInvalidField } from "../utils/form-validation.util";
 import {
+  sameFieldValue,
   serializeRecordFields,
   validateRequiredFields,
   initializeRecordFields,
@@ -145,7 +146,7 @@ const EditForm: React.FC<{
 
     // #1408: the PATCH keeps any field it doesn't name, so send only the
     // fields whose value differs from what the form started with. Both sides
-    // go through the serializer, so a value that only reformats ("25" → 25)
+    // go through the serializer, so a value that only reformats ("25.0" → "25")
     // doesn't count as a change. A column the record doesn't hold yet shows
     // its default (or an unchecked box); that value isn't stored, so it is
     // sent whenever it isn't empty.
@@ -167,7 +168,7 @@ const EditForm: React.FC<{
       if (
         unstored
           ? value !== null && value !== undefined
-          : JSON.stringify(value) !== JSON.stringify(baseline[key])
+          : !sameFieldValue(col.type, value, baseline[key])
       ) {
         changed[key] = value;
       }

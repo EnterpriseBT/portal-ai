@@ -5,6 +5,7 @@ import {
   Checkbox,
   FormControlLabel,
   FormHelperText,
+  InputAdornment,
   MenuItem,
   Stack,
 } from "@mui/material";
@@ -167,9 +168,10 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
 
     case "number":
       return (
+        // #1349: a text field, not type="number", which reads its value
+        // through a float. The unit is shown after the value.
         <TextField
           label={column.label}
-          type="number"
           value={value ?? ""}
           onChange={(e) => onChange(column.normalizedKey, e.target.value)}
           onBlur={blurUnlessDialogControl(() => onBlur?.())}
@@ -181,8 +183,17 @@ export const DynamicRecordField: React.FC<DynamicRecordFieldProps> = ({
           error={showError}
           helperText={helperText}
           slotProps={{
+            input: column.unit
+              ? {
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      {column.unit.label}
+                    </InputAdornment>
+                  ),
+                }
+              : undefined,
             htmlInput: {
-              step: "any",
+              inputMode: "decimal",
               "aria-invalid": showError,
             },
           }}

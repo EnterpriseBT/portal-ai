@@ -31,6 +31,8 @@ import {
 } from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
+import { compareDecimals, parseDecimal } from "@portalai/core/utils";
+
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
@@ -1302,6 +1304,12 @@ function cmpValue(a: unknown, b: unknown): number {
   if (a === b) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  // #1349: Postgres numerics arrive as decimal strings; order them by value.
+  const ad =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const bd =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  if (ad !== null && bd !== null) return compareDecimals(ad, bd);
   return a < b ? -1 : a > b ? 1 : 0;
 }
 

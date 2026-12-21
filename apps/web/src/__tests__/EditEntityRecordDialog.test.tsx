@@ -138,7 +138,10 @@ describe("EditEntityRecordDialog — rendering", () => {
     // boolean → checkbox
     expect(screen.getByRole("checkbox")).toBeInTheDocument();
     // number → type=number
-    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+    expect(screen.getByLabelText("Age")).toHaveAttribute(
+      "inputmode",
+      "decimal"
+    );
     // json → textarea
     expect(screen.getByLabelText("Metadata").tagName).toBe("TEXTAREA");
   });
@@ -152,7 +155,7 @@ describe("EditEntityRecordDialog — rendering", () => {
 
   it("deserializes existing number to string", () => {
     render(<EditEntityRecordDialog zone={NY} {...defaultProps} />);
-    expect(screen.getByLabelText("Age")).toHaveValue(25);
+    expect(screen.getByLabelText("Age")).toHaveValue("25");
   });
 });
 
@@ -456,7 +459,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
       expect(screen.queryByText(CLEARED_HINT)).not.toBeInTheDocument();
       await userEvent.click(screen.getByText("Save"));
       expect(defaultProps.onSubmit).toHaveBeenCalledWith({
-        normalizedData: { amount: 7 },
+        normalizedData: { amount: "7" },
       });
     });
 
@@ -485,7 +488,7 @@ describe("EditEntityRecordDialog — clearing an unreadable stored value (#1410)
       await userEvent.click(
         screen.getByRole("button", { name: "Clear stored value of amount" })
       );
-      expect(amount).toHaveValue(null);
+      expect(amount).toHaveValue("");
       expect(screen.getByText(CLEARED_HINT)).toBeInTheDocument();
       await userEvent.click(screen.getByText("Save"));
       expect(defaultProps.onSubmit).toHaveBeenCalledWith({

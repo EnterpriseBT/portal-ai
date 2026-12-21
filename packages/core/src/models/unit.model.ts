@@ -41,13 +41,17 @@ export class OrgUnitModelFactory extends ModelFactory<OrgUnit, OrgUnitModel> {
 }
 
 /** A column's unit, resolved for display and metadata. */
-export interface ResolvedUnit {
+export const ResolvedUnitSchema = z.object({
   /** ISO 4217 code, when the unit is or includes a currency. */
-  currency: string | null;
-  named: { key: string; label: string; suffix: string } | null;
+  currency: z.string().nullable(),
+  named: z
+    .object({ key: z.string(), label: z.string(), suffix: z.string() })
+    .nullable(),
   /** "USD", "sq ft", or a rate: "USD / sq ft". */
-  label: string;
-}
+  label: z.string(),
+});
+
+export type ResolvedUnit = z.infer<typeof ResolvedUnitSchema>;
 
 /** The unit fields a number column carries. */
 export interface ColumnUnitFields {

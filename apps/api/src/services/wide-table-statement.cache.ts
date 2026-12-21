@@ -171,7 +171,12 @@ function selectProjection(columnName: string, pgType: string): string {
  * the bare reference.
  */
 function readValueExpr(ref: string, pgType: string): string {
-  return isGeometryPgType(pgType) ? `ST_AsGeoJSON(${ref})::jsonb` : ref;
+  if (isGeometryPgType(pgType)) return `ST_AsGeoJSON(${ref})::jsonb`;
+  // #1349: a numeric as a JSON number is parsed into a JS float, which loses
+  // digits past ~15 and reads 0.1 + 0.2 sums inexactly. As text it arrives
+  // as the exact decimal string. A NULL stays JSON null.
+  if (pgType === "numeric") return `to_jsonb(${ref}::text)`;
+  return ref;
 }
 
 export class WideTableStatementCache {

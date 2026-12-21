@@ -9,6 +9,8 @@
 import type { ConnectorInstance } from "@portalai/core/models";
 import type { ColumnDataType } from "@portalai/core/models";
 
+import { compareDecimals, parseDecimal } from "@portalai/core/utils";
+
 import type {
   EntityDataQuery,
   EntityDataResult,
@@ -18,6 +20,10 @@ import { connectorEntitiesRepo } from "../db/repositories/connector-entities.rep
 import { entityRecordsRepo } from "../db/repositories/entity-records.repository.js";
 import { fieldMappingsRepo } from "../db/repositories/field-mappings.repository.js";
 import { columnDefinitionsRepo } from "../db/repositories/column-definitions.repository.js";
+import {
+  loadColumnOrgUnits,
+  numberColumnDisplay,
+} from "./resolve-columns.util.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -43,11 +49,11 @@ export async function resolveColumns(
     colDefIds.map((id) => columnDefinitionsRepo.findById(id, client))
   );
 
-  const colDefMap = new Map(
-    colDefs
-      .filter((cd): cd is NonNullable<typeof cd> => cd != null)
-      .map((cd) => [cd.id, cd])
+  const liveColDefs = colDefs.filter(
+    (cd): cd is NonNullable<typeof cd> => cd != null
   );
+  const colDefMap = new Map(liveColDefs.map((cd) => [cd.id, cd]));
+  const orgUnits = await loadColumnOrgUnits(liveColDefs, client);
 
   return mappings.reduce<ResolvedColumn[]>((acc, m) => {
     const cd = colDefMap.get(m.columnDefinitionId);
@@ -63,9 +69,20 @@ export async function resolveColumns(
       format: m.format ?? null,
       validationPattern: cd.validationPattern ?? null,
       canonicalFormat: cd.canonicalFormat ?? null,
+      ...numberColumnDisplay(cd, orgUnits),
     });
     return acc;
   }, []);
+}
+
+/** Orders two values by number when both read as one (a JS number or a
+ *  decimal string, #1349); null when either doesn't. */
+function numericOrder(a: unknown, b: unknown): number | null {
+  const x =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const y =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  return x !== null && y !== null ? compareDecimals(x, y) : null;
 }
 
 // ── Import-mode queryRows ───────────────────────────────────────────
@@ -126,10 +143,16 @@ export async function importModeQueryRows(
       rows = rows.filter((row) => {
         const val = row[key];
         switch (filter.op) {
+          // #1349: a number column's value is a decimal string, so numeric
+          // filters compare by value.
           case "eq":
-            return val === filter.value;
+            return (
+              val === filter.value || numericOrder(val, filter.value) === 0
+            );
           case "neq":
-            return val !== filter.value;
+            return !(
+              val === filter.value || numericOrder(val, filter.value) === 0
+            );
           case "contains":
             return (
               typeof val === "string" &&
@@ -137,17 +160,9 @@ export async function importModeQueryRows(
               val.toLowerCase().includes(filter.value.toLowerCase())
             );
           case "gt":
-            return (
-              typeof val === "number" &&
-              typeof filter.value === "number" &&
-              val > filter.value
-            );
+            return (numericOrder(val, filter.value) ?? 0) > 0;
           case "lt":
-            return (
-              typeof val === "number" &&
-              typeof filter.value === "number" &&
-              val < filter.value
-            );
+            return (numericOrder(val, filter.value) ?? 0) < 0;
           default:
             return true;
         }
@@ -164,6 +179,10 @@ export async function importModeQueryRows(
       if (aVal == null && bVal == null) return 0;
       if (aVal == null) return 1;
       if (bVal == null) return -1;
+      const byValue = numericOrder(aVal, bVal);
+      if (byValue !== null) {
+        return direction === "asc" ? byValue : -byValue;
+      }
       if (typeof aVal === "string" && typeof bVal === "string") {
         return direction === "asc"
           ? aVal.localeCompare(bVal)

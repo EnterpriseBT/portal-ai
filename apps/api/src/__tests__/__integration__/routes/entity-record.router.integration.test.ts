@@ -491,7 +491,7 @@ describe("Entity Record Router — Sorting", () => {
         sortBy: "user_id",
         sortOrder: "asc",
         records,
-        expectedOrder: [1, 3, 5, 20],
+        expectedOrder: ["1", "3", "5", "20"],
         fieldKey: "user_id",
       });
     });
@@ -501,7 +501,7 @@ describe("Entity Record Router — Sorting", () => {
         sortBy: "user_id",
         sortOrder: "desc",
         records,
-        expectedOrder: [20, 5, 3, 1],
+        expectedOrder: ["20", "5", "3", "1"],
         fieldKey: "user_id",
       });
     });
@@ -511,7 +511,7 @@ describe("Entity Record Router — Sorting", () => {
         sortBy: "score",
         sortOrder: "asc",
         records,
-        expectedOrder: [2.3, 7.8, 10.5, 100],
+        expectedOrder: ["2.3", "7.8", "10.5", "100"],
         fieldKey: "score",
       });
     });
@@ -521,7 +521,7 @@ describe("Entity Record Router — Sorting", () => {
         sortBy: "score",
         sortOrder: "desc",
         records,
-        expectedOrder: [100, 10.5, 7.8, 2.3],
+        expectedOrder: ["100", "10.5", "7.8", "2.3"],
         fieldKey: "score",
       });
     });
@@ -742,7 +742,7 @@ describe("Entity Record Router — Sorting", () => {
           },
         ],
         // Empty string treated as null, pushed to end
-        expectedOrder: [10, 50, null],
+        expectedOrder: ["10", "50", null],
         fieldKey: "score",
       });
     });
@@ -777,7 +777,7 @@ describe("Entity Record Router — Sorting", () => {
             last_login: "2023-01-03T00:00:00Z",
           },
         ],
-        expectedOrder: [50, 10, null],
+        expectedOrder: ["50", "10", null],
         fieldKey: "score",
       });
     });
@@ -869,7 +869,7 @@ describe("Entity Record Router — Sorting", () => {
         (r: { normalizedData: Record<string, unknown> }) =>
           r.normalizedData.score ?? null
       );
-      expect(scores).toEqual([42, null]);
+      expect(scores).toEqual(["42", null]);
     });
   });
 
@@ -909,7 +909,7 @@ describe("Entity Record Router — Sorting", () => {
         // Non-numeric "N/A" coerced to NULL on the wide-table side,
         // pushed to end. The raw `data` JSONB still keeps "N/A" — only
         // the typed wide column is null-coerced.
-        expectedOrder: [10, 25, null],
+        expectedOrder: ["10", "25", null],
         fieldKey: "score",
       });
     });

@@ -56,6 +56,28 @@ export function roundHalfEven(decimal: string, scale: number): string {
   return plain(new Decimal(decimal), scale);
 }
 
+/** Orders two decimal strings exactly: -1, 0 or 1. */
+export function compareDecimals(a: string, b: string): -1 | 0 | 1 {
+  return new Decimal(a).cmp(new Decimal(b)) as -1 | 0 | 1;
+}
+
+/**
+ * Orders two record values where either may be a number column's decimal
+ * string (#1349): two numeric values (numbers or decimal strings) by value,
+ * anything else as text. Nulls and undefined sort last.
+ */
+export function compareRecordValues(a: unknown, b: unknown): number {
+  const aNil = a === null || a === undefined;
+  const bNil = b === null || b === undefined;
+  if (aNil || bNil) return aNil === bNil ? 0 : aNil ? 1 : -1;
+  const x =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const y =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  if (x !== null && y !== null) return compareDecimals(x, y);
+  return String(a).localeCompare(String(b), undefined, { numeric: true });
+}
+
 /** The exact sum of decimal strings. */
 export function sumDecimals(values: readonly string[]): string {
   return plain(

@@ -290,8 +290,17 @@ describe("ColumnDefinitionUpdateResponsePayloadSchema", () => {
   it("should accept a valid update response", () => {
     const result = ColumnDefinitionUpdateResponsePayloadSchema.safeParse({
       columnDefinition: validColumnDefinition,
+      revalidation: { pendingEntityIds: [] },
     });
     expect(result.success).toBe(true);
+  });
+
+  // #1349: the caller hears which entities a scale change didn't re-check.
+  it("requires the revalidation report", () => {
+    const result = ColumnDefinitionUpdateResponsePayloadSchema.safeParse({
+      columnDefinition: validColumnDefinition,
+    });
+    expect(result.success).toBe(false);
   });
 });
 

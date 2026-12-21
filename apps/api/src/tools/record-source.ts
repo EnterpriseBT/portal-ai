@@ -25,6 +25,8 @@
 import { COMPUTE_MAX_ROWS } from "@portalai/core/constants";
 import type { Consumption } from "@portalai/core/models";
 
+import { compareDecimals, parseDecimal } from "@portalai/core/utils";
+
 import {
   PortalSqlHandleService,
   resolveTiebreaker,
@@ -113,7 +115,8 @@ export async function resolveRecordSource(
   );
 }
 
-/** Order-aware comparison for the in-memory tier: numbers numerically, Dates
+/** Order-aware comparison for the in-memory tier: numbers (and decimal
+ *  strings, #1349) numerically, Dates
  *  by instant, everything else by string order (ISO timestamps sort
  *  chronologically). Nulls sort first. Mirrors the engine's `ASC` intent so
  *  the in-memory paths order the same way the cursor's `ORDER BY` does. */
@@ -123,6 +126,12 @@ function cmpByKey(a: unknown, b: unknown): number {
   if (b == null) return 1;
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
+  // #1349: a number column's value is a decimal string; order it by value.
+  const ad =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const bd =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  if (ad !== null && bd !== null) return compareDecimals(ad, bd);
   const as = String(a);
   const bs = String(b);
   return as < bs ? -1 : as > bs ? 1 : 0;

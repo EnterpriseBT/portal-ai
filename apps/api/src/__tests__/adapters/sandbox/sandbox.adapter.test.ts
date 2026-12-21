@@ -286,6 +286,8 @@ describe("sandboxAdapter", () => {
             format: null,
             validationPattern: null,
             canonicalFormat: null,
+            scale: null,
+            unit: null,
           },
           {
             key: "email",
@@ -298,6 +300,8 @@ describe("sandboxAdapter", () => {
             format: "email",
             validationPattern: null,
             canonicalFormat: null,
+            scale: null,
+            unit: null,
           },
         ])
       );

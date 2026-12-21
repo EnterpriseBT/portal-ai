@@ -19,6 +19,7 @@ import {
   columnZoneLabel,
   type DisplayZone,
 } from "../utils/date-display.util.js";
+import { compareDecimals, parseDecimal } from "../utils/decimal.util.js";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50, 100];
@@ -33,6 +34,13 @@ function compareValues(a: unknown, b: unknown): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean")
     return Number(a) - Number(b);
+  // #1349: a number column's value is a decimal string. localeCompare's
+  // numeric mode reads "1.5" < "1.25" and "-10" > "-5", so order by value.
+  const x =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const y =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  if (x !== null && y !== null) return compareDecimals(x, y);
 
   return String(a).localeCompare(String(b), undefined, {
     numeric: true,

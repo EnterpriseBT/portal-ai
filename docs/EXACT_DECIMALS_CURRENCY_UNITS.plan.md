@@ -237,6 +237,7 @@ Record payloads carry decimal strings, and the record editor keeps them exact.
 
 - Edit: `apps/api/src/services/wide-table-statement.cache.ts` (`readValueExpr`: `to_jsonb(ref::text)` for numeric).
 - Edit: `apps/web/src/utils/record-field-serialization.util.ts` (keep the string and validate it with `parseDecimal`), and `apps/web/src/components/DynamicRecordField.component.tsx` (`TextField` with `inputMode="decimal"`, plus the unit adornment from the column's resolved unit).
+- Edit: core `contracts/entity-record.contract.ts` (`scale`, `unit` on `ResolvedColumn`) and `models/unit.model.ts` (`ResolvedUnitSchema`); api `utils/resolve-columns.util.ts` and `utils/adapter.util.ts` resolve them.
 - **Sweep:** grep web, core and api for `Number(`, `+`, and comparisons on `normalizedData` or record values. Fix any arithmetic, such as sorting or totals in tables (use `sumDecimals` / string-aware compare).
 - Tests: `__tests__/services/wide-table-statement.cache.test.ts`, `apps/web/src/__tests__/record-field-serialization.util.test.ts`, and the new `__integration__/services/exact-decimals.integration.test.ts`.
 

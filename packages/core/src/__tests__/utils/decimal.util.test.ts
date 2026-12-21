@@ -1,6 +1,8 @@
 import { describe, it, expect } from "@jest/globals";
 
 import {
+  compareDecimals,
+  compareRecordValues,
   MAX_INTEGER_DIGITS,
   MAX_SCALE,
   parseDecimal,
@@ -90,5 +92,37 @@ describe("sumDecimals", () => {
 
   it("sums nothing to zero", () => {
     expect(sumDecimals([])).toBe("0");
+  });
+});
+
+describe("compareDecimals (#1349)", () => {
+  it.each([
+    ["1.5", "1.25", 1],
+    ["-10", "-5", -1],
+    ["25.0", "25", 0],
+    ["0.30000000000000004", "0.3", 1],
+  ])("orders %p against %p as %p", (a, b, expected) => {
+    expect(compareDecimals(a, b)).toBe(expected);
+  });
+});
+
+describe("compareRecordValues (#1349)", () => {
+  it("orders decimal strings and numbers by value, not as text", () => {
+    expect(["10", "9", "1.25", "-5", 2].sort(compareRecordValues)).toEqual([
+      "-5",
+      "1.25",
+      2,
+      "9",
+      "10",
+    ]);
+  });
+
+  it("orders text as text and puts nulls last", () => {
+    expect(["b", null, "a", undefined].sort(compareRecordValues)).toEqual([
+      "a",
+      "b",
+      null,
+      undefined,
+    ]);
   });
 });
