@@ -576,7 +576,9 @@ describe("EditFieldMappingDialog", () => {
       <EditFieldMappingDialog {...defaultProps} columnDefinitionType="number" />
     );
     expect(screen.getByLabelText(/^Format/)).not.toBeDisabled();
-    expect(screen.getByText(/currency for 2 decimals/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Decimal places are set on the column/)
+    ).toBeInTheDocument();
   });
 });
 

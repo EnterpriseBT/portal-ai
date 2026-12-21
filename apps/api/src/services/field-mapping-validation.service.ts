@@ -117,12 +117,31 @@ export class FieldMappingValidationService {
   /**
    * Validate that `format` is compatible with the column definition type.
    * - For `boolean` type: format must follow `"trueLabel/falseLabel"` pattern.
+   * - For `number` type (#1349): `eu`, `,` or a separator pattern; never
+   *   `currency` or `precision:N`.
    */
   static validateFormat(
     format: string | null | undefined,
     columnType: string
   ): void {
     if (format == null) return;
+    // #1349: decimal places belong to the column now, so a mapping's number
+    // format only says how the source writes numbers (`eu`, a separator
+    // pattern), never how many places to keep.
+    if (
+      columnType === "number" &&
+      (format === "currency" ||
+        format.startsWith("precision:") ||
+        /[A-Za-z]/.test(format.replace(/^eu$/, "")))
+    ) {
+      throw new ApiError(
+        400,
+        ApiCode.FIELD_MAPPING_INVALID_FORMAT,
+        format === "currency" || format.startsWith("precision:")
+          ? "Set decimal places on the column instead."
+          : `Invalid format for number type: "${format}". Use eu, or a pattern such as #.##0,00 that shows the separators.`
+      );
+    }
     if (columnType === "boolean" && !BOOLEAN_FORMAT_REGEX.test(format)) {
       throw new ApiError(
         400,

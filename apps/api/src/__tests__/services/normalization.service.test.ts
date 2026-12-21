@@ -285,8 +285,58 @@ describe("NormalizationService.normalize", () => {
       Amount: "$1,234",
     });
 
-    expect(result.normalizedData.amount).toBe(1234);
+    expect(result.normalizedData.amount).toBe("1234");
     expect(result.isValid).toBe(true);
+  });
+
+  // #1349: the column's scale rounds half-even; a null scale keeps every digit.
+  it.each([
+    [2, "12.345", "12.34"],
+    [0, "2.5", "2"],
+    [null, "12.345", "12.345"],
+  ])("rounds to the column's scale %p", async (scale, input, expected) => {
+    mockFindMany.mockResolvedValue([
+      mapping({
+        sourceField: "Amount",
+        normalizedKey: "amount",
+        columnDefinition: {
+          key: "amount",
+          type: "number",
+          validationPattern: null,
+          validationMessage: null,
+          canonicalFormat: null,
+          scale,
+        },
+      }),
+    ]);
+    const result = await NormalizationService.normalize("ce-1", {
+      Amount: input,
+    });
+    expect(result.normalizedData.amount).toBe(expected);
+  });
+
+  it("still refuses unit text in a number cell", async () => {
+    mockFindMany.mockResolvedValue([
+      mapping({
+        sourceField: "Power",
+        normalizedKey: "power",
+        columnDefinition: {
+          key: "power",
+          type: "number",
+          validationPattern: null,
+          validationMessage: null,
+          canonicalFormat: null,
+          scale: 0,
+        },
+      }),
+    ]);
+    const result = await NormalizationService.normalize("ce-1", {
+      Power: "10 HP",
+    });
+    expect(result.isValid).toBe(false);
+    expect(result.validationErrors).toEqual([
+      { field: "power", error: "Expected a number" },
+    ]);
   });
 
   it("records coercion error for invalid number", async () => {

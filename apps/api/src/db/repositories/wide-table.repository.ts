@@ -12,6 +12,8 @@
 
 import { sql, type SQL } from "drizzle-orm";
 
+import { parseDecimal } from "@portalai/core/utils";
+
 import { db } from "../client.js";
 import type { DbClient } from "./base.repository.js";
 import {
@@ -90,7 +92,7 @@ function geometryWriteExpr(row: Record<string, unknown>, col: string): SQL {
  * and Postgres refused them). A geometry cell must come from an audited row
  * (`auditGeometry`), which carries the shape-normalized GeoJSON and its SRID.
  */
-function wideValueExpr(
+export function wideValueExpr(
   row: Record<string, unknown>,
   col: string,
   pgType: string
@@ -132,6 +134,16 @@ function wideValueExpr(
       return sql`NULL::jsonb`;
     }
     return sql`${JSON.stringify(value)}::jsonb`;
+  }
+  if (pgType === "numeric") {
+    // #1349: a decimal string binds as text and casts on the server, so no
+    // digit passes through a float. A JS number (a record normalized before
+    // #1349, whose stored data still holds one) is read by its shortest
+    // round-trip decimal, as coercion reads one.
+    if (value === null || value === undefined) return sql`NULL::numeric`;
+    const text =
+      typeof value === "number" ? parseDecimal(value) : String(value);
+    return sql`${text}::numeric`;
   }
   if (pgType.startsWith("geometry")) {
     // #316: `value` is already shape-normalized GeoJSON (or null for an

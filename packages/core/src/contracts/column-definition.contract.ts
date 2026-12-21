@@ -182,6 +182,9 @@ export type ColumnDefinitionUpdateRequestBody = z.infer<
 export const ColumnDefinitionUpdateResponsePayloadSchema = z.object({
   columnDefinition: ColumnDefinitionSchema,
   warnings: z.array(z.string()).optional(),
+  /** #1349: entities whose stored values a change should re-check, but a
+   *  running job held when the edit saved. Empty when nothing was skipped. */
+  revalidation: z.object({ pendingEntityIds: z.array(z.string()) }),
 });
 
 export type ColumnDefinitionUpdateResponsePayload = z.infer<

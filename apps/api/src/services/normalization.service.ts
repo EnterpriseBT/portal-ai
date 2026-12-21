@@ -138,7 +138,9 @@ export class NormalizationService {
       const coerced = coerce(
         cd.type as ColumnDataType,
         sourceValue,
-        mapping.format
+        mapping.format,
+        // #1349: a number column rounds half-even to its scale.
+        { scale: cd.scale }
       );
       if (coerced.error) {
         errors.push({ field: key, error: coerced.error });

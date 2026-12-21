@@ -108,7 +108,7 @@ export const TYPE_FIELD_CONFIG: Record<ColumnDataType, TypeFieldConfig> = {
     format: {
       enabled: true,
       helperText:
-        "e.g. currency for 2 decimals, precision:N for N decimals, eu for European format (1.234,56)",
+        "How the source writes numbers: eu for European format (1.234,56). Decimal places are set on the column.",
     },
     validation: { enabled: true },
     canonicalFormat: { enabled: false, options: [] },

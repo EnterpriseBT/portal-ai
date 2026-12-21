@@ -6,6 +6,7 @@ import { keyField } from "@portalai/core/contracts";
 
 import { Tool } from "../types/tools.js";
 import { DbService } from "../services/db.service.js";
+import { FieldMappingValidationService } from "../services/field-mapping-validation.service.js";
 import { FieldMappingModelFactory } from "@portalai/core/models";
 import {
   assertStationScope,
@@ -159,6 +160,17 @@ export class FieldMappingCreateTool extends Tool<typeof InputSchema> {
             const colDef = colDefMap.get(items[i].columnDefinitionId);
             if (!colDef || colDef.organizationId !== organizationId) {
               failures.push({ index: i, error: "Column definition not found" });
+              continue;
+            }
+            // #1349: the same format rule as the route (decimal places
+            // belong to the column, never a number mapping's format).
+            try {
+              FieldMappingValidationService.validateFormat(
+                items[i].format,
+                colDef.type
+              );
+            } catch (err) {
+              failures.push({ index: i, error: (err as Error).message });
             }
           }
 

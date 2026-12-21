@@ -1585,6 +1585,83 @@ describe("Column Definition Router", () => {
     });
   });
 
+  // #1349: a scale change re-rounds stored values; a unit only relabels.
+  describe("PATCH number scale revalidation (#1349)", () => {
+    const seedNumberColumn = async () => {
+      const chain = await seedFullChain(db as ReturnType<typeof drizzle>);
+      const colDef = createColumnDefinition(chain.organizationId, {
+        type: "number",
+        canonicalFormat: null,
+        scale: 2,
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(fieldMappings)
+        .values(
+          createFieldMap(
+            chain.organizationId,
+            chain.connectorEntityId,
+            colDef.id
+          ) as never
+        );
+      return { ...chain, colDef };
+    };
+    const revalidationJobs = (organizationId: string) =>
+      (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.type, "revalidation"),
+            eq(jobs.organizationId, organizationId)
+          )
+        );
+
+    it("queues revalidation on every mapped entity when the scale changes", async () => {
+      const { organizationId, connectorEntityId, colDef } =
+        await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ scale: 0 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition.scale).toBe(0);
+      expect(res.body.payload.revalidation).toEqual({ pendingEntityIds: [] });
+      const rows = await revalidationJobs(organizationId);
+      expect(
+        rows.map(
+          (j) => (j.metadata as Record<string, unknown>).connectorEntityId
+        )
+      ).toEqual([connectorEntityId]);
+    });
+
+    it("queues nothing for a unit change, which only relabels", async () => {
+      const { organizationId, colDef } = await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ unitCurrency: "EUR" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition.unitCurrency).toBe("EUR");
+      expect(res.body.payload.revalidation).toEqual({ pendingEntityIds: [] });
+      expect(await revalidationJobs(organizationId)).toHaveLength(0);
+    });
+
+    it("queues nothing when the scale is resent unchanged", async () => {
+      const { organizationId, colDef } = await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ scale: 2 });
+      expect(res.status).toBe(200);
+      expect(await revalidationJobs(organizationId)).toHaveLength(0);
+    });
+  });
+
   // ── PATCH json ↔ geometry conversion (#316) ──────────────────────
 
   describe("PATCH json ↔ geometry conversion", () => {

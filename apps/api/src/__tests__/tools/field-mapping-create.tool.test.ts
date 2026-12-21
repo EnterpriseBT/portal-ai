@@ -368,4 +368,30 @@ describe("FieldMappingCreateTool input limits", () => {
       "Normalized key must be 58 characters or fewer"
     );
   });
+
+  // #1349: decimal places belong to the column, not the mapping's format.
+  it("refuses a retired number format, naming the fix", async () => {
+    mockFindColDef.mockResolvedValueOnce({
+      id: "cd-1",
+      organizationId: "org-1",
+      label: "Amount",
+      type: "number",
+    });
+    const result: any = await exec({
+      items: [
+        {
+          connectorEntityId: "ce-1",
+          columnDefinitionId: "cd-1",
+          sourceField: "Amount",
+          normalizedKey: "amount",
+          format: "currency",
+        },
+      ],
+    });
+    expect(result.success).toBe(false);
+    expect(result.failures).toEqual([
+      { index: 0, error: "Set decimal places on the column instead." },
+    ]);
+    expect(mockCreateMapping).not.toHaveBeenCalled();
+  });
 });

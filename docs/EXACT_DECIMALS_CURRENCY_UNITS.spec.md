@@ -190,8 +190,9 @@ Every row is loaded org-scoped first; another org's id is a 404.
 
 **`ApiCode` additions:**
 - `UNIT_INVALID_PAYLOAD`, `UNIT_INVALID_QUERY`, `UNIT_NOT_FOUND`, `UNIT_KEY_TAKEN`, `UNIT_KEY_RESERVED`, `UNIT_LIMIT_REACHED`, `UNIT_IN_USE`, `UNIT_WRITE_FAILED`;
-- `COLUMN_DEFINITION_UNIT_UNKNOWN`;
-- `RECORD_NUMBER_TOO_LARGE` (the coercion message: "Number has more than 28 digits before the decimal point").
+- `COLUMN_DEFINITION_UNIT_UNKNOWN`.
+
+A number too large to store is a record's validation error ("Number has more than 28 digits before the decimal point"), stored with the record like "Expected a number", so it has no `ApiCode`.
 
 ### Coercion and normalization
 

@@ -863,6 +863,8 @@ columnDefinitionRouter.patch(
       const REVALIDATION_FIELDS = [
         "validationPattern",
         "canonicalFormat",
+        // #1349: stored values are re-rounded to the new scale.
+        "scale",
       ] as const;
       const needsRevalidation = REVALIDATION_FIELDS.some(
         (field) =>
@@ -871,6 +873,7 @@ columnDefinitionRouter.patch(
             (existing as Record<string, unknown>)[field]
       );
 
+      let pendingEntityIds: string[] = [];
       if (needsRevalidation) {
         const { organizationId } = req.application!.metadata;
         // Enqueue revalidation for all entities that have mappings pointing to this column definition
@@ -880,20 +883,19 @@ columnDefinitionRouter.patch(
           ...new Set(affectedMappings.map((m) => m.connectorEntityId)),
         ];
 
-        // #769: after the edit commits; a job holding an entity by then is
-        // logged, not thrown.
-        for (const entityId of affectedEntityIds) {
-          await RevalidationService.enqueueAfterEdit(
-            entityId,
-            organizationId,
-            userId
-          );
-        }
+        // #769: after the edit commits. #1349: an entity a job holds by then
+        // is reported, so the caller can say its values aren't re-checked.
+        ({ pendingEntityIds } = await RevalidationService.enqueueForScaleChange(
+          affectedEntityIds,
+          organizationId,
+          userId
+        ));
       }
 
       return HttpService.success<ColumnDefinitionUpdateResponsePayload>(res, {
         columnDefinition:
           columnDefinition as unknown as ColumnDefinitionUpdateResponsePayload["columnDefinition"],
+        revalidation: { pendingEntityIds },
       });
     } catch (error) {
       logger.error({ error }, "Failed to update column definition");

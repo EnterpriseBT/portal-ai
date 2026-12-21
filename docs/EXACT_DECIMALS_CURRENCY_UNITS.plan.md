@@ -210,8 +210,8 @@ The write path produces half-even decimal strings, and a scale change re-checks 
 - Edit: `apps/api/src/services/normalization.service.ts`, which passes `{ scale: cd.scale }`.
 - Edit: `apps/api/src/db/repositories/wide-table.repository.ts` (`wideValueExpr` binds numeric as text `::numeric`).
 - Edit: `apps/api/src/services/field-mapping-validation.service.ts`, which refuses `currency`/`precision:N`.
+- Edit: `apps/api/src/tools/field-mapping-create.tool.ts` and `field-mapping-update.tool.ts`, which run the same `validateFormat` the route does (they skipped it before, so an agent could still set a retired format).
 - Edit: `apps/api/src/services/revalidation.service.ts` (`enqueueForScaleChange`), `routes/column-definition.router.ts` (`scale` joins `REVALIDATION_FIELDS`, the response carries `revalidation.pendingEntityIds`), and `column-definition.contract.ts` (the response field).
-- Edit: `api-codes.constants.ts` (`RECORD_NUMBER_TOO_LARGE`).
 - Tests: `__tests__/utils/coercion.util.test.ts`, `__tests__/services/normalization.service.test.ts`, `__tests__/services/field-mapping-validation.service.test.ts`, a `wideValueExpr` unit case, and the column-definition router's scale-change cases.
 
 **Steps**
