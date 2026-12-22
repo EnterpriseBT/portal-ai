@@ -9,7 +9,6 @@ import HubOutlined from "@mui/icons-material/HubOutlined";
 import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import LocalOfferOutlined from "@mui/icons-material/LocalOfferOutlined";
 import MapOutlined from "@mui/icons-material/MapOutlined";
-import PaidOutlined from "@mui/icons-material/PaidOutlined";
 import StorageOutlined from "@mui/icons-material/StorageOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import TrendingUpOutlined from "@mui/icons-material/TrendingUpOutlined";
@@ -46,7 +45,6 @@ const ICONS_BY_SLUG: Record<string, SvgIconComponent> = {
   AutoGraph: AutoGraphOutlined,
   BarChart: BarChartOutlined,
   TrendingUp: TrendingUpOutlined,
-  Paid: PaidOutlined,
   TravelExplore: TravelExploreOutlined,
   Hub: HubOutlined,
   Map: MapOutlined,

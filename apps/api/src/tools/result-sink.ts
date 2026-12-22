@@ -2,16 +2,16 @@
  * Result sink — delivery-aware staging of a tool's output (#161), the output
  * mirror of `record-source.ts`.
  *
- * A tool hands its output (a scalar value, a one-shot row stream, or a
- * re-foldable transform of a source handle) plus its declared `production`;
+ * A tool hands its output (a scalar value, a one-shot row stream, or a SQL
+ * query) plus its declared `production`;
  * this resolves the agent-facing result by observed N + the declaration:
  * inline value/rows when small, a handle past the inline threshold. It is the
  * single place the inline-vs-handle decision lives — the four hand-coded
  * `countRows() > INLINE_ROWS_THRESHOLD → produce()` checks collapse into it.
  *
- * Two handle mechanisms, picked by re-foldability:
- *   - `{ rows }`      → `produceFromStream`     (one-shot, snapshot-capped)
- *   - `{ transform }` → `produceFromTransform`  (re-foldable, unbounded)
+ * A `{ rows }` stream past the threshold stages through `produceFromStream`
+ * (one-shot, snapshot-capped); a `{ sql }` query through its cursor-backed
+ * handle.
  */
 
 import { INLINE_ROWS_THRESHOLD } from "@portalai/core/constants";
@@ -20,10 +20,6 @@ import type { Production } from "@portalai/core/models";
 import { PortalSqlHandleService } from "../services/portal-sql-handle.service.js";
 import type { QueryHandleEnvelope } from "../services/portal-sql-handle.service.js";
 import { AnalyticsService } from "../services/analytics.service.js";
-import {
-  applyTransformFold,
-  type TransformDescriptor,
-} from "../services/transform-fold.js";
 import { ApiError } from "../services/http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 import type { SqlExecutionScope } from "../services/portal-sql.service.js";
@@ -34,7 +30,6 @@ type Row = Record<string, unknown>;
 export type ResultSink =
   | { value: unknown }
   | { rows: AsyncIterable<Row[]> }
-  | { transform: TransformDescriptor }
   | { sql: string };
 
 export interface ResultSinkContext {
@@ -185,7 +180,7 @@ export async function resolveResultSink(
     );
     // #349: every SQL-backed result carries its re-executable pipeline, so a
     // small result is a fast first paint — never a terminal snapshot. Only
-    // this arm gets one: `value`/`rows`/`transform` sinks have no originating
+    // this arm gets one: `value`/`rows` sinks have no originating
     // SELECT to re-run, and claiming otherwise would make an un-refreshable
     // result advertise itself as refreshable.
     const pipeline = {
@@ -200,37 +195,6 @@ export async function resolveResultSink(
 
   const threshold = inlineThresholdOf(production);
   const onLarge = production.kind === "rows" ? production.onLarge : "handle";
-
-  // transform — re-foldable: peek the source size to decide inline vs the
-  // unbounded transform handle. Small source folds inline; large re-folds
-  // via the cursor (`produceFromTransform`).
-  if ("transform" in sink) {
-    const t = sink.transform;
-    const meta = await PortalSqlHandleService.getMeta(t.sourceHandle);
-    if (meta.rowCount > threshold && onLarge === "handle") {
-      const { envelope } = await PortalSqlHandleService.produceFromTransform({
-        transform: t,
-        stationId: ctx.stationId,
-        organizationId: ctx.organizationId,
-        userId: ctx.userId,
-      });
-      return { type: "data-table", ...envelope } satisfies HandleResult;
-    }
-    // Inline (or non-handle onLarge): fold the source in memory.
-    const source = PortalSqlHandleService.streamHandle(
-      t.sourceHandle,
-      t.dateColumn
-    );
-    const rows: Row[] = [];
-    for await (const batch of applyTransformFold(t, source))
-      rows.push(...batch);
-    if (rows.length <= threshold) return { rows };
-    if (onLarge === "error") throw tooLargeError(rows.length, threshold);
-    // onLarge "sample" over an already-materialized set → systematic slice.
-    const stride = Math.ceil(rows.length / threshold);
-    const sampled = rows.filter((_, i) => i % stride === 0).slice(0, threshold);
-    return { rows: sampled, sampled: true };
-  }
 
   // rows — one-shot stream: buffer up to threshold+1 to decide inline vs large.
   const it = sink.rows[Symbol.asyncIterator]();

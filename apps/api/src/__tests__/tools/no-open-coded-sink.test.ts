@@ -8,8 +8,7 @@ import { join } from "node:path";
  * No tool may open-code the old pattern of pairing an `INLINE_ROWS_THRESHOLD`
  * check with a `PortalSqlHandleService.produce(...)` staging call. (Tools that
  * always stage a handle — e.g. `display_entity_records` — are fine: they have
- * no threshold check. `technical_indicator` uses the transform-handle
- * mechanism, not the SQL `produce()` path.)
+ * no threshold check.)
  */
 describe("output-sink consolidation guard", () => {
   const toolsDir = join(process.cwd(), "src", "tools");
@@ -39,9 +38,8 @@ describe("output-sink consolidation guard", () => {
    *
    * Deliberately keyed on `resolveSqlDelivery` rather than on the presence of
    * a `data-table` literal: tools with no originating SELECT to re-run
-   * (`display_entity_records` stages supplied rows; `technical_indicator`
-   * folds a transform handle) legitimately have no pipeline, and a blanket
-   * rule would flag them.
+   * (`display_entity_records` stages supplied rows) legitimately have no
+   * pipeline, and a blanket rule would flag them.
    */
   it.each(toolFiles)(
     "%s attaches a pipeline when it wraps resolveSqlDelivery itself",

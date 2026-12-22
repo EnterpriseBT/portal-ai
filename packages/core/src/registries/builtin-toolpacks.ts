@@ -35,7 +35,6 @@ export const BuiltinToolpackSlugSchema = z.enum([
   "data_query",
   "statistics",
   "regression",
-  "financial",
   "web_search",
   "entity_management",
   "rbac_management",
@@ -137,11 +136,6 @@ const booleanField = (description: string) => ({
 const stringArrayField = (description: string) => ({
   type: "array",
   items: { type: "string" },
-  description,
-});
-const numberArrayField = (description: string) => ({
-  type: "array",
-  items: { type: "number" },
   description,
 });
 const enumField = (values: string[], description: string) => ({
@@ -574,275 +568,6 @@ const REGRESSION_PACK: BuiltinToolpackSpec = {
           ),
         },
         ["dateColumn", "valueColumn", "horizon"]
-      ),
-    },
-  ],
-};
-
-const FINANCIAL_PACK: BuiltinToolpackSpec = {
-  slug: "financial",
-  name: "Financial",
-  description:
-    "Time-value-of-money, NPV/IRR (regular and irregular dates), depreciation, amortization, technical indicators, and portfolio risk metrics.",
-  iconSlug: "Paid",
-  tools: [
-    {
-      name: "tvm",
-      description:
-        "Time-value-of-money. Solve for present value, future value, payment, rate, or number of periods given the other inputs.",
-      parameterSchema: objectSchema(
-        {
-          op: enumField(
-            ["pv", "fv", "pmt", "rate", "nper"],
-            "Which variable to solve for"
-          ),
-          rate: numberField("Periodic interest rate"),
-          nper: numberField("Number of periods"),
-          pmt: numberField("Per-period payment"),
-          pv: numberField("Present value"),
-          fv: numberField("Future value"),
-          guess: numberField(
-            "Initial-guess rate for the solver (default 0.1). Only used for op = rate."
-          ),
-        },
-        ["op"]
-      ),
-      examples: [
-        {
-          title: "Compute monthly mortgage payment",
-          input: {
-            op: "pmt",
-            rate: 0.06 / 12,
-            nper: 360,
-            pv: -200000,
-            fv: 0,
-          },
-          output: { pmt: 1199.1 },
-        },
-      ],
-    },
-    {
-      name: "npv",
-      description:
-        "Compute net present value given a discount rate and cash flow series.",
-      parameterSchema: objectSchema(
-        {
-          rate: numberField("Periodic discount rate"),
-          cashFlows: numberArrayField(
-            "Cash flow series (negative = outflow). First element is t=0."
-          ),
-        },
-        ["rate", "cashFlows"]
-      ),
-    },
-    {
-      name: "irr",
-      description: "Compute internal rate of return for a cash flow series.",
-      parameterSchema: objectSchema(
-        {
-          cashFlows: numberArrayField(
-            "Cash flow series. Must contain at least one positive and one negative value."
-          ),
-        },
-        ["cashFlows"]
-      ),
-    },
-    {
-      name: "xnpv",
-      description:
-        "Net present value over irregular-date cashflows (Excel XNPV semantics).",
-      parameterSchema: objectSchema(
-        {
-          rate: numberField("Annualized discount rate"),
-          cashFlows: {
-            type: "array",
-            description: "Cash flows with explicit dates (at least 2)",
-            items: objectSchema(
-              {
-                date: stringField("ISO date (YYYY-MM-DD)"),
-                amount: numberField("Cash flow amount"),
-              },
-              ["date", "amount"]
-            ),
-          },
-        },
-        ["rate", "cashFlows"]
-      ),
-    },
-    {
-      name: "xirr",
-      description:
-        "Internal rate of return over irregular-date cashflows (Excel XIRR semantics).",
-      parameterSchema: objectSchema(
-        {
-          cashFlows: {
-            type: "array",
-            description: "Cash flows with explicit dates (at least 2)",
-            items: objectSchema(
-              {
-                date: stringField("ISO date (YYYY-MM-DD)"),
-                amount: numberField("Cash flow amount"),
-              },
-              ["date", "amount"]
-            ),
-          },
-          guess: numberField("Initial guess (default 0.1)"),
-        },
-        ["cashFlows"]
-      ),
-    },
-    {
-      name: "depreciation",
-      description:
-        "Compute a depreciation schedule (or a single period) using straight-line, declining-balance, or double-declining-balance.",
-      parameterSchema: objectSchema(
-        {
-          method: enumField(
-            ["straight_line", "declining_balance", "double_declining_balance"],
-            "Depreciation method"
-          ),
-          cost: numberField("Asset cost"),
-          salvage: numberField("Salvage value"),
-          life: integerField("Useful life in periods"),
-          period: integerField("Optional single period to return"),
-          factor: numberField(
-            "Override factor for declining_balance / double_declining_balance (default 1 and 2)"
-          ),
-        },
-        ["method", "cost", "salvage", "life"]
-      ),
-    },
-    {
-      name: "amortize",
-      description:
-        "Loan amortization schedule: payment, principal, interest and balance per period, with optional extra principal.",
-      parameterSchema: objectSchema(
-        {
-          principal: numberField("Loan principal"),
-          annualRate: numberField("Annual interest rate (e.g. 0.06)"),
-          periods: integerField("Total number of periods"),
-          compounding: enumField(
-            ["weekly", "biweekly", "monthly", "quarterly", "annual"],
-            "Compounding frequency (default monthly)"
-          ),
-          extraPayment: numberField("Additional principal payment per period"),
-        },
-        ["principal", "annualRate", "periods"]
-      ),
-    },
-    {
-      name: "var_cvar",
-      description:
-        "Value-at-Risk and Conditional VaR (Expected Shortfall) over a returns series (a `queryHandle` from sql_query, or inline `rows`). Both are returned as positive loss magnitudes.",
-      parameterSchema: objectSchema(
-        {
-          ...computeSourceFields(),
-          returnColumn: stringField("Returns column (a key in the rows)"),
-          confidence: numberField("Confidence level in (0, 1) (default 0.95)"),
-          method: enumField(["historical", "parametric"], "Estimation method"),
-        },
-        ["returnColumn"]
-      ),
-    },
-    {
-      name: "portfolio_metrics",
-      description:
-        "Portfolio performance over a returns series (a `queryHandle` from sql_query, or inline `rows`): total return, CAGR, Sortino, Calmar and max drawdown; with a benchmark, also beta, alpha, information ratio, tracking error and up/down capture.",
-      parameterSchema: objectSchema(
-        {
-          ...computeSourceFields(),
-          returnColumn: stringField("Returns column (a key in the rows)"),
-          dateColumn: stringField(
-            "Date/period column ordering the returns (total return + max drawdown are order-sensitive). Required to stream past 100k rows."
-          ),
-          benchmarkQueryHandle: stringField(
-            "Optional queryHandle for benchmark returns (enables beta/alpha/etc.)"
-          ),
-          benchmarkRows: {
-            type: "array",
-            items: { type: "object" },
-            description:
-              "Inline benchmark rows (alternative to benchmarkQueryHandle)",
-          },
-          benchmarkReturnColumn: stringField(
-            "Return column within the benchmark rows. Required when a benchmark source is supplied."
-          ),
-          benchmarkDateColumn: stringField(
-            "Date/period column ordering the benchmark series (aligned by position with the portfolio). Required to stream a benchmark past 100k rows."
-          ),
-          riskFreeRate: numberField(
-            "Per-period risk-free rate for Sortino / alpha (default 0)"
-          ),
-          periodicity: enumField(
-            ["daily", "weekly", "monthly", "quarterly", "annual"],
-            "Annualization periodicity"
-          ),
-        },
-        ["returnColumn"]
-      ),
-    },
-    {
-      name: "bond_math",
-      description:
-        "Fixed-coupon bullet bond price, yield-to-maturity, Macaulay and modified duration, and convexity. No callable, floating-rate or inflation-linked features, and no day-count conventions.",
-      parameterSchema: objectSchema(
-        {
-          op: enumField(
-            ["price", "ytm", "duration", "convexity"],
-            "Which quantity to compute"
-          ),
-          face: numberField("Face value"),
-          couponRate: numberField("Annual coupon rate (e.g. 0.05)"),
-          maturity: numberField("Years to maturity"),
-          frequency: integerField("Coupon payments per year (default 2)"),
-          price: numberField("Clean price (required when solving for ytm)"),
-          yield: numberField(
-            "Yield (required when solving for price/duration/convexity)"
-          ),
-          guess: numberField(
-            "Initial-guess yield for the YTM solver (default 0.05)"
-          ),
-        },
-        ["op", "face", "couponRate", "maturity"]
-      ),
-    },
-    {
-      name: "technical_indicator",
-      description:
-        "Compute a technical indicator on a time series (a `queryHandle` from sql_query, or inline `rows`). A small input returns `{ dates, values }` inline; a large handle is folded in one ordered pass into a new query handle, returned as a `data-table` you can chart or query further.",
-      parameterSchema: objectSchema(
-        {
-          ...computeSourceFields(),
-          dateColumn: stringField("Date column (a key in the rows)"),
-          valueColumn: stringField("Price/value column (a key in the rows)"),
-          indicator: enumField(
-            [
-              "SMA",
-              "EMA",
-              "RSI",
-              "MACD",
-              "BB",
-              "ATR",
-              "OBV",
-              "Stochastic",
-              "ADX",
-              "VWAP",
-              "WilliamsR",
-              "CCI",
-              "ROC",
-              "PSAR",
-              "Ichimoku",
-              "Donchian",
-            ],
-            "Indicator type"
-          ),
-          params: {
-            type: "object",
-            description:
-              "Optional indicator parameters (e.g. period, stdDev, signalPeriod, conversionPeriod, basePeriod, spanPeriod, displacement, step, max).",
-          },
-        },
-        ["dateColumn", "valueColumn", "indicator"]
       ),
     },
   ],
@@ -2129,26 +1854,12 @@ const MEMBER_MANAGEMENT_PACK: BuiltinToolpackSpec = {
 // station write gate (`writes`), the lock gate (`locks`), the cost gate
 // (`costHint`, `resultKind`) and `TOOL_AUTHORIZATION`.
 
-/** Pure-math: touches no backend, computes over inline params. */
-const pureMath = (resultKind: ResultKind = "scalar"): ToolCapability => ({
-  pure: true,
-  reads: [],
-  writes: [],
-  consumption: { mode: "none" },
-  computeShape: "pure",
-  costHint: "free",
-  locks: [],
-  resultKind,
-  production: { kind: "value" },
-  alwaysAvailable: false,
-});
-
 /** Pure compute consumer over a handed-in dataset. Today the runtime
  *  materializes the handle up to COMPUTE_MAX_ROWS and hard-errors past it
  *  (#114) — i.e. bounded(100k) + onOverflow:error. */
 // No tool claims this shape yet, but it is not dead: docs/GIS_TOOLPACK.discovery.md
 // names it as the capability shape the spatial tools take, and it sits with its
-// siblings (`pureMath`, `streamingReduce`) documenting the
+// siblings (`streamingReduce`) documenting the
 // bounded(100k)+onOverflow:error contract from #114. Deleting it to satisfy a
 // linter would drop that design record — attach it to a tool or remove it
 // deliberately, not incidentally (#427).
@@ -2396,44 +2107,6 @@ const CAPABILITIES: Record<string, ToolCapability> = {
   logistic_regression: streamingReduce("scalar", "expensive"),
   // forecast folds online over the cursor (#129) — streaming, not bounded.
   forecast: streamingReduce("scalar"),
-  // financial — pure math
-  tvm: pureMath(),
-  npv: pureMath(),
-  irr: pureMath(),
-  xnpv: pureMath(),
-  xirr: pureMath(),
-  depreciation: pureMath("scalar"),
-  amortize: pureMath("scalar"),
-  bond_math: pureMath(),
-  // financial — compute over a dataset. sharpe_ratio / max_drawdown /
-  // rolling_returns removed in #130 E2 (expressed directly in sql_query).
-  //
-  // var_cvar is engine-pushdown (#130 E2c): the O(N) reduction
-  // (percentile_cont / avg / stddev) runs in SQL over the source handle;
-  // the O(1) quantile/tail residue runs in-tool. Exact at any N. Falls back
-  // to in-memory bounded for inline rows / non-re-executable handles.
-  var_cvar: enginePushdownReduce("scalar"),
-  // portfolio_metrics folds online over the cursor (#152) — a true reduce
-  // (returns series → one scalar summary), streaming past 100k.
-  portfolio_metrics: streamingReduce("scalar"),
-  // technical_indicator is a per-row MAP (N rows → N aligned indicator
-  // values) emitting a {dates, values} series, so resultKind is data-table.
-  // It STREAMS (#159): a small input returns the series inline; a large
-  // query handle is folded in one ordered pass into a cursor-backed
-  // transform handle, so it scales to any N (no onOverflow wall).
-  technical_indicator: {
-    pure: true,
-    reads: [],
-    writes: [],
-    consumption: { mode: "streaming" },
-    computeShape: "map",
-    costHint: "free",
-    locks: [],
-    resultKind: "data-table",
-    // Per-row series: inline small, transform handle past the threshold (#159).
-    production: { kind: "rows", onLarge: "handle" },
-    alwaysAvailable: false,
-  },
   // help (#1050; #367) — answers general questions from shipped content and
   // never reads the station or org data, so pure. Free, so the cost gate
   // never charges or denies it.
@@ -2740,7 +2413,6 @@ export const BUILTIN_TOOLPACKS: ReadonlyArray<BuiltinToolpack> = Object.freeze(
     VISUALIZE_PACK,
     STATISTICS_PACK,
     REGRESSION_PACK,
-    FINANCIAL_PACK,
     WEB_SEARCH_PACK,
     ENTITY_MANAGEMENT_PACK,
     RBAC_MANAGEMENT_PACK,

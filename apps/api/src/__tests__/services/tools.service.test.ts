@@ -5,7 +5,10 @@ import { writeFileSync } from "node:fs";
 
 import { asSchema, type Tool } from "ai";
 
-import { BUILTIN_TOOLPACKS } from "@portalai/core/registries";
+import {
+  BUILTIN_TOOLPACKS,
+  TIER_CATALOG_BY_SLUG,
+} from "@portalai/core/registries";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 
 // ---------------------------------------------------------------------------
@@ -267,7 +270,6 @@ const ALL_PACK_SLUGS = [
   "visualize",
   "statistics",
   "regression",
-  "financial",
   "web_search",
   "entity_management",
   "rbac_management",
@@ -412,7 +414,7 @@ describe("buildAnalyticsTools()", () => {
     // Other pack tools should be absent
     expect(tools.cluster).toBeUndefined();
     expect(tools.regression).toBeUndefined();
-    expect(tools.npv).toBeUndefined();
+    expect(tools.forecast).toBeUndefined();
   });
 
   it("should register statistics tools when statistics pack is selected", async () => {
@@ -433,21 +435,7 @@ describe("buildAnalyticsTools()", () => {
     expect(tools.forecast).toBeDefined();
     // Other tools absent
     expect(tools.sql_query).toBeUndefined();
-    expect(tools.npv).toBeUndefined();
-  });
-
-  it("should register financial tools when financial pack is selected", async () => {
-    setupStationMocks(["financial"]);
-    const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
-
-    expect(tools.technical_indicator).toBeDefined();
-    expect(tools.npv).toBeDefined();
-    expect(tools.irr).toBeDefined();
-    expect(tools.amortize).toBeDefined();
-    expect(tools.var_cvar).toBeDefined();
-    expect(tools.portfolio_metrics).toBeDefined();
-    // Other tools absent
-    expect(tools.sql_query).toBeUndefined();
+    expect(tools.cluster).toBeUndefined();
   });
 
   it("should register web_search tool when web_search pack is selected", async () => {
@@ -459,13 +447,7 @@ describe("buildAnalyticsTools()", () => {
   });
 
   it("should register tools from all selected packs", async () => {
-    setupStationMocks([
-      "data_query",
-      "statistics",
-      "regression",
-      "financial",
-      "web_search",
-    ]);
+    setupStationMocks(["data_query", "statistics", "regression", "web_search"]);
 
     const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
 
@@ -477,13 +459,6 @@ describe("buildAnalyticsTools()", () => {
     // regression
     expect(tools.regression).toBeDefined();
     expect(tools.forecast).toBeDefined();
-    // financial
-    expect(tools.technical_indicator).toBeDefined();
-    expect(tools.npv).toBeDefined();
-    expect(tools.irr).toBeDefined();
-    expect(tools.amortize).toBeDefined();
-    expect(tools.var_cvar).toBeDefined();
-    expect(tools.portfolio_metrics).toBeDefined();
     // web_search
     expect(tools.web_search).toBeDefined();
   });
@@ -501,7 +476,6 @@ describe("buildAnalyticsTools()", () => {
       "data_query",
       "statistics",
       "regression",
-      "financial",
       "web_search",
     ]) {
       setupStationMocks([pack]);
@@ -1249,7 +1223,6 @@ describe("buildAnalyticsTools()", () => {
       "visualize",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
       "gis",
@@ -1337,7 +1310,6 @@ describe("buildAnalyticsTools()", () => {
       "visualize",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
       "gis",
@@ -1396,7 +1368,6 @@ describe("buildAnalyticsTools()", () => {
       "visualize",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
       "gis",
@@ -1471,7 +1442,6 @@ describe("buildAnalyticsTools()", () => {
         "visualize",
         "statistics",
         "regression",
-        "financial",
         "web_search",
         "entity_management",
         "gis",
@@ -1688,11 +1658,6 @@ describe("buildAnalyticsTools()", () => {
       reason:
         "consumes a queryHandle re-run through runSqlQuery with its _userId",
     },
-    var_cvar: {
-      scoping: "view-handle",
-      reason:
-        "consumes a queryHandle re-run through runSqlQuery with its _userId",
-    },
     resolve_identity: {
       scoping: "view-helper",
       reason: "queryViewRowsByColumn over resolveGrantedViewColumns (#658)",
@@ -1745,7 +1710,6 @@ describe("buildAnalyticsTools()", () => {
       "data_query",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
     ]);
@@ -1810,7 +1774,6 @@ describe("buildAnalyticsTools()", () => {
       "data_query",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
     ]);
@@ -2022,7 +1985,6 @@ describe("built-in tool registry consistency (#115)", () => {
       "data_query",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
       "member_management",
@@ -2646,6 +2608,27 @@ describe("buildAnalyticsTools() tier entitlements (#214)", () => {
     expect(tools.web_search).toBeUndefined();
     expect(tools.sql_query).toBeDefined();
     expect(tools.display_entity_records).toBeDefined();
+  });
+
+  // #1370 rule 3: the expression vocabulary is never tier-gated. The free
+  // tier entitles data_query, so its sql_query offers the whole library,
+  // financial functions included, with no Financial pack to buy.
+  it("the free tier builds sql_query with the financial functions", async () => {
+    const standard = TIER_CATALOG_BY_SLUG.get("standard")!;
+    setupStationMocks(["data_query"]);
+    mockResolveTier.mockResolvedValue(
+      makePolicy({
+        builtinToolpacks: [...standard.builtinToolpacks],
+        customToolpacks: standard.customToolpacks,
+      })
+    );
+
+    const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
+
+    expect(tools.sql_query).toBeDefined();
+    expect(tools.sql_query!.description).toMatch(/\bNPV\b/);
+    expect(tools.sql_query!.description).toMatch(/\bIRR\b/);
+    expect(tools.sql_query!.description).toMatch(/\bPMT\b/);
   });
 
   // ── case 7: custom boolean, non-destructive ─────────────────────────

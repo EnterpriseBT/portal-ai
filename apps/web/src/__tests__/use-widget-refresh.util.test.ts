@@ -112,6 +112,34 @@ describe("useWidgetRefresh — message blocks (#270)", () => {
     expect(result.current.error).toBeNull();
   });
 
+  // #1370: a result from a retired tool says so, distinct from a block with
+  // no pipeline.
+  it("a retired transform marks the widget retired as well as not refreshable", async () => {
+    widgetRefreshMutate.mockRejectedValue(
+      Object.assign(new Error("retired"), {
+        code: "VIZ_WIDGET_NOT_REFRESHABLE",
+        details: { reason: "retired_transform" },
+      })
+    );
+    const { result } = renderHook(() => useWidgetRefresh(messageRef()));
+
+    await waitFor(() => expect(result.current.notRefreshable).toBe(true));
+    expect(result.current.retired).toBe(true);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("a block with no pipeline isn't marked retired", async () => {
+    widgetRefreshMutate.mockRejectedValue(
+      Object.assign(new Error("no pipeline"), {
+        code: "VIZ_WIDGET_NOT_REFRESHABLE",
+      })
+    );
+    const { result } = renderHook(() => useWidgetRefresh(messageRef()));
+
+    await waitFor(() => expect(result.current.notRefreshable).toBe(true));
+    expect(result.current.retired).toBe(false);
+  });
+
   // #1038 review: a remount within the freshness window (the gate re-mounts a
   // widget scrolled back into view) reuses this tab's last read; after the
   // window it reads again. Nothing is stored: a new tab starts empty.

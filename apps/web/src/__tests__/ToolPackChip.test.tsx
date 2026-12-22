@@ -15,7 +15,6 @@ describe("ToolPackChip", () => {
       ["data_query", "StorageOutlinedIcon"],
       ["statistics", "BarChartOutlinedIcon"],
       ["regression", "TrendingUpOutlinedIcon"],
-      ["financial", "PaidOutlinedIcon"],
       ["web_search", "TravelExploreOutlinedIcon"],
       ["entity_management", "HubOutlinedIcon"],
     ];

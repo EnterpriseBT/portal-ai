@@ -19,7 +19,6 @@ export const PACK_USES_STATION_DATA: Record<BuiltinToolpackSlug, boolean> = {
   data_query: true,
   statistics: true,
   regression: true,
-  financial: true,
   visualize: true,
   gis: true,
   entity_management: true,

@@ -25,7 +25,7 @@ function makeTools() {
     string,
     { execute?: (input: unknown, options: unknown) => unknown }
   > = {
-    technical_indicator: { execute: builtin },
+    hypothesis_test: { execute: builtin },
     org_webhook: { execute: custom },
     no_execute: {},
   };
@@ -60,10 +60,7 @@ describe("wrapWithHandleAccessGate", () => {
     const authorize = jest.fn(async () => undefined);
     wrapWithHandleAccessGate(tools, caller, { authorize });
 
-    const out = await tools.technical_indicator!.execute!(
-      { queryHandle: H1 },
-      {}
-    );
+    const out = await tools.hypothesis_test!.execute!({ queryHandle: H1 }, {});
 
     expect(authorize).toHaveBeenCalledWith(H1, caller);
     expect(builtin).toHaveBeenCalled();
@@ -77,10 +74,7 @@ describe("wrapWithHandleAccessGate", () => {
     });
     wrapWithHandleAccessGate(tools, caller, { authorize });
 
-    const out = await tools.technical_indicator!.execute!(
-      { queryHandle: H1 },
-      {}
-    );
+    const out = await tools.hypothesis_test!.execute!({ queryHandle: H1 }, {});
 
     expect(builtin).not.toHaveBeenCalled();
     expect(out).toEqual({
@@ -98,7 +92,7 @@ describe("wrapWithHandleAccessGate", () => {
     });
     wrapWithHandleAccessGate(tools, caller, { authorize });
 
-    const out = await tools.technical_indicator!.execute!(
+    const out = await tools.hypothesis_test!.execute!(
       { queryHandle: H1, benchmarkQueryHandle: H2 },
       {}
     );
@@ -127,7 +121,7 @@ describe("wrapWithHandleAccessGate", () => {
     const authorize = jest.fn(async () => undefined);
     wrapWithHandleAccessGate(tools, caller, { authorize });
 
-    await tools.technical_indicator!.execute!({ rows: [{ a: 1 }] }, {});
+    await tools.hypothesis_test!.execute!({ rows: [{ a: 1 }] }, {});
 
     expect(authorize).not.toHaveBeenCalled();
     expect(builtin).toHaveBeenCalled();
@@ -141,7 +135,7 @@ describe("wrapWithHandleAccessGate", () => {
     wrapWithHandleAccessGate(tools, caller, { authorize });
 
     await expect(
-      tools.technical_indicator!.execute!({ queryHandle: H1 }, {})
+      tools.hypothesis_test!.execute!({ queryHandle: H1 }, {})
     ).rejects.toThrow("redis down");
   });
 });

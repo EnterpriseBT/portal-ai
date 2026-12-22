@@ -37,7 +37,6 @@ describe("station data packs (#848)", () => {
       "entity_management",
       "statistics",
       "regression",
-      "financial",
       "visualize",
       "gis",
     ]) {

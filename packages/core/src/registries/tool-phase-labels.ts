@@ -63,19 +63,6 @@ export const TOOL_PHASE_LABELS: Record<string, string> = {
   logistic_regression: "Fitting the model",
   forecast: "Forecasting",
 
-  // financial
-  tvm: "Calculating time value",
-  npv: "Calculating NPV",
-  xnpv: "Calculating NPV",
-  irr: "Calculating IRR",
-  xirr: "Calculating IRR",
-  depreciation: "Calculating depreciation",
-  amortize: "Building the schedule",
-  var_cvar: "Calculating risk",
-  portfolio_metrics: "Analyzing the portfolio",
-  bond_math: "Running bond math",
-  technical_indicator: "Computing indicators",
-
   // web_search
   web_search: "Searching the web",
 

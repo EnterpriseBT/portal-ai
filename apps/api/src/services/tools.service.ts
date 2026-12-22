@@ -67,17 +67,6 @@ import { HypothesisTestTool } from "../tools/hypothesis-test.tool.js";
 import { RegressionTool } from "../tools/regression.tool.js";
 import { LogisticRegressionTool } from "../tools/logistic-regression.tool.js";
 import { ForecastTool } from "../tools/forecast.tool.js";
-import { TechnicalIndicatorTool } from "../tools/technical-indicator.tool.js";
-import { NpvTool } from "../tools/npv.tool.js";
-import { IrrTool } from "../tools/irr.tool.js";
-import { TvmTool } from "../tools/tvm.tool.js";
-import { XnpvTool } from "../tools/xnpv.tool.js";
-import { XirrTool } from "../tools/xirr.tool.js";
-import { DepreciationTool } from "../tools/depreciation.tool.js";
-import { VarCvarTool } from "../tools/var-cvar.tool.js";
-import { PortfolioMetricsTool } from "../tools/portfolio-metrics.tool.js";
-import { BondMathTool } from "../tools/bond-math.tool.js";
-import { AmortizeTool } from "../tools/amortize.tool.js";
 import { WebSearchTool } from "../tools/web-search.tool.js";
 import { WebhookTool } from "../tools/webhook.tool.js";
 import { EntityRecordCreateTool } from "../tools/entity-record-create.tool.js";
@@ -319,17 +308,6 @@ export const BUILTIN_TOOL_NAMES = new Set<string>([
   "regression",
   "logistic_regression",
   "forecast",
-  "technical_indicator",
-  "npv",
-  "irr",
-  "tvm",
-  "xnpv",
-  "xirr",
-  "depreciation",
-  "var_cvar",
-  "portfolio_metrics",
-  "bond_math",
-  "amortize",
   "web_search",
   "entity_record_create",
   "entity_record_update",
@@ -858,34 +836,6 @@ export class ToolService {
       tools.regression = new RegressionTool().build();
       tools.logistic_regression = new LogisticRegressionTool().build();
       tools.forecast = new ForecastTool().build();
-    }
-
-    // -------------------------------------------------------------------
-    // Pack: financial
-    // -------------------------------------------------------------------
-    if (enabledPacks.has("financial")) {
-      // Data-dependent financial tools are pure compute (#114): data
-      // arrives as input (a sql_query handle or inline rows), so build()
-      // takes no station context. The pure-math tools (npv, irr, …) never
-      // read the backend and already take no args.
-      // sharpe_ratio / max_drawdown / rolling_returns are expressed directly
-      // in `sql_query` (cumulative-product, running-max, and lag() window
-      // functions) — removed from the reduce tier in #130 E2.
-      tools.technical_indicator = new TechnicalIndicatorTool().build(
-        stationId,
-        organizationId,
-        userId
-      );
-      tools.npv = new NpvTool().build();
-      tools.irr = new IrrTool().build();
-      tools.tvm = new TvmTool().build();
-      tools.xnpv = new XnpvTool().build();
-      tools.xirr = new XirrTool().build();
-      tools.depreciation = new DepreciationTool().build();
-      tools.amortize = new AmortizeTool().build();
-      tools.var_cvar = new VarCvarTool().build();
-      tools.portfolio_metrics = new PortfolioMetricsTool().build();
-      tools.bond_math = new BondMathTool().build();
     }
 
     // -------------------------------------------------------------------

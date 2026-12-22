@@ -295,7 +295,7 @@ Which phases are required, by ticket kind and sizing:
 **In-workflow examples and helper text** — `apps/web/src/workflows/FileUploadConnector/SampleFiles.component.tsx`, `EXAMPLE_TRANSFORM` in `apps/web/src/workflows/RestApiConnector/TransformEditor.component.tsx`, `apps/web/src/components/RegisterToolpackDialog.component.tsx` (webhook examples, `AUTH_HEADER_BOILERPLATES`), the connector workflows' placeholder / `helperText` copy, and the messages in `apps/web/src/utils/record-field-serialization.util.ts`.
 
 **Developer-facing docs**
-- The root and package `README.md`s, and the **durable** (unsuffixed) `docs/` set: `CI.md`, `ISSUE_PR_WORKFLOW.md`, `CLI_OPERATIONS_CHARTER.md`, `LOCAL_DEVELOPMENT.md`, `CUSTOM_TOOLPACK_INTEGRATION.md` (the custom-tool contract), the runbooks and vendor CLI guides. Phase docs are point-in-time records and are never updated.
+- The root and package `README.md`s, and the **durable** (unsuffixed) `docs/` set: `CI.md`, `ISSUE_PR_WORKFLOW.md`, `CLI_OPERATIONS_CHARTER.md`, `LOCAL_DEVELOPMENT.md`, `CUSTOM_TOOLPACK_INTEGRATION.md` (the custom-tool contract), `EXPRESSION_VOCABULARY.md` (tools vs. the SQL function library), the runbooks and vendor CLI guides. Phase docs are point-in-time records and are never updated.
 - `deploy/helm/portalai/README.md` + `values.yaml` — the residency install contract (an example value the boot guard refuses breaks an install).
 - `docs/ACCESSIBILITY_CONFORMANCE_REPORT.md` (#800) — the WCAG 2.2 ACR buyers receive, evidenced by `docs/A11Y_AUDIT.md`. A Partially Supports row names an open issue; the PR that closes it moves the row.
 - `docs/DEPLOYMENT_SECURITY_REVIEW.md` (#582) — residency review template + SaaS baseline; its egress and subprocessor sections follow the code.
@@ -311,6 +311,7 @@ Which phases are required, by ticket kind and sizing:
 | an example's output, sample data, or boilerplate | `SampleFiles`, `EXAMPLE_TRANSFORM`, `RegisterToolpackDialog` |
 | a validation rule or its message | `record-field-serialization.util.ts` (+ the field's `helperText`) |
 | a tool (capability/input/semantics) | `.tool.ts` + the `builtin-toolpacks.ts` mirror + `system.prompt.ts` |
+| a built-in function, or a tool that cites another tool | [`docs/EXPRESSION_VOCABULARY.md`](docs/EXPRESSION_VOCABULARY.md) (a computation lives in one layer), `FUNCTION_LIBRARY` in `packages/core/src/registries/function-library.ts`, and the citing tool's `companions` |
 | the custom-tool wire/capability contract | `CUSTOM_TOOLPACK_INTEGRATION.md` + `RegisterToolpackDialog` |
 | an **egress vector**: a third-party network call, its env var (`ANTHROPIC_BASE_URL`, `TAVILY_API_KEY`, `GEOCODING_API_KEY`, a new one), or subprocessor/telemetry behaviour | `docs/DEPLOYMENT_SECURITY_REVIEW.md` (§1–3 and the SaaS baseline) and `SUBPROCESSORS` in `packages/core/src/content/subprocessors.util.ts`, the public list (#613). `subprocessor-egress-parity.test.ts` (api) and `subprocessor-browser-egress.guard.test.ts` (web) fail until a new env var or external host is classified |
 | a page or route, an interactive pattern, keyboard/focus/announcement behaviour, a third-party hosted step, the accessibility checks, or an issue an ACR row cites | `docs/ACCESSIBILITY_CONFORMANCE_REPORT.md`'s affected rows, methods and date; walk it against `docs/A11Y_AUDIT.md` where a row's evidence is a walk |

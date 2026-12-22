@@ -38,7 +38,7 @@ const reader: ToolCapability = {
 };
 
 const streamingReduce: ToolCapability = {
-  // forecast / technical_indicator — pure consumer over handed-in records
+  // forecast / logistic_regression SGD — pure consumer over handed-in records
   pure: true,
   reads: [],
   writes: [],
@@ -66,7 +66,7 @@ const boundedReduce: ToolCapability = {
 };
 
 const pushdownReduce: ToolCapability = {
-  // hypothesis_test / var_cvar / regression — pushdown is a read, so NOT pure
+  // hypothesis_test / regression — pushdown is a read, so NOT pure
   pure: false,
   reads: ["entity_records"],
   writes: [],

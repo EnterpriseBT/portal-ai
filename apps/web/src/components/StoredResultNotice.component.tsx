@@ -9,8 +9,10 @@ import { StatusMessage } from "@portalai/core/ui";
 
 export interface StoredResultNoticeUIProps {
   /** `unavailable`: the reader can no longer read what the result reads.
-   *  `not-kept`: the result had no recipe to re-run, so it wasn't stored. */
-  reason: "unavailable" | "not-kept";
+   *  `not-kept`: the result had no recipe to re-run, so it wasn't stored.
+   *  `retired`: the tool that made it was retired (#1370), so it can't be
+   *  re-run. */
+  reason: "unavailable" | "not-kept" | "retired";
   /** The widget's title, kept so the reader knows which result this was. */
   title?: string;
 }
@@ -19,6 +21,7 @@ const MESSAGES: Record<StoredResultNoticeUIProps["reason"], string> = {
   unavailable: "This result is no longer available to you.",
   "not-kept":
     "This result isn't kept after the conversation. Ask again to see it.",
+  retired: "This result can no longer be refreshed.",
 };
 
 export const StoredResultNoticeUI: React.FC<StoredResultNoticeUIProps> = ({

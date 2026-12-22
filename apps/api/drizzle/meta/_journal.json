@@ -1170,6 +1170,13 @@
       "when": 1797913260473,
       "tag": "0166_platform-period-functions",
       "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1797959439431,
+      "tag": "0167_retire-financial-pack",
+      "breakpoints": true
     }
   ]
 }

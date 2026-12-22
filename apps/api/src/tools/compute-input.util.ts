@@ -1,7 +1,7 @@
 /**
  * Compute-tool input contract (#114).
  *
- * Built-in compute tools (statistics / regression / financial) are pure
+ * Built-in compute tools (statistics / regression) are pure
  * functions over data handed to them — they do not read the backend.
  * This module is the shared seam:
  *

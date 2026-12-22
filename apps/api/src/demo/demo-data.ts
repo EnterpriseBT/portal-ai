@@ -467,7 +467,7 @@ export const COUNTS = {
   inventory: 120,
 } as const;
 
-/** Loan terms for the amortization schedule (financial toolpack story). */
+/** Loan terms for the amortization schedule (the SQL financial functions story). */
 export const LOAN = {
   principal: 500_000,
   annualRate: 0.065,
@@ -734,7 +734,7 @@ export function transactionRefs(
 }
 
 // ---------------------------------------------------------------------------
-// Financials — the financial toolpack story (NPV/IRR/XNPV, amortization).
+// Financials — the SQL financial functions story (NPV/IRR/XNPV, amortization).
 // ---------------------------------------------------------------------------
 
 /** Monthly cash flows across the history window — trends upward (net positive). */
@@ -780,7 +780,7 @@ export function generateLoanSchedule(): LoanPayment[] {
   return out;
 }
 
-/** A small equity portfolio with weights summing to 1 (portfolio_metrics). */
+/** A small equity portfolio with weights summing to 1 (portfolio patterns in SQL). */
 export function generatePortfolio(seed: string): Holding[] {
   const rng = new Rng(`${seed}:portfolio`);
   const raw = TICKERS.map(() => rng.range(0.5, 2, 4));

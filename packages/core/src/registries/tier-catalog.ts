@@ -195,13 +195,12 @@ export const TIER_CATALOG: readonly TierCatalogEntry[] = Object.freeze(
       perToolCaps: null,
       selectable: true,
       // Every pack except visualize/gis (#495) — those two and custom
-      // toolpacks are Pro's exclusives. regression/financial are own-compute
+      // toolpacks are Pro's exclusives. regression is own-compute
       // (vendor-$0; logistic_regression charges the expensive allocation).
       builtinToolpacks: [
         "data_query",
         "statistics",
         "regression",
-        "financial",
         "web_search",
         "entity_management",
         "rbac_management",

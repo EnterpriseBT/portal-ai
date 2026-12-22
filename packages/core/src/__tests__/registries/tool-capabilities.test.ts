@@ -158,8 +158,6 @@ describe("costHint pin (#184)", () => {
     tag_assign: "free",
     tag_unassign: "free",
     // free — local/engine compute, pure math, entity writes, system tools.
-    amortize: "free",
-    bond_math: "free",
     connector_entity_create: "free",
     connector_entity_delete: "free",
     connector_entity_update: "free",
@@ -173,7 +171,6 @@ describe("costHint pin (#184)", () => {
     curated_view_entity_list: "free",
     curated_view_share: "free",
     curated_view_update: "free",
-    depreciation: "free",
     display_entity_records: "free",
     entity_record_create: "free",
     entity_record_delete: "free",
@@ -184,23 +181,15 @@ describe("costHint pin (#184)", () => {
     forecast: "free",
     function_lookup: "free",
     hypothesis_test: "free",
-    irr: "free",
-    npv: "free",
     // free — platform help is never charged, never denied, never rate-limited
     // (#367). The core portal loop is not a billable surface.
     period_lookup: "free",
     platform_help: "free",
-    portfolio_metrics: "free",
     regression: "free",
     resolve_identity: "free",
     station_list: "free",
     sql_query: "free",
     station_context: "free",
-    technical_indicator: "free",
-    tvm: "free",
-    var_cvar: "free",
-    xirr: "free",
-    xnpv: "free",
   };
 
   it("locks each tool's costHint to the reviewed value", () => {

@@ -239,8 +239,8 @@ describe("PortalResultPinService.materialize", () => {
     expect(small.content).not.toHaveProperty("tiled");
   });
 
-  // #1038: a transform pipeline (technical_indicator) can't run for a pin:
-  // its handle can't be pin-owned. Refused here, not on every view.
+  // #1370: a transform pipeline came only from the retired
+  // technical_indicator tool and can't be re-run, so it can't be pinned.
   it("refuses a pipeline that carries a transform", async () => {
     await expect(
       PortalResultPinService.materialize(

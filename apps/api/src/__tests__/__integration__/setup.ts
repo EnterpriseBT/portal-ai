@@ -153,7 +153,7 @@ export default async function globalSetup() {
         1000, 20,
         100, 5,
         NULL, NULL, true,
-        '["data_query","statistics","regression","financial","web_search","entity_management"]'::jsonb, true,
+        '["data_query","statistics","regression","web_search","entity_management"]'::jsonb, true,
         true
       )
       ON CONFLICT ON CONSTRAINT "tiers_slug_unique" DO NOTHING

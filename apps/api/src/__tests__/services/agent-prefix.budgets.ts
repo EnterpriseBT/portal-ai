@@ -18,8 +18,6 @@ import type { StationContext } from "../../prompts/system.prompt.js";
 /** Every built-in tool in the widest surface, system tools included. */
 // Measured 2026-12-07, before any trim.
 export const TOOL_CHAR_BUDGETS: Record<string, number> = {
-  amortize: 1_000, // trimmed (slice 5)
-  bond_math: 1_300, // trimmed (slice 5)
   bulk_geocode_records: 1_550, // column keys from station_context + geometry-only target (#1232 sweep)
   cluster: 1_550, // trimmed (slice 7)
   connector_entity_create: 1_000, // trimmed (slice 5)
@@ -35,7 +33,6 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   curated_view_share: 2_150, // #845 group and role grantees in the input schema
   curated_view_update: 2_150, // trimmed (slice 6)
   current_time: 700, // #1407: 613, the viewer and organization zones, plus 10%
-  depreciation: 1_150, // trimmed (slice 5)
   display_entity_records: 1_300, // trimmed (slice 7)
   entity_record_create: 1_000, // trimmed (slice 5)
   entity_record_delete: 700, // trimmed (slice 5)
@@ -57,7 +54,6 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   invitation_list: 250,
   invitation_revoke: 400, // trimmed (slice 6)
   invitation_show: 500,
-  irr: 400,
   logistic_regression: 1_400, // trimmed (slice 7)
   member_invite: 1_250, // #1184 email delivery (sendEmail, emailDelivery.status), merged after the trim
   member_list: 350, // trimmed (slice 6)
@@ -65,7 +61,6 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   bulk_action_start: 3_700, // #1304: 3,323 measured; the filter expression schema is most of it
   member_set_groups: 700, // trimmed (slice 6)
   member_set_roles: 800, // trimmed (slice 6)
-  npv: 500,
   period_lookup: 850, // #1350
   function_lookup: 700, // #1370
   platform_help: 1_300, // trimmed (slice 7)
@@ -73,7 +68,6 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   policy_delete: 400, // trimmed (slice 6)
   policy_list: 350,
   policy_update: 1_350, // trimmed (slice 6)
-  portfolio_metrics: 2_150, // shared compute input trimmed (slice 5)
   regression: 1_700, // trimmed (slice 7)
   resolve_identity: 800, // trimmed (slice 7)
   reverse_geocode: 500, // trimmed (slice 7)
@@ -93,15 +87,10 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   tag_target_list: 850, // trimmed (slice 6)
   tag_unassign: 1_150, // trimmed (slice 6)
   tag_update: 650, // trimmed (slice 6)
-  technical_indicator: 1_450, // trimmed (slice 5)
   transform_entity_records: 6_900, // trimmed (slice 4)
-  tvm: 1_000, // trimmed (slice 5)
-  var_cvar: 1_150, // trimmed (slice 5)
   visualize_d3: 1_200, // #1355: no summary (1,052)
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,
-  xirr: 700, // trimmed (slice 5)
-  xnpv: 750, // trimmed (slice 5)
 };
 
 /** The system prompt's two parts on {@link PLAYGROUND_FIXTURE} (#1232). */
@@ -116,7 +105,6 @@ export const ALL_BUILTIN_PACKS = [
   "visualize",
   "statistics",
   "regression",
-  "financial",
   "web_search",
   "entity_management",
   "rbac_management",

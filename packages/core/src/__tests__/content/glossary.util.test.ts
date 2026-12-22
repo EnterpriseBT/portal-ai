@@ -584,7 +584,6 @@ describe("GLOSSARY_ENTRIES match the shipped product (#615)", () => {
       "data querying",
       "statistics",
       "regression",
-      "financial",
       "web search",
       "entity management",
       "access & roles",

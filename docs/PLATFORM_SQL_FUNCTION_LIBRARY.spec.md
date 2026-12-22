@@ -389,6 +389,15 @@ As built (slice 9):
 - **Demo seed:** the demo seed's pack list.
 - **Release note:** `release-notes/unreleased/1370-platform-sql-functions.md`, `kind: feature`: "Financial maths (NPV, IRR, loan payments, depreciation and amortization schedules), business ratios and fiscal-period functions now work in queries and formulas on every plan, in place of the Financial tools."
 
+### As built (slice 10)
+
+- **The transform-handle machinery went with the indicator tool** (decided at the slice, 2026-12-22). `technical_indicator` was its only kind, so `transform-fold.ts`, `produceFromTransform`, the `_transform` handle meta, the cursor re-fold and the result sink's `transform` arm are removed rather than left empty. A transform handle still cached in Redis reads as a saved copy until its TTL lapses.
+- **The retired refresh is the house refusal, not a new response shape.** `PortalVizRefreshService` answers a pipeline carrying a `transform` with `422 VIZ_WIDGET_NOT_REFRESHABLE`, message "This result can no longer be refreshed.", `details.reason: "retired_transform"` (`RETIRED_TRANSFORM`). `useWidgetRefresh` reports `retired`, and the table, chart and map widgets show `StoredResultNoticeUI` with reason `retired`. A pin of a transform pipeline is still refused at pin time.
+- **Dependencies:** `technicalindicators` is dropped along with `financial`. Core's unused `pureMath` capability helper is removed (no pack tool is pure-math now).
+- **Rule 3's test** is a `tools.service.test.ts` case: the catalog's `standard` tier builds `sql_query`, whose description lists NPV, IRR and PMT. The tier gate lives in the tool builder, so that is where it's pinned.
+- **Prompt patterns:** three lines in SQL Guidance (VaR / CVaR, portfolio metrics, indicators); the stable prompt stays inside its budget.
+- **Docs:** `TIER_PRICING_MODEL.md` gains a dated update line rather than a rewrite of the 2026-09-02 decision record. `DEMO_ORG.runbook.md` step 8 runs `PMT` / `AMORTIZATION_SCHEDULE` / `IRR` through `sql_query`. The release note says "every query" (formulas ship with #1372).
+
 ## Migration
 
 There are six hand-written migrations, `0162`–`0167` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.

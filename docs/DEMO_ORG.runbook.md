@@ -123,9 +123,9 @@ Run these in order — each builds on the last. Every prompt names the **toolpac
    **regression** (`forecast`, Holt-Winters) → a forecast series with a confidence band.
    *Say:* "It projects the trend forward."
 
-8. **Financial** — *"What's the monthly payment and total interest on our loan?"* / *"What's the IRR of our portfolio?"*
-   **financial** (`amortize` / `irr`) → a figure / schedule.
-   *Say:* "Full financial toolkit — amortization, NPV, IRR."
+8. **Financial** — *"What's the monthly payment and total interest on our loan?"* / *"What's the IRR of our monthly net cash flows?"*
+   **data_query** (`sql_query` calling `PMT(...)`, `AMORTIZATION_SCHEDULE(...)`, `IRR(array_agg(net ORDER BY month))`) → a figure / schedule.
+   *Say:* "Financial maths is built into every query — amortization, NPV, IRR — on every plan."
 
 9. **Create a record** — *"Log a follow-up note for <a customer>: renewal call next week."*
    **entity_management** (`entity_record_create`) → a created `notes` row.
@@ -139,7 +139,7 @@ Run these in order — each builds on the last. Every prompt names the **toolpac
     Custom webhook toolpack → its documented result.
     *Say:* "And you can plug in your own tools — this one is a custom webhook we host."
 
-All eight of the data & analysis built-in toolpacks (`data_query`, `visualize`, `gis`, `statistics`, `regression`, `financial`, `web_search`, `entity_management`) plus the custom toolpack are each exercised at least once. Four more built-in packs are out of this walkthrough: `rbac_management` (#629), which performs RBAC admin actions (create policies/roles/groups, assign members, share objects) rather than reading or writing the demo dataset and is covered by the #629 RBAC smoke; `member_management` (#847), which invites and removes members on the org's roster; `tag_management` (#1071), which manages and applies tags (Administrate carries it); and `help` (#1050), which answers product questions; ask the Demo station "How do I create a station?" to show it.
+All seven of the data & analysis built-in toolpacks (`data_query`, `visualize`, `gis`, `statistics`, `regression`, `web_search`, `entity_management`) plus the custom toolpack are each exercised at least once. Four more built-in packs are out of this walkthrough: `rbac_management` (#629), which performs RBAC admin actions (create policies/roles/groups, assign members, share objects) rather than reading or writing the demo dataset and is covered by the #629 RBAC smoke; `member_management` (#847), which invites and removes members on the org's roster; `tag_management` (#1071), which manages and applies tags (Administrate carries it); and `help` (#1050), which answers product questions; ask the Demo station "How do I create a station?" to show it.
 
 ## Notes
 

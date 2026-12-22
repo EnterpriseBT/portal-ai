@@ -20,9 +20,9 @@ import { JobTypeEnum, LockTargetKindSchema } from "./job.model.js";
  * at registration (child I), not by this base schema.
  *
  * `pure` here means the discovery sense: the tool touches no backend at
- * all — it computes only over the records/params handed to it (the 8
- * pure-math financial tools, and the streaming/bounded escape-hatch
- * compute tools whose rows the runtime resolves and feeds in). A tool that
+ * all — it computes only over the records/params handed to it (the
+ * streaming/bounded escape-hatch compute tools whose rows the runtime
+ * resolves and feeds in). A tool that
  * pushes its reduction to the engine (`engine-pushdown`) is therefore NOT
  * pure — pushdown is a read.
  */
