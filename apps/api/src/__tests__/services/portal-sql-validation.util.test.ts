@@ -522,7 +522,7 @@ describe("validatePortalSql: period-set keys (#1370)", () => {
       refusal = err as typeof refusal;
     }
     expect(refusal?.message).toMatch(
-      /^PERIOD_(OF|END)'s set key must be a quoted set key such as 'fiscal_quarter', not a column or expression\.$/
+      /^PERIOD_(OF|END)'s set key must be a quoted set key such as 'calendar_quarter', not a column or expression\.$/
     );
     expect(refusal?.details).toMatchObject({ reason: "non_literal_argument" });
   });

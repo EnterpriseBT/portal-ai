@@ -731,6 +731,22 @@ describe("schedules (#1370)", () => {
     expect(Number(row.first_payment)).toBeCloseTo(1199.1010503055138, 8);
   });
 
+  it("AMORTIZATION_SCHEDULE keeps 12 decimal places on every row, however long the loan", async () => {
+    // 0164 let the scale grow by the rate's 20 places a row: 7,180 places
+    // at row 360, Postgres's 16,383 cap by row ~820.
+    const [row] = await query(
+      `SELECT count(*) AS n,
+              max(greatest(scale(payment), scale(interest), scale(principal), scale(balance))) AS max_scale,
+              sum(payment) - 500000 - sum(interest) AS gap,
+              min(balance) FILTER (WHERE period = 1200) AS last_balance
+         FROM amortization_schedule(500000, 0.07, 1200)`
+    );
+    expect(Number(row.n)).toBe(1200);
+    expect(Number(row.max_scale)).toBeLessThanOrEqual(12);
+    expect(Number(row.gap)).toBe(0);
+    expect(Number(row.last_balance)).toBe(0);
+  });
+
   it("AMORTIZATION_SCHEDULE has no rows for bad inputs", async () => {
     const rows = await query(
       `SELECT * FROM amortization_schedule(0, 0.06, 360) UNION ALL SELECT * FROM amortization_schedule(1000, 0.06, 0)`

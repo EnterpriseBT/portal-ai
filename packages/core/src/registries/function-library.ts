@@ -1175,7 +1175,7 @@ const AGGREGATE_LIBRARY: readonly LibraryFunction[] = [
     implementation: "platform",
     kind: "table",
     description:
-      "One row per payment of a fixed-rate loan, read in FROM. The last payment repays the remaining balance, so balance ends at exactly 0. Amounts are positive and unrounded.",
+      "One row per payment of a fixed-rate loan, read in FROM. The last payment repays the remaining balance, so balance ends at exactly 0. Amounts are positive, to 12 decimal places.",
     aliases: [
       "loan schedule",
       "amortization table",
@@ -1562,7 +1562,7 @@ const periodParams = [
   p(
     "set_key",
     "string",
-    "The period set, quoted: 'fiscal_quarter', 'calendar_month', 'fiscal_year'.",
+    "The period set's key, quoted: a built-in ('fiscal_year', 'calendar_year', 'calendar_quarter', 'calendar_month') or one of the organization's own sets in Settings → Calendar.",
     { literal: "period_set_key" }
   ),
   p(
@@ -1590,7 +1590,7 @@ const PERIOD_LIBRARY: readonly LibraryFunction[] = [
     params: periodParams,
     returns: "string",
     unit: { kind: "unitless" },
-    example: "PERIOD_OF(closed_on, 'fiscal_quarter')",
+    example: "PERIOD_OF(closed_on, 'calendar_quarter')",
     nullWhen:
       "the date falls in a gap between the set's periods, or outside the years it covers.",
   }),
@@ -1620,7 +1620,7 @@ const PERIOD_LIBRARY: readonly LibraryFunction[] = [
     params: periodParams,
     returns: "date",
     unit: { kind: "unitless" },
-    example: "PERIOD_END(closed_on, 'fiscal_quarter', -1)",
+    example: "PERIOD_END(closed_on, 'fiscal_year', -1)",
     nullWhen:
       "the date falls in a gap between the set's periods, or outside the years it covers.",
   }),

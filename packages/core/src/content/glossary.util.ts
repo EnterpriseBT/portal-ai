@@ -700,9 +700,9 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Period Function",
     category: GlossaryCategory.Analytics,
     definition:
-      "A function that places a date in one of the organization's period sets: PERIOD_OF gives the name of the period a date falls in, and PERIOD_START and PERIOD_END its first and last day. The set is named by its key in quotes, such as 'fiscal_quarter', and an optional offset moves to an earlier or later period. A pinned result or a view that uses a period set keeps that set from being deleted.",
+      "A function that places a date in one of the organization's period sets: PERIOD_OF gives the name of the period a date falls in, and PERIOD_START and PERIOD_END its first and last day. The set is named by its key in quotes, such as the built-in 'fiscal_year' or 'calendar_quarter', or a set of the organization's own from Settings → Calendar, and an optional offset moves to an earlier or later period. A pinned result or a view that uses a period set keeps that set from being deleted.",
     example:
-      "PERIOD_OF(closed_on, 'fiscal_quarter') gives each deal's fiscal quarter, and PERIOD_START(closed_on, 'fiscal_year', -1) the first day of the fiscal year before it.",
+      "PERIOD_OF(closed_on, 'calendar_quarter') gives each deal's quarter, and PERIOD_START(closed_on, 'fiscal_year', -1) the first day of the fiscal year before it.",
     relatedTerms: ["Period Set", "Fiscal Year", "Function Library"],
     aliases: ["group by quarter", "period of", "quarter of a date"],
   },

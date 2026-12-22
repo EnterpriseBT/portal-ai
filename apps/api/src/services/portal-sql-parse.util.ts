@@ -476,7 +476,7 @@ const LITERAL_WORDING: Record<
   NonNullable<LibraryFunction["params"][number]["literal"]>,
   string
 > = {
-  period_set_key: "set key must be a quoted set key such as 'fiscal_quarter'",
+  period_set_key: "set key must be a quoted set key such as 'calendar_quarter'",
 };
 
 /**
