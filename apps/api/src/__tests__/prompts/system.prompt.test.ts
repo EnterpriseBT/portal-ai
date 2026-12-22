@@ -3216,7 +3216,7 @@ describe("buildSystemPrompt — retired Financial pack (#1370)", () => {
   it("gives the VaR, portfolio and indicator patterns in the SQL guidance", () => {
     const prompt = render(makeContext({ effectiveToolPacks: ["data_query"] }));
     expect(prompt).toContain(
-      "- VaR / CVaR → `PERCENTILE(ret, 1 - confidence)`"
+      "- VaR / CVaR → `PERCENTILE(array_agg(ret), 1 - confidence)`"
     );
     expect(prompt).toContain("- Portfolio metrics → CAGR");
     expect(prompt).toContain("`regr_slope(ret, bench)`");

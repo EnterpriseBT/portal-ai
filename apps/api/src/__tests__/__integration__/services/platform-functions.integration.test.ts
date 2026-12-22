@@ -490,9 +490,11 @@ describe("aggregates (#1370)", () => {
     expect(Number(row.irr_rows)).toBeCloseTo(0.08663094803625217, 6);
   });
 
-  it("XNPV and XIRR over rows match the published values", async () => {
+  it("XNPV and XIRR over rows, through array_agg, match the published values", async () => {
     const [row] = await query(
-      `SELECT xnpv(0.09, amount, paid_on ORDER BY paid_on) AS x, xirr(amount, paid_on ORDER BY paid_on) AS r FROM ${DATED}`
+      `SELECT xnpv(0.09, array_agg(amount ORDER BY paid_on), array_agg(paid_on ORDER BY paid_on)) AS x,
+              xirr(array_agg(amount ORDER BY paid_on), array_agg(paid_on ORDER BY paid_on)) AS r
+         FROM ${DATED}`
     );
     expect(Number(row.x)).toBeCloseTo(2086.65, 2);
     expect(Number(row.r)).toBeCloseTo(0.373362535, 6);
@@ -512,7 +514,7 @@ describe("aggregates (#1370)", () => {
   it("skips blank flows where the array form does, and blanks XIRR where it does", async () => {
     const [row] = await query(
       `SELECT npv(0.1, amount ORDER BY period) AS n, irr(amount ORDER BY period) AS i,
-              xirr(amount, paid_on ORDER BY period) AS x
+              xirr(array_agg(amount ORDER BY period), array_agg(paid_on ORDER BY period)) AS x
          FROM (VALUES (1, -100, DATE '2027-01-01'), (2, NULL, DATE '2027-06-01'), (3, 120, DATE '2028-01-01'))
               AS f(period, amount, paid_on)`
     );
@@ -523,7 +525,7 @@ describe("aggregates (#1370)", () => {
 
   it("MEDIAN, PERCENTILE (inclusive), STDEV and VAR (sample) skip blanks", async () => {
     const [row] = await query(
-      `SELECT median(v) AS med, percentile(v, 0.25) AS p25, percentile(v, 1) AS p100,
+      `SELECT median(v) AS med, percentile(array_agg(v), 0.25) AS p25, percentile(array_agg(v), 1) AS p100,
               stdev(v) AS sd, var(v) AS var, median(v) FILTER (WHERE v > 3) AS med_even
          FROM (VALUES (1), (2), (3), (4), (NULL), (10)) AS t(v)`
     );
@@ -538,7 +540,7 @@ describe("aggregates (#1370)", () => {
   it("statistics with too few values, or a bad fraction, are NULL", async () => {
     const [row] = await query(
       `SELECT stdev(v) AS sd, var(v) AS var, median(v) FILTER (WHERE false) AS med,
-              percentile(v, 1.5) AS p
+              percentile(array_agg(v), 1.5) AS p
          FROM (VALUES (1)) AS t(v)`
     );
     expect(row).toEqual({ sd: null, var: null, med: null, p: null });
@@ -568,6 +570,122 @@ describe("aggregates (#1370)", () => {
     expect(rows.every((r) => r.r !== null)).toBe(true);
     expect(elapsed).toBeLessThan(30_000);
   }, 60_000);
+});
+
+describe("aggregates at volume (#1370)", () => {
+  /** Runs `text` over `flows` with parallel workers forced, then with none. */
+  const bothWays = async (text: string) => {
+    const run = async (parallel: boolean) => {
+      let rows: Row[] = [];
+      try {
+        await db.transaction(async (tx) => {
+          await applyPlatformSqlScope(tx, ORG_ID);
+          const settings = parallel
+            ? [
+                "parallel_setup_cost = 0",
+                "parallel_tuple_cost = 0",
+                "min_parallel_table_scan_size = 0",
+                "max_parallel_workers_per_gather = 2",
+                "debug_parallel_query = on",
+              ]
+            : ["max_parallel_workers_per_gather = 0"];
+          for (const s of settings) await tx.execute(sql.raw(`SET LOCAL ${s}`));
+          await tx.execute(
+            sql.raw(
+              // Not a temp table: workers can't scan one. Rolled back below.
+              `CREATE TABLE flows AS
+                 SELECT g % 7 AS grp, CASE WHEN g % 11 = 0 THEN NULL ELSE (g * 7919 % 1000) / 10.0 END::float8 AS v
+                   FROM generate_series(1, 20000) AS g`
+            )
+          );
+          await tx.execute(sql.raw("ANALYZE flows"));
+          rows = (await tx.execute(sql.raw(text))) as unknown as Row[];
+          throw ROLLBACK;
+        });
+      } catch (e) {
+        if (e !== ROLLBACK) throw e;
+      }
+      return rows;
+    };
+    return { parallel: await run(true), serial: await run(false) };
+  };
+
+  it("MEDIAN gives the same result under a parallel plan as without, skipping blanks", async () => {
+    const { parallel, serial } = await bothWays(
+      `SELECT grp, median(v) AS m, percentile_cont(0.5) WITHIN GROUP (ORDER BY v) AS native
+         FROM flows GROUP BY grp
+       UNION ALL
+       SELECT -1, median(v), percentile_cont(0.5) WITHIN GROUP (ORDER BY v) FROM flows
+       ORDER BY 1`
+    );
+    expect(parallel).toEqual(serial);
+    expect(parallel).toHaveLength(8);
+    for (const r of parallel) {
+      expect(Number(r.m)).toBeCloseTo(Number(r.native), 8);
+    }
+  });
+
+  it("MEDIAN over no rows, in parallel or not, is NULL", async () => {
+    const { parallel, serial } = await bothWays(
+      "SELECT median(v) AS m FROM flows WHERE v > 1e9"
+    );
+    expect(parallel).toEqual([{ m: null }]);
+    expect(serial).toEqual([{ m: null }]);
+  });
+
+  it("PERCENTILE over array_agg skips blanks, and is NULL over no rows", async () => {
+    const [row] = await query(
+      `SELECT percentile(array_agg(v), 0.9) AS p,
+              percentile_cont(0.9) WITHIN GROUP (ORDER BY v) AS native,
+              percentile(array_agg(v) FILTER (WHERE false), 0.9) AS none
+         FROM (SELECT CASE WHEN g % 5 = 0 THEN NULL ELSE g END::float8 AS v
+                 FROM generate_series(1, 1000) AS g) AS t`
+    );
+    expect(Number(row.p)).toBeCloseTo(Number(row.native), 8);
+    expect(row.none).toBeNull();
+  });
+
+  it("NPV counts a flow too distant to discount as nothing, over rows and an array alike", async () => {
+    const [row] = await query(
+      `SELECT npv(0.5, v ORDER BY t) AS rows_form,
+              npv(0.5, array_agg(v ORDER BY t)) AS array_form
+         FROM (SELECT t, CASE WHEN t = 1 THEN -100 ELSE 60 END::float8 AS v
+                 FROM generate_series(1, 3000) AS t) AS flows`
+    );
+    // −100 in period 1, then 60 a period at 50%: the tail sums to 60 / 1.5² / (1 − 1 / 1.5) = 80.
+    // Past period ~1,700 the discount factor overflows a double.
+    const expected = -100 / 1.5 + 80;
+    expect(Number(row.rows_form)).toBeCloseTo(expected, 6);
+    expect(Number(row.array_form)).toBeCloseTo(expected, 6);
+  });
+
+  it("IRR and XIRR over many flows agree with their exact rate", async () => {
+    // A level annuity at exactly 1% a period, so the solver's root is known.
+    const [row] = await query(
+      `SELECT irr(v ORDER BY t) AS rows_form,
+              xirr(array_agg(v ORDER BY t), array_agg(DATE '2000-01-01' + (t * 365)::int ORDER BY t)) AS dated
+         FROM (SELECT t, CASE WHEN t = 0 THEN -(1 - power(1.01, -5000)) / 0.01 ELSE 1 END::float8 AS v
+                 FROM generate_series(0, 5000) AS t) AS flows`
+    );
+    expect(Number(row.rows_form)).toBeCloseTo(0.01, 9);
+    expect(Number(row.dated)).toBeCloseTo(0.01, 9);
+  });
+
+  it("the retired aggregate forms are refused with the array signature", async () => {
+    let failure: unknown;
+    try {
+      await query(
+        "SELECT percentile(v, 0.9) FROM (VALUES (1.0::float8)) AS t(v)"
+      );
+    } catch (err) {
+      failure = err;
+    }
+    const { code, message } = unwrapPgError(failure);
+    expect(functionTypeError(code, message ?? "")?.details).toMatchObject({
+      reason: "wrong_argument_types",
+      function: "PERCENTILE",
+    });
+  });
 });
 
 describe("schedules (#1370)", () => {

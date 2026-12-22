@@ -97,6 +97,21 @@ const GOAL = {
   ],
 };
 
+/** Days where the inlined and the general paths disagree, over `days`. */
+async function divergences(orgId: string, keys: string[], days: string) {
+  return query(
+    orgId,
+    `SELECT k, d::text, n
+       FROM unnest(ARRAY[${keys.map((k) => `'${k}'`).join(", ")}]) AS k,
+            (${days}) AS days(d),
+            unnest(ARRAY[0, 1, -1]) AS n
+            LEFT JOIN LATERAL platform._period(d, k, n) p ON true
+      WHERE (period_of(d, k, n), period_start(d, k, n), period_end(d, k, n))
+            IS DISTINCT FROM (p.name, p.start_date, p.end_date)
+      LIMIT 5`
+  );
+}
+
 describe("period functions (#1370)", () => {
   let connection: ReturnType<typeof postgres>;
   let db: ReturnType<typeof drizzle>;
@@ -196,6 +211,24 @@ describe("period functions (#1370)", () => {
       ).toBeNull();
     });
 
+    it("are computed inline exactly as the general path computes them, across the span's edges", async () => {
+      const days = `SELECT d::date FROM generate_series(DATE '1949-12-01', DATE '1950-02-28', INTERVAL '1 day') d
+                    UNION ALL SELECT d::date FROM generate_series(DATE '2023-11-15', DATE '2025-03-15', INTERVAL '1 day') d
+                    UNION ALL SELECT d::date FROM generate_series(DATE '2149-11-01', DATE '2150-01-31', INTERVAL '1 day') d`;
+      expect(
+        await divergences(
+          orgId,
+          [
+            "calendar_year",
+            "calendar_quarter",
+            "calendar_month",
+            "fiscal_year",
+          ],
+          days
+        )
+      ).toEqual([]);
+    });
+
     it("read fiscal_year as the calendar year when no set is marked", async () => {
       expect(await period(orgId, "2025-06-01", "fiscal_year")).toEqual(
         await period(orgId, "2025-06-01", "calendar_year")
@@ -238,6 +271,17 @@ describe("period functions (#1370)", () => {
           end: of(set!).end,
         });
       }
+    });
+
+    it("are looked up directly as the general path resolves them, gaps and offsets included", async () => {
+      const days = `SELECT d::date FROM generate_series(DATE '2024-12-01', DATE '2026-03-01', INTERVAL '1 day') d`;
+      expect(
+        await divergences(
+          orgId,
+          ["fy", "fiscal_year", "fiscal_quarter", "goal_window"],
+          days
+        )
+      ).toEqual([]);
     });
 
     it("hold a one-off window alongside quarters, NULL in its gaps", async () => {

@@ -943,23 +943,25 @@ const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
   }),
   fin({
     name: "XNPV",
-    kind: "aggregate",
     description:
-      "Net present value of cash flows on given dates, discounted from the first flow's date over 365-day years. Over rows, order the flows inside the call.",
+      "Net present value of cash flows on given dates, discounted from the first flow's date over 365-day years. Over rows, collect both with array_agg in date order.",
     aliases: ["net present value dates", "irregular npv"],
     params: [
       p("rate", "number", "The annual discount rate."),
-      p("cash_flow", "number", "The cash flow column; or an array of flows."),
       p(
-        "date",
-        "date",
-        "Each flow's date column; or an array of dates in the same order."
+        "cash_flows",
+        "number[]",
+        "The flows, e.g. array_agg(amount ORDER BY paid_on)."
+      ),
+      p(
+        "dates",
+        "date[]",
+        "Each flow's date, in the same order, e.g. array_agg(paid_on ORDER BY paid_on)."
       ),
     ],
     unit: { kind: "same_as", arg: 2 },
-    example: "XNPV(0.09, amount, paid_on ORDER BY paid_on)",
-    scalarForm:
-      "XNPV(rate, ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
+    example:
+      "XNPV(0.09, array_agg(amount ORDER BY paid_on), array_agg(paid_on ORDER BY paid_on))",
     nullWhen:
       "There are no flows, the arrays differ in length, a value or date is blank, a date precedes the first, or rate is -100% or less.",
   }),
@@ -992,34 +994,31 @@ const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
   }),
   fin({
     name: "XIRR",
-    kind: "aggregate",
     description:
-      "Internal rate of return of cash flows on given dates, as an annual rate. Over rows, order the flows inside the call.",
+      "Internal rate of return of cash flows on given dates, as an annual rate. Over rows, collect both with array_agg in date order.",
     aliases: [
       "internal rate of return dates",
       "irregular irr",
       "annualized return",
     ],
     params: [
-      p("cash_flow", "number", "The cash flow column; or an array of flows."),
       p(
-        "date",
-        "date",
-        "Each flow's date column; or an array of dates in the same order."
+        "cash_flows",
+        "number[]",
+        "The flows, e.g. array_agg(amount ORDER BY paid_on)."
       ),
       p(
-        "guess",
-        "number",
-        "Array form only: where the search starts; 0.1 when left out.",
-        {
-          optional: true,
-        }
+        "dates",
+        "date[]",
+        "Each flow's date, in the same order, e.g. array_agg(paid_on ORDER BY paid_on)."
       ),
+      p("guess", "number", "Where the search starts; 0.1 when left out.", {
+        optional: true,
+      }),
     ],
     unit: { kind: "unitless" },
-    example: "XIRR(amount, paid_on ORDER BY paid_on)",
-    scalarForm:
-      "XIRR(ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
+    example:
+      "XIRR(array_agg(amount ORDER BY paid_on), array_agg(paid_on ORDER BY paid_on))",
     nullWhen:
       "The arrays differ in length, a value or date is blank, a date precedes the first, the flows never change sign, or no rate is found.",
   }),
@@ -1087,7 +1086,7 @@ const stat = (
   description: string,
   aliases: readonly string[],
   extra: Partial<
-    Pick<LibraryFunction, "params" | "unit" | "example" | "nullWhen">
+    Pick<LibraryFunction, "params" | "unit" | "example" | "nullWhen" | "kind">
   > = {}
 ): LibraryFunction =>
   lib({
@@ -1113,18 +1112,19 @@ const AGGREGATE_LIBRARY: readonly LibraryFunction[] = [
   ),
   stat(
     "PERCENTILE",
-    "The value below which a fraction of the rows fall, interpolating between values (inclusive, as a spreadsheet's PERCENTILE). Blank values are skipped.",
+    "The value below which a fraction of the values fall, interpolating between them (inclusive, as a spreadsheet's PERCENTILE). Over rows, collect them with array_agg. Blank values are skipped.",
     ["percentile", "quantile", "p90", "p95", "value at risk", "VaR"],
     {
+      kind: "scalar",
       params: [
-        p("value", "number", "The column to summarize."),
+        p("values", "number[]", "The values, e.g. array_agg(amount)."),
         p(
           "fraction",
           "number",
           "From 0 to 1, e.g. 0.9 for the 90th percentile."
         ),
       ],
-      example: "PERCENTILE(amount, 0.9)",
+      example: "PERCENTILE(array_agg(amount), 0.9)",
       nullWhen: "There are no non-blank values, or fraction isn't from 0 to 1.",
     }
   ),
@@ -1580,7 +1580,7 @@ const PERIOD_LIBRARY: readonly LibraryFunction[] = [
     implementation: "platform",
     kind: "scalar",
     description:
-      "The name of the period a date falls in, from the organization's calendar: '2027 Q1', 'FY27 P3', 'Spring launch'.",
+      "The name of the period a date falls in, from the organization's calendar: '2027 Q1', 'FY27 P3', 'Spring launch'. Over millions of rows, total by day first and take the period of each day.",
     aliases: [
       "fiscal quarter of a date",
       "which period",

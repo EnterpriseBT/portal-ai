@@ -1177,6 +1177,13 @@
       "when": 1797959439431,
       "tag": "0167_retire-financial-pack",
       "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1797962319990,
+      "tag": "0168_platform-aggregates-at-volume",
+      "breakpoints": true
     }
   ]
 }

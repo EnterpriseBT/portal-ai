@@ -177,7 +177,9 @@ describe("parsePortalSql — needsImplicitLimit parity (#660)", () => {
       needs("SELECT property, median(amount) FROM deals GROUP BY property")
     ).toBe(false);
     expect(
-      needs("SELECT stdev(amount), percentile(amount, 0.9) FROM deals")
+      needs(
+        "SELECT stdev(amount), percentile(array_agg(amount), 0.9) FROM deals"
+      )
     ).toBe(false);
     // IRR(ARRAY[…]) is scalar per row, so an IRR call keeps the LIMIT.
     expect(needs("SELECT irr(flows) FROM deals")).toBe(true);

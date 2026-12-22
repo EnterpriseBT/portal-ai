@@ -24,7 +24,7 @@ This spec pins the contract for #1370: the `platform` schema and its functions, 
 
 ### In scope
 
-- Migrations `0162`–`0167`: the schema, functions, grants and Financial retirement.
+- Migrations `0162`–`0168`: the schema, functions, grants, Financial retirement and the aggregates at volume (slice 11).
 - The core registry `function-library.ts`, plus help-link and signature helpers.
 - Gate changes: parser call details, arity and literal checks, refusal reasons, 42883/42804 translation, the `REPLACE` false positive.
 - The session: search_path and the `_period_set_periods` view on every `openSqlSession` caller.
@@ -196,14 +196,14 @@ Types: `number` is `numeric` and `integer` is `int`, except the financial family
 | period | `PERIOD_START(date, 'key', [offset])`, `PERIOD_END(date, 'key', [offset])` (end inclusive) | date | Same |
 | financial | `PMT(rate, nper, pv, [fv], [type])`, `PV(rate, nper, pmt, [fv], [type])`, `FV(rate, nper, pmt, [pv], [type])` | number, `same_as` pv/pmt | `nper = 0`; type ∉ {0, 1} |
 | financial | `NPV(rate, value ORDER BY …)` aggregate; `NPV(rate, number[])`. Blank (NULL) values are skipped, like a spreadsheet range | number, `same_as` 2 | No values; rate = −1 |
-| financial | `XNPV(rate, value, date)` aggregate; `XNPV(rate, number[], date[])` | number | Array lengths differ; no values; a blank value or date; a date before the first; rate ≤ −1 |
+| financial | `XNPV(rate, number[], date[])`; over rows, `XNPV(rate, array_agg(v ORDER BY d), array_agg(d ORDER BY d))` (the aggregate form was dropped in slice 11) | number | Array lengths differ; no values; a blank value or date; a date before the first; rate ≤ −1 |
 | financial | `IRR(value ORDER BY …)` aggregate; `IRR(number[], [guess])`. Blank values are skipped | number | No sign change; doesn't converge in 100 iterations |
-| financial | `XIRR(value, date)` aggregate; `XIRR(number[], date[], [guess])` | number | Same, or lengths differ |
+| financial | `XIRR(number[], date[], [guess])`; over rows, through `array_agg` (slice 11) | number | Same, or lengths differ |
 | financial | `SLN(cost, salvage, life)`, `DB(cost, salvage, life, period, [month])`, `DDB(cost, salvage, life, period, [factor])` | number, `same_as` 1 | life ≤ 0; period out of range |
 | financial | `IPMT` / `PPMT(rate, per, nper, pv, [fv], [type])`, `CUMIPMT` / `CUMPRINC(rate, nper, pv, start, end, type)` | number | per or start/end out of range |
 | financial | `PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])`, `YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])`, `DURATION(settlement, maturity, coupon, yld, frequency, [basis])` | number | settlement ≥ maturity; frequency ∉ {1, 2, 4}; basis ∉ 0–4; no YIELD from 0% to 1000% gives the price. DURATION times each coupon in coupon periods from settlement (DSC/E, then 1 apart), which is what the published example matches |
 | financial | `EMA(value, alpha)` aggregate; used `OVER (ORDER BY …)` for a running value | number, `same_as` 1 | alpha ∉ (0, 1] |
-| statistical | `MEDIAN(x)`, `PERCENTILE(x, p)` (inclusive, `percentile_cont`), `STDEV(x)`, `VAR(x)` (sample) | number, `same_as` 1 (VAR unitless) | No rows; p ∉ [0, 1]; STDEV/VAR with fewer than 2 rows |
+| statistical | `MEDIAN(x)`, `PERCENTILE(number[], p)` (inclusive, `percentile_cont`; over rows `PERCENTILE(array_agg(x), p)`, slice 11), `STDEV(x)`, `VAR(x)` (sample) | number, `same_as` 1 (VAR unitless) | No rows; p ∉ [0, 1]; STDEV/VAR with fewer than 2 rows |
 | ratio | `MARGIN(revenue, cost)` = (r − c) / r; `GROWTH_RATE(current, prior)` = (c − p) / p; `SHARE_OF_TOTAL(part, total)`; `CAP_RATE(noi, value)`; `DEBT_YIELD(noi, loan)`; `DSCR(noi, debt_service)` | number, unitless | The base (second argument) is 0 |
 | ratio | `CHANGE(current, prior)` = c − p | number, `same_as` 1 | — |
 | ratio | `PER_UNIT(amount, units)` | number, `per` 1/2 | units = 0 |
@@ -215,9 +215,9 @@ Types: `number` is `numeric` and `integer` is `int`, except the financial family
 
 **Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection between the first two neighbouring rates of a grid from −99% to 100000% whose present values differ in sign. Present values are summed in log space: a term too small for double precision counts as 0, and a rate whose value overflows is skipped, so a 10,000-flow series still solves (slice 4). YIELD bisects the price over [0%, 1000%], since price falls as yield rises. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
 
-### 3. Migrations `apps/api/drizzle/0162`–`0167`
+### 3. Migrations `apps/api/drizzle/0162`–`0168`
 
-The content below is split across six forward migrations: `0162_platform-schema` (steps 1, 4 and the simple families), `0163_platform-financial`, `0164_platform-aggregates`, `0165_platform-ratio-float` (slice 6: a `double precision` overload of each ratio function that converts to numeric and calls the numeric form, so a float column or `avg()` resolves; integer arguments resolve to it, as float8 is the numeric category's preferred type, and convert exactly), `0166_platform-period-functions` (with step 2) and `0167_retire-financial-pack` (step 5). Each repeats step 4's grant block for what it adds.
+The content below is split across seven forward migrations: `0162_platform-schema` (steps 1, 4 and the simple families), `0163_platform-financial`, `0164_platform-aggregates`, `0165_platform-ratio-float` (slice 6: a `double precision` overload of each ratio function that converts to numeric and calls the numeric form, so a float column or `avg()` resolves; integer arguments resolve to it, as float8 is the numeric category's preferred type, and convert exactly), `0166_platform-period-functions` (with step 2), `0167_retire-financial-pack` (step 5) and `0168_platform-aggregates-at-volume` (slice 11, below). Step 4's grants are on the schema, and functions keep Postgres's default `EXECUTE` to `PUBLIC`, so the later migrations need no grant block.
 
 The migration is hand-written, and its journal entry and snapshot are committed with it. In order:
 
@@ -398,9 +398,37 @@ As built (slice 9):
 - **Prompt patterns:** three lines in SQL Guidance (VaR / CVaR, portfolio metrics, indicators); the stable prompt stays inside its budget.
 - **Docs:** `TIER_PRICING_MODEL.md` gains a dated update line rather than a rewrite of the 2026-09-02 decision record. `DEMO_ORG.runbook.md` step 8 runs `PMT` / `AMORTIZATION_SCHEDULE` / `IRR` through `sql_query`. The release note says "every query" (formulas ship with #1372).
 
+### As built (slice 11): aggregates at volume
+
+Measured with `npm run bench:platform-aggregates` (`apps/api/src/scripts/bench-platform-aggregates.ts`, refuses any database but `portal_ai_test`) on the test database: PostgreSQL 17.10, `work_mem` 4MB, 2 parallel workers, the API's 30 s statement timeout. The rows sit in an unlogged table, since a temp table is never scanned in parallel. Each group's flows are conventional (one outflow, then inflows 30 days apart). The plan placed the script in `apps/api/scripts/`; the API's scripts live in `src/scripts/`, so it went there.
+
+| Function | 1M rows, 1 group: before → after | 10M rows, 1 group: before → after | 10M rows, 100k groups: before → after | Native (10M, 1 / 100k groups) |
+|---|---|---|---|---|
+| MEDIAN | 0.29 → 0.27 s | 2.91 → 2.81 s | 10.6 → 6.5 s | `percentile_cont`: 1.6 / 2.5 s |
+| PERCENTILE | timed out (100k rows did too) → 0.28 s | timed out → 2.35 s | 21.9 → 2.27 s | `percentile_cont`: 1.9 / 2.1 s |
+| STDEV, VAR | 0.02 s | 0.2 s | 0.8 s | `stddev_samp`, `var_samp`: same |
+| NPV | 0.70 → 0.82 s | 21.6 s, and NULL → 7.7 s | 8.7 → 9.2 s | — |
+| IRR | → 1.7 s | → 13.9 s | timed out → 25.5 s | — |
+| XNPV | timed out → 0.64 s | timed out → 7.2 s | timed out → 6.8 s | — |
+| XIRR | timed out → 1.9 s | timed out → 18.7 s | timed out → 24.6 s | — |
+| EMA | 1.3 s | 12.7 s | 13.5 s | — |
+| PERIOD_OF, built-in set, per row | 5.4 → 0.16 s | timed out → 1.3 s | | — |
+| PERIOD_OF, stored set, per row | 23 → 11.5 s | timed out | | — |
+| PERIOD_OF, stored set, day first | 0.08 s | 0.30 s | | — |
+
+The before numbers are 0164–0166 with the first benchmark's flows; IRR's "before" was not comparable (those flows had no root), so it shows only the after. What `0168_platform-aggregates-at-volume` changed, and why:
+
+- **PERCENTILE, XNPV and XIRR lost their aggregate forms** (decided at the slice, 2026-12-22). A multi-argument aggregate's state can't grow in place: only the built-in one-argument `array_append` does, and SQL and PL/pgSQL state functions (five tried) copy it on every row, so a 100k-row group passed the timeout. Over rows they take `array_agg(...)`, which grows linearly; PERCENTILE gained `PERCENTILE(number[], fraction)`. Calling a dropped form is Postgres's 42883, which the gate turns into `wrong_argument_types` naming the array signature. MEDIAN, NPV, IRR, STDEV, VAR and EMA keep their aggregate forms.
+- **MEDIAN and PERCENTILE sort with `percentile_cont`** over the array, which interpolates exactly as the old `_percentile_of` did; `_sorted` and `_percentile_of` are dropped. MEDIAN declares `SSPACE`, so the planner knows its state is large. It has no combine function: merging partial arrays with `array_cat` copies them, which measured slower than one process.
+- **MEDIAN over many groups stays 2.6× native**, outside the plan's 2× target. The gap is its `float8[]` transition (about 0.4 µs a row) against `array_agg`'s internal state; `PERCENTILE(array_agg(x), 0.5)` runs at native speed, and only a C function could close it. One group is 1.8×.
+- **NPV no longer opens a subtransaction per row.** Its state function's `EXCEPTION` block became explicit guards. That fixed a correctness bug as well: over 10M flows a distant flow's discount factor overflowed, and the whole NPV came back NULL. A flow too distant to discount now counts as 0, as the solvers' `_pv_at` already treated one, and the array form does the same instead of raising `value out of range`.
+- **The rate solver** (IRR, XIRR) evaluates the present value and its slope in one pass (`_pv_and_slope`, replacing `_pv_slope_at`) and is Newton safeguarded once it has bracketed the root (rtsafe: a step that leaves the bracket, or fails to halve the last, bisects), so an overshoot far to the left, where each Newton step moves about (1 + r) / n, no longer crawls for the whole budget. Flows that change sign once have exactly one rate, so the search starts from the rate equating inflows and outflows at their average times; other flows start from `guess`, as before. IRR's time array comes from `generate_series`, and `_flow_years` fills its array in place with float8 division (the numeric division was most of its cost, and gives the same values); 0163's `t := t || x` loops copied the array every element.
+- **PERIOD_OF, PERIOD_START and PERIOD_END** are single-expression SQL, so the planner inlines them: a built-in calendar set at offset 0 is date arithmetic on the row (and parallel safe once the key is a literal), and anything else calls `_period_name` / `_period_start` / `_period_end`, which look a stored set's current period up directly and fall back to `_period`. A stored-set lookup still costs about 10 µs a row, so per-row PERIOD_OF over 10M rows misses the timeout; PERIOD_OF's description says to total by day first and take the period of each day (decided at the slice, 2026-12-22), and the benchmark times that pattern.
+- **Tests:** six cases in `platform-functions.integration.test.ts` (MEDIAN under a forced-parallel plan equals the serial one, over blanks and no rows; PERCENTILE over `array_agg`; NPV past the overflow, over rows and an array; IRR and XIRR over 5,000 flows at a known rate; the dropped form's refusal) and two in `portal-sql-period-functions.integration.test.ts` (the inlined and stored-lookup paths equal `_period` day by day across the span's edges, with offsets). No case asserts a time.
+
 ## Migration
 
-There are six hand-written migrations, `0162`–`0167` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.
+There are seven hand-written migrations, `0162`–`0168` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.
 
 ## Seed
 
@@ -496,7 +524,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 ## Risks & rollback
 
 - **The Help ranking shifts** as ~80 documents join the corpus. *Detected by* the findability and paraphrase suites. *Mitigation:* re-tune the floor in the same slice.
-- **Solver performance** at volume. *Detected by* the 10k-group integration test. The 30s statement timeout is the hard bound (fail-closed: the query times out, and no partial result is served).
+- **Solver performance** at volume. *Detected by* the 10k-group integration test, and measured by `npm run bench:platform-aggregates` (slice 11). The 30s statement timeout is the hard bound (fail-closed: the query times out, and no partial result is served).
 - **Name resolution surprises** (MIN and MAX overloads, IF inlining). *Detected by* slice 1's spike before anything else lands. *Fallback:* CASE rewrite at the gate (Key decision 11).
 - **The derived allowlist loses a name** an existing pin uses. *Detected by* the frozen-names test, and `scripts/scan-pinned-pipelines.ts` run against app-dev before merge.
 - **Reader role missing on an install.** The library is granted to `PUBLIC`, so it needs no reader-specific grant; `PortalSqlReaderRoleService.assertUsable` still fails closed without the role. The migrations are `CREATE OR REPLACE`, so a re-run is safe.
@@ -506,7 +534,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 
 **New**
 - `packages/core/src/registries/function-library.ts`, `content/function-search.util.ts`
-- `apps/api/drizzle/0162`–`0167` (`platform-schema`, `platform-financial`, `platform-aggregates`, `platform-ratio-float`, `platform-period-functions`, `retire-financial-pack`), each with its journal entry and snapshot
+- `apps/api/drizzle/0162`–`0168` (`platform-schema`, `platform-financial`, `platform-aggregates`, `platform-ratio-float`, `platform-period-functions`, `retire-financial-pack`, `platform-aggregates-at-volume`), each with its journal entry and snapshot
 - `apps/api/src/tools/function-lookup.tool.ts`
 - `apps/api/src/__tests__/tools/tool-companions.guard.test.ts`
 - `docs/EXPRESSION_VOCABULARY.md` (durable)

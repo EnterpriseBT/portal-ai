@@ -1358,7 +1358,7 @@ export function buildSystemPrompt(
     );
     // #1370: the retired Financial pack's dataset tools, as SQL.
     stable.push(
-      "- VaR / CVaR → `PERCENTILE(ret, 1 - confidence)` for VaR, then " +
+      "- VaR / CVaR → `PERCENTILE(array_agg(ret), 1 - confidence)` for VaR, then " +
         "`avg(ret)` over the returns at or below it for CVaR."
     );
     stable.push(
