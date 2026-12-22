@@ -48,9 +48,20 @@ Each slice:
 
 ---
 
-## Spike (pre-slice, not committed)
+## Spike (pre-slice, not committed) — done 2026-12-22
 
-Before any slice, resolve the spec's Key decision 11 and the resolution risks. The work is a throwaway integration test in `apps/api/src/__integration__/` that, inside one rolled-back transaction:
+**Outcome: every case passed, so slice 6 carries no CASE rewrite.**
+- IF parses as a `FuncCall` and short-circuits row by row.
+- `min(3, 2)`, `min(5, 4, 1)` and `min(1, 2.5)` resolve to the scalar overloads, while `min(col)` stays the aggregate.
+- An ordered aggregate takes `ORDER BY` inside the call.
+- A `STABLE` SQL function reads a temp view created after it.
+- `trim` and `round` keep their native meaning.
+- One finding for slice 2: `LEAST`/`GREATEST` are grammar constructs, so bodies use them bare (`pg_catalog.least` doesn't exist). The spec §2 note is updated.
+
+The original spike brief follows.
+
+
+Before any slice, resolve the spec's Key decision 11 and the resolution risks. The work is a throwaway integration test in `apps/api/src/__tests__/__integration__/` that, inside one rolled-back transaction:
 1. creates a scratch schema;
 2. `CREATE FUNCTION scratch.if(boolean, anycompatible, anycompatible)` as a `LANGUAGE sql IMMUTABLE` CASE body;
 3. adds `scratch.min(anycompatible, anycompatible)` and `scratch.min(anycompatible, anycompatible, VARIADIC anycompatiblearray)`;
@@ -158,7 +169,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
   - the solvers in PL/pgSQL (Newton with a bisection fallback, 100 iterations, 1e-10 tolerance, NULL when there's no root);
   - grants.
 - Edit: `function-library.ts`: those entries, with the `same_as` unit rules.
-- New: `apps/api/src/__integration__/services/fixtures/financial-reference.ts`: spreadsheet reference inputs and outputs. These are seeded from `financial.compute.tool.test.ts` and `analytics.service.test.ts`'s financial blocks (inputs plus the spreadsheet value), and cross-checked against a spreadsheet for every function those tests don't cover (DB, IPMT, PPMT, CUMIPMT, CUMPRINC, PRICE, DURATION).
+- New: `apps/api/src/__tests__/__integration__/services/fixtures/financial-reference.ts`: spreadsheet reference inputs and outputs. These are seeded from `financial.compute.tool.test.ts` and `analytics.service.test.ts`'s financial blocks (inputs plus the spreadsheet value), and cross-checked against a spreadsheet for every function those tests don't cover (DB, IPMT, PPMT, CUMIPMT, CUMPRINC, PRICE, DURATION).
 
 **Steps**
 

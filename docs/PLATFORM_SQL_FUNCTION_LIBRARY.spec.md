@@ -17,7 +17,7 @@ This spec pins the contract for #1370: the `platform` schema and its functions, 
     - A tool that needs it says so by name: `companions: ["function_lookup"]` on `sql_query`'s capability today, and on #1371/#1374's formula-writing tools later.
     - The tool assembly builds exactly what's declared.
     - It isn't in any pack, so it has no `builtin-toolpacks.ts` mirror, and it doesn't move when formulas arrive (Surface §0, §8).
-11. **IF, IFS and SWITCH are inlinable `LANGUAGE sql` bodies over CASE.** Slice 1's spike proves they short-circuit row by row (`IF(x = 0, NULL, 1 / x)`). If it fails, the gate rewrites them to CASE before execution, and this spec's surface doesn't change.
+11. **IF, IFS and SWITCH are inlinable `LANGUAGE sql` bodies over CASE**, with no gate rewrite. The spike (2026-12-22) showed they short-circuit row by row: `IF(x = 0, NULL, 1 / x)` returns NULL on the zero row. A constant `1 / 0` in a branch not taken still raises at plan time, exactly as a hand-written CASE does, so this isn't a difference worth rewriting for.
 12. **The two axes and their rules are written down once, durably**, in `docs/EXPRESSION_VOCABULARY.md` (Surface §0), so #1371–#1374 build on them rather than re-deciding.
 
 ## Scope
@@ -202,7 +202,7 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 
 **Schedule rule:** every amount is positive and unrounded. The last period's principal equals the remaining balance, so `balance` ends at exactly 0 and `SUM(payment) = principal + SUM(interest)`.
 
-**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on [−0.9999, 10]. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them.
+**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on [−0.9999, 10]. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
 
 ### 3. Migrations `apps/api/drizzle/0162`–`0166`
 
@@ -388,7 +388,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 - `services/portal-viz-refresh` test: a stored `technical_indicator` block → `retired_transform`. (~1)
 - Deleted: `financial.compute.tool.test.ts`, `technical-indicator.tool.test.ts`, `var-cvar.pushdown.test.ts` and the financial `analytics.service.test.ts` blocks.
 
-### api integration (`apps/api/src/__integration__/`)
+### api integration (`apps/api/src/__tests__/__integration__/`)
 - `services/platform-functions.integration.test.ts` (new):
   - Every `implementation: "platform"` entry exists in `platform` with its declared arity range; the reader role can EXECUTE.
   - Spreadsheet reference fixtures for each financial function: closed forms to 10 places, solvers to 6.
