@@ -127,6 +127,17 @@ describe("parsePortalSql — needsImplicitLimit parity (#660)", () => {
     expect(needs("SELECT min(amount) FROM deals")).toBe(false);
   });
 
+  it("the platform's aggregates count; a dual-form one (IRR) keeps the LIMIT (#1370)", () => {
+    expect(
+      needs("SELECT property, median(amount) FROM deals GROUP BY property")
+    ).toBe(false);
+    expect(
+      needs("SELECT stdev(amount), percentile(amount, 0.9) FROM deals")
+    ).toBe(false);
+    // IRR(ARRAY[…]) is scalar per row, so an IRR call keeps the LIMIT.
+    expect(needs("SELECT irr(flows) FROM deals")).toBe(true);
+  });
+
   it("an aggregate only inside a subquery does not count as top-level", () => {
     expect(needs("SELECT * FROM (SELECT count(*) AS n FROM contacts) s")).toBe(
       true

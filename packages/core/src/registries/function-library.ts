@@ -119,6 +119,11 @@ export interface LibraryFunction extends FunctionEntryBase {
   example: string;
   /** When it returns NULL; null when it never does. */
   nullWhen: string | null;
+  /** #1370: an aggregate that also has a non-aggregate overload, shown as a
+   *  call: `NPV(rate, ARRAY[…])`, `MIN(a, b, …)`. SQL syntax can't always
+   *  tell the two apart, so aggregate detection (the implicit LIMIT, view
+   *  filters) treats only an aggregate without one as always an aggregate. */
+  scalarForm?: string;
 }
 
 export interface CompactFunction extends FunctionEntryBase {
@@ -397,7 +402,8 @@ const PLATFORM_LIBRARY: readonly LibraryFunction[] = [
     ],
     returns: "any",
     unit: { kind: "same_as", arg: 1 },
-    example: "MIN(list_price, floor_price)",
+    example: "MIN(amount)",
+    scalarForm: "MIN(list_price, floor_price)",
     nullWhen: "Every value is NULL.",
   }),
   lib({
@@ -417,7 +423,8 @@ const PLATFORM_LIBRARY: readonly LibraryFunction[] = [
     ],
     returns: "any",
     unit: { kind: "same_as", arg: 1 },
-    example: "MAX(actual, 0)",
+    example: "MAX(amount)",
+    scalarForm: "MAX(actual, 0)",
     nullWhen: "Every value is NULL.",
   }),
   lib({
@@ -667,6 +674,7 @@ const fin = (
     "family" | "implementation" | "kind" | "returns"
   > & {
     returns?: LibraryFunction["returns"];
+    kind?: LibraryFunction["kind"];
   }
 ): LibraryFunction =>
   lib({
@@ -713,16 +721,6 @@ const basisP = p(
 );
 const BOND_NULL =
   "settlement isn't before maturity, frequency isn't 1, 2 or 4, or basis isn't 0 to 4";
-const flowsP = p(
-  "cash_flows",
-  "number[]",
-  "The cash flows in order, money out negative, e.g. ARRAY[-1000, 300, 400, 500]."
-);
-const datesP = p(
-  "dates",
-  "date[]",
-  "Each cash flow's date, in the same order; none before the first."
-);
 
 const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
   fin({
@@ -913,60 +911,101 @@ const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
   }),
   fin({
     name: "NPV",
+    kind: "aggregate",
     description:
-      "Net present value of cash flows one period apart, the first discounted one period (as in a spreadsheet). Blank values are skipped.",
+      "Net present value of cash flows one period apart, the first discounted one period (as in a spreadsheet). Over rows, order the flows inside the call; blank values are skipped.",
     aliases: ["net present value", "discounted cash flow", "dcf"],
-    params: [p("rate", "number", "The discount rate per period."), flowsP],
+    params: [
+      p("rate", "number", "The discount rate per period."),
+      p(
+        "cash_flow",
+        "number",
+        "The cash flow column, money out negative; or an array of flows."
+      ),
+    ],
     unit: { kind: "same_as", arg: 2 },
-    example: "NPV(0.1, ARRAY[-10000, 3000, 4200, 6800])",
+    example: "NPV(0.1, amount ORDER BY period)",
+    scalarForm: "NPV(rate, ARRAY[-10000, 3000, 4200, 6800])",
     nullWhen: "There are no values, or rate is -100%.",
   }),
   fin({
     name: "XNPV",
+    kind: "aggregate",
     description:
-      "Net present value of cash flows on given dates, discounted from the first date over 365-day years.",
+      "Net present value of cash flows on given dates, discounted from the first flow's date over 365-day years. Over rows, order the flows inside the call.",
     aliases: ["net present value dates", "irregular npv"],
-    params: [p("rate", "number", "The annual discount rate."), flowsP, datesP],
+    params: [
+      p("rate", "number", "The annual discount rate."),
+      p("cash_flow", "number", "The cash flow column; or an array of flows."),
+      p(
+        "date",
+        "date",
+        "Each flow's date column; or an array of dates in the same order."
+      ),
+    ],
     unit: { kind: "same_as", arg: 2 },
-    example:
-      "XNPV(0.09, ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
+    example: "XNPV(0.09, amount, paid_on ORDER BY paid_on)",
+    scalarForm:
+      "XNPV(rate, ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
     nullWhen:
-      "The arrays differ in length or are empty, a value or date is blank, a date precedes the first, or rate is -100% or less.",
+      "There are no flows, the arrays differ in length, a value or date is blank, a date precedes the first, or rate is -100% or less.",
   }),
   fin({
     name: "IRR",
+    kind: "aggregate",
     description:
-      "Internal rate of return of cash flows one period apart: the rate at which their NPV is 0. Blank values are skipped.",
+      "Internal rate of return of cash flows one period apart: the rate at which their NPV is 0. Over rows, order the flows inside the call; blank values are skipped.",
     aliases: ["internal rate of return", "return on investment rate"],
     params: [
-      flowsP,
-      p("guess", "number", "Where the search starts; 0.1 when left out.", {
-        optional: true,
-      }),
+      p(
+        "cash_flow",
+        "number",
+        "The cash flow column, money out negative; or an array of flows."
+      ),
+      p(
+        "guess",
+        "number",
+        "Array form only: where the search starts; 0.1 when left out.",
+        {
+          optional: true,
+        }
+      ),
     ],
     unit: { kind: "unitless" },
-    example: "IRR(ARRAY[-70000, 12000, 15000, 18000, 21000, 26000])",
+    example: "IRR(amount ORDER BY period)",
+    scalarForm: "IRR(ARRAY[-70000, 12000, 15000, 18000, 21000, 26000])",
     nullWhen:
       "The flows never change sign, or no rate is found in 100 iterations.",
   }),
   fin({
     name: "XIRR",
+    kind: "aggregate",
     description:
-      "Internal rate of return of cash flows on given dates, as an annual rate.",
+      "Internal rate of return of cash flows on given dates, as an annual rate. Over rows, order the flows inside the call.",
     aliases: [
       "internal rate of return dates",
       "irregular irr",
       "annualized return",
     ],
     params: [
-      flowsP,
-      datesP,
-      p("guess", "number", "Where the search starts; 0.1 when left out.", {
-        optional: true,
-      }),
+      p("cash_flow", "number", "The cash flow column; or an array of flows."),
+      p(
+        "date",
+        "date",
+        "Each flow's date column; or an array of dates in the same order."
+      ),
+      p(
+        "guess",
+        "number",
+        "Array form only: where the search starts; 0.1 when left out.",
+        {
+          optional: true,
+        }
+      ),
     ],
     unit: { kind: "unitless" },
-    example:
+    example: "XIRR(amount, paid_on ORDER BY paid_on)",
+    scalarForm:
       "XIRR(ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
     nullWhen:
       "The arrays differ in length, a value or date is blank, a date precedes the first, the flows never change sign, or no rate is found.",
@@ -1025,6 +1064,161 @@ const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
     unit: { kind: "unitless" },
     example: "DURATION(DATE '2027-07-01', DATE '2057-01-01', 0.08, 0.09, 2, 1)",
     nullWhen: `${BOND_NULL}, or coupon or yld is negative.`,
+  }),
+];
+
+// ── Library: statistics, EMA and schedules (#1370, migration 0164) ─────
+
+const stat = (
+  name: string,
+  description: string,
+  aliases: readonly string[],
+  extra: Partial<
+    Pick<LibraryFunction, "params" | "unit" | "example" | "nullWhen">
+  > = {}
+): LibraryFunction =>
+  lib({
+    name,
+    family: "statistical",
+    implementation: "platform",
+    kind: "aggregate",
+    description,
+    aliases,
+    params: [p("value", "number", "The column to summarize.")],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: `${name}(amount)`,
+    nullWhen: "There are no non-blank values.",
+    ...extra,
+  });
+
+const AGGREGATE_LIBRARY: readonly LibraryFunction[] = [
+  stat(
+    "MEDIAN",
+    "The middle value across the rows (the mean of the two middle values when there's an even count). Blank values are skipped.",
+    ["middle value", "50th percentile"]
+  ),
+  stat(
+    "PERCENTILE",
+    "The value below which a fraction of the rows fall, interpolating between values (inclusive, as a spreadsheet's PERCENTILE). Blank values are skipped.",
+    ["percentile", "quantile", "p90", "p95"],
+    {
+      params: [
+        p("value", "number", "The column to summarize."),
+        p(
+          "fraction",
+          "number",
+          "From 0 to 1, e.g. 0.9 for the 90th percentile."
+        ),
+      ],
+      example: "PERCENTILE(amount, 0.9)",
+      nullWhen: "There are no non-blank values, or fraction isn't from 0 to 1.",
+    }
+  ),
+  stat(
+    "STDEV",
+    "The sample standard deviation across the rows. Blank values are skipped.",
+    ["standard deviation", "volatility", "spread"],
+    { nullWhen: "There are fewer than 2 non-blank values." }
+  ),
+  stat(
+    "VAR",
+    "The sample variance across the rows. Blank values are skipped.",
+    ["variance"],
+    {
+      unit: { kind: "unitless" },
+      nullWhen: "There are fewer than 2 non-blank values.",
+    }
+  ),
+  lib({
+    name: "EMA",
+    family: "financial",
+    implementation: "platform",
+    kind: "aggregate",
+    description:
+      "Exponential moving average: each value weighted alpha, the average so far 1 - alpha, starting from the first value. Use it OVER (ORDER BY …) for a running average. Blank values are skipped.",
+    aliases: [
+      "exponential moving average",
+      "smoothed average",
+      "moving average",
+    ],
+    params: [
+      p("value", "number", "The column to average."),
+      p(
+        "alpha",
+        "number",
+        "The weight of each new value, above 0 and at most 1."
+      ),
+    ],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "EMA(close_price, 0.2) OVER (ORDER BY trade_date)",
+    nullWhen:
+      "alpha isn't above 0 and at most 1, or there are no non-blank values.",
+  }),
+  lib({
+    name: "AMORTIZATION_SCHEDULE",
+    family: "schedule",
+    implementation: "platform",
+    kind: "table",
+    description:
+      "One row per payment of a fixed-rate loan, read in FROM. The last payment repays the remaining balance, so balance ends at exactly 0. Amounts are positive and unrounded.",
+    aliases: [
+      "loan schedule",
+      "amortization table",
+      "payment schedule",
+      "mortgage schedule",
+    ],
+    params: [
+      p("principal", "number", "The amount borrowed."),
+      p("annual_rate", "number", "The yearly interest rate, e.g. 0.06."),
+      p("periods", "integer", "The number of payments."),
+      p("periods_per_year", "integer", "Payments a year; 12 when left out.", {
+        optional: true,
+      }),
+    ],
+    returns: {
+      table: [
+        { name: "period", type: "integer" },
+        { name: "payment", type: "number" },
+        { name: "interest", type: "number" },
+        { name: "principal", type: "number" },
+        { name: "balance", type: "number" },
+      ],
+    },
+    unit: { kind: "same_as", arg: 1 },
+    example: "SELECT * FROM AMORTIZATION_SCHEDULE(200000, 0.06, 360)",
+    nullWhen:
+      "Returns no rows when principal or periods isn't positive, periods isn't a whole number, or a rate is negative.",
+  }),
+  lib({
+    name: "DEPRECIATION_SCHEDULE",
+    family: "schedule",
+    implementation: "platform",
+    kind: "table",
+    description:
+      "One row per period of an asset's depreciation, read in FROM: 'sln' straight line (the default), 'db' fixed declining balance or 'ddb' double declining balance.",
+    aliases: ["depreciation table", "asset schedule", "book value schedule"],
+    params: [
+      p("cost", "number", "The asset's cost."),
+      p("salvage", "number", "Its value at the end of its life."),
+      p("life", "integer", "The number of periods."),
+      p("method", "string", "'sln' (the default), 'db' or 'ddb'.", {
+        optional: true,
+      }),
+    ],
+    returns: {
+      table: [
+        { name: "period", type: "integer" },
+        { name: "depreciation", type: "number" },
+        { name: "accumulated", type: "number" },
+        { name: "book_value", type: "number" },
+      ],
+    },
+    unit: { kind: "same_as", arg: 1 },
+    example: "SELECT * FROM DEPRECIATION_SCHEDULE(50000, 5000, 5, 'ddb')",
+    nullWhen:
+      "Returns no rows for an unknown method, or when life isn't a positive whole number or the method has no answer for the inputs.",
   }),
 ];
 
@@ -1348,7 +1542,12 @@ function compact(
     });
 }
 
-const LIBRARY = [...NATIVE_LIBRARY, ...PLATFORM_LIBRARY, ...FINANCIAL_LIBRARY];
+const LIBRARY = [
+  ...NATIVE_LIBRARY,
+  ...PLATFORM_LIBRARY,
+  ...FINANCIAL_LIBRARY,
+  ...AGGREGATE_LIBRARY,
+];
 const LIBRARY_SQL_NAMES = new Set(LIBRARY.map((f) => f.sqlName));
 
 export const FUNCTION_LIBRARY: readonly FunctionEntry[] = Object.freeze([

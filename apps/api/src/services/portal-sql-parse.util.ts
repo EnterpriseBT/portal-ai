@@ -15,7 +15,7 @@
  */
 import { loadModule, parseSync } from "libpg-query";
 
-import { FUNCTION_LIBRARY } from "@portalai/core/registries";
+import { FUNCTION_LIBRARY, isLibraryFunction } from "@portalai/core/registries";
 
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -26,7 +26,7 @@ await loadModule();
 
 /** Aggregates whose presence as a top-level projection (not a window call)
  *  means the result is bounded and needs no implicit LIMIT. */
-const AGGREGATE_FUNCTIONS = new Set([
+const AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set([
   "count",
   "sum",
   "avg",
@@ -55,6 +55,15 @@ const AGGREGATE_FUNCTIONS = new Set([
   "corr",
   "covar_samp",
   "covar_pop",
+  // #1370: the platform's aggregates. One with a non-aggregate overload
+  // (IRR over an array) isn't always an aggregate, so it doesn't count.
+  ...FUNCTION_LIBRARY.filter(
+    (f) =>
+      isLibraryFunction(f) &&
+      f.implementation === "platform" &&
+      f.kind === "aggregate" &&
+      !f.scalarForm
+  ).map((f) => f.sqlName),
 ]);
 /** #1370: MIN/MAX of two or more values are the platform's scalar overloads;
  *  only the one-argument form is Postgres's aggregate. */

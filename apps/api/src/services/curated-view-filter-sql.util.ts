@@ -22,6 +22,7 @@ import {
   WHERE_FRAGMENT_PREFIX,
 } from "./portal-sql-parse.util.js";
 import { FILTER_SQL_MAX_LENGTH } from "@portalai/core/contracts";
+import { FUNCTION_LIBRARY, isLibraryFunction } from "@portalai/core/registries";
 
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -147,6 +148,10 @@ const SET_RETURNING_FUNCTIONS: ReadonlySet<string> = new Set([
   "jsonb_each",
   "jsonb_object_keys",
   "regexp_matches",
+  // #1370: the platform's table functions (the schedules).
+  ...FUNCTION_LIBRARY.filter(
+    (f) => isLibraryFunction(f) && f.kind === "table"
+  ).map((f) => f.sqlName),
 ]);
 
 export interface FilterSqlColumnRef {

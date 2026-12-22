@@ -182,13 +182,18 @@ RETURNS double precision LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
 AS $$
 DECLARE
   total double precision := 0;
+  lr double precision;
+  e double precision;
 BEGIN
+  IF r <= -1 THEN RETURN 'NaN'; END IF;
+  lr := ln(1 + r);
   FOR i IN 1 .. cardinality(v) LOOP
-    total := total + v[i] / power(1 + r, t[i]);
+    e := -t[i] * lr;
+    CONTINUE WHEN e < -700 OR v[i] = 0;
+    IF e > 700 THEN RETURN 'NaN'; END IF;
+    total := total + v[i] * exp(e);
   END LOOP;
   RETURN total;
-EXCEPTION WHEN numeric_value_out_of_range OR division_by_zero THEN
-  RETURN 'NaN';
 END
 $$;
 --> statement-breakpoint
@@ -197,13 +202,18 @@ RETURNS double precision LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
 AS $$
 DECLARE
   total double precision := 0;
+  lr double precision;
+  e double precision;
 BEGIN
+  IF r <= -1 THEN RETURN 'NaN'; END IF;
+  lr := ln(1 + r);
   FOR i IN 1 .. cardinality(v) LOOP
-    total := total - t[i] * v[i] / power(1 + r, t[i] + 1);
+    e := -(t[i] + 1) * lr;
+    CONTINUE WHEN e < -700 OR v[i] = 0 OR t[i] = 0;
+    IF e > 700 THEN RETURN 'NaN'; END IF;
+    total := total - t[i] * v[i] * exp(e);
   END LOOP;
   RETURN total;
-EXCEPTION WHEN numeric_value_out_of_range OR division_by_zero THEN
-  RETURN 'NaN';
 END
 $$;
 --> statement-breakpoint
@@ -215,12 +225,14 @@ DECLARE
   nr double precision;
   f double precision;
   df double precision;
-  lo double precision := -0.99;
+  lo double precision;
   hi double precision;
   flo double precision;
   fhi double precision;
   mid double precision;
   fmid double precision;
+  grid double precision[] := ARRAY[-0.99, -0.9, -0.5, -0.2, -0.1, -0.01, 0, 0.01,
+                                   0.1, 0.2, 0.5, 1, 10, 100, 1000];
 BEGIN
   IF v IS NULL OR t IS NULL OR cardinality(v) < 2
      OR NOT (0 < ANY (v) AND 0 > ANY (v)) OR guess <= -1 THEN
@@ -235,20 +247,20 @@ BEGIN
     IF abs(nr - r) < 1e-10 THEN RETURN round(nr::numeric, 12); END IF;
     r := nr;
   END LOOP;
-  flo := platform._pv_at(v, t, lo);
-  FOREACH hi IN ARRAY ARRAY[0, 1, 10, 100, 1000]::double precision[] LOOP
+  FOREACH hi IN ARRAY grid LOOP
     fhi := platform._pv_at(v, t, hi);
-    EXIT WHEN flo <> 'NaN' AND fhi <> 'NaN' AND sign(flo) <> sign(fhi);
+    CONTINUE WHEN fhi = 'NaN';
+    IF fhi = 0 THEN RETURN round(hi::numeric, 12); END IF;
+    EXIT WHEN flo IS NOT NULL AND sign(flo) <> sign(fhi);
     lo := hi;
     flo := fhi;
-    fhi := NULL;
   END LOOP;
-  IF fhi IS NULL OR flo = 'NaN' OR sign(flo) = sign(fhi) THEN RETURN NULL; END IF;
+  IF flo IS NULL OR fhi = 'NaN' OR sign(flo) = sign(fhi) THEN RETURN NULL; END IF;
   FOR i IN 1 .. 100 LOOP
     mid := (lo + hi) / 2;
     fmid := platform._pv_at(v, t, mid);
     IF fmid = 0 OR hi - lo < 1e-10 THEN RETURN round(mid::numeric, 12); END IF;
-    IF sign(fmid) = sign(flo) THEN lo := mid; flo := fmid; ELSE hi := mid; END IF;
+    IF fmid = 'NaN' OR sign(fmid) = sign(flo) THEN lo := mid; flo := fmid; ELSE hi := mid; END IF;
   END LOOP;
   RETURN NULL;
 END
@@ -256,7 +268,7 @@ $$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION platform.xnpv(rate double precision, cash_flows double precision[], dates date[])
 RETURNS numeric LANGUAGE sql IMMUTABLE PARALLEL SAFE
-AS $$ SELECT CASE WHEN rate <= -1 THEN NULL ELSE platform._pv_at(cash_flows, platform._flow_years(cash_flows, dates), rate)::numeric END $$;
+AS $$ SELECT CASE WHEN rate <= -1 THEN NULL ELSE nullif(platform._pv_at(cash_flows, platform._flow_years(cash_flows, dates), rate), 'NaN')::numeric END $$;
 --> statement-breakpoint
 CREATE OR REPLACE FUNCTION platform.irr(cash_flows double precision[], guess double precision DEFAULT 0.1)
 RETURNS numeric LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE

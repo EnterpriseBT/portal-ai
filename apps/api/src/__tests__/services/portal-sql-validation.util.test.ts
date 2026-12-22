@@ -226,6 +226,11 @@ describe("validatePortalSql — #660 AST gate", () => {
     );
     passes("SELECT jsonb_extract_path_text(payload, 'status') FROM events");
     passes("SELECT * FROM generate_series(1, 3) g");
+    // #1370: the platform's table functions.
+    passes("SELECT * FROM amortization_schedule(200000, 0.06, 360)");
+    passes(
+      "SELECT period, book_value FROM depreciation_schedule(50000, 5000, 5, 'ddb') d"
+    );
   });
 });
 

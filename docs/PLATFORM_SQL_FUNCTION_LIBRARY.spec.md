@@ -122,6 +122,11 @@ interface FunctionEntryBase {
   /** "native": Postgres provides it. "platform": a 0162–0165 migration installs it. */
   implementation: "native" | "platform";
   kind: "scalar" | "aggregate" | "window" | "table";
+  // Slice 4: an aggregate that also has a non-aggregate overload names it as a call,
+  // e.g. "IRR(ARRAY[…])", "MIN(a, b)". One entry per name; aggregate detection
+  // (implicit LIMIT, view filters) treats only an aggregate without one as always
+  // an aggregate, since syntax can't tell IRR(array_column) from IRR(amount).
+  scalarForm?: string;
   /** The name the parser reports when the grammar rewrites a call: trim(x) → "btrim". */
   parsedAs?: string;
   /** SQL syntax the parser never reports as a call (COALESCE); kept off the allowlist. */
@@ -208,7 +213,7 @@ Types: `number` is `numeric` and `integer` is `int`, except the financial family
 
 **Schedule rule:** every amount is positive and unrounded. The last period's principal equals the remaining balance, so `balance` ends at exactly 0 and `SUM(payment) = principal + SUM(interest)`.
 
-**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on (−0.99, 1000], widening the upper bound from 0 until the sign changes (an evaluation that overflows counts as no value). YIELD bisects the price over [0%, 1000%], since price falls as yield rises. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
+**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection between the first two neighbouring rates of a grid from −99% to 100000% whose present values differ in sign. Present values are summed in log space: a term too small for double precision counts as 0, and a rate whose value overflows is skipped, so a 10,000-flow series still solves (slice 4). YIELD bisects the price over [0%, 1000%], since price falls as yield rises. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
 
 ### 3. Migrations `apps/api/drizzle/0162`–`0166`
 

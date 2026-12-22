@@ -282,6 +282,20 @@ describe("financial (#1370)", () => {
     expect(Number(row.x)).toBeCloseTo(0, 6);
   });
 
+  it("IRR solves long series whose discount factors leave double precision", async () => {
+    // -10000 then 10000 flows of 1.1: (1 + r)^t overflows at most rates.
+    const [row] = await query(
+      `SELECT irr(CASE WHEN t = 0 THEN -10000 ELSE 1.1 END ORDER BY t) AS r FROM generate_series(0, 10000) AS t`
+    );
+    const r = Number(row.r);
+    expect(row.r).not.toBeNull();
+    // The present value at the rate is 0, to the solver's 1e-10 rate
+    // tolerance: within a millionth of the 10000 outlay.
+    let pv = -10000;
+    for (let t = 1; t <= 10000; t++) pv += 1.1 / Math.pow(1 + r, t);
+    expect(Math.abs(pv)).toBeLessThan(10000 * 1e-6);
+  });
+
   it("NPV and IRR skip blank values, like a spreadsheet range", async () => {
     expect(
       await num("npv(0.1, ARRAY[NULL, -10000, 3000, NULL, 4200, 6800])")
@@ -359,5 +373,149 @@ describe("financial (#1370)", () => {
     ],
   ])("%s is NULL: %s", async (expr) => {
     expect(await num(expr)).toBeNull();
+  });
+});
+
+describe("aggregates (#1370)", () => {
+  const FLOWS = `(VALUES (1, -70000), (2, 12000), (3, 15000), (4, 18000), (5, 21000), (6, 26000)) AS f(period, amount)`;
+  const DATED = `(VALUES (DATE '2008-01-01', -10000), (DATE '2008-03-01', 2750), (DATE '2008-10-30', 4250), (DATE '2009-02-15', 3250), (DATE '2009-04-01', 2750)) AS f(paid_on, amount)`;
+
+  it("the range forms equal the array forms over the same flows", async () => {
+    const [row] = await query(
+      `SELECT npv(0.1, amount ORDER BY period) AS npv_rows,
+              npv(0.1, ARRAY[-70000, 12000, 15000, 18000, 21000, 26000]) AS npv_array,
+              irr(amount ORDER BY period) AS irr_rows,
+              irr(ARRAY[-70000, 12000, 15000, 18000, 21000, 26000]) AS irr_array
+         FROM ${FLOWS}`
+    );
+    expect(Number(row.npv_rows)).toBeCloseTo(Number(row.npv_array), 8);
+    expect(Number(row.irr_rows)).toBeCloseTo(Number(row.irr_array), 10);
+    expect(Number(row.irr_rows)).toBeCloseTo(0.08663094803625217, 6);
+  });
+
+  it("XNPV and XIRR over rows match the published values", async () => {
+    const [row] = await query(
+      `SELECT xnpv(0.09, amount, paid_on ORDER BY paid_on) AS x, xirr(amount, paid_on ORDER BY paid_on) AS r FROM ${DATED}`
+    );
+    expect(Number(row.x)).toBeCloseTo(2086.65, 2);
+    expect(Number(row.r)).toBeCloseTo(0.373362535, 6);
+  });
+
+  it("IRR per group", async () => {
+    const rows = await query(
+      `SELECT property, irr(amount ORDER BY period) AS r
+         FROM (VALUES ('a', 1, -100), ('a', 2, 60), ('a', 3, 60),
+                      ('b', 1, -100), ('b', 2, 110)) AS f(property, period, amount)
+        GROUP BY property ORDER BY property`
+    );
+    expect(Number(rows[0].r)).toBeCloseTo(0.1306623862918075, 8);
+    expect(Number(rows[1].r)).toBeCloseTo(0.1, 10);
+  });
+
+  it("skips blank flows where the array form does, and blanks XIRR where it does", async () => {
+    const [row] = await query(
+      `SELECT npv(0.1, amount ORDER BY period) AS n, irr(amount ORDER BY period) AS i,
+              xirr(amount, paid_on ORDER BY period) AS x
+         FROM (VALUES (1, -100, DATE '2027-01-01'), (2, NULL, DATE '2027-06-01'), (3, 120, DATE '2028-01-01'))
+              AS f(period, amount, paid_on)`
+    );
+    expect(Number(row.n)).toBeCloseTo(-100 / 1.1 + 120 / 1.21, 10);
+    expect(Number(row.i)).toBeCloseTo(0.2, 10);
+    expect(row.x).toBeNull();
+  });
+
+  it("MEDIAN, PERCENTILE (inclusive), STDEV and VAR (sample) skip blanks", async () => {
+    const [row] = await query(
+      `SELECT median(v) AS med, percentile(v, 0.25) AS p25, percentile(v, 1) AS p100,
+              stdev(v) AS sd, var(v) AS var, median(v) FILTER (WHERE v > 3) AS med_even
+         FROM (VALUES (1), (2), (3), (4), (NULL), (10)) AS t(v)`
+    );
+    expect(Number(row.med)).toBe(3);
+    expect(Number(row.p25)).toBe(2);
+    expect(Number(row.p100)).toBe(10);
+    expect(Number(row.var)).toBeCloseTo(12.5, 10);
+    expect(Number(row.sd)).toBeCloseTo(Math.sqrt(12.5), 10);
+    expect(Number(row.med_even)).toBe(7);
+  });
+
+  it("statistics with too few values, or a bad fraction, are NULL", async () => {
+    const [row] = await query(
+      `SELECT stdev(v) AS sd, var(v) AS var, median(v) FILTER (WHERE false) AS med,
+              percentile(v, 1.5) AS p
+         FROM (VALUES (1)) AS t(v)`
+    );
+    expect(row).toEqual({ sd: null, var: null, med: null, p: null });
+  });
+
+  it("EMA OVER (ORDER BY …) is a running average seeded with the first value", async () => {
+    const rows = await query(
+      `SELECT ema(v, 0.5) OVER (ORDER BY d) AS e FROM (VALUES (1, 10), (2, 20), (3, NULL), (4, 40)) AS t(d, v) ORDER BY d`
+    );
+    expect(rows.map((r) => Number(r.e))).toEqual([10, 15, 15, 27.5]);
+    const [bad] = await query(
+      `SELECT ema(v, 0) AS e FROM (VALUES (1)) AS t(v)`
+    );
+    expect(bad.e).toBeNull();
+  });
+
+  it("solves IRR for 10,000 groups well inside the 30s statement timeout", async () => {
+    const started = Date.now();
+    const rows = await query(
+      `SELECT g, irr(v ORDER BY t) AS r
+         FROM (SELECT g, t, CASE WHEN t = 0 THEN -1000 ELSE 250 + g % 50 END AS v
+                 FROM generate_series(1, 10000) AS g, generate_series(0, 5) AS t) AS flows
+        GROUP BY g`
+    );
+    const elapsed = Date.now() - started;
+    expect(rows).toHaveLength(10000);
+    expect(rows.every((r) => r.r !== null)).toBe(true);
+    expect(elapsed).toBeLessThan(30_000);
+  }, 60_000);
+});
+
+describe("schedules (#1370)", () => {
+  it("AMORTIZATION_SCHEDULE ends at exactly 0, and payments are principal plus interest", async () => {
+    const [row] = await query(
+      `SELECT count(*) AS n, sum(payment) - 200000 - sum(interest) AS gap,
+              min(balance) FILTER (WHERE period = 360) AS last_balance,
+              min(payment) FILTER (WHERE period = 1) AS first_payment
+         FROM amortization_schedule(200000, 0.06, 360)`
+    );
+    expect(Number(row.n)).toBe(360);
+    expect(Number(row.gap)).toBe(0);
+    expect(Number(row.last_balance)).toBe(0);
+    expect(Number(row.first_payment)).toBeCloseTo(1199.1010503055138, 8);
+  });
+
+  it("AMORTIZATION_SCHEDULE has no rows for bad inputs", async () => {
+    const rows = await query(
+      `SELECT * FROM amortization_schedule(0, 0.06, 360) UNION ALL SELECT * FROM amortization_schedule(1000, 0.06, 0)`
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it.each([
+    ["sln", [9000, 9000, 9000, 9000, 9000]],
+    ["ddb", [20000, 12000, 7200, 4320, 1480]],
+  ])("DEPRECIATION_SCHEDULE %s", async (method, expected) => {
+    const rows = await query(
+      `SELECT depreciation, book_value FROM depreciation_schedule(50000, 5000, 5, '${method}') ORDER BY period`
+    );
+    expect(rows.map((r) => Number(r.depreciation))).toEqual(expected);
+    expect(Number(rows[4].book_value)).toBe(5000);
+  });
+
+  it("DEPRECIATION_SCHEDULE db matches DB per period", async () => {
+    const rows = await query(
+      `SELECT s.depreciation - db(1000000, 100000, 6, s.period) AS gap FROM depreciation_schedule(1000000, 100000, 6, 'db') AS s`
+    );
+    expect(rows).toHaveLength(6);
+    expect(rows.every((r) => Number(r.gap) === 0)).toBe(true);
+  });
+
+  it("DEPRECIATION_SCHEDULE with an unknown method has no rows", async () => {
+    expect(
+      await query(`SELECT * FROM depreciation_schedule(50000, 5000, 5, 'syd')`)
+    ).toEqual([]);
   });
 });
