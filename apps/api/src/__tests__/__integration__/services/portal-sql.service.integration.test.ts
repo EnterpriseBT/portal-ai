@@ -907,6 +907,19 @@ describe("PortalSqlService integration tests", () => {
       expect(rows.map((r) => Number(r.m))).toEqual([20, 20.5]);
     });
 
+    it("computes financial functions over array literals (#1370)", async () => {
+      await seedContacts(1);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT npv(0.1, ARRAY[-10000, 3000, 4200, 6800]) AS n, pmt(c_age / 1000.0, 12, 1000) AS p FROM contacts`,
+        stationId,
+        organizationId: orgId,
+      });
+      const row = ("rows" in res ? res.rows[0] : {}) as Record<string, unknown>;
+      expect(Number(row.n)).toBeCloseTo(1188.4434123352207, 9);
+      expect(Number(row.p)).toBeLessThan(0);
+    });
+
     it("runs in the organization's time zone (#1407)", async () => {
       await setOrgZone("Pacific/Kiritimati");
       const clock = await sessionOffsetSeconds();

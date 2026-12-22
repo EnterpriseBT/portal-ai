@@ -175,7 +175,7 @@ Slice 1 found two parser facts that need these fields. `trim(x)` reaches the gat
 
 ### 2. The library (installed in `platform` unless marked native)
 
-Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fractions (0.06). Results are `numeric`, at full precision for closed forms. Solver results are rounded to 12 places (`MAX_SCALE`).
+Types: `number` is `numeric` and `integer` is `int`, except the financial family, whose arguments are `double precision` so an integer, numeric or float argument casts implicitly (slice 3); they compute in double precision. Rates are fractions (0.06). Results are `numeric`, at full precision for closed forms. Solver results are rounded to 12 places (`MAX_SCALE`).
 
 | Family | Function | Returns | NULL when |
 |---|---|---|---|
@@ -190,13 +190,13 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 | period | `PERIOD_OF(date, 'key', [offset])` | string (the period name) | The date falls outside the set's span |
 | period | `PERIOD_START(date, 'key', [offset])`, `PERIOD_END(date, 'key', [offset])` (end inclusive) | date | Same |
 | financial | `PMT(rate, nper, pv, [fv], [type])`, `PV(rate, nper, pmt, [fv], [type])`, `FV(rate, nper, pmt, [pv], [type])` | number, `same_as` pv/pmt | `nper = 0`; type ∉ {0, 1} |
-| financial | `NPV(rate, value ORDER BY …)` aggregate; `NPV(rate, number[])` | number, `same_as` 2 | No values; rate = −1 |
-| financial | `XNPV(rate, value, date)` aggregate; `XNPV(rate, number[], date[])` | number | Array lengths differ; no values |
-| financial | `IRR(value ORDER BY …)` aggregate; `IRR(number[], [guess])` | number | No sign change; doesn't converge in 100 iterations |
+| financial | `NPV(rate, value ORDER BY …)` aggregate; `NPV(rate, number[])`. Blank (NULL) values are skipped, like a spreadsheet range | number, `same_as` 2 | No values; rate = −1 |
+| financial | `XNPV(rate, value, date)` aggregate; `XNPV(rate, number[], date[])` | number | Array lengths differ; no values; a blank value or date; a date before the first; rate ≤ −1 |
+| financial | `IRR(value ORDER BY …)` aggregate; `IRR(number[], [guess])`. Blank values are skipped | number | No sign change; doesn't converge in 100 iterations |
 | financial | `XIRR(value, date)` aggregate; `XIRR(number[], date[], [guess])` | number | Same, or lengths differ |
 | financial | `SLN(cost, salvage, life)`, `DB(cost, salvage, life, period, [month])`, `DDB(cost, salvage, life, period, [factor])` | number, `same_as` 1 | life ≤ 0; period out of range |
 | financial | `IPMT` / `PPMT(rate, per, nper, pv, [fv], [type])`, `CUMIPMT` / `CUMPRINC(rate, nper, pv, start, end, type)` | number | per or start/end out of range |
-| financial | `PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])`, `YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])`, `DURATION(settlement, maturity, coupon, yld, frequency, [basis])` | number | settlement ≥ maturity; frequency ∉ {1, 2, 4}; basis ∉ 0–4; YIELD doesn't converge |
+| financial | `PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])`, `YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])`, `DURATION(settlement, maturity, coupon, yld, frequency, [basis])` | number | settlement ≥ maturity; frequency ∉ {1, 2, 4}; basis ∉ 0–4; no YIELD from 0% to 1000% gives the price. DURATION times each coupon in coupon periods from settlement (DSC/E, then 1 apart), which is what the published example matches |
 | financial | `EMA(value, alpha)` aggregate; used `OVER (ORDER BY …)` for a running value | number, `same_as` 1 | alpha ∉ (0, 1] |
 | statistical | `MEDIAN(x)`, `PERCENTILE(x, p)` (inclusive, `percentile_cont`), `STDEV(x)`, `VAR(x)` (sample) | number, `same_as` 1 (VAR unitless) | No rows; p ∉ [0, 1]; STDEV/VAR with fewer than 2 rows |
 | ratio | `MARGIN(revenue, cost)` = (r − c) / r; `GROWTH_RATE(current, prior)` = (c − p) / p; `SHARE_OF_TOTAL(part, total)`; `CAP_RATE(noi, value)`; `DEBT_YIELD(noi, loan)`; `DSCR(noi, debt_service)` | number, unitless | The base (second argument) is 0 |
@@ -208,7 +208,7 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 
 **Schedule rule:** every amount is positive and unrounded. The last period's principal equals the remaining balance, so `balance` ends at exactly 0 and `SUM(payment) = principal + SUM(interest)`.
 
-**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on [−0.9999, 10]. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
+**Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on (−0.99, 1000], widening the upper bound from 0 until the sign changes (an evaluation that overflows counts as no value). YIELD bisects the price over [0%, 1000%], since price falls as yield rises. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
 
 ### 3. Migrations `apps/api/drizzle/0162`–`0166`
 

@@ -1142,6 +1142,13 @@
       "when": 1797908000636,
       "tag": "0162_platform-schema",
       "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1797908937682,
+      "tag": "0163_platform-financial",
+      "breakpoints": true
     }
   ]
 }

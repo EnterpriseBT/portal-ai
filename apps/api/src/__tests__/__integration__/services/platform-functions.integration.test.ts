@@ -15,6 +15,7 @@ import {
 
 import { db } from "../../../db/client.js";
 import { applyPlatformSqlScope } from "../../../utils/platform-sql-scope.util.js";
+import { FINANCIAL_REFERENCES } from "./fixtures/financial-reference.js";
 
 const READER = "portalai_sql_reader";
 const ROLLBACK = Symbol("rollback");
@@ -237,6 +238,126 @@ describe("ratios (#1370)", () => {
     "debt_yield(90000, 0)",
     "dscr(125000, 0)",
   ])("%s is NULL, never a division error", async (expr) => {
+    expect(await num(expr)).toBeNull();
+  });
+});
+
+describe("financial (#1370)", () => {
+  it.each(FINANCIAL_REFERENCES.map((r) => [r.sql, r.expected, r.places]))(
+    "%s = %d",
+    async (expr, expected, places) => {
+      const v = await num(expr as string);
+      expect(v).not.toBeNull();
+      expect(v as number).toBeCloseTo(expected as number, places as number);
+    }
+  );
+
+  it("uses spreadsheet signs: a loan's payment is negative, an investment's value positive", async () => {
+    expect(await num("pmt(0.05, 10, 1000)")).toBeLessThan(0);
+    expect(await num("pv(0.05, 10, -100)")).toBeGreaterThan(0);
+    expect(await num("fv(0.05, 10, -100)")).toBeGreaterThan(0);
+  });
+
+  it("takes numeric, integer and float arguments alike", async () => {
+    const [row] = await query(
+      `SELECT pmt(0.05::numeric, 10, 1000::float8) AS a, pmt(0.05, 10::bigint, 1000) AS b`
+    );
+    expect(Number(row.a)).toBeCloseTo(Number(row.b), 10);
+  });
+
+  it("IPMT + PPMT is the payment", async () => {
+    const [row] = await query(
+      `SELECT ipmt(0.01, 7, 36, 10000) + ppmt(0.01, 7, 36, 10000) AS parts, pmt(0.01, 36, 10000) AS whole`
+    );
+    expect(Number(row.parts)).toBeCloseTo(Number(row.whole), 10);
+  });
+
+  it("IRR and XIRR are the rates at which NPV and XNPV are zero", async () => {
+    const [row] = await query(
+      `SELECT npv(irr(ARRAY[-100, 30, 40, 50]), ARRAY[-100, 30, 40, 50]) AS n,
+              xnpv(xirr(ARRAY[-500, 200, 400], ARRAY[DATE '2027-01-01', DATE '2027-07-01', DATE '2028-03-15']),
+                   ARRAY[-500, 200, 400], ARRAY[DATE '2027-01-01', DATE '2027-07-01', DATE '2028-03-15']) AS x`
+    );
+    expect(Number(row.n)).toBeCloseTo(0, 6);
+    expect(Number(row.x)).toBeCloseTo(0, 6);
+  });
+
+  it("NPV and IRR skip blank values, like a spreadsheet range", async () => {
+    expect(
+      await num("npv(0.1, ARRAY[NULL, -10000, 3000, NULL, 4200, 6800])")
+    ).toBeCloseTo(1188.4434123352207, 9);
+    expect(
+      await num("irr(ARRAY[-70000, NULL, 12000, 15000, 18000, 21000, 26000])")
+    ).toBeCloseTo(0.08663094803625217, 6);
+  });
+
+  it.each([1, 2, 3, 4])("YIELD inverts PRICE under basis %d", async (basis) => {
+    const yieldOf = await num(
+      `yield(DATE '2027-03-10', DATE '2035-08-31', 0.045, price(DATE '2027-03-10', DATE '2035-08-31', 0.045, 0.052, 100, 2, ${basis}), 100, 2, ${basis})`
+    );
+    expect(yieldOf).toBeCloseTo(0.052, 8);
+  });
+
+  it("PRICE with one coupon left uses the closed form, and YIELD inverts it", async () => {
+    const y = await num(
+      "yield(DATE '2027-03-01', DATE '2027-06-30', 0.06, price(DATE '2027-03-01', DATE '2027-06-30', 0.06, 0.07, 100, 2, 0), 100, 2, 0)"
+    );
+    expect(y).toBeCloseTo(0.07, 10);
+  });
+
+  it.each([
+    ["pmt(0.05, 0, 1000)", "nper is 0"],
+    ["pmt(0.05, 10, 1000, 0, 2)", "type isn't 0 or 1"],
+    ["pmt(-1, 10, 1000)", "rate is -100%"],
+    ["ipmt(0.05, 11, 10, 1000)", "the period is past the term"],
+    ["ppmt(0.05, 0, 10, 1000)", "the period is before the first"],
+    ["cumipmt(0.05, 10, 1000, 5, 3, 0)", "start is after end"],
+    ["cumprinc(0, 10, 1000, 1, 3, 0)", "the rate isn't positive"],
+    ["sln(1000, 100, 0)", "the life is 0"],
+    ["db(1000, 100, 5, 6)", "the period is past the life"],
+    ["db(1000, 100, 5, 1, 13)", "the first year has more than 12 months"],
+    ["ddb(1000, 100, 5, 6)", "the period is past the life"],
+    ["npv(-1, ARRAY[100, 200])", "rate is -100%"],
+    ["npv(0.1, ARRAY[]::numeric[])", "there are no values"],
+    ["irr(ARRAY[100, 200, 300])", "the flows never change sign"],
+    ["irr(ARRAY[-100])", "there's one flow"],
+    [
+      "xnpv(0.1, ARRAY[-100, 50], ARRAY[DATE '2027-01-01'])",
+      "the arrays differ in length",
+    ],
+    [
+      "xirr(ARRAY[-100, 150], ARRAY[DATE '2027-01-01', DATE '2027-06-01', DATE '2028-01-01'])",
+      "the arrays differ in length",
+    ],
+    [
+      "xirr(ARRAY[-100, 150], ARRAY[DATE '2027-06-01', DATE '2027-01-01'])",
+      "a date precedes the first",
+    ],
+    [
+      "xnpv(0.1, ARRAY[-100, NULL], ARRAY[DATE '2027-01-01', DATE '2027-06-01'])",
+      "a value is blank",
+    ],
+    [
+      "price(DATE '2030-01-01', DATE '2027-01-01', 0.05, 0.05, 100, 2)",
+      "settlement is after maturity",
+    ],
+    [
+      "price(DATE '2027-01-01', DATE '2030-01-01', 0.05, 0.05, 100, 3)",
+      "the frequency isn't 1, 2 or 4",
+    ],
+    [
+      "price(DATE '2027-01-01', DATE '2030-01-01', 0.05, 0.05, 100, 2, 5)",
+      "the basis isn't 0 to 4",
+    ],
+    [
+      "yield(DATE '2027-01-01', DATE '2037-01-01', 0.05, 1000, 100, 2)",
+      "no yield from 0% to 1000% gives the price",
+    ],
+    [
+      "duration(DATE '2027-01-01', DATE '2030-01-01', 0.05, 0.05, 12)",
+      "the frequency isn't 1, 2 or 4",
+    ],
+  ])("%s is NULL: %s", async (expr) => {
     expect(await num(expr)).toBeNull();
   });
 });

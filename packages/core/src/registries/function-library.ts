@@ -659,6 +659,375 @@ const PLATFORM_LIBRARY: readonly LibraryFunction[] = [
   }),
 ];
 
+// ── Library: financial functions (#1370, migration 0163) ───────────────
+
+const fin = (
+  input: Omit<
+    Parameters<typeof lib>[0],
+    "family" | "implementation" | "kind" | "returns"
+  > & {
+    returns?: LibraryFunction["returns"];
+  }
+): LibraryFunction =>
+  lib({
+    family: "financial",
+    implementation: "platform",
+    kind: "scalar",
+    returns: "number",
+    ...input,
+  });
+
+const rateP = p(
+  "rate",
+  "number",
+  "The interest rate per period, e.g. 0.06/12 for 6% a year paid monthly."
+);
+const nperP = p("nper", "number", "The number of payment periods.");
+const fvP = p(
+  "fv",
+  "number",
+  "The balance wanted after the last payment; 0 when left out.",
+  { optional: true }
+);
+const typeP = p(
+  "type",
+  "integer",
+  "0 (the default) when payments fall at the end of each period, 1 at the start.",
+  {
+    optional: true,
+  }
+);
+const LOAN_NULL = "nper is 0, type isn't 0 or 1, or rate is -100% or less.";
+const settleP = p(
+  "settlement",
+  "date",
+  "The date the buyer takes the security."
+);
+const maturityP = p("maturity", "date", "The date the security matures.");
+const freqP = p("frequency", "integer", "Coupons a year: 1, 2 or 4.");
+const basisP = p(
+  "basis",
+  "integer",
+  "Day count: 0 US 30/360 (the default), 1 actual/actual, 2 actual/360, 3 actual/365, 4 European 30/360.",
+  { optional: true }
+);
+const BOND_NULL =
+  "settlement isn't before maturity, frequency isn't 1, 2 or 4, or basis isn't 0 to 4";
+const flowsP = p(
+  "cash_flows",
+  "number[]",
+  "The cash flows in order, money out negative, e.g. ARRAY[-1000, 300, 400, 500]."
+);
+const datesP = p(
+  "dates",
+  "date[]",
+  "Each cash flow's date, in the same order; none before the first."
+);
+
+const FINANCIAL_LIBRARY: readonly LibraryFunction[] = [
+  fin({
+    name: "PMT",
+    description:
+      "The payment each period on a loan or annuity at a fixed rate. Money paid out is negative.",
+    aliases: [
+      "loan payment",
+      "mortgage payment",
+      "annuity payment",
+      "monthly payment",
+    ],
+    params: [
+      rateP,
+      nperP,
+      p("pv", "number", "The amount borrowed (present value)."),
+      fvP,
+      typeP,
+    ],
+    unit: { kind: "same_as", arg: 3 },
+    example: "PMT(0.06/12, 360, loan_amount)",
+    nullWhen: LOAN_NULL,
+  }),
+  fin({
+    name: "PV",
+    description:
+      "The present value of a series of equal payments at a fixed rate.",
+    aliases: ["present value", "discounted value"],
+    params: [
+      rateP,
+      nperP,
+      p("pmt", "number", "The payment each period."),
+      fvP,
+      typeP,
+    ],
+    unit: { kind: "same_as", arg: 3 },
+    example: "PV(0.05, 10, -1000)",
+    nullWhen: LOAN_NULL,
+  }),
+  fin({
+    name: "FV",
+    description:
+      "The future value of an investment of equal payments at a fixed rate.",
+    aliases: ["future value", "compound growth"],
+    params: [
+      rateP,
+      nperP,
+      p("pmt", "number", "The payment each period."),
+      p("pv", "number", "The starting balance; 0 when left out.", {
+        optional: true,
+      }),
+      typeP,
+    ],
+    unit: { kind: "same_as", arg: 3 },
+    example: "FV(0.005, 120, -200)",
+    nullWhen: LOAN_NULL,
+  }),
+  fin({
+    name: "IPMT",
+    description: "The interest part of payment number per on a loan.",
+    aliases: ["interest payment", "interest portion"],
+    params: [
+      rateP,
+      p("per", "integer", "Which payment, from 1 to nper."),
+      nperP,
+      p("pv", "number", "The amount borrowed."),
+      fvP,
+      typeP,
+    ],
+    unit: { kind: "same_as", arg: 4 },
+    example: "IPMT(0.1/12, 1, 36, 8000)",
+    nullWhen: `per isn't a whole number from 1 to nper, or ${LOAN_NULL}`,
+  }),
+  fin({
+    name: "PPMT",
+    description: "The principal part of payment number per on a loan.",
+    aliases: ["principal payment", "principal portion"],
+    params: [
+      rateP,
+      p("per", "integer", "Which payment, from 1 to nper."),
+      nperP,
+      p("pv", "number", "The amount borrowed."),
+      fvP,
+      typeP,
+    ],
+    unit: { kind: "same_as", arg: 4 },
+    example: "PPMT(0.1/12, 1, 24, 2000)",
+    nullWhen: `per isn't a whole number from 1 to nper, or ${LOAN_NULL}`,
+  }),
+  fin({
+    name: "CUMIPMT",
+    description:
+      "The total interest paid on a loan from payment start_period to end_period.",
+    aliases: ["cumulative interest", "total interest paid"],
+    params: [
+      rateP,
+      nperP,
+      p("pv", "number", "The amount borrowed."),
+      p("start_period", "integer", "The first payment counted, from 1."),
+      p("end_period", "integer", "The last payment counted."),
+      p(
+        "type",
+        "integer",
+        "0 when payments fall at the end of each period, 1 at the start."
+      ),
+    ],
+    unit: { kind: "same_as", arg: 3 },
+    example: "CUMIPMT(0.09/12, 360, 125000, 13, 24, 0)",
+    nullWhen:
+      "rate, nper or pv isn't positive, the periods aren't whole numbers with 1 ≤ start ≤ end ≤ nper, or type isn't 0 or 1.",
+  }),
+  fin({
+    name: "CUMPRINC",
+    description:
+      "The total principal repaid on a loan from payment start_period to end_period.",
+    aliases: ["cumulative principal", "total principal repaid"],
+    params: [
+      rateP,
+      nperP,
+      p("pv", "number", "The amount borrowed."),
+      p("start_period", "integer", "The first payment counted, from 1."),
+      p("end_period", "integer", "The last payment counted."),
+      p(
+        "type",
+        "integer",
+        "0 when payments fall at the end of each period, 1 at the start."
+      ),
+    ],
+    unit: { kind: "same_as", arg: 3 },
+    example: "CUMPRINC(0.09/12, 360, 125000, 13, 24, 0)",
+    nullWhen:
+      "rate, nper or pv isn't positive, the periods aren't whole numbers with 1 ≤ start ≤ end ≤ nper, or type isn't 0 or 1.",
+  }),
+  fin({
+    name: "SLN",
+    description:
+      "Straight-line depreciation for one period: (cost - salvage) / life.",
+    aliases: ["straight line depreciation", "depreciation"],
+    params: [
+      p("cost", "number", "The asset's cost."),
+      p("salvage", "number", "Its value at the end of its life."),
+      p("life", "number", "The number of periods it's depreciated over."),
+    ],
+    unit: { kind: "same_as", arg: 1 },
+    example: "SLN(30000, 7500, 10)",
+    nullWhen: "life is 0 or less.",
+  }),
+  fin({
+    name: "DB",
+    description:
+      "Fixed-declining-balance depreciation for one period, at the spreadsheet's rate rounded to 3 places. A first year of fewer than 12 months adds a final part period.",
+    aliases: ["declining balance depreciation", "fixed declining balance"],
+    params: [
+      p("cost", "number", "The asset's cost."),
+      p("salvage", "number", "Its value at the end of its life."),
+      p("life", "integer", "The number of periods it's depreciated over."),
+      p("period", "integer", "Which period, from 1."),
+      p(
+        "month",
+        "integer",
+        "Months in the first year, 1 to 12; 12 when left out.",
+        { optional: true }
+      ),
+    ],
+    unit: { kind: "same_as", arg: 1 },
+    example: "DB(1000000, 100000, 6, 1, 7)",
+    nullWhen:
+      "cost isn't positive, salvage is negative, life or period isn't a whole number in range, or month isn't 1 to 12.",
+  }),
+  fin({
+    name: "DDB",
+    description:
+      "Double-declining-balance depreciation for one period (or another factor), never below salvage.",
+    aliases: ["double declining balance", "accelerated depreciation"],
+    params: [
+      p("cost", "number", "The asset's cost."),
+      p("salvage", "number", "Its value at the end of its life."),
+      p("life", "number", "The number of periods it's depreciated over."),
+      p("period", "integer", "Which period, from 1 to life."),
+      p("factor", "number", "The rate of decline; 2 when left out.", {
+        optional: true,
+      }),
+    ],
+    unit: { kind: "same_as", arg: 1 },
+    example: "DDB(2400, 300, 10, 1)",
+    nullWhen:
+      "a value is negative, life or factor isn't positive, or period isn't a whole number from 1 to life.",
+  }),
+  fin({
+    name: "NPV",
+    description:
+      "Net present value of cash flows one period apart, the first discounted one period (as in a spreadsheet). Blank values are skipped.",
+    aliases: ["net present value", "discounted cash flow", "dcf"],
+    params: [p("rate", "number", "The discount rate per period."), flowsP],
+    unit: { kind: "same_as", arg: 2 },
+    example: "NPV(0.1, ARRAY[-10000, 3000, 4200, 6800])",
+    nullWhen: "There are no values, or rate is -100%.",
+  }),
+  fin({
+    name: "XNPV",
+    description:
+      "Net present value of cash flows on given dates, discounted from the first date over 365-day years.",
+    aliases: ["net present value dates", "irregular npv"],
+    params: [p("rate", "number", "The annual discount rate."), flowsP, datesP],
+    unit: { kind: "same_as", arg: 2 },
+    example:
+      "XNPV(0.09, ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
+    nullWhen:
+      "The arrays differ in length or are empty, a value or date is blank, a date precedes the first, or rate is -100% or less.",
+  }),
+  fin({
+    name: "IRR",
+    description:
+      "Internal rate of return of cash flows one period apart: the rate at which their NPV is 0. Blank values are skipped.",
+    aliases: ["internal rate of return", "return on investment rate"],
+    params: [
+      flowsP,
+      p("guess", "number", "Where the search starts; 0.1 when left out.", {
+        optional: true,
+      }),
+    ],
+    unit: { kind: "unitless" },
+    example: "IRR(ARRAY[-70000, 12000, 15000, 18000, 21000, 26000])",
+    nullWhen:
+      "The flows never change sign, or no rate is found in 100 iterations.",
+  }),
+  fin({
+    name: "XIRR",
+    description:
+      "Internal rate of return of cash flows on given dates, as an annual rate.",
+    aliases: [
+      "internal rate of return dates",
+      "irregular irr",
+      "annualized return",
+    ],
+    params: [
+      flowsP,
+      datesP,
+      p("guess", "number", "Where the search starts; 0.1 when left out.", {
+        optional: true,
+      }),
+    ],
+    unit: { kind: "unitless" },
+    example:
+      "XIRR(ARRAY[-10000, 2750, 4250], ARRAY[DATE '2027-01-01', DATE '2027-03-01', DATE '2027-10-30'])",
+    nullWhen:
+      "The arrays differ in length, a value or date is blank, a date precedes the first, the flows never change sign, or no rate is found.",
+  }),
+  fin({
+    name: "PRICE",
+    description:
+      "The price per 100 face value of a security paying periodic interest.",
+    aliases: ["bond price", "clean price"],
+    params: [
+      settleP,
+      maturityP,
+      p("rate", "number", "The annual coupon rate."),
+      p("yld", "number", "The annual yield."),
+      p("redemption", "number", "The redemption value per 100 face value."),
+      freqP,
+      basisP,
+    ],
+    unit: { kind: "unitless" },
+    example:
+      "PRICE(DATE '2027-02-15', DATE '2036-11-15', 0.0575, 0.065, 100, 2)",
+    nullWhen: `${BOND_NULL}, rate or yld is negative, or redemption isn't positive.`,
+  }),
+  fin({
+    name: "YIELD",
+    description:
+      "The annual yield of a security paying periodic interest, from its price.",
+    aliases: ["bond yield", "yield to maturity", "ytm"],
+    params: [
+      settleP,
+      maturityP,
+      p("rate", "number", "The annual coupon rate."),
+      p("pr", "number", "The price per 100 face value."),
+      p("redemption", "number", "The redemption value per 100 face value."),
+      freqP,
+      basisP,
+    ],
+    unit: { kind: "unitless" },
+    example:
+      "YIELD(DATE '2027-02-15', DATE '2035-11-15', 0.0575, 95.04287, 100, 2)",
+    nullWhen: `${BOND_NULL}, rate is negative, pr or redemption isn't positive, or no yield from 0% to 1000% gives the price.`,
+  }),
+  fin({
+    name: "DURATION",
+    description:
+      "The Macaulay duration, in years, of a security paying periodic interest.",
+    aliases: ["macaulay duration", "bond duration"],
+    params: [
+      settleP,
+      maturityP,
+      p("coupon", "number", "The annual coupon rate."),
+      p("yld", "number", "The annual yield."),
+      freqP,
+      basisP,
+    ],
+    unit: { kind: "unitless" },
+    example: "DURATION(DATE '2027-07-01', DATE '2057-01-01', 0.08, 0.09, 2, 1)",
+    nullWhen: `${BOND_NULL}, or coupon or yld is negative.`,
+  }),
+];
+
 // ── Compact: the rest of what SQL may call ───────────────────────────────
 // Format per line: sqlName|kind|description. A leading `!` marks a volatile
 // function.
@@ -979,7 +1348,7 @@ function compact(
     });
 }
 
-const LIBRARY = [...NATIVE_LIBRARY, ...PLATFORM_LIBRARY];
+const LIBRARY = [...NATIVE_LIBRARY, ...PLATFORM_LIBRARY, ...FINANCIAL_LIBRARY];
 const LIBRARY_SQL_NAMES = new Set(LIBRARY.map((f) => f.sqlName));
 
 export const FUNCTION_LIBRARY: readonly FunctionEntry[] = Object.freeze([
