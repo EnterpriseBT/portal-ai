@@ -92,7 +92,7 @@ In a portal on **station**:
 
 - [ ] Toolpacks page: no **Financial** pack; no pack shows the Paid icon it used to carry.
 - [ ] Settings → Billing (or the plan comparison): no plan lists a Financial pack.
-- [ ] As a **Free**-tier org (`portalai tier` local, or the e2e org's tier set to Free in `db:studio` → `organizations`/tier assignment), prompt: **"Using SQL, what's the NPV at 10% of -1000, 300, 400, 500?"**. `sql_query` answers (no tier refusal): **-21.04** if the agent treats -1000 as today's flow (`-1000 + NPV(0.1, ARRAY[300,400,500])`), or **-19.12** with spreadsheet NPV over all four (first flow discounted a period).
+- [ ] As a **standard**-tier org, the lowest tier (`npx portalai org set-tier <org-id> standard --env local --yes`; standard allows 25 agent turns a day, so run this step early or on a fresh day), prompt: **"Using SQL, what's the NPV at 10% of -1000, 300, 400, 500?"**. `sql_query` answers (no tier refusal): **-21.04** if the agent treats -1000 as today's flow (`-1000 + NPV(0.1, ARRAY[300,400,500])`), or **-19.12** with spreadsheet NPV over all four (first flow discounted a period).
 - [ ] The marketing site (`npm run dev --workspace=apps/site`, :3002) → Features: the copy names financial functions in every query and no Financial toolpack. — manual
 - [ ] An old conversation that called a Financial tool (if your local DB has one: `db:studio` → `portal_messages` with a `npv`/`irr`/`technical_indicator` tool call) still opens and renders its blocks. — manual
 - [ ] A stored `technical_indicator` chart (a pinned result from before this branch, if one exists locally) shows **"This result can no longer be refreshed."**, and refreshing it is refused with `422 VIZ_WIDGET_NOT_REFRESHABLE`, reason `retired_transform`. — manual
