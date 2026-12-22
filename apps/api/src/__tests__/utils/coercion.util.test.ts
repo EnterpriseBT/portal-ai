@@ -194,6 +194,36 @@ describe("coerceNumber", () => {
     }
   );
 
+  // #1349 adversarial walk: a separator that doesn't group thousands was
+  // stripped anyway, so "1.234,5" stored as 1.23 (read as 1.2345).
+  it.each([
+    ["1.234,5", null],
+    ["12,5", null],
+    ["1,23,456", null],
+    ["1,2345.6", null],
+    [",5", null],
+    ["12.5", "eu"],
+    ["1.23,4", "eu"],
+    ["1.2345,6", ","],
+  ])(
+    "refuses %p, whose separators don't group thousands (format %p)",
+    (input, format) => {
+      expect(coerceNumber(input, format)).toEqual({
+        value: null,
+        error: "Expected a number",
+      });
+    }
+  );
+
+  it.each([
+    ["-1,234,567.89", null, "-1234567.89"],
+    ["1,234.", null, "1234"],
+    ["1.234.567,89", "eu", "1234567.89"],
+    ["-1.234", "eu", "-1234"],
+  ])("still reads grouped %p (format %p) as %p", (input, format, expected) => {
+    expect(coerceNumber(input, format)).toEqual({ value: expected });
+  });
+
   it("rejects trailing text in EU format too", () => {
     expect(coerceNumber("1.234,56 EUR", "eu")).toEqual({
       value: null,

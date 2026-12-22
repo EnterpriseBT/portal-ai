@@ -45,6 +45,11 @@ function isEuropeanNumberFormat(format?: string | null): boolean {
   return pattern.length - lastComma - 1 !== 3;
 }
 
+/** A number whose commas group thousands: `1,234` or `-1,234,567.89`. */
+const US_GROUPED = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
+/** A number whose dots group thousands: `1.234` or `1.234.567,89`. */
+const EU_GROUPED = /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/;
+
 /** A whole numeric literal, once currency and grouping are stripped. */
 const NUMERIC_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
@@ -81,10 +86,18 @@ export function coerceNumber(
 
     // Strip currency symbols and whitespace, then the grouping separator.
     str = str.replace(/[$€£¥\s]/g, "");
+    // #1349: a grouping separator must group thousands, or the value is
+    // misread: "1.234,5" under the US rule would store as 1.2345.
     if (isEuropeanNumberFormat(format)) {
       // European format: 1.234,56 → 1234.56
+      if (str.includes(".") && !EU_GROUPED.test(str)) {
+        return { value: null, error: "Expected a number" };
+      }
       str = str.replace(/\./g, "").replace(",", ".");
     } else {
+      if (str.includes(",") && !US_GROUPED.test(str)) {
+        return { value: null, error: "Expected a number" };
+      }
       str = str.replace(/,/g, "");
     }
     // #968: what's left must be wholly a number ("10 HP" is an error, not 10).

@@ -27,6 +27,21 @@ export interface TroubleshootingEntry {
 }
 
 export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
+  // #1349: separators that don't group thousands are refused, not misread.
+  {
+    symptom: "Imported numbers such as 1.234,56 are marked Expected a number",
+    cause:
+      "The number's separators don't match how its field mapping reads numbers. Without a format, a comma groups thousands and a dot is the decimal point, so 1.234,56 can't be read without guessing, and it's marked invalid rather than stored as the wrong number. The same goes for a comma that doesn't group three digits, such as 12,5.",
+    fix: "Edit the field mapping and set its format to eu (or a pattern such as #.##0,00) when the source writes numbers the European way, then revalidate the entity's records. If the source mixes both styles, clean it into one style first.",
+    related: [{ surface: "glossary", title: "Decimal Places" }],
+    aliases: [
+      "european number",
+      "comma decimal",
+      "decimal comma",
+      "thousands separator",
+      "number marked invalid",
+    ],
+  },
   // #1349: number formats moved to the column.
   {
     symptom:

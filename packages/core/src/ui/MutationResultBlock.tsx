@@ -51,6 +51,12 @@ function formatSummary(summary: Record<string, unknown>): string {
       parts.push(`${key}: ${value.join(", ")}`);
     } else if (typeof value === "boolean") {
       if (value) parts.push(key);
+    } else if (typeof value === "object") {
+      // #1349: a field → value map, such as the values a write stored.
+      const entries = Object.entries(value as Record<string, unknown>).map(
+        ([k, v]) => `${k} = ${v == null ? "empty" : String(v)}`
+      );
+      if (entries.length) parts.push(`${key}: ${entries.join(", ")}`);
     } else {
       parts.push(`${key}: ${String(value)}`);
     }
