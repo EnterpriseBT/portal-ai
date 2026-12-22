@@ -586,7 +586,7 @@ const PLATFORM_LIBRARY: readonly LibraryFunction[] = [
     ],
     returns: "any",
     unit: { kind: "same_as", arg: 2 },
-    example: "IFS(score >= 90, 'A', score >= 80, 'B', TRUE, 'C')",
+    example: "IFS(pct >= 90, 'A', pct >= 80, 'B', TRUE, 'C')",
     nullWhen: "No condition is true.",
   }),
   lib({

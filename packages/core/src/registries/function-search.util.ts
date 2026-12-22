@@ -85,12 +85,13 @@ export function searchFunctions(
 
 // ── Help (#1370) ──────────────────────────────────────────────────────
 
-/** A library function's Help body: its signature, description and when it
- *  returns NULL, the text the Functions tab shows under its name. */
+/** A library function's Help body: its signature, description, example and
+ *  when it returns NULL, as the Functions tab shows under its name. */
 export const functionHelpBody = (e: LibraryFunction): string =>
   [
     functionSignature(e),
     e.description,
+    `Example: ${e.example}`,
     e.nullWhen ? `Returns NULL when: ${e.nullWhen}` : null,
   ]
     .filter((line): line is string => line !== null)
