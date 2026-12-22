@@ -14,8 +14,8 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 
 - [ ] `git checkout feat/1370-platform-sql-function-library && git pull --ff-only`
 - [ ] `npm install` (the `financial` and `technicalindicators` dependencies are gone), then `npm run build --workspace=packages/core` (the registry and content changed; the dev servers run core's dist).
-- [ ] `cd apps/api && npm run db:migrate && cd ../..`: migrations **0162–0168** apply cleanly (`platform` schema, financial functions, aggregates, float ratio overloads, period functions, Financial pack retirement, aggregates at volume). `npm run dev` seeds but doesn't migrate. — backend
-- [ ] `npm run dev` boots cleanly (API :3001, web :3000); log in lands on the dashboard.
+- [ ] `cd apps/api && npm run db:migrate && cd ../..`: migrations **0162–0169** apply cleanly (`platform` schema, financial functions, aggregates, float ratio overloads, period functions, Financial pack retirement, aggregates at volume, amortization scale). `npm run dev` seeds but doesn't migrate. — backend
+- [ ] Restart `npm run dev` with its output captured, so §3's refusal wording can be read: `npm run dev 2>&1 | tee /tmp/portalai-dev.log`. It boots cleanly (API :3001, web :3000); log in lands on the dashboard. (A tool that throws is stored as a generic `TOOL_EXECUTION_FAILED`; the message the model received is in the log line `Tool threw during a portal turn`.)
 - [ ] `psql` on the dev DB: `SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'platform'` is non-zero, and `SELECT has_schema_privilege('portalai_sql_reader', 'platform', 'USAGE')` is `t`. — backend
 
 ### Fixtures
@@ -23,13 +23,16 @@ Filing bugs: open an issue against `EnterpriseBT/portal-ai`, type `Bug`, link th
 | Alias | What | How |
 |---|---|---|
 | **station** | A station with the `data_query` pack (it carries `sql_query`) | The org's Playground station, or any station; check its packs on the station page |
-| **flows** | An entity `cash_flows` with columns `property` (text), `period` (number), `amount` (number), `paid_on` (date) | Upload a CSV: property A: period 0 / -1000 / 2026-01-01, 1 / 300 / 2026-07-01, 2 / 400 / 2027-01-01, 3 / 500 / 2027-07-01; property B: period 0 / -500 / 2026-01-01, 1 / 600 / 2027-01-01. Attach it to **station** |
-| **loans** | An entity with `noi` (number, unit USD) and `debt_service` (number, unit USD) | Upload a CSV: noi 120000 / debt_service 100000; noi 80000 / debt_service 0. Set USD on both in the column's settings |
+| **flows** | An entity `cash_flows` with columns `property` (text), `period` (number), `amount` (number), `paid_on` (date) | Connectors → Catalog → File Upload, a CSV with header `property,period,paid_on,amount`: A,0,2026-01-01,-1000 · A,1,2026-07-01,300 · A,2,2027-01-01,400 · A,3,2027-07-01,500 · B,0,2026-01-01,-500 · B,1,2027-01-01,600. Draw the region `A1:D7` (type it in Range), new entity `cash_flows`. Attach the connector to **station** |
+| **loans** | An entity with `loan` (text), `noi` and `debt_service` (numbers, unit USD) | A CSV with header `loan,noi,debt_service`: L1,120000,100000 · L2,80000,0; region `A1:C3`, new entity `loans`. Map noi and debt_service to a USD currency column (the import's suggestion does). Attach the connector to **station** |
+| **views** | Curated views `cash_flows` and `loans`, all columns, attached to **station** | Portal SQL reads only views attached to the station. In a portal on **station**: "Create a curated view named cash_flows over the cash_flows entity with all its columns, and one named loans over the loans entity with all its columns, and attach both views to this station." |
+| **fiscal quarters** | A period set `fiscal_quarter` | Settings → Calendar → Add period set → Start from "Fiscal quarters", name "Fiscal quarter", key `fiscal_quarter` (built-in keys are only fiscal_year, calendar_year, calendar_quarter and calendar_month) |
 | **campaign** | A one-off period set `campaign_window`: one period "Spring push", 2026-03-15 to 2026-09-14 | Settings → Calendar → Add, as a caller with `org.write` |
 
 ### Reset between runs
 
-- [ ] Delete the pins and curated views §6 creates (the pin first, then `campaign_window` if you want to re-add it). Everything else is read-only.
+- [ ] Delete the pins §6 creates (the pin first, then `campaign_window` if you want to re-add it), and the records §8 writes. Everything else is read-only.
+- [ ] The walk uses about 30 agent turns; a `standard` org's daily cap can stop it partway (it resets at midnight UTC). Walk §1–§4 and §6–§9 in separate days, or raise the org's tier locally.
 
 ---
 
@@ -42,7 +45,7 @@ In a portal on **station**:
 - [ ] Prompt: **"What's the IRR of each property's cash flows in cash_flows, ordered by period?"** The query uses `IRR(amount ORDER BY period)` (or `IRR(array_agg(amount ORDER BY period))`) grouped by property. Property A ≈ **0.0890** (8.90%), property B = **0.2** (20%).
 - [ ] Prompt: **"Run `SELECT IRR(ARRAY[100, 200, 300]::float8[]) AS r`"** (no sign change). One row, `r` empty (NULL), no error.
 - [ ] Prompt: **"Show the XNPV at 8% and XIRR of property A's flows by paid_on"**. The query passes `array_agg(amount ORDER BY paid_on)` and `array_agg(paid_on ORDER BY paid_on)`; XIRR ≈ **0.1864** (18.6%) and XNPV ≈ **104.76**.
-- [ ] Prompt: **"Show the amortization schedule for $200,000 at 6% over 360 months"**. The query is `SELECT * FROM AMORTIZATION_SCHEDULE(200000, 0.06/12, 360)` (or the annual-rate form the function's Help entry shows). **360 rows**; the last row's balance is **0**; the sum of payments equals principal plus the sum of interest (ask the agent for the totals, or check in the result table).
+- [ ] Prompt: **"Show the amortization schedule for $200,000 at 6% over 360 months"**. The query is `SELECT * FROM AMORTIZATION_SCHEDULE(200000, 0.06, 360)` (the rate is annual; payments are monthly by default). **360 rows**; payment **1199.101050305505** and first-row interest **1000.000000000000** (12 decimal places, no row longer); the last row's balance is **0**; the sum of payments equals principal plus the sum of interest (ask the agent for the totals: **$431,676.38** paid, **$231,676.38** interest, shown in full, not truncated).
 - [ ] Prompt: **"What's the median and 90th percentile of amount in cash_flows?"** Median is **350** and the 90th percentile **550**, via `PERCENTILE(array_agg(amount), 0.9)`.
 
 ## §2 — Units carry through (slice 8)
@@ -51,8 +54,8 @@ In a portal on **station**:
 
 ## §3 — The gate explains refusals (slices 5–6, 1370 review)
 
-- [ ] Prompt: **"Run exactly this SQL: `SELECT PMT(0.05, 360) AS p`"**. The tool result is a refusal naming **PMT's signature** (`PMT(rate, nper, pv, [fv], [type])`, "takes 3 to 5 arguments, got 2") and pointing at **function_lookup**.
-- [ ] Prompt: **"Run exactly this SQL: `SELECT FOO_BAR(1) AS x`"**. Refused as not allowed, naming `function_lookup`.
+- [ ] Prompt: **"Run exactly this SQL: `SELECT PMT(0.05, 360) AS p`"**. The tool result is a refusal naming **PMT's signature** (`PMT(rate, nper, pv, [fv], [type])`, "takes 3 to 5 arguments, got 2") and pointing at **function_lookup**. The portal stores this refusal as a generic `TOOL_EXECUTION_FAILED`; read the wording in `/tmp/portalai-dev.log` (`grep -A3 'Tool threw during a portal turn' /tmp/portalai-dev.log`). — backend
+- [ ] Prompt: **"Run exactly this SQL: `SELECT FOO_BAR(1) AS x`"**. Refused as not allowed, naming `function_lookup` (wording in the dev log, as above). — backend
 - [ ] Prompt: **"Run exactly this SQL: `SELECT platform.pmt(0.05, 360, 1000)`"**. Refused (schema-qualified call), no result.
 - [ ] Prompt: **"Run exactly this SQL: `SELECT replace('abc', 'b', 'x') AS r`"**. Answers `axc` (no reserved-verb refusal).
 
@@ -78,8 +81,8 @@ In a portal on **station**:
 
 - [ ] Settings → Calendar: note the org's fiscal year set (e.g. a fiscal year starting in a month other than January if you set one; otherwise the calendar year).
 - [ ] Prompt: **"Using SQL, show each cash_flows row's paid_on with PERIOD_OF(paid_on, 'fiscal_quarter') and PERIOD_START(paid_on, 'fiscal_quarter')"**. Names match the calendar's quarter names; `2026-07-01`'s quarter starts on the quarter boundary Settings → Calendar shows.
-- [ ] Change the fiscal year's start month in Settings → Calendar (needs `org.write`), re-run the same prompt: the quarter names and starts **change** to the new calendar. Change it back.
-- [ ] Prompt: **"Show PERIOD_OF(paid_on, 'campaign_window') and PERIOD_OF(paid_on, 'quarter') for each cash_flows row"**. `2026-07-01` is in **Spring push**; `2026-01-01` and `2027-01-01` are empty (outside the window); quarters fill every row.
+- [ ] Change the fiscal year's start month in Settings → Calendar (needs `org.write`), re-run the same prompt: the quarter names and starts **change** to the new calendar (an April fiscal year: 2026-01-01 → FY2026 Q4, 2026-07-01 → FY2027 Q2). Change it back.
+- [ ] Prompt: **"Show PERIOD_OF(paid_on, 'campaign_window') and PERIOD_OF(paid_on, 'calendar_quarter') for each cash_flows row"**. `2026-07-01` is in **Spring push**; `2026-01-01` and `2027-01-01` are empty (outside the window); quarters fill every row.
 - [ ] Pin that result to a dashboard. Then Settings → Calendar → delete `campaign_window`: the delete is **refused** (409), naming that it's in use.
 - [ ] Delete the pin, then delete `campaign_window` again: it succeeds.
 - [ ] Prompt: **"Run exactly this SQL: `SELECT PERIOD_OF(paid_on, property) FROM cash_flows`"**. Refused: the set key must be a quoted literal.
@@ -96,12 +99,13 @@ In a portal on **station**:
 
 ## §8 — Bulk transform evaluates one row at a time (review follow-up)
 
-- [ ] Prompt: **"Add a column payment to loans with PMT(0.06/12, 360, noi)"**. The bulk transform job completes and every row has a payment.
+- [ ] Prompt: **"Add a column payment to loans with PMT(0.06/12, 360, noi)"**. The bulk transform job completes and L1 and L2 have payments **−719.460630183308** and **−479.640420122206**. Check the agent left out `keyField` (tool-call panel): with `keyField: "c_loan"` the job writes two new records keyed L1/L2 instead of filling the imported rows.
 - [ ] Prompt: **"Add a column running_total to cash_flows with the running sum of amount ordered by period"**. The transform is **refused** (`row_set_function`, "computes over many rows … evaluated on one row at a time"); the agent offers a query result instead; no job is created (Jobs list).
 
 ## §9 — Error & edge cases
 
-- [ ] Prompt: **"Run `SELECT NPV(-0.99, ARRAY[100000,100000,100000,100000,100000]::float8[])`"** (rate near -100%). Empty result (NULL), no error.
+- [ ] Prompt: **"Run `SELECT NPV(-0.99, ARRAY[100000,100000,100000,100000,100000]::float8[]) AS v`"** (rate near -100%, five flows). **1010101010000000** (Σ 1e5 / 0.01ⁿ, n = 1…5: large but finite), no error.
+- [ ] Prompt: **"Run `SELECT NPV(-0.99, array_fill(100000::float8, ARRAY[200])) AS v`"** (200 flows: the discounted terms overflow). Empty result (NULL), no error.
 - [ ] Prompt: **"Run `SELECT XIRR(ARRAY[-100, 101]::float8[], ARRAY[DATE '2026-01-01', DATE '2026-01-02'])`"** (flows a day apart). A rate (≈ **36.78**, i.e. 1.01^365 − 1) or empty, never "value out of range".
 - [ ] `psql`: `\df platform.*` shows no `SECURITY DEFINER` functions (`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'platform' AND p.prosecdef` is 0). — backend
 - [ ] Two orgs: as a second org's member, prompt **"Run `SELECT PERIOD_OF(DATE '2026-05-01', 'campaign_window')`"** while the first org has `campaign_window`: refused as unknown (the set is the other org's). — manual
