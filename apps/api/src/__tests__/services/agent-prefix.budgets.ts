@@ -83,7 +83,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   role_update: 550, // trimmed (slice 6)
   seat_usage: 300,
   share_grantee_search: 550, // #845
-  sql_query: 2_300, // #1370: + the generated list of platform SQL functions (2,061)
+  sql_query: 2_550, // #1370: + the platform function list, the period-key rule and function units (2,307)
   station_context: 1_950, // trimmed (slice 4); readOnlyReason (#1276)
   station_list: 900, // trimmed (slice 7)
   tag_assign: 1_150, // trimmed (slice 6)

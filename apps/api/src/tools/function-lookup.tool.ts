@@ -1,11 +1,11 @@
 import { z } from "zod";
 import { tool } from "ai";
 
-import { searchFunctions } from "@portalai/core/content";
 import {
   LIBRARY_FAMILIES,
   functionSignature,
   isLibraryFunction,
+  searchFunctions,
   type FunctionEntry,
   type FunctionFamily,
 } from "@portalai/core/registries";

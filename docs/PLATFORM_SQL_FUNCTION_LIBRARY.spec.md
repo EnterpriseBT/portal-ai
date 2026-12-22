@@ -292,6 +292,16 @@ After the catalog read, a number column whose unit is still null is checked agai
 
 Scale stays null. Any failure leaves the unit null, as today. The contract (`ResultNumberColumnSchema`, the handle `schema`) is unchanged.
 
+As built (slice 8), in `services/portal-sql-result-units.util.ts` (pure: `unitTargets`, `referencedColumns`, `resolveUnits`) and `withFunctionUnits` in `portal-sql.service.ts`:
+- It also gives up on a set operation (UNION and the like) and on `t.*`. A curated view's own page (`params.view`) skips the pass, since its wrapper projects the view's columns, not the statement's.
+- Arguments resolve recursively: a library call with a rule (`ROUND(PMT(…, amount), 2)`), a cast, or a column reference, plain or qualified by a FROM alias. An unqualified column that more than one FROM relation has, or that a subquery or function in the FROM might supply, gets no unit. Only number result types are labelled.
+- `per` gives `"<numerator unit> / <denominator unit>"` with the numerator's currency, and nothing when either side has no unit, either side is already a rate, or the denominator is a currency (USD over USD is a plain ratio).
+- One `_meta_columns` read for every referenced (view, column) pair, in a savepoint.
+- `SUM`, `AVG` and the other compact natives carry no rule, so `SUM(fee)` stays unitless (#1349's behaviour); `MIN`/`MAX`, `ROUND` and the rest of the library's `same_as` entries carry their argument's unit.
+- Copy: `sql_query`'s description (and its core mirror) and the "A total or chart shows no unit" troubleshooting entry now say which functions keep a unit.
+
+`function-search.util.ts` moved from `content/` to `registries/` in this slice: it reads the registry, and `content/` must import nothing outside itself because the marketing site builds from it (`content-purity.test.ts`, which slice 5 broke).
+
 ### 7. Period-set references on save
 
 `PeriodSetReferenceService.replaceForReferrer(tx, orgId, type, id, keys)` and `removeForReferrer` (`services/period-set-reference.service.ts:41,77`) gain callers. Each runs in the write's transaction. A non-empty `unknownKeys` aborts the write with the `unknown_period_set` refusal.

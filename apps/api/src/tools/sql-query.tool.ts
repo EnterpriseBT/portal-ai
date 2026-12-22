@@ -96,7 +96,7 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   description =
     "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. " +
     CAPPED_RESULT_RULE +
-    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't." +
+    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't, except a function that keeps an argument's unit (ROUND, PMT, MAX; PER_UNIT gives a rate)." +
     " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`)." +
     ` Besides PostgreSQL's own, these functions work by name: ${PLATFORM_FUNCTION_LINES.join("; ")}. Call \`${FUNCTION_LOOKUP_TOOL}\` for a function's arguments, an example and when it returns NULL.` +
     " A period function takes its set key quoted, from the org's calendar: `PERIOD_OF(closed_on, 'fiscal_quarter')`.";

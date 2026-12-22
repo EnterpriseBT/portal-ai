@@ -25,3 +25,7 @@ export * from "./bulk-actions.js";
 export * from "./units.js";
 // #1370: every function portal SQL may call; the SQL allowlist derives from it.
 export * from "./function-library.js";
+// #1370: the function library's search (`function_lookup`, Help). It lives
+// here, not in content/, because it reads the registry, which the marketing
+// site's content build must not pull in.
+export * from "./function-search.util.js";

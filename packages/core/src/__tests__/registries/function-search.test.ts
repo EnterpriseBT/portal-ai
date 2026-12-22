@@ -1,4 +1,4 @@
-import { searchFunctions } from "../../content/function-search.util.js";
+import { searchFunctions } from "../../registries/function-search.util.js";
 import { searchHelp, HELP_CORPUS } from "../../content/help-search.util.js";
 
 const names = (q: string, opts?: Parameters<typeof searchFunctions>[1]) =>

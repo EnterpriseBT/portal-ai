@@ -42,7 +42,7 @@ export interface HelpDocument {
 
 /**
  * #1370: what the ranker needs of a document. Help entries are one corpus;
- * the SQL function library (`function-search.util.ts`) is another, with its
+ * the SQL function library (`registries/function-search.util.ts`) is another, with its
  * own surface name, and never mixes into `HELP_CORPUS`.
  */
 export type RankedDocument = Omit<HelpDocument, "surface"> & {

@@ -86,6 +86,11 @@ import {
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
 import { functionTypeError, periodSetError } from "./portal-sql-parse.util.js";
+import {
+  referencedColumns,
+  resolveUnits,
+  unitTargets,
+} from "./portal-sql-result-units.util.js";
 import { applyImplicitLimit } from "./portal-sql-limit.util.js";
 import {
   orderBySql,
@@ -164,7 +169,8 @@ const TYPE_ALIASES: Record<string, string> = {
  */
 async function describeResultColumns(
   tx: PortalSqlTx,
-  fields: DescribedResultColumn[]
+  fields: DescribedResultColumn[],
+  statementSql?: string
 ): Promise<ResultColumnMeta[]> {
   const fallback = fields.map((f) => ({
     name: f.name,
@@ -202,7 +208,7 @@ async function describeResultColumns(
       unit: string | null;
       unit_currency: string | null;
     }>;
-    return fields.map((f, i) => {
+    const metas = fields.map((f, i) => {
       const d = described.find((row) => Number(row.i) === i);
       const type = d?.type ?? "unknown";
       return {
@@ -213,10 +219,80 @@ async function describeResultColumns(
         currency: d?.unit_currency ?? null,
       };
     });
+    return statementSql
+      ? await withFunctionUnits(tx, metas, statementSql)
+      : metas;
   } catch {
     return fallback;
   }
 }
+
+/**
+ * #1370: a number column computed by a library function with a unit rule
+ * (`PMT(…, amount)`, `PER_UNIT(rent, area)`) takes the unit the rule gives
+ * from the view columns it names (`portal-sql-result-units.util.ts`). Scale
+ * stays null: the function's result isn't the column's precision. One
+ * `_meta_columns` read, in a savepoint; any failure keeps `metas` as they are.
+ */
+async function withFunctionUnits(
+  tx: PortalSqlTx,
+  metas: ResultColumnMeta[],
+  statementSql: string
+): Promise<ResultColumnMeta[]> {
+  const pending = (m: ResultColumnMeta) =>
+    m.unit === null && NUMBER_RESULT_TYPES.has(m.type);
+  if (!metas.some(pending)) return metas;
+  const targets = unitTargets(statementSql, metas.length);
+  if (!targets) return metas;
+  const refs = referencedColumns(targets);
+  if (refs.length === 0) return metas;
+  try {
+    const values = refs
+      .map((r) => `(${quoteLiteral(r.relname)}, ${quoteLiteral(r.column)})`)
+      .join(", ");
+    const rows = (await tx.transaction(async (sp) =>
+      sp.execute(
+        sql.raw(
+          `SELECT r.rel, r.col, m."unit", m."unit_currency"\n` +
+            `FROM (VALUES ${values}) r(rel, col)\n` +
+            `  JOIN "_meta_columns" m\n` +
+            `    ON m."entity_key" = r.rel AND m."wide_column_name" = r.col`
+        )
+      )
+    )) as Array<{
+      rel: string;
+      col: string;
+      unit: string | null;
+      unit_currency: string | null;
+    }>;
+    const byRef = new Map(
+      rows.map((r) => [
+        `${r.rel}\u0000${r.col}`,
+        { unit: r.unit, currency: r.unit_currency },
+      ])
+    );
+    const units = resolveUnits(targets, (rel, col) =>
+      byRef.get(`${rel}\u0000${col}`)
+    );
+    return metas.map((m, i) =>
+      pending(m) && units[i]
+        ? { ...m, unit: units[i]!.unit, currency: units[i]!.currency }
+        : m
+    );
+  } catch {
+    return metas;
+  }
+}
+
+/** Result types a unit can label. */
+const NUMBER_RESULT_TYPES: ReadonlySet<string> = new Set([
+  "numeric",
+  "double precision",
+  "real",
+  "integer",
+  "bigint",
+  "smallint",
+]);
 
 const logger = createLogger({ module: "portal-sql-service" });
 
@@ -2611,8 +2687,15 @@ export class PortalSqlServiceImpl {
         }
         // #1349: each result column's type, and the unit and scale of one
         // projected straight from an entity view column.
+        // #1370: and a library function's result its rule's unit, read
+        // from the statement's own targets. A curated view's wrapper
+        // projects its own columns, so it isn't lined up with them.
         const columnMeta = fields
-          ? await describeResultColumns(tx, fields)
+          ? await describeResultColumns(
+              tx,
+              fields,
+              params.view ? undefined : cleaned
+            )
           : undefined;
 
         // #340: exact total via a same-txn COUNT(*) over the UNWRAPPED query

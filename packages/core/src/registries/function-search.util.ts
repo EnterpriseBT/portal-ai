@@ -9,10 +9,13 @@ import {
   findFunction,
   type FunctionEntry,
   type FunctionFamily,
-} from "../registries/function-library.js";
+} from "./function-library.js";
 
-import { contentEntrySlug } from "./help-categories.util.js";
-import { searchHelp, type RankedDocument } from "./help-search.util.js";
+import { contentEntrySlug } from "../content/help-categories.util.js";
+import {
+  searchHelp,
+  type RankedDocument,
+} from "../content/help-search.util.js";
 
 export interface FunctionMatch {
   entry: FunctionEntry;

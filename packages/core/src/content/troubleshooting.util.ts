@@ -63,7 +63,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A total or chart shows no unit",
     cause:
-      "A value the assistant calculates, such as a sum, an average or a ratio, isn't read straight from a column, so it has no unit of its own. The platform never guesses one, because a calculation can change it (dollars divided by square feet) or mix columns with different units.",
+      "A value the assistant calculates, such as a sum, an average or a ratio, isn't read straight from a column, so it has no unit of its own. The platform never guesses one, because a calculation can change it (dollars divided by square feet) or mix columns with different units. A few functions do carry a unit through: a loan payment or rounded amount keeps its amount's unit, and a per-unit rate shows as \"USD / sq ft\".",
     fix: "Values read straight from a column keep its unit and decimal places. For a calculated one, ask the assistant to name the unit in its answer or the chart's labels. If it adds up columns with different units, convert them into one first.",
     related: [
       { surface: "glossary", title: "Unit" },
