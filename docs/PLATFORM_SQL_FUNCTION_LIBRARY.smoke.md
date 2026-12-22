@@ -105,7 +105,7 @@ In a portal on **station**:
 ## §9 — Error & edge cases
 
 - [ ] Prompt: **"Run `SELECT NPV(-0.99, ARRAY[100000,100000,100000,100000,100000]::float8[]) AS v`"** (rate near -100%, five flows). **1010101010000000** (Σ 1e5 / 0.01ⁿ, n = 1…5: large but finite), no error.
-- [ ] Prompt: **"Run `SELECT NPV(-0.99, array_fill(100000::float8, ARRAY[200])) AS v`"** (200 flows: the discounted terms overflow). Empty result (NULL), no error.
+- [ ] Prompt: **"Run `SELECT NPV(-0.99, (SELECT array_agg(100000::float8) FROM generate_series(1, 200))) AS v`"** (200 flows: the discounted terms overflow). Empty result (NULL), no error.
 - [ ] Prompt: **"Run `SELECT XIRR(ARRAY[-100, 101]::float8[], ARRAY[DATE '2026-01-01', DATE '2026-01-02'])`"** (flows a day apart). A rate (≈ **36.78**, i.e. 1.01^365 − 1) or empty, never "value out of range".
 - [ ] `psql`: `\df platform.*` shows no `SECURITY DEFINER` functions (`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'platform' AND p.prosecdef` is 0). — backend
 - [ ] Two orgs: as a second org's member, prompt **"Run `SELECT PERIOD_OF(DATE '2026-05-01', 'campaign_window')`"** while the first org has `campaign_window`: refused as unknown (the set is the other org's). — manual

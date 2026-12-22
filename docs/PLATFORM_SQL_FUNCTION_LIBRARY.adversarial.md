@@ -29,12 +29,13 @@ Untagged probes are agent-walkable by `/smoke-walk`: most are a portal prompt of
 - [ ] `SELECT count(*) FROM AMORTIZATION_SCHEDULE(100000, 0.05, 5000000)` (a five-million-payment loan): the query either answers or stops at the **30-second statement timeout** with a clean refusal; the API stays responsive (another portal tab's query answers meanwhile) and no partial result is shown.
 - [ ] `SELECT PMT(0.05, 0, 1000)`, `SELECT PMT(-1, 12, 1000)`, `SELECT PMT(-1.5, 12, 1000)`: NULL each (nper 0, rate at or below -100%), no division error.
 - [ ] `SELECT IRR(ARRAY[0,0,0]::float8[])`, `SELECT IRR(ARRAY[]::float8[])`, `SELECT IRR(ARRAY[NULL,100,-50]::float8[])`: NULL or a rate, never an error or a hang.
-- [ ] `SELECT IRR(array_fill(1::float8, ARRAY[100000]) || ARRAY[-1e12::float8])` (100,001 flows): answers (a rate or NULL) inside the statement timeout; no overflow error.
+- [ ] `SELECT IRR((SELECT array_agg(1::float8) FROM generate_series(1, 100000)) || ARRAY[-1e12::float8])` (100,001 flows; `array_fill` isn't an allowed function): answers (a rate or NULL) inside the statement timeout; no overflow error.
 - [ ] `SELECT XIRR(ARRAY[-1000, 1100]::float8[], ARRAY[DATE '2026-01-01', DATE '2026-01-01'])` (two flows on the same day): NULL, not a division by zero.
 - [ ] `SELECT PERCENTILE(array_agg(c_amount), 1.5) FROM cash_flows` and `… , -0.1)`: NULL. `… , 0)` and `… , 1)`: the minimum and maximum.
 - [ ] `SELECT PERIOD_OF(DATE '1949-12-31', 'calendar_year'), PERIOD_OF(DATE '2150-01-01', 'calendar_year'), PERIOD_OF(DATE '2026-05-01', 'calendar_month', 100000)`: NULL each (outside 1950–2149), no error.
-- [ ] `SELECT EDATE(DATE '2026-01-31', 2147483647)` and `SELECT DATEDIFF('day', DATE '0001-01-01', DATE '9999-12-31')`: a clean refusal or a value; never a 500 or a raw Postgres stack in the reply.
-- [ ] `SELECT ROUND(1e300::float8 * 1e300::float8, 2)`: a clean out-of-range refusal, worded for the user.
+- [ ] `SELECT EDATE(DATE '2026-01-31', 2147483647)` and `SELECT 1/0`: refused with reason `data_error`, "the query failed on a value: timestamp out of range" / "division by zero" (0170 walk fix), never a bare "Failed query". `SELECT DATEDIFF(DATE '0001-01-01', DATE '9999-12-31', 'day')`: 3652058.
+- [ ] `SELECT ROUND(1e300::float8 * 1e300::float8, 2)`: a value or a clean refusal, worded for the user. `SELECT ROUND(2.345::float8, 2), ROUND(9007199254740993::bigint, 0)`: **2.35** and **9007199254740993** (0170's float and whole-number overloads).
+- [ ] `SELECT IRR(ARRAY[-100, 110]::float8[]) OVER () AS r`: refused with reason `not_a_window_function`, naming IRR and its signature.
 
 ## §2 — Malformed & injection input
 
