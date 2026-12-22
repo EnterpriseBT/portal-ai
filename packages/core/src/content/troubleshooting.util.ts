@@ -956,6 +956,21 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "some members weren't removed",
     ],
   },
+  // #1370: a transform computes each row alone, in pages.
+  {
+    symptom:
+      "The assistant won't fill a column with a running total, rolling average or group statistic",
+    cause:
+      "Filling a column computes each record on its own, a page of records at a time. A value that depends on other records (a sum or median across records, a running total, a moving average, a share of a group) can't be computed that way: it would see only the records in its page, so the assistant is refused rather than writing wrong values.",
+    fix: "Ask for the figure as a query result instead, such as a table or chart of the running total or each group's median. A value that depends only on its own record, such as a loan payment or a margin, can still fill a column.",
+    related: [{ surface: "glossary", title: "Function Library" }],
+    aliases: [
+      "can't add a running total column",
+      "moving average column",
+      "fill a column with a median",
+      "computes over many rows",
+    ],
+  },
   {
     symptom: "The bulk action buttons are unavailable",
     cause:

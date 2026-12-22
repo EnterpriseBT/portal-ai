@@ -114,6 +114,11 @@ export interface ParsedFunctionCall {
   stringLiterals: ReadonlyMap<number, string>;
   /** Positions whose argument isn't a constant. */
   nonLiteralArgs: ReadonlySet<number>;
+  /** #1370: called with `OVER (…)`, as a window function. */
+  windowed: boolean;
+  /** #1370: written with aggregate-only syntax: `*`, `DISTINCT`, an ORDER BY
+   *  inside the call, `FILTER` or `WITHIN GROUP`. */
+  aggregateSyntax: boolean;
 }
 
 export interface ParsedPortalSql {
@@ -187,7 +192,16 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
       continue;
     }
     if (key === "FuncCall") {
-      const fc = value as { funcname?: unknown[]; args?: unknown[] };
+      const fc = value as {
+        funcname?: unknown[];
+        args?: unknown[];
+        over?: unknown;
+        agg_star?: boolean;
+        agg_distinct?: boolean;
+        agg_order?: unknown[];
+        agg_filter?: unknown;
+        agg_within_group?: boolean;
+      };
       const parts = (fc.funcname ?? []).map(str).map((p) => p.toLowerCase());
       // #660: the grammar rewrites SQL-standard syntax (EXTRACT, substring
       // FROM/FOR, trim(both FROM …), AT TIME ZONE, SIMILAR TO, …) into
@@ -219,6 +233,13 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
           argCount: args.length,
           stringLiterals,
           nonLiteralArgs,
+          windowed: fc.over != null,
+          aggregateSyntax:
+            fc.agg_star === true ||
+            fc.agg_distinct === true ||
+            (fc.agg_order?.length ?? 0) > 0 ||
+            fc.agg_filter != null ||
+            fc.agg_within_group === true,
         });
       }
       walk(value, scope, out); // args, filter, over
@@ -621,8 +642,40 @@ export function parsePortalSqlExpression(
   const parsed = parsePortalSql(wrapped);
   assertScalarOver(parsed, FRAGMENT_SOURCE);
   assertFunctionCallsAllowed(parsed);
+  assertOneRowAtATime(parsed);
   if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
   return parsed;
+}
+
+/** #1370: `details.reason` for an aggregate or window function in a
+ *  fragment that is evaluated one row at a time. */
+export const ROW_SET_FUNCTION = "row_set_function";
+
+/**
+ * #1370: a fragment is evaluated on one row at a time (a transform reads its
+ * source a page at a time), so a function over many rows is refused. An
+ * aggregate would be rejected by Postgres anyway; a window function would
+ * run, but over one page, so a running value (EMA, a rolling average)
+ * restarts at every page boundary and is quietly wrong past the first. A
+ * dual-form function (IRR over an array) passes: over a row's array it's
+ * scalar, and over a column Postgres refuses it as an aggregate.
+ */
+function assertOneRowAtATime(parsed: ParsedPortalSql): void {
+  const call = parsed.calls.find(
+    (c) =>
+      c.windowed ||
+      c.aggregateSyntax ||
+      isAggregate(c.name.split(".").pop()!, c.argCount)
+  );
+  if (!call) return;
+  const name = call.name.split(".").pop()!;
+  throw new ApiError(
+    400,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    `${name}() ${call.windowed ? "with OVER" : ""}`.trim() +
+      " computes over many rows, but this expression is evaluated on one row at a time. Compute it in a query instead.",
+    { reason: ROW_SET_FUNCTION, function: name }
+  );
 }
 
 type AstNode = Record<string, unknown>;

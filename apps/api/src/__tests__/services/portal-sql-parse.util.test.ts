@@ -15,6 +15,7 @@ import {
   functionTypeError,
   collectPeriodSetKeys,
   periodSetError,
+  ROW_SET_FUNCTION,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -283,6 +284,60 @@ describe("parsePortalSql — set-operation branches (#660)", () => {
     expect(
       rels("SELECT a FROM v UNION SELECT a FROM er__x EXCEPT SELECT a FROM w")
     ).toEqual(["er__x", "v", "w"]);
+  });
+});
+
+describe("parsePortalSqlExpression — one row at a time (#1370)", () => {
+  const refusal = (fragment: string, kind: "target" | "where" = "target") => {
+    try {
+      parsePortalSqlExpression(fragment, kind);
+    } catch (err) {
+      return err as ApiError;
+    }
+    throw new Error(`expected ${fragment} to be refused`);
+  };
+
+  it.each([
+    ["median(c_amount) AS m", "median"],
+    ["var(c_amount) AS v", "var"],
+    ["sum(c_amount) AS total", "sum"],
+    ["npv(0.1, c_amount ORDER BY c_period) AS n", "npv"],
+    ["count(*) AS n", "count"],
+    ["percentile(array_agg(c_amount), 0.9) AS p", "array_agg"],
+  ])("refuses the aggregate in %s", (fragment, fn) => {
+    const e = refusal(fragment);
+    expect(e.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(e.details).toEqual({ reason: ROW_SET_FUNCTION, function: fn });
+    expect(e.message).toMatch(/one row at a time/);
+  });
+
+  it.each([
+    "ema(c_close, 0.2) OVER (ORDER BY c_day) AS e",
+    "avg(c_close) OVER (ORDER BY c_day ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS sma",
+    "lag(c_close) OVER (ORDER BY c_day) AS prev",
+    "c_amount / sum(c_amount) OVER () AS share",
+  ])("refuses the window function in %s", (fragment) => {
+    const e = refusal(fragment);
+    expect(e.details).toMatchObject({ reason: ROW_SET_FUNCTION });
+    expect(e.message).toMatch(/with OVER/);
+  });
+
+  it("refuses one in a WHERE fragment too", () => {
+    expect(refusal("c_amount > avg(c_amount)", "where").details).toMatchObject({
+      reason: ROW_SET_FUNCTION,
+      function: "avg",
+    });
+  });
+
+  it("accepts per-row library functions, including the array forms", () => {
+    expect(() =>
+      parsePortalSqlExpression(
+        "pmt(0.05 / 12, 360, c_loan) AS payment, margin(c_revenue, c_cost) AS m, " +
+          "irr(c_flows) AS r, percentile(c_samples, 0.9) AS p, " +
+          "period_of(c_day, 'fiscal_quarter') AS q, min(c_a, c_b) AS lower",
+        "target"
+      )
+    ).not.toThrow();
   });
 });
 
