@@ -15,6 +15,8 @@
  */
 import { loadModule, parseSync } from "libpg-query";
 
+import { FUNCTION_LIBRARY } from "@portalai/core/registries";
+
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 
@@ -279,332 +281,34 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
 }
 
 /**
- * #660: the functions agent SQL may call. Everything else is rejected by name,
- * so a missing legitimate function is a one-line, reviewed addition (with a
- * test). PostGIS `st_*` is allowed as a family (`postgis_*` admin/introspection
- * functions are not). Schema-qualified calls are rejected outright.
+ * #660, #1370: the functions agent SQL may call, derived from core's
+ * `FUNCTION_LIBRARY`: everything else is rejected by name, and adding a
+ * function is a reviewed registry entry. A construct (COALESCE) is SQL syntax
+ * the parser never reports as a call, so it isn't listed. PostGIS functions
+ * are the library's `spatial` family: an explicit list of **pure geometry**
+ * functions (value in, value out). An `st_*` family rule once admitted
+ * functions that take a *table name as text* and read that table with the
+ * API role's privileges (`st_findextent` / `st_estimatedextent`), plus the
+ * postgis_topology `st_*` functions that read and write topology tables by
+ * name. `st_geometrytype`, `st_simplify` and `st_srid` also have
+ * postgis_topology overloads; they are kept for their geometry use, and the
+ * DB reader role (#660 PR 2) removes that residue. Schema-qualified calls are
+ * rejected outright.
  */
-export const PORTAL_SQL_ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
-  // aggregates
-  "count",
-  "sum",
-  "avg",
-  "min",
-  "max",
-  "stddev",
-  "stddev_samp",
-  "stddev_pop",
-  "variance",
-  "var_samp",
-  "var_pop",
-  "mode",
-  "percentile_cont",
-  "percentile_disc",
-  "corr",
-  "covar_samp",
-  "covar_pop",
-  "regr_slope",
-  "regr_intercept",
-  "regr_r2",
-  "regr_count",
-  "regr_avgx",
-  "regr_avgy",
-  "regr_sxx",
-  "regr_syy",
-  "regr_sxy",
-  "array_agg",
-  "string_agg",
-  "json_agg",
-  "jsonb_agg",
-  "json_object_agg",
-  "jsonb_object_agg",
-  "bool_and",
-  "bool_or",
-  "every",
-  // math
-  "abs",
-  "round",
-  "ceil",
-  "ceiling",
-  "floor",
-  "trunc",
-  "power",
-  "sqrt",
-  "cbrt",
-  "exp",
-  "ln",
-  "log",
-  "log10",
-  "mod",
-  "sign",
-  "greatest",
-  "least",
-  "width_bucket",
-  "random",
-  "pi",
-  "degrees",
-  "radians",
-  "sin",
-  "cos",
-  "tan",
-  "asin",
-  "acos",
-  "atan",
-  "atan2",
-  // text
-  "lower",
-  "upper",
-  "initcap",
-  "length",
-  "char_length",
-  "substring",
-  "substr",
-  "left",
-  "right",
-  "trim",
-  "btrim",
-  "ltrim",
-  "rtrim",
-  "lpad",
-  "rpad",
-  "replace",
-  "translate",
-  "concat",
-  "concat_ws",
-  "split_part",
-  "position",
-  "strpos",
-  "starts_with",
-  "regexp_replace",
-  "regexp_match",
-  "regexp_matches",
-  "regexp_split_to_array",
-  "format",
-  "to_char",
-  "md5",
-  "reverse",
-  "repeat",
-  "overlay",
-  "similar_to_escape",
-  "normalize",
-  "is_normalized",
-  // date / time
-  "now",
-  "date_trunc",
-  "date_part",
-  "extract",
-  "age",
-  "to_timestamp",
-  "to_date",
-  "make_date",
-  "make_timestamp",
-  "make_interval",
-  "justify_interval",
-  "timezone",
-  // window
-  "row_number",
-  "rank",
-  "dense_rank",
-  "percent_rank",
-  "cume_dist",
-  "ntile",
-  "lag",
-  "lead",
-  "first_value",
-  "last_value",
-  "nth_value",
-  // JSON
-  "json_build_object",
-  "jsonb_build_object",
-  "json_build_array",
-  "jsonb_build_array",
-  "to_json",
-  "to_jsonb",
-  "row_to_json",
-  "json_extract_path_text",
-  "jsonb_extract_path_text",
-  "jsonb_array_length",
-  "json_array_length",
-  "jsonb_typeof",
-  "json_typeof",
-  "jsonb_array_elements",
-  "jsonb_array_elements_text",
-  "json_array_elements",
-  "jsonb_each",
-  "jsonb_object_keys",
-  // arrays / sets / misc
-  "array_length",
-  "cardinality",
-  "unnest",
-  "array_to_string",
-  "string_to_array",
-  "generate_series",
-  "num_nulls",
-  "num_nonnulls",
-  "gen_random_uuid",
-]);
+const callableNames = (spatial: boolean): ReadonlySet<string> =>
+  new Set(
+    FUNCTION_LIBRARY.filter(
+      (f) => !f.construct && (f.family === "spatial") === spatial
+    ).map((f) => f.sqlName)
+  );
 
-/**
- * #660: PostGIS functions agent SQL may call — an explicit list of **pure
- * geometry** functions (value in, value out). It replaced an `st_*` family
- * rule, which admitted functions that take a *table name as text* and read that
- * table with the API role's privileges — `st_findextent` / `st_estimatedextent`
- * — bypassing the relation gate, plus the postgis_topology `st_*` functions
- * that read (and write) topology tables by name. Anything not listed is
- * rejected by name; adding one is a reviewed, one-line change with a test.
- *
- * `st_geometrytype`, `st_simplify` and `st_srid` also have postgis_topology
- * overloads (for a `topogeometry` argument); they are kept for their geometry
- * use — the topology overloads only read topology tables, which hold no tenant
- * data — and the DB reader role (#660 PR 2) removes that residue entirely.
- */
-export const POSTGIS_ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
-  // constructors / input
-  "st_point",
-  "st_makepoint",
-  "st_makepointm",
-  "st_makeline",
-  "st_makepolygon",
-  "st_polygon",
-  "st_makeenvelope",
-  "st_tileenvelope",
-  "st_collect",
-  "st_geomfromtext",
-  "st_geomfromewkt",
-  "st_geomfromwkb",
-  "st_geomfromewkb",
-  "st_geomfromgeojson",
-  "st_geogfromtext",
-  "st_geographyfromtext",
-  "st_geogfromwkb",
-  "st_pointfromgeohash",
-  "st_linefromtext",
-  "st_polygonfromtext",
-  // output
-  "st_asgeojson",
-  "st_astext",
-  "st_asewkt",
-  "st_asbinary",
-  "st_asewkb",
-  "st_askml",
-  "st_asgml",
-  "st_assvg",
-  "st_asmvt",
-  "st_asmvtgeom",
-  "st_geohash",
-  // accessors
-  "st_x",
-  "st_y",
-  "st_z",
-  "st_m",
-  "st_xmin",
-  "st_xmax",
-  "st_ymin",
-  "st_ymax",
-  "st_srid",
-  "st_geometrytype",
-  "st_dimension",
-  "st_ndims",
-  "st_npoints",
-  "st_numpoints",
-  "st_numgeometries",
-  "st_geometryn",
-  "st_pointn",
-  "st_startpoint",
-  "st_endpoint",
-  "st_exteriorring",
-  "st_interiorringn",
-  "st_numinteriorrings",
-  "st_envelope",
-  "st_boundary",
-  "st_isempty",
-  "st_issimple",
-  "st_isclosed",
-  "st_isring",
-  "st_isvalid",
-  "st_isvalidreason",
-  // predicates
-  "st_intersects",
-  "st_contains",
-  "st_within",
-  "st_covers",
-  "st_coveredby",
-  "st_crosses",
-  "st_disjoint",
-  "st_equals",
-  "st_overlaps",
-  "st_touches",
-  "st_dwithin",
-  "st_dfullywithin",
-  "st_relate",
-  "st_containsproperly",
-  // measurement
-  "st_area",
-  "st_length",
-  "st_length2d",
-  "st_perimeter",
-  "st_distance",
-  "st_distancesphere",
-  "st_distancespheroid",
-  "st_maxdistance",
-  "st_hausdorffdistance",
-  "st_azimuth",
-  "st_closestpoint",
-  "st_shortestline",
-  // processing (pure)
-  "st_setsrid",
-  "st_transform",
-  "st_buffer",
-  "st_expand",
-  "st_centroid",
-  "st_pointonsurface",
-  "st_convexhull",
-  "st_concavehull",
-  "st_intersection",
-  "st_union",
-  "st_unaryunion",
-  "st_difference",
-  "st_symdifference",
-  "st_simplify",
-  "st_simplifypreservetopology",
-  "st_simplifyvw",
-  "st_snaptogrid",
-  "st_snap",
-  "st_makevalid",
-  "st_multi",
-  "st_collectionextract",
-  "st_force2d",
-  "st_flipcoordinates",
-  "st_reverse",
-  "st_segmentize",
-  "st_subdivide",
-  "st_split",
-  "st_linemerge",
-  "st_linesubstring",
-  "st_lineinterpolatepoint",
-  "st_linelocatepoint",
-  "st_dump",
-  "st_dumppoints",
-  "st_dumprings",
-  "st_minimumboundingcircle",
-  "st_orientedenvelope",
-  "st_voronoipolygons",
-  "st_delaunaytriangles",
-  "st_hexagongrid",
-  "st_squaregrid",
-  "st_generatepoints",
-  "st_scale",
-  "st_translate",
-  "st_rotate",
-  "st_affine",
-  // aggregates / clustering (over rows the query already reads)
-  "st_extent",
-  "st_memunion",
-  "st_clusterdbscan",
-  "st_clusterkmeans",
-  "st_clusterintersecting",
-  "st_clusterwithin",
-]);
+export const PORTAL_SQL_ALLOWED_FUNCTIONS: ReadonlySet<string> =
+  callableNames(false);
+
+/** #660: the PostGIS functions agent SQL may call (the library's `spatial`
+ *  family). */
+export const POSTGIS_ALLOWED_FUNCTIONS: ReadonlySet<string> =
+  callableNames(true);
 
 const isAllowedFunction = (name: string) =>
   PORTAL_SQL_ALLOWED_FUNCTIONS.has(name) || POSTGIS_ALLOWED_FUNCTIONS.has(name);

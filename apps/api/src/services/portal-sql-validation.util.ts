@@ -62,7 +62,7 @@ export interface PortalSqlValidationResult {
   relations: ReadonlySet<string>;
 }
 
-const RESERVED_VERBS = new RegExp(
+export const RESERVED_VERBS = new RegExp(
   "\\b(" +
     [
       "INSERT",
@@ -147,7 +147,7 @@ const SYSTEM_CATALOG = new RegExp(
   "i"
 );
 
-const SIDE_EFFECT_FUNCTIONS = /\b(pg_|lo_|dblink|query_to_)/i;
+export const SIDE_EFFECT_FUNCTIONS = /\b(pg_|lo_|dblink|query_to_)/i;
 
 export function validatePortalSql(sql: string): PortalSqlValidationResult {
   const cleaned = stripComments(sql);

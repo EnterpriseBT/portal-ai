@@ -23,3 +23,5 @@ export * from "./ai-model-roles.js";
 export * from "./bulk-actions.js";
 // #1349: currencies and built-in named units a number column can declare.
 export * from "./units.js";
+// #1370: every function portal SQL may call; the SQL allowlist derives from it.
+export * from "./function-library.js";

@@ -1,0 +1,724 @@
+/**
+ * #1370: every function portal SQL may call, and the source of everything
+ * that describes one. The API derives its SQL allowlist from this list, the
+ * `function_lookup` tool and Help's Functions tab render it, and the formula
+ * grammar (#1371) and editor (#1261) read it. Adding a function is an entry
+ * here, plus its migration when the platform installs it.
+ *
+ * Two kinds of entry:
+ * - A library entry (math, text, date, period, financial, statistical,
+ *   ratio, schedule, logic): the functions people write by their
+ *   spreadsheet names. Each carries its signature, unit rule, example and
+ *   when it returns NULL, and Help lists it.
+ * - A compact entry (`sql`, `spatial`): the rest of what Postgres and
+ *   PostGIS allow, by name and one line. Lookup finds them; Help doesn't
+ *   list them.
+ *
+ * Every name here is reserved: a custom formula or metric (#1372) can't take
+ * one (`isReservedFunctionName`).
+ */
+import { z } from "zod";
+
+export type FunctionFamily =
+  | "math"
+  | "text"
+  | "date"
+  | "period"
+  | "financial"
+  | "statistical"
+  | "ratio"
+  | "schedule"
+  | "logic"
+  | "sql"
+  | "spatial";
+
+/** The families Help lists, in display order. */
+export const LIBRARY_FAMILIES = [
+  "math",
+  "text",
+  "date",
+  "period",
+  "financial",
+  "statistical",
+  "ratio",
+  "schedule",
+  "logic",
+] as const satisfies readonly FunctionFamily[];
+
+export type LibraryFamily = (typeof LIBRARY_FAMILIES)[number];
+
+export type FunctionValueType =
+  | "number"
+  | "integer"
+  | "string"
+  | "boolean"
+  | "date"
+  | "datetime"
+  | "number[]"
+  | "date[]"
+  | "any";
+
+export interface FunctionParam {
+  name: string;
+  type: FunctionValueType;
+  description: string;
+  /** May be left out. Optional parameters follow the required ones. */
+  optional?: true;
+  /** The last parameter only: it repeats. */
+  variadic?: true;
+  /** The argument must be a string literal; today only a period-set key. */
+  literal?: "period_set_key";
+}
+
+export type FunctionUnitRule =
+  | { kind: "unitless" }
+  /** The unit of argument `arg` (1-based). */
+  | { kind: "same_as"; arg: number }
+  /** A rate: the numerator argument's unit over the denominator's. */
+  | { kind: "per"; numerator: number; denominator: number }
+  /** A built-in unit, by its `BUILTIN_UNITS` key. */
+  | { kind: "builtin"; key: string };
+
+export type FunctionKind = "scalar" | "aggregate" | "window" | "table";
+
+interface FunctionEntryBase {
+  /** Display name, upper case: "PMT", "PERIOD_OF". */
+  name: string;
+  /** What SQL calls, lower case. */
+  sqlName: string;
+  family: FunctionFamily;
+  /** "native": Postgres provides it. "platform": a #1370 migration installs it. */
+  implementation: "native" | "platform";
+  kind: FunctionKind;
+  /** One line. */
+  description: string;
+  /** Other ways people ask for it: "loan payment", "debt service coverage". */
+  aliases: readonly string[];
+  /** Its result changes with the clock (TODAY, NOW); #1377 refuses it in
+   *  stored computed columns. */
+  volatile: boolean;
+  /** The name the SQL parser reports when the grammar rewrites the call:
+   *  `trim(x)` arrives as `btrim`. */
+  parsedAs?: string;
+  /** SQL syntax rather than a function call (COALESCE): the parser never
+   *  reports it, so it isn't on the allowlist the gate checks names against. */
+  construct?: true;
+}
+
+export interface LibraryFunction extends FunctionEntryBase {
+  family: LibraryFamily;
+  params: readonly FunctionParam[];
+  minArity: number;
+  /** null: the last parameter repeats. */
+  maxArity: number | null;
+  returns:
+    | FunctionValueType
+    | { table: readonly { name: string; type: FunctionValueType }[] };
+  unit: FunctionUnitRule;
+  /** A runnable SQL expression or query. */
+  example: string;
+  /** When it returns NULL; null when it never does. */
+  nullWhen: string | null;
+}
+
+export interface CompactFunction extends FunctionEntryBase {
+  family: "sql" | "spatial";
+  implementation: "native";
+}
+
+export type FunctionEntry = LibraryFunction | CompactFunction;
+
+type LibraryInput = Omit<
+  LibraryFunction,
+  "minArity" | "maxArity" | "sqlName" | "aliases" | "volatile"
+> & { aliases?: readonly string[]; volatile?: boolean };
+
+/** A library entry, with its arity derived from its parameters. */
+function lib(input: LibraryInput): LibraryFunction {
+  const required = input.params.filter((p) => !p.optional).length;
+  const variadic = input.params.some((p) => p.variadic);
+  return {
+    ...input,
+    sqlName: input.name.toLowerCase(),
+    aliases: input.aliases ?? [],
+    volatile: input.volatile ?? false,
+    minArity: required,
+    maxArity: variadic ? null : input.params.length,
+  };
+}
+
+const p = (
+  name: string,
+  type: FunctionValueType,
+  description: string,
+  extra: Partial<Pick<FunctionParam, "optional" | "variadic" | "literal">> = {}
+): FunctionParam => ({ name, type, description, ...extra });
+
+// ── Library: functions Postgres already provides ─────────────────────────
+
+const NATIVE_LIBRARY: readonly LibraryFunction[] = [
+  lib({
+    name: "ROUND",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description:
+      "Rounds a number to a number of decimal places, halves away from zero.",
+    params: [
+      p("number", "number", "The number to round."),
+      p("digits", "integer", "Decimal places to keep; 0 when left out.", {
+        optional: true,
+      }),
+    ],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "ROUND(2.345, 2)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "CEILING",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description: "The smallest whole number at or above a number.",
+    aliases: ["round up"],
+    params: [p("number", "number", "The number to round up.")],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "CEILING(2.1)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "FLOOR",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description: "The largest whole number at or below a number.",
+    aliases: ["round down"],
+    params: [p("number", "number", "The number to round down.")],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "FLOOR(2.9)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "ABS",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description: "A number without its sign.",
+    aliases: ["absolute value"],
+    params: [p("number", "number", "The number.")],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "ABS(-4.5)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "MOD",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description:
+      "The remainder after dividing one number by another. Dividing by zero is an error.",
+    aliases: ["remainder", "modulo"],
+    params: [
+      p("number", "number", "The number to divide."),
+      p("divisor", "number", "The number to divide by."),
+    ],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "MOD(10, 3)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "POWER",
+    family: "math",
+    implementation: "native",
+    kind: "scalar",
+    description: "A number raised to a power.",
+    aliases: ["exponent"],
+    params: [
+      p("number", "number", "The base."),
+      p("power", "number", "The exponent."),
+    ],
+    returns: "number",
+    unit: { kind: "unitless" },
+    example: "POWER(1.05, 10)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "CONCAT",
+    family: "text",
+    implementation: "native",
+    kind: "scalar",
+    description: "Joins values into one text value, skipping NULLs.",
+    aliases: ["join text", "combine text"],
+    params: [p("value", "any", "A value to join.", { variadic: true })],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "CONCAT(first_name, ' ', last_name)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "LEFT",
+    family: "text",
+    implementation: "native",
+    kind: "scalar",
+    description: "The first characters of a text value.",
+    params: [
+      p("text", "string", "The text."),
+      p("count", "integer", "How many characters to keep."),
+    ],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "LEFT(postcode, 3)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "RIGHT",
+    family: "text",
+    implementation: "native",
+    kind: "scalar",
+    description: "The last characters of a text value.",
+    params: [
+      p("text", "string", "The text."),
+      p("count", "integer", "How many characters to keep."),
+    ],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "RIGHT(account_number, 4)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "UPPER",
+    family: "text",
+    implementation: "native",
+    kind: "scalar",
+    description: "A text value in upper case.",
+    aliases: ["uppercase", "capitals"],
+    params: [p("text", "string", "The text.")],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "UPPER(country_code)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "TRIM",
+    family: "text",
+    implementation: "native",
+    kind: "scalar",
+    description:
+      "Removes spaces (or the given characters) from both ends of a text value. Spaces inside are kept.",
+    aliases: ["strip spaces"],
+    parsedAs: "btrim",
+    params: [
+      p("text", "string", "The text."),
+      p("characters", "string", "Characters to remove instead of spaces.", {
+        optional: true,
+      }),
+    ],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "TRIM(name)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "COALESCE",
+    family: "logic",
+    implementation: "native",
+    kind: "scalar",
+    construct: true,
+    description: "The first of its values that isn't NULL.",
+    aliases: ["first non-empty", "default value", "if null"],
+    params: [
+      p("value", "any", "A value to try, in order.", { variadic: true }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 1 },
+    example: "COALESCE(discount, 0)",
+    nullWhen: "Every value is NULL.",
+  }),
+  lib({
+    name: "NOW",
+    family: "date",
+    implementation: "native",
+    kind: "scalar",
+    volatile: true,
+    description: "The current date and time, in the organization's time zone.",
+    aliases: ["current time"],
+    params: [],
+    returns: "datetime",
+    unit: { kind: "unitless" },
+    example: "NOW()",
+    nullWhen: null,
+  }),
+];
+
+// ── Compact: the rest of what SQL may call ───────────────────────────────
+// Format per line: sqlName|kind|description. A leading `!` marks a volatile
+// function.
+
+const SQL_COMPACT = `
+count|aggregate|Number of rows, or of non-null values.
+sum|aggregate|Total of the values.
+avg|aggregate|Mean of the values.
+min|aggregate|Smallest value.
+max|aggregate|Largest value.
+stddev|aggregate|Sample standard deviation.
+stddev_samp|aggregate|Sample standard deviation.
+stddev_pop|aggregate|Population standard deviation.
+variance|aggregate|Sample variance.
+var_samp|aggregate|Sample variance.
+var_pop|aggregate|Population variance.
+mode|aggregate|Most frequent value (WITHIN GROUP (ORDER BY …)).
+percentile_cont|aggregate|Interpolated percentile (WITHIN GROUP (ORDER BY …)).
+percentile_disc|aggregate|Percentile that is an actual value (WITHIN GROUP (ORDER BY …)).
+corr|aggregate|Correlation coefficient of two columns.
+covar_samp|aggregate|Sample covariance.
+covar_pop|aggregate|Population covariance.
+regr_slope|aggregate|Least-squares slope of y on x.
+regr_intercept|aggregate|Least-squares intercept of y on x.
+regr_r2|aggregate|R-squared of the least-squares fit.
+regr_count|aggregate|Number of rows where both values are non-null.
+regr_avgx|aggregate|Mean of x over rows where both are non-null.
+regr_avgy|aggregate|Mean of y over rows where both are non-null.
+regr_sxx|aggregate|Sum of squares of x deviations.
+regr_syy|aggregate|Sum of squares of y deviations.
+regr_sxy|aggregate|Sum of products of x and y deviations.
+array_agg|aggregate|Collects values into an array.
+string_agg|aggregate|Joins text values with a separator.
+json_agg|aggregate|Collects values into a JSON array.
+jsonb_agg|aggregate|Collects values into a JSONB array.
+json_object_agg|aggregate|Collects key/value pairs into a JSON object.
+jsonb_object_agg|aggregate|Collects key/value pairs into a JSONB object.
+bool_and|aggregate|True when every value is true.
+bool_or|aggregate|True when any value is true.
+every|aggregate|True when every value is true.
+ceil|scalar|Smallest whole number at or above a number (same as CEILING).
+trunc|scalar|Drops the decimal part, or truncates to a number of places.
+sqrt|scalar|Square root.
+cbrt|scalar|Cube root.
+exp|scalar|e raised to a power.
+ln|scalar|Natural logarithm.
+log|scalar|Base-10 logarithm, or logarithm to a given base.
+log10|scalar|Base-10 logarithm.
+sign|scalar|-1, 0 or 1 by the sign of a number.
+greatest|scalar|Largest of its arguments.
+least|scalar|Smallest of its arguments.
+width_bucket|scalar|Which of n equal-width buckets a value falls in.
+!random|scalar|Random number between 0 and 1.
+pi|scalar|The constant pi.
+degrees|scalar|Radians to degrees.
+radians|scalar|Degrees to radians.
+sin|scalar|Sine.
+cos|scalar|Cosine.
+tan|scalar|Tangent.
+asin|scalar|Arcsine.
+acos|scalar|Arccosine.
+atan|scalar|Arctangent.
+atan2|scalar|Arctangent of y/x.
+lower|scalar|Text in lower case.
+initcap|scalar|Text with each word capitalized.
+length|scalar|Number of characters.
+char_length|scalar|Number of characters.
+substring|scalar|Part of a text value.
+substr|scalar|Part of a text value, by start and length.
+btrim|scalar|Removes characters from both ends of a text value.
+ltrim|scalar|Removes characters from the start of a text value.
+rtrim|scalar|Removes characters from the end of a text value.
+lpad|scalar|Pads text on the left to a length.
+rpad|scalar|Pads text on the right to a length.
+replace|scalar|Replaces every occurrence of one text with another.
+translate|scalar|Replaces characters one-for-one.
+concat_ws|scalar|Joins values with a separator, skipping NULLs.
+split_part|scalar|The nth field of text split on a delimiter.
+position|scalar|Where one text first appears in another.
+strpos|scalar|Where one text first appears in another.
+starts_with|scalar|True when text starts with a prefix.
+regexp_replace|scalar|Replaces regular-expression matches.
+regexp_match|scalar|The first regular-expression match.
+regexp_matches|table|Every regular-expression match, one row each.
+regexp_split_to_array|scalar|Splits text on a regular expression.
+format|scalar|Formats values into a template.
+to_char|scalar|Formats a number or date as text.
+md5|scalar|MD5 hash of text.
+reverse|scalar|Text reversed.
+repeat|scalar|Text repeated n times.
+overlay|scalar|Replaces part of a text value.
+similar_to_escape|scalar|Converts a SIMILAR TO pattern (internal to SIMILAR TO).
+normalize|scalar|Unicode-normalizes text.
+is_normalized|scalar|True when text is Unicode-normalized.
+date_trunc|scalar|Truncates a date or time to a unit (month, quarter, year).
+date_part|scalar|A field of a date or time (year, month, day).
+extract|scalar|A field of a date or time (EXTRACT(year FROM …)).
+age|scalar|The interval between two timestamps.
+to_timestamp|scalar|Parses text, or epoch seconds, into a timestamp.
+to_date|scalar|Parses text into a date.
+make_date|scalar|A date from year, month and day.
+make_timestamp|scalar|A timestamp from its parts.
+make_interval|scalar|An interval from its parts.
+justify_interval|scalar|Normalizes an interval's days and months.
+timezone|scalar|Converts a time to a time zone (AT TIME ZONE).
+row_number|window|Row number within the window.
+rank|window|Rank with gaps for ties.
+dense_rank|window|Rank without gaps.
+percent_rank|window|Relative rank from 0 to 1.
+cume_dist|window|Cumulative distribution.
+ntile|window|Bucket number when the window is split into n groups.
+lag|window|Value from an earlier row.
+lead|window|Value from a later row.
+first_value|window|First value in the window frame.
+last_value|window|Last value in the window frame.
+nth_value|window|Nth value in the window frame.
+json_build_object|scalar|Builds a JSON object from key/value pairs.
+jsonb_build_object|scalar|Builds a JSONB object from key/value pairs.
+json_build_array|scalar|Builds a JSON array.
+jsonb_build_array|scalar|Builds a JSONB array.
+to_json|scalar|A value as JSON.
+to_jsonb|scalar|A value as JSONB.
+row_to_json|scalar|A row as a JSON object.
+json_extract_path_text|scalar|Text at a path in JSON.
+jsonb_extract_path_text|scalar|Text at a path in JSONB.
+jsonb_array_length|scalar|Length of a JSONB array.
+json_array_length|scalar|Length of a JSON array.
+jsonb_typeof|scalar|Type of a JSONB value.
+json_typeof|scalar|Type of a JSON value.
+jsonb_array_elements|table|A JSONB array's elements, one row each.
+jsonb_array_elements_text|table|A JSONB array's elements as text, one row each.
+json_array_elements|table|A JSON array's elements, one row each.
+jsonb_each|table|A JSONB object's key/value pairs, one row each.
+jsonb_object_keys|table|A JSONB object's keys, one row each.
+array_length|scalar|Length of an array.
+cardinality|scalar|Number of elements in an array.
+unnest|table|An array's elements, one row each.
+array_to_string|scalar|Joins array elements into text.
+string_to_array|scalar|Splits text into an array.
+generate_series|table|A series of numbers or timestamps, one row each.
+num_nulls|scalar|How many arguments are NULL.
+num_nonnulls|scalar|How many arguments aren't NULL.
+!gen_random_uuid|scalar|A random UUID.
+`;
+
+const SPATIAL_COMPACT = `
+st_point|scalar|A point from x and y.
+st_makepoint|scalar|A point from coordinates.
+st_makepointm|scalar|A point with a measure.
+st_makeline|scalar|A line from points.
+st_makepolygon|scalar|A polygon from a closed line.
+st_polygon|scalar|A polygon from a line and an SRID.
+st_makeenvelope|scalar|A rectangle from min/max coordinates.
+st_tileenvelope|scalar|The bounds of a map tile.
+st_collect|scalar|Collects geometries into one.
+st_geomfromtext|scalar|A geometry from WKT.
+st_geomfromewkt|scalar|A geometry from EWKT.
+st_geomfromwkb|scalar|A geometry from WKB.
+st_geomfromewkb|scalar|A geometry from EWKB.
+st_geomfromgeojson|scalar|A geometry from GeoJSON.
+st_geogfromtext|scalar|A geography from WKT.
+st_geographyfromtext|scalar|A geography from WKT.
+st_geogfromwkb|scalar|A geography from WKB.
+st_pointfromgeohash|scalar|A point from a geohash.
+st_linefromtext|scalar|A line from WKT.
+st_polygonfromtext|scalar|A polygon from WKT.
+st_asgeojson|scalar|A geometry as GeoJSON.
+st_astext|scalar|A geometry as WKT.
+st_asewkt|scalar|A geometry as EWKT.
+st_asbinary|scalar|A geometry as WKB.
+st_asewkb|scalar|A geometry as EWKB.
+st_askml|scalar|A geometry as KML.
+st_asgml|scalar|A geometry as GML.
+st_assvg|scalar|A geometry as SVG path data.
+st_asmvt|aggregate|Rows as a Mapbox vector tile.
+st_asmvtgeom|scalar|A geometry in tile coordinates.
+st_geohash|scalar|A geometry's geohash.
+st_x|scalar|A point's X.
+st_y|scalar|A point's Y.
+st_z|scalar|A point's Z.
+st_m|scalar|A point's M.
+st_xmin|scalar|Minimum X of a bounding box.
+st_xmax|scalar|Maximum X of a bounding box.
+st_ymin|scalar|Minimum Y of a bounding box.
+st_ymax|scalar|Maximum Y of a bounding box.
+st_srid|scalar|A geometry's SRID.
+st_geometrytype|scalar|A geometry's type.
+st_dimension|scalar|A geometry's topological dimension.
+st_ndims|scalar|A geometry's coordinate dimensions.
+st_npoints|scalar|Number of points in a geometry.
+st_numpoints|scalar|Number of points in a line.
+st_numgeometries|scalar|Number of parts in a collection.
+st_geometryn|scalar|The nth part of a collection.
+st_pointn|scalar|The nth point of a line.
+st_startpoint|scalar|A line's first point.
+st_endpoint|scalar|A line's last point.
+st_exteriorring|scalar|A polygon's outer ring.
+st_interiorringn|scalar|A polygon's nth inner ring.
+st_numinteriorrings|scalar|Number of inner rings.
+st_envelope|scalar|A geometry's bounding box.
+st_boundary|scalar|A geometry's boundary.
+st_isempty|scalar|True for an empty geometry.
+st_issimple|scalar|True when a geometry doesn't self-intersect.
+st_isclosed|scalar|True when a line's ends meet.
+st_isring|scalar|True for a closed, simple line.
+st_isvalid|scalar|True for a valid geometry.
+st_isvalidreason|scalar|Why a geometry is invalid.
+st_intersects|scalar|True when geometries share any space.
+st_contains|scalar|True when A contains B.
+st_within|scalar|True when A is within B.
+st_covers|scalar|True when no point of B is outside A.
+st_coveredby|scalar|True when no point of A is outside B.
+st_crosses|scalar|True when geometries cross.
+st_disjoint|scalar|True when geometries share no space.
+st_equals|scalar|True when geometries are spatially equal.
+st_overlaps|scalar|True when geometries overlap.
+st_touches|scalar|True when geometries touch only at boundaries.
+st_dwithin|scalar|True when geometries are within a distance.
+st_dfullywithin|scalar|True when geometries are fully within a distance.
+st_relate|scalar|The DE-9IM relation, or a test against a pattern.
+st_containsproperly|scalar|True when B is inside A's interior.
+st_area|scalar|Area.
+st_length|scalar|Length.
+st_length2d|scalar|2D length.
+st_perimeter|scalar|Perimeter.
+st_distance|scalar|Distance between geometries.
+st_distancesphere|scalar|Distance on a sphere, in metres.
+st_distancespheroid|scalar|Distance on a spheroid, in metres.
+st_maxdistance|scalar|Largest distance between geometries.
+st_hausdorffdistance|scalar|Hausdorff distance.
+st_azimuth|scalar|Bearing from one point to another.
+st_closestpoint|scalar|The point on A closest to B.
+st_shortestline|scalar|The shortest line between geometries.
+st_setsrid|scalar|Sets a geometry's SRID.
+st_transform|scalar|Reprojects a geometry.
+st_buffer|scalar|A geometry grown by a distance.
+st_expand|scalar|A bounding box grown by a distance.
+st_centroid|scalar|A geometry's centre of mass.
+st_pointonsurface|scalar|A point guaranteed inside a geometry.
+st_convexhull|scalar|Convex hull.
+st_concavehull|scalar|Concave hull.
+st_intersection|scalar|The shared part of geometries.
+st_union|scalar|Merges geometries (also an aggregate).
+st_unaryunion|scalar|Merges a collection's parts.
+st_difference|scalar|A minus B.
+st_symdifference|scalar|The parts of A and B that don't overlap.
+st_simplify|scalar|Simplified geometry (Douglas-Peucker).
+st_simplifypreservetopology|scalar|Simplified geometry that stays valid.
+st_simplifyvw|scalar|Simplified geometry (Visvalingam-Whyatt).
+st_snaptogrid|scalar|Coordinates snapped to a grid.
+st_snap|scalar|Snaps A's vertices to B.
+st_makevalid|scalar|Repairs an invalid geometry.
+st_multi|scalar|A geometry as a multi-geometry.
+st_collectionextract|scalar|The parts of one type from a collection.
+st_force2d|scalar|Drops Z and M.
+st_flipcoordinates|scalar|Swaps X and Y.
+st_reverse|scalar|Reverses vertex order.
+st_segmentize|scalar|Adds vertices so no segment exceeds a length.
+st_subdivide|table|Splits a geometry into parts, one row each.
+st_split|scalar|Splits a geometry by a blade.
+st_linemerge|scalar|Joins line parts.
+st_linesubstring|scalar|Part of a line by fractions.
+st_lineinterpolatepoint|scalar|The point at a fraction along a line.
+st_linelocatepoint|scalar|Where along a line a point is, as a fraction.
+st_dump|table|A collection's parts, one row each.
+st_dumppoints|table|A geometry's points, one row each.
+st_dumprings|table|A polygon's rings, one row each.
+st_minimumboundingcircle|scalar|Smallest enclosing circle.
+st_orientedenvelope|scalar|Smallest enclosing rotated rectangle.
+st_voronoipolygons|scalar|Voronoi polygons of points.
+st_delaunaytriangles|scalar|Delaunay triangulation.
+st_hexagongrid|table|Hexagons covering bounds, one row each.
+st_squaregrid|table|Squares covering bounds, one row each.
+!st_generatepoints|scalar|Random points inside a polygon.
+st_scale|scalar|Scales a geometry.
+st_translate|scalar|Moves a geometry.
+st_rotate|scalar|Rotates a geometry.
+st_affine|scalar|Applies an affine transform.
+st_extent|aggregate|Bounding box of the rows' geometries.
+st_memunion|aggregate|Union of the rows' geometries, using less memory.
+st_clusterdbscan|window|DBSCAN cluster number for each row.
+st_clusterkmeans|window|K-means cluster number for each row.
+st_clusterintersecting|aggregate|Groups intersecting geometries.
+st_clusterwithin|aggregate|Groups geometries within a distance.
+`;
+
+const KINDS: ReadonlySet<string> = new Set([
+  "scalar",
+  "aggregate",
+  "window",
+  "table",
+]);
+
+function compact(
+  table: string,
+  family: "sql" | "spatial"
+): readonly CompactFunction[] {
+  return table
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [rawName, kind, description] = line.split("|");
+      const volatile = rawName.startsWith("!");
+      const sqlName = volatile ? rawName.slice(1) : rawName;
+      if (!KINDS.has(kind) || !description) {
+        throw new Error(`function-library: malformed compact entry "${line}"`);
+      }
+      return {
+        name: sqlName.toUpperCase(),
+        sqlName,
+        family,
+        implementation: "native",
+        kind: kind as FunctionKind,
+        description,
+        aliases: [],
+        volatile,
+      };
+    });
+}
+
+const LIBRARY_SQL_NAMES = new Set(NATIVE_LIBRARY.map((f) => f.sqlName));
+
+export const FUNCTION_LIBRARY: readonly FunctionEntry[] = Object.freeze([
+  ...NATIVE_LIBRARY,
+  // A name the library documents in full isn't repeated as a compact entry.
+  ...compact(SQL_COMPACT, "sql").filter(
+    (f) => !LIBRARY_SQL_NAMES.has(f.sqlName)
+  ),
+  ...compact(SPATIAL_COMPACT, "spatial"),
+]);
+
+const BY_SQL_NAME = new Map(FUNCTION_LIBRARY.map((f) => [f.sqlName, f]));
+
+/** The entry SQL calls by this name, case-insensitive. */
+export function findFunction(sqlName: string): FunctionEntry | undefined {
+  return BY_SQL_NAME.get(sqlName.toLowerCase());
+}
+
+export function isLibraryFunction(e: FunctionEntry): e is LibraryFunction {
+  return e.family !== "sql" && e.family !== "spatial";
+}
+
+/** `PMT(rate, nper, pv, [fv], [type])`; a repeating last parameter reads
+ *  `CONCAT(value, …)`, an optional one `[value, …]`. */
+export function functionSignature(e: LibraryFunction): string {
+  const parts = e.params.map((param) => {
+    const name = param.variadic ? `${param.name}, …` : param.name;
+    return param.optional ? `[${name}]` : name;
+  });
+  return `${e.name}(${parts.join(", ")})`;
+}
+
+/** Whether a custom formula or metric may not take this name (#1372): it is
+ *  a built-in function's name, in any case. */
+export function isReservedFunctionName(name: string): boolean {
+  const lowered = name.toLowerCase();
+  return (
+    BY_SQL_NAME.has(lowered) ||
+    FUNCTION_LIBRARY.some((f) => f.parsedAs === lowered)
+  );
+}
+
+export const FunctionNameSchema = z
+  .string()
+  .refine((name) => findFunction(name) !== undefined, {
+    message: "Expected a function in the function library",
+  });

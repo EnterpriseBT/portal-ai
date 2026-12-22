@@ -121,7 +121,11 @@ interface FunctionEntryBase {
   family: FunctionFamily;
   /** "native": Postgres provides it. "platform": a 0162–0165 migration installs it. */
   implementation: "native" | "platform";
-  kind: "scalar" | "aggregate" | "table";
+  kind: "scalar" | "aggregate" | "window" | "table";
+  /** The name the parser reports when the grammar rewrites a call: trim(x) → "btrim". */
+  parsedAs?: string;
+  /** SQL syntax the parser never reports as a call (COALESCE); kept off the allowlist. */
+  construct?: true;
   description: string;          // one line
   aliases: readonly string[];   // "loan payment", "debt service coverage"
   volatile: boolean;            // TODAY, NOW: #1377 reads this
@@ -154,6 +158,8 @@ export const FunctionNameSchema: z.ZodType<string>;  // refine: findFunction(x) 
 export function isReservedFunctionName(name: string): boolean;  // any entry's name or sqlName, case-insensitive (rule 4)
 export const LIBRARY_FAMILIES: readonly FunctionFamily[]; // display order for Help
 ```
+
+Slice 1 found two parser facts that need these fields. `trim(x)` reaches the gate as `btrim`, and COALESCE, GREATEST, LEAST and NULLIF are expressions, not calls. The arity check (§4) looks an entry up by `parsedAs ?? sqlName` and skips constructs.
 
 **Invariants (guard test):**
 - Names are unique.
