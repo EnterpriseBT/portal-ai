@@ -14,12 +14,17 @@ import {
 } from "@portalai/core/registries";
 
 import { db } from "../../../db/client.js";
-import { applyPlatformSqlScope } from "../../../utils/platform-sql-scope.util.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../../../utils/platform-sql-scope.util.js";
 import { unwrapPgError } from "../../../utils/pg-error.util.js";
 import { functionTypeError } from "../../../services/portal-sql-parse.util.js";
 import { FINANCIAL_REFERENCES } from "./fixtures/financial-reference.js";
 
 const READER = "portalai_sql_reader";
+/** No org's data: the period view is built for an org with no sets. */
+const ORG_ID = "org-platform-functions";
 const ROLLBACK = Symbol("rollback");
 
 type Row = Record<string, unknown>;
@@ -35,7 +40,8 @@ async function query(
       if (opts.timeZone) {
         await tx.execute(sql.raw(`SET LOCAL TIME ZONE '${opts.timeZone}'`));
       }
-      await applyPlatformSqlScope(tx);
+      await applyPlatformSqlScope(tx, ORG_ID);
+      await tx.execute(sql.raw(`GRANT SELECT ON ${PERIOD_VIEW} TO ${READER}`));
       await tx.execute(sql.raw(`SET LOCAL ROLE ${READER}`));
       rows = (await tx.execute(sql.raw(text))) as unknown as Row[];
       throw ROLLBACK;

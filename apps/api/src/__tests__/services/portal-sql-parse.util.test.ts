@@ -13,6 +13,8 @@ import {
   isColumnComparison,
   parsePortalSqlExpression,
   functionTypeError,
+  collectPeriodSetKeys,
+  periodSetError,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -412,5 +414,42 @@ describe("functionTypeError (#1370)", () => {
     [undefined, "function margin(text) does not exist"],
   ])("leaves %s %s alone", (code, message) => {
     expect(functionTypeError(code, message)).toBeNull();
+  });
+});
+
+describe("collectPeriodSetKeys (#1370)", () => {
+  it("collects each distinct literal key passed to a period function", () => {
+    expect(
+      collectPeriodSetKeys(
+        parsePortalSql(
+          `SELECT period_of(d, 'fiscal_quarter'), period_start(d, 'goal', 1),
+                  period_end(d, 'fiscal_quarter'), upper('not_a_key')
+           FROM t WHERE period_of(d, 'calendar_month') = 'Jan 2027'`
+        )
+      ).sort()
+    ).toEqual(["calendar_month", "fiscal_quarter", "goal"]);
+  });
+
+  it("is empty without period functions", () => {
+    expect(
+      collectPeriodSetKeys(parsePortalSql("SELECT 'goal' FROM t"))
+    ).toEqual([]);
+  });
+});
+
+describe("periodSetError (#1370)", () => {
+  it("translates the period functions' unknown key", () => {
+    const e = periodSetError(
+      "22023",
+      "unknown period set: 'campaign'. Known: calendar_month, fiscal_year"
+    );
+    expect(e?.message).toBe(
+      "unknown period set: 'campaign'. Known: calendar_month, fiscal_year"
+    );
+    expect(e?.details).toEqual({ reason: "unknown_period_set" });
+  });
+
+  it("leaves any other 22023 alone", () => {
+    expect(periodSetError("22023", "invalid parameter")).toBeNull();
   });
 });

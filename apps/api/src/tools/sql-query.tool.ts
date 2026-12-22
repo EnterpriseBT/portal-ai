@@ -43,6 +43,7 @@ import {
 const LOOKUP_REASONS = new Set([
   "unknown_function",
   "wrong_arity",
+  "non_literal_argument",
   WRONG_ARGUMENT_TYPES,
 ]);
 
@@ -97,7 +98,8 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
     CAPPED_RESULT_RULE +
     " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't." +
     " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`)." +
-    ` Besides PostgreSQL's own, these functions work by name: ${PLATFORM_FUNCTION_LINES.join("; ")}. Call \`${FUNCTION_LOOKUP_TOOL}\` for a function's arguments, an example and when it returns NULL.`;
+    ` Besides PostgreSQL's own, these functions work by name: ${PLATFORM_FUNCTION_LINES.join("; ")}. Call \`${FUNCTION_LOOKUP_TOOL}\` for a function's arguments, an example and when it returns NULL.` +
+    " A period function takes its set key quoted, from the org's calendar: `PERIOD_OF(closed_on, 'fiscal_quarter')`.";
 
   get schema() {
     return InputSchema;

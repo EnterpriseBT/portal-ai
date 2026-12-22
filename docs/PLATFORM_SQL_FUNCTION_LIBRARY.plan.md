@@ -440,6 +440,7 @@ The aggregates must hold up on large datasets, not only the 10k-group IRR that s
   - MEDIAN and PERCENTILE vs `percentile_cont … WITHIN GROUP`;
   - STDEV and VAR vs `stddev_samp` / `var_samp`;
   - NPV, IRR, XNPV, XIRR and EMA on their own.
+  - PERIOD_OF over a stored set and a built-in one, per row (slice 7: one indexed lookup per call for a stored set, date arithmetic for a built-in).
 
   Each runs at 1M and 10M rows in one group, and at 10M rows over 100k groups (hash aggregation, which spills to disk under `work_mem`).
 - Edit, only where the numbers call for it: a migration (`0168_platform-aggregates-parallel`, `CREATE OR REPLACE AGGREGATE`) with a `COMBINEFUNC` and `PARALLEL = SAFE` for the order-independent aggregates:

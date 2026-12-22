@@ -1542,9 +1542,81 @@ function compact(
     });
 }
 
+// ── Library: periods (#1370) ─────────────────────────────────────────────
+
+const periodParams = [
+  p("date", "date", "The date (a timestamp counts as its date)."),
+  p(
+    "set_key",
+    "string",
+    "The period set, quoted: 'fiscal_quarter', 'calendar_month', 'fiscal_year'.",
+    { literal: "period_set_key" }
+  ),
+  p(
+    "offset",
+    "integer",
+    "Periods later (or earlier, when negative) than the one holding the date; 0 when left out.",
+    { optional: true }
+  ),
+] as const;
+
+const PERIOD_LIBRARY: readonly LibraryFunction[] = [
+  lib({
+    name: "PERIOD_OF",
+    family: "period",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The name of the period a date falls in, from the organization's calendar: '2027 Q1', 'FY27 P3', 'Spring launch'.",
+    aliases: [
+      "fiscal quarter of a date",
+      "which period",
+      "period name",
+      "fiscal month",
+    ],
+    params: periodParams,
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "PERIOD_OF(closed_on, 'fiscal_quarter')",
+    nullWhen:
+      "the date falls in a gap between the set's periods, or outside the years it covers.",
+  }),
+  lib({
+    name: "PERIOD_START",
+    family: "period",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The first day of the period a date falls in, from the organization's calendar.",
+    aliases: ["start of the fiscal quarter", "period start date"],
+    params: periodParams,
+    returns: "date",
+    unit: { kind: "unitless" },
+    example: "PERIOD_START(closed_on, 'fiscal_year')",
+    nullWhen:
+      "the date falls in a gap between the set's periods, or outside the years it covers.",
+  }),
+  lib({
+    name: "PERIOD_END",
+    family: "period",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The last day (inclusive) of the period a date falls in, from the organization's calendar.",
+    aliases: ["end of the fiscal quarter", "period end date"],
+    params: periodParams,
+    returns: "date",
+    unit: { kind: "unitless" },
+    example: "PERIOD_END(closed_on, 'fiscal_quarter', -1)",
+    nullWhen:
+      "the date falls in a gap between the set's periods, or outside the years it covers.",
+  }),
+];
+
 const LIBRARY = [
   ...NATIVE_LIBRARY,
   ...PLATFORM_LIBRARY,
+  ...PERIOD_LIBRARY,
   ...FINANCIAL_LIBRARY,
   ...AGGREGATE_LIBRARY,
 ];

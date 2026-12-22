@@ -500,3 +500,30 @@ describe("validatePortalSql: REPLACE as a function (#1370)", () => {
     expectForbidden(sql, "reserved verb");
   });
 });
+
+describe("validatePortalSql: period-set keys (#1370)", () => {
+  it.each([
+    "SELECT period_of(closed_on, 'fiscal_quarter') FROM deals",
+    "SELECT period_start(closed_on, 'fiscal_year', -1) FROM deals",
+  ])("passes a quoted key: %s", (sql) => {
+    expect(() => validatePortalSql(sql)).not.toThrow();
+  });
+
+  it.each([
+    "SELECT period_of(closed_on, set_key) FROM deals",
+    "SELECT period_of(closed_on, 'fiscal_' || 'quarter') FROM deals",
+    "SELECT period_end(closed_on, lower('FISCAL_QUARTER')) FROM deals",
+    "SELECT period_of(closed_on, NULL) FROM deals",
+  ])("refuses any other key: %s", (sql) => {
+    let refusal: { message?: string; details?: unknown } | undefined;
+    try {
+      validatePortalSql(sql);
+    } catch (err) {
+      refusal = err as typeof refusal;
+    }
+    expect(refusal?.message).toMatch(
+      /^PERIOD_(OF|END)'s set key must be a quoted set key such as 'fiscal_quarter', not a column or expression\.$/
+    );
+    expect(refusal?.details).toMatchObject({ reason: "non_literal_argument" });
+  });
+});

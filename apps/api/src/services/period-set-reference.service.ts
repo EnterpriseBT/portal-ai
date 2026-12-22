@@ -24,6 +24,7 @@ import { DbService } from "./db.service.js";
 import { ObjectAccessService, type OwnedRow } from "./object-access.service.js";
 import type { PermissionSet } from "./permission-set.js";
 import { lockPeriodSets } from "../utils/period-set-lock.util.js";
+import { unknownPeriodSetError } from "./portal-sql-parse.util.js";
 
 const repos = () => DbService.repository;
 
@@ -68,6 +69,37 @@ export class PeriodSetReferenceService {
       tx
     );
     return { unknownKeys: keys.filter((k) => !found.has(k)) };
+  }
+
+  /**
+   * #1370: registers the period sets a pin's or curated view's SQL names
+   * (`collectPeriodSetKeys`), in the write's transaction. A key the org
+   * doesn't have refuses the write (400 `unknown_period_set`, naming the
+   * keys it does have), so the caller's transaction rolls back with it.
+   */
+  static async registerSql(
+    organizationId: string,
+    referrerType: "pin" | "curated_view",
+    referrerId: string,
+    setKeys: string[],
+    tx: DbClient
+  ): Promise<void> {
+    const { unknownKeys } = await this.replaceForReferrer(
+      organizationId,
+      referrerType,
+      referrerId,
+      setKeys,
+      tx
+    );
+    if (unknownKeys.length === 0) return;
+    const stored = await (tx as typeof db)
+      .select({ key: periodSets.key })
+      .from(periodSets)
+      .where(eq(periodSets.organizationId, organizationId));
+    throw unknownPeriodSetError(unknownKeys, [
+      ...RESERVED_PERIOD_SET_KEYS,
+      ...stored.map((r) => r.key),
+    ]);
   }
 
   /** Forgets everything a referrer used (it was deleted). */

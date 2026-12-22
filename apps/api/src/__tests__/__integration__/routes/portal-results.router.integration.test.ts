@@ -7,6 +7,7 @@ import {
   afterEach,
 } from "@jest/globals";
 import request from "supertest";
+import { eq } from "drizzle-orm";
 import { Request, Response, NextFunction } from "express";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -18,6 +19,7 @@ import {
   seedUserAndOrg,
   teardownOrg,
 } from "../utils/application.util.js";
+import { PeriodSetService } from "../../../services/period-set.service.js";
 
 const AUTH0_ID = "auth0|portal-results-router-test";
 
@@ -555,6 +557,92 @@ describe("Portal Results Router", () => {
         rows: [{ x: 1 }],
         numberColumns: { x: { unit: null, scale: null } },
       });
+    });
+  });
+
+  // #1370: a pin registers the period sets its SQL names when it's saved,
+  // in the pin's own transaction, and frees them when it's deleted.
+  describe("period sets a pin uses (#1370)", () => {
+    const pinD3 = async (sqlText: string) => {
+      const { organizationId, userId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const set = await PeriodSetService.create(organizationId, userId, {
+        key: "goal_window",
+        name: "Goal window",
+        definition: {
+          kind: "listed",
+          periods: [
+            { name: "Spring goal", start: "2025-03-15", end: "2025-09-14" },
+          ],
+        },
+      });
+      const station = createStation(organizationId);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(stations)
+        .values(station as never);
+      const portal = createPortal(organizationId, station.id);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(portals)
+        .values(portal as never);
+      await (db as ReturnType<typeof drizzle>).insert(portalMessages).values(
+        createPortalMessage(organizationId, portal.id, "assistant", [
+          { type: "text", content: "Here is the chart." },
+          {
+            type: "d3",
+            content: {
+              program: "api.svg.append('g');",
+              rows: [{ x: 1 }],
+              pipeline: {
+                sql: sqlText,
+                stationId: station.id,
+                organizationId,
+              },
+            },
+          },
+        ]) as never
+      );
+      const res = await request(app)
+        .post("/api/portal-results")
+        .send({ portalId: portal.id, blockIndex: 1, name: "By goal" });
+      return { res, setId: set.periodSet.id, portalId: portal.id };
+    };
+
+    const referrers = async (setId: string) =>
+      (
+        await (db as ReturnType<typeof drizzle>)
+          .select()
+          .from(schema.periodSetReferences)
+          .where(eq(schema.periodSetReferences.periodSetId, setId))
+      ).map((r) => r.referrerId);
+
+    it("registers the sets on pin, and frees them on delete", async () => {
+      const { res, setId } = await pinD3(
+        "SELECT period_of(DATE '2025-06-01', 'goal_window') AS x"
+      );
+      expect(res.status).toBe(201);
+      const pinId = res.body.payload.portalResult.id as string;
+      expect(await referrers(setId)).toEqual([pinId]);
+
+      await request(app).delete(`/api/portal-results/${pinId}`).expect(200);
+      expect(await referrers(setId)).toEqual([]);
+    });
+
+    it("refuses a pin naming a set the org doesn't have, leaving no pin", async () => {
+      const { res, portalId } = await pinD3(
+        "SELECT period_of(DATE '2025-06-01', 'campaign') AS x"
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe(
+        "unknown period set: 'campaign'. Known: calendar_month, calendar_quarter, calendar_year, fiscal_year, goal_window"
+      );
+      expect(res.body.details).toEqual({ reason: "unknown_period_set" });
+      const pins = await (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(portalResults)
+        .where(eq(portalResults.portalId, portalId));
+      expect(pins).toEqual([]);
     });
   });
 

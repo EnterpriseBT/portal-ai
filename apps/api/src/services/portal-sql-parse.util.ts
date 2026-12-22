@@ -433,7 +433,90 @@ export function assertFunctionCallsAllowed(parsed: ParsedPortalSql): void {
         { reason: "wrong_arity", function: entry.name, signature }
       );
     }
+    entry?.params.forEach((param, i) => {
+      if (!param.literal || i >= call.argCount) return;
+      if (call.stringLiterals.has(i)) return;
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `${entry.name}'s ${LITERAL_WORDING[param.literal]}, not a column or expression.`,
+        {
+          reason: "non_literal_argument",
+          function: entry.name,
+          signature: functionSignature(entry),
+        }
+      );
+    });
   }
+}
+
+/** #1370: what a `literal` parameter must be, as a refusal says it. */
+const LITERAL_WORDING: Record<
+  NonNullable<LibraryFunction["params"][number]["literal"]>,
+  string
+> = {
+  period_set_key: "set key must be a quoted set key such as 'fiscal_quarter'",
+};
+
+/**
+ * #1370: the distinct period-set keys a statement passes to the period
+ * functions, so a pin or view saved with it registers the sets it uses.
+ * Only literal keys exist: the gate refuses any other argument there.
+ */
+export function collectPeriodSetKeys(parsed: ParsedPortalSql): string[] {
+  const keys = new Set<string>();
+  for (const call of parsed.calls) {
+    const entry = LIBRARY_BY_PARSED_NAME.get(call.name);
+    entry?.params.forEach((param, i) => {
+      const key = call.stringLiterals.get(i);
+      if (param.literal === "period_set_key" && key !== undefined) {
+        keys.add(key);
+      }
+    });
+  }
+  return [...keys];
+}
+
+/** #1370: the period-set keys a curated view's SQL filter names. The filter
+ *  is a WHERE predicate, checked as one before it's stored. */
+export function periodSetKeysOfFilter(filterSql: string | null): string[] {
+  return filterSql
+    ? collectPeriodSetKeys(parsePortalSqlExpression(filterSql, "where"))
+    : [];
+}
+
+/** #1370: `details.reason` for a period-set key the org doesn't have. */
+export const UNKNOWN_PERIOD_SET = "unknown_period_set";
+
+/** #1370: the refusal for set keys the org doesn't have, on save, worded
+ *  like the period functions' own (`periodSetError`). */
+export function unknownPeriodSetError(
+  keys: readonly string[],
+  known: readonly string[]
+): ApiError {
+  return new ApiError(
+    400,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    `unknown period set: ${keys.map((k) => `'${k}'`).join(", ")}. Known: ${[...new Set(known)].sort().join(", ")}`,
+    { reason: UNKNOWN_PERIOD_SET }
+  );
+}
+
+/**
+ * #1370: the period functions' refusal of a key the org doesn't have
+ * (22023, `unknown period set: 'x'. Known: …`), raised as the query runs,
+ * so it holds wherever SQL runs. Anything else returns null.
+ */
+export function periodSetError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  if (code !== "22023" || !message.startsWith("unknown period set: ")) {
+    return null;
+  }
+  return new ApiError(400, ApiCode.PORTAL_SQL_FORBIDDEN, message, {
+    reason: UNKNOWN_PERIOD_SET,
+  });
 }
 
 /** #1370: `details.reason` for a call whose arguments Postgres can't match. */

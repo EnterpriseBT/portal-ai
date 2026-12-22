@@ -85,7 +85,7 @@ import {
   STALE_REFERENCE,
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
-import { functionTypeError } from "./portal-sql-parse.util.js";
+import { functionTypeError, periodSetError } from "./portal-sql-parse.util.js";
 import { applyImplicitLimit } from "./portal-sql-limit.util.js";
 import {
   orderBySql,
@@ -96,7 +96,10 @@ import {
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
-import { applyPlatformSqlScope } from "../utils/platform-sql-scope.util.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../utils/platform-sql-scope.util.js";
 import {
   renderViewFilterSql,
   validateViewFilterSql,
@@ -686,7 +689,7 @@ export async function openSqlSession(
       sql.raw(`SET LOCAL TIME ZONE ${quoteLiteral(opts.timeZone)}`)
     );
   }
-  await applyPlatformSqlScope(tx);
+  await applyPlatformSqlScope(tx, opts.organizationId);
   for (const ddl of build.views) {
     await tx.execute(sql.raw(ddl));
   }
@@ -696,9 +699,11 @@ export async function openSqlSession(
     opts.failOnGuardedError ?? false
   );
   if (opts.beforeRole) await opts.beforeRole(tx);
+  // #1370: the period functions run as the reader and read the org's
+  // period view, so it gets the same SELECT as the session's own views.
   await PortalSqlReaderRoleService.enter(
     tx,
-    build.viewMap.values(),
+    [...build.viewMap.values(), PERIOD_VIEW],
     sourceGrants
   );
   if (opts.readOnly !== false) {
@@ -2862,6 +2867,8 @@ function translateExecutionError(err: unknown): unknown {
   // #1370: a call Postgres can't match to argument types.
   const typeError = functionTypeError(code, message);
   if (typeError) return typeError;
+  const periodError = periodSetError(code, message);
+  if (periodError) return periodError;
   if (code === "57014") {
     return new ApiError(
       400,

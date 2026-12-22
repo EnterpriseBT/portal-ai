@@ -203,7 +203,7 @@ export class BulkTransformService {
     );
     // #1370: the platform scope, so the expression resolves functions as
     // sql_query does.
-    await executeWithPlatformScope(`EXPLAIN ${selectText}`);
+    await executeWithPlatformScope(organizationId, `EXPLAIN ${selectText}`);
   }
 
   /**
@@ -250,7 +250,7 @@ export class BulkTransformService {
       `SELECT COUNT(*)::bigint AS count FROM ${tableName} ` +
       sourceWhere(scope);
     assertSourceSql(countSql, scope);
-    const result = await executeWithPlatformScope(countSql);
+    const result = await executeWithPlatformScope(organizationId, countSql);
     const rows = result as unknown as Array<{ count: string | number }>;
     return Number(rows[0]?.count ?? 0);
   }
@@ -318,7 +318,10 @@ export class BulkTransformService {
     );
     // #671: each framing column exactly once, so the projection can't shadow one.
     assertFramingAliasesOnce(parsePortalSql(selectSql));
-    const result = await executeWithPlatformScope(selectSql);
+    const result = await executeWithPlatformScope(
+      opts.organizationId,
+      selectSql
+    );
     const rows = Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];
@@ -341,7 +344,10 @@ export class BulkTransformService {
   ): Promise<Array<Record<string, unknown>>> {
     // #671: the same filtered, checked source page `runBatch` uses.
     const selectSql = sourcePageSql(opts);
-    const result = await executeWithPlatformScope(selectSql);
+    const result = await executeWithPlatformScope(
+      opts.organizationId,
+      selectSql
+    );
     return Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];

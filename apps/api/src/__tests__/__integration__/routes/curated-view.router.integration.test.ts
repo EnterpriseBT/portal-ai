@@ -14,6 +14,7 @@ import postgres from "postgres";
 import { sql } from "drizzle-orm";
 
 import * as schema from "../../../db/schema/index.js";
+import { PeriodSetService } from "../../../services/period-set.service.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { WideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
@@ -2192,6 +2193,77 @@ describe("curated-view.router integration", () => {
     });
     expect(res.status).toBe(400);
     expect(res.body.code).toBe(ApiCode.CURATED_VIEW_INVALID_PAYLOAD);
+  });
+
+  // #1370: a SQL filter that names a period set registers it, so the set
+  // can't be deleted from under the view.
+  it("#1370: a SQL filter's period sets are registered, replaced and freed with the view", async () => {
+    await entitleSqlFilters(true);
+    const created = await PeriodSetService.create(orgId, "user-1370", {
+      key: "goal_window",
+      name: "Goal window",
+      definition: {
+        kind: "listed",
+        periods: [
+          { name: "Spring goal", start: "2025-03-15", end: "2025-09-14" },
+        ],
+      },
+    });
+    const setId = created.periodSet.id;
+    const references = async () =>
+      (
+        await (db as ReturnType<typeof drizzle>)
+          .select()
+          .from(schema.periodSetReferences)
+          .where(sql`${schema.periodSetReferences.periodSetId} = ${setId}`)
+      ).map((r) => r.referrerId);
+
+    const res = await sqlView(
+      "in_goal",
+      "age > 30 AND period_of(DATE '2025-06-01', 'goal_window') = 'Spring goal'"
+    );
+    expect(res.status).toBe(201);
+    const id = res.body.payload.curatedView.id as string;
+    expect(await references()).toEqual([id]);
+
+    const records = await request(app).get(`/api/curated-views/${id}/records`);
+    expect(
+      (records.body.payload.records as Array<Record<string, unknown>>).map(
+        (r) => r.email
+      )
+    ).toEqual(["x@y.co"]);
+
+    await request(app)
+      .patch(`/api/curated-views/${id}`)
+      .send({ filterSql: "age > 30" })
+      .expect(200);
+    expect(await references()).toEqual([]);
+
+    await request(app)
+      .patch(`/api/curated-views/${id}`)
+      .send({
+        filterSql: "period_of(DATE '2025-06-01', 'goal_window') IS NOT NULL",
+      })
+      .expect(200);
+    expect(await references()).toEqual([id]);
+
+    await request(app).delete(`/api/curated-views/${id}`).expect(200);
+    expect(await references()).toEqual([]);
+  });
+
+  it("#1370: a SQL filter naming a set the org doesn't have is refused, and no view is saved", async () => {
+    await entitleSqlFilters(true);
+    const res = await sqlView(
+      "unknown_set",
+      "period_of(DATE '2025-06-01', 'campaign') IS NOT NULL"
+    );
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/^unknown period set: 'campaign'/);
+    const views = await (db as ReturnType<typeof drizzle>)
+      .select()
+      .from(schema.curatedViews)
+      .where(sql`${schema.curatedViews.key} = 'unknown_set'`);
+    expect(views).toEqual([]);
   });
 
   it("#644: setting one filter mode clears the other", async () => {

@@ -222,7 +222,7 @@ The content below is split across six forward migrations: `0162_platform-schema`
 The migration is hand-written, and its journal entry and snapshot are committed with it. In order:
 
 1. `CREATE SCHEMA IF NOT EXISTS platform; REVOKE CREATE ON SCHEMA platform FROM PUBLIC;`
-2. `SET LOCAL check_function_bodies = off;` The period bodies name `_period_set_periods`, which exists only per session.
+2. *(Not needed, slice 7.)* The period functions are PL/pgSQL, whose bodies aren't checked against relations at creation, and they name the view as `pg_temp._period_set_periods`, so no setting is changed for the migrations after them.
 3. `CREATE OR REPLACE FUNCTION platform.<fn>` / `CREATE OR REPLACE AGGREGATE platform.<agg>` for every `implementation: "platform"` entry. State and final functions are named `platform._<agg>_state` / `_final`; they are not in the registry, so they aren't callable.
 4. `REVOKE CREATE ON SCHEMA platform FROM PUBLIC` and `GRANT USAGE ON SCHEMA platform TO PUBLIC`; functions keep Postgres's default `EXECUTE` to `PUBLIC`. (Changed in slice 2 from a 0118-style grant to the reader role: every function is pure, or `SECURITY INVOKER` over session data the caller can already read, so nothing is exposed by letting any role call them, and no install has a migration that silently skipped its grant because the reader role was provisioned later.)
 5. Financial retirement:
@@ -271,13 +271,13 @@ The migration is hand-written, and its journal entry and snapshot are committed 
   2. `CREATE TEMP VIEW _period_set_periods AS …` (below).
 - `OpenSqlSessionOptions` gains a required `organizationId: string`. Every caller passes it: `runSqlQuery`, the second entry point, the dry-run at `:2279`, `portal-map-tile.service.ts` and `dissolve-precompute.processor.ts`. `openSqlSession` calls `applyPlatformSqlScope` right after the time zone, before any view DDL, so guarded views bind platform functions. It also gives `PortalSqlReaderRoleService.enter` `_period_set_periods` to grant `SELECT` on.
 - **Bulk transform** (`bulk-transform.service.ts`; `transform-entity-records.tool.ts` runs through it): each statement that evaluates the agent's expression runs in `db.transaction`. That means the pre-flight `EXPLAIN` (`:203`), the count (`:250`) and each batch read (`:318`, `:341`). Each transaction calls `applyPlatformSqlScope` first, then `DROP VIEW pg_temp._period_set_periods` before commit, so a pooled connection never keeps it (a failure rolls the `CREATE` back). The upsert (`:554`) writes already-computed values and is unchanged. These statements run as the API role, but the period functions read only the org-filtered view, so a transform sees exactly what a `sql_query` in that org sees.
-- **`_period_set_periods`** returns `(set_key text, ordinal int, fiscal_year int, name text, start_date date, end_date date)`:
+- **`_period_set_periods`** (built by `applyPlatformSqlScope(tx, organizationId)` in `utils/platform-sql-scope.util.ts`; `periodViewSql` gives its DDL) returns `(set_key text, ordinal int, fiscal_year int, name text, start_date date, end_date date)`:
   - the org's live stored periods, by their own key;
-  - the rows of the org's `is_fiscal_year` set repeated under `fiscal_year`, or, with no fiscal set, the computed calendar years;
-  - computed `calendar_year`, `calendar_quarter` and `calendar_month` rows over the 1950–2149 span, via `generate_series`, using `period-set.util.ts`'s names (`"2027"`, `"2027 Q1"`, `"2027-01"`; a test pins them to the TypeScript generator).
+  - the rows of the org's `is_fiscal_year` set again, under `fiscal_year`.
 
-  The org id is embedded with `quoteLiteral`.
-- Before execution, every executor (`runSqlQuery`, the second entry point, map tiles, dissolve and bulk transform) and every save path below resolves `collectPeriodSetKeys` against the org's keys plus the reserved ones. An unknown key raises 400 `PORTAL_SQL_FORBIDDEN`, reason `unknown_period_set`, with `unknown period set: 'x'. Known: fiscal_year, calendar_quarter, … See period_lookup.`
+  The org id is embedded as a quoted literal. Both branches read `period_set_periods_lookup_idx`. **The built-in calendar sets aren't in the view (slice 7):** `calendar_year`, `calendar_quarter` and `calendar_month`, and `fiscal_year` when the org marks no set, don't depend on the org, so `platform._period` computes them by date arithmetic over the 1950–2149 span, with `period-set.util.ts`'s names (`"2027"`, `"2027 Q1"`, `"Feb 2027"`). A test pins every built-in to the TypeScript generator on dates across the span. Generated rows would have cost a scan of up to 2,400 month rows per call, for every row a query reads.
+- **The functions** (`0166`): `platform._period(d, set_key, n)` (PL/pgSQL, `STABLE`, `PARALLEL RESTRICTED` because a parallel worker can't read a temp view) finds the period holding `d`, then moves `n` periods in date order. `PERIOD_OF`, `PERIOD_START` and `PERIOD_END` take `date` or `timestamptz` (a timestamp counts as its date in the session's zone) and return its name, first day or last day (inclusive). A NULL date or offset gives NULL without checking the key.
+- **An unknown key is refused by the functions themselves (slice 7).** When no period holds the date, `_period` checks whether the key names any set. If not, it raises 22023 `unknown period set: 'x'. Known: calendar_month, calendar_quarter, calendar_year, fiscal_year, <the org's keys>`. `translateExecutionError` turns that into 400 `PORTAL_SQL_FORBIDDEN`, reason `unknown_period_set` (`periodSetError`). This holds wherever SQL runs (`sql_query`, pins, views, map tiles, dissolve, bulk transforms) with no per-executor check, and another org's key is unknown because the view holds only this org's sets. A query that evaluates no row never reaches the check, so it returns nothing; the save paths below check every key up front. The message names no tool (a view filter's refusal reaches a person); it already lists the keys `period_lookup` would.
 - `translateExecutionError` gains `functionTypeError(code, message)` (in `portal-sql-parse.util.ts`), reason `wrong_argument_types`:
   - 42883 `function margin(text, integer) does not exist` for a library function: `wrong argument types for MARGIN: margin(text, integer); it takes MARGIN(revenue, cost). Cast an argument to the type it needs, e.g. amount::numeric.`; for a compact entry, `wrong argument types: st_area(text). Cast …`. A 42883 for a name the gate allowed is always a type mismatch, so there's no `unknown_function` case here.
   - 42804 from a polymorphic function (`arguments declared "anyelement" are not all alike`, IF/SWITCH/MIN/MAX), which names no function: `wrong argument types: a function's values (…) must share one type. Cast …`.
@@ -299,11 +299,13 @@ Scale stays null. Any failure leaves the unit null, as today. The contract (`Res
 | Write | Call |
 |---|---|
 | Pin create `POST /api/portal-results` (`portal-result-pin.service.ts:89` `materialize`), now in one transaction with `portalResults.create` | `replaceForReferrer(…, "pin", pinId, collectPeriodSetKeys(parse(sql)))` |
-| Pin from a source `POST /api/portal-results/sources` | same |
-| Any pin write that changes `content.pipeline.sql` (definer change, `pin-definer-change.service.ts`) | same |
+| Pin from a source `POST /api/portal-results/sources` | none: it stores no query (its view registers its own sets) |
+| Definer change (`pin-definer-change.service.ts`) | none: it records the pin's sources and never changes `content.pipeline.sql` |
 | Pin delete `DELETE /api/portal-results/:id` | `removeForReferrer(…, "pin", id)` |
 | Curated view create / update (`curated-view.service.ts:615,749`), over `filterSql` | `replaceForReferrer(…, "curated_view", id, keys)` |
-| Curated view delete (`curated-view-delete.service.ts:44`) | `removeForReferrer` per id |
+| Curated view delete (`curated-view-delete.service.ts:44`) | `removeForReferrer` per id, in `deleteByIds`, so an entity or connector delete's cascade frees them too |
+
+Each registering write goes through `PeriodSetReferenceService.registerSql(orgId, type, id, keys, tx)`, which throws the `unknown_period_set` refusal (worded like the functions', with the org's keys) so the write's transaction rolls back. The pin create now writes the pin and its references in one transaction. A view's keys come from `periodSetKeysOfFilter(filterSql)`, and an update re-registers when the SQL filter changes or a structured filter clears it.
 
 ### 8. `function_lookup` (`apps/api/src/tools/function-lookup.tool.ts`, new)
 

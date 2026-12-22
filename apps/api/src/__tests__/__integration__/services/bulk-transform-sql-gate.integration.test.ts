@@ -11,7 +11,17 @@ import { sql } from "drizzle-orm";
 
 import { db } from "../../../db/client.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
-import { generateId } from "../utils/application.util.js";
+import * as schema from "../../../db/schema/index.js";
+import { PeriodSetService } from "../../../services/period-set.service.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../../../utils/platform-sql-scope.util.js";
+import {
+  createOrganization,
+  createUser,
+  generateId,
+} from "../utils/application.util.js";
 
 const ORG = generateId();
 const SOURCE = generateId();
@@ -377,5 +387,149 @@ describe("BulkTransformService resolves platform functions like sql_query (#1370
       whereSqlFragment: FILTER,
     });
     expect(rows.map((r) => r.c_id)).toEqual(["P3"]);
+  });
+});
+
+describe("BulkTransformService reads the org's periods like sql_query (#1370)", () => {
+  const ENTITY = generateId();
+  const TABLE = `"er__${ENTITY}"`;
+  let orgId: string;
+  let otherOrgId: string;
+
+  const newOrg = async () => {
+    const user = createUser(`auth0|${generateId()}`);
+    await db.insert(schema.users).values(user as never);
+    const org = createOrganization(user.id);
+    await db.insert(schema.organizations).values(org as never);
+    return { orgId: org.id, userId: user.id };
+  };
+
+  /** What a sql_query session in `org` gives for `expr` over `closed`. */
+  const inSession = async (org: string, expr: string, closed: string) => {
+    let value: unknown;
+    const done = new Error("rollback");
+    await db
+      .transaction(async (tx) => {
+        await applyPlatformSqlScope(tx, org);
+        const rows = (await tx.execute(
+          sql.raw(
+            `SELECT ${expr} AS v FROM (SELECT DATE '${closed}' AS c_closed) s`
+          )
+        )) as unknown as Array<{ v: unknown }>;
+        value = rows[0]!.v;
+        throw done;
+      })
+      .catch((e) => {
+        if (e !== done) throw e;
+      });
+    return value;
+  };
+
+  const tempPeriodViews = async () => {
+    const [row] = (await db.execute(
+      sql.raw(
+        `SELECT count(*)::int AS n FROM pg_class
+         WHERE relname = '${PERIOD_VIEW}' AND relpersistence = 't'`
+      )
+    )) as unknown as Array<{ n: number }>;
+    return row!.n;
+  };
+
+  beforeAll(async () => {
+    const own = await newOrg();
+    const other = await newOrg();
+    orgId = own.orgId;
+    otherOrgId = other.orgId;
+    const goal = {
+      kind: "listed" as const,
+      periods: [
+        { name: "Spring goal", start: "2025-03-15", end: "2025-09-14" },
+      ],
+    };
+    await PeriodSetService.create(orgId, own.userId, {
+      key: "goal_window",
+      name: "Goal window",
+      definition: goal,
+    });
+    await PeriodSetService.create(otherOrgId, other.userId, {
+      key: "other_window",
+      name: "Other window",
+      definition: goal,
+    });
+    await db.execute(
+      sql.raw(
+        `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
+          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date)`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `INSERT INTO ${TABLE} VALUES ` +
+          `('r1','${orgId}','R1','2025-06-01'), ('r2','${orgId}','R2','2025-12-01')`
+      )
+    );
+  });
+
+  afterAll(async () => {
+    await db.execute(sql.raw(`DROP TABLE IF EXISTS ${TABLE}`));
+    for (const org of [orgId, otherOrgId]) {
+      await db.execute(
+        sql`DELETE FROM period_sets WHERE organization_id = ${org}`
+      );
+    }
+  });
+
+  const batch = (expression: string) =>
+    BulkTransformService.runBatch({
+      sourceConnectorEntityId: ENTITY,
+      targetConnectorEntityId: ENTITY,
+      organizationId: orgId,
+      expression,
+      keyField: "c_id",
+      batchSize: 100,
+      jobId: "job-1370-periods",
+      userId: "user-1370",
+    });
+
+  it("gives each row the period a sql_query session gives", async () => {
+    const expr = "period_of(c_closed, 'goal_window')";
+    const { rows } = await batch(`${expr} AS c_goal`);
+    const byKey = Object.fromEntries(rows.map((r) => [r.__src_key, r.c_goal]));
+    expect(byKey).toEqual({
+      R1: await inSession(orgId, expr, "2025-06-01"),
+      R2: await inSession(orgId, expr, "2025-12-01"),
+    });
+    expect(byKey.R1).toBe("Spring goal");
+    expect(byKey.R2).toBeNull();
+  });
+
+  it("filters by a period, counting what it reads", async () => {
+    expect(
+      await BulkTransformService.countSourceRows(
+        ENTITY,
+        orgId,
+        "period_of(c_closed, 'calendar_quarter') = '2025 Q2'"
+      )
+    ).toBe(1);
+  });
+
+  it("refuses another org's set key", async () => {
+    await expect(
+      batch("period_of(c_closed, 'other_window') AS c_goal")
+    ).rejects.toMatchObject({
+      cause: {
+        message: expect.stringMatching(/^unknown period set: 'other_window'/),
+      },
+    });
+  });
+
+  it("leaves no period view on a pooled connection", async () => {
+    await batch("period_of(c_closed, 'goal_window') AS c_goal");
+    await BulkTransformService.explainExpression(
+      ENTITY,
+      orgId,
+      "period_of(c_closed, 'goal_window') AS c_goal"
+    );
+    expect(await tempPeriodViews()).toBe(0);
   });
 });
