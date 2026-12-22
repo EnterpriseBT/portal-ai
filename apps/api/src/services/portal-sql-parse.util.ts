@@ -311,6 +311,11 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
  * DB reader role (#660 PR 2) removes that residue. Schema-qualified calls are
  * rejected outright.
  */
+/** #1370: the tool that gives a SQL function's signature. Text that sends
+ *  the agent to it names it through this constant, and the tool that emits
+ *  the text declares it as a companion (`tool-companions.guard.test.ts`). */
+export const FUNCTION_LOOKUP_TOOL = "function_lookup";
+
 const callableNames = (spatial: boolean): ReadonlySet<string> =>
   new Set(
     FUNCTION_LIBRARY.filter(

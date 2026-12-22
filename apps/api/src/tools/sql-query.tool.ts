@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { tool } from "ai";
+import {
+  FUNCTION_LIBRARY,
+  LIBRARY_FAMILIES,
+  isLibraryFunction,
+} from "@portalai/core/registries";
+
 import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 
 import { PortalSqlService } from "../services/portal-sql.service.js";
@@ -18,6 +24,23 @@ import { createLogger } from "../utils/logger.util.js";
 import { Tool } from "../types/tools.js";
 import { resolveResultSink } from "./result-sink.js";
 import { environment } from "../environment.js";
+import { FUNCTION_LOOKUP_TOOL } from "../services/portal-sql-parse.util.js";
+
+/**
+ * #1370: the platform's SQL functions, one line per family, names only,
+ * generated from the registry so the description can't drift from what's
+ * installed. Signatures come from `function_lookup`, which is `sql_query`'s
+ * declared companion.
+ */
+export const PLATFORM_FUNCTION_LINES = LIBRARY_FAMILIES.map((family) => {
+  const names = FUNCTION_LIBRARY.filter(
+    (e) =>
+      isLibraryFunction(e) &&
+      e.implementation === "platform" &&
+      e.family === family
+  ).map((e) => e.name);
+  return names.length > 0 ? `${family}: ${names.join(", ")}` : null;
+}).filter((line): line is string => line !== null);
 
 const logger = createLogger({ module: "sql-query-tool" });
 
@@ -42,7 +65,8 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
     "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. " +
     CAPPED_RESULT_RULE +
     " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't." +
-    " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
+    " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`)." +
+    ` Besides PostgreSQL's own, these functions work by name: ${PLATFORM_FUNCTION_LINES.join("; ")}. Call \`${FUNCTION_LOOKUP_TOOL}\` for a function's arguments, an example and when it returns NULL.`;
 
   get schema() {
     return InputSchema;

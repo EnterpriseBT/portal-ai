@@ -313,16 +313,16 @@ export const FunctionLookupInputSchema = z.object({
 }).strict();
 ```
 
-- **Result:** `{ matches: Array<{ name, family, signature, description, example, returns, nullWhen, volatile }>, total }`, the top 5 by score. An exact `name` / `sqlName` match is always first. A compact entry returns `signature: null, example: null`.
+- **Result:** `{ matches: Array<{ name, family, signature, description, example, alsoCallableAs?, returns, nullWhen, volatile }>, total }`, the top 5 by score. An exact `name` / `sqlName` match is always first, then a query equal to one of an entry's aliases (+10, help search's exact-title bonus for aliases). `alsoCallableAs` is a dual-form entry's `scalarForm` (slice 4). A compact entry returns `signature: null, example: null, returns: null`.
 - **On a miss:** `{ matches: [], families: LIBRARY_FAMILIES }`.
-- **Ranking:** `searchFunctions(query, opts)` in core (`content/function-search.util.ts`), using help-search's BM25 over name (weight 3), aliases (3), description (1) and family (1).
+- **Ranking:** `searchFunctions(query, opts)` in core (`content/function-search.util.ts`), using help-search's BM25 over name (weight 3), aliases (3), description (1) and family (1). `searchHelp` is generic over a `RankedDocument` corpus (slice 5), so the function corpus has its own surface and never mixes into `HELP_CORPUS`; each corpus is indexed once.
 - **Registration:** `SYSTEM_TOOL_CAPABILITIES.function_lookup` (pure, free, `resultKind: "scalar"`, `alwaysAvailable: false`), `BUILTIN_TOOL_NAMES`, the `tool-phase-labels.ts` label "Looking up functions", and a budget in `agent-prefix.budgets.ts`. It is built only through companions (below).
 
 **Companion composition** (new; replaces any implicit availability rule):
 - **Core model (`models/tool-capability.model.ts`):**
   - New `SystemToolSlugSchema = z.enum(["current_time", "station_context", "period_lookup", "function_lookup"])`, with type `SystemToolSlug`.
   - `ToolCapabilitySchema` gains `companions: z.array(SystemToolSlugSchema).optional()`, documented as "system tools this tool needs alongside it; built whenever this tool is".
-  - A superRefine refuses a tool listing itself.
+  - A superRefine refuses a companion listed twice. A capability doesn't carry its tool's name, so "no tool lists itself" is a registry test (`tool-capabilities.test.ts`) instead (slice 5).
   - `customToolCapabilityError` refuses `companions` ("custom tools cannot declare companions").
 - **Core registry (`registries/tool-capabilities.ts`):**
   - `SYSTEM_TOOL_CAPABILITIES` is typed `Record<SystemToolSlug, ToolCapability>`, so a slug without an entry, or an entry without a slug, fails type-check.
@@ -337,9 +337,9 @@ export const FunctionLookupInputSchema = z.object({
   - A build-level assertion in `tools.service.test.ts` checks the other direction: a station with `data_query` gets `function_lookup`, and a station without any declaring tool doesn't.
 - **Description:** `Search the SQL function library by name or purpose; returns signatures, an example and when each returns NULL. Use before calling a function you haven't used.`
 
-The `sql_query` description replaces any function prose with one line per library family listing names only (e.g. `financial: PMT, PV, FV, NPV, XNPV, IRR, XIRR, …`). It adds that period functions take a quoted set key, and that `function_lookup` gives signatures. This line list is generated from the registry at module load, so it can't drift.
+The `sql_query` description replaces any function prose with one line per library family listing names only (e.g. `financial: PMT, PV, FV, NPV, XNPV, IRR, XIRR, …`). It adds that `function_lookup` gives signatures; the quoted period-key rule lands with the period functions (slice 7), so the description never names a function that isn't installed. This line list is generated from the registry at module load (platform functions only; PostgreSQL's own are the model's), so it can't drift.
 
-`system.prompt.ts`: `PACK_ELSEWHERE.financial` and the `financial` profile go. SQL Guidance gains the patterns for VaR / CVaR, portfolio metrics (CAGR, drawdown, Sortino, beta and alpha via `regr_slope` / `regr_intercept`) and indicators (SMA / Bollinger / ROC / Donchian / VWAP / OBV / Williams %R by window, EMA / RSI / MACD via `EMA`), each as one line. It also gains a rule: "for an unfamiliar function, call function_lookup".
+`system.prompt.ts`: `PACK_ELSEWHERE.financial` and the `financial` profile go. SQL Guidance gains the patterns for VaR / CVaR, portfolio metrics (CAGR, drawdown, Sortino, beta and alpha via `regr_slope` / `regr_intercept`) and indicators (SMA / Bollinger / ROC / Donchian / VWAP / OBV / Williams %R by window, EMA / RSI / MACD via `EMA`), each as one line. It also gains a rule: "for an unfamiliar function, call function_lookup", shown only when an effective pack has a tool declaring that companion (`companionAvailable`), so a `visualize`-only station's SQL Guidance never names a tool it lacks.
 
 ### 9. Help
 

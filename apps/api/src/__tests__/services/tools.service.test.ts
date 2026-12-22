@@ -3,7 +3,7 @@ import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
 import { writeFileSync } from "node:fs";
 
-import { asSchema } from "ai";
+import { asSchema, type Tool } from "ai";
 
 import { BUILTIN_TOOLPACKS } from "@portalai/core/registries";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -167,8 +167,9 @@ const mockFetch =
 // #931: callWebhook goes through guardedFetch, which calls this mock (the
 // mock ignores its dispatcher), so no DNS lookup happens here.
 
-const { ToolService, BUILTIN_TOOL_NAMES } =
+const { ToolService, BUILTIN_TOOL_NAMES, buildCompanions } =
   await import("../../services/tools.service.js");
+const { ALL_TOOL_CAPABILITIES } = await import("@portalai/core/registries");
 const { CostGateService } = await import("../../services/cost-gate.service.js");
 const { PortalSqlHandleService } =
   await import("../../services/portal-sql-handle.service.js");
@@ -773,6 +774,37 @@ describe("buildAnalyticsTools()", () => {
       "platform_help",
       "station_context",
     ]);
+  });
+
+  // #1370: function_lookup is sql_query's declared companion, not a
+  // system tool every session gets.
+  it("builds function_lookup with sql_query, once (#1370)", async () => {
+    setupStationMocks(["data_query"]);
+
+    const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
+
+    expect(tools.sql_query).toBeDefined();
+    expect(tools.function_lookup).toBeDefined();
+  });
+
+  it("doesn't build function_lookup without a tool that declares it (#1370)", async () => {
+    setupStationMocks(["help", "visualize"]);
+
+    const tools = await buildAnalyticsTools(ORG_ID, STATION_ID, "user-001");
+
+    expect(tools.sql_query).toBeUndefined();
+    expect(tools.function_lookup).toBeUndefined();
+  });
+
+  it("buildCompanions builds each declared companion once and nothing else (#1370)", () => {
+    const tools: Record<string, Tool> = { sql_query: {} as Tool };
+    const ctx = { stationId: "s", organizationId: "o", userId: "u" };
+    buildCompanions(tools, ALL_TOOL_CAPABILITIES, ctx);
+    const first = tools.function_lookup;
+    buildCompanions(tools, ALL_TOOL_CAPABILITIES, ctx);
+
+    expect(Object.keys(tools).sort()).toEqual(["function_lookup", "sql_query"]);
+    expect(tools.function_lookup).toBe(first);
   });
 
   it("should declare platform_help to the cost gate as free", async () => {
@@ -1968,10 +2000,12 @@ describe("built-in tool registry consistency (#115)", () => {
   // #1050: platform_help moved into the `help` pack, so it has a
   // descriptor now and isn't a system tool.
   // #1350: period_lookup is a system tool beside current_time.
+  // #1370: function_lookup is a system tool built as sql_query's companion.
   const SYSTEM_TOOLS = new Set([
     "current_time",
     "period_lookup",
     "station_context",
+    "function_lookup",
   ]);
   const descriptorNames = new Set(
     BUILTIN_TOOLPACKS.flatMap((p) => p.tools.map((t) => t.name))

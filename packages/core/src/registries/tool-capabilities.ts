@@ -1,4 +1,7 @@
-import type { ToolCapability } from "../models/tool-capability.model.js";
+import type {
+  SystemToolSlug,
+  ToolCapability,
+} from "../models/tool-capability.model.js";
 import {
   BUILTIN_TOOLPACKS,
   type BuiltinToolpackSlug,
@@ -30,46 +33,64 @@ import {
 // is declared here. `alwaysAvailable: true` is the metadata equivalent of
 // membership in `SYSTEM_TOOL_PACKS`.
 
-export const SYSTEM_TOOL_CAPABILITIES: Record<string, ToolCapability> = {
-  current_time: {
-    pure: true,
-    reads: [],
-    writes: [],
-    consumption: { mode: "none" },
-    computeShape: "pure",
-    costHint: "free",
-    locks: [],
-    resultKind: "scalar",
-    production: { kind: "value" },
-    alwaysAvailable: true,
-  },
-  // #1350: resolves the org's named periods (fiscal year, quarters, sprints).
-  period_lookup: {
-    pure: true,
-    reads: [],
-    writes: [],
-    consumption: { mode: "none" },
-    computeShape: "pure",
-    costHint: "free",
-    locks: [],
-    resultKind: "scalar",
-    production: { kind: "value" },
-    alwaysAvailable: true,
-  },
-  station_context: {
-    pure: false,
-    reads: ["entity_records"],
-    writes: [],
-    consumption: { mode: "none" },
-    computeShape: "scan",
-    costHint: "free",
-    locks: [],
-    // on-demand lookup the agent consumes; not auto-surfaced as a table.
-    resultKind: "scalar",
-    production: { kind: "value" },
-    alwaysAvailable: true,
-  },
-};
+// #1370: keyed by `SystemToolSlug`, so a slug without a capability (or a
+// capability without a slug) fails type-check. A system tool that isn't
+// always available is built only as a companion another tool declares.
+export const SYSTEM_TOOL_CAPABILITIES: Record<SystemToolSlug, ToolCapability> =
+  {
+    current_time: {
+      pure: true,
+      reads: [],
+      writes: [],
+      consumption: { mode: "none" },
+      computeShape: "pure",
+      costHint: "free",
+      locks: [],
+      resultKind: "scalar",
+      production: { kind: "value" },
+      alwaysAvailable: true,
+    },
+    // #1350: resolves the org's named periods (fiscal year, quarters, sprints).
+    period_lookup: {
+      pure: true,
+      reads: [],
+      writes: [],
+      consumption: { mode: "none" },
+      computeShape: "pure",
+      costHint: "free",
+      locks: [],
+      resultKind: "scalar",
+      production: { kind: "value" },
+      alwaysAvailable: true,
+    },
+    // #1370: searches the SQL function library. Built only as `sql_query`'s
+    // companion: a station without SQL has no use for it.
+    function_lookup: {
+      pure: true,
+      reads: [],
+      writes: [],
+      consumption: { mode: "none" },
+      computeShape: "pure",
+      costHint: "free",
+      locks: [],
+      resultKind: "scalar",
+      production: { kind: "value" },
+      alwaysAvailable: false,
+    },
+    station_context: {
+      pure: false,
+      reads: ["entity_records"],
+      writes: [],
+      consumption: { mode: "none" },
+      computeShape: "scan",
+      costHint: "free",
+      locks: [],
+      // on-demand lookup the agent consumes; not auto-surfaced as a table.
+      resultKind: "scalar",
+      production: { kind: "value" },
+      alwaysAvailable: true,
+    },
+  };
 
 /**
  * #1050: built-in packs every tier is entitled to, whatever its stored

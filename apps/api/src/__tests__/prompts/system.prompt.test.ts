@@ -1309,6 +1309,19 @@ describe("buildSystemPrompt — Phase 3 surface", () => {
     expect(prompt).toMatch(/double-quoted identifiers/i);
   });
 
+  // #1370: the lookup rule follows sql_query's companion declaration, so a
+  // station whose SQL is only visualize_d3's never names a tool it lacks.
+  it("tells the agent to look up an unfamiliar function only when function_lookup is built (#1370)", () => {
+    expect(render(makeContext({ effectiveToolPacks: ["data_query"] }))).toMatch(
+      /function you haven't used, call `function_lookup`/
+    );
+    const visualizeOnly = render(
+      makeContext({ effectiveToolPacks: ["visualize"] })
+    );
+    expect(visualizeOnly).toContain("## SQL Guidance");
+    expect(visualizeOnly).not.toContain("function_lookup");
+  });
+
   it("omits the SQL guidance block when data_query is not enabled", () => {
     const prompt = render(
       makeContext({ effectiveToolPacks: ["entity_management"] })

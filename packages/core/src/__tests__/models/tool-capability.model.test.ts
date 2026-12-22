@@ -613,3 +613,39 @@ describe("ToolAuthorizationSchema — parts and containers (#829)", () => {
     ).toBe(false);
   });
 });
+
+describe("companions (#1370)", () => {
+  it("accepts system tool slugs, once each", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({
+        ...reader,
+        companions: ["function_lookup"],
+      }).success
+    ).toBe(true);
+  });
+
+  it("refuses a slug that isn't a system tool", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({ ...reader, companions: ["sql_query"] })
+        .success
+    ).toBe(false);
+  });
+
+  it("refuses a companion listed twice", () => {
+    expect(
+      ToolCapabilitySchema.safeParse({
+        ...reader,
+        companions: ["function_lookup", "function_lookup"],
+      }).success
+    ).toBe(false);
+  });
+
+  it("refuses companions on a custom tool", () => {
+    expect(
+      customToolCapabilityError(
+        { ...pureMath, companions: ["function_lookup"] },
+        { allowedConsumptionModes: ["none"] }
+      )
+    ).toMatch(/companions/);
+  });
+});

@@ -67,6 +67,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   member_set_roles: 800, // trimmed (slice 6)
   npv: 500,
   period_lookup: 850, // #1350
+  function_lookup: 700, // #1370
   platform_help: 1_300, // trimmed (slice 7)
   policy_create: 1_400, // trimmed (slice 6)
   policy_delete: 400, // trimmed (slice 6)
@@ -82,7 +83,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   role_update: 550, // trimmed (slice 6)
   seat_usage: 300,
   share_grantee_search: 550, // #845
-  sql_query: 1_500, // trimmed (slice 4)
+  sql_query: 2_300, // #1370: + the generated list of platform SQL functions (2,061)
   station_context: 1_950, // trimmed (slice 4); readOnlyReason (#1276)
   station_list: 900, // trimmed (slice 7)
   tag_assign: 1_150, // trimmed (slice 6)

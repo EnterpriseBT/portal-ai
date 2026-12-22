@@ -77,9 +77,12 @@ describe("enablement/enforcement projections reproduce current behavior", () => 
 });
 
 describe("predicate sanity", () => {
-  it("system tools are always available and not write/cost gated", () => {
-    for (const cap of Object.values(SYSTEM_TOOL_CAPABILITIES)) {
-      expect(cap.alwaysAvailable).toBe(true);
+  it("system tools are always available (or a declared companion, #1370) and not write/cost gated", () => {
+    const companions = new Set(
+      Object.values(ALL_TOOL_CAPABILITIES).flatMap((c) => c.companions ?? [])
+    );
+    for (const [slug, cap] of Object.entries(SYSTEM_TOOL_CAPABILITIES)) {
+      expect(cap.alwaysAvailable || companions.has(slug as never)).toBe(true);
       expect(isWriteGated(cap)).toBe(false);
       expect(isCostGated(cap)).toBe(false);
       expect(entityLockKeys(cap)).toEqual([]);
@@ -179,6 +182,7 @@ describe("costHint pin (#184)", () => {
     field_mapping_delete: "free",
     field_mapping_update: "free",
     forecast: "free",
+    function_lookup: "free",
     hypothesis_test: "free",
     irr: "free",
     npv: "free",
@@ -282,6 +286,39 @@ describe("ALWAYS_ENTITLED_PACKS (#1050)", () => {
       for (const t of pack.tools) {
         expect(ALL_TOOL_CAPABILITIES[t.name].costHint).toBe("free");
       }
+    }
+  });
+});
+
+describe("companions (#1370)", () => {
+  it("function_lookup is a system tool built only as a companion", () => {
+    expect(SYSTEM_TOOL_CAPABILITIES.function_lookup.alwaysAvailable).toBe(
+      false
+    );
+    expect(alwaysAvailableToolNames()).not.toContain("function_lookup");
+  });
+
+  it("sql_query declares function_lookup", () => {
+    expect(ALL_TOOL_CAPABILITIES.sql_query.companions).toEqual([
+      "function_lookup",
+    ]);
+  });
+
+  it("no tool lists itself, and every companion has a system capability", () => {
+    for (const [name, cap] of Object.entries(ALL_TOOL_CAPABILITIES)) {
+      for (const c of cap.companions ?? []) {
+        expect(c).not.toBe(name);
+        expect(SYSTEM_TOOL_CAPABILITIES[c]).toBeDefined();
+      }
+    }
+  });
+
+  it("every companion that isn't always available has a tool declaring it", () => {
+    const declared = new Set(
+      Object.values(ALL_TOOL_CAPABILITIES).flatMap((c) => c.companions ?? [])
+    );
+    for (const [slug, cap] of Object.entries(SYSTEM_TOOL_CAPABILITIES)) {
+      if (!cap.alwaysAvailable) expect(declared.has(slug as never)).toBe(true);
     }
   });
 });

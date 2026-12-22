@@ -1,4 +1,4 @@
-import type { OrgRole } from "@portalai/core/models";
+import type { OrgRole, SystemToolSlug } from "@portalai/core/models";
 import {
   BUILTIN_TOOLPACK_BY_SLUG,
   BuiltinToolpackSlugSchema,
@@ -199,6 +199,24 @@ interface PackPromptSection {
  * union — it belongs to neither pack and is deliberately absent from both
  * `markers` sets.
  */
+/**
+ * #1370: whether a companion system tool is built for this station: some tool
+ * in an effective pack declares it. The same rule `buildCompanions` applies,
+ * so the prompt never names a tool the session lacks.
+ */
+function companionAvailable(
+  ctx: StationContext,
+  slug: SystemToolSlug
+): boolean {
+  return ctx.effectiveToolPacks.some((packSlug) =>
+    isBuiltinToolpackSlug(packSlug)
+      ? BUILTIN_TOOLPACK_BY_SLUG[packSlug].tools.some((t) =>
+          t.capability.companions?.includes(slug)
+        )
+      : false
+  );
+}
+
 function sqlAuthoringAvailable(ctx: StationContext): boolean {
   return (
     ctx.effectiveToolPacks.includes("data_query") ||
@@ -1299,6 +1317,13 @@ export function buildSystemPrompt(
       "This is PostgreSQL-compatible SQL. Use double-quoted identifiers " +
         '(`"name"`), not brackets.'
     );
+    // #1370: sql_query lists the platform's functions by name only.
+    if (companionAvailable(stationContext, "function_lookup")) {
+      stable.push(
+        "For a function you haven't used, call `function_lookup` for its " +
+          "arguments before writing the SQL."
+      );
+    }
     stable.push("");
     // #1232 smoke walk: the agent built `c_enum` from a column definition's
     // key and the query failed. A column's SQL name is only ever read.
