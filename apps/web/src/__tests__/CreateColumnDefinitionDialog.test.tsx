@@ -123,6 +123,10 @@ describe("CreateColumnDefinitionDialog", () => {
         validationMessage: null,
         canonicalFormat: null,
         geoRole: null,
+        scale: null,
+        unitCurrency: null,
+        unitBuiltin: null,
+        unitOrgUnitId: null,
       });
     });
   });
@@ -162,6 +166,10 @@ describe("CreateColumnDefinitionDialog", () => {
         validationMessage: "Must be a valid email",
         canonicalFormat: "lowercase",
         geoRole: null,
+        scale: null,
+        unitCurrency: null,
+        unitBuiltin: null,
+        unitOrgUnitId: null,
       });
     });
   });
@@ -428,6 +436,76 @@ describe("CreateColumnDefinitionDialog", () => {
         "aria-disabled",
         "true"
       );
+    });
+  });
+
+  // #1349 — a number column's display follows its decimal places and unit,
+  // so it has no canonical format.
+  it("shows decimal places and a unit in place of a canonical format for number (#1349)", async () => {
+    render(<CreateColumnDefinitionDialog {...defaultProps} />);
+    fireEvent.mouseDown(screen.getByLabelText(/^Type/));
+    fireEvent.click(screen.getByRole("option", { name: "number" }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", { name: "Decimal places" })
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByLabelText(/^Canonical Format/)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Currency" })
+    ).toBeInTheDocument();
+    // Without the page's wiring there's no way to add a unit.
+    expect(
+      screen.queryByRole("button", { name: "Add unit" })
+    ).not.toBeInTheDocument();
+    await expectNoAxeViolations(await screen.findByRole("dialog"));
+  });
+
+  it("sends a number column's places and unit, and none for other types (#1349)", async () => {
+    const onSubmit = jest.fn();
+    render(
+      <CreateColumnDefinitionDialog
+        {...defaultProps}
+        onSubmit={onSubmit}
+        renderNumberSettings={(settings) => (
+          <button
+            type="button"
+            onClick={() => {
+              settings.onScaleChange(2);
+              settings.onUnitChange({
+                currency: "USD",
+                builtin: "sqft",
+                orgUnitId: null,
+              });
+            }}
+          >
+            Set rent per square foot
+          </button>
+        )}
+      />
+    );
+    fireEvent.change(screen.getByLabelText(/^Key/), {
+      target: { value: "rent" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Label/), {
+      target: { value: "Rent" },
+    });
+    fireEvent.mouseDown(screen.getByLabelText(/^Type/));
+    fireEvent.click(screen.getByRole("option", { name: "number" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Set rent per square foot" })
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      type: "number",
+      scale: 2,
+      unitCurrency: "USD",
+      unitBuiltin: "sqft",
+      unitOrgUnitId: null,
+      canonicalFormat: null,
     });
   });
 

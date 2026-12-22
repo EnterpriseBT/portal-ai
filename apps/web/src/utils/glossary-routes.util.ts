@@ -4,6 +4,7 @@ import {
   AI_MODELS_SETTINGS_HREF,
   ApplicationRoute,
   SETTINGS_CALENDAR_HREF,
+  SETTINGS_UNITS_HREF,
 } from "./routes.util";
 
 /** A page a glossary term is found on: where it goes and what it's called. */
@@ -41,6 +42,8 @@ export const GLOSSARY_PAGES = {
   AiModels: { href: AI_MODELS_SETTINGS_HREF, label: "Settings → AI models" },
   // #1350: the Calendar tab.
   Calendar: { href: SETTINGS_CALENDAR_HREF, label: "Settings → Calendar" },
+  // #1349: the Units tab.
+  Units: { href: SETTINGS_UNITS_HREF, label: "Settings → Units" },
 } as const satisfies Record<string, GlossaryPage>;
 
 /**
@@ -112,6 +115,8 @@ export const GLOSSARY_PAGE_ROUTES: Partial<Record<string, GlossaryPage>> = {
   // Organization (#1350)
   "Fiscal Year": GLOSSARY_PAGES.Calendar,
   "Period Set": GLOSSARY_PAGES.Calendar,
+  Unit: GLOSSARY_PAGES.Units,
+  "Decimal Places": GLOSSARY_PAGES.ColumnDefinitions,
 };
 
 /** A glossary entry with its page attached: the route and the page's name. */

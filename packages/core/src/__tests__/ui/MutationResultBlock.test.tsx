@@ -34,6 +34,24 @@ describe("MutationResultBlock", () => {
       expect(screen.getByText(/sourceId: abc-123/)).toBeInTheDocument();
     });
 
+    it("renders a field → value summary as readable pairs, not [object Object]", () => {
+      const content: MutationResultContentBlock = {
+        type: "mutation-result",
+        operation: "updated",
+        entity: "record",
+        item: {
+          entityId: "r-1",
+          summary: { fields: ["rent"], stored: { rent: "10.00", note: null } },
+        },
+      };
+      render(<MutationResultBlock content={content} />);
+
+      expect(
+        screen.getByText(/fields: rent · stored: rent = 10\.00, note = empty/)
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/object Object/)).not.toBeInTheDocument();
+    });
+
     it("renders each operation label correctly", () => {
       const content: MutationResultContentBlock = {
         type: "mutation-result",

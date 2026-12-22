@@ -160,14 +160,33 @@ export class EntityRecordUpdateTool extends Tool<typeof InputSchema> {
             await EntityRecordCountCache.invalidate(id);
           }
 
+          // #1349: report what was stored, not what was sent, so a value the
+          // column rounded (9.995 at 2 places is 10.00) reads as stored.
+          const stored = await Promise.all(
+            items.map(async (item) => {
+              const row =
+                await DbService.repository.entityRecords.findHydratedById(
+                  item.entityRecordId,
+                  item.connectorEntityId
+                );
+              const normalized = (row?.normalizedData ?? {}) as Record<
+                string,
+                unknown
+              >;
+              return Object.fromEntries(
+                Object.keys(item.data).map((k) => [k, normalized[k] ?? null])
+              );
+            })
+          );
+
           return {
             success: true,
             operation: "updated" as const,
             entity: "record",
             count: items.length,
-            items: items.map((item) => ({
+            items: items.map((item, i) => ({
               entityId: item.entityRecordId,
-              summary: { fields: Object.keys(item.data) },
+              summary: { fields: Object.keys(item.data), stored: stored[i] },
             })),
           };
         } catch (err: any) {

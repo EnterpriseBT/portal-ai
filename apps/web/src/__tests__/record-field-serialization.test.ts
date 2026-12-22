@@ -53,9 +53,35 @@ describe("serializeRecordFields", () => {
     const { data, errors } = serializeRecordFields([col("age", "number")], {
       age: "25",
     });
-    expect(data.age).toBe(25);
+    expect(data.age).toBe("25");
     expect(errors).toEqual({});
   });
+
+  // #1349: the typed decimal is sent as written, never through a float.
+  it.each([
+    ["0.1", "0.1"],
+    [" 12.50 ", "12.50"],
+    ["12345678901234567890.123456789012", "12345678901234567890.123456789012"],
+    ["-3e2", "-3e2"],
+  ])("keeps the number %p exact as %p", (input, expected) => {
+    const { data, errors } = serializeRecordFields([col("amount", "number")], {
+      amount: input,
+    });
+    expect(data.amount).toBe(expected);
+    expect(errors).toEqual({});
+  });
+
+  it.each(["1,234", "10 HP", "1.2.3", "Infinity"])(
+    "refuses %p as a number",
+    (input) => {
+      const { data, errors } = serializeRecordFields(
+        [col("amount", "number")],
+        { amount: input }
+      );
+      expect(errors.amount).toBe("Must be a valid number");
+      expect(data.amount).toBeNull();
+    }
+  );
 
   it("returns error for non-numeric number field", () => {
     const { errors } = serializeRecordFields([col("age", "number")], {
@@ -359,6 +385,13 @@ describe("initializeRecordFields", () => {
   it("deserializes existing number to string", () => {
     const values = initializeRecordFields([col("age", "number")], { age: 25 });
     expect(values.age).toBe("25");
+  });
+
+  it("keeps a stored decimal string as written (#1349)", () => {
+    const values = initializeRecordFields([col("rent", "number")], {
+      rent: "12.50",
+    });
+    expect(values.rent).toBe("12.50");
   });
 
   it("deserializes existing boolean — pass through", () => {

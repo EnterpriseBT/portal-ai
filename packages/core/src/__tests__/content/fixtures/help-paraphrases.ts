@@ -8,6 +8,33 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1349: exact numbers, decimal places and units.
+  { query: "how do I set a currency", expect: "glossary:unit" },
+  { query: "square feet", expect: "glossary:unit" },
+  { query: "rounding", expect: "glossary:decimal-places" },
+  { query: "precision", expect: "glossary:decimal-places" },
+  {
+    query: "my spreadsheet has dollars and euros",
+    expect: "faq:my-data-mixes-currencies-how-do-i-total-it",
+  },
+  {
+    query: "exchange rate conversion",
+    expect: "faq:my-data-mixes-currencies-how-do-i-total-it",
+  },
+  {
+    query: "currency format not allowed",
+    expect:
+      "troubleshooting:a-number-field-mapping-says-set-decimal-places-on-the-column-instead",
+  },
+  {
+    query: "total has no currency",
+    expect: "troubleshooting:a-total-or-chart-shows-no-unit",
+  },
+  {
+    query: "number too big",
+    expect:
+      "troubleshooting:a-number-has-more-than-28-digits-before-the-decimal-point",
+  },
   // #1407: which time zone a time is in.
   { query: "timezone", expect: "glossary:time-zone" },
   {

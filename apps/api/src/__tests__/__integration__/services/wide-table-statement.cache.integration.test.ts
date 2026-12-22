@@ -401,7 +401,8 @@ describe("WideTableStatementCache integration tests", () => {
 
     const expr = stmt.normalizedDataJsonbExpr();
     expect(expr).toContain("jsonb_build_object(");
-    expect(expr).toContain(`'amount', "w"."c_amount"`);
+    // #1349: a numeric reads as its exact decimal text.
+    expect(expr).toContain(`'amount', to_jsonb("w"."c_amount"::text)`);
     expect(expr).toContain(`'stage', "w"."c_stage"`);
     // Metadata columns must not appear in the rehydrated object.
     expect(expr).not.toContain(`"entity_record_id"`);

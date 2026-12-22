@@ -8,6 +8,7 @@ import { profileRouter } from "./profile.router.js";
 import { organizationAiModelsRouter } from "./organization-ai-models.router.js";
 import { organizationAiCredentialsRouter } from "./organization-ai-credentials.router.js";
 import { periodSetsRouter } from "./period-sets.router.js";
+import { unitsRouter } from "./units.router.js";
 import { organizationRouter } from "./organization.router.js";
 import { billingRouter } from "./billing.router.js";
 import { grantRouter } from "./grant.router.js";
@@ -88,6 +89,7 @@ protectedRouter.use(
 // #1350: before /organization, like the AI settings routers.
 protectedRouter.use("/organization/period-sets", periodSetsRouter);
 protectedRouter.use("/organization", organizationRouter);
+protectedRouter.use("/units", unitsRouter);
 protectedRouter.use("/billing", billingRouter);
 protectedRouter.use("/grants", grantRouter);
 protectedRouter.use("/bulk-actions", bulkActionRouter);

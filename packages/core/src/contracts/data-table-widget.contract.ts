@@ -1,7 +1,10 @@
 import { z } from "zod";
 
 import { VizPipelineSchema } from "./d3-widget.contract.js";
-import { QueryHandleEnvelopeFieldsSchema } from "./portal-sql.contract.js";
+import {
+  QueryHandleEnvelopeFieldsSchema,
+  ResultNumberColumnsSchema,
+} from "./portal-sql.contract.js";
 
 /**
  * Content contract for the `data-table` block type (#349).
@@ -37,6 +40,8 @@ const DataTableBaseContentSchema = z.object({
 export const DataTableInlineContentSchema = DataTableBaseContentSchema.extend({
   columns: z.array(z.string()),
   rows: z.array(z.record(z.string(), z.unknown())),
+  /** #1349: the number columns, with their units. Absent before #1349. */
+  numberColumns: ResultNumberColumnsSchema.optional(),
 });
 export type DataTableInlineContent = z.infer<
   typeof DataTableInlineContentSchema

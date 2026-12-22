@@ -100,6 +100,26 @@ export class FieldMappingUpdateTool extends Tool<typeof InputSchema> {
             }
           }
 
+          // #1349: the same format rule as the route, against the mapping's
+          // column definition.
+          for (let i = 0; i < items.length; i++) {
+            const mapping = mappings[items[i].fieldMappingId];
+            if (!mapping || items[i].format == null) continue;
+            const colDef =
+              await DbService.repository.columnDefinitions.findById(
+                mapping.columnDefinitionId
+              );
+            if (!colDef) continue;
+            try {
+              FieldMappingValidationService.validateFormat(
+                items[i].format,
+                colDef.type
+              );
+            } catch (err) {
+              failures.push({ index: i, error: (err as Error).message });
+            }
+          }
+
           if (failures.length > 0) {
             return {
               success: false,

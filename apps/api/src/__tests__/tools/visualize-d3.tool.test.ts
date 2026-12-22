@@ -164,6 +164,53 @@ describe("VisualizeD3Tool.execute (#269)", () => {
     expect(out.rows).toBeUndefined();
   });
 
+  it("an inline result's number columns reach the codegen as numbers with their units, and the block (#1349)", async () => {
+    const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
+      async () => PROGRAM
+    );
+    const delivery = {
+      kind: "inline" as const,
+      result: {
+        rows: [{ month: "Jan", revenue: "10.50" }],
+        numberColumns: {
+          revenue: { unit: "USD", scale: 2, currency: "USD" },
+        },
+      },
+    };
+    const exec = buildTool({
+      generateCode: generateCode as never,
+      resolveSqlDelivery: (async () => delivery) as never,
+    });
+    const out = await exec({ sql: "SELECT ...", instruction: "bar chart" });
+    const prompt = generateCode.mock.calls[0][0].prompt;
+    expect(prompt).toContain("  - revenue (number, USD, 2 decimal places)");
+    expect(prompt).toContain("  - month (string)");
+    expect(out.numberColumns).toEqual(delivery.result.numberColumns);
+  });
+
+  it("a handle's numeric column reaches the codegen as a number, with its unit (#1349)", async () => {
+    const generateCode = jest.fn<(a: CodegenArgs) => Promise<string>>(
+      async () => PROGRAM
+    );
+    const exec = buildTool({
+      generateCode: generateCode as never,
+      resolveSqlDelivery: (async () => ({
+        kind: "handle" as const,
+        envelope: {
+          ...handleEnvelope,
+          schema: [
+            { name: "month", type: "text", unit: null, scale: null },
+            { name: "area", type: "numeric", unit: "sq ft", scale: 0 },
+          ],
+        },
+      })) as never,
+    });
+    await exec({ sql: "SELECT ...", instruction: "bar chart" });
+    const prompt = generateCode.mock.calls[0][0].prompt;
+    expect(prompt).toContain("  - area (number, sq ft, 0 decimal places)");
+    expect(prompt).toContain("  - month (text)");
+  });
+
   it("first program fails to parse → retries codegen with the error, second succeeds", async () => {
     const generateCode = jest
       .fn<(a: CodegenArgs) => Promise<string>>()

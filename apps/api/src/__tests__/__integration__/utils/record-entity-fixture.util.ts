@@ -59,8 +59,9 @@ export interface RecordEntityFixture {
 export async function seedRecordEntity(
   db: Db,
   auth0Id: string,
-  /** Adds an optional geometry column, `location`. */
-  opts: { geometry?: boolean } = {}
+  /** Adds an optional geometry column, `location`; and (#1349) an optional
+   *  number column, `amount`, with the given decimal places (null: exact). */
+  opts: { geometry?: boolean; amountScale?: number | null } = {}
 ): Promise<RecordEntityFixture> {
   const { userId, organizationId } = await seedUserAndOrg(db, auth0Id);
   const defId = generateId();
@@ -99,10 +100,15 @@ export async function seedRecordEntity(
     label: "Bulk",
     ...audit(),
   } as never);
-  const columns: Array<readonly [string, boolean, "string" | "geometry"]> = [
+  const columns: Array<
+    readonly [string, boolean, "string" | "geometry" | "number"]
+  > = [
     ["label", true, "string"],
     ["region", false, "string"],
     ...(opts.geometry ? [["location", false, "geometry"] as const] : []),
+    ...(opts.amountScale !== undefined
+      ? [["amount", false, "number"] as const]
+      : []),
   ];
   for (const [key, required, type] of columns) {
     const colId = generateId();
@@ -116,6 +122,7 @@ export async function seedRecordEntity(
       validationPattern: null,
       validationMessage: null,
       canonicalFormat: null,
+      ...(type === "number" ? { scale: opts.amountScale ?? null } : {}),
       ...audit(),
     } as never);
     await db.insert(fieldMappings).values({

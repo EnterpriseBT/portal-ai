@@ -12,7 +12,13 @@ import {
   NotKeptContentSchema,
 } from "@portalai/core/contracts";
 import { READ_HANDLE_TTL_MS } from "@portalai/core/constants";
-import { partialDataNote, type DisplayZone } from "@portalai/core/utils";
+import {
+  partialDataNote,
+  resultNumberDisplays,
+  type DisplayZone,
+  type NumberDisplay,
+  type ResultColumnUnit,
+} from "@portalai/core/utils";
 
 import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
 import { useViewerTimeZone } from "../../utils/time-zone.util";
@@ -30,6 +36,8 @@ import type { DataTableBlockContent } from "@portalai/core/contracts";
 
 export interface TableWidgetUIProps {
   columns: string[];
+  /** #1349: number columns' units and places (`resultNumberDisplays`). */
+  numberDisplays?: Readonly<Record<string, NumberDisplay>>;
   /** The viewer's zone: a column of instants shows in it (#1407). */
   zone?: DisplayZone;
   rows: Record<string, unknown>[];
@@ -69,6 +77,7 @@ export interface TableWidgetUIProps {
 
 export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
   columns,
+  numberDisplays,
   zone,
   rows,
   rowCount = 0,
@@ -175,6 +184,7 @@ export const TableWidgetUI: React.FC<TableWidgetUIProps> = ({
         rows={rows}
         paging={paging}
         zone={zone}
+        numberDisplays={numberDisplays}
       />
       {pageError ? (
         <Box
@@ -241,6 +251,8 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     matchedCountExact?: boolean;
     title?: string;
     message?: string;
+    schema?: Array<{ name: string } & ResultColumnUnit>;
+    numberColumns?: Record<string, ResultColumnUnit>;
   };
   const parsedContent = parsed.success ? (parsed.data as typeof raw) : raw;
 
@@ -332,6 +344,23 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   const accessLost = pages.failure?.kind === "access";
   const rows = inlineRows ?? (accessLost ? [] : pages.rows);
 
+  // #1349: the units of the columns read from an entity's number column,
+  // from whichever delivery the rows came from.
+  const numberDisplays = useMemo(
+    () =>
+      resultNumberDisplays(
+        freshHandle
+          ? { schema: freshHandle.schema }
+          : fresh?.kind === "inline"
+            ? { numberColumns: fresh.numberColumns }
+            : {
+                schema: parsedContent.schema,
+                numberColumns: parsedContent.numberColumns,
+              }
+      ),
+    [freshHandle, fresh, parsedContent.schema, parsedContent.numberColumns]
+  );
+
   const columns =
     parsedContent.columns ??
     (rows.length > 0 ? Object.keys(rows[0] as Record<string, unknown>) : []);
@@ -397,6 +426,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     <TableWidgetUI
       zone={zone}
       columns={columns}
+      numberDisplays={numberDisplays}
       rows={rows}
       rowCount={freshHandle?.rowCount ?? parsedContent.rowCount}
       truncated={freshHandle?.truncated ?? parsedContent.truncated}

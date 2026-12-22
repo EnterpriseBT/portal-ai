@@ -195,6 +195,43 @@ describe("DataTableBlock", () => {
     expect(cellsAfterDesc).toEqual(["200", "100", "50"]);
   });
 
+  // #1349: a number column's values arrive as decimal strings.
+  it("sorts decimal strings by value, negatives and fractions included", () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Query results"
+        columns={["amount"]}
+        rows={[
+          { amount: "1.5" },
+          { amount: "-10" },
+          { amount: "1.25" },
+          { amount: "-5" },
+          { amount: "10" },
+        ]}
+      />
+    );
+    fireEvent.click(screen.getByText("amount"));
+    const cells = within(container.querySelector("tbody")!)
+      .getAllByRole("row")
+      .map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(cells).toEqual(["-10", "-5", "1.25", "1.5", "10"]);
+  });
+
+  it("sorts a column mixing numbers and text in one consistent order", () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Query results"
+        columns={["code"]}
+        rows={[{ code: "abc" }, { code: "10" }, { code: "9" }, { code: "B2" }]}
+      />
+    );
+    fireEvent.click(screen.getByText("code"));
+    const cells = within(container.querySelector("tbody")!)
+      .getAllByRole("row")
+      .map((r) => within(r).getAllByRole("cell")[0].textContent);
+    expect(cells).toEqual(["9", "10", "abc", "B2"]);
+  });
+
   it("sorts string column alphabetically", () => {
     const { container } = render(
       <DataTableBlock label="Query results" columns={columns} rows={rows} />
@@ -750,5 +787,31 @@ describe("DataTableBlock announces the applied search (#1305)", () => {
     // Typing, while the page shown is still the unsearched one.
     rerender(view("zz", "", 5));
     expect(screen.queryByText("No rows match your search.")).toBeNull();
+  });
+});
+
+describe("DataTableBlock number columns (#1349)", () => {
+  it("shows a unit column's cells with its unit and places, and other cells as returned", async () => {
+    const { container } = render(
+      <DataTableBlock
+        label="Leases"
+        columns={["name", "rent", "total"]}
+        rows={[{ name: "a", rent: "12.5", total: "15000.00" }]}
+        numberDisplays={{
+          rent: {
+            scale: 2,
+            unit: {
+              currency: "USD",
+              named: { key: "sq ft", label: "sq ft", suffix: "sq ft" },
+              label: "USD / sq ft",
+            },
+          },
+        }}
+      />
+    );
+    const cells = screen.getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent(/\$12\.50 \/ sq ft/);
+    expect(cells[2]).toHaveTextContent("15000.00");
+    await expectNoAxeViolations(container);
   });
 });

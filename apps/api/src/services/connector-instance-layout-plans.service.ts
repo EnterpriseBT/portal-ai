@@ -269,6 +269,11 @@ export class ConnectorInstanceLayoutPlansService {
         validated.data
       ).filter((id) => !stored.has(id))
     );
+    // #1349: a number binding can't carry a retired format.
+    await LayoutPlanCommitService.assertBindingFormats(
+      validated.data,
+      organizationId
+    );
 
     // #769: refused while a job holds the connector (a sync or import reads
     // the plan).

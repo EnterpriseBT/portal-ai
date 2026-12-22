@@ -16,6 +16,13 @@
  * Pure functions — no I/O. Unit-testable.
  */
 
+import type {
+  ResultNumberColumn,
+  ResultNumberColumns,
+} from "@portalai/core/contracts";
+
+import type { ResultColumnMeta } from "./portal-sql.service.js";
+
 export const PORTAL_SQL_DEFAULTS = {
   rowCap: 500,
   cellCap: 500,
@@ -174,4 +181,41 @@ function computeColumnSizes(
     out[key] = Math.round((sums[key] ?? 0) / (counts[key] ?? 1));
   }
   return out;
+}
+
+/** The result column types that hold numbers. */
+const NUMBER_RESULT_TYPES = new Set([
+  "numeric",
+  "integer",
+  "bigint",
+  "smallint",
+  "real",
+  "double precision",
+]);
+
+/** #1349: whether a result column's Postgres type is a number, so its values
+ *  (decimal strings for `numeric`) order and compare by value. */
+export function isNumberResultType(type: string | undefined): boolean {
+  return type !== undefined && NUMBER_RESULT_TYPES.has(type);
+}
+
+/**
+ * #1349: a result's number columns, keyed by name, each with the unit and
+ * scale of the entity column it was read from (null for a computed one).
+ * Undefined when the result has none, so it costs nothing then.
+ */
+export function numberColumnsOf(
+  columnMeta: ResultColumnMeta[] | undefined
+): ResultNumberColumns | undefined {
+  const entries = (columnMeta ?? [])
+    .filter((c) => NUMBER_RESULT_TYPES.has(c.type) || c.unit !== null)
+    .map((c): [string, ResultNumberColumn] => [
+      c.name,
+      {
+        unit: c.unit,
+        scale: c.scale,
+        ...(c.currency ? { currency: c.currency } : {}),
+      },
+    ]);
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }

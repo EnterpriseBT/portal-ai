@@ -11,6 +11,10 @@
 export interface CodegenSchemaColumn {
   name: string;
   type: string;
+  /** #1349: the unit label of a column read from an entity's number column. */
+  unit?: string | null;
+  /** #1349: that column's decimal places. */
+  scale?: number | null;
 }
 
 /** The worked example the codegen prompt shows (#1320: interactive), exported so
@@ -51,7 +55,7 @@ function draw() {
     .style("padding", "4px 8px").style("font-family", api.theme.fontFamily)
     .style("background", api.theme.background).style("color", api.theme.text)
     .style("border", \`1px solid \${api.theme.text}\`);
-  const label = d => \`\${d.label}: \${d.value}\`;
+  const label = d => \`\${d.label}: \${api.format("value", d.value)}\`;
   const n = api.data.length;
   state.focus = Math.max(0, Math.min(state.focus, n - 1));
   const bars = svg.append("g").selectAll("rect").data(api.data).join("rect")
@@ -93,7 +97,7 @@ function draw() {
     .selectAll("text").attr("transform", "rotate(-40)")
     .style("text-anchor", "end");
   svg.append("g").attr("transform", \`translate(\${margin.left},0)\`)
-    .call(d3.axisLeft(y).ticks(5)).attr("color", api.theme.text);
+    .call(d3.axisLeft(y).ticks(5).tickFormat(v => api.format("value", v))).attr("color", api.theme.text);
   if (refocus) bars.nodes()[state.focus]?.focus();
 }
 draw();`;
@@ -138,6 +142,8 @@ It receives a single argument \`api\` with:
   - api.container the DOM element to render into (append your SVG/HTML here)
   - api.data      the array of row objects to visualize (see the schema + sample below)
   - api.params    an optional object of extra parameters (usually {})
+  - api.format(column, value) a number as the column shows it, with its unit and decimal places
+                  ("$1,234.50", "1,200 sq ft"); use it for value labels, ticks and tooltips
   - api.theme     { mode, background, text, fontFamily, monospaceFontFamily,
                     categorical[], dashes[], symbols[] }
                   — api.theme.categorical: the series colours, in order (eight)
@@ -239,7 +245,10 @@ export function buildCodegenPrompt(params: {
   lastError?: string;
 }): string {
   const columns = params.schema
-    .map((c) => `  - ${c.name} (${c.type})`)
+    .map(
+      (c) =>
+        `  - ${c.name} (${c.type}${c.unit ? `, ${c.unit}` : ""}${c.scale != null ? `, ${c.scale} decimal places` : ""})`
+    )
     .join("\n");
   const sample = JSON.stringify(params.samplePeek.slice(0, 10), null, 2);
   const retry = params.lastError

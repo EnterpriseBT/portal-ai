@@ -9,6 +9,7 @@ const mockFindRecordById = jest.fn<any>().mockResolvedValue({
   connectorEntityId: "ce-1",
   data: { Name: "Alice" },
 });
+const mockFindHydratedById = jest.fn<any>().mockResolvedValue(undefined);
 const mockPatchRecord = jest.fn<any>().mockResolvedValue({
   normalizedData: {},
   validationErrors: null,
@@ -33,7 +34,12 @@ jest.unstable_mockModule("../../services/normalization.service.js", () => ({
 }));
 jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
-    repository: { entityRecords: { findById: mockFindRecordById } },
+    repository: {
+      entityRecords: {
+        findById: mockFindRecordById,
+        findHydratedById: mockFindHydratedById,
+      },
+    },
   },
 }));
 jest.unstable_mockModule("../../db/repositories/base.repository.js", () => ({
@@ -137,6 +143,29 @@ describe("EntityRecordUpdateTool", () => {
     ]);
     expect(mockAssertStationScope).toHaveBeenCalledTimes(1);
     expect(mockAssertWriteCapability).toHaveBeenCalledTimes(1);
+  });
+
+  it("#1349: reports each field's stored value, not the value sent", async () => {
+    // The stored value is read back after the commit.
+    mockFindHydratedById.mockResolvedValueOnce({
+      id: "rec-1",
+      connectorEntityId: "ce-1",
+      normalizedData: { name: "10.00" },
+    });
+    const result: any = await exec({
+      items: [
+        {
+          connectorEntityId: "ce-1",
+          entityRecordId: "rec-1",
+          data: { name: "9.995" },
+        },
+      ],
+    });
+    expect(result.success).toBe(true);
+    expect(result.items[0].summary).toEqual({
+      fields: ["name"],
+      stored: { name: "10.00" },
+    });
   });
 
   it("#757: a refused geometry fails the call inside the transaction, naming the field", async () => {

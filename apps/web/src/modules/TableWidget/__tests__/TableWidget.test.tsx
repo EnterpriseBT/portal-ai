@@ -303,6 +303,26 @@ describe("TableWidget", () => {
     expect(screen.getByText("acres")).toBeInTheDocument();
   });
 
+  it("shows a unit column's cells with its unit, from the result's number columns (#1349)", () => {
+    render(
+      <TableWidget
+        content={{
+          type: "data-table",
+          columns: ["name", "rent", "total"],
+          rows: [{ name: "a", rent: "1234.5", total: "99.125" }],
+          numberColumns: {
+            rent: { unit: "USD", scale: 2, currency: "USD" },
+            total: { unit: null, scale: null },
+          },
+        }}
+      />
+    );
+    const cells = screen.getAllByRole("cell");
+    expect(cells[1]).toHaveTextContent("$1,234.50");
+    // A computed number column shows as returned.
+    expect(cells[2]).toHaveTextContent("99.125");
+  });
+
   it("shows the degraded chip on a refresh error, keeping the previous rows", () => {
     mockUseWidgetRefresh.mockReturnValue({
       ...REFRESH_IDLE,

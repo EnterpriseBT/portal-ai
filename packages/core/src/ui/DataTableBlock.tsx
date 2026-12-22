@@ -14,11 +14,14 @@ import TextField from "@mui/material/TextField";
 import SearchIcon from "@mui/icons-material/Search";
 import { visuallyHidden } from "./visually-hidden.js";
 import { DateTimeText } from "./DateTimeText.js";
+import { NumberText } from "./NumberText.js";
+import type { NumberDisplay } from "../utils/number-display.util.js";
 import {
   isOffsetInstantString,
   columnZoneLabel,
   type DisplayZone,
 } from "../utils/date-display.util.js";
+import { compareDecimals, parseDecimal } from "../utils/decimal.util.js";
 
 const DEFAULT_ROWS_PER_PAGE = 10;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25, 50, 100];
@@ -33,6 +36,17 @@ function compareValues(a: unknown, b: unknown): number {
   if (typeof a === "number" && typeof b === "number") return a - b;
   if (typeof a === "boolean" && typeof b === "boolean")
     return Number(a) - Number(b);
+  // #1349: a number column's value is a decimal string. localeCompare's
+  // numeric mode reads "1.5" < "1.25" and "-10" > "-5", so order by value.
+  // Numbers sort before other text, so a column mixing both still has one
+  // consistent order (a numeric pair by value, a text pair by collation).
+  const x =
+    typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+  const y =
+    typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+  if (x !== null && y !== null) return compareDecimals(x, y);
+  if (x !== null) return -1;
+  if (y !== null) return 1;
 
   return String(a).localeCompare(String(b), undefined, {
     numeric: true,
@@ -122,6 +136,10 @@ export interface DataTableBlockProps {
    *  instants with an offset shows them in it, its header naming the zone.
    *  Any other cell shows as returned. */
   zone?: DisplayZone;
+  /** #1349: the displays of columns read from an entity's number column
+   *  (`resultNumberDisplays`). A cell in one shows its value with the
+   *  column's unit and decimal places; any other cell shows as returned. */
+  numberDisplays?: Readonly<Record<string, NumberDisplay>>;
 }
 
 export const DataTableBlock: React.FC<DataTableBlockProps> = ({
@@ -130,6 +148,7 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
   rows,
   paging,
   zone,
+  numberDisplays,
 }) => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_ROWS_PER_PAGE);
@@ -428,6 +447,13 @@ export const DataTableBlock: React.FC<DataTableBlockProps> = ({
                       />
                     ) : row[col] == null ? (
                       ""
+                    ) : numberDisplays?.[col] &&
+                      (typeof row[col] === "string" ||
+                        typeof row[col] === "number") ? (
+                      <NumberText
+                        value={row[col] as string | number}
+                        display={numberDisplays[col]}
+                      />
                     ) : (
                       String(row[col])
                     )}

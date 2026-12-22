@@ -144,7 +144,10 @@ describe("CreateEntityRecordDialog — rendering", () => {
     // string → text
     expect(screen.getByLabelText(/Name/)).toHaveAttribute("type", "text");
     // number → type=number
-    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+    expect(screen.getByLabelText("Age")).toHaveAttribute(
+      "inputmode",
+      "decimal"
+    );
     // boolean → checkbox
     expect(screen.getByRole("checkbox")).toBeInTheDocument();
     // json → textarea

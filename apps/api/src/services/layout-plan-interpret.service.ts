@@ -8,6 +8,7 @@ import {
   type AiAttribution,
   type AiModelAttribution,
 } from "@portalai/core/registries";
+import { resolveColumnUnit } from "@portalai/core/models";
 import { interpret } from "@portalai/spreadsheet-parsing";
 import type { Workbook, WorkbookData } from "@portalai/spreadsheet-parsing";
 
@@ -21,6 +22,7 @@ import {
   type CreateInterpretDepsOptions,
 } from "./spreadsheet-parsing-llm.service.js";
 import { createLogger } from "../utils/logger.util.js";
+import { loadColumnOrgUnits } from "../utils/resolve-columns.util.js";
 
 /**
  * Plan-driven workbook interpretation service.
@@ -135,12 +137,19 @@ export class LayoutPlanInterpretService {
         createdBy: row.createdBy,
       })
     );
+    const orgUnits = await loadColumnOrgUnits(readable);
     return readable.map((row) => ({
       id: row.id,
       label: row.label,
       normalizedKey: row.key,
       description: row.description ?? undefined,
       type: row.type,
+      ...(row.type === "number"
+        ? {
+            unit: resolveColumnUnit(row, orgUnits)?.label ?? null,
+            scale: row.scale,
+          }
+        : {}),
     }));
   }
 }

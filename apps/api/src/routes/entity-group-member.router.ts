@@ -1,6 +1,7 @@
 import { Router, Response, NextFunction } from "express";
 
 import { EntityGroupMemberModelFactory } from "@portalai/core/models";
+import { parseDecimal } from "@portalai/core/utils";
 import {
   EntityGroupMemberCreateRequestBodySchema,
   type EntityGroupMemberCreateResponsePayload,
@@ -26,6 +27,21 @@ const logger = createLogger({ module: "entity-group-member" });
  * This router is mounted under /entity-groups/:entityGroupId/members.
  * Express mergeParams is required so `:entityGroupId` is accessible here.
  */
+
+/**
+ * A link value as the overlap count compares it. A number column's value is
+ * its exact decimal without padding (#1349: a scale-2 column stores "100.00",
+ * which links to "100"); any other column's is its text.
+ */
+function linkKey(value: unknown, type: string): string | null {
+  if (value === null || value === undefined) return null;
+  if (type === "number") {
+    const decimal = parseDecimal(String(value));
+    if (decimal !== null) return decimal;
+  }
+  return String(value);
+}
+
 export const entityGroupMemberRouter = Router({ mergeParams: true });
 
 /**
@@ -856,12 +872,12 @@ entityGroupMemberRouter.get(
       const targetFieldKey = targetColDef.key;
       const targetSet = new Set(
         targetValues
-          .map((r) => {
-            const val = (r.normalizedData as Record<string, unknown>)[
-              targetFieldKey
-            ];
-            return val != null ? String(val) : null;
-          })
+          .map((r) =>
+            linkKey(
+              (r.normalizedData as Record<string, unknown>)[targetFieldKey],
+              targetColDef.type
+            )
+          )
           .filter((v): v is string => v !== null)
       );
 
@@ -890,9 +906,8 @@ entityGroupMemberRouter.get(
           const val = (r.normalizedData as Record<string, unknown>)[
             sourceFieldKey
           ];
-          if (val != null) {
-            sourceValueSet.add(String(val));
-          }
+          const key = linkKey(val, member.columnDefinition!.type);
+          if (key !== null) sourceValueSet.add(key);
         }
         sourceRecordCount += records.length;
       }

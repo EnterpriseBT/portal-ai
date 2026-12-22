@@ -70,6 +70,7 @@ describe("settingsTabIndexFromSearch", () => {
       // #622: appended so existing indices stay stable for deep links.
       [SettingsTab.Access]: 5,
       [SettingsTab.Calendar]: 6,
+      [SettingsTab.Units]: 7,
     });
   });
 });

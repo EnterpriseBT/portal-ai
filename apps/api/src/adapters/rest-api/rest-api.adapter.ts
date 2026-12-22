@@ -22,6 +22,7 @@ import type {
   RepeatedSourceIds,
   SyncTruncation,
 } from "@portalai/core/models";
+import { resolveColumnUnit } from "@portalai/core/models";
 import { createHash } from "node:crypto";
 
 import { probeInputHash } from "@portalai/core/utils";
@@ -81,6 +82,7 @@ import {
   type TemplateVariables,
 } from "./template.util.js";
 import { ProbeCache } from "./probe-cache.util.js";
+import { loadColumnOrgUnits } from "../../utils/resolve-columns.util.js";
 import type { ApiEndpoint } from "../../db/repositories/api-endpoints.repository.js";
 import { SystemUtilities } from "../../utils/system.util.js";
 import { NormalizationService } from "../../services/normalization.service.js";
@@ -1400,21 +1402,27 @@ async function loadColumnDefinitionCatalog(
     await DbService.repository.columnDefinitions.findByOrganizationId(
       organizationId
     );
-  return rows
-    .filter((row) =>
-      permissions.can("resource.read", {
-        type: "column_definition",
-        id: row.id,
-        createdBy: row.createdBy,
-      })
-    )
-    .map((row) => ({
+  const readable = rows.filter((row) =>
+    permissions.can("resource.read", {
+      type: "column_definition",
       id: row.id,
-      label: row.label,
-      normalizedKey: row.key,
-      description: row.description ?? undefined,
-      type: row.type,
-    }));
+      createdBy: row.createdBy,
+    })
+  );
+  const orgUnits = await loadColumnOrgUnits(readable);
+  return readable.map((row) => ({
+    id: row.id,
+    label: row.label,
+    normalizedKey: row.key,
+    description: row.description ?? undefined,
+    type: row.type,
+    ...(row.type === "number"
+      ? {
+          unit: resolveColumnUnit(row, orgUnits)?.label ?? null,
+          scale: row.scale,
+        }
+      : {}),
+  }));
 }
 
 /**

@@ -18,6 +18,9 @@ const mockFindById = jest.fn<() => Promise<unknown>>().mockResolvedValue({
   required: false,
   enumValues: ["a", "b"],
 });
+const mockFindColDef = jest
+  .fn<() => Promise<unknown>>()
+  .mockResolvedValue({ id: "cd-1", type: "number" });
 const mockUpdate = jest
   .fn<() => Promise<unknown>>()
   .mockResolvedValue({ id: "fm-1" });
@@ -33,6 +36,7 @@ jest.unstable_mockModule("../../services/db.service.js", () => ({
   DbService: {
     repository: {
       fieldMappings: { findById: mockFindById, update: mockUpdate },
+      columnDefinitions: { findById: mockFindColDef },
     },
   },
 }));
@@ -210,5 +214,24 @@ describe("FieldMappingUpdateTool input limits", () => {
     expect(keyIssues("k".repeat(59)).map((i) => i.message)).toContain(
       "Normalized key must be 58 characters or fewer"
     );
+  });
+
+  // #1349: decimal places belong to the column, not the mapping's format.
+  it("refuses a retired number format, naming the fix", async () => {
+    const result: any = await exec({
+      items: [{ fieldMappingId: "fm-1", format: "precision:2" }],
+    });
+    expect(result.success).toBe(false);
+    expect(result.failures).toEqual([
+      { index: 0, error: "Set decimal places on the column instead." },
+    ]);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("accepts a number source format", async () => {
+    const result: any = await exec({
+      items: [{ fieldMappingId: "fm-1", format: "eu" }],
+    });
+    expect(result.success).toBe(true);
   });
 });

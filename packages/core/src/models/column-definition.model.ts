@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { CoreModel, CoreSchema, ModelFactory } from "./base.model.js";
+import {
+  BuiltinUnitKeySchema,
+  CurrencyCodeSchema,
+} from "../registries/units.js";
+import { MAX_SCALE } from "../utils/decimal.util.js";
 
 /**
  * Column Definitions model.
@@ -66,6 +71,14 @@ export const ColumnDefinitionSchema = CoreSchema.extend({
   /** Coordinate-pair role (#316); null for every non-coordinate column,
    *  including geometry (which is a type, not a role). */
   geoRole: GeoRoleSchema.nullable(),
+  /** #1349: decimal places a number column stores, rounded half-even; null
+   *  keeps values exactly as given. Null for every other type. */
+  scale: z.number().int().min(0).max(MAX_SCALE).nullable(),
+  /** #1349: a number column's unit: a currency, a named unit (built-in or
+   *  the org's), or both for a rate. Null for every other type. */
+  unitCurrency: CurrencyCodeSchema.nullable(),
+  unitBuiltin: BuiltinUnitKeySchema.nullable(),
+  unitOrgUnitId: z.string().nullable(),
 });
 
 export type ColumnDefinition = z.infer<typeof ColumnDefinitionSchema>;

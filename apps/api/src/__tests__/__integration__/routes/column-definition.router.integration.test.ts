@@ -894,6 +894,151 @@ describe("Column Definition Router", () => {
 
   // ── DELETE /api/column-definitions/:id ───────────────────────────
 
+  describe("number scale and unit (#1349)", () => {
+    const post = (body: Record<string, unknown>) =>
+      request(app)
+        .post("/api/column-definitions")
+        .set("Authorization", "Bearer test-token")
+        .send(body);
+    const patch = (id: string, body: Record<string, unknown>) =>
+      request(app)
+        .patch(`/api/column-definitions/${id}`)
+        .set("Authorization", "Bearer test-token")
+        .send(body);
+
+    async function orgUnit(organizationId: string) {
+      const unit = {
+        id: generateId(),
+        organizationId,
+        key: `desk_${generateId().replace(/-/g, "").slice(0, 6)}`,
+        label: "Desks",
+        suffix: "desks",
+        created: now,
+        createdBy: "SYSTEM_TEST",
+      };
+      await (db as ReturnType<typeof drizzle>)
+        .insert(schema.units)
+        .values(unit as never);
+      return unit.id;
+    }
+
+    it("creates a rate column: scale, currency and a built-in unit", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const res = await post({
+        key: "rent_psf",
+        label: "Rent per sq ft",
+        type: "number",
+        scale: 2,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.payload.columnDefinition).toMatchObject({
+        scale: 2,
+        unitCurrency: "USD",
+        unitBuiltin: "sqft",
+        unitOrgUnitId: null,
+        canonicalFormat: null,
+      });
+    });
+
+    it("creates a column with the organization's own unit", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const unitId = await orgUnit(organizationId);
+      const res = await post({
+        key: "desks",
+        label: "Desks",
+        type: "number",
+        unitOrgUnitId: unitId,
+      });
+      expect(res.status).toBe(201);
+      expect(res.body.payload.columnDefinition.unitOrgUnitId).toBe(unitId);
+    });
+
+    it("refuses another organization's unit, or one that doesn't exist", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const { organizationId: otherOrg } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        "auth0|other-org-user"
+      );
+      const foreign = await orgUnit(otherOrg);
+      for (const unitOrgUnitId of [foreign, generateId()]) {
+        const res = await post({
+          key: `c_${generateId().replace(/-/g, "").slice(0, 6)}`,
+          label: "Desks",
+          type: "number",
+          unitOrgUnitId,
+        });
+        expect(res.status).toBe(400);
+        expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_UNIT_UNKNOWN);
+      }
+    });
+
+    it("refuses scale or unit on a non-number column, and a format on a number", async () => {
+      await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
+      const onString = await post({
+        key: "name",
+        label: "Name",
+        type: "string",
+        scale: 2,
+      });
+      expect(onString.status).toBe(400);
+      expect(onString.body.code).toBe(
+        ApiCode.COLUMN_DEFINITION_INVALID_PAYLOAD
+      );
+      const withFormat = await post({
+        key: "amount",
+        label: "Amount",
+        type: "number",
+        canonicalFormat: "$#,##0.00",
+      });
+      expect(withFormat.status).toBe(400);
+    });
+
+    it("patches scale and unit, and switching named unit clears the other", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const unitId = await orgUnit(organizationId);
+      const colDef = createColumnDefinition(organizationId, {
+        type: "number",
+        unitBuiltin: "sqft",
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+
+      const res = await patch(colDef.id, {
+        scale: 3,
+        unitOrgUnitId: unitId,
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition).toMatchObject({
+        scale: 3,
+        unitBuiltin: null,
+        unitOrgUnitId: unitId,
+      });
+    });
+
+    it("refuses scale on a stored string column", async () => {
+      const { organizationId } = await seedUserAndOrg(
+        db as ReturnType<typeof drizzle>,
+        AUTH0_ID
+      );
+      const colDef = createColumnDefinition(organizationId);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+      const res = await patch(colDef.id, { scale: 2 });
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe(ApiCode.COLUMN_DEFINITION_INVALID_PAYLOAD);
+    });
+  });
+
   describe("DELETE /api/column-definitions/:id", () => {
     it("should return 404 when column definition does not exist", async () => {
       await seedUserAndOrg(db as ReturnType<typeof drizzle>, AUTH0_ID);
@@ -1437,6 +1582,83 @@ describe("Column Definition Router", () => {
         );
 
       expect(jobRows).toHaveLength(0);
+    });
+  });
+
+  // #1349: a scale change re-rounds stored values; a unit only relabels.
+  describe("PATCH number scale revalidation (#1349)", () => {
+    const seedNumberColumn = async () => {
+      const chain = await seedFullChain(db as ReturnType<typeof drizzle>);
+      const colDef = createColumnDefinition(chain.organizationId, {
+        type: "number",
+        canonicalFormat: null,
+        scale: 2,
+      });
+      await (db as ReturnType<typeof drizzle>)
+        .insert(columnDefinitions)
+        .values(colDef as never);
+      await (db as ReturnType<typeof drizzle>)
+        .insert(fieldMappings)
+        .values(
+          createFieldMap(
+            chain.organizationId,
+            chain.connectorEntityId,
+            colDef.id
+          ) as never
+        );
+      return { ...chain, colDef };
+    };
+    const revalidationJobs = (organizationId: string) =>
+      (db as ReturnType<typeof drizzle>)
+        .select()
+        .from(jobs)
+        .where(
+          and(
+            eq(jobs.type, "revalidation"),
+            eq(jobs.organizationId, organizationId)
+          )
+        );
+
+    it("queues revalidation on every mapped entity when the scale changes", async () => {
+      const { organizationId, connectorEntityId, colDef } =
+        await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ scale: 0 });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition.scale).toBe(0);
+      expect(res.body.payload.revalidation).toEqual({ pendingEntityIds: [] });
+      const rows = await revalidationJobs(organizationId);
+      expect(
+        rows.map(
+          (j) => (j.metadata as Record<string, unknown>).connectorEntityId
+        )
+      ).toEqual([connectorEntityId]);
+    });
+
+    it("queues nothing for a unit change, which only relabels", async () => {
+      const { organizationId, colDef } = await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ unitCurrency: "EUR" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.payload.columnDefinition.unitCurrency).toBe("EUR");
+      expect(res.body.payload.revalidation).toEqual({ pendingEntityIds: [] });
+      expect(await revalidationJobs(organizationId)).toHaveLength(0);
+    });
+
+    it("queues nothing when the scale is resent unchanged", async () => {
+      const { organizationId, colDef } = await seedNumberColumn();
+      const res = await request(app)
+        .patch(`/api/column-definitions/${colDef.id}`)
+        .set("Authorization", "Bearer test-token")
+        .send({ scale: 2 });
+      expect(res.status).toBe(200);
+      expect(await revalidationJobs(organizationId)).toHaveLength(0);
     });
   });
 

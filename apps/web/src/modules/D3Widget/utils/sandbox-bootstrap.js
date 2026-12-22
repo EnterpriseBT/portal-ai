@@ -7,7 +7,7 @@
  * ES5-compatible syntax, browser globals only.
  *
  * Protocol (bridge.util.ts is the parent-side counterpart, v1):
- *   in:  init { nonce, program, params, theme, size }
+ *   in:  init { nonce, program, params, theme, size, numbers }
  *        data { rows, seq, done } · theme { theme } · resize { size }
  *   out: ready · rendered { height, width, rowCount } · resize { height, width }
  *        error { message, stack }
@@ -34,6 +34,9 @@
   var width = 0;
   var height = 0;
   var rows = [];
+  /** #1349: { columns, displays } — numeric columns, handed to the program
+   *  as numbers, and each unit column's { scale, unit } display. */
+  var numbers = { columns: [], displays: {} };
   var rafId = null;
   /** Last size reported to the parent — guards the applyExtent→observer loop. */
   var lastPostedWidth = 0;
@@ -188,6 +191,84 @@
     }
   }
 
+  // ── Numbers (#1349) ──
+  // SQL sends numeric values as exact decimal strings. A chart computes in
+  // floats, so a numeric column's values reach the program as numbers.
+  function coerceRows(batch) {
+    var cols = numbers.columns;
+    if (!cols.length) return batch;
+    return batch.map(function (row) {
+      var out = {};
+      for (var key in row) {
+        if (Object.prototype.hasOwnProperty.call(row, key)) out[key] = row[key];
+      }
+      for (var i = 0; i < cols.length; i++) {
+        var v = out[cols[i]];
+        if (typeof v === "string" && v.trim() !== "") {
+          var n = Number(v);
+          if (isFinite(n)) out[cols[i]] = n;
+        }
+      }
+      return out;
+    });
+  }
+
+  var DECIMAL = /^-?\d+(\.\d+)?$/;
+  /** A float from a computation (a tick, a mean) shows at most this many
+   *  places when its column names none. */
+  var MAX_FLOAT_PLACES = 6;
+
+  /**
+   * The parent's `formatNumber` rule, in the frame: locale separators, the
+   * column's places (half-even), and its unit — "$1,234.50", "1,200 sq ft",
+   * "$12.50 / sq ft". A value that isn't a number shows as it came.
+   */
+  function format(column, value) {
+    if (value === null || value === undefined || value === "") return "";
+    var text =
+      typeof value === "number"
+        ? isFinite(value)
+          ? String(value)
+          : null
+        : String(value).trim();
+    if (text === null) return String(value);
+    if (!DECIMAL.test(text)) {
+      var asNumber = Number(text);
+      if (!isFinite(asNumber)) return String(value);
+      text = asNumber.toFixed(MAX_FLOAT_PLACES).replace(/\.?0+$/, "");
+    }
+    var display = Object.prototype.hasOwnProperty.call(numbers.displays, column)
+      ? numbers.displays[column]
+      : { scale: null, unit: null };
+    var point = text.indexOf(".");
+    var stored = point < 0 ? 0 : text.length - point - 1;
+    var scale = typeof display.scale === "number" ? display.scale : null;
+    var options = {
+      minimumFractionDigits: scale === null ? 0 : scale,
+      maximumFractionDigits:
+        scale === null
+          ? Math.min(stored, typeof value === "number" ? MAX_FLOAT_PLACES : 100)
+          : scale,
+      roundingMode: "halfEven",
+    };
+    var unit = display.unit || null;
+    if (unit && unit.currency) {
+      options.style = "currency";
+      options.currency = unit.currency;
+    }
+    var out;
+    try {
+      out = new Intl.NumberFormat(undefined, options).format(text);
+    } catch (err) {
+      void err;
+      return String(value);
+    }
+    var named = unit && unit.named;
+    if (!named) return out;
+    if (unit.currency) return out + " / " + named.suffix;
+    return named.suffix === "%" ? out + "%" : out + "\u00a0" + named.suffix;
+  }
+
   function renderPass() {
     rafId = null;
     if (!render) return;
@@ -204,6 +285,7 @@
         theme: theme,
         width: width,
         height: height,
+        format: format,
       });
       var size = measureContent();
       applyExtent(size);
@@ -260,6 +342,17 @@
       nonce = msg.nonce;
       params = msg.params || {};
       theme = msg.theme || null;
+      if (msg.numbers && typeof msg.numbers === "object") {
+        numbers = {
+          columns: Array.isArray(msg.numbers.columns)
+            ? msg.numbers.columns
+            : [],
+          displays:
+            msg.numbers.displays && typeof msg.numbers.displays === "object"
+              ? msg.numbers.displays
+              : {},
+        };
+      }
       paintBackground();
       width = (msg.size && msg.size.width) || 0;
       height = (msg.size && msg.size.height) || 0;
@@ -275,7 +368,7 @@
     if (nonce === null || msg.nonce !== nonce) return;
 
     if (msg.type === "data" && Array.isArray(msg.rows)) {
-      rows = rows.concat(msg.rows);
+      rows = rows.concat(coerceRows(msg.rows));
       scheduleRender();
     } else if (msg.type === "theme" && msg.theme) {
       theme = msg.theme;

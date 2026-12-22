@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withCapabilities } from "./capabilities.contract.js";
 
 import { ColumnDataTypeEnum } from "../models/column-definition.model.js";
+import { ResolvedUnitSchema } from "../models/unit.model.js";
 import {
   EntityRecordSchema,
   EntityRecordListItemSchema,
@@ -35,6 +36,13 @@ export const ResolvedColumnSchema = z.object({
   validationPattern: z.string().nullable(),
   /** Display/storage format (column-definition-level). */
   canonicalFormat: z.string().nullable(),
+  /**
+   * #1349, number columns: decimal places (null keeps the value as stored)
+   * and the resolved unit. The API always sends both; absent reads as
+   * neither.
+   */
+  scale: z.number().int().nullable().optional(),
+  unit: ResolvedUnitSchema.nullable().optional(),
 });
 
 export type ResolvedColumn = z.infer<typeof ResolvedColumnSchema>;

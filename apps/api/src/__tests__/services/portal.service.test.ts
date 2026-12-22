@@ -2866,6 +2866,15 @@ describe("resolveDisplayBlock → data-table pipeline (#349)", () => {
     expect(result?.sseResult).toMatchObject({ pipeline: PIPELINE });
   });
 
+  it("keeps an inline result's number columns on its data-table block (#1349)", () => {
+    const numberColumns = { acres: { unit: "acres", scale: 1 } };
+    const result = resolveDisplayBlock("sql_query", {
+      rows: [{ name: "North Ridge", acres: "412.0" }],
+      numberColumns,
+    });
+    expect(result?.block.content).toMatchObject({ numberColumns });
+  });
+
   // #1321: a custom tool has no entry in ALL_TOOL_CAPABILITIES; its staged
   // handle routes by the envelope's tag alone.
   it("shows a custom tool's staged handle as a handle data-table block", () => {

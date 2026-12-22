@@ -40,6 +40,15 @@ jest.unstable_mockModule("../api/sdk", () => ({
         data: { resourcePermissions: currentResourcePermissions },
       }),
     },
+    units: {
+      list: () => ({
+        data: { units: [], total: 0 },
+        isLoading: false,
+        isError: false,
+        isSuccess: true,
+        error: null,
+      }),
+    },
     columnDefinitions: {
       get: () => currentGetQuery,
       update: () => noopMutation,
@@ -104,6 +113,10 @@ const makeColumnDefinition = (
   canonicalFormat: null,
   system: false,
   geoRole: null,
+  scale: null,
+  unitCurrency: null,
+  unitBuiltin: null,
+  unitOrgUnitId: null,
   created: 1735689600000,
   createdBy: "user-1",
   updated: null,

@@ -33,6 +33,10 @@ import { NormalizationService } from "./normalization.service.js";
 import { ApiError } from "./http.service.js";
 import { CuratedViewDependencyService } from "./curated-view-dependency.service.js";
 import { ParentAccessService } from "./parent-access.service.js";
+import {
+  FieldMappingValidationService,
+  isRetiredNumberFormat,
+} from "./field-mapping-validation.service.js";
 import type { PermissionSet } from "./permission-set.js";
 import {
   reconcileFieldMappings,
@@ -43,6 +47,7 @@ import { createLogger } from "../utils/logger.util.js";
 import { db } from "../db/client.js";
 import { WIDE_TABLE_CHUNK_SIZE } from "../db/repositories/wide-table.repository.js";
 import {
+  columnDefinitions,
   connectorEntities,
   connectorInstances,
   fieldMappings,
@@ -470,7 +475,10 @@ export class LayoutPlanCommitService {
           normalizedKey: binding.normalizedKey,
           required: binding.required,
           defaultValue: binding.defaultValue,
-          format: binding.format,
+          // #1349: `currency` / `precision:N` no longer mean anything (a
+          // column's decimal places do), so a stored plan saved before then
+          // commits without them rather than with a format that's ignored.
+          format: isRetiredNumberFormat(binding.format) ? null : binding.format,
           enumValues: binding.enumValues,
           refEntityKey: binding.refEntityKey,
           refNormalizedKey: binding.refNormalizedKey,
@@ -571,6 +579,52 @@ export class LayoutPlanCommitService {
    * #834: the column definitions committing `plan` would map. An excluded
    * binding maps nothing, so it references nothing.
    */
+  /**
+   * #1349: each binding's format must suit its column's type, as a field
+   * mapping's must (`FieldMappingValidationService.validateFormat`), so a
+   * number binding can't carry `currency` or `precision:N`. `400
+   * FIELD_MAPPING_INVALID_FORMAT` naming the column. Runs where a user
+   * submits a plan; a sync's stored plan isn't refused, and the commit
+   * drops a retired format from it instead.
+   */
+  static async assertBindingFormats(
+    plan: LayoutPlan,
+    organizationId: string
+  ): Promise<void> {
+    // The plan's own bindings: `bindingsByTarget` drops a retired format.
+    const formatted = (plan.regions as Region[])
+      .flatMap((region) => region.columnBindings as ColumnBinding[])
+      .filter(
+        (b): b is ColumnBinding & { columnDefinitionId: string } =>
+          !b.excluded && b.format != null && !!b.columnDefinitionId
+      );
+    if (formatted.length === 0) return;
+    const ids = [...new Set(formatted.map((b) => b.columnDefinitionId))];
+    const definitions = await DbService.repository.columnDefinitions.findMany(
+      and(
+        eq(columnDefinitions.organizationId, organizationId),
+        inArray(columnDefinitions.id, ids)
+      )
+    );
+    const byId = new Map(definitions.map((cd) => [cd.id, cd]));
+    for (const binding of formatted) {
+      const cd = byId.get(binding.columnDefinitionId);
+      if (!cd) continue;
+      try {
+        FieldMappingValidationService.validateFormat(binding.format, cd.type);
+      } catch (error) {
+        if (error instanceof ApiError) {
+          throw new ApiError(
+            error.status ?? 400,
+            error.code,
+            `${cd.label}: ${error.message}`
+          );
+        }
+        throw error;
+      }
+    }
+  }
+
   static referencedColumnDefinitionIds(plan: LayoutPlan): string[] {
     const ids = new Set<string>();
     for (const bindings of LayoutPlanCommitService.bindingsByTarget(

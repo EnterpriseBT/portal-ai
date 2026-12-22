@@ -85,6 +85,7 @@ jest.unstable_mockModule("../../db/schema/index.js", () => ({
 
 const { FieldMappingValidationService } =
   await import("../../services/field-mapping-validation.service.js");
+const { ApiCode } = await import("../../constants/api-codes.constants.js");
 
 // ---------------------------------------------------------------------------
 // Setup
@@ -294,8 +295,40 @@ describe("FieldMappingValidationService.validateFormat", () => {
       FieldMappingValidationService.validateFormat("email", "string")
     ).not.toThrow();
     expect(() =>
-      FieldMappingValidationService.validateFormat("anything", "number")
+      FieldMappingValidationService.validateFormat("#.##0,00", "number")
     ).not.toThrow();
+  });
+
+  // #1349: decimal places live on the column now.
+  it.each(["currency", "precision:2"])(
+    "refuses the retired number format %p",
+    (format) => {
+      expect(() =>
+        FieldMappingValidationService.validateFormat(format, "number")
+      ).toThrow(
+        expect.objectContaining({
+          code: ApiCode.FIELD_MAPPING_INVALID_FORMAT,
+          message: "Set decimal places on the column instead.",
+        })
+      );
+    }
+  );
+
+  it.each(["eu", ",", "#,##0.00", "$#,##0"])(
+    "allows the number source format %p",
+    (format) => {
+      expect(() =>
+        FieldMappingValidationService.validateFormat(format, "number")
+      ).not.toThrow();
+    }
+  );
+
+  it("refuses a number format with letters", () => {
+    expect(() =>
+      FieldMappingValidationService.validateFormat("anything", "number")
+    ).toThrow(
+      expect.objectContaining({ code: ApiCode.FIELD_MAPPING_INVALID_FORMAT })
+    );
   });
 });
 

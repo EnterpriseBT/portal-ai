@@ -1,6 +1,12 @@
 import { isValid, parse } from "date-fns";
 
-import { DateFactory } from "@portalai/core/utils";
+import {
+  DateFactory,
+  MAX_FRACTION_DIGITS,
+  MAX_INTEGER_DIGITS,
+  parseDecimal,
+  roundHalfEven,
+} from "@portalai/core/utils";
 import type { ColumnDataType } from "@portalai/core/models";
 
 const utcDateFactory = new DateFactory("UTC");
@@ -39,58 +45,84 @@ function isEuropeanNumberFormat(format?: string | null): boolean {
   return pattern.length - lastComma - 1 !== 3;
 }
 
+/** A number whose commas group thousands: `1,234` or `-1,234,567.89`. */
+const US_GROUPED = /^[+-]?\d{1,3}(,\d{3})+(\.\d*)?$/;
+/** A number whose dots group thousands: `1.234` or `1.234.567,89`. */
+const EU_GROUPED = /^[+-]?\d{1,3}(\.\d{3})+(,\d*)?$/;
+
 /** A whole numeric literal, once currency and grouping are stripped. */
 const NUMERIC_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 
+/** #1349: how a number column stores what it's given. */
+export interface CoerceOptions {
+  /** Decimal places to round to, half-even; null keeps the value exactly. */
+  scale?: number | null;
+}
+
+export const NUMBER_TOO_LARGE_MESSAGE = `Number has more than ${MAX_INTEGER_DIGITS} digits before the decimal point`;
+export const NUMBER_TOO_SMALL_MESSAGE = `Number has more than ${MAX_FRACTION_DIGITS} digits after the decimal point`;
+
+/**
+ * A number column's value as an exact decimal string (#1349), rounded
+ * half-even to the column's scale when it has one. A JS number is read by
+ * its shortest round-trip decimal, so `0.1` stores as `"0.1"`.
+ */
 export function coerceNumber(
   value: unknown,
-  format?: string | null
+  format?: string | null,
+  options: CoerceOptions = {}
 ): CoercionResult {
   if (isNullish(value)) return { value: null };
+
+  let literal: string;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
       return { value: null, error: "Expected a number" };
     }
-    return applyNumberFormat(value, format);
-  }
-
-  let str = String(value).trim();
-  if (str === "") return { value: null };
-
-  // Strip currency symbols and whitespace, then the grouping separator.
-  str = str.replace(/[$€£¥\s]/g, "");
-  if (isEuropeanNumberFormat(format)) {
-    // European format: 1.234,56 → 1234.56
-    str = str.replace(/\./g, "").replace(",", ".");
+    literal = String(value);
   } else {
-    str = str.replace(/,/g, "");
-  }
+    let str = String(value).trim();
+    if (str === "") return { value: null };
 
-  // #968: what's left must be wholly a number. parseFloat alone kept a
-  // leading number and dropped the rest ("10 HP" → 10, "25 + 1/s" → 25),
-  // losing the value silently instead of reporting it.
-  // An exponent can still overflow ("1e400" → Infinity), which no numeric
-  // column stores.
-  const num = NUMERIC_LITERAL.test(str) ? Number(str) : NaN;
-  if (!Number.isFinite(num)) {
-    return { value: null, error: "Expected a number" };
-  }
-  return applyNumberFormat(num, format);
-}
-
-function applyNumberFormat(
-  num: number,
-  format?: string | null
-): CoercionResult {
-  if (!format) return { value: num };
-  if (format === "currency") return { value: parseFloat(num.toFixed(2)) };
-  if (format.startsWith("precision:")) {
-    const digits = parseInt(format.slice("precision:".length), 10);
-    if (!Number.isNaN(digits) && digits >= 0) {
-      return { value: parseFloat(num.toFixed(digits)) };
+    // Strip currency symbols and whitespace, then the grouping separator.
+    str = str.replace(/[$€£¥\s]/g, "");
+    // #1349: a grouping separator must group thousands, or the value is
+    // misread: "1.234,5" under the US rule would store as 1.2345.
+    if (isEuropeanNumberFormat(format)) {
+      // European format: 1.234,56 → 1234.56
+      if (str.includes(".") && !EU_GROUPED.test(str)) {
+        return { value: null, error: "Expected a number" };
+      }
+      str = str.replace(/\./g, "").replace(",", ".");
+    } else {
+      if (str.includes(",") && !US_GROUPED.test(str)) {
+        return { value: null, error: "Expected a number" };
+      }
+      str = str.replace(/,/g, "");
     }
+    // #968: what's left must be wholly a number ("10 HP" is an error, not 10).
+    if (!NUMERIC_LITERAL.test(str)) {
+      return { value: null, error: "Expected a number" };
+    }
+    literal = str;
   }
-  return { value: num };
+
+  const decimal = parseDecimal(literal);
+  if (decimal === null) {
+    return {
+      value: null,
+      error: /e-\d/i.test(literal)
+        ? NUMBER_TOO_SMALL_MESSAGE
+        : NUMBER_TOO_LARGE_MESSAGE,
+    };
+  }
+  const scale = options.scale;
+  return {
+    value:
+      scale === null || scale === undefined
+        ? decimal
+        : roundHalfEven(decimal, scale),
+  };
 }
 
 export function coerceBoolean(
@@ -267,13 +299,14 @@ export function coerceReferenceArray(
 export function coerce(
   type: ColumnDataType,
   value: unknown,
-  format?: string | null
+  format?: string | null,
+  options: CoerceOptions = {}
 ): CoercionResult {
   switch (type) {
     case "string":
       return coerceString(value);
     case "number":
-      return coerceNumber(value, format);
+      return coerceNumber(value, format, options);
     case "boolean":
       return coerceBoolean(value, format);
     case "date":

@@ -438,6 +438,11 @@ describe("Entity management tool integration", () => {
         rows[0].connectorEntityId
       );
       expect(hydratedAfter?.normalizedData).toEqual({ name: "Bob" });
+      // #1349: the result reports what was stored.
+      expect((result.items as any[])[0].summary).toEqual({
+        fields: ["name"],
+        stored: { name: "Bob" },
+      });
     });
 
     it("merges partial updates with existing data — untouched fields survive", async () => {

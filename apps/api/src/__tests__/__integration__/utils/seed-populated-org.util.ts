@@ -151,6 +151,26 @@ export async function seedPopulatedOrg(
   };
   await db.insert(schema.columnDefinitions).values(columnDef as never);
 
+  // #1349: an org unit a number column names, so org delete is shown to
+  // clear the column before the unit (FK order).
+  const unit = { ...base(now) };
+  await db.insert(schema.units).values({
+    ...unit,
+    organizationId: org.id,
+    key: "desk",
+    label: "Desks",
+    suffix: "desks",
+  } as never);
+  await db.insert(schema.columnDefinitions).values({
+    ...base(now),
+    organizationId: org.id,
+    key: "desks",
+    label: "Desks",
+    type: "number",
+    scale: 0,
+    unitOrgUnitId: unit.id,
+  } as never);
+
   const mapping = {
     ...base(now),
     organizationId: org.id,

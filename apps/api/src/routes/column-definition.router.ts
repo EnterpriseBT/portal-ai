@@ -386,6 +386,21 @@ columnDefinitionRouter.get(
  *                 type: [string, "null"]
  *               canonicalFormat:
  *                 type: [string, "null"]
+ *                 description: Not for number columns, which set scale and a unit instead (#1349)
+ *               scale:
+ *                 type: [integer, "null"]
+ *                 minimum: 0
+ *                 maximum: 12
+ *                 description: Number columns only. Decimal places stored, rounded half-even; null keeps values as given
+ *               unitCurrency:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. An ISO 4217 code, such as USD
+ *               unitBuiltin:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. A built-in unit key, such as sqft
+ *               unitOrgUnitId:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. One of the organization's units; not with unitBuiltin
  *     responses:
  *       403:
  *         description: The caller lacks permission for this change (#685)
@@ -450,6 +465,12 @@ columnDefinitionRouter.post(
         }
       );
 
+      const numberFields =
+        ColumnDefinitionValidationService.resolveNumberFields(
+          null,
+          parsed.data
+        );
+
       const factory = new ColumnDefinitionModelFactory();
       const model = factory.create(userId);
       model.update({
@@ -460,23 +481,31 @@ columnDefinitionRouter.post(
         description: parsed.data.description,
         validationPattern: parsed.data.validationPattern,
         validationMessage: parsed.data.validationMessage,
-        canonicalFormat: parsed.data.canonicalFormat,
         geoRole: parsed.data.geoRole,
+        ...numberFields,
         system: false,
       });
 
-      const columnDefinition = await DbService.repository.columnDefinitions
-        .create(model.parse())
-        .catch((error) => {
-          if (error instanceof ApiError) throw error;
-          throw new ApiError(
-            500,
-            ApiCode.COLUMN_DEFINITION_CREATE_FAILED,
-            error instanceof Error
-              ? error.message
-              : "Failed to create column definition"
+      // #1349: an org unit is attached under its lock, held shared.
+      const columnDefinition = await DbService.transaction(async (tx) => {
+        if (numberFields.unitOrgUnitId) {
+          await ColumnDefinitionValidationService.assertOrgUnitAttachable(
+            organizationId,
+            numberFields.unitOrgUnitId,
+            tx
           );
-        });
+        }
+        return DbService.repository.columnDefinitions.create(model.parse(), tx);
+      }).catch((error) => {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(
+          500,
+          ApiCode.COLUMN_DEFINITION_CREATE_FAILED,
+          error instanceof Error
+            ? error.message
+            : "Failed to create column definition"
+        );
+      });
 
       logger.info(
         { id: columnDefinition.id, organizationId },
@@ -545,6 +574,21 @@ columnDefinitionRouter.post(
  *                 type: [string, "null"]
  *               canonicalFormat:
  *                 type: [string, "null"]
+ *                 description: Not for number columns, which set scale and a unit instead (#1349)
+ *               scale:
+ *                 type: [integer, "null"]
+ *                 minimum: 0
+ *                 maximum: 12
+ *                 description: Number columns only. Decimal places stored, rounded half-even; null keeps values as given
+ *               unitCurrency:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. An ISO 4217 code, such as USD
+ *               unitBuiltin:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. A built-in unit key, such as sqft
+ *               unitOrgUnitId:
+ *                 type: [string, "null"]
+ *                 description: Number columns only. One of the organization's units; not with unitBuiltin
  *     responses:
  *       200:
  *         description: Column definition updated. May include a `warnings` array when enum values are removed.
@@ -753,21 +797,40 @@ columnDefinitionRouter.patch(
 
       const { userId } = req.application!.metadata;
 
+      const numberFields =
+        ColumnDefinitionValidationService.resolveNumberFields(
+          existing,
+          parsed.data
+        );
+      const attachesOrgUnit =
+        numberFields.unitOrgUnitId != null &&
+        numberFields.unitOrgUnitId !== existing.unitOrgUnitId;
+
       // #769: refused while a running job holds any entity that maps this
       // column definition (or its connector).
       const columnDefinition = await JobLockService.withUnlocked(
         { kind: "columnDefinition", id },
         { organizationId: req.application!.metadata.organizationId },
-        (tx) =>
-          DbService.repository.columnDefinitions.update(
+        async (tx) => {
+          // #1349: a newly attached org unit is checked under its lock.
+          if (attachesOrgUnit) {
+            await ColumnDefinitionValidationService.assertOrgUnitAttachable(
+              req.application!.metadata.organizationId,
+              numberFields.unitOrgUnitId!,
+              tx
+            );
+          }
+          return DbService.repository.columnDefinitions.update(
             id,
             {
               ...parsed.data,
+              ...numberFields,
               updated: Date.now(),
               updatedBy: userId,
             } as never,
             tx
-          )
+          );
+        }
       ).catch((error) => {
         if (error instanceof ApiError) throw error;
         throw new ApiError(
@@ -800,6 +863,8 @@ columnDefinitionRouter.patch(
       const REVALIDATION_FIELDS = [
         "validationPattern",
         "canonicalFormat",
+        // #1349: stored values are re-rounded to the new scale.
+        "scale",
       ] as const;
       const needsRevalidation = REVALIDATION_FIELDS.some(
         (field) =>
@@ -808,6 +873,7 @@ columnDefinitionRouter.patch(
             (existing as Record<string, unknown>)[field]
       );
 
+      let pendingEntityIds: string[] = [];
       if (needsRevalidation) {
         const { organizationId } = req.application!.metadata;
         // Enqueue revalidation for all entities that have mappings pointing to this column definition
@@ -817,20 +883,19 @@ columnDefinitionRouter.patch(
           ...new Set(affectedMappings.map((m) => m.connectorEntityId)),
         ];
 
-        // #769: after the edit commits; a job holding an entity by then is
-        // logged, not thrown.
-        for (const entityId of affectedEntityIds) {
-          await RevalidationService.enqueueAfterEdit(
-            entityId,
-            organizationId,
-            userId
-          );
-        }
+        // #769: after the edit commits. #1349: an entity a job holds by then
+        // is reported, so the caller can say its values aren't re-checked.
+        ({ pendingEntityIds } = await RevalidationService.enqueueForScaleChange(
+          affectedEntityIds,
+          organizationId,
+          userId
+        ));
       }
 
       return HttpService.success<ColumnDefinitionUpdateResponsePayload>(res, {
         columnDefinition:
           columnDefinition as unknown as ColumnDefinitionUpdateResponsePayload["columnDefinition"],
+        revalidation: { pendingEntityIds },
       });
     } catch (error) {
       logger.error({ error }, "Failed to update column definition");

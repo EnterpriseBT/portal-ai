@@ -1,4 +1,5 @@
 import { INVALID_DATE } from "@portalai/core/ui";
+import { compareDecimals, parseDecimal } from "@portalai/core/utils";
 import { RECORD_REQUIRED_FIELD_MISSING_ERROR } from "@portalai/core/contracts";
 import type { ResolvedColumn } from "@portalai/core/contracts";
 import type { EntityRecord } from "@portalai/core/models";
@@ -71,18 +72,18 @@ export function serializeRecordFields(
         break;
       }
 
+      // #1349: the value stays the exact decimal string the user typed; a
+      // JS number would round anything past ~15 digits. The API rounds it
+      // to the column's decimal places.
       case "number": {
-        const str = String(raw ?? "");
+        const str = String(raw ?? "").trim();
         if (str === "") {
           data[col.normalizedKey] = null;
+        } else if (parseDecimal(str) === null) {
+          errors[col.normalizedKey] = "Must be a valid number";
+          data[col.normalizedKey] = null;
         } else {
-          const num = Number(str);
-          if (isNaN(num)) {
-            errors[col.normalizedKey] = "Must be a valid number";
-            data[col.normalizedKey] = null;
-          } else {
-            data[col.normalizedKey] = num;
-          }
+          data[col.normalizedKey] = str;
         }
         break;
       }
@@ -314,4 +315,22 @@ export function unreadableFieldHint(
     ? `${noun.enter}.`
     : `${noun.enter}, or clear it.`;
   return `The stored value couldn't be read as ${noun.as}. ${action}`;
+}
+
+/**
+ * Whether two serialized field values are the same value (#1408). A number
+ * compares by its exact decimal (#1349), so "25.0" and "25" are equal; every
+ * other type compares by its JSON.
+ */
+export function sameFieldValue(
+  type: ResolvedColumn["type"],
+  a: unknown,
+  b: unknown
+): boolean {
+  if (type === "number" && a !== null && b !== null) {
+    const x = parseDecimal(String(a));
+    const y = parseDecimal(String(b));
+    if (x !== null && y !== null) return compareDecimals(x, y) === 0;
+  }
+  return JSON.stringify(a) === JSON.stringify(b);
 }

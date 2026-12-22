@@ -549,9 +549,11 @@ describe("Portal Results Router", () => {
         .get(`/api/portal-results/${pin.id}/data`)
         .expect(200);
 
+      // #1349: a number column is described; a computed one is unitless.
       expect(live.body.payload).toEqual({
         kind: "inline",
         rows: [{ x: 1 }],
+        numberColumns: { x: { unit: null, scale: null } },
       });
     });
   });

@@ -24,6 +24,7 @@ import { layoutPlans } from "./layout-plans.api";
 import { jobs } from "./jobs.api";
 import { organizations } from "./organizations.api";
 import { periodSets } from "./period-sets.api";
+import { units } from "./units.api";
 import { members } from "./members.api";
 import { grants } from "./grants.api";
 import { bulkActions } from "./bulk-actions.api";
@@ -74,6 +75,7 @@ export interface Sdk {
   readonly jobs: typeof jobs;
   readonly organizations: typeof organizations;
   readonly periodSets: typeof periodSets;
+  readonly units: typeof units;
   readonly members: typeof members;
   readonly grants: typeof grants;
   readonly bulkActions: typeof bulkActions;
@@ -118,6 +120,7 @@ export const sdk: Sdk = {
   jobs,
   organizations,
   periodSets,
+  units,
   members,
   grants,
   bulkActions,

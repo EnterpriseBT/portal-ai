@@ -161,7 +161,12 @@ describe("POST /api/portal-sql/widget-refresh", () => {
       .send({ messageId, blockIndex: 1 });
 
     expect(res.status).toBe(200);
-    expect(res.body.payload).toEqual({ kind: "inline", rows: [{ n: 1 }] });
+    expect(res.body.payload).toEqual({
+      kind: "inline",
+      rows: [{ n: 1 }],
+      // #1349: the result's number columns, a computed one unitless.
+      numberColumns: { n: { unit: null, scale: null } },
+    });
   });
 
   it("never runs client-supplied SQL — only { messageId, blockIndex } is accepted", async () => {
@@ -225,7 +230,12 @@ describe("POST /api/portal-sql/widget-refresh", () => {
       .send({ messageId, blockIndex: 2 });
 
     expect(res.status).toBe(200);
-    expect(res.body.payload).toEqual({ kind: "inline", rows: [{ n: 1 }] });
+    expect(res.body.payload).toEqual({
+      kind: "inline",
+      rows: [{ n: 1 }],
+      // #1349: the result's number columns, a computed one unitless.
+      numberColumns: { n: { unit: null, scale: null } },
+    });
   });
 
   // The deliberate status change: before #349 this block type fell out of the

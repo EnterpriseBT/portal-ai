@@ -51,6 +51,43 @@ describe("buildClassifierPrompt", () => {
     expect(prompt).not.toContain("value-199");
   });
 
+  it("prints an entry's unit and scale when set, with the unit-preference line (#1349)", () => {
+    const prompt = buildClassifierPrompt({
+      candidates: [
+        { sourceHeader: "Price (USD)", sourceCol: 1, samples: ["12.50"] },
+      ],
+      catalog: [
+        {
+          id: "col-price",
+          label: "Price",
+          normalizedKey: "price",
+          type: "number",
+          unit: "USD",
+          scale: 2,
+        },
+        { id: "col-qty", label: "Quantity", type: "number" },
+      ],
+    });
+    expect(prompt).toContain(
+      '  type: "number"\n  unit: "USD"\n  scale: 2\n- id: "col-qty"'
+    );
+    expect(prompt).toContain(
+      "When a header or sample values name a unit or currency, prefer a definition with that unit."
+    );
+  });
+
+  it("prints no unit, scale or unit-preference line when no entry has a unit (#1349)", () => {
+    const prompt = buildClassifierPrompt({
+      candidates,
+      catalog: [
+        ...catalog,
+        { id: "col-n", label: "N", unit: null, scale: null },
+      ],
+    });
+    expect(prompt).not.toContain("unit");
+    expect(prompt).not.toContain("scale");
+  });
+
   it("handles an empty catalog gracefully (returns a prompt the model can still evaluate)", () => {
     const prompt = buildClassifierPrompt({ candidates, catalog: [] });
     expect(prompt.length).toBeGreaterThan(0);

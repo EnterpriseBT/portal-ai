@@ -46,13 +46,17 @@ import { isConnectorTypeActive } from "../utils/connector-type.util";
 import { columnDefinitionActionGates } from "../utils/column-definition-actions.util";
 import { jobLockReason } from "../utils/running-job-label.util";
 import { useRunningJobSubscriptions } from "../utils/use-running-job-subscriptions.util";
-import { TYPE_COLOR } from "../utils/column-definition-form.util";
+import {
+  TYPE_COLOR,
+  scaleChangeMessage,
+} from "../utils/column-definition-form.util";
 import { useStorage } from "../utils/storage.util";
 import { ColumnDefinitionDataItem } from "../components/ColumnDefinition.component";
 import { ConnectorInstanceLockAlertUI } from "../components/ConnectorInstanceLockAlert.component";
 import { CreateFieldMappingDialog } from "../components/CreateFieldMappingDialog.component";
 import { DeleteColumnDefinitionDialog } from "../components/DeleteColumnDefinitionDialog.component";
 import { EditColumnDefinitionDialog } from "../components/EditColumnDefinitionDialog.component";
+import { NumberColumnSettings } from "../components/NumberColumnSettings.component";
 import { DeleteFieldMappingDialog } from "../components/DeleteFieldMappingDialog.component";
 import { EditFieldMappingDialog } from "../components/EditFieldMappingDialog.component";
 import { FieldMappingDataList } from "../components/FieldMapping.component";
@@ -113,9 +117,12 @@ export const ColumnDefinitionDetailView: React.FC<
       enabled: !!deletingFieldMapping,
     }
   );
+  // #1349: also counted while the column is edited, so a unit or
+  // decimal-places change says what it reaches.
   const impactQuery = sdk.columnDefinitions.impact(columnDefinitionId, {
-    enabled: deleteDialogOpen,
+    enabled: deleteDialogOpen || editDialogOpen,
   });
+  const unitsQuery = sdk.units.list({ limit: 200 });
 
   // #769: jobs running on any entity that maps this column definition. While
   // any runs, editing or deleting it (and its entities' mappings) is paused;
@@ -155,7 +162,23 @@ export const ColumnDefinitionDetailView: React.FC<
         invalidate: [
           queryKeys.columnDefinitions.root,
           queryKeys.columnDefinitions.get(columnDefinitionId),
+          // #1349: a scale change re-checks the stored values.
+          ...(body.scale !== undefined
+            ? [queryKeys.entityRecords.root, queryKeys.jobs.root]
+            : []),
         ],
+        // #1349: a scale change re-checks every entity that maps the column;
+        // one held by another job is named so it can be revalidated later.
+        toast:
+          body.scale !== undefined
+            ? {
+                success: (data) => scaleChangeMessage(data.revalidation),
+                successSeverity: (data) =>
+                  data.revalidation.pendingEntityIds.length > 0
+                    ? "warning"
+                    : "success",
+              }
+            : undefined,
         onSuccess: (data) => {
           setUpdateWarnings(data.warnings ?? []);
           if (!data.warnings?.length) {
@@ -494,6 +517,18 @@ export const ColumnDefinitionDetailView: React.FC<
                     isPending={updateMutation.isPending}
                     serverError={toServerError(updateMutation.error)}
                     warnings={updateWarnings}
+                    orgUnits={unitsQuery.data?.units ?? []}
+                    usage={
+                      impactQuery.data
+                        ? {
+                            entities: impactQuery.data.fieldMappings,
+                            records: impactQuery.data.entityRecords,
+                          }
+                        : null
+                    }
+                    renderNumberSettings={(settings) => (
+                      <NumberColumnSettings {...settings} />
+                    )}
                   />
                   <DeleteColumnDefinitionDialog
                     open={deleteDialogOpen}

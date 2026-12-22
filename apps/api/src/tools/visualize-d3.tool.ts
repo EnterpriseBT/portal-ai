@@ -6,7 +6,11 @@ import {
   type AiModelAttribution,
 } from "@portalai/core/registries";
 
-import { NAME_MAX_LENGTH, tooLongMessage } from "@portalai/core/contracts";
+import {
+  NAME_MAX_LENGTH,
+  tooLongMessage,
+  type ResultNumberColumns,
+} from "@portalai/core/contracts";
 
 import { Tool } from "../types/tools.js";
 import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
@@ -60,7 +64,19 @@ interface DerivedShape {
   samplePeek: Array<Record<string, unknown>>;
   /** Inline rows to bind into the block (inline delivery only). */
   rows: Array<Record<string, unknown>> | null;
+  /** #1349: the inline result's number columns (inline delivery only). */
+  numberColumns: ResultNumberColumns | null;
 }
+
+/** Result column types the sandbox hands to a program as numbers (#1349). */
+const NUMBER_TYPES = new Set([
+  "numeric",
+  "integer",
+  "bigint",
+  "smallint",
+  "real",
+  "double precision",
+]);
 
 const inferType = (v: unknown): string =>
   v === null || v === undefined
@@ -77,22 +93,38 @@ function deriveShape(
   if (delivery.kind === "handle") {
     const env = delivery.envelope;
     return {
-      schema: env.schema,
+      schema: env.schema.map((c) => ({
+        name: c.name,
+        // #1349: the sandbox hands numeric columns to the program as numbers.
+        type: NUMBER_TYPES.has(c.type) ? "number" : c.type,
+        unit: c.unit ?? null,
+        scale: c.scale ?? null,
+      })),
       samplePeek: env.samplePeek ?? [],
       rows: null,
+      numberColumns: null,
     };
   }
   const result = delivery.result as {
     rows?: Array<Record<string, unknown>>;
     sample?: Array<Record<string, unknown>>;
+    numberColumns?: ResultNumberColumns;
   };
   const rows = result.rows ?? result.sample ?? [];
   const first = rows[0] ?? {};
-  const schema: CodegenSchemaColumn[] = Object.keys(first).map((name) => ({
-    name,
-    type: inferType((first as Record<string, unknown>)[name]),
-  }));
-  return { schema, samplePeek: rows.slice(0, 10), rows };
+  const numberColumns = result.numberColumns ?? null;
+  const schema: CodegenSchemaColumn[] = Object.keys(first).map((name) => {
+    const number = numberColumns?.[name];
+    return number
+      ? { name, type: "number", unit: number.unit, scale: number.scale }
+      : {
+          name,
+          type: inferType((first as Record<string, unknown>)[name]),
+          unit: null,
+          scale: null,
+        };
+  });
+  return { schema, samplePeek: rows.slice(0, 10), rows, numberColumns };
 }
 
 /**
@@ -160,7 +192,9 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
           { sql },
           { stationId, organizationId, userId }
         );
-        const { schema, samplePeek, rows } = deriveShape(delivery);
+        const { schema, samplePeek, rows, numberColumns } =
+          deriveShape(delivery);
+        const numberColumnsField = numberColumns ? { numberColumns } : {};
         const titleField = title ? { title } : {};
         // #270: the durable, re-executable pipeline, so the widget can re-run
         // its SQL for live data after the Redis handle expires. Hoisted above
@@ -230,6 +264,7 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
               pipeline,
               model,
               rows: rows ?? [],
+              ...numberColumnsField,
               // #1355: the agent reads the count from a field.
               rowCount: (rows ?? []).length,
             };
@@ -261,7 +296,13 @@ export class VisualizeD3Tool extends Tool<typeof InputSchema> {
             message,
           };
         }
-        return { type: "data-table", rows: rows ?? [], pipeline, message };
+        return {
+          type: "data-table",
+          rows: rows ?? [],
+          ...numberColumnsField,
+          pipeline,
+          message,
+        };
       },
     });
   }

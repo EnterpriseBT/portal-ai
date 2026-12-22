@@ -50,6 +50,8 @@ function formatCatalogEntry(e: ColumnDefinitionCatalogEntry): string {
   if (e.description)
     parts.push(`  description: ${JSON.stringify(e.description)}`);
   if (e.type) parts.push(`  type: ${JSON.stringify(e.type)}`);
+  if (e.unit) parts.push(`  unit: ${JSON.stringify(e.unit)}`);
+  if (e.scale != null) parts.push(`  scale: ${e.scale}`);
   return parts.join("\n");
 }
 
@@ -77,6 +79,11 @@ export function buildApiClassifierPrompt(args: {
     "Also propose a snake_case `suggestedNormalizedKey` and an optional refinement of the heuristic type",
     "to a more specific ColumnDataType (e.g. string → date when the samples look like ISO timestamps).",
     "Emit confidence in [0, 1] and a short rationale.",
+    ...(catalog.some((e) => e.unit)
+      ? [
+          "When a field name or sample values name a unit or currency, prefer a definition with that unit.",
+        ]
+      : []),
     "",
     "## Candidates",
     candidatesSection,

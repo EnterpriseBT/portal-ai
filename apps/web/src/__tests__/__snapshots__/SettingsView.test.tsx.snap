@@ -99,6 +99,17 @@ exports[`SettingsView Component should match snapshot 1`] = `
         >
           Calendar
         </button>
+        <button
+          aria-controls="tabpanel-7"
+          aria-selected="false"
+          class="MuiButtonBase-root MuiTab-root MuiTab-textColorPrimary css-1c71oz4-MuiButtonBase-root-MuiTab-root"
+          id="tab-7"
+          role="tab"
+          tabindex="-1"
+          type="button"
+        >
+          Units
+        </button>
       </div>
       <span
         class="MuiTabs-indicator css-12g1kzl-MuiTabs-indicator"
@@ -255,6 +266,17 @@ exports[`SettingsView Component should match snapshot 1`] = `
     class="MuiBox-root css-0"
     hidden=""
     id="tabpanel-6"
+    role="tabpanel"
+  >
+    <div
+      class="MuiBox-root css-19midj6"
+    />
+  </div>
+  <div
+    aria-labelledby="tab-7"
+    class="MuiBox-root css-0"
+    hidden=""
+    id="tabpanel-7"
     role="tabpanel"
   >
     <div

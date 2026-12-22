@@ -292,6 +292,23 @@ export const FAQ_ENTRIES: FAQEntry[] = [
       "mass update",
     ],
   },
+  // #1349: one unit per column; users clean mixed data.
+  {
+    question: "My data mixes currencies. How do I total it?",
+    answer:
+      "Convert the amounts into one currency first. A number column has one unit, and a unit is a label: the platform never converts amounts or guesses which currency a value is in, because only you know the rate that applies. Import the amount as a number column and the currency code as a text column. Then convert the amounts before you import them, or ask the assistant to calculate the converted figures, giving it the rates, for example amount × 1.08 where the currency is EUR. A total the assistant calculates from mixed amounts shows no unit, so its answer should say which currency it used. The same goes for any unit: keep square feet and square metres in separate columns, or convert one into the other.",
+    category: FAQCategory.Data,
+    relatedGlossaryTerms: ["Unit", "Decimal Places"],
+    aliases: [
+      "multiple currencies",
+      "mixed currencies",
+      "currency conversion",
+      "exchange rate",
+      "convert currency",
+      "different units",
+      "dollars and euros",
+    ],
+  },
 
   // Organization & Grouping
   {

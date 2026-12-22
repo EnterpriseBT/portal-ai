@@ -31,6 +31,8 @@ import {
 } from "@portalai/core/contracts";
 export type { QueryHandleEnvelope };
 
+import { compareDecimals, parseDecimal } from "@portalai/core/utils";
+
 import { ApiCode } from "../constants/api-codes.constants.js";
 import { ApiError } from "./http.service.js";
 import { getRedisClient } from "../utils/redis.util.js";
@@ -54,7 +56,10 @@ import {
   type TransformDescriptor,
 } from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
-import { capSamplePeek } from "./portal-sql-response.util.js";
+import {
+  capSamplePeek,
+  isNumberResultType,
+} from "./portal-sql-response.util.js";
 import {
   decodeHandleCursor,
   encodeHandleCursor,
@@ -316,14 +321,35 @@ export class PortalSqlHandleService {
         ? (result.totalCount ?? rowsRaw.length)
         : rowsRaw.length;
 
-    // Schema: derive from the first row's keys + value types.
+    // #1349: the schema comes from the result's row description, with the
+    // unit and scale of a column projected from an entity's number column.
+    // Sampling the first row is the fallback when there's no description.
     const firstRow = rowsRaw[0] as Record<string, unknown> | undefined;
-    const schema = firstRow
-      ? Object.keys(firstRow).map((name) => ({
+    const columnMeta = (
+      result as {
+        columnMeta?: Array<{
+          name: string;
+          type: string;
+          unit: string | null;
+          scale: number | null;
+          currency: string | null;
+        }>;
+      }
+    ).columnMeta;
+    const schema = columnMeta
+      ? columnMeta.map(({ name, type, unit, scale, currency }) => ({
           name,
-          type: detectPgType(firstRow[name]),
+          type,
+          unit,
+          scale,
+          ...(currency ? { currency } : {}),
         }))
-      : [];
+      : firstRow
+        ? Object.keys(firstRow).map((name) => ({
+            name,
+            type: detectPgType(firstRow[name]),
+          }))
+        : [];
 
     const samplePeek = capSamplePeek(rowsRaw.slice(0, SAMPLE_PEEK_SIZE));
 
@@ -1212,7 +1238,13 @@ export class PortalSqlHandleService {
         if (snap.rows.length === 0) break;
         all.push(...snap.rows);
       }
-      all.sort((a, b) => compareByKey(a, b, orderBy, idCol));
+      const numeric = (name: string) =>
+        isNumberResultType(meta.schema.find((c) => c.name === name)?.type);
+      const orderNumeric = numeric(orderBy);
+      const idNumeric = numeric(idCol);
+      all.sort((a, b) =>
+        compareByKey(a, b, orderBy, idCol, orderNumeric, idNumeric)
+      );
       for (let i = 0; i < all.length; i += BATCH_SIZE) {
         yield all.slice(i, i + BATCH_SIZE);
       }
@@ -1298,10 +1330,21 @@ export function resolveTiebreaker(
   return null;
 }
 
-function cmpValue(a: unknown, b: unknown): number {
+/** `numeric`: the column is a number column (#1349). Postgres numerics
+ *  arrive as decimal strings, so they order by value, as `ORDER BY` does; any
+ *  other column orders as its values compare, never by a number it looks
+ *  like, so "10" stays before "9" in text as it does in the cursor. */
+function cmpValue(a: unknown, b: unknown, numeric: boolean): number {
   if (a === b) return 0;
   if (a == null) return -1;
   if (b == null) return 1;
+  if (numeric) {
+    const ad =
+      typeof a === "number" || typeof a === "string" ? parseDecimal(a) : null;
+    const bd =
+      typeof b === "number" || typeof b === "string" ? parseDecimal(b) : null;
+    if (ad !== null && bd !== null) return compareDecimals(ad, bd);
+  }
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
@@ -1310,9 +1353,14 @@ function compareByKey(
   a: Record<string, unknown>,
   b: Record<string, unknown>,
   orderBy: string,
-  idCol: string
+  idCol: string,
+  orderNumeric: boolean,
+  idNumeric: boolean
 ): number {
-  return cmpValue(a[orderBy], b[orderBy]) || cmpValue(a[idCol], b[idCol]);
+  return (
+    cmpValue(a[orderBy], b[orderBy], orderNumeric) ||
+    cmpValue(a[idCol], b[idCol], idNumeric)
+  );
 }
 
 /**

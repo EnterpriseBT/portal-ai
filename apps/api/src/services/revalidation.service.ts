@@ -70,4 +70,39 @@ export class RevalidationService {
       );
     }
   }
+
+  /**
+   * #1349: queue a revalidation on each entity after a column-definition
+   * edit that changes what it stores (its scale, or a validation rule), once
+   * that edit has committed. A running revalidation on an entity is reused.
+   * An entity another job holds is returned in `pendingEntityIds`, so the
+   * caller can say its stored values weren't re-checked yet.
+   */
+  static async enqueueForScaleChange(
+    entityIds: readonly string[],
+    organizationId: string,
+    userId: string
+  ): Promise<{ pendingEntityIds: string[] }> {
+    const pendingEntityIds: string[] = [];
+    for (const connectorEntityId of entityIds) {
+      try {
+        await RevalidationService.enqueue(
+          connectorEntityId,
+          organizationId,
+          userId
+        );
+      } catch (error) {
+        logger.warn(
+          {
+            connectorEntityId,
+            code: error instanceof ApiError ? error.code : undefined,
+            error,
+          },
+          "Revalidation after a column change was not queued"
+        );
+        pendingEntityIds.push(connectorEntityId);
+      }
+    }
+    return { pendingEntityIds };
+  }
 }

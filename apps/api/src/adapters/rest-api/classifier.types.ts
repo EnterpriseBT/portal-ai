@@ -44,6 +44,10 @@ export interface ColumnDefinitionCatalogEntry {
   normalizedKey?: string | null;
   description?: string | null;
   type?: ColumnDataType | null;
+  /** #1349: the definition's resolved unit label (e.g. "USD / sq ft"). */
+  unit?: string | null;
+  /** #1349: the definition's decimal places. */
+  scale?: number | null;
 }
 
 /**

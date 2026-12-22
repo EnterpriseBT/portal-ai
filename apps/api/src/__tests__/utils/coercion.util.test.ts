@@ -12,6 +12,8 @@ import {
   coerceReference,
   coerceReferenceArray,
   coerce,
+  NUMBER_TOO_LARGE_MESSAGE,
+  NUMBER_TOO_SMALL_MESSAGE,
 } from "../../utils/coercion.util.js";
 
 // ── coerceString ────────────────────────────────────────────────────
@@ -54,7 +56,7 @@ describe("coerceNumber", () => {
   });
 
   it("passes through a valid number", () => {
-    expect(coerceNumber(42)).toEqual({ value: 42 });
+    expect(coerceNumber(42)).toEqual({ value: "42" });
   });
 
   it("returns error for NaN number", () => {
@@ -65,27 +67,27 @@ describe("coerceNumber", () => {
   });
 
   it("parses a simple numeric string", () => {
-    expect(coerceNumber("123.45")).toEqual({ value: 123.45 });
+    expect(coerceNumber("123.45")).toEqual({ value: "123.45" });
   });
 
   it("strips commas from formatted numbers", () => {
-    expect(coerceNumber("1,234.56")).toEqual({ value: 1234.56 });
+    expect(coerceNumber("1,234.56")).toEqual({ value: "1234.56" });
   });
 
   it("strips dollar sign", () => {
-    expect(coerceNumber("$99")).toEqual({ value: 99 });
+    expect(coerceNumber("$99")).toEqual({ value: "99" });
   });
 
   it("strips euro sign", () => {
-    expect(coerceNumber("€50")).toEqual({ value: 50 });
+    expect(coerceNumber("€50")).toEqual({ value: "50" });
   });
 
   it("handles European format with eu hint", () => {
-    expect(coerceNumber("1.234,56", "eu")).toEqual({ value: 1234.56 });
+    expect(coerceNumber("1.234,56", "eu")).toEqual({ value: "1234.56" });
   });
 
   it("handles European format with comma hint", () => {
-    expect(coerceNumber("1.234,56", ",")).toEqual({ value: 1234.56 });
+    expect(coerceNumber("1.234,56", ",")).toEqual({ value: "1234.56" });
   });
 
   it("returns error for non-numeric string", () => {
@@ -96,7 +98,7 @@ describe("coerceNumber", () => {
   });
 
   it("handles whitespace-padded numbers", () => {
-    expect(coerceNumber("  42  ")).toEqual({ value: 42 });
+    expect(coerceNumber("  42  ")).toEqual({ value: "42" });
   });
 
   // #968: parseFloat kept the leading number and dropped the rest.
@@ -111,26 +113,49 @@ describe("coerceNumber", () => {
   );
 
   it.each([
-    ["-7", -7],
-    ["+3.5", 3.5],
-    [".5", 0.5],
-    ["5.", 5],
-    ["1e3", 1000],
-    ["2.5E-2", 0.025],
-    ["$ 1 234", 1234],
+    ["-7", "-7"],
+    ["+3.5", "3.5"],
+    [".5", "0.5"],
+    ["5.", "5"],
+    ["1e3", "1000"],
+    ["2.5E-2", "0.025"],
+    ["$ 1 234", "1234"],
   ])("accepts %p as %p", (input, expected) => {
     expect(coerceNumber(input)).toEqual({ value: expected });
   });
 
-  it.each(["1e400", "-1e400"])(
-    "rejects %p, which overflows to infinity",
+  // #1349: an exact decimal can't overflow, but no column stores more than
+  // MAX_INTEGER_DIGITS digits before the point.
+  it.each(["1e400", "-1e400", "1" + "0".repeat(28)])(
+    "rejects %p, which is too large to store",
     (input) => {
       expect(coerceNumber(input)).toEqual({
         value: null,
-        error: "Expected a number",
+        error: NUMBER_TOO_LARGE_MESSAGE,
       });
     }
   );
+
+  it.each(["1e999999999", "1e" + "9".repeat(40)])(
+    "rejects %p without expanding it",
+    (input) => {
+      expect(coerceNumber(input)).toEqual({
+        value: null,
+        error: NUMBER_TOO_LARGE_MESSAGE,
+      });
+    }
+  );
+
+  it("rejects a value too small to keep exactly, saying so", () => {
+    expect(coerceNumber("1e-999999999")).toEqual({
+      value: null,
+      error: NUMBER_TOO_SMALL_MESSAGE,
+    });
+  });
+
+  it("keeps 28 digits before the point", () => {
+    expect(coerceNumber("9".repeat(28))).toEqual({ value: "9".repeat(28) });
+  });
 
   it("rejects a non-finite number value", () => {
     expect(coerceNumber(Infinity)).toEqual({
@@ -143,13 +168,13 @@ describe("coerceNumber", () => {
   // display patterns with a grouping comma. Any comma used to switch to the
   // European rule, so "12.5" was stored as 125 and ".5" as 5.
   it.each([
-    ["12.5", "#,##0.00", 12.5],
-    [".5", "#,##0.00", 0.5],
-    ["$1,234.56", "#,##0.00", 1234.56],
-    ["1,234.56", "$#,##0.00", 1234.56],
-    ["1,234.567", "#,##0.000", 1234.567],
-    ["1,234", "#,##0", 1234],
-    ["¥1,234", "¥#,##0", 1234],
+    ["12.5", "#,##0.00", "12.5"],
+    [".5", "#,##0.00", "0.5"],
+    ["$1,234.56", "#,##0.00", "1234.56"],
+    ["1,234.56", "$#,##0.00", "1234.56"],
+    ["1,234.567", "#,##0.000", "1234.567"],
+    ["1,234", "#,##0", "1234"],
+    ["¥1,234", "¥#,##0", "1234"],
   ])(
     "reads %p under the US display pattern %p as %p",
     (input, format, expected) => {
@@ -158,16 +183,46 @@ describe("coerceNumber", () => {
   );
 
   it.each([
-    ["1.234,56", "eu", 1234.56],
-    ["1.234,56", ",", 1234.56],
-    ["1.234,56", "#.##0,00", 1234.56],
-    ["12,5", "0,00", 12.5],
+    ["1.234,56", "eu", "1234.56"],
+    ["1.234,56", ",", "1234.56"],
+    ["1.234,56", "#.##0,00", "1234.56"],
+    ["12,5", "0,00", "12.5"],
   ])(
     "reads %p under the European format %p as %p",
     (input, format, expected) => {
       expect(coerceNumber(input, format)).toEqual({ value: expected });
     }
   );
+
+  // #1349 adversarial walk: a separator that doesn't group thousands was
+  // stripped anyway, so "1.234,5" stored as 1.23 (read as 1.2345).
+  it.each([
+    ["1.234,5", null],
+    ["12,5", null],
+    ["1,23,456", null],
+    ["1,2345.6", null],
+    [",5", null],
+    ["12.5", "eu"],
+    ["1.23,4", "eu"],
+    ["1.2345,6", ","],
+  ])(
+    "refuses %p, whose separators don't group thousands (format %p)",
+    (input, format) => {
+      expect(coerceNumber(input, format)).toEqual({
+        value: null,
+        error: "Expected a number",
+      });
+    }
+  );
+
+  it.each([
+    ["-1,234,567.89", null, "-1234567.89"],
+    ["1,234.", null, "1234"],
+    ["1.234.567,89", "eu", "1234567.89"],
+    ["-1.234", "eu", "-1234"],
+  ])("still reads grouped %p (format %p) as %p", (input, format, expected) => {
+    expect(coerceNumber(input, format)).toEqual({ value: expected });
+  });
 
   it("rejects trailing text in EU format too", () => {
     expect(coerceNumber("1.234,56 EUR", "eu")).toEqual({
@@ -176,22 +231,40 @@ describe("coerceNumber", () => {
     });
   });
 
-  it("rounds to 2 decimal places with currency format", () => {
-    expect(coerceNumber("$19.999", "currency")).toEqual({ value: 20 });
-    expect(coerceNumber("$1,234.567", "currency")).toEqual({ value: 1234.57 });
-    expect(coerceNumber(9.999, "currency")).toEqual({ value: 10 });
+  // #1349: the column's scale rounds, half-even; the mapping format doesn't.
+  it.each([
+    ["12.345", 2, "12.34"],
+    ["12.355", 2, "12.36"],
+    ["2.5", 0, "2"],
+    ["3.5", 0, "4"],
+    ["-2.5", 0, "-2"],
+    ["1", 2, "1.00"],
+    ["$1,234.567", 2, "1234.57"],
+  ])("rounds %p to scale %p as %p", (input, scale, expected) => {
+    expect(coerceNumber(input, null, { scale })).toEqual({ value: expected });
   });
 
-  it("rounds to N decimal places with precision:N format", () => {
-    expect(coerceNumber("3.14159", "precision:2")).toEqual({ value: 3.14 });
-    expect(coerceNumber("3.14159", "precision:4")).toEqual({ value: 3.1416 });
-    expect(coerceNumber("3.14159", "precision:0")).toEqual({ value: 3 });
-    expect(coerceNumber(2.5, "precision:0")).toEqual({ value: 3 });
+  it("rounds a JS number by its shortest decimal, not its binary value", () => {
+    // 1.005 is 1.00499999999999989... in binary; toFixed(2) gives "1.00".
+    expect(coerceNumber(1.005, null, { scale: 2 })).toEqual({ value: "1.00" });
+    expect(coerceNumber(0.1 + 0.2)).toEqual({ value: "0.30000000000000004" });
+    expect(coerceNumber(0.1)).toEqual({ value: "0.1" });
   });
 
-  it("ignores invalid precision format", () => {
-    expect(coerceNumber("3.14", "precision:abc")).toEqual({ value: 3.14 });
-    expect(coerceNumber("3.14", "precision:")).toEqual({ value: 3.14 });
+  it("keeps every digit when the column has no scale", () => {
+    expect(coerceNumber("0.123456789012345678901")).toEqual({
+      value: "0.123456789012345678901",
+    });
+    expect(coerceNumber("12.345", null, { scale: null })).toEqual({
+      value: "12.345",
+    });
+  });
+
+  it("gives the retired currency and precision formats no meaning", () => {
+    expect(coerceNumber("$19.999", "currency")).toEqual({ value: "19.999" });
+    expect(coerceNumber("3.14159", "precision:2")).toEqual({
+      value: "3.14159",
+    });
   });
 });
 
@@ -626,7 +699,7 @@ describe("coerce", () => {
   });
 
   it("routes number type to coerceNumber", () => {
-    expect(coerce("number", "$99")).toEqual({ value: 99 });
+    expect(coerce("number", "$99")).toEqual({ value: "99" });
   });
 
   it("routes boolean type to coerceBoolean", () => {
@@ -685,7 +758,13 @@ describe("coerce", () => {
   });
 
   it("passes format through to the coercion function", () => {
-    expect(coerce("number", "1.234,56", "eu")).toEqual({ value: 1234.56 });
+    expect(coerce("number", "1.234,56", "eu")).toEqual({ value: "1234.56" });
+  });
+
+  it("passes the column's scale to number coercion (#1349)", () => {
+    expect(coerce("number", "2.345", null, { scale: 2 })).toEqual({
+      value: "2.34",
+    });
   });
 
   it("returns null for null across all types", () => {

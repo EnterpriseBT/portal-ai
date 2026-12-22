@@ -413,6 +413,10 @@ export const EntityRecordDetailViewUI: React.FC<
                       value={record.normalizedData[col.normalizedKey]}
                       type={col.type}
                       canonicalFormat={col.canonicalFormat}
+                      display={{
+                        scale: col.scale ?? null,
+                        unit: col.unit ?? null,
+                      }}
                       label={`${col.normalizedKey} value`}
                     />
                   ),

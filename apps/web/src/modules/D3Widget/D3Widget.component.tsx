@@ -15,6 +15,7 @@ import { useWidgetRefresh } from "../../utils/use-widget-refresh.util";
 import { useViewerTimeZone } from "../../utils/time-zone.util";
 import { StoredResultNoticeUI } from "../../components/StoredResultNotice.component";
 import { buildSandboxTheme } from "./utils/sandbox-theme.util";
+import { sandboxNumbers } from "./utils/sandbox-numbers.util";
 import { VisualFigureUI } from "../../components/VisualFigure.component";
 import { VisualDataTable } from "../../components/VisualDataTable.component";
 import { ModelAttributionLabel } from "../../components/ModelAttributionLabel.component";
@@ -25,6 +26,7 @@ import type { D3BlockContent } from "@portalai/core/contracts";
 import { type DisplayZone } from "@portalai/core/utils";
 import type { ProgressiveBatch } from "./utils/progressive-rows.util";
 import type { D3SandboxTheme } from "./utils/sandbox-theme.util";
+import type { SandboxNumbers } from "./utils/bridge.util";
 
 // Chart area bounded to the chat column, matching the core renderers'
 // CHART_BOUNDS convention (#145).
@@ -60,6 +62,8 @@ export interface D3WidgetUIProps {
   /** #1180: "Written by <model> · <account>", under the summary. */
   attribution?: React.ReactNode;
   params?: Record<string, unknown>;
+  /** #1349: numeric columns and unit displays for the frame. */
+  numbers?: SandboxNumbers;
   theme: D3SandboxTheme;
   batches: ProgressiveBatch[];
   /** Envelope rowCount for handle blocks; rows.length for inline. */
@@ -109,6 +113,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
   data,
   attribution,
   params,
+  numbers,
   theme,
   batches,
   totalRows,
@@ -201,6 +206,7 @@ export const D3WidgetUI: React.FC<D3WidgetUIProps> = ({
             program={program}
             title={title}
             params={params}
+            numbers={numbers}
             theme={theme}
             batches={batches}
             onRendered={() => onReady?.()}
@@ -322,6 +328,27 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
   const progressive = useProgressiveHandleRows(effectiveHandle);
 
   const inlineRows = freshInlineRows ?? (fresh ? null : baseInlineRows);
+  // #1349: the numbers of whichever delivery the frame draws.
+  const numbers = useMemo(
+    () =>
+      sandboxNumbers(
+        freshHandle
+          ? { schema: freshHandle.schema }
+          : fresh?.kind === "inline"
+            ? { numberColumns: fresh.numberColumns }
+            : baseHandle
+              ? { schema: baseHandle.schema }
+              : {
+                  numberColumns:
+                    !liveOnly &&
+                    parsedContent &&
+                    "numberColumns" in parsedContent
+                      ? parsedContent.numberColumns
+                      : undefined,
+                }
+      ),
+    [freshHandle, fresh, baseHandle, liveOnly, parsedContent]
+  );
   const inlineBatches = useMemo<ProgressiveBatch[]>(
     () => (inlineRows ? [{ rows: inlineRows, seq: 0, done: true }] : []),
     [inlineRows]
@@ -470,6 +497,7 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
       summary={summary}
       data={data}
       params={parsedContent.params}
+      numbers={numbers}
       theme={sandboxTheme}
       batches={batches}
       totalRows={totalRows}

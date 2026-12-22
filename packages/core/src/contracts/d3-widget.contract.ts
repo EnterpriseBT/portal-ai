@@ -1,7 +1,10 @@
 import { z } from "zod";
 import { AiModelAttributionSchema } from "../registries/ai-model-roles.js";
 
-import { QueryHandleEnvelopeFieldsSchema } from "./portal-sql.contract.js";
+import {
+  QueryHandleEnvelopeFieldsSchema,
+  ResultNumberColumnsSchema,
+} from "./portal-sql.contract.js";
 
 /**
  * Content contract for the `d3` block type (#268, epic #267): an
@@ -81,6 +84,8 @@ export const D3BaseContentSchema = z.object({
  */
 export const D3InlineContentSchema = D3BaseContentSchema.extend({
   rows: z.array(z.record(z.string(), z.unknown())),
+  /** #1349: the number columns, with their units. Absent before #1349. */
+  numberColumns: ResultNumberColumnsSchema.optional(),
   /** #1355: how many rows `rows` holds, so the agent reads the count from a
    *  field. Optional: inline blocks from before #1355 have none. */
   rowCount: z.number().int().nonnegative().optional(),

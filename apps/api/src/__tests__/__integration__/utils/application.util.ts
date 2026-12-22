@@ -48,6 +48,7 @@ const {
   periodSetReferences,
   periodSetPeriods,
   periodSets,
+  units,
   stationInstances,
   wideTableColumns,
   apiEndpointConfigs,
@@ -376,6 +377,8 @@ const BEFORE_AUDIT = [
   apiEndpointConfigs,
   connectorEntities,
   columnDefinitions,
+  // #1349: after the column definitions that name one.
+  units,
   jobs,
   fileUploads,
   connectorInstanceLayoutPlans,

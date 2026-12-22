@@ -75,3 +75,45 @@ describe("RevalidationService.enqueueAfterEdit (#769)", () => {
     expect(mockEnqueueExclusive).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("RevalidationService.enqueueForScaleChange (#1349)", () => {
+  beforeEach(() => {
+    mockEnqueueExclusive.mockReset();
+  });
+
+  it("queues each entity and reports none pending", async () => {
+    mockEnqueueExclusive.mockResolvedValue({ id: "job" });
+
+    await expect(
+      RevalidationService.enqueueForScaleChange(
+        ["ce-1", "ce-2"],
+        "org-1",
+        "user-1"
+      )
+    ).resolves.toEqual({ pendingEntityIds: [] });
+    expect(mockEnqueueExclusive).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports an entity another job holds, and still queues the rest", async () => {
+    mockEnqueueExclusive.mockImplementation(async (_user, input) => {
+      const { connectorEntityId } = (
+        input as { metadata: { connectorEntityId: string } }
+      ).metadata;
+      if (connectorEntityId === "ce-1") {
+        throw Object.assign(new Error("Sync is running on this connector."), {
+          status: 409,
+        });
+      }
+      return { id: "job" };
+    });
+
+    await expect(
+      RevalidationService.enqueueForScaleChange(
+        ["ce-1", "ce-2"],
+        "org-1",
+        "user-1"
+      )
+    ).resolves.toEqual({ pendingEntityIds: ["ce-1"] });
+    expect(mockEnqueueExclusive).toHaveBeenCalledTimes(2);
+  });
+});

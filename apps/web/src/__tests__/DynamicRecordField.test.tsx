@@ -63,7 +63,8 @@ describe("DynamicRecordField — rendering by type", () => {
     expect(screen.getByLabelText("Name")).toHaveAttribute("type", "text");
   });
 
-  it("renders type=number input for number type", () => {
+  // #1349: type="number" reads its value through a float.
+  it("renders a decimal text input for number type", () => {
     render(
       <DynamicRecordField
         zone={NY}
@@ -72,7 +73,43 @@ describe("DynamicRecordField — rendering by type", () => {
         onChange={noop}
       />
     );
-    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+    const input = screen.getByLabelText("Age");
+    expect(input).toHaveAttribute("type", "text");
+    expect(input).toHaveAttribute("inputmode", "decimal");
+  });
+
+  it("keeps every digit of a stored decimal", () => {
+    render(
+      <DynamicRecordField
+        zone={NY}
+        column={col("amount", "number")}
+        value="12345678901234567890.123456789012"
+        onChange={noop}
+      />
+    );
+    expect(screen.getByLabelText("Amount")).toHaveValue(
+      "12345678901234567890.123456789012"
+    );
+  });
+
+  it("shows the column's unit after the value", async () => {
+    const { container } = render(
+      <DynamicRecordField
+        zone={NY}
+        column={col("rent", "number", {
+          scale: 2,
+          unit: {
+            currency: "USD",
+            named: { key: "sqft", label: "Square feet", suffix: "sq ft" },
+            label: "USD / sq ft",
+          },
+        })}
+        value="12.50"
+        onChange={noop}
+      />
+    );
+    expect(screen.getByText("USD / sq ft")).toBeInTheDocument();
+    await expectNoAxeViolations(container);
   });
 
   it("renders checkbox for boolean type", () => {
@@ -679,7 +716,7 @@ describe("DynamicRecordField — hint", () => {
 
   it.each([
     ["string", "textbox"],
-    ["number", "spinbutton"],
+    ["number", "textbox"],
     ["json", "textbox"],
     ["boolean", "checkbox"],
   ] as const)("reads the hint as a %s field's description", (type, role) => {

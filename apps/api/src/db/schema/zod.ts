@@ -45,6 +45,7 @@ import { organizationToolpacks } from "./organization-toolpacks.table.js";
 import { organizationAiModels } from "./organization-ai-models.table.js";
 import { organizationAiCredentials } from "./organization-ai-credentials.table.js";
 import { periodSets } from "./period-sets.table.js";
+import { units } from "./units.table.js";
 import { periodSetPeriods } from "./period-set-periods.table.js";
 import { periodSetReferences } from "./period-set-references.table.js";
 import { connectorInstanceLayoutPlans } from "./connector-instance-layout-plans.table.js";
@@ -717,3 +718,10 @@ export const UserGroupSelectSchema = createSelectSchema(userGroup);
 export const UserGroupInsertSchema = createInsertSchema(userGroup);
 export type UserGroupSelect = z.infer<typeof UserGroupSelectSchema>;
 export type UserGroupInsert = z.infer<typeof UserGroupInsertSchema>;
+
+// ── Units (#1349) ────────────────────────────────────────────────────
+
+export const UnitSelectSchema = createSelectSchema(units);
+export const UnitInsertSchema = createInsertSchema(units);
+export type UnitSelect = z.infer<typeof UnitSelectSchema>;
+export type UnitInsert = z.infer<typeof UnitInsertSchema>;

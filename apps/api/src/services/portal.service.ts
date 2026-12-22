@@ -825,6 +825,10 @@ export function resolveDisplayBlock(
       type: "data-table" as const,
       columns,
       rows,
+      // #1349: the number columns' units, for the table's cells.
+      ...(toolResult?.numberColumns != null
+        ? { numberColumns: toolResult.numberColumns }
+        : {}),
       // #349: see the handle arm above — inline tables were the other half of
       // the terminal-snapshot defect.
       ...(toolResult?.pipeline != null

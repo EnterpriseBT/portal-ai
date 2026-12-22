@@ -47,6 +47,7 @@ export enum SettingsTab {
   Activity = "activity",
   Access = "access",
   Calendar = "calendar",
+  Units = "units",
 }
 
 /** Tab order as rendered by `Settings.view.tsx`. Members + Activity are both
@@ -62,10 +63,15 @@ export const SETTINGS_TAB_INDEX: Record<SettingsTab, number> = {
   [SettingsTab.Access]: 5,
   // #1350: every member reads the calendar, so it's never hidden.
   [SettingsTab.Calendar]: 6,
+  // #1349: every member reads the units, so it's never hidden.
+  [SettingsTab.Units]: 7,
 };
 
 /** Settings → Calendar (#1350): the fiscal year and period sets. */
 export const SETTINGS_CALENDAR_HREF = `/settings?tab=${SettingsTab.Calendar}`;
+
+/** Settings → Units (#1349): the organization's named units. */
+export const SETTINGS_UNITS_HREF = `/settings?tab=${SettingsTab.Units}`;
 
 /** The anchor of Settings → Organization → AI models (#1180). */
 export const AI_MODELS_SECTION_ID = "ai-models";

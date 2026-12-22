@@ -10,7 +10,10 @@
  * the same `resolveSqlDelivery` funnel `visualize_d3` used at mint time.
  */
 
-import type { WidgetRefreshResponse } from "@portalai/core/contracts";
+import type {
+  ResultNumberColumns,
+  WidgetRefreshResponse,
+} from "@portalai/core/contracts";
 import { VizPipelineSchema, type VizPipeline } from "@portalai/core/contracts";
 
 import { ApiError } from "./http.service.js";
@@ -443,6 +446,7 @@ export class PortalVizRefreshService {
     const result = delivery.result as {
       rows?: Array<Record<string, unknown>>;
       sample?: Array<Record<string, unknown>>;
+      numberColumns?: ResultNumberColumns;
     };
     // Inline: a geo widget (geometryColumns non-empty) needs its geometry
     // re-projected to GeoJSON, exactly as the tool does at mint. A d3 widget
@@ -459,6 +463,10 @@ export class PortalVizRefreshService {
       },
       { sqlQuery }
     );
-    return { kind: "inline", rows };
+    return {
+      kind: "inline",
+      rows,
+      ...(result.numberColumns ? { numberColumns: result.numberColumns } : {}),
+    };
   }
 }

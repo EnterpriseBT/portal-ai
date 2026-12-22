@@ -416,7 +416,23 @@ describe("SeedService Integration Tests", () => {
       expect(currency).toBeDefined();
       expect(currency?.label).toBe("Currency");
       expect(currency?.type).toBe("number");
-      expect(currency?.canonicalFormat).toBe("$#,##0.00");
+      // #1349: a number column carries a scale and unit, not a format.
+      expect(currency?.canonicalFormat).toBeNull();
+      expect(currency?.scale).toBe(2);
+      expect(currency?.unitCurrency).toBe("USD");
+    });
+
+    it("seeds the number columns' scale and unit (#1349)", async () => {
+      await seedService.seedSystemColumnDefinitions(organizationId, db);
+      const read = (key: string) =>
+        columnDefsRepo.findByKey(organizationId, key, db);
+      expect(await read("integer")).toMatchObject({ scale: 0 });
+      expect(await read("decimal")).toMatchObject({ scale: 2 });
+      expect(await read("percentage")).toMatchObject({
+        scale: 2,
+        unitBuiltin: "percent",
+      });
+      expect(await read("quantity")).toMatchObject({ scale: 0 });
     });
 
     it("should create date column definition with null validation fields", async () => {

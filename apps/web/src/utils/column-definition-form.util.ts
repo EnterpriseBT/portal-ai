@@ -38,23 +38,14 @@ export const TYPE_COLOR: Record<ColumnDataType, ColumnTypeChipColor> = {
 
 // ── Canonical Format Options ────────────────────────────────────────
 
+// Number columns have no canonical format: their display follows the
+// column's decimal places and unit (#1349).
 export const STRING_CANONICAL_FORMAT_OPTIONS: SelectOption[] = [
   { value: "", label: "None" },
   { value: "lowercase", label: "Lowercase — e.g. jane@example.com" },
   { value: "uppercase", label: "Uppercase — e.g. US" },
   { value: "trim", label: "Trim — removes leading/trailing whitespace" },
   { value: "phone", label: "Phone — normalizes to +1XXXXXXXXXX" },
-];
-
-export const NUMBER_CANONICAL_FORMAT_OPTIONS: SelectOption[] = [
-  { value: "", label: "None" },
-  { value: "$#,##0.00", label: "USD — $1,234.56" },
-  { value: "€#,##0.00", label: "EUR — €1,234.56" },
-  { value: "£#,##0.00", label: "GBP — £1,234.56" },
-  { value: "¥#,##0", label: "JPY — ¥1,234" },
-  { value: "#,##0.00", label: "2 decimals — 1,234.56" },
-  { value: "#,##0.000", label: "3 decimals — 1,234.567" },
-  { value: "#,##0", label: "Integer — 1,234" },
 ];
 
 // ── Validation Presets ──────────────────────────────────────────────
@@ -117,13 +108,10 @@ export const TYPE_FIELD_CONFIG: Record<ColumnDataType, TypeFieldConfig> = {
     format: {
       enabled: true,
       helperText:
-        "e.g. currency for 2 decimals, precision:N for N decimals, eu for European format (1.234,56)",
+        "How the source writes numbers: eu for European format (1.234,56). Decimal places are set on the column.",
     },
     validation: { enabled: true },
-    canonicalFormat: {
-      enabled: true,
-      options: NUMBER_CANONICAL_FORMAT_OPTIONS,
-    },
+    canonicalFormat: { enabled: false, options: [] },
   },
   boolean: {
     format: {
@@ -237,4 +225,20 @@ export function validateRegex(pattern: string): string | null {
  */
 export function getTypeConfig(type: string): TypeFieldConfig {
   return TYPE_FIELD_CONFIG[type as ColumnDataType] ?? DEFAULT_TYPE_CONFIG;
+}
+
+/**
+ * #1349: what a decimal-places change reports. Stored values are re-checked
+ * at the new places; an entity another job holds isn't, and is named so its
+ * records can be revalidated from its page once that job finishes.
+ */
+export function scaleChangeMessage(revalidation: {
+  pendingEntityIds: string[];
+}): string {
+  const pending = revalidation.pendingEntityIds.length;
+  if (pending === 0) {
+    return "Decimal places saved. Stored values are being re-checked.";
+  }
+  const entities = pending === 1 ? "1 entity was" : `${pending} entities were`;
+  return `Decimal places saved, but ${entities} busy with another job and not re-checked. Revalidate their records from the entity page once it finishes.`;
 }

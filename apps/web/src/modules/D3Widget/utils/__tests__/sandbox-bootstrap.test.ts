@@ -150,3 +150,13 @@ describe("sandbox-bootstrap.js source contract", () => {
     });
   });
 });
+
+describe("sandbox-bootstrap.js numbers (#1349)", () => {
+  it("gives the program api.format", () => {
+    expect(source).toMatch(/format: format,/);
+  });
+
+  it("hands numeric columns to the program as numbers", () => {
+    expect(source).toContain("rows = rows.concat(coerceRows(msg.rows));");
+  });
+});

@@ -94,8 +94,8 @@ describe("WideTableStatementCache geometry projection", () => {
     const stmt = await buildCache().get(ENTITY);
     const expr = stmt.normalizedDataJsonbExpr("w");
     expect(expr).toContain(`ST_AsGeoJSON("w"."${GEOM_COL}")::jsonb`);
-    // The numeric column value is a plain reference.
-    expect(expr).toContain(`"w"."${NUM_COL}"`);
+    // #1349: a numeric reads as its exact decimal text, never a JSON number.
+    expect(expr).toContain(`'amount', to_jsonb("w"."${NUM_COL}"::text)`);
   });
 
   it("wraps the geometry placeholder in a bulk INSERT too", async () => {

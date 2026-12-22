@@ -1,8 +1,12 @@
 import React from "react";
 
 import type { ColumnDataType } from "@portalai/core/models";
-import { CalendarDateText, DateTimeText } from "@portalai/core/ui";
-import { datetimeFieldInstant, type DisplayZone } from "@portalai/core/utils";
+import { CalendarDateText, DateTimeText, NumberText } from "@portalai/core/ui";
+import {
+  datetimeFieldInstant,
+  type DisplayZone,
+  type NumberDisplay,
+} from "@portalai/core/utils";
 import Typography from "@mui/material/Typography";
 
 import { HighlightedCode } from "./HighlightedCode.component";
@@ -14,6 +18,8 @@ export interface EntityRecordFieldValueProps {
   value: unknown;
   type: ColumnDataType;
   canonicalFormat?: string | null;
+  /** A `number` column's decimal places and unit (#1349). */
+  display?: NumberDisplay;
   /** The zone a `datetime` shows in, with its label (#1407). */
   zone: DisplayZone;
   /**
@@ -23,12 +29,15 @@ export interface EntityRecordFieldValueProps {
   label?: string;
 }
 
+const NO_DISPLAY: NumberDisplay = { scale: null, unit: null };
+
 // ── Component ────────────────────────────────────────────────────────
 
 export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
   value,
   type,
   canonicalFormat,
+  display,
   zone,
   label = "Field value",
 }) => {
@@ -72,6 +81,18 @@ export const EntityRecordFieldValue: React.FC<EntityRecordFieldValueProps> = ({
     return (
       <Typography variant="body2">
         <DateTimeText value={datetimeFieldInstant(value)} zone={zone} />
+      </Typography>
+    );
+  }
+  // #1349: a number shows with its column's places and unit, a currency
+  // also naming itself to screen readers.
+  if (
+    type === "number" &&
+    (typeof value === "string" || typeof value === "number")
+  ) {
+    return (
+      <Typography variant="body2">
+        <NumberText value={value} display={display ?? NO_DISPLAY} />
       </Typography>
     );
   }

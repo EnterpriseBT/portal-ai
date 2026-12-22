@@ -1,11 +1,54 @@
 import { inArray } from "drizzle-orm";
 
-import type { ColumnDataType } from "@portalai/core/models";
+import { resolveColumnUnit } from "@portalai/core/models";
+import type {
+  ColumnDataType,
+  ColumnDefinition,
+  OrgUnit,
+} from "@portalai/core/models";
 
-import { columnDefinitions } from "../db/schema/index.js";
+import { columnDefinitions, units } from "../db/schema/index.js";
+import { unitsRepo } from "../db/repositories/units.repository.js";
+import type { DbClient } from "../db/repositories/base.repository.js";
 import { fieldMappingsRepo } from "../db/repositories/field-mappings.repository.js";
 import { columnDefinitionsRepo } from "../db/repositories/column-definitions.repository.js";
 import type { ResolvedColumn } from "../adapters/adapter.interface.js";
+
+/**
+ * #1349: the org units the given column definitions name, by id, in one read
+ * (none when no column names one).
+ */
+export async function loadColumnOrgUnits(
+  colDefs: ReadonlyArray<Pick<ColumnDefinition, "unitOrgUnitId">>,
+  client?: DbClient
+): Promise<Map<string, OrgUnit>> {
+  const ids = [
+    ...new Set(
+      colDefs
+        .map((cd) => cd.unitOrgUnitId)
+        .filter((id): id is string => typeof id === "string" && id !== "")
+    ),
+  ];
+  if (ids.length === 0) return new Map();
+  const rows = await unitsRepo.findMany(
+    inArray(units.id, ids),
+    undefined,
+    client
+  );
+  return new Map(rows.map((u) => [u.id, u as OrgUnit]));
+}
+
+/** #1349: a resolved column's scale and unit (both null off number columns). */
+export function numberColumnDisplay(
+  cd: Pick<
+    ColumnDefinition,
+    "type" | "scale" | "unitCurrency" | "unitBuiltin" | "unitOrgUnitId"
+  >,
+  orgUnits: ReadonlyMap<string, OrgUnit>
+): Pick<ResolvedColumn, "scale" | "unit"> {
+  if (cd.type !== "number") return { scale: null, unit: null };
+  return { scale: cd.scale, unit: resolveColumnUnit(cd, orgUnits) };
+}
 
 /**
  * Resolve an entity's columns (field mapping ⋈ column definition) into the
@@ -29,6 +72,7 @@ export async function resolveColumns(
   );
 
   const colDefMap = new Map(colDefs.map((cd) => [cd.id, cd]));
+  const orgUnits = await loadColumnOrgUnits(colDefs);
 
   return mappings.reduce<ResolvedColumn[]>((acc, m) => {
     const cd = colDefMap.get(m.columnDefinitionId);
@@ -44,6 +88,7 @@ export async function resolveColumns(
       format: m.format ?? null,
       validationPattern: cd.validationPattern ?? null,
       canonicalFormat: cd.canonicalFormat ?? null,
+      ...numberColumnDisplay(cd, orgUnits),
     });
     return acc;
   }, []);
