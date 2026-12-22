@@ -9,8 +9,7 @@
  *
  * It refuses a database URL that doesn't name `portal_ai_test`: it builds a
  * multi-million-row table, so it never runs against a real database. The
- * URL is INTEGRATION_TEST_DATABASE_URL, then DATABASE_URL, then the
- * integration suite's default. The rows go in an unlogged table, dropped at
+ * URL is DATABASE_URL, else the integration suite's default. The rows go in an unlogged table, dropped at
  * the end, since Postgres never scans a temp table with parallel workers;
  * the period set is a temp view, as a SQL session's is.
  *
@@ -85,7 +84,6 @@ function arg(flag: string): string | undefined {
 
 function databaseUrl(): string {
   const url =
-    process.env.INTEGRATION_TEST_DATABASE_URL ??
     process.env.DATABASE_URL ??
     "postgresql://postgres:postgres@postgres-test:5432/portal_ai_test";
   if (!url.includes("portal_ai_test")) {
