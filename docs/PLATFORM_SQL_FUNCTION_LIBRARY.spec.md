@@ -24,7 +24,7 @@ This spec pins the contract for #1370: the `platform` schema and its functions, 
 
 ### In scope
 
-- Migration `0162_platform-functions`: the schema, functions, grants and Financial retirement.
+- Migrations `0162`–`0166`: the schema, functions, grants and Financial retirement.
 - The core registry `function-library.ts`, plus help-link and signature helpers.
 - Gate changes: parser call details, arity and literal checks, refusal reasons, 42883/42804 translation, the `REPLACE` false positive.
 - The session: search_path and the `_period_set_periods` view on every `openSqlSession` caller.
@@ -119,7 +119,7 @@ interface FunctionEntryBase {
   /** What SQL calls, lower case: `name.toLowerCase()` for every library entry. */
   sqlName: string;
   family: FunctionFamily;
-  /** "native": Postgres provides it. "platform": the 0162 migration installs it. */
+  /** "native": Postgres provides it. "platform": a 0162–0165 migration installs it. */
   implementation: "native" | "platform";
   kind: "scalar" | "aggregate" | "table";
   description: string;          // one line
@@ -204,7 +204,9 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 
 **Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection on [−0.9999, 10]. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them.
 
-### 3. Migration `apps/api/drizzle/0162_platform-functions.sql`
+### 3. Migrations `apps/api/drizzle/0162`–`0166`
+
+The content below is split across five forward migrations, one per plan slice: `0162_platform-schema` (steps 1, 4 and the simple families), `0163_platform-financial`, `0164_platform-aggregates`, `0165_platform-period-functions` (with step 2) and `0166_retire-financial-pack` (step 5). Each repeats step 4's grant block for what it adds.
 
 The migration is hand-written, and its journal entry and snapshot are committed with it. In order:
 
@@ -355,7 +357,7 @@ The `sql_query` description replaces any function prose with one line per librar
 
 ## Migration
 
-There is one migration, `0162_platform-functions` (§3). It is hand-written: generate the journal entry with `npm run db:generate -- --custom --name platform-functions`, then fill the SQL. It has no schema-table change, so no Zod/Drizzle model changes. It must run after `0158` (period sets) and `0161` (decimals), which it does by index.
+There are five hand-written migrations, `0162`–`0166` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.
 
 ## Seed
 
@@ -418,7 +420,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
   - An org B key is unknown to an org A transform.
   - After a batch, the pooled connection holds no `_period_set_periods`.
   - (~4)
-- Migration: a test runs 0162's retirement block twice over seeded `station_toolpacks` / `tiers` rows holding `financial`, then checks the rows are retired, the array is stripped, and a station left with no packs still loads. (~3)
+- Migration: a test runs 0166's retirement block twice over seeded `station_toolpacks` / `tiers` rows holding `financial`, then checks the rows are retired, the array is stripped, and a station left with no packs still loads. (~3)
 - `routes/toolpacks.router.integration.test.ts`, `station-toolpacks.repository.integration.test.ts`, `setup.ts`: financial removed. (~3 edits)
 - Tier: a Free-tier org calls `SELECT NPV(0.1, ARRAY[…])` through `sql_query`. (~1)
 
@@ -461,7 +463,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 
 **New**
 - `packages/core/src/registries/function-library.ts`, `content/function-search.util.ts`
-- `apps/api/drizzle/0162_platform-functions.sql` + `meta/_journal.json` + `meta/0162_snapshot.json`
+- `apps/api/drizzle/0162`–`0166` (`platform-schema`, `platform-financial`, `platform-aggregates`, `platform-period-functions`, `retire-financial-pack`), each with its journal entry and snapshot
 - `apps/api/src/tools/function-lookup.tool.ts`
 - `apps/api/src/__tests__/tools/tool-companions.guard.test.ts`
 - `docs/EXPRESSION_VOCABULARY.md` (durable)
