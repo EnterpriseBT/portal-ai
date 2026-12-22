@@ -30,7 +30,7 @@ Each slice:
 4. Run `npm run lint && npm run type-check` (and `npm run build` when core changes) at the boundary.
 5. Move to the next slice.
 
-**One deviation from the spec, to confirm:** the spec's single migration `0162` becomes **five forward migrations (0162–0166), one per slice that installs or retires something**. Each slice then migrates on its own, and a local database that applied an earlier slice never has to re-run an edited migration. The spec's §3 content is unchanged, only split; its Migration section is updated in the same commit as this plan.
+**One deviation from the spec, to confirm:** the spec's single migration `0162` becomes **six forward migrations (0162–0167), one per slice that installs or retires something** (slice 6 added the sixth). Each slice then migrates on its own, and a local database that applied an earlier slice never has to re-run an edited migration. The spec's §3 content is unchanged, only split; its Migration section is updated in the same commit as this plan.
 
 **Sequencing rationale:**
 
@@ -299,7 +299,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 
 **Files**
 
-- New: `apps/api/drizzle/0165_platform-period-functions.sql`: `check_function_bodies = off`; PERIOD_OF, PERIOD_START and PERIOD_END (`STABLE`, over `_period_set_periods`, with optional offset); grants.
+- New: `apps/api/drizzle/0166_platform-period-functions.sql`: `check_function_bodies = off`; PERIOD_OF, PERIOD_START and PERIOD_END (`STABLE`, over `_period_set_periods`, with optional offset); grants.
 - Edit: `function-library.ts`: the period entries, with `literal: "period_set_key"` on the key param.
 - Edit: `portal-sql.service.ts`: `applyPlatformSqlScope` builds `_period_set_periods` (spec §5: stored, fiscal-year alias, computed calendar sets); `openSqlSession` grants it to the reader; the `unknown_period_set` check in every executor; the `non_literal_argument` refusal goes live (`assertFunctionCallsAllowed` reads `literal`).
 - Edit: `portal-sql-parse.util.ts`: `collectPeriodSetKeys`.
@@ -388,7 +388,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 
 **Files**
 
-- New: `apps/api/drizzle/0166_retire-financial-pack.sql`: the spec §3 step 5 `UPDATE`s.
+- New: `apps/api/drizzle/0167_retire-financial-pack.sql`: the spec §3 step 5 `UPDATE`s.
 - Delete (api):
   - the 11 Financial tool files, `services/technical-indicator-stream.ts`, and their `AnalyticsService` methods;
   - the `financial` dependency in `apps/api/package.json`, plus the lockfile;
@@ -441,14 +441,14 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 | 4 | Aggregates, EMA, schedules (0164) | IRR GROUP BY; schedule totals; 10k groups < 30s |
 | 5 | Companions + `function_lookup` | Guard test fails on a removed declaration |
 | 6 | Gate refusals, error translation, `REPLACE` fix | PMT/2 args refused with its signature |
-| 7 | Period functions + references (0165) | Pin with a set → delete 409; literal key enforced |
+| 7 | Period functions + references (0166) | Pin with a set → delete 409; literal key enforced |
 | 8 | Result units | PMT over USD → USD |
 | 9 | Help Functions surface | "debt service coverage" → DSCR |
-| 10 | Financial retirement (0166), patterns, copy, `EXPRESSION_VOCABULARY.md` | Root build green; scan-pinned-pipelines clean |
+| 10 | Financial retirement (0167), patterns, copy, `EXPRESSION_VOCABULARY.md` | Root build green; scan-pinned-pipelines clean |
 
 ## Cross-slice notes
 
-- **Migrations:** 0162–0166 are hand-written (`db:generate -- --custom`). Each commits its `.sql`, journal entry and snapshot together. The schema grants `USAGE` to `PUBLIC` once (0162), so none repeats a grant. Each is `CREATE OR REPLACE`, so a re-run is safe. `npm run db:migrate` locally after each, since `npm run dev` seeds but doesn't migrate.
+- **Migrations:** 0162–0167 are hand-written (slice 6 added `0165_platform-ratio-float`, moving the period and retirement migrations up one) (`db:generate -- --custom`). Each commits its `.sql`, journal entry and snapshot together. The schema grants `USAGE` to `PUBLIC` once (0162), so none repeats a grant. Each is `CREATE OR REPLACE`, so a re-run is safe. `npm run db:migrate` locally after each, since `npm run dev` seeds but doesn't migrate.
 - **Core builds:** core changes in slices 1, 2–5, 7, 9 and 10 need `npm run build` in core before api and web tests see them. Dev servers run stale core dist.
 - **The registry/existence invariant:** each function slice adds its entries **with** its migration, so the existence test is green at every boundary. A registry entry with no function, or the reverse, fails it.
 - **Tool citations:** no refusal names `function_lookup` before slice 5 builds it. The refusal changes are in slice 6.

@@ -15,6 +15,8 @@ import {
 
 import { db } from "../../../db/client.js";
 import { applyPlatformSqlScope } from "../../../utils/platform-sql-scope.util.js";
+import { unwrapPgError } from "../../../utils/pg-error.util.js";
+import { functionTypeError } from "../../../services/portal-sql-parse.util.js";
 import { FINANCIAL_REFERENCES } from "./fixtures/financial-reference.js";
 
 const READER = "portalai_sql_reader";
@@ -92,6 +94,38 @@ describe("platform schema (#1370)", () => {
     expect(unregistered).toEqual([]);
   });
 
+  // #1370: the gate refuses a library call outside the entry's arity, so an
+  // entry narrower than Postgres would refuse SQL that runs. Each entry's
+  // range covers every overload of the name its call parses as.
+  it("refuses no argument count Postgres accepts (the gate's arity check)", async () => {
+    const procs = (await db.execute(sql`
+      SELECT p.proname AS name, p.pronargs AS nargs,
+             p.pronargdefaults AS ndefaults, p.provariadic <> 0 AS variadic
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ('pg_catalog', 'platform')
+    `)) as unknown as Array<{
+      name: string;
+      nargs: number;
+      ndefaults: number;
+      variadic: boolean;
+    }>;
+    // concat() with no arguments is an empty string: nothing to allow.
+    const NARROWER = new Set(["CONCAT"]);
+    const narrower: string[] = [];
+    for (const f of FUNCTION_LIBRARY.filter(isLibraryFunction)) {
+      if (f.construct || NARROWER.has(f.name)) continue;
+      const name = f.parsedAs ?? f.sqlName;
+      for (const o of procs.filter((p) => p.name === name)) {
+        const least = o.nargs - o.ndefaults - (o.variadic ? 1 : 0);
+        const most = o.variadic ? Infinity : o.nargs;
+        if (least < f.minArity || most > (f.maxArity ?? Infinity)) {
+          narrower.push(`${f.name}: ${least}..${most}`);
+        }
+      }
+    }
+    expect(narrower).toEqual([]);
+  });
+
   it("is usable by the reader role, and pg_catalog keeps native meanings", async () => {
     const [row] = await query(
       `SELECT dscr(120, 100) AS d, trim('  a  ') AS t, round(2.5) AS r`
@@ -99,6 +133,36 @@ describe("platform schema (#1370)", () => {
     expect(Number(row.d)).toBe(1.2);
     expect(row.t).toBe("a");
     expect(String(row.r)).toBe("3");
+  });
+});
+
+describe("argument type errors (#1370)", () => {
+  const refusal = async (text: string) => {
+    try {
+      await query(text);
+    } catch (err) {
+      const { code, message } = unwrapPgError(err);
+      return functionTypeError(code, message ?? "");
+    }
+    throw new Error(`expected ${text} to fail`);
+  };
+
+  it("translates Postgres's 42883 for a library function", async () => {
+    const e = await refusal("SELECT margin('a'::text, 1)");
+    expect(e?.details).toEqual({
+      reason: "wrong_argument_types",
+      function: "MARGIN",
+      signature: "MARGIN(revenue, cost)",
+    });
+  });
+
+  it("translates a polymorphic function's mismatched values", async () => {
+    const e = await refusal("SELECT if(true, 1, 'x'::text)");
+    expect(e?.details).toMatchObject({ reason: "wrong_argument_types" });
+  });
+
+  it("leaves an operator's 42883 alone", async () => {
+    expect(await refusal("SELECT 'a'::text + 1")).toBeNull();
   });
 });
 
@@ -239,6 +303,33 @@ describe("ratios (#1370)", () => {
     "dscr(125000, 0)",
   ])("%s is NULL, never a division error", async (expr) => {
     expect(await num(expr)).toBeNull();
+  });
+
+  // #1370: an average or a float column is double precision.
+  it.each([
+    ["margin(100::float8, 60::float8)", "0.4"],
+    ["dscr(avg(x), 100000)", "1.25"],
+    ["per_unit(1.5::float8, 0.5)", "3"],
+  ])("%s takes double precision, giving numeric", async (expr, expected) => {
+    const [row] = await query(
+      `SELECT ${expr} AS v, pg_typeof(${expr})::text AS t FROM (VALUES (125000::float8)) s(x)`
+    );
+    expect([Number(row!.v), row!.t]).toEqual([Number(expected), "numeric"]);
+  });
+
+  it("gives integer and numeric arguments the numeric form's exact result", async () => {
+    const [row] = await query(
+      "SELECT margin(3, 1)::text AS ints, margin(3::numeric, 1::numeric)::text AS nums, margin(3, 1.0)::text AS mixed"
+    );
+    expect(row).toEqual({
+      ints: row!.nums,
+      nums: "0.66666666666666666667",
+      mixed: row!.nums,
+    });
+  });
+
+  it("a float argument's NULLIF guard still holds", async () => {
+    expect(await num("margin(0::float8, 60)")).toBeNull();
   });
 });
 

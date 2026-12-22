@@ -21,7 +21,7 @@ import { createLogger } from "../utils/logger.util.js";
 import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
 import {
   assertConjunction,
-  assertFunctionsAllowed,
+  assertFunctionCallsAllowed,
   assertScalarOver,
   fenceSql,
   isColumnComparison,
@@ -42,7 +42,7 @@ import {
 function assertTransformSql(selectSql: string, sourceTableName: string): void {
   const parsed = parsePortalSql(selectSql);
   assertScalarOver(parsed, sourceTableName);
-  assertFunctionsAllowed(parsed.functions);
+  assertFunctionCallsAllowed(parsed);
 }
 
 /**

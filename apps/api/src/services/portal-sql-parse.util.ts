@@ -15,7 +15,12 @@
  */
 import { loadModule, parseSync } from "libpg-query";
 
-import { FUNCTION_LIBRARY, isLibraryFunction } from "@portalai/core/registries";
+import {
+  FUNCTION_LIBRARY,
+  functionSignature,
+  isLibraryFunction,
+  type LibraryFunction,
+} from "@portalai/core/registries";
 
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
@@ -99,6 +104,18 @@ const GRAMMAR_GENERATED_FUNCTIONS = new Set([
   "is_normalized",
 ]);
 
+/** #1370: one function call, as the gate checks it. */
+export interface ParsedFunctionCall {
+  /** As in `functions`: lower-cased, `name` or `schema.name`. */
+  name: string;
+  /** The call's arguments (an aggregate's ORDER BY isn't one); `count(*)` is 0. */
+  argCount: number;
+  /** Literal string arguments by 0-based position. */
+  stringLiterals: ReadonlyMap<number, string>;
+  /** Positions whose argument isn't a constant. */
+  nonLiteralArgs: ReadonlySet<number>;
+}
+
 export interface ParsedPortalSql {
   /** The single top-level statement node (e.g. `{ SelectStmt: … }`). */
   statement: Node;
@@ -110,6 +127,8 @@ export interface ParsedPortalSql {
   qualifiedRelations: ReadonlyArray<string>;
   /** Every function called, lower-cased, as `name` or `schema.name`. */
   functions: ReadonlySet<string>;
+  /** #1370: every call, in the order the statement reads them. */
+  calls: ReadonlyArray<ParsedFunctionCall>;
   /** Top-level SELECT with no LIMIT and no top-level (non-window) aggregate. */
   needsImplicitLimit: boolean;
   /** Any SELECT (at any depth) carries `INTO` or a locking clause (FOR UPDATE/SHARE…). */
@@ -134,6 +153,7 @@ interface Collector {
   relations: Set<string>;
   qualified: string[];
   functions: Set<string>;
+  calls: ParsedFunctionCall[];
   intoOrLocking: boolean;
   hasSubquery: boolean;
 }
@@ -167,7 +187,7 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
       continue;
     }
     if (key === "FuncCall") {
-      const fc = value as { funcname?: unknown[] };
+      const fc = value as { funcname?: unknown[]; args?: unknown[] };
       const parts = (fc.funcname ?? []).map(str).map((p) => p.toLowerCase());
       // #660: the grammar rewrites SQL-standard syntax (EXTRACT, substring
       // FROM/FOR, trim(both FROM …), AT TIME ZONE, SIMILAR TO, …) into
@@ -181,7 +201,26 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
         GRAMMAR_GENERATED_FUNCTIONS.has(parts[1])
           ? parts[1]
           : parts.join(".");
-      if (name) out.functions.add(name);
+      if (name) {
+        out.functions.add(name);
+        const args = fc.args ?? [];
+        const stringLiterals = new Map<number, string>();
+        const nonLiteralArgs = new Set<number>();
+        args.forEach((arg, i) => {
+          const constant = (arg as { A_Const?: { sval?: { sval?: string } } })
+            .A_Const;
+          if (!constant) nonLiteralArgs.add(i);
+          else if (constant.sval?.sval !== undefined) {
+            stringLiterals.set(i, constant.sval.sval);
+          }
+        });
+        out.calls.push({
+          name,
+          argCount: args.length,
+          stringLiterals,
+          nonLiteralArgs,
+        });
+      }
       walk(value, scope, out); // args, filter, over
       continue;
     }
@@ -280,6 +319,7 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
     relations: new Set(),
     qualified: [],
     functions: new Set(),
+    calls: [],
     intoOrLocking: false,
     hasSubquery: false,
   };
@@ -290,6 +330,7 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
     relations: out.relations,
     qualifiedRelations: out.qualified,
     functions: out.functions,
+    calls: out.calls,
     needsImplicitLimit: computeNeedsImplicitLimit(statement),
     intoOrLocking: out.intoOrLocking,
     hasSubquery: out.hasSubquery,
@@ -334,24 +375,121 @@ export const POSTGIS_ALLOWED_FUNCTIONS: ReadonlySet<string> =
 const isAllowedFunction = (name: string) =>
   PORTAL_SQL_ALLOWED_FUNCTIONS.has(name) || POSTGIS_ALLOWED_FUNCTIONS.has(name);
 
-/** #660: every function called must be allowlisted and unqualified. */
-export function assertFunctionsAllowed(functions: ReadonlySet<string>): void {
-  for (const fn of functions) {
+/** #1370: library entries by the name a call to them parses as. */
+const LIBRARY_BY_PARSED_NAME: ReadonlyMap<string, LibraryFunction> = new Map(
+  FUNCTION_LIBRARY.filter(isLibraryFunction).map((f) => [
+    f.parsedAs ?? f.sqlName,
+    f,
+  ])
+);
+
+/** "takes 2 arguments", "takes 3 to 5 arguments", "takes at least 2 arguments". */
+function arityPhrase(f: LibraryFunction): string {
+  const plural = (n: number) => `${n} argument${n === 1 ? "" : "s"}`;
+  if (f.maxArity === null) return `takes at least ${plural(f.minArity)}`;
+  if (f.minArity === f.maxArity) return `takes ${plural(f.minArity)}`;
+  return `takes ${f.minArity} to ${plural(f.maxArity)}`;
+}
+
+/**
+ * #660, #1370: every call must be unqualified and allowlisted, and a call to
+ * a library function must pass an argument count its signature allows. A
+ * refusal is `PORTAL_SQL_FORBIDDEN` with `details.reason`
+ * (`schema_qualified_function`, `unknown_function`, `wrong_arity`), the
+ * function and, for a library function, its signature. Messages name no
+ * tool: they reach people (a view filter) and tools without
+ * `function_lookup`; `sql_query`, which declares it, adds the pointer.
+ */
+export function assertFunctionCallsAllowed(parsed: ParsedPortalSql): void {
+  for (const call of parsed.calls) {
+    const fn = call.name;
     if (fn.includes(".")) {
       throw new ApiError(
         400,
         ApiCode.PORTAL_SQL_FORBIDDEN,
-        `schema-qualified function not allowed: ${fn}`
+        `schema-qualified function not allowed: ${fn}`,
+        { reason: "schema_qualified_function", function: fn }
       );
     }
     if (!isAllowedFunction(fn)) {
       throw new ApiError(
         400,
         ApiCode.PORTAL_SQL_FORBIDDEN,
-        `function not allowed: ${fn}`
+        `function not allowed: ${fn}`,
+        { reason: "unknown_function", function: fn }
+      );
+    }
+    const entry = LIBRARY_BY_PARSED_NAME.get(fn);
+    if (
+      entry &&
+      (call.argCount < entry.minArity ||
+        (entry.maxArity !== null && call.argCount > entry.maxArity))
+    ) {
+      const signature = functionSignature(entry);
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `${entry.name} ${arityPhrase(entry)}, got ${call.argCount}: ${signature}.`,
+        { reason: "wrong_arity", function: entry.name, signature }
       );
     }
   }
+}
+
+/** #1370: `details.reason` for a call whose arguments Postgres can't match. */
+export const WRONG_ARGUMENT_TYPES = "wrong_argument_types";
+
+/**
+ * #1370: Postgres's own refusal of a call's argument types, as the gate's
+ * refusals read. 42883 names the call (`function margin(text, integer) does
+ * not exist`), so a library function's message gives its signature; 42804
+ * from a polymorphic function (IF, SWITCH, MIN, MAX) names none. Anything
+ * else (an operator's 42883, another 42804) returns null and is left alone.
+ * Like the gate's, the message names no tool.
+ */
+export function functionTypeError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  const cast = "Cast an argument to the type it needs, e.g. amount::numeric.";
+  if (code === "42883") {
+    const match = /^function ([a-z_][a-z0-9_.]*)\((.*)\) does not exist/i.exec(
+      message
+    );
+    if (!match) return null;
+    const called = `${match[1]!.toLowerCase()}(${match[2]})`;
+    const bare = match[1]!.toLowerCase().split(".").pop()!;
+    const entry = LIBRARY_BY_PARSED_NAME.get(bare);
+    if (!entry) {
+      return new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `wrong argument types: ${called}. ${cast}`,
+        { reason: WRONG_ARGUMENT_TYPES, function: bare }
+      );
+    }
+    const signature = functionSignature(entry);
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `wrong argument types for ${entry.name}: ${called}; it takes ${signature}. ${cast}`,
+      { reason: WRONG_ARGUMENT_TYPES, function: entry.name, signature }
+    );
+  }
+  if (
+    code === "42804" &&
+    /arguments declared "any(element|compatible\w*)" are not all alike/i.test(
+      message
+    )
+  ) {
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `wrong argument types: a function's values (IF's results, SWITCH's cases, MIN's or MAX's values) must share one type. ${cast}`,
+      { reason: WRONG_ARGUMENT_TYPES }
+    );
+  }
+  return null;
 }
 
 /** The synthetic relation a transform fragment is parsed against. */
@@ -399,7 +537,7 @@ export function parsePortalSqlExpression(
         `${WHERE_FRAGMENT_PREFIX}${fenceSql(fragment)})`;
   const parsed = parsePortalSql(wrapped);
   assertScalarOver(parsed, FRAGMENT_SOURCE);
-  assertFunctionsAllowed(parsed.functions);
+  assertFunctionCallsAllowed(parsed);
   if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
   return parsed;
 }

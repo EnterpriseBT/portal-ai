@@ -85,6 +85,7 @@ import {
   STALE_REFERENCE,
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
+import { functionTypeError } from "./portal-sql-parse.util.js";
 import { applyImplicitLimit } from "./portal-sql-limit.util.js";
 import {
   orderBySql,
@@ -2858,6 +2859,9 @@ function translateExecutionError(err: unknown): unknown {
       { reason: STALE_REFERENCE }
     );
   }
+  // #1370: a call Postgres can't match to argument types.
+  const typeError = functionTypeError(code, message);
+  if (typeError) return typeError;
   if (code === "57014") {
     return new ApiError(
       400,

@@ -24,7 +24,7 @@ This spec pins the contract for #1370: the `platform` schema and its functions, 
 
 ### In scope
 
-- Migrations `0162`–`0166`: the schema, functions, grants and Financial retirement.
+- Migrations `0162`–`0167`: the schema, functions, grants and Financial retirement.
 - The core registry `function-library.ts`, plus help-link and signature helpers.
 - Gate changes: parser call details, arity and literal checks, refusal reasons, 42883/42804 translation, the `REPLACE` false positive.
 - The session: search_path and the `_period_set_periods` view on every `openSqlSession` caller.
@@ -119,7 +119,7 @@ interface FunctionEntryBase {
   /** What SQL calls, lower case: `name.toLowerCase()` for every library entry. */
   sqlName: string;
   family: FunctionFamily;
-  /** "native": Postgres provides it. "platform": a 0162–0165 migration installs it. */
+  /** "native": Postgres provides it. "platform": a 0162–0166 migration installs it. */
   implementation: "native" | "platform";
   kind: "scalar" | "aggregate" | "window" | "table";
   // Slice 4: an aggregate that also has a non-aggregate overload names it as a call,
@@ -215,9 +215,9 @@ Types: `number` is `numeric` and `integer` is `int`, except the financial family
 
 **Solvers** (IRR, XIRR, YIELD, the PV-based inverse) use Newton's method from `guess` (default 0.1), falling back to bisection between the first two neighbouring rates of a grid from −99% to 100000% whose present values differ in sign. Present values are summed in log space: a term too small for double precision counts as 0, and a rate whose value overflows is skipped, so a 10,000-flow series still solves (slice 4). YIELD bisects the price over [0%, 1000%], since price falls as yield rises. They stop at |Δ| < 1e-10 or 100 iterations, and return NULL when there's no root. They are PL/pgSQL, `IMMUTABLE`, `PARALLEL SAFE`. Every other function is `LANGUAGE sql IMMUTABLE PARALLEL SAFE`, except TODAY (`STABLE`; it follows the session's time zone) and the period family (`STABLE`; it reads the temp view). Bodies schema-qualify function calls (`pg_catalog.`, `platform.`) and carry no `SET` clause, so Postgres can inline them. Grammar constructs (`LEAST`, `GREATEST`, `COALESCE`, `NULLIF`, `CASE`) aren't functions, can't be qualified and aren't resolved through the search path, so bodies use them bare (spike, 2026-12-22).
 
-### 3. Migrations `apps/api/drizzle/0162`–`0166`
+### 3. Migrations `apps/api/drizzle/0162`–`0167`
 
-The content below is split across five forward migrations, one per plan slice: `0162_platform-schema` (steps 1, 4 and the simple families), `0163_platform-financial`, `0164_platform-aggregates`, `0165_platform-period-functions` (with step 2) and `0166_retire-financial-pack` (step 5). Each repeats step 4's grant block for what it adds.
+The content below is split across six forward migrations: `0162_platform-schema` (steps 1, 4 and the simple families), `0163_platform-financial`, `0164_platform-aggregates`, `0165_platform-ratio-float` (slice 6: a `double precision` overload of each ratio function that converts to numeric and calls the numeric form, so a float column or `avg()` resolves; integer arguments resolve to it, as float8 is the numeric category's preferred type, and convert exactly), `0166_platform-period-functions` (with step 2) and `0167_retire-financial-pack` (step 5). Each repeats step 4's grant block for what it adds.
 
 The migration is hand-written, and its journal entry and snapshot are committed with it. In order:
 
@@ -249,17 +249,18 @@ The migration is hand-written, and its journal entry and snapshot are committed 
   }
   ```
 - `PORTAL_SQL_ALLOWED_FUNCTIONS` = the `sqlName`s of the non-spatial entries, and `POSTGIS_ALLOWED_FUNCTIONS` = the spatial ones. Both are derived from `FUNCTION_LIBRARY`, and the two literal `Set`s are deleted. Before deleting them, a one-off check confirms the registry covers every name the sets hold today; it's committed as a test over a frozen copy of today's names.
-- `assertFunctionsAllowed(functions)` → `assertFunctionCallsAllowed(parsed: ParsedPortalSql)`. Every caller of the old function moves to the new one. Refusals stay `ApiError(400, PORTAL_SQL_FORBIDDEN, message, details)`, with `details: { reason, function?, signature?, lookupTool: "function_lookup" }`.
+- `assertFunctionsAllowed(functions)` → `assertFunctionCallsAllowed(parsed: ParsedPortalSql)`. Every caller of the old function moves to the new one. Refusals stay `ApiError(400, PORTAL_SQL_FORBIDDEN, message, details)`, with `details: { reason, function?, signature? }`.
+- **The lookup pointer is `sql_query`'s, not the gate's (slice 6).** The gate also serves `visualize_d3`, bulk transforms and view filters (a person's own SQL), none of which has `function_lookup`, and `tool-companions.guard.test.ts` refuses a tool naming a companion it doesn't declare. So the gate's and `translateExecutionError`'s messages name no tool, and `sql_query`'s `withFunctionLookup` re-throws a 4xx refusal whose reason is `unknown_function`, `wrong_arity` or `wrong_argument_types` with ``Call `function_lookup` for its arguments and an example.`` appended and `details.lookupTool: "function_lookup"`.
 
 | reason | When | Message |
 |---|---|---|
 | `schema_qualified_function` | the name contains `.` | `schema-qualified function not allowed: x.y` (unchanged) |
-| `unknown_function` | not in the registry | `function not allowed: foo. Search the function library with function_lookup.` |
-| `wrong_arity` | a library entry, argCount outside [min, max] | `PMT takes 3 to 5 arguments, got 2: PMT(rate, nper, pv, [fv], [type]). See function_lookup.` |
+| `unknown_function` | not in the registry | `function not allowed: foo` (unchanged) |
+| `wrong_arity` | a library entry, argCount outside [min, max] | `PMT takes 3 to 5 arguments, got 2: PMT(rate, nper, pv, [fv], [type]).` (`takes 2 arguments`, `takes at least 2 arguments` for an exact or open-ended arity) |
 | `non_literal_argument` | a `literal` param position is not a string literal | `PERIOD_OF's set key must be a quoted set key such as 'fiscal_quarter', not a column or expression.` |
 
-  Arity is checked only for library entries. Compact entries are checked by name, as today.
-- `RESERVED_VERBS` stops matching a word immediately followed by optional whitespace and `(`, so `replace(…)` and `set(…)` as calls pass the regex. The AST gate (SELECT only) still refuses the statement forms. This fixes the existing `replace()` false positive.
+  Arity is checked only for library entries, by the name a call parses as (`parsedAs ?? sqlName`). Compact entries are checked by name, as today. An integration test checks every library entry's range against every `pg_proc` overload of that name, so the gate never refuses an argument count Postgres accepts; the one exception is `concat()` with no arguments (an empty string).
+- `reservedVerbIn(scanInput)` (new, exported) replaces the single `RESERVED_VERBS.exec`: it skips a verb that is **an allowlisted function's name** followed by optional whitespace and `(`, and returns the first other one. Today only `REPLACE` qualifies, so `replace(…)` passes while `COPY (…)`, `EXPLAIN (…)`, `VACUUM (…)` and every other verb are still refused before the parser, with or without a parenthesis; a test sweeps the whole verb list. The AST gate (SELECT only) still refuses `REPLACE` as a statement. This fixes the existing `replace()` false positive.
 - `collectPeriodSetKeys(parsed): string[]` (new, exported) returns the distinct literal keys passed to period functions.
 - `curated-view-filter-sql.util.ts`'s `SET_RETURNING_FUNCTIONS` gains `amortization_schedule` and `depreciation_schedule`.
 
@@ -277,9 +278,10 @@ The migration is hand-written, and its journal entry and snapshot are committed 
 
   The org id is embedded with `quoteLiteral`.
 - Before execution, every executor (`runSqlQuery`, the second entry point, map tiles, dissolve and bulk transform) and every save path below resolves `collectPeriodSetKeys` against the org's keys plus the reserved ones. An unknown key raises 400 `PORTAL_SQL_FORBIDDEN`, reason `unknown_period_set`, with `unknown period set: 'x'. Known: fiscal_year, calendar_quarter, … See period_lookup.`
-- `translateExecutionError` gains:
-  - 42883 / 42804 with a function name the registry knows: reason `wrong_argument_types`, `wrong argument types for PMT: PMT(rate, nper, pv, [fv], [type]). See function_lookup.`
-  - 42883 with an unknown name: reason `unknown_function`.
+- `translateExecutionError` gains `functionTypeError(code, message)` (in `portal-sql-parse.util.ts`), reason `wrong_argument_types`:
+  - 42883 `function margin(text, integer) does not exist` for a library function: `wrong argument types for MARGIN: margin(text, integer); it takes MARGIN(revenue, cost). Cast an argument to the type it needs, e.g. amount::numeric.`; for a compact entry, `wrong argument types: st_area(text). Cast …`. A 42883 for a name the gate allowed is always a type mismatch, so there's no `unknown_function` case here.
+  - 42804 from a polymorphic function (`arguments declared "anyelement" are not all alike`, IF/SWITCH/MIN/MAX), which names no function: `wrong argument types: a function's values (…) must share one type. Cast …`.
+  - Any other 42883 (an operator) or 42804 is left as it was.
 
 ### 6. Result units (`describeResultColumns`)
 
@@ -368,7 +370,7 @@ The `sql_query` description replaces any function prose with one line per librar
 
 ## Migration
 
-There are five hand-written migrations, `0162`–`0166` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.
+There are six hand-written migrations, `0162`–`0167` (§3), one per plan slice. Each journal entry is generated with `npm run db:generate -- --custom --name <name>`, then the SQL is filled in. They change no schema tables, so there are no Zod/Drizzle model changes. They follow `0158` (period sets) and `0161` (decimals) by index.
 
 ## Seed
 
@@ -431,7 +433,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
   - An org B key is unknown to an org A transform.
   - After a batch, the pooled connection holds no `_period_set_periods`.
   - (~4)
-- Migration: a test runs 0166's retirement block twice over seeded `station_toolpacks` / `tiers` rows holding `financial`, then checks the rows are retired, the array is stripped, and a station left with no packs still loads. (~3)
+- Migration: a test runs 0167's retirement block twice over seeded `station_toolpacks` / `tiers` rows holding `financial`, then checks the rows are retired, the array is stripped, and a station left with no packs still loads. (~3)
 - `routes/toolpacks.router.integration.test.ts`, `station-toolpacks.repository.integration.test.ts`, `setup.ts`: financial removed. (~3 edits)
 - Tier: a Free-tier org calls `SELECT NPV(0.1, ARRAY[…])` through `sql_query`. (~1)
 
@@ -474,7 +476,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 
 **New**
 - `packages/core/src/registries/function-library.ts`, `content/function-search.util.ts`
-- `apps/api/drizzle/0162`–`0166` (`platform-schema`, `platform-financial`, `platform-aggregates`, `platform-period-functions`, `retire-financial-pack`), each with its journal entry and snapshot
+- `apps/api/drizzle/0162`–`0167` (`platform-schema`, `platform-financial`, `platform-aggregates`, `platform-ratio-float`, `platform-period-functions`, `retire-financial-pack`), each with its journal entry and snapshot
 - `apps/api/src/tools/function-lookup.tool.ts`
 - `apps/api/src/__tests__/tools/tool-companions.guard.test.ts`
 - `docs/EXPRESSION_VOCABULARY.md` (durable)

@@ -1156,6 +1156,13 @@
       "when": 1797910200784,
       "tag": "0164_platform-aggregates",
       "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1797912024828,
+      "tag": "0165_platform-ratio-float",
+      "breakpoints": true
     }
   ]
 }

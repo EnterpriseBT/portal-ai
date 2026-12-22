@@ -12,7 +12,7 @@ import {
   PORTAL_SQL_ALLOWED_FUNCTIONS,
 } from "../../services/portal-sql-parse.util.js";
 import {
-  RESERVED_VERBS,
+  reservedVerbIn,
   SIDE_EFFECT_FUNCTIONS,
 } from "../../services/portal-sql-validation.util.js";
 import {
@@ -24,8 +24,6 @@ const sorted = (s: Iterable<string>) => [...s].sort();
 
 /** Names the regex deny-lists block today; slice 6 of #1370 lets a call
  *  through when the word is followed by "(". */
-const KNOWN_REGEX_BLOCKED = new Set(["replace"]);
-
 describe("SQL allowlist derived from FUNCTION_LIBRARY (#1370)", () => {
   it("allows the functions allowed before, plus exactly what the platform installs", () => {
     const installed = FUNCTION_LIBRARY.filter(
@@ -53,10 +51,13 @@ describe("SQL allowlist derived from FUNCTION_LIBRARY (#1370)", () => {
     expect(PORTAL_SQL_ALLOWED_FUNCTIONS.has("coalesce")).toBe(false);
   });
 
-  it("names no function the regex deny-lists would block", () => {
+  // #1370: a verb that is a function's name (REPLACE) passes when called.
+  it("names no function the regex deny-lists would block as a call", () => {
     const blocked = FUNCTION_LIBRARY.map((f) => f.sqlName).filter(
-      (n) => RESERVED_VERBS.test(n) || SIDE_EFFECT_FUNCTIONS.test(n)
+      (n) =>
+        reservedVerbIn(`SELECT ${n}(x)`) !== null ||
+        SIDE_EFFECT_FUNCTIONS.test(n)
     );
-    expect(blocked.filter((n) => !KNOWN_REGEX_BLOCKED.has(n))).toEqual([]);
+    expect(blocked).toEqual([]);
   });
 });

@@ -12,6 +12,7 @@ import {
   isColumnEquality,
   isColumnComparison,
   parsePortalSqlExpression,
+  functionTypeError,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -93,6 +94,48 @@ describe("parsePortalSql — functions (#660)", () => {
     expect(
       fns("SELECT * FROM generate_series(1, 3) g, pg_catalog.lower('A') l")
     ).toEqual(["generate_series", "pg_catalog.lower"]);
+  });
+});
+
+describe("parsePortalSql — calls (#1370)", () => {
+  const calls = (sql: string) =>
+    parsePortalSql(sql).calls.map((c) => ({
+      name: c.name,
+      argCount: c.argCount,
+      strings: Object.fromEntries(c.stringLiterals),
+      nonLiteral: [...c.nonLiteralArgs].sort(),
+    }));
+
+  it("reports each call's argument count, literals and non-literal positions", () => {
+    expect(calls("SELECT pmt(0.05, n, 'x') FROM t")).toEqual([
+      { name: "pmt", argCount: 3, strings: { 2: "x" }, nonLiteral: [1] },
+    ]);
+  });
+
+  it("count(*) has no arguments", () => {
+    expect(calls("SELECT count(*) FROM t")).toEqual([
+      { name: "count", argCount: 0, strings: {}, nonLiteral: [] },
+    ]);
+  });
+
+  it("reports nested calls, each with its own arguments", () => {
+    expect(calls("SELECT round(margin(a, 1), 2) FROM t")).toEqual([
+      { name: "round", argCount: 2, strings: {}, nonLiteral: [0] },
+      { name: "margin", argCount: 2, strings: {}, nonLiteral: [0] },
+    ]);
+  });
+
+  it("an aggregate's ORDER BY isn't an argument", () => {
+    expect(calls("SELECT irr(amount ORDER BY period) FROM t")).toEqual([
+      { name: "irr", argCount: 1, strings: {}, nonLiteral: [0] },
+    ]);
+  });
+
+  it("reports a grammar-rewritten call by the name it parses as", () => {
+    expect(calls("SELECT trim(both 'x' from name) FROM t")[0]).toMatchObject({
+      name: "btrim",
+      argCount: 2,
+    });
   });
 });
 
@@ -322,5 +365,52 @@ describe("assertConjunction — the WHERE is exactly these conjuncts (#671)", ()
         ]
       )
     ).toThrow(/single condition/);
+  });
+});
+
+describe("functionTypeError (#1370)", () => {
+  it("gives a library function's signature for its 42883", () => {
+    const e = functionTypeError(
+      "42883",
+      "function margin(text, integer) does not exist"
+    );
+    expect(e?.message).toBe(
+      "wrong argument types for MARGIN: margin(text, integer); it takes MARGIN(revenue, cost). Cast an argument to the type it needs, e.g. amount::numeric."
+    );
+    expect(e?.details).toEqual({
+      reason: "wrong_argument_types",
+      function: "MARGIN",
+      signature: "MARGIN(revenue, cost)",
+    });
+  });
+
+  it("names the call alone for a function with no signature", () => {
+    const e = functionTypeError(
+      "42883",
+      "function st_area(text) does not exist"
+    );
+    expect(e?.message).toMatch(/^wrong argument types: st_area\(text\)\./);
+    expect(e?.details).toEqual({
+      reason: "wrong_argument_types",
+      function: "st_area",
+    });
+  });
+
+  it("explains a polymorphic function's mismatched values (42804)", () => {
+    const e = functionTypeError(
+      "42804",
+      'arguments declared "anyelement" are not all alike'
+    );
+    expect(e?.message).toMatch(/must share one type/);
+    expect(e?.details).toEqual({ reason: "wrong_argument_types" });
+  });
+
+  it.each([
+    ["42883", "operator does not exist: text + integer"],
+    ["42804", "argument of WHERE must be type boolean, not type integer"],
+    ["42P01", 'relation "x" does not exist'],
+    [undefined, "function margin(text) does not exist"],
+  ])("leaves %s %s alone", (code, message) => {
+    expect(functionTypeError(code, message)).toBeNull();
   });
 });

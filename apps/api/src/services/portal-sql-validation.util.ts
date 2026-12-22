@@ -32,7 +32,8 @@ import { ApiError } from "./http.service.js";
  *  query from any other refusal without matching on the wording. */
 export const STALE_REFERENCE = "stale_reference";
 import {
-  assertFunctionsAllowed,
+  PORTAL_SQL_ALLOWED_FUNCTIONS,
+  assertFunctionCallsAllowed,
   parsePortalSql,
   type ParsedPortalSql,
 } from "./portal-sql-parse.util.js";
@@ -149,6 +150,25 @@ const SYSTEM_CATALOG = new RegExp(
 
 export const SIDE_EFFECT_FUNCTIONS = /\b(pg_|lo_|dblink|query_to_)/i;
 
+/**
+ * #1370: the first reserved verb in `scanInput`, skipping one that is an
+ * allowlisted function's name called as a function (`replace(phone, …)`).
+ * Only those are exempt: `COPY (…)`, `EXPLAIN (…)` and the like still
+ * match, and the AST gate (one SELECT) refuses any statement form anyway.
+ */
+export function reservedVerbIn(scanInput: string): string | null {
+  const verbs = new RegExp(RESERVED_VERBS.source, "gi");
+  for (const match of scanInput.matchAll(verbs)) {
+    const verb = match[1]!;
+    const after = scanInput.slice(match.index! + verb.length);
+    const calledAsFunction =
+      /^\s*\(/.test(after) &&
+      PORTAL_SQL_ALLOWED_FUNCTIONS.has(verb.toLowerCase());
+    if (!calledAsFunction) return verb.toUpperCase();
+  }
+  return null;
+}
+
 export function validatePortalSql(sql: string): PortalSqlValidationResult {
   const cleaned = stripComments(sql);
   assertNoMultiStatement(cleaned);
@@ -158,12 +178,12 @@ export function validatePortalSql(sql: string): PortalSqlValidationResult {
   // The cleaned SQL still goes to Postgres as-is.
   const scanInput = maskStringLiterals(cleaned);
 
-  const reserved = RESERVED_VERBS.exec(scanInput);
+  const reserved = reservedVerbIn(scanInput);
   if (reserved) {
     throw new ApiError(
       400,
       ApiCode.PORTAL_SQL_FORBIDDEN,
-      `reserved verb: ${reserved[1]!.toUpperCase()}`
+      `reserved verb: ${reserved}`
     );
   }
   const sysCat = SYSTEM_CATALOG.exec(scanInput);
@@ -432,5 +452,5 @@ function assertAllowedShape(parsed: ParsedPortalSql): void {
   if (qualified) {
     throw forbidden(`schema-qualified relation not allowed: ${qualified}`);
   }
-  assertFunctionsAllowed(parsed.functions);
+  assertFunctionCallsAllowed(parsed);
 }
