@@ -602,24 +602,46 @@ export const DATA_ERROR = "data_error";
 export const NOT_A_WINDOW_FUNCTION = "not_a_window_function";
 
 /**
+ * #1370: what each SQLSTATE class-22 code says. Postgres's own message can
+ * quote the offending value (`invalid input syntax for type numeric:
+ * "…"`), and a session view isn't a security barrier, so the planner may
+ * evaluate a caller's cheap condition on a row the view's filter excludes:
+ * the message could show a value the caller can't read. A fixed phrase
+ * per code says what went wrong and never a value.
+ */
+const DATA_ERROR_PHRASES: Readonly<Record<string, string>> = {
+  "22012": "division by zero",
+  "22003": "a number out of range",
+  "22008": "a date or time out of range",
+  "22007": "text that can't be read as a date or time",
+  "22P02": "text that can't be read as the type it's cast to",
+  "22018": "text that can't be read as the type it's cast to",
+  "22001": "text too long for its type",
+  "22023": "an argument outside the values its function accepts",
+};
+
+/**
  * #1370: Postgres's run-time refusals of the query's own values and calls,
  * which otherwise reached the agent as a bare "Failed query". SQLSTATE
  * class 22 (division by zero, a date or number out of range, text a cast
- * can't read) keeps Postgres's message, which names only the query's own
- * values. 42809 "OVER specified, but irr is not a window function" says
- * which function and, for a library function, its signature. Anything
- * else returns null. Like the gate's, the messages name no tool.
+ * can't read) gets a fixed phrase for its code, never Postgres's message
+ * (see DATA_ERROR_PHRASES). 42809 "OVER specified, but irr is not a window
+ * function" says which function and, for a library function, its
+ * signature. Anything else returns null. Like the gate's, the messages
+ * name no tool.
  */
 export function executionValueError(
   code: string | undefined,
   message: string
 ): ApiError | null {
   if (code?.startsWith("22")) {
+    const phrase =
+      DATA_ERROR_PHRASES[code] ?? "a value its calculation can't take";
     return new ApiError(
       400,
       ApiCode.PORTAL_SQL_FORBIDDEN,
-      `the query failed on a value: ${message}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`,
-      { reason: DATA_ERROR }
+      `the query failed on a value: ${phrase}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`,
+      { reason: DATA_ERROR, sqlstate: code }
     );
   }
   const over =

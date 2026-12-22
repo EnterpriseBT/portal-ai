@@ -477,16 +477,29 @@ describe("functionTypeError (#1370)", () => {
 
 describe("executionValueError (#1370)", () => {
   it.each([
-    ["22012", "division by zero"],
-    ["22008", "timestamp out of range"],
-    ["22P02", 'invalid input syntax for type numeric: "abc"'],
-  ])("keeps Postgres's message for a %s data exception", (code, message) => {
-    const e = executionValueError(code, message);
-    expect(e?.message).toBe(
-      `the query failed on a value: ${message}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`
-    );
-    expect(e?.details).toEqual({ reason: "data_error" });
-  });
+    ["22012", "division by zero", "division by zero"],
+    ["22008", "timestamp out of range", "a date or time out of range"],
+    [
+      "22P02",
+      'invalid input syntax for type numeric: "SECRET"',
+      "text that can't be read as the type it's cast to",
+    ],
+    [
+      "2201E",
+      "cannot take logarithm of zero",
+      "a value its calculation can't take",
+    ],
+  ])(
+    "says what a %s data exception is, never Postgres's message",
+    (code, message, phrase) => {
+      const e = executionValueError(code, message);
+      expect(e?.message).toBe(
+        `the query failed on a value: ${phrase}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`
+      );
+      expect(e?.message).not.toContain("SECRET");
+      expect(e?.details).toEqual({ reason: "data_error", sqlstate: code });
+    }
+  );
 
   it("names a library function given OVER, with its signature", () => {
     const e = executionValueError(

@@ -191,8 +191,14 @@ describe("run-time refusals (#1370)", () => {
     ["SELECT edate(DATE '2026-01-31', 2147483647)", /out of range/],
   ])("explains a value Postgres rejects: %s", async (text, pattern) => {
     const e = await refusal(text);
-    expect(e?.details).toEqual({ reason: "data_error" });
+    expect(e?.details).toMatchObject({ reason: "data_error" });
     expect(e?.message).toMatch(pattern);
+  });
+
+  it("never quotes the value Postgres rejected", async () => {
+    const e = await refusal("SELECT 'SECRET-value'::numeric");
+    expect(e?.details).toEqual({ reason: "data_error", sqlstate: "22P02" });
+    expect(e?.message).not.toContain("SECRET");
   });
 
   it("explains OVER on a library function that isn't a window function", async () => {
