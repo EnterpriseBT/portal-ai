@@ -52,7 +52,12 @@ export function withFunctionLookup(err: unknown): unknown {
   const reason = err.details?.reason;
   if (typeof reason !== "string" || !LOOKUP_REASONS.has(reason)) return err;
   const details = { ...err.details, lookupTool: FUNCTION_LOOKUP_TOOL };
-  const message = `${err.message} Call \`${FUNCTION_LOOKUP_TOOL}\` for its arguments and an example.`;
+  const sentence = /[.!?]$/.test(err.message) ? err.message : `${err.message}.`;
+  const pointer =
+    reason === "unknown_function"
+      ? `Call \`${FUNCTION_LOOKUP_TOOL}\` to find a function that does this.`
+      : `Call \`${FUNCTION_LOOKUP_TOOL}\` for its arguments and an example.`;
+  const message = `${sentence} ${pointer}`;
   // ApiError reads its fourth argument as options only with a recommendation.
   return new ApiError(
     err.status ?? 400,

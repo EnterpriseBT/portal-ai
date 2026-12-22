@@ -356,7 +356,22 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
 // #1370: the gate's and Postgres's function refusals name no tool; sql_query,
 // which declares function_lookup as a companion, adds the pointer.
 describe("SqlQueryTool — function refusals point at function_lookup (#1370)", () => {
-  it.each(["unknown_function", "wrong_arity", "wrong_argument_types"])(
+  it("ends an unknown function's message with a sentence that finds one", async () => {
+    mockAnalyticsSqlQuery.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        "function not allowed: foo_bar",
+        { reason: "unknown_function", function: "foo_bar" }
+      )
+    );
+    await expect(execSync()).rejects.toMatchObject({
+      message:
+        "function not allowed: foo_bar. Call `function_lookup` to find a function that does this.",
+    });
+  });
+
+  it.each(["wrong_arity", "wrong_argument_types"])(
     "adds the pointer to a %s refusal",
     async (reason) => {
       mockAnalyticsSqlQuery.mockRejectedValueOnce(
