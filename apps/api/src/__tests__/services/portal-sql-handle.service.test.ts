@@ -348,6 +348,22 @@ describe("PortalSqlHandleService.getSnapshot", () => {
     ).rejects.toMatchObject({ code: ApiCode.READ_HANDLE_EXPIRED });
   });
 
+  it("throws READ_HANDLE_EXPIRED for a transform handle staged before #1370", async () => {
+    mockRedisGet.mockResolvedValueOnce(
+      JSON.stringify({
+        queryHandle: "qh-legacy",
+        sql: null,
+        organizationId: "org-1",
+        userId: "user-1",
+        _transform: { sourceHandle: "qh-root", kind: "technical_indicator" },
+      })
+    );
+
+    await expect(
+      PortalSqlHandleService.getMeta("qh-legacy")
+    ).rejects.toMatchObject({ code: ApiCode.READ_HANDLE_EXPIRED });
+  });
+
   it("returns a paged window from cached batches", async () => {
     const meta = JSON.stringify({
       queryHandle: "qh-x",

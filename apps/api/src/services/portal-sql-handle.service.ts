@@ -1033,7 +1033,18 @@ export class PortalSqlHandleService {
         HANDLE_EXPIRED_MESSAGE
       );
     }
-    return JSON.parse(raw) as StoredHandleMeta;
+    const meta = JSON.parse(raw) as StoredHandleMeta & { _transform?: unknown };
+    // #1370: a transform handle staged before the indicator tool was retired
+    // has no query to re-authorize (its rows came from `_transform`'s source
+    // handle), so it reads as expired rather than as staged rows.
+    if (meta._transform !== undefined) {
+      throw new ApiError(
+        404,
+        ApiCode.READ_HANDLE_EXPIRED,
+        HANDLE_EXPIRED_MESSAGE
+      );
+    }
+    return meta;
   }
 
   /**

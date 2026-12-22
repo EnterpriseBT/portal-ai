@@ -88,15 +88,21 @@ RETURNS double precision[] LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
 AS $$
 DECLARE
   lg double precision;
+  size double precision;
 BEGIN
   IF cash_flow IS NULL THEN RETURN state; END IF;
   IF state IS NULL THEN state := ARRAY[rate, 0, 0]; END IF;
   IF state[1] IS NULL OR state[1] = -1 OR state[3] = 'NaN' THEN
     RETURN ARRAY[state[1], state[2] + 1, 'NaN'];
   END IF;
+  -- The term's size in log space, so neither the factor nor the quotient
+  -- can overflow: one past e^690 makes the NPV NaN (no answer), one below
+  -- e^-700 (or a factor past e^700) is too small to count.
+  IF cash_flow = 0 THEN RETURN ARRAY[state[1], state[2] + 1, state[3]]; END IF;
   lg := (state[2] + 1) * ln(abs(1 + state[1]));
-  IF lg > 700 THEN RETURN ARRAY[state[1], state[2] + 1, state[3]]; END IF;
-  IF lg < -700 THEN RETURN ARRAY[state[1], state[2] + 1, 'NaN']; END IF;
+  size := ln(abs(cash_flow)) - lg;
+  IF size > 690 OR lg < -700 THEN RETURN ARRAY[state[1], state[2] + 1, 'NaN']; END IF;
+  IF size < -700 OR lg > 700 THEN RETURN ARRAY[state[1], state[2] + 1, state[3]]; END IF;
   RETURN ARRAY[state[1], state[2] + 1, state[3] + cash_flow / power(1 + state[1], state[2] + 1)];
 END
 $$;
@@ -109,15 +115,18 @@ DECLARE
   i int := 0;
   v double precision;
   lg double precision;
+  size double precision;
 BEGIN
   IF rate = -1 THEN RETURN NULL; END IF;
   FOREACH v IN ARRAY coalesce(cash_flows, '{}') LOOP
     CONTINUE WHEN v IS NULL;
     i := i + 1;
-    CONTINUE WHEN total = 'NaN';
+    CONTINUE WHEN total = 'NaN' OR v = 0;
+    -- As the aggregate's state function bounds each term.
     lg := i * ln(abs(1 + rate));
-    IF lg < -700 THEN total := 'NaN'; CONTINUE; END IF;
-    CONTINUE WHEN lg > 700;
+    size := ln(abs(v)) - lg;
+    IF size > 690 OR lg < -700 THEN total := 'NaN'; CONTINUE; END IF;
+    CONTINUE WHEN size < -700 OR lg > 700;
     total := total + v / power(1 + rate, i);
   END LOOP;
   IF i = 0 OR total = 'NaN' THEN RETURN NULL; END IF;
@@ -139,6 +148,7 @@ DECLARE
   pv double precision := 0;
   slope double precision := 0;
 BEGIN
+  IF v IS NULL OR t IS NULL THEN RETURN NULL; END IF;
   IF r <= -1 THEN RETURN ARRAY['NaN', 'NaN']::double precision[]; END IF;
   lr := ln(1 + r);
   -- The same bounds as _pv_at and the slope it replaces: a term past -700
@@ -146,7 +156,11 @@ BEGIN
   FOR i IN 1 .. cardinality(v) LOOP
     CONTINUE WHEN v[i] = 0;
     e := -t[i] * lr;
-    IF e > 700 OR (t[i] <> 0 AND e - lr > 700) THEN
+    -- A term that would pass e^690 overflows a double: NaN. Only a growing
+    -- factor (a negative rate) can get there, so the log is taken only then.
+    IF e > 700 OR (t[i] <> 0 AND e - lr > 700)
+       OR (e > 0 AND e + ln(abs(v[i])) > 690)
+       OR (t[i] <> 0 AND e - lr > 0 AND e - lr + ln(abs(v[i]) * t[i]) > 690) THEN
       RETURN ARRAY['NaN', 'NaN']::double precision[];
     END IF;
     IF e >= -700 THEN
@@ -158,6 +172,29 @@ BEGIN
     END IF;
   END LOOP;
   RETURN ARRAY[pv, slope];
+END
+$$;
+--> statement-breakpoint
+-- The present value alone (the solver's grid and bisection, and XNPV), with
+-- the same bounds; NULL for no flows, which XNPV over no rows passes.
+CREATE OR REPLACE FUNCTION platform._pv_at(v double precision[], t double precision[], r double precision)
+RETURNS double precision LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE
+AS $$
+DECLARE
+  total double precision := 0;
+  lr double precision;
+  e double precision;
+BEGIN
+  IF v IS NULL OR t IS NULL THEN RETURN NULL; END IF;
+  IF r <= -1 THEN RETURN 'NaN'; END IF;
+  lr := ln(1 + r);
+  FOR i IN 1 .. cardinality(v) LOOP
+    e := -t[i] * lr;
+    CONTINUE WHEN e < -700 OR v[i] = 0;
+    IF e > 700 OR (e > 0 AND e + ln(abs(v[i])) > 690) THEN RETURN 'NaN'; END IF;
+    total := total + v[i] * exp(e);
+  END LOOP;
+  RETURN total;
 END
 $$;
 --> statement-breakpoint
@@ -205,8 +242,10 @@ BEGIN
   END LOOP;
   pf := NULL;
   IF changes = 1 AND in_t / inflow <> out_t / outflow THEN
-    nr := power(inflow / outflow, 1 / (in_t / inflow - out_t / outflow)) - 1;
-    IF nr > -0.99 AND nr < 10 THEN r := nr; END IF;
+    -- ln(1 + r), so flows days apart (an exponent in the hundreds) can't
+    -- overflow; used only when the rate is from -99% to 1000%.
+    nr := ln(inflow / outflow) / (in_t / inflow - out_t / outflow);
+    IF nr > ln(0.01) AND nr < ln(11) THEN r := exp(nr) - 1; END IF;
   END IF;
   -- Newton from there. Once two iterates straddle the root it is
   -- safeguarded (rtsafe): a step that would leave that bracket, or fails to

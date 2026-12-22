@@ -671,6 +671,35 @@ describe("aggregates at volume (#1370)", () => {
     expect(Number(row.dated)).toBeCloseTo(0.01, 9);
   });
 
+  it("XIRR over flows a day apart gives a rate or NULL, never an error", async () => {
+    const [row] = await query(
+      `SELECT xirr(ARRAY[-100, 101]::float8[], ARRAY[DATE '2027-01-01', DATE '2027-01-02']) AS small,
+              xirr(ARRAY[-100, 1000]::float8[], ARRAY[DATE '2027-01-01', DATE '2027-01-02']) AS up,
+              xirr(ARRAY[-1000, 100]::float8[], ARRAY[DATE '2027-01-01', DATE '2027-01-02']) AS down`
+    );
+    expect(Number(row.small)).toBeCloseTo(Math.pow(1.01, 365) - 1, 4);
+    expect(row.up).toBeNull();
+    expect(row.down === null || Number(row.down) > -1).toBe(true);
+  });
+
+  it("XNPV over no rows, or empty arrays, is NULL", async () => {
+    const [row] = await query(
+      `SELECT xnpv(0.09, array_agg(v), array_agg(d)) AS no_rows,
+              xnpv(0.09, '{}'::float8[], '{}'::date[]) AS empty
+         FROM (VALUES (1.0::float8, DATE '2027-01-01')) AS t(v, d) WHERE false`
+    );
+    expect(row).toEqual({ no_rows: null, empty: null });
+  });
+
+  it("NPV whose discounted flows would overflow is NULL, over rows and an array", async () => {
+    const [row] = await query(
+      `SELECT npv(-0.99, v ORDER BY t) AS rows_form,
+              npv(-0.99, array_agg(v ORDER BY t)) AS array_form
+         FROM (SELECT t, 1e5::float8 AS v FROM generate_series(1, 200) AS t) AS flows`
+    );
+    expect(row).toEqual({ rows_form: null, array_form: null });
+  });
+
   it("the retired aggregate forms are refused with the array signature", async () => {
     let failure: unknown;
     try {

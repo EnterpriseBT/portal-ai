@@ -57,11 +57,14 @@ export interface ColumnUnit {
 
 type Node = Record<string, unknown>;
 
-const RULES: ReadonlyMap<string, FunctionUnitRule> = new Map(
-  FUNCTION_LIBRARY.filter(isLibraryFunction)
+const RULES: ReadonlyMap<string, FunctionUnitRule> = new Map([
+  ...FUNCTION_LIBRARY.filter(isLibraryFunction)
     .filter((f) => f.unit.kind !== "unitless")
-    .map((f) => [f.parsedAs ?? f.sqlName, f.unit])
-);
+    .map((f) => [f.parsedAs ?? f.sqlName, f.unit] as const),
+  // #1370: an array of a column's values keeps its unit, so the array
+  // forms over rows (`PERCENTILE(array_agg(rent), 0.9)`, XNPV) do too.
+  ["array_agg", { kind: "same_as", arg: 1 } as const],
+]);
 
 const str = (n: unknown): string =>
   ((n as { String?: { sval?: string } })?.String?.sval ?? "").toString();

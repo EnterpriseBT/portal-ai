@@ -34,6 +34,15 @@ describe("unitTargets / resolveUnits (#1370)", () => {
     ).toEqual(["USD", "USD / sq ft", "USD", null, null]);
   });
 
+  it("carries a column's unit through array_agg into an array form", () => {
+    expect(
+      units(
+        "SELECT percentile(array_agg(amount), 0.9), xnpv(0.09, array_agg(amount ORDER BY d), array_agg(d ORDER BY d)), percentile(array_agg(area), 0.5) FROM deals",
+        3
+      )
+    ).toEqual(["USD", "USD", "sq ft"]);
+  });
+
   it("gives up when the targets can't be lined up with the result", () => {
     expect(unitTargets("SELECT round(amount) FROM deals", 2)).toBeNull();
     expect(unitTargets("SELECT *, round(amount) FROM deals", 2)).toBeNull();
