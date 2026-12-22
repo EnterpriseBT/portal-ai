@@ -430,6 +430,46 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 
 ---
 
+## Slice 11 — Aggregate performance at volume
+
+The aggregates must hold up on large datasets, not only the 10k-group IRR that slice 4 bounds. Today every platform aggregate is `PARALLEL = RESTRICTED`, and IRR, XNPV, XIRR, MEDIAN and PERCENTILE keep every value of a group in a `double precision[]` state until the final function. Slice 4 measured IRR and MEDIAN over 1M rows at about 1.4 s, linear. This slice measures the rest at a larger scale first and changes only what misses its budget.
+
+**Files**
+
+- New: `apps/api/scripts/bench-platform-aggregates.mts` (`npm run bench:platform-aggregates`): it refuses any database URL without `portal_ai_test`. It generates the rows in a temp table and reports each aggregate's time and peak memory next to the native equivalent:
+  - MEDIAN and PERCENTILE vs `percentile_cont … WITHIN GROUP`;
+  - STDEV and VAR vs `stddev_samp` / `var_samp`;
+  - NPV, IRR, XNPV, XIRR and EMA on their own.
+
+  Each runs at 1M and 10M rows in one group, and at 10M rows over 100k groups (hash aggregation, which spills to disk under `work_mem`).
+- Edit, only where the numbers call for it: a migration (`0168_platform-aggregates-parallel`, `CREATE OR REPLACE AGGREGATE`) with a `COMBINEFUNC` and `PARALLEL = SAFE` for the order-independent aggregates:
+  - STDEV and VAR on `float8_combine`;
+  - MEDIAN and PERCENTILE on `array_cat`;
+  - XNPV and XIRR, whose state is dated, so order doesn't matter.
+
+  NPV, IRR and EMA read their rows in order, and Postgres never parallelizes an ordered aggregate, so they stay as they are.
+- Edit: the spec's performance section records the measured numbers, the budget each met, and whatever was left alone and why.
+
+**Steps**
+
+1. **Measure.** Run the benchmark against the test database and record the baseline in the PR. **Budget:**
+   - every aggregate finishes 10M rows inside the 30 s statement timeout;
+   - order-independent ones stay within 2× of their native equivalent;
+   - nothing grows faster than linearly, which means no copy of the array per row.
+2. **Tests (~6),** where a change lands. In `platform-functions.integration.test.ts`, each changed aggregate returns the same result:
+   - with parallel aggregation forced on (`SET LOCAL parallel_setup_cost = 0`, `min_parallel_table_scan_size = 0`, `debug_parallel_query = on`) and off;
+   - over NULLs and an empty group.
+
+   Run; fail.
+3. **Implement** the combine functions and safety markings the measurements justify. Green, then re-run the benchmark and record the after numbers.
+4. Lint + type-check + `lint:migrations`.
+
+**Done when:** every aggregate meets the budget at 10M rows, the numbers are in the spec, and every changed aggregate returns the same result in parallel and serial.
+
+**Risk:** timings vary by machine, so the suites assert results, never times (per `apps/api/CLAUDE.md`: no plan or timing assertions). The benchmark is the evidence, and slice 4's 10k-group bound stays the only one in CI.
+
+---
+
 ## Sequence summary
 
 | # | Lands | Gating check |
@@ -445,6 +485,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 | 8 | Result units | PMT over USD → USD |
 | 9 | Help Functions surface | "debt service coverage" → DSCR |
 | 10 | Financial retirement (0167), patterns, copy, `EXPRESSION_VOCABULARY.md` | Root build green; scan-pinned-pipelines clean |
+| 11 | Aggregate performance at volume (0168 if needed) | 10M rows within the timeout; parallel = serial results |
 
 ## Cross-slice notes
 
