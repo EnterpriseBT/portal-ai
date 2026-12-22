@@ -124,6 +124,8 @@ export enum HelpTab {
   Glossary = "glossary",
   Faq = "faq",
   Troubleshooting = "troubleshooting",
+  /** #1370: the SQL function library. */
+  Functions = "functions",
   /** #1128: every release's notes, newest first. */
   VersionHistory = "version-history",
 }
@@ -134,7 +136,8 @@ export const HELP_TAB_INDEX: Record<HelpTab, number> = {
   [HelpTab.Glossary]: 1,
   [HelpTab.Faq]: 2,
   [HelpTab.Troubleshooting]: 3,
-  [HelpTab.VersionHistory]: 4,
+  [HelpTab.Functions]: 4,
+  [HelpTab.VersionHistory]: 5,
 };
 
 /** The two tabs that carry a category filter. Getting Started has none. */
@@ -195,6 +198,7 @@ export type HelpAnchorSurface =
   | HelpTab.Glossary
   | HelpTab.Faq
   | HelpTab.Troubleshooting
+  | HelpTab.Functions
   | HelpTab.VersionHistory;
 
 export interface HelpAnchor {
@@ -206,13 +210,15 @@ const HELP_ANCHOR_PREFIX: Record<HelpAnchorSurface, string> = {
   [HelpTab.Glossary]: "glossary-entry-",
   [HelpTab.Faq]: "faq-entry-",
   [HelpTab.Troubleshooting]: "troubleshooting-entry-",
+  // #1370: core's `functionHelpUrl` writes this (surface "function").
+  [HelpTab.Functions]: "function-entry-",
   // #1128: one anchor per version, slugged by `releaseVersionSlug` ("1-4-0").
   [HelpTab.VersionHistory]: "version-history-entry-",
 };
 
 /**
  * Parse `#glossary-entry-<slug>`, `#faq-entry-<slug>`,
- * `#troubleshooting-entry-<slug>` (#1049) or
+ * `#troubleshooting-entry-<slug>` (#1049), `#function-entry-<slug>` (#1370) or
  * `#version-history-entry-<slug>` (#1128).
  *
  * Accepts the hash with or without its leading `#` — TanStack's
@@ -230,6 +236,7 @@ export function parseHelpAnchor(
     HelpTab.Glossary,
     HelpTab.Faq,
     HelpTab.Troubleshooting,
+    HelpTab.Functions,
     HelpTab.VersionHistory,
   ] as const) {
     const prefix = HELP_ANCHOR_PREFIX[surface];

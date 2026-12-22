@@ -200,7 +200,8 @@ describe("helpTabIndexFromSearch", () => {
       [HelpTab.Glossary]: 1,
       [HelpTab.Faq]: 2,
       [HelpTab.Troubleshooting]: 3,
-      [HelpTab.VersionHistory]: 4,
+      [HelpTab.Functions]: 4,
+      [HelpTab.VersionHistory]: 5,
     });
   });
 });
@@ -226,6 +227,18 @@ describe("parseHelpAnchor", () => {
       surface: HelpTab.Troubleshooting,
       slug: "a-sync-or-import-job-failed",
     });
+  });
+
+  it("parses the function anchor core's functionHelpUrl writes (#1370)", async () => {
+    const { functionHelpUrl } = await import("@portalai/core/registries");
+    const url = functionHelpUrl("PERIOD_OF");
+    expect(parseHelpAnchor(url.slice(url.indexOf("#")))).toEqual({
+      surface: HelpTab.Functions,
+      slug: "period-of",
+    });
+    expect(normalizeHelpSearch({ tab: "functions" }).tab).toBe(
+      HelpTab.Functions
+    );
   });
 
   it("parses a version-history anchor (#1128)", () => {

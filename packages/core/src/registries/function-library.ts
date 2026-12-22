@@ -47,6 +47,19 @@ export const LIBRARY_FAMILIES = [
 
 export type LibraryFamily = (typeof LIBRARY_FAMILIES)[number];
 
+/** A family's heading in Help's Functions tab. */
+export const LIBRARY_FAMILY_LABELS: Record<LibraryFamily, string> = {
+  math: "Math",
+  text: "Text",
+  date: "Dates",
+  period: "Periods",
+  financial: "Financial",
+  statistical: "Statistics",
+  ratio: "Ratios",
+  schedule: "Schedules",
+  logic: "Logic",
+};
+
 export type FunctionValueType =
   | "number"
   | "integer"
@@ -1101,7 +1114,7 @@ const AGGREGATE_LIBRARY: readonly LibraryFunction[] = [
   stat(
     "PERCENTILE",
     "The value below which a fraction of the rows fall, interpolating between values (inclusive, as a spreadsheet's PERCENTILE). Blank values are skipped.",
-    ["percentile", "quantile", "p90", "p95"],
+    ["percentile", "quantile", "p90", "p95", "value at risk", "VaR"],
     {
       params: [
         p("value", "number", "The column to summarize."),

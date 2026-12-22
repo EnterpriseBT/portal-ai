@@ -8,15 +8,18 @@ import {
   contentEntrySlug,
   findHelpDocument,
   helpDocumentUrl,
-  searchHelp,
   type HelpDocument,
   type HelpSurface,
 } from "@portalai/core/content";
+import {
+  findHelpOrFunctionDocument,
+  searchHelpAndFunctions,
+} from "@portalai/core/registries";
 import type { HelpBlockContent } from "@portalai/core/contracts";
 
 import { Tool } from "../types/tools.js";
 
-const ENTRY_ID = /^(faq|glossary|troubleshooting):[a-z0-9-]+$/;
+const ENTRY_ID = /^(faq|glossary|troubleshooting|function):[a-z0-9-]+$/;
 
 const InputSchema = z.object({
   question: z
@@ -50,7 +53,8 @@ const MAX_CANDIDATES = 5;
  * The `help` pack's tool (#1050), built only on a station that attaches the
  * pack. It answers **general** questions about how Portals works, how to do
  * things in it, and what to do when something goes wrong, from the shipped
- * help content: FAQ, glossary and troubleshooting. It never reads the station
+ * help content: FAQ, glossary, troubleshooting and (#1370) the SQL function
+ * library. It never reads the station
  * or the user's data. It's never gated or charged: every tier is entitled to
  * the pack (`ALWAYS_ENTITLED_PACKS`) and its capability is `free`.
  *
@@ -66,7 +70,7 @@ export class PlatformHelpTool extends Tool<typeof InputSchema> {
   slug = "platform_help";
   name = "Platform Help";
   description =
-    "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong) from the help content. " +
+    "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong, which functions it offers) from the help content. " +
     "Pass the user's `question` and a few topic words as `keywords`. The user sees a help block quoting the best entries; fetch further `candidates` with `entryIds`. " +
     "**Not a data-query tool**: it knows nothing about the user's organization. Use the data tools for their data, and `station_context` for why answers come back empty.";
 
@@ -110,7 +114,7 @@ function answer(input: z.infer<typeof InputSchema>): HelpBlockContent {
   if (input.entryIds && input.entryIds.length > 0) {
     const docs = input.entryIds.flatMap((id) => {
       const [surface, slug] = id.split(":") as [HelpSurface, string];
-      return findHelpDocument(surface, slug) ?? [];
+      return findHelpOrFunctionDocument(surface, slug) ?? [];
     });
     if (docs.length > 0) {
       // Ids past the third come back as candidates, so none the agent asked
@@ -148,7 +152,9 @@ function answer(input: z.infer<typeof InputSchema>): HelpBlockContent {
     };
   }
 
-  const matches = searchHelp(question, {
+  // #1370: the function library ranks with the help content, so "loan
+  // payment" finds PMT's entry.
+  const matches = searchHelpAndFunctions(question, {
     keywords: input.keywords ? [input.keywords] : undefined,
     limit: MAX_ENTRIES + MAX_CANDIDATES,
   });

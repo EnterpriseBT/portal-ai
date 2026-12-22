@@ -21,7 +21,13 @@ import { contentEntrySlug } from "./help-categories.util.js";
 import { HELP_TAB, buildHelpUrl } from "./help-url.util.js";
 import { TROUBLESHOOTING_ENTRIES } from "./troubleshooting.util.js";
 
-export type HelpSurface = "faq" | "glossary" | "troubleshooting";
+/**
+ * Where an entry lives. `function` entries (#1370) are the SQL function
+ * library's: `registries/function-search.util.ts` builds them from the
+ * registry, which content can't import, and `searchHelpAndFunctions` ranks
+ * them with this corpus. `HELP_CORPUS` itself never holds one.
+ */
+export type HelpSurface = "faq" | "glossary" | "troubleshooting" | "function";
 
 /** One searchable help entry, whichever surface it comes from. */
 export interface HelpDocument {
@@ -36,7 +42,8 @@ export interface HelpDocument {
   aliases: readonly string[];
   /** Related terms or titles, weighted like the body. */
   related: readonly string[];
-  /** A FAQ or glossary category; troubleshooting has none. */
+  /** A FAQ or glossary category, or a function's family; troubleshooting
+   *  has none. */
   category?: string;
 }
 
@@ -192,6 +199,7 @@ const SURFACE_TAB = {
   faq: HELP_TAB.faq,
   glossary: HELP_TAB.glossary,
   troubleshooting: HELP_TAB.troubleshooting,
+  function: HELP_TAB.functions,
 } as const;
 
 /** The Help page address of a document: its tab, scrolled to the entry. */
@@ -288,6 +296,7 @@ const SURFACE_ORDER: Record<HelpSurface, number> = {
   faq: 0,
   glossary: 1,
   troubleshooting: 2,
+  function: 3,
 };
 
 /**

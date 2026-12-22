@@ -14,12 +14,13 @@ import {
  * beside `contentEntrySlug` rather than as a second hardcoded copy.
  */
 describe("HELP_TAB", () => {
-  it("carries the four tab slugs the /help route accepts", () => {
+  it("carries the tab slugs the /help route accepts", () => {
     expect(HELP_TAB).toEqual({
       gettingStarted: "getting-started",
       glossary: "glossary",
       faq: "faq",
       troubleshooting: "troubleshooting",
+      functions: "functions",
     });
   });
 });

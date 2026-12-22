@@ -8,6 +8,13 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1370: the SQL function library, by what a function is for.
+  { query: "debt service coverage", expect: "function:dscr" },
+  { query: "cap rate", expect: "function:cap-rate" },
+  { query: "loan payment", expect: "function:pmt" },
+  { query: "internal rate of return", expect: "function:irr" },
+  { query: "value at risk", expect: "function:percentile" },
+  { query: "fiscal quarter of a date", expect: "function:period-of" },
   // #1349: exact numbers, decimal places and units.
   { query: "how do I set a currency", expect: "glossary:unit" },
   { query: "square feet", expect: "glossary:unit" },

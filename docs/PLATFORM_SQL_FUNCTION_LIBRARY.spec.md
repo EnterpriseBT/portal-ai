@@ -363,6 +363,15 @@ The `sql_query` description replaces any function prose with one line per librar
 - **`help` result blocks:** `help-block-renderer.util.tsx` renders a `function` entry with its signature.
 - **Findability:** `help-findability.test.ts` covers every function by its name. New paraphrases are: "debt service coverage" → DSCR, "cap rate" → CAP_RATE, "loan payment" → PMT, "internal rate of return" → IRR, "value at risk" → PERCENTILE, "fiscal quarter of a date" → PERIOD_OF. If the corpus growth moves an existing paraphrase out of the top 3, `HELP_MATCH_FLOOR` is re-tuned in the same slice.
 
+
+As built (slice 9):
+- `content/` can't import the registry (the content purity rule, which the marketing site's build relies on), so `HELP_CORPUS` stays help content only. `registries/function-search.util.ts` builds the function entries (`HELP_FUNCTION_DOCUMENTS`: title = name, body = signature, description and "Returns NULL when: …", category = family), `HELP_AND_FUNCTION_CORPUS`, `searchHelpAndFunctions`, `findHelpOrFunctionDocument` and `functionHelpUrl`. `platform_help` and the Help page's search rank that combined corpus; `content/` knows only the `function` surface and the `functions` tab slug.
+- `functionHelpUrl` lives beside the function search, not in `help-url.util.ts`, because it slugs the name with `contentEntrySlug`.
+- `searchHelpAndFunctions` puts a function the query names exactly first, since IF is a stopword the ranker can't match.
+- The help block contract's `surface` gains `function`; the block labels it "Function", and its body's first line is the signature.
+- PERCENTILE gains the aliases "value at risk" and "VaR". `HELP_MATCH_FLOOR` needed no change: every existing paraphrase and nonsense query held.
+- The Functions tab sits between Troubleshooting and Version history (index 4). Its entries are h4 under a family's h3, and h3 in a search's flat list. It takes no `?category=`.
+- Glossary: "Function Library" and "Period Function" (Analytics). Neither has an in-app page route.
 ### 10. Financial pack retirement (code)
 
 - **Core:** `"financial"` is removed from `BuiltinToolpackSlugSchema`, `FINANCIAL_PACK` and its capabilities (`builtin-toolpacks.ts:38,582-849,2395-2432,2739`), from `tier-catalog.ts:204`, `station-data-packs.ts:22` and `tool-phase-labels.ts:65-76`, and from the `Paid` icon entry in `tool-pack-icons.util.ts`.

@@ -28,6 +28,7 @@ import { GlossaryList } from "../components/GlossaryList.component";
 import { FAQList } from "../components/FAQList.component";
 import { TroubleshootingListUI } from "../components/TroubleshootingList.component";
 import { VersionHistoryUI } from "../components/VersionHistory.component";
+import { FunctionReferenceUI } from "../components/FunctionReference.component";
 import { HelpSearchBar } from "../components/HelpSearchBar.component";
 import {
   GETTING_STARTED_STEPS,
@@ -53,6 +54,11 @@ import {
   type ReleaseNoteRecord,
 } from "@portalai/core/content";
 import {
+  FUNCTION_LIBRARY,
+  isLibraryFunction,
+  type LibraryFunction,
+} from "@portalai/core/registries";
+import {
   withPageRoutes,
   type RoutedGlossaryEntry,
 } from "../utils/glossary-routes.util";
@@ -75,12 +81,27 @@ const TAB_GETTING_STARTED = 0;
 const TAB_GLOSSARY = 1;
 const TAB_FAQ = 2;
 const TAB_TROUBLESHOOTING = 3;
-const TAB_VERSION_HISTORY = 4;
+const TAB_FUNCTIONS = 4;
+const TAB_VERSION_HISTORY = 5;
 
 /** The shared glossary (`@portalai/core/content`) carries no in-app routes —
  *  they'd be meaningless on the public marketing site. Graft them back on
  *  once at module scope; the dataset is static. */
 const GLOSSARY_ENTRIES_WITH_ROUTES = withPageRoutes(GLOSSARY_ENTRIES);
+
+/** #1370: the functions Help lists; compact `sql`/`spatial` entries are
+ *  lookup-only. */
+const LIBRARY_FUNCTIONS: readonly LibraryFunction[] =
+  FUNCTION_LIBRARY.filter(isLibraryFunction);
+
+/** A function's substring match: its name, description or a phrasing. */
+const functionMatches = (e: LibraryFunction, query: string): boolean => {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return [e.name, e.description, ...e.aliases].some((text) =>
+    text.toLowerCase().includes(q)
+  );
+};
 
 // ── UI props ────────────────────────────────────────────────────────
 
@@ -90,10 +111,12 @@ export interface HelpViewUIProps {
   faqEntries: FAQEntry[];
   /** #1049: Help's Troubleshooting tab. */
   troubleshootingEntries: TroubleshootingEntry[];
+  /** #1370: Help's Functions tab. */
+  functionEntries: readonly LibraryFunction[];
   /** #1128: Help's Version history tab, newest first. */
   releaseNotes: readonly ReleaseNoteRecord[];
   onNavigate: (route: string) => void;
-  /** Resolved tab index (0–4). The URL is the source of truth (#365). */
+  /** Resolved tab index (0–5). The URL is the source of truth (#365). */
   tabIndex: number;
   /** Active chip on each tab; `null` is the "All" chip. */
   glossaryCategory: GlossaryCategory | null;
@@ -111,6 +134,7 @@ const TAB_SLUG_BY_INDEX: Record<number, HelpTab> = {
   [TAB_GLOSSARY]: HelpTab.Glossary,
   [TAB_FAQ]: HelpTab.Faq,
   [TAB_TROUBLESHOOTING]: HelpTab.Troubleshooting,
+  [TAB_FUNCTIONS]: HelpTab.Functions,
   [TAB_VERSION_HISTORY]: HelpTab.VersionHistory,
 };
 
@@ -119,6 +143,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
   glossaryEntries,
   faqEntries,
   troubleshootingEntries,
+  functionEntries,
   releaseNotes,
   onNavigate,
   tabIndex,
@@ -201,6 +226,10 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
     () => registerEntryRef(HelpTab.Troubleshooting),
     [registerEntryRef]
   );
+  const registerFunctionEntryRef = useMemo(
+    () => registerEntryRef(HelpTab.Functions),
+    [registerEntryRef]
+  );
   const registerVersionHistoryEntryRef = useMemo(
     () => registerEntryRef(HelpTab.VersionHistory),
     [registerEntryRef]
@@ -256,6 +285,20 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
     [troubleshootingEntries, searchQuery]
   );
 
+  // #1370: functions rank by the same search, by name, purpose or phrasing.
+  const filteredFunctions = useMemo(
+    () =>
+      orderBySearch(
+        functionEntries,
+        (e) => contentEntrySlug(e.name),
+        "function",
+        searchQuery,
+        undefined,
+        functionEntries.filter((e) => functionMatches(e, searchQuery))
+      ),
+    [functionEntries, searchQuery]
+  );
+
   // Scroll to the anchored entry once the tab and list have rendered. An
   // anchor naming an entry that no longer exists finds no ref and is a no-op —
   // content churn must not throw at a reader.
@@ -294,7 +337,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
     [onNavigateToEntry]
   );
 
-  // Search covers the glossary, FAQ and troubleshooting entries. Getting
+  // Search covers the glossary, FAQ, troubleshooting and function entries. Getting
   // Started and Version history (#1128) are read in order, not searched.
   const showSearch =
     value !== TAB_GETTING_STARTED && value !== TAB_VERSION_HISTORY;
@@ -314,6 +357,7 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           <Tab label="Glossary" {...getTabProps(TAB_GLOSSARY)} />
           <Tab label="FAQ" {...getTabProps(TAB_FAQ)} />
           <Tab label="Troubleshooting" {...getTabProps(TAB_TROUBLESHOOTING)} />
+          <Tab label="Functions" {...getTabProps(TAB_FUNCTIONS)} />
           <Tab label="Version history" {...getTabProps(TAB_VERSION_HISTORY)} />
         </Tabs>
 
@@ -454,6 +498,36 @@ export const HelpViewUI: React.FC<HelpViewUIProps> = ({
           </PageSection>
         </TabPanel>
 
+        <TabPanel {...getTabPanelProps(TAB_FUNCTIONS)} keepMounted={false}>
+          <PageSection title="Functions" variant="divider">
+            <Stack spacing={2}>
+              <Typography variant="body2" color="text.secondary">
+                The spreadsheet-style functions the assistant can use when it
+                queries your data. Ask for one by what it does, such as a loan
+                payment or a fiscal quarter, or by its name.
+              </Typography>
+              {filteredFunctions.length === 0 ? (
+                <Box
+                  data-testid="functions-empty"
+                  sx={{ py: 4, textAlign: "center" }}
+                >
+                  <Typography variant="body2" color="text.secondary">
+                    No functions match your search.
+                  </Typography>
+                </Box>
+              ) : (
+                <FunctionReferenceUI
+                  entries={filteredFunctions}
+                  groupByFamily={searchQuery.trim() === ""}
+                  expandedSlugs={expandedSlugs}
+                  onToggleEntry={handleToggleEntry}
+                  registerEntryRef={registerFunctionEntryRef}
+                />
+              )}
+            </Stack>
+          </PageSection>
+        </TabPanel>
+
         <TabPanel
           {...getTabPanelProps(TAB_VERSION_HISTORY)}
           keepMounted={false}
@@ -565,6 +639,7 @@ export const HelpView: React.FC = () => {
       glossaryEntries={GLOSSARY_ENTRIES_WITH_ROUTES}
       faqEntries={FAQ_ENTRIES}
       troubleshootingEntries={TROUBLESHOOTING_ENTRIES}
+      functionEntries={LIBRARY_FUNCTIONS}
       releaseNotes={RELEASE_NOTES}
       onNavigate={handleNavigate}
       tabIndex={tabIndex}

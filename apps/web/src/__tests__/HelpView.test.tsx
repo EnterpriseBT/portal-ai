@@ -22,6 +22,13 @@ const { FAQCategory } = await import("@portalai/core/content");
 const { ApplicationRoute, HELP_TAB_INDEX, HelpTab } =
   await import("../utils/routes.util");
 const { SUPPORT_EMAIL, SUPPORT_MAILTO } = await import("../utils/contact.util");
+const { FUNCTION_LIBRARY, isLibraryFunction } =
+  await import("@portalai/core/registries");
+
+/** #1370: three functions from three families. */
+const functionsFixture = FUNCTION_LIBRARY.filter(isLibraryFunction).filter(
+  (e) => ["PMT", "DSCR", "PERIOD_OF"].includes(e.name)
+);
 
 const stepsFixture: GettingStartedStep[] = [
   {
@@ -150,6 +157,7 @@ const ControlledHelpHarness: React.FC<{
       glossaryEntries={glossaryFixture}
       faqEntries={faqFixture}
       troubleshootingEntries={troubleshootingFixture}
+      functionEntries={functionsFixture}
       releaseNotes={releaseNotesFixture}
       onNavigate={onNavigate}
       tabIndex={HELP_TAB_INDEX[tab]}
@@ -195,6 +203,7 @@ const renderControlled = (
       glossaryEntries={glossaryFixture}
       faqEntries={faqFixture}
       troubleshootingEntries={troubleshootingFixture}
+      functionEntries={functionsFixture}
       releaseNotes={releaseNotesFixture}
       onNavigate={jest.fn()}
       tabIndex={0}
@@ -211,7 +220,7 @@ const renderControlled = (
 // ── 5.1 — HelpViewUI ────────────────────────────────────────────────
 
 describe("HelpViewUI", () => {
-  it("renders five tabs labeled 'Getting Started', 'Glossary', 'FAQ', 'Troubleshooting', 'Version history'", () => {
+  it("renders six tabs labeled 'Getting Started', 'Glossary', 'FAQ', 'Troubleshooting', 'Functions', 'Version history'", () => {
     renderUI();
     expect(
       screen.getByRole("tab", { name: "Getting Started" })
@@ -221,9 +230,30 @@ describe("HelpViewUI", () => {
     expect(
       screen.getByRole("tab", { name: "Troubleshooting" })
     ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Functions" })).toBeInTheDocument();
     expect(
       screen.getByRole("tab", { name: "Version history" })
     ).toBeInTheDocument();
+  });
+
+  it("lists the functions by family on the Functions tab, and search ranks them by purpose (#1370)", async () => {
+    const user = userEvent.setup();
+    renderUI();
+    await user.click(screen.getByRole("tab", { name: "Functions" }));
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Financial" })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("function-entry-pmt")).toBeInTheDocument();
+
+    await user.type(
+      screen.getByPlaceholderText("Search help"),
+      "debt service coverage"
+    );
+    const entries = screen
+      .getAllByTestId(/^function-entry-/)
+      .map((el) => el.dataset.testid);
+    expect(entries[0]).toBe("function-entry-dscr");
+    expect(screen.queryByTestId(/^function-family-/)).not.toBeInTheDocument();
   });
 
   it("clicking the Version history tab lists each release's notes, with no search bar (#1128)", async () => {
@@ -575,7 +605,7 @@ describe("HelpView container", () => {
     expect(
       screen.queryByText(GLOSSARY_ENTRIES[0].term, { exact: true })
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole("tabpanel", { hidden: true })).toHaveLength(5);
+    expect(screen.getAllByRole("tabpanel", { hidden: true })).toHaveLength(6);
   });
 });
 
@@ -666,6 +696,19 @@ describe("HelpViewUI (entry anchors)", () => {
       screen.getByRole("button", { name: /^Version 1\.3\.1/ })
     ).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Station names no longer truncate.")).toBeVisible();
+  });
+
+  it("expands and scrolls to the anchored function, from ?tab=functions#function-entry-pmt (#1370)", () => {
+    renderControlled({
+      tabIndex: HELP_TAB_INDEX[HelpTab.Functions],
+      anchor: { surface: HelpTab.Functions, slug: "pmt" },
+    });
+
+    const entry = screen.getByTestId("function-entry-pmt");
+    expect(
+      within(entry).getByText("PMT(rate, nper, pv, [fv], [type])")
+    ).toBeVisible();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
   });
 
   it("expands and scrolls to the anchored troubleshooting entry (#1049)", () => {

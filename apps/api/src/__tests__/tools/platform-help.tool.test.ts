@@ -118,6 +118,29 @@ describe("PlatformHelpTool — ranked help content (#1049)", () => {
     expect(r.entries[0]?.slug).toBe("portal");
   });
 
+  it("cites a library function, quoting its signature first (#1370)", async () => {
+    const { findHelpOrFunctionDocument } =
+      await import("@portalai/core/registries");
+    const r = await exec({ question: "how do I work out a loan payment" });
+    const pmt = r.entries.find((e) => e.surface === "function");
+    expect(pmt).toMatchObject({
+      surface: "function",
+      slug: "pmt",
+      title: "PMT",
+      url: "/help?tab=functions#function-entry-pmt",
+    });
+    expect(pmt!.body).toBe(findHelpOrFunctionDocument("function", "pmt")!.body);
+    expect(pmt!.body.split("\n")[0]).toBe("PMT(rate, nper, pv, [fv], [type])");
+    expect(HelpBlockContentSchema.safeParse(r).success).toBe(true);
+  });
+
+  it("fetches a function entry by id (#1370)", async () => {
+    const r = await exec({ entryIds: ["function:dscr"] });
+    expect(r.entries.map((e) => `${e.surface}:${e.slug}`)).toEqual([
+      "function:dscr",
+    ]);
+  });
+
   it("fetches entries by id, ignoring ids that don't exist", async () => {
     const r = await exec({
       entryIds: ["glossary:portal", "faq:no-such-entry"],

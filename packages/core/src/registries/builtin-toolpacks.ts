@@ -885,7 +885,7 @@ const HELP_PACK: BuiltinToolpackSpec = {
     {
       name: "platform_help",
       description:
-        "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong) from the help content. Pass the user's `question` and a few topic words as `keywords`. The user sees a help block quoting the best entries; fetch further `candidates` with `entryIds`. **Not a data-query tool**: it knows nothing about the user's organization. Use the data tools for their data, and `station_context` for why answers come back empty.",
+        "Answer a question about **Portals AI itself** (what portals, stations, connectors, entities, tool packs or pinned results are, how to do things, what to do when something goes wrong, which functions it offers) from the help content. Pass the user's `question` and a few topic words as `keywords`. The user sees a help block quoting the best entries; fetch further `candidates` with `entryIds`. **Not a data-query tool**: it knows nothing about the user's organization. Use the data tools for their data, and `station_context` for why answers come back empty.",
       parameterSchema: objectSchema({
         question: stringField(
           "The user's question about the product, verbatim. Omit for the Getting Started entries."

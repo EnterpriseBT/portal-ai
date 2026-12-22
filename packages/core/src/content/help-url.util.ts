@@ -21,12 +21,19 @@ export const HELP_TAB = {
   glossary: "glossary",
   faq: "faq",
   troubleshooting: "troubleshooting",
+  // #1370: the SQL function library (its entries come from
+  // `@portalai/core/registries`, which content can't import).
+  functions: "functions",
 } as const;
 
 export type HelpTabSlug = (typeof HELP_TAB)[keyof typeof HELP_TAB];
 
 /** The tabs whose individual entries are addressable by fragment. */
-export type HelpEntrySurface = "glossary" | "faq" | "troubleshooting";
+export type HelpEntrySurface =
+  | "glossary"
+  | "faq"
+  | "troubleshooting"
+  | "function";
 
 export interface HelpUrlOptions {
   tab?: HelpTabSlug;

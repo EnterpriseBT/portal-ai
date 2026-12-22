@@ -1,4 +1,5 @@
-import { searchHelp, type HelpSurface } from "@portalai/core/content";
+import type { HelpSurface } from "@portalai/core/content";
+import { searchHelpAndFunctions } from "@portalai/core/registries";
 
 /**
  * Help page search order (#1049): the entries help search ranks for `query`,
@@ -15,7 +16,12 @@ export function orderBySearch<T extends object>(
   category: string | undefined,
   substringMatches: readonly T[]
 ): T[] {
-  const matches = searchHelp(query, { surfaces: [surface], category });
+  // #1370: over the help content and the function library together, as
+  // `platform_help` ranks them.
+  const matches = searchHelpAndFunctions(query, {
+    surfaces: [surface],
+    category,
+  });
   if (matches.length === 0) return [...substringMatches];
   const bySlug = new Map(entries.map((e) => [slugOf(e), e]));
   const ranked = matches.flatMap((m) => bySlug.get(m.doc.slug) ?? []);

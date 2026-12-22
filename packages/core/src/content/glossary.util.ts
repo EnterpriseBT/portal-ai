@@ -678,6 +678,34 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       "fiscal quarters",
     ],
   },
+  // #1370: the platform's SQL functions.
+  {
+    term: "Function Library",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "The spreadsheet-style functions the assistant can use in its queries, by the names you know from a spreadsheet: loan and investment math such as PMT, NPV and IRR, statistics such as MEDIAN and PERCENTILE, ratios such as MARGIN and DSCR, dates, text and logic. Every one is listed in Help → Functions with its arguments, an example and when it gives no answer. A function that has no answer for a row returns an empty value rather than an error. A function that keeps an amount's unit, such as a loan payment, shows the same currency as the amount.",
+    example:
+      "Ask for the monthly payment on each loan, and the assistant runs PMT(rate / 12, term_months, principal) over the loans view.",
+    relatedTerms: ["Period Function", "Unit"],
+    aliases: [
+      "functions",
+      "formulas",
+      "spreadsheet functions",
+      "excel functions",
+      "sql functions",
+      "built-in functions",
+    ],
+  },
+  {
+    term: "Period Function",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "A function that places a date in one of the organization's period sets: PERIOD_OF gives the name of the period a date falls in, and PERIOD_START and PERIOD_END its first and last day. The set is named by its key in quotes, such as 'fiscal_quarter', and an optional offset moves to an earlier or later period. A pinned result or a view that uses a period set keeps that set from being deleted.",
+    example:
+      "PERIOD_OF(closed_on, 'fiscal_quarter') gives each deal's fiscal quarter, and PERIOD_START(closed_on, 'fiscal_year', -1) the first day of the fiscal year before it.",
+    relatedTerms: ["Period Set", "Fiscal Year", "Function Library"],
+    aliases: ["group by quarter", "period of", "quarter of a date"],
+  },
 ];
 
 // ── Filter helper ───────────────────────────────────────────────────
