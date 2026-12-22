@@ -12,6 +12,7 @@ import {
   isColumnEquality,
   isColumnComparison,
   parsePortalSqlExpression,
+  executionValueError,
   functionTypeError,
   collectPeriodSetKeys,
   periodSetError,
@@ -471,6 +472,52 @@ describe("functionTypeError (#1370)", () => {
     [undefined, "function margin(text) does not exist"],
   ])("leaves %s %s alone", (code, message) => {
     expect(functionTypeError(code, message)).toBeNull();
+  });
+});
+
+describe("executionValueError (#1370)", () => {
+  it.each([
+    ["22012", "division by zero"],
+    ["22008", "timestamp out of range"],
+    ["22P02", 'invalid input syntax for type numeric: "abc"'],
+  ])("keeps Postgres's message for a %s data exception", (code, message) => {
+    const e = executionValueError(code, message);
+    expect(e?.message).toBe(
+      `the query failed on a value: ${message}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`
+    );
+    expect(e?.details).toEqual({ reason: "data_error" });
+  });
+
+  it("names a library function given OVER, with its signature", () => {
+    const e = executionValueError(
+      "42809",
+      "OVER specified, but irr is not a window function nor an aggregate function"
+    );
+    expect(e?.message).toMatch(/^IRR isn't a window or aggregate function/);
+    expect(e?.details).toMatchObject({
+      reason: "not_a_window_function",
+      function: "IRR",
+    });
+    expect(e?.message).toContain("It takes IRR(");
+  });
+
+  it("names any other function given OVER", () => {
+    const e = executionValueError(
+      "42809",
+      "OVER specified, but lower is not a window function nor an aggregate function"
+    );
+    expect(e?.details).toEqual({
+      reason: "not_a_window_function",
+      function: "lower",
+    });
+  });
+
+  it.each([
+    ["42809", '"x" is not a table'],
+    ["42883", "function foo() does not exist"],
+    [undefined, "division by zero"],
+  ])("leaves %s %s alone", (code, message) => {
+    expect(executionValueError(code, message)).toBeNull();
   });
 });
 

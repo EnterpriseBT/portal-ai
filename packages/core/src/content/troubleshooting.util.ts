@@ -971,6 +971,16 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "computes over many rows",
     ],
   },
+  // #1370: Postgres's run-time refusals of a query's own values.
+  {
+    symptom:
+      'A query or pinned result fails with "the query failed on a value"',
+    cause:
+      "A value in the query is one the calculation can't take: a division by zero, a date or number too large for its type, or text that can't be read as a number or date. It can come from the records themselves, so a pinned result that worked before can fail when new records arrive.",
+    fix: 'Read the message after "the query failed on a value": it names the problem. Ask the assistant to guard the value, for example to skip rows whose divisor is zero or to limit the dates it uses, then pin the corrected result.',
+    related: [{ surface: "glossary", title: "Function Library" }],
+    aliases: ["division by zero", "out of range", "timestamp out of range"],
+  },
   {
     symptom: "The bulk action buttons are unavailable",
     cause:

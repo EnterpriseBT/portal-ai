@@ -398,6 +398,11 @@ As built (slice 9):
 - **Prompt patterns:** three lines in SQL Guidance (VaR / CVaR, portfolio metrics, indicators); the stable prompt stays inside its budget.
 - **Docs:** `TIER_PRICING_MODEL.md` gains a dated update line rather than a rewrite of the 2026-09-02 decision record. `DEMO_ORG.runbook.md` step 8 runs `PMT` / `AMORTIZATION_SCHEDULE` / `IRR` through `sql_query`. The release note says "every query" (formulas ship with #1372).
 
+### As built (adversarial walk)
+
+- **Run-time refusals.** `translateExecutionError` gains `executionValueError(code, message)` (`portal-sql-parse.util.ts`): SQLSTATE class 22 (division by zero, a date or number out of range, text a cast can't read) is 400 `PORTAL_SQL_FORBIDDEN`, reason `data_error`, "the query failed on a value: <Postgres's message>. Guard the value (NULLIF(divisor, 0), a range check) or cast it."; 42809 "OVER specified, but irr is not a window function" is reason `not_a_window_function`, naming the function and a library function's signature. Both reached the agent as a bare "Failed query" before. `sql_query` adds the `function_lookup` pointer to `not_a_window_function`.
+- **0170 `ROUND` overloads.** `platform.round(double precision | integer | bigint, integer)` convert to numeric and call `pg_catalog.round`, so `ROUND(x, 2)` over a float resolves (it was a wrong-argument-types refusal), and a whole number keeps every digit rather than resolving to the float form. `ROUND` is now `implementation: "platform"`, as MIN and MAX are.
+
 ### As built (slice 11): aggregates at volume
 
 Measured with `npm run bench:platform-aggregates` (`apps/api/src/scripts/bench-platform-aggregates.ts`, refuses any database but `portal_ai_test`) on the test database: PostgreSQL 17.10, `work_mem` 4MB, 2 parallel workers, the API's 30 s statement timeout. The rows sit in an unlogged table, since a temp table is never scanned in parallel. Each group's flows are conventional (one outflow, then inflows 30 days apart). The plan placed the script in `apps/api/scripts/`; the API's scripts live in `src/scripts/`, so it went there.

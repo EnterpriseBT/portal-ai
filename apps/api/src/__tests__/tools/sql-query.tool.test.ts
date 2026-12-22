@@ -371,7 +371,7 @@ describe("SqlQueryTool — function refusals point at function_lookup (#1370)", 
     });
   });
 
-  it.each(["wrong_arity", "wrong_argument_types"])(
+  it.each(["wrong_arity", "wrong_argument_types", "not_a_window_function"])(
     "adds the pointer to a %s refusal",
     async (reason) => {
       mockAnalyticsSqlQuery.mockRejectedValueOnce(

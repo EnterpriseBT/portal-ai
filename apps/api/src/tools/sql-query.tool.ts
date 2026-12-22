@@ -26,6 +26,7 @@ import { resolveResultSink } from "./result-sink.js";
 import { environment } from "../environment.js";
 import {
   FUNCTION_LOOKUP_TOOL,
+  NOT_A_WINDOW_FUNCTION,
   WRONG_ARGUMENT_TYPES,
 } from "../services/portal-sql-parse.util.js";
 
@@ -45,6 +46,7 @@ const LOOKUP_REASONS = new Set([
   "wrong_arity",
   "non_literal_argument",
   WRONG_ARGUMENT_TYPES,
+  NOT_A_WINDOW_FUNCTION,
 ]);
 
 export function withFunctionLookup(err: unknown): unknown {

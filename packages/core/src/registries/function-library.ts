@@ -178,7 +178,7 @@ const NATIVE_LIBRARY: readonly LibraryFunction[] = [
   lib({
     name: "ROUND",
     family: "math",
-    implementation: "native",
+    implementation: "platform",
     kind: "scalar",
     description:
       "Rounds a number to a number of decimal places, halves away from zero.",

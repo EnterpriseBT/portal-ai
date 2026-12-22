@@ -19,7 +19,10 @@ import {
   PERIOD_VIEW,
 } from "../../../utils/platform-sql-scope.util.js";
 import { unwrapPgError } from "../../../utils/pg-error.util.js";
-import { functionTypeError } from "../../../services/portal-sql-parse.util.js";
+import {
+  executionValueError,
+  functionTypeError,
+} from "../../../services/portal-sql-parse.util.js";
 import { FINANCIAL_REFERENCES } from "./fixtures/financial-reference.js";
 
 const READER = "portalai_sql_reader";
@@ -169,6 +172,60 @@ describe("argument type errors (#1370)", () => {
 
   it("leaves an operator's 42883 alone", async () => {
     expect(await refusal("SELECT 'a'::text + 1")).toBeNull();
+  });
+});
+
+describe("run-time refusals (#1370)", () => {
+  const refusal = async (text: string) => {
+    try {
+      await query(text);
+    } catch (err) {
+      const { code, message } = unwrapPgError(err);
+      return executionValueError(code, message ?? "");
+    }
+    throw new Error(`expected ${text} to fail`);
+  };
+
+  it.each([
+    ["SELECT 1 / 0", /division by zero/],
+    ["SELECT edate(DATE '2026-01-31', 2147483647)", /out of range/],
+  ])("explains a value Postgres rejects: %s", async (text, pattern) => {
+    const e = await refusal(text);
+    expect(e?.details).toEqual({ reason: "data_error" });
+    expect(e?.message).toMatch(pattern);
+  });
+
+  it("explains OVER on a library function that isn't a window function", async () => {
+    const e = await refusal(
+      "SELECT irr(ARRAY[-100, 110]::float8[]) OVER () AS r"
+    );
+    expect(e?.details).toMatchObject({
+      reason: "not_a_window_function",
+      function: "IRR",
+    });
+  });
+});
+
+describe("ROUND overloads (#1370)", () => {
+  it("rounds a float to digits, as numeric", async () => {
+    const [row] = await query(
+      `SELECT round(2.345::float8, 2) AS f, pg_typeof(round(2.345::float8, 2))::text AS t,
+              round(avg(x)::float8, 1) AS a
+         FROM (VALUES (1.0::float8), (2.0::float8)) v(x)`
+    );
+    expect(String(row.f)).toBe("2.35");
+    expect(row.t).toBe("numeric");
+    expect(String(row.a)).toBe("1.5");
+  });
+
+  it("keeps whole numbers exact past 2^53", async () => {
+    const [row] = await query(
+      `SELECT round(9007199254740993::bigint, 0) AS b, round(5::integer, 1) AS i,
+              round(2.345::numeric, 2) AS n`
+    );
+    expect(String(row.b)).toBe("9007199254740993");
+    expect(String(row.i)).toBe("5.0");
+    expect(String(row.n)).toBe("2.35");
   });
 });
 

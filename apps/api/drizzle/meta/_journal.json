@@ -1191,6 +1191,13 @@
       "when": 1797970254007,
       "tag": "0169_platform-amortization-scale",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797972834729,
+      "tag": "0170_platform-round-overloads",
+      "breakpoints": true
     }
   ]
 }

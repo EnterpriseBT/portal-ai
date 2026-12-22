@@ -596,6 +596,57 @@ export function functionTypeError(
   return null;
 }
 
+/** #1370: `details.reason` for a value Postgres rejected while running. */
+export const DATA_ERROR = "data_error";
+/** #1370: `details.reason` for OVER on a function that takes none. */
+export const NOT_A_WINDOW_FUNCTION = "not_a_window_function";
+
+/**
+ * #1370: Postgres's run-time refusals of the query's own values and calls,
+ * which otherwise reached the agent as a bare "Failed query". SQLSTATE
+ * class 22 (division by zero, a date or number out of range, text a cast
+ * can't read) keeps Postgres's message, which names only the query's own
+ * values. 42809 "OVER specified, but irr is not a window function" says
+ * which function and, for a library function, its signature. Anything
+ * else returns null. Like the gate's, the messages name no tool.
+ */
+export function executionValueError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  if (code?.startsWith("22")) {
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `the query failed on a value: ${message}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`,
+      { reason: DATA_ERROR }
+    );
+  }
+  const over =
+    code === "42809"
+      ? /^OVER specified, but ([a-z_][a-z0-9_]*) is not a window function/i.exec(
+          message
+        )
+      : null;
+  if (over) {
+    const bare = over[1]!.toLowerCase();
+    const entry = LIBRARY_BY_PARSED_NAME.get(bare);
+    const name = entry?.name ?? bare;
+    const signature = entry ? ` It takes ${functionSignature(entry)}.` : "";
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `${name} isn't a window or aggregate function, so it can't take OVER.${signature} Compute it per group with GROUP BY instead.`,
+      {
+        reason: NOT_A_WINDOW_FUNCTION,
+        function: name,
+        ...(entry ? { signature: functionSignature(entry) } : {}),
+      }
+    );
+  }
+  return null;
+}
+
 /** The synthetic relation a transform fragment is parsed against. */
 /**
  * #667: splice validated SQL into a server-built wrapper on its own lines.

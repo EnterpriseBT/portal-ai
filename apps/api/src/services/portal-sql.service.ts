@@ -85,7 +85,11 @@ import {
   STALE_REFERENCE,
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
-import { functionTypeError, periodSetError } from "./portal-sql-parse.util.js";
+import {
+  executionValueError,
+  functionTypeError,
+  periodSetError,
+} from "./portal-sql-parse.util.js";
 import {
   referencedColumns,
   resolveUnits,
@@ -2952,6 +2956,9 @@ function translateExecutionError(err: unknown): unknown {
   if (typeError) return typeError;
   const periodError = periodSetError(code, message);
   if (periodError) return periodError;
+  // #1370: a value Postgres rejected, or OVER on a plain function.
+  const valueError = executionValueError(code, message);
+  if (valueError) return valueError;
   if (code === "57014") {
     return new ApiError(
       400,
