@@ -85,7 +85,6 @@ describe("TIER_CATALOG (#218)", () => {
         "data_query",
         "statistics",
         "regression",
-        "financial",
         "web_search",
         "entity_management",
         "rbac_management",

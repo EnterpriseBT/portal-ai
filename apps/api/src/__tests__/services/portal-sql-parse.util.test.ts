@@ -12,6 +12,11 @@ import {
   isColumnEquality,
   isColumnComparison,
   parsePortalSqlExpression,
+  executionValueError,
+  functionTypeError,
+  collectPeriodSetKeys,
+  periodSetError,
+  ROW_SET_FUNCTION,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -96,6 +101,48 @@ describe("parsePortalSql — functions (#660)", () => {
   });
 });
 
+describe("parsePortalSql — calls (#1370)", () => {
+  const calls = (sql: string) =>
+    parsePortalSql(sql).calls.map((c) => ({
+      name: c.name,
+      argCount: c.argCount,
+      strings: Object.fromEntries(c.stringLiterals),
+      nonLiteral: [...c.nonLiteralArgs].sort(),
+    }));
+
+  it("reports each call's argument count, literals and non-literal positions", () => {
+    expect(calls("SELECT pmt(0.05, n, 'x') FROM t")).toEqual([
+      { name: "pmt", argCount: 3, strings: { 2: "x" }, nonLiteral: [1] },
+    ]);
+  });
+
+  it("count(*) has no arguments", () => {
+    expect(calls("SELECT count(*) FROM t")).toEqual([
+      { name: "count", argCount: 0, strings: {}, nonLiteral: [] },
+    ]);
+  });
+
+  it("reports nested calls, each with its own arguments", () => {
+    expect(calls("SELECT round(margin(a, 1), 2) FROM t")).toEqual([
+      { name: "round", argCount: 2, strings: {}, nonLiteral: [0] },
+      { name: "margin", argCount: 2, strings: {}, nonLiteral: [0] },
+    ]);
+  });
+
+  it("an aggregate's ORDER BY isn't an argument", () => {
+    expect(calls("SELECT irr(amount ORDER BY period) FROM t")).toEqual([
+      { name: "irr", argCount: 1, strings: {}, nonLiteral: [0] },
+    ]);
+  });
+
+  it("reports a grammar-rewritten call by the name it parses as", () => {
+    expect(calls("SELECT trim(both 'x' from name) FROM t")[0]).toMatchObject({
+      name: "btrim",
+      argCount: 2,
+    });
+  });
+});
+
 describe("parsePortalSql — needsImplicitLimit parity (#660)", () => {
   const needs = (sql: string) => parsePortalSql(sql).needsImplicitLimit;
 
@@ -119,6 +166,25 @@ describe("parsePortalSql — needsImplicitLimit parity (#660)", () => {
     expect(needs("SELECT * FROM contacts ORDER BY name")).toBe(true);
     expect(needs("SELECT row_number() OVER () FROM contacts")).toBe(true);
     expect(needs("SELECT count(*) OVER () FROM contacts")).toBe(true);
+  });
+
+  it("MIN/MAX of two or more values is scalar, so the LIMIT still applies (#1370)", () => {
+    expect(needs("SELECT min(list_price, floor_price) FROM deals")).toBe(true);
+    expect(needs("SELECT max(a, b, c) FROM deals")).toBe(true);
+    expect(needs("SELECT min(amount) FROM deals")).toBe(false);
+  });
+
+  it("the platform's aggregates count; a dual-form one (IRR) keeps the LIMIT (#1370)", () => {
+    expect(
+      needs("SELECT property, median(amount) FROM deals GROUP BY property")
+    ).toBe(false);
+    expect(
+      needs(
+        "SELECT stdev(amount), percentile(array_agg(amount), 0.9) FROM deals"
+      )
+    ).toBe(false);
+    // IRR(ARRAY[…]) is scalar per row, so an IRR call keeps the LIMIT.
+    expect(needs("SELECT irr(flows) FROM deals")).toBe(true);
   });
 
   it("an aggregate only inside a subquery does not count as top-level", () => {
@@ -222,6 +288,60 @@ describe("parsePortalSql — set-operation branches (#660)", () => {
   });
 });
 
+describe("parsePortalSqlExpression — one row at a time (#1370)", () => {
+  const refusal = (fragment: string, kind: "target" | "where" = "target") => {
+    try {
+      parsePortalSqlExpression(fragment, kind);
+    } catch (err) {
+      return err as ApiError;
+    }
+    throw new Error(`expected ${fragment} to be refused`);
+  };
+
+  it.each([
+    ["median(c_amount) AS m", "median"],
+    ["var(c_amount) AS v", "var"],
+    ["sum(c_amount) AS total", "sum"],
+    ["npv(0.1, c_amount ORDER BY c_period) AS n", "npv"],
+    ["count(*) AS n", "count"],
+    ["percentile(array_agg(c_amount), 0.9) AS p", "array_agg"],
+  ])("refuses the aggregate in %s", (fragment, fn) => {
+    const e = refusal(fragment);
+    expect(e.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(e.details).toEqual({ reason: ROW_SET_FUNCTION, function: fn });
+    expect(e.message).toMatch(/one row at a time/);
+  });
+
+  it.each([
+    "ema(c_close, 0.2) OVER (ORDER BY c_day) AS e",
+    "avg(c_close) OVER (ORDER BY c_day ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS sma",
+    "lag(c_close) OVER (ORDER BY c_day) AS prev",
+    "c_amount / sum(c_amount) OVER () AS share",
+  ])("refuses the window function in %s", (fragment) => {
+    const e = refusal(fragment);
+    expect(e.details).toMatchObject({ reason: ROW_SET_FUNCTION });
+    expect(e.message).toMatch(/with OVER/);
+  });
+
+  it("refuses one in a WHERE fragment too", () => {
+    expect(refusal("c_amount > avg(c_amount)", "where").details).toMatchObject({
+      reason: ROW_SET_FUNCTION,
+      function: "avg",
+    });
+  });
+
+  it("accepts per-row library functions, including the array forms", () => {
+    expect(() =>
+      parsePortalSqlExpression(
+        "pmt(0.05 / 12, 360, c_loan) AS payment, margin(c_revenue, c_cost) AS m, " +
+          "irr(c_flows) AS r, percentile(c_samples, 0.9) AS p, " +
+          "period_of(c_day, 'fiscal_quarter') AS q, min(c_a, c_b) AS lower",
+        "target"
+      )
+    ).not.toThrow();
+  });
+});
+
 describe("parsePortalSqlExpression — commented fragments (#667)", () => {
   it("a projection with a trailing comment still parses against the source row", () => {
     expect(
@@ -305,5 +425,148 @@ describe("assertConjunction — the WHERE is exactly these conjuncts (#671)", ()
         ]
       )
     ).toThrow(/single condition/);
+  });
+});
+
+describe("functionTypeError (#1370)", () => {
+  it("gives a library function's signature for its 42883", () => {
+    const e = functionTypeError(
+      "42883",
+      "function margin(text, integer) does not exist"
+    );
+    expect(e?.message).toBe(
+      "wrong argument types for MARGIN: margin(text, integer); it takes MARGIN(revenue, cost). Cast an argument to the type it needs, e.g. amount::numeric."
+    );
+    expect(e?.details).toEqual({
+      reason: "wrong_argument_types",
+      function: "MARGIN",
+      signature: "MARGIN(revenue, cost)",
+    });
+  });
+
+  it("names the call alone for a function with no signature", () => {
+    const e = functionTypeError(
+      "42883",
+      "function st_area(text) does not exist"
+    );
+    expect(e?.message).toMatch(/^wrong argument types: st_area\(text\)\./);
+    expect(e?.details).toEqual({
+      reason: "wrong_argument_types",
+      function: "st_area",
+    });
+  });
+
+  it("explains a polymorphic function's mismatched values (42804)", () => {
+    const e = functionTypeError(
+      "42804",
+      'arguments declared "anyelement" are not all alike'
+    );
+    expect(e?.message).toMatch(/must share one type/);
+    expect(e?.details).toEqual({ reason: "wrong_argument_types" });
+  });
+
+  it.each([
+    ["42883", "operator does not exist: text + integer"],
+    ["42804", "argument of WHERE must be type boolean, not type integer"],
+    ["42P01", 'relation "x" does not exist'],
+    [undefined, "function margin(text) does not exist"],
+  ])("leaves %s %s alone", (code, message) => {
+    expect(functionTypeError(code, message)).toBeNull();
+  });
+});
+
+describe("executionValueError (#1370)", () => {
+  it.each([
+    ["22012", "division by zero", "division by zero"],
+    ["22008", "timestamp out of range", "a date or time out of range"],
+    [
+      "22P02",
+      'invalid input syntax for type numeric: "SECRET"',
+      "text that can't be read as the type it's cast to",
+    ],
+    [
+      "2201E",
+      "cannot take logarithm of zero",
+      "a value its calculation can't take",
+    ],
+  ])(
+    "says what a %s data exception is, never Postgres's message",
+    (code, message, phrase) => {
+      const e = executionValueError(code, message);
+      expect(e?.message).toBe(
+        `the query failed on a value: ${phrase}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`
+      );
+      expect(e?.message).not.toContain("SECRET");
+      expect(e?.details).toEqual({ reason: "data_error", sqlstate: code });
+    }
+  );
+
+  it("names a library function given OVER, with its signature", () => {
+    const e = executionValueError(
+      "42809",
+      "OVER specified, but irr is not a window function nor an aggregate function"
+    );
+    expect(e?.message).toMatch(/^IRR isn't a window or aggregate function/);
+    expect(e?.details).toMatchObject({
+      reason: "not_a_window_function",
+      function: "IRR",
+    });
+    expect(e?.message).toContain("It takes IRR(");
+  });
+
+  it("names any other function given OVER", () => {
+    const e = executionValueError(
+      "42809",
+      "OVER specified, but lower is not a window function nor an aggregate function"
+    );
+    expect(e?.details).toEqual({
+      reason: "not_a_window_function",
+      function: "lower",
+    });
+  });
+
+  it.each([
+    ["42809", '"x" is not a table'],
+    ["42883", "function foo() does not exist"],
+    [undefined, "division by zero"],
+  ])("leaves %s %s alone", (code, message) => {
+    expect(executionValueError(code, message)).toBeNull();
+  });
+});
+
+describe("collectPeriodSetKeys (#1370)", () => {
+  it("collects each distinct literal key passed to a period function", () => {
+    expect(
+      collectPeriodSetKeys(
+        parsePortalSql(
+          `SELECT period_of(d, 'fiscal_quarter'), period_start(d, 'goal', 1),
+                  period_end(d, 'fiscal_quarter'), upper('not_a_key')
+           FROM t WHERE period_of(d, 'calendar_month') = 'Jan 2027'`
+        )
+      ).sort()
+    ).toEqual(["calendar_month", "fiscal_quarter", "goal"]);
+  });
+
+  it("is empty without period functions", () => {
+    expect(
+      collectPeriodSetKeys(parsePortalSql("SELECT 'goal' FROM t"))
+    ).toEqual([]);
+  });
+});
+
+describe("periodSetError (#1370)", () => {
+  it("translates the period functions' unknown key", () => {
+    const e = periodSetError(
+      "22023",
+      "unknown period set: 'campaign'. Known: calendar_month, fiscal_year"
+    );
+    expect(e?.message).toBe(
+      "unknown period set: 'campaign'. Known: calendar_month, fiscal_year"
+    );
+    expect(e?.details).toEqual({ reason: "unknown_period_set" });
+  });
+
+  it("leaves any other 22023 alone", () => {
+    expect(periodSetError("22023", "invalid parameter")).toBeNull();
   });
 });

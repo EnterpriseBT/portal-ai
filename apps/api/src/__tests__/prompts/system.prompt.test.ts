@@ -379,7 +379,7 @@ describe("buildSystemPrompt — tool-caller role (#146)", () => {
     ["data_query"],
     ["statistics"],
     ["regression"],
-    ["financial"],
+    ["web_search"],
     ["entity_management"],
   ])("states the route-to-a-tool role when %s is enabled", (pack) => {
     const prompt = render(makeContext({ effectiveToolPacks: [pack] }));
@@ -1307,6 +1307,19 @@ describe("buildSystemPrompt — Phase 3 surface", () => {
     expect(prompt).toContain("display_entity_records");
     expect(prompt).toMatch(/see, show, display or list/);
     expect(prompt).toMatch(/double-quoted identifiers/i);
+  });
+
+  // #1370: the lookup rule follows sql_query's companion declaration, so a
+  // station whose SQL is only visualize_d3's never names a tool it lacks.
+  it("tells the agent to look up an unfamiliar function only when function_lookup is built (#1370)", () => {
+    expect(render(makeContext({ effectiveToolPacks: ["data_query"] }))).toMatch(
+      /function you haven't used, call `function_lookup`/
+    );
+    const visualizeOnly = render(
+      makeContext({ effectiveToolPacks: ["visualize"] })
+    );
+    expect(visualizeOnly).toContain("## SQL Guidance");
+    expect(visualizeOnly).not.toContain("function_lookup");
   });
 
   it("omits the SQL guidance block when data_query is not enabled", () => {
@@ -3033,7 +3046,7 @@ describe("buildSystemPrompt — stable and variable parts (#1232)", () => {
           { name: "acme", description: "Acme tools", toolNames: ["acme_x"] },
         ],
         excludedCustomToolPacks: ["acme-excluded"],
-        unentitledToolPacks: ["financial"],
+        unentitledToolPacks: ["visualize"],
         otherPlanToolPacks: ["help", "tag_management"],
       })
     ).stable;
@@ -3185,5 +3198,28 @@ describe("buildSystemPrompt — interactive by default (#1320)", () => {
     );
     const text = section(prompt, "### Mapping");
     expect(text).not.toContain("`popup.template`");
+  });
+});
+
+// #1370: the Financial pack is retired into the SQL function library; its
+// dataset tools survive as one-line SQL patterns.
+describe("buildSystemPrompt — retired Financial pack (#1370)", () => {
+  it("has no Financial profile or elsewhere phrase", () => {
+    expect(Object.keys(PACK_ELSEWHERE)).not.toContain("financial");
+    const prompt = render(makeContext({ effectiveToolPacks: ["data_query"] }));
+    expect(prompt).not.toMatch(/compute financial metrics/);
+    expect(prompt).not.toMatch(
+      /`(npv|irr|tvm|var_cvar|portfolio_metrics|technical_indicator)`/
+    );
+  });
+
+  it("gives the VaR, portfolio and indicator patterns in the SQL guidance", () => {
+    const prompt = render(makeContext({ effectiveToolPacks: ["data_query"] }));
+    expect(prompt).toContain(
+      "- VaR / CVaR → `PERCENTILE(array_agg(ret), 1 - confidence)`"
+    );
+    expect(prompt).toContain("- Portfolio metrics → CAGR");
+    expect(prompt).toContain("`regr_slope(ret, bench)`");
+    expect(prompt).toContain("`EMA(value, alpha) OVER (ORDER BY date)`");
   });
 });

@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { tool } from "ai";
+import {
+  FUNCTION_LIBRARY,
+  LIBRARY_FAMILIES,
+  isLibraryFunction,
+} from "@portalai/core/registries";
+
 import { CAPPED_RESULT_RULE } from "./capped-result-rule.util.js";
 
 import { PortalSqlService } from "../services/portal-sql.service.js";
@@ -18,6 +24,62 @@ import { createLogger } from "../utils/logger.util.js";
 import { Tool } from "../types/tools.js";
 import { resolveResultSink } from "./result-sink.js";
 import { environment } from "../environment.js";
+import {
+  FUNCTION_LOOKUP_TOOL,
+  NOT_A_WINDOW_FUNCTION,
+  WRONG_ARGUMENT_TYPES,
+} from "../services/portal-sql-parse.util.js";
+
+/**
+ * #1370: the platform's SQL functions, one line per family, names only,
+ * generated from the registry so the description can't drift from what's
+ * installed. Signatures come from `function_lookup`, which is `sql_query`'s
+ * declared companion.
+ */
+/**
+ * #1370: the gate's and Postgres's function refusals name no tool, since
+ * they also reach people and tools without `function_lookup`. `sql_query`
+ * declares it as a companion, so its refusals send the agent there.
+ */
+const LOOKUP_REASONS = new Set([
+  "unknown_function",
+  "wrong_arity",
+  "non_literal_argument",
+  WRONG_ARGUMENT_TYPES,
+  NOT_A_WINDOW_FUNCTION,
+]);
+
+export function withFunctionLookup(err: unknown): unknown {
+  if (!(err instanceof ApiError) || (err.status ?? 500) >= 500) return err;
+  const reason = err.details?.reason;
+  if (typeof reason !== "string" || !LOOKUP_REASONS.has(reason)) return err;
+  const details = { ...err.details, lookupTool: FUNCTION_LOOKUP_TOOL };
+  const sentence = /[.!?]$/.test(err.message) ? err.message : `${err.message}.`;
+  const pointer =
+    reason === "unknown_function"
+      ? `Call \`${FUNCTION_LOOKUP_TOOL}\` to find a function that does this.`
+      : `Call \`${FUNCTION_LOOKUP_TOOL}\` for its arguments and an example.`;
+  const message = `${sentence} ${pointer}`;
+  // ApiError reads its fourth argument as options only with a recommendation.
+  return new ApiError(
+    err.status ?? 400,
+    err.code,
+    message,
+    err.recommendation
+      ? { recommendation: err.recommendation, details }
+      : details
+  );
+}
+
+export const PLATFORM_FUNCTION_LINES = LIBRARY_FAMILIES.map((family) => {
+  const names = FUNCTION_LIBRARY.filter(
+    (e) =>
+      isLibraryFunction(e) &&
+      e.implementation === "platform" &&
+      e.family === family
+  ).map((e) => e.name);
+  return names.length > 0 ? `${family}: ${names.join(", ")}` : null;
+}).filter((line): line is string => line !== null);
 
 const logger = createLogger({ module: "sql-query-tool" });
 
@@ -41,8 +103,10 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
   description =
     "Run a SQL query and return the results to the user. Small results come back inline; larger ones return `{queryHandle, rowCount, schema, samplePeek}` and the rows stream to the UI without entering your context; the table pages through them and says when it can't reach the last row. " +
     CAPPED_RESULT_RULE +
-    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't." +
-    " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`).";
+    " Columns read directly from a number column carry its unit (`schema[].unit`, inline `numberColumns`); computed ones don't, except a function that keeps an argument's unit (ROUND, PMT, MAX; PER_UNIT gives a rate)." +
+    " **Do not add a LIMIT**: pass the user's query through unbounded. `samplePeek` is for your own reasoning, not a sample for the user. Use aggregations (COUNT, AVG, GROUP BY) only when the user asked a summary question. A long or expensive query runs as a background job once the user confirms (`acknowledgeCost`)." +
+    ` Besides PostgreSQL's own, these functions work by name: ${PLATFORM_FUNCTION_LINES.join("; ")}. Call \`${FUNCTION_LOOKUP_TOOL}\` for a function's arguments, an example and when it returns NULL.` +
+    " A period function takes its set key quoted, from the org's calendar (built in: fiscal_year, calendar_year, calendar_quarter, calendar_month): `PERIOD_OF(closed_on, 'calendar_quarter')`.";
 
   get schema() {
     return InputSchema;
@@ -68,133 +132,154 @@ export class SqlQueryTool extends Tool<typeof InputSchema> {
     portalId?: string
   ) {
     // #599: the session is per-user view-scoped, so `userId` is required.
-    // Job-tier escalation additionally needs a portal context.
-    const escalationEnabled = portalId != null;
-
     return tool({
       description: this.description,
       inputSchema: this.schema,
       execute: async (input, options) => {
-        const { sql, acknowledgeCost } = this.validate(input);
-        const abortSignal = (
-          options as { abortSignal?: AbortSignal } | undefined
-        )?.abortSignal;
-
-        // ── Escalation: retry-with-ack path. The user confirmed the
-        //    async job; validate the acknowledgement against the recorded
-        //    rejection, then enqueue the job and await its handle envelope.
-        if (acknowledgeCost === true) {
-          if (!escalationEnabled) {
-            throw new ApiError(
-              400,
-              ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID,
-              "Cost acknowledgement is not available in this context.",
-              {
-                recommendation:
-                  ApiCodeDefaultRecommendation[
-                    ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID
-                  ],
-              }
-            );
-          }
-          const signature = computeSqlQuerySignature({ sql, stationId });
-          const ack = await CostAcknowledgementService.validate(
-            portalId,
-            signature
-          );
-          if (!ack.ok) {
-            const message =
-              ack.reason === "missing"
-                ? "No prior escalation on file for this query. Call without acknowledgeCost first so the cost is surfaced to the user."
-                : "User has not replied since the escalation. Wait for their next message before retrying with acknowledgeCost: true.";
-            throw new ApiError(
-              400,
-              ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID,
-              message,
-              {
-                recommendation:
-                  ApiCodeDefaultRecommendation[
-                    ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID
-                  ],
-                details: { reason: ack.reason },
-              }
-            );
-          }
-          return await this.runAsJob({
-            sql,
-            stationId,
-            organizationId,
-            userId,
-            abortSignal,
-          });
-        }
-
-        // ── Escalation: predictive EXPLAIN trigger (spec D8a, hybrid).
-        //    EXPLAIN the validated query (non-executing); if PG's estimated
-        //    plan cost crosses the threshold, escalate up front — no wasted
-        //    synchronous attempt. EXPLAIN failures degrade to the sync path
-        //    (the 30s backstop below still protects us), so swallow here.
-        if (escalationEnabled) {
-          const estimate = await PortalSqlService.explainSqlQuery({
-            sql,
-            stationId,
-            organizationId,
-            userId,
-          }).catch((err) => {
-            logger.info(
-              { stationId, err },
-              "sql_query EXPLAIN probe failed; falling back to sync path"
-            );
-            return null;
-          });
-          if (
-            estimate &&
-            estimate.totalCost >= environment.SQL_QUERY_JOB_COST_THRESHOLD
-          ) {
-            logger.info(
-              {
-                stationId,
-                totalCost: estimate.totalCost,
-                estimatedRows: estimate.estimatedRows,
-                threshold: environment.SQL_QUERY_JOB_COST_THRESHOLD,
-              },
-              "sql_query escalating to job tier (EXPLAIN cost over threshold)"
-            );
-            return await this.rejectForCostAck({
-              sql,
-              stationId,
-              portalId,
-              estimate,
-            });
-          }
-        }
-
-        // ── Synchronous path (today's behavior) with the timeout backstop.
         try {
-          // Inline-vs-handle is the shared output-sink decision (#164): small
-          // results return inline, larger ones stage a cursor-backed SQL
-          // handle (`{ type: "data-table", ...envelope }`) so the rows never
-          // thread through the agent's context. Either way the user sees all.
-          return await resolveResultSink(
-            { kind: "rows", onLarge: "handle" },
-            { sql },
-            { stationId, organizationId, userId }
-          );
+          return await this.execute(input, options, {
+            stationId,
+            organizationId,
+            userId,
+            portalId,
+          });
         } catch (err) {
-          // Backstop (spec D8a): the predictive EXPLAIN under-estimated and
-          // the query hit the 30s synchronous statement_timeout. Escalate
-          // it to the job tier through the same cost-ack gate.
-          if (escalationEnabled && isPortalSqlTimeout(err)) {
-            logger.info(
-              { stationId },
-              "sql_query escalating to job tier (30s timeout backstop)"
-            );
-            return await this.rejectForCostAck({ sql, stationId, portalId });
-          }
-          throw err;
+          throw withFunctionLookup(err);
         }
       },
     });
+  }
+
+  private async execute(
+    input: unknown,
+    options: unknown,
+    ctx: {
+      stationId: string;
+      organizationId: string;
+      userId: string;
+      portalId?: string;
+    }
+  ) {
+    const { stationId, organizationId, userId, portalId } = ctx;
+    // Job-tier escalation additionally needs a portal context.
+    const escalationEnabled = portalId != null;
+    const { sql, acknowledgeCost } = this.validate(input);
+    const abortSignal = (options as { abortSignal?: AbortSignal } | undefined)
+      ?.abortSignal;
+
+    // ── Escalation: retry-with-ack path. The user confirmed the
+    //    async job; validate the acknowledgement against the recorded
+    //    rejection, then enqueue the job and await its handle envelope.
+    if (acknowledgeCost === true) {
+      if (!escalationEnabled) {
+        throw new ApiError(
+          400,
+          ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID,
+          "Cost acknowledgement is not available in this context.",
+          {
+            recommendation:
+              ApiCodeDefaultRecommendation[
+                ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID
+              ],
+          }
+        );
+      }
+      const signature = computeSqlQuerySignature({ sql, stationId });
+      const ack = await CostAcknowledgementService.validate(
+        portalId,
+        signature
+      );
+      if (!ack.ok) {
+        const message =
+          ack.reason === "missing"
+            ? "No prior escalation on file for this query. Call without acknowledgeCost first so the cost is surfaced to the user."
+            : "User has not replied since the escalation. Wait for their next message before retrying with acknowledgeCost: true.";
+        throw new ApiError(
+          400,
+          ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID,
+          message,
+          {
+            recommendation:
+              ApiCodeDefaultRecommendation[
+                ApiCode.SQL_QUERY_COST_ACKNOWLEDGEMENT_INVALID
+              ],
+            details: { reason: ack.reason },
+          }
+        );
+      }
+      return await this.runAsJob({
+        sql,
+        stationId,
+        organizationId,
+        userId,
+        abortSignal,
+      });
+    }
+
+    // ── Escalation: predictive EXPLAIN trigger (spec D8a, hybrid).
+    //    EXPLAIN the validated query (non-executing); if PG's estimated
+    //    plan cost crosses the threshold, escalate up front — no wasted
+    //    synchronous attempt. EXPLAIN failures degrade to the sync path
+    //    (the 30s backstop below still protects us), so swallow here.
+    if (escalationEnabled) {
+      const estimate = await PortalSqlService.explainSqlQuery({
+        sql,
+        stationId,
+        organizationId,
+        userId,
+      }).catch((err) => {
+        logger.info(
+          { stationId, err },
+          "sql_query EXPLAIN probe failed; falling back to sync path"
+        );
+        return null;
+      });
+      if (
+        estimate &&
+        estimate.totalCost >= environment.SQL_QUERY_JOB_COST_THRESHOLD
+      ) {
+        logger.info(
+          {
+            stationId,
+            totalCost: estimate.totalCost,
+            estimatedRows: estimate.estimatedRows,
+            threshold: environment.SQL_QUERY_JOB_COST_THRESHOLD,
+          },
+          "sql_query escalating to job tier (EXPLAIN cost over threshold)"
+        );
+        return await this.rejectForCostAck({
+          sql,
+          stationId,
+          portalId,
+          estimate,
+        });
+      }
+    }
+
+    // ── Synchronous path (today's behavior) with the timeout backstop.
+    try {
+      // Inline-vs-handle is the shared output-sink decision (#164): small
+      // results return inline, larger ones stage a cursor-backed SQL
+      // handle (`{ type: "data-table", ...envelope }`) so the rows never
+      // thread through the agent's context. Either way the user sees all.
+      return await resolveResultSink(
+        { kind: "rows", onLarge: "handle" },
+        { sql },
+        { stationId, organizationId, userId }
+      );
+    } catch (err) {
+      // Backstop (spec D8a): the predictive EXPLAIN under-estimated and
+      // the query hit the 30s synchronous statement_timeout. Escalate
+      // it to the job tier through the same cost-ack gate.
+      if (escalationEnabled && isPortalSqlTimeout(err)) {
+        logger.info(
+          { stationId },
+          "sql_query escalating to job tier (30s timeout backstop)"
+        );
+        return await this.rejectForCostAck({ sql, stationId, portalId });
+      }
+      throw err;
+    }
   }
 
   /**

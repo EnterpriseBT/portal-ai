@@ -134,7 +134,7 @@ async function main(): Promise<void> {
     `  ${"orders.xlsx".padEnd(24)} ${orders.length.toLocaleString()} rows across ${byYear.size} sheets`
   );
 
-  // financials.xlsx — three sheets for the financial toolpack story.
+  // financials.xlsx — three sheets for the SQL financial functions story.
   const cashFlows = generateCashFlows(SEED);
   const loan = generateLoanSchedule();
   const portfolio = generatePortfolio(SEED);

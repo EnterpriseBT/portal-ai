@@ -31,7 +31,7 @@ const station2 = makeStation({
   id: "station-2",
   name: "Finance Hub",
   description: "Financial reporting",
-  enabledToolpacks: ["data_query", "financial"],
+  enabledToolpacks: ["data_query", "regression"],
 });
 
 const defaultCardProps = {

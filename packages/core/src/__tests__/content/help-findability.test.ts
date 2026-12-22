@@ -1,6 +1,11 @@
 import { describe, it, expect } from "@jest/globals";
 
-import { HELP_CORPUS, searchHelp } from "../../content/help-search.util";
+// #1370: Help ranks the function library with the help content, so the
+// guards run over both.
+import {
+  HELP_AND_FUNCTION_CORPUS as HELP_CORPUS,
+  searchHelpAndFunctions as searchHelp,
+} from "../../registries/function-search.util";
 import { HELP_NONSENSE, HELP_PARAPHRASES } from "./fixtures/help-paraphrases";
 
 /**

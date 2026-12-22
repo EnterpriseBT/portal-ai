@@ -18,6 +18,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,json}\"",
     "swagger:generate": "dotenv -e .env -- tsx src/scripts/generate-swagger.ts",
     "webhook:toolpack": "tsx src/scripts/mock-toolpack-server.ts",
+    "bench:platform-aggregates": "tsx src/scripts/bench-platform-aggregates.ts",
     "measure:agent-prefix": "AGENT_PREFIX_DUMP=$PWD/.agent-prefix.json npm run test:unit -- --testPathPattern 'services/tools.service.test' -t 'writes the prefix to AGENT_PREFIX_DUMP' && dotenv -e .env -- tsx src/scripts/measure-agent-prefix.ts .agent-prefix.json",
     "swagger:watch": "dotenv -e .env -- nodemon --watch src --ext ts --exec 'npm run swagger:generate'",
     "test": "npm run test:unit && npm run test:integration",
@@ -75,7 +76,6 @@
     "exceljs": "^4.4.0",
     "express": "^5.3.0",
     "express-oauth2-jwt-bearer": "^1.6.0",
-    "financial": "^0.2.4",
     "helmet": "^8.3.0",
     "ioredis": "^5.10.0",
     "ipaddr.js": "^1.9.1",
@@ -93,7 +93,6 @@
     "stripe": "^22.3.1",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-express": "^5.0.1",
-    "technicalindicators": "^3.1.0",
     "undici": "^6.29.1",
     "uuid": "^14.0.2",
     "zod": "^4.3.6"

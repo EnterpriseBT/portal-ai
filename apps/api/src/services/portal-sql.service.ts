@@ -85,6 +85,16 @@ import {
   STALE_REFERENCE,
   validatePortalSql,
 } from "./portal-sql-validation.util.js";
+import {
+  executionValueError,
+  functionTypeError,
+  periodSetError,
+} from "./portal-sql-parse.util.js";
+import {
+  referencedColumns,
+  resolveUnits,
+  unitTargets,
+} from "./portal-sql-result-units.util.js";
 import { applyImplicitLimit } from "./portal-sql-limit.util.js";
 import {
   orderBySql,
@@ -95,6 +105,10 @@ import {
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../utils/platform-sql-scope.util.js";
 import {
   renderViewFilterSql,
   validateViewFilterSql,
@@ -159,7 +173,8 @@ const TYPE_ALIASES: Record<string, string> = {
  */
 async function describeResultColumns(
   tx: PortalSqlTx,
-  fields: DescribedResultColumn[]
+  fields: DescribedResultColumn[],
+  statementSql?: string
 ): Promise<ResultColumnMeta[]> {
   const fallback = fields.map((f) => ({
     name: f.name,
@@ -197,7 +212,7 @@ async function describeResultColumns(
       unit: string | null;
       unit_currency: string | null;
     }>;
-    return fields.map((f, i) => {
+    const metas = fields.map((f, i) => {
       const d = described.find((row) => Number(row.i) === i);
       const type = d?.type ?? "unknown";
       return {
@@ -208,10 +223,80 @@ async function describeResultColumns(
         currency: d?.unit_currency ?? null,
       };
     });
+    return statementSql
+      ? await withFunctionUnits(tx, metas, statementSql)
+      : metas;
   } catch {
     return fallback;
   }
 }
+
+/**
+ * #1370: a number column computed by a library function with a unit rule
+ * (`PMT(…, amount)`, `PER_UNIT(rent, area)`) takes the unit the rule gives
+ * from the view columns it names (`portal-sql-result-units.util.ts`). Scale
+ * stays null: the function's result isn't the column's precision. One
+ * `_meta_columns` read, in a savepoint; any failure keeps `metas` as they are.
+ */
+async function withFunctionUnits(
+  tx: PortalSqlTx,
+  metas: ResultColumnMeta[],
+  statementSql: string
+): Promise<ResultColumnMeta[]> {
+  const pending = (m: ResultColumnMeta) =>
+    m.unit === null && NUMBER_RESULT_TYPES.has(m.type);
+  if (!metas.some(pending)) return metas;
+  const targets = unitTargets(statementSql, metas.length);
+  if (!targets) return metas;
+  const refs = referencedColumns(targets);
+  if (refs.length === 0) return metas;
+  try {
+    const values = refs
+      .map((r) => `(${quoteLiteral(r.relname)}, ${quoteLiteral(r.column)})`)
+      .join(", ");
+    const rows = (await tx.transaction(async (sp) =>
+      sp.execute(
+        sql.raw(
+          `SELECT r.rel, r.col, m."unit", m."unit_currency"\n` +
+            `FROM (VALUES ${values}) r(rel, col)\n` +
+            `  JOIN "_meta_columns" m\n` +
+            `    ON m."entity_key" = r.rel AND m."wide_column_name" = r.col`
+        )
+      )
+    )) as Array<{
+      rel: string;
+      col: string;
+      unit: string | null;
+      unit_currency: string | null;
+    }>;
+    const byRef = new Map(
+      rows.map((r) => [
+        `${r.rel}\u0000${r.col}`,
+        { unit: r.unit, currency: r.unit_currency },
+      ])
+    );
+    const units = resolveUnits(targets, (rel, col) =>
+      byRef.get(`${rel}\u0000${col}`)
+    );
+    return metas.map((m, i) =>
+      pending(m) && units[i]
+        ? { ...m, unit: units[i]!.unit, currency: units[i]!.currency }
+        : m
+    );
+  } catch {
+    return metas;
+  }
+}
+
+/** Result types a unit can label. */
+const NUMBER_RESULT_TYPES: ReadonlySet<string> = new Set([
+  "numeric",
+  "double precision",
+  "real",
+  "integer",
+  "bigint",
+  "smallint",
+]);
 
 const logger = createLogger({ module: "portal-sql-service" });
 
@@ -644,6 +729,9 @@ export interface OpenSqlSessionOptions {
    *  agent's, a view's page, a map's tiles) has the org's "today". Required,
    *  so no session forgets it; `null` keeps the server's UTC. */
   timeZone: string | null;
+  /** #1370: the organization whose data the session reads. Required, so the
+   *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
+  organizationId: string;
 }
 
 /**
@@ -653,11 +741,13 @@ export interface OpenSqlSessionOptions {
  * 1. `DISCARD TEMP`: no temp view a previous build left on this pooled
  *    connection survives into this session.
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
- * 3. The caller's temp-view DDL (`build.views`).
- * 4. `beforeRole`, if given.
- * 5. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
+ * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
+ *    view DDL, so a view's SQL binds the platform functions.
+ * 4. The caller's temp-view DDL (`build.views`).
+ * 5. `beforeRole`, if given.
+ * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
- * 6. `transaction_read_only`, unless `readOnly: false`.
+ * 7. `transaction_read_only`, unless `readOnly: false`.
  *
  * Call `PortalSqlReaderRoleService.assertUsable()` before opening the
  * transaction: the probe uses its own pooled connection, and acquiring one
@@ -679,6 +769,7 @@ export async function openSqlSession(
       sql.raw(`SET LOCAL TIME ZONE ${quoteLiteral(opts.timeZone)}`)
     );
   }
+  await applyPlatformSqlScope(tx, opts.organizationId);
   for (const ddl of build.views) {
     await tx.execute(sql.raw(ddl));
   }
@@ -688,9 +779,11 @@ export async function openSqlSession(
     opts.failOnGuardedError ?? false
   );
   if (opts.beforeRole) await opts.beforeRole(tx);
+  // #1370: the period functions run as the reader and read the org's
+  // period view, so it gets the same SELECT as the session's own views.
   await PortalSqlReaderRoleService.enter(
     tx,
-    build.viewMap.values(),
+    [...build.viewMap.values(), PERIOD_VIEW],
     sourceGrants
   );
   if (opts.readOnly !== false) {
@@ -2280,6 +2373,7 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           failOnGuardedError: opts.failOnGuardedError,
           timeZone,
+          organizationId,
         });
         if (opened.degradedViewKeys.has(SINGLE_VIEW)) {
           throw new ApiError(
@@ -2519,7 +2613,11 @@ export class PortalSqlServiceImpl {
       await db.transaction(async (tx) => {
         // #660: views, then the reader role, then read-only. From here the
         // gate-passed LLM SQL can read only this session's views.
-        await openSqlSession(tx, build, { statementTimeoutMs, timeZone });
+        await openSqlSession(tx, build, {
+          statementTimeoutMs,
+          timeZone,
+          organizationId: params.organizationId,
+        });
 
         let rows: Record<string, unknown>[];
         // #1267: read the result's columns (a zero-row run), then stage in
@@ -2593,8 +2691,15 @@ export class PortalSqlServiceImpl {
         }
         // #1349: each result column's type, and the unit and scale of one
         // projected straight from an entity view column.
+        // #1370: and a library function's result its rule's unit, read
+        // from the statement's own targets. A curated view's wrapper
+        // projects its own columns, so it isn't lined up with them.
         const columnMeta = fields
-          ? await describeResultColumns(tx, fields)
+          ? await describeResultColumns(
+              tx,
+              fields,
+              params.view ? undefined : cleaned
+            )
           : undefined;
 
         // #340: exact total via a same-txn COUNT(*) over the UNWRAPPED query
@@ -2735,6 +2840,7 @@ export class PortalSqlServiceImpl {
         await openSqlSession(tx, build, {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           timeZone,
+          organizationId: params.organizationId,
         });
 
         const res = await tx.execute(
@@ -2845,6 +2951,14 @@ function translateExecutionError(err: unknown): unknown {
       { reason: STALE_REFERENCE }
     );
   }
+  // #1370: a call Postgres can't match to argument types.
+  const typeError = functionTypeError(code, message);
+  if (typeError) return typeError;
+  const periodError = periodSetError(code, message);
+  if (periodError) return periodError;
+  // #1370: a value Postgres rejected, or OVER on a plain function.
+  const valueError = executionValueError(code, message);
+  if (valueError) return valueError;
   if (code === "57014") {
     return new ApiError(
       400,

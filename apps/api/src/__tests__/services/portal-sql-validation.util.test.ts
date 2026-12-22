@@ -10,6 +10,9 @@ import { describe, it, expect } from "@jest/globals";
 
 import {
   fenceSql,
+  PORTAL_SQL_ALLOWED_FUNCTIONS,
+  RESERVED_VERBS,
+  reservedVerbIn,
   validatePortalSql,
   sqlIdentifierTokens,
 } from "../../services/portal-sql-validation.util.js";
@@ -226,6 +229,11 @@ describe("validatePortalSql — #660 AST gate", () => {
     );
     passes("SELECT jsonb_extract_path_text(payload, 'status') FROM events");
     passes("SELECT * FROM generate_series(1, 3) g");
+    // #1370: the platform's table functions.
+    passes("SELECT * FROM amortization_schedule(200000, 0.06, 360)");
+    passes(
+      "SELECT period, book_value FROM depreciation_schedule(50000, 5000, 5, 'ddb') d"
+    );
   });
 });
 
@@ -351,5 +359,171 @@ describe("sqlIdentifierTokens (#1248)", () => {
     expect(tokens.has("c_secret")).toBe(false);
     expect(tokens.has("c_hidden")).toBe(false);
     expect(tokens.has("c_literal")).toBe(false);
+  });
+});
+
+describe("validatePortalSql: function calls (#1370)", () => {
+  const refusal = (sql: string) => {
+    try {
+      validatePortalSql(sql);
+    } catch (err) {
+      return err as {
+        code?: string;
+        message?: string;
+        details?: Record<string, unknown>;
+      };
+    }
+    throw new Error(`expected ${sql} to be refused`);
+  };
+
+  it("refuses a library function with the wrong argument count, with its signature", () => {
+    const e = refusal("SELECT PMT(0.05, 360) AS p");
+    expect(e.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(e.message).toBe(
+      "PMT takes 3 to 5 arguments, got 2: PMT(rate, nper, pv, [fv], [type])."
+    );
+    expect(e.details).toEqual({
+      reason: "wrong_arity",
+      function: "PMT",
+      signature: "PMT(rate, nper, pv, [fv], [type])",
+    });
+  });
+
+  it("words an exact or open-ended arity", () => {
+    expect(refusal("SELECT margin(1) AS m").message).toBe(
+      "MARGIN takes 2 arguments, got 1: MARGIN(revenue, cost)."
+    );
+    expect(refusal("SELECT ifs(true) AS m").message).toMatch(
+      /^IFS takes at least 2 arguments, got 1: IFS\(/
+    );
+  });
+
+  it("refuses an unknown function with its reason", () => {
+    const e = refusal("SELECT foo(1)");
+    expect(e.message).toBe("function not allowed: foo");
+    expect(e.details).toEqual({ reason: "unknown_function", function: "foo" });
+  });
+
+  it("refuses a schema-qualified call with its reason", () => {
+    const e = refusal("SELECT platform.margin(1, 2)");
+    expect(e.message).toBe(
+      "schema-qualified function not allowed: platform.margin"
+    );
+    expect(e.details).toEqual({
+      reason: "schema_qualified_function",
+      function: "platform.margin",
+    });
+  });
+
+  it.each([
+    "SELECT min(amount) FROM deals",
+    "SELECT min(a, b, c) FROM deals",
+    "SELECT irr(amount ORDER BY period) FROM deals",
+    "SELECT irr(ARRAY[-100, 60, 60], 0.1)",
+    "SELECT count(*) FROM deals",
+    "SELECT trim(name), trim(both 'x' from name) FROM deals",
+    "SELECT round(amount), round(amount, 2) FROM deals",
+  ])("passes %s", (sql) => {
+    expect(() => validatePortalSql(sql)).not.toThrow();
+  });
+
+  it("checks calls nested in other calls", () => {
+    expect(refusal("SELECT round(pmt(0.05, 360), 2)").details?.reason).toBe(
+      "wrong_arity"
+    );
+  });
+});
+
+describe("validatePortalSql: REPLACE as a function (#1370)", () => {
+  const verbs = RESERVED_VERBS.source.replace(/^\\b\(|\)\\b$/g, "").split("|");
+
+  it("reads the verb list", () => {
+    expect(verbs).toEqual(
+      expect.arrayContaining(["INSERT", "REPLACE", "COPY"])
+    );
+  });
+
+  // Only a verb that is an allowlisted function's name is exempt, and only
+  // when called; every other verb is refused before the parser, with or
+  // without a parenthesis after it.
+  it("exempts no verb but an allowlisted function's name", () => {
+    const exempt = verbs.filter(
+      (v) => reservedVerbIn(`SELECT ${v.toLowerCase()}(x)`) === null
+    );
+    expect(exempt).toEqual(
+      verbs.filter((v) => PORTAL_SQL_ALLOWED_FUNCTIONS.has(v.toLowerCase()))
+    );
+    expect(exempt).toEqual(["REPLACE"]);
+    for (const v of verbs) {
+      expect(reservedVerbIn(`${v} INTO x`)).toBe(v);
+      if (!exempt.includes(v)) expect(reservedVerbIn(`${v} (x)`)).toBe(v);
+    }
+  });
+
+  it("refuses REPLACE called at statement level (the AST gate)", () => {
+    expect(() => validatePortalSql("REPLACE (a, 'b', 'c')")).toThrow();
+  });
+
+  it("still finds a verb after an exempt call", () => {
+    expectForbidden("SELECT replace(a, 'b', 'c') FROM t; DELETE FROM t", "");
+    expect(
+      reservedVerbIn("SELECT replace(a, 'b', 'c') FROM t WHERE DELETE")
+    ).toBe("DELETE");
+  });
+
+  it("passes replace(…) as a call", () => {
+    expect(() =>
+      validatePortalSql("SELECT replace(phone, '-', '') FROM contacts")
+    ).not.toThrow();
+    expect(() =>
+      validatePortalSql("SELECT REPLACE (phone, '-', '') FROM contacts")
+    ).not.toThrow();
+  });
+
+  it("still refuses REPLACE as a statement", () => {
+    expectForbidden(
+      "REPLACE INTO contacts VALUES (1)",
+      "reserved verb: REPLACE"
+    );
+  });
+
+  // The exemption covers only a verb that is also a function's name.
+  it.each([
+    "COPY (SELECT 1) TO STDOUT",
+    "VACUUM (FULL) contacts",
+    "ANALYZE (VERBOSE) contacts",
+    "EXPLAIN (ANALYZE) SELECT 1",
+    "CALL (x)",
+    "DELETE FROM contacts",
+    "INSERT INTO contacts VALUES (1)",
+  ])("still refuses %s at the regex layer", (sql) => {
+    expectForbidden(sql, "reserved verb");
+  });
+});
+
+describe("validatePortalSql: period-set keys (#1370)", () => {
+  it.each([
+    "SELECT period_of(closed_on, 'fiscal_quarter') FROM deals",
+    "SELECT period_start(closed_on, 'fiscal_year', -1) FROM deals",
+  ])("passes a quoted key: %s", (sql) => {
+    expect(() => validatePortalSql(sql)).not.toThrow();
+  });
+
+  it.each([
+    "SELECT period_of(closed_on, set_key) FROM deals",
+    "SELECT period_of(closed_on, 'fiscal_' || 'quarter') FROM deals",
+    "SELECT period_end(closed_on, lower('FISCAL_QUARTER')) FROM deals",
+    "SELECT period_of(closed_on, NULL) FROM deals",
+  ])("refuses any other key: %s", (sql) => {
+    let refusal: { message?: string; details?: unknown } | undefined;
+    try {
+      validatePortalSql(sql);
+    } catch (err) {
+      refusal = err as typeof refusal;
+    }
+    expect(refusal?.message).toMatch(
+      /^PERIOD_(OF|END)'s set key must be a quoted set key such as 'calendar_quarter', not a column or expression\.$/
+    );
+    expect(refusal?.details).toMatchObject({ reason: "non_literal_argument" });
   });
 });

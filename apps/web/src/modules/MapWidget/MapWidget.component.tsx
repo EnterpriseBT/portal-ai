@@ -1131,6 +1131,7 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
     isRefreshing,
     error: refreshError,
     notRefreshable,
+    retired,
     allowed: refreshAllowed,
     refresh,
     lastUpdatedAt,
@@ -1154,7 +1155,10 @@ export const MapWidget: React.FC<MapWidgetProps> = ({
     (blockRef?.kind === "message" && notRefreshable)
   ) {
     return (
-      <StoredResultNoticeUI reason="not-kept" title={parsedContent?.title} />
+      <StoredResultNoticeUI
+        reason={retired ? "retired" : "not-kept"}
+        title={parsedContent?.title}
+      />
     );
   }
   if (unavailable) {

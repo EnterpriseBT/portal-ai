@@ -30,6 +30,11 @@ import { portalResults, portals } from "../db/schema/index.js";
 import { getApplicationMetadata } from "../middleware/metadata.middleware.js";
 import { PortalAccessService } from "../services/portal-access.service.js";
 import { PortalResultPinService } from "../services/portal-result-pin.service.js";
+import { PeriodSetReferenceService } from "../services/period-set-reference.service.js";
+import {
+  collectPeriodSetKeys,
+  parsePortalSql,
+} from "../services/portal-sql-parse.util.js";
 import { PortalVizRefreshService } from "../services/portal-viz-refresh.service.js";
 import { PinDefinerService } from "../services/pin-definer.service.js";
 import { PinDefinerChangeService } from "../services/pin-definer-change.service.js";
@@ -263,25 +268,49 @@ portalResultsRouter.post(
       );
 
       const now = new DateFactory("UTC").now().getTime();
-      const portalResult = await DbService.repository.portalResults.create({
-        id: SystemUtilities.id.v4.generate(),
-        organizationId,
-        stationId: portal.stationId,
-        portalId,
-        messageId: messageId ?? null,
-        blockIndex: blockIndex ?? null,
-        name,
-        type,
-        content: content as Record<string, unknown>,
-        // #640: the pin's data executes as the user who pinned it.
-        definerPrincipalType: "user",
-        definerPrincipalId: userId,
-        created: now,
-        createdBy: userId,
-        updated: null,
-        updatedBy: null,
-        deleted: null,
-        deletedBy: null,
+      // #1370: the pin and the period sets its SQL names are written in one
+      // transaction, so a set it uses can't be deleted from under it, and a
+      // key the org doesn't have leaves no pin.
+      // A text pin's content is a string: it has no SQL.
+      const pinSql =
+        typeof content === "string"
+          ? undefined
+          : (content as { pipeline?: { sql?: string } }).pipeline?.sql;
+      const periodSetKeys = pinSql
+        ? collectPeriodSetKeys(parsePortalSql(pinSql))
+        : [];
+      const portalResult = await DbService.transaction(async (tx) => {
+        const created = await DbService.repository.portalResults.create(
+          {
+            id: SystemUtilities.id.v4.generate(),
+            organizationId,
+            stationId: portal.stationId,
+            portalId,
+            messageId: messageId ?? null,
+            blockIndex: blockIndex ?? null,
+            name,
+            type,
+            content: content as Record<string, unknown>,
+            // #640: the pin's data executes as the user who pinned it.
+            definerPrincipalType: "user",
+            definerPrincipalId: userId,
+            created: now,
+            createdBy: userId,
+            updated: null,
+            updatedBy: null,
+            deleted: null,
+            deletedBy: null,
+          },
+          tx
+        );
+        await PeriodSetReferenceService.registerSql(
+          organizationId,
+          "pin",
+          created.id,
+          periodSetKeys,
+          tx
+        );
+        return created;
       });
 
       logger.info(
@@ -1632,6 +1661,13 @@ portalResultsRouter.delete(
       await DbService.transaction(async (tx) => {
         const deletedAt = Date.now();
         await DbService.repository.portalResults.softDelete(id, userId, tx);
+        // #1370: and the period sets it used are free to delete.
+        await PeriodSetReferenceService.removeForReferrer(
+          organizationId,
+          "pin",
+          id,
+          tx
+        );
         await DbService.repository.entityTagAssignments.softDeleteByTargets(
           "pin",
           [id],

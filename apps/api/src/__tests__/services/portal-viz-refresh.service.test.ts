@@ -1,6 +1,9 @@
 import { describe, it, expect, jest } from "@jest/globals";
 
-import { PortalVizRefreshService } from "../../services/portal-viz-refresh.service.js";
+import {
+  PortalVizRefreshService,
+  RETIRED_TRANSFORM,
+} from "../../services/portal-viz-refresh.service.js";
 import type { VizRefreshDeps } from "../../services/portal-viz-refresh.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
 import { ApiError } from "../../services/http.service.js";
@@ -835,9 +838,10 @@ describe("PortalVizRefreshService.executePin (#640)", () => {
   });
 });
 
-// #1038: a technical_indicator table's pipeline carries its transform; a
-// refresh re-runs the source query as the caller and re-folds it.
-describe("PortalVizRefreshService — transform pipelines (#1038)", () => {
+// #1370: only the retired technical_indicator tool stored a transform
+// pipeline. Its fold is gone, so a refresh refuses with a typed reason the web
+// renders as "can no longer be refreshed", and runs nothing.
+describe("PortalVizRefreshService — retired transform pipelines (#1370)", () => {
   const TRANSFORM = {
     kind: "technical_indicator",
     dateColumn: "d",
@@ -846,13 +850,7 @@ describe("PortalVizRefreshService — transform pipelines (#1038)", () => {
     params: { period: 2 },
   };
 
-  it("re-runs the source query as a handle and folds the transform over it", async () => {
-    const produce = jest.fn(async () => ({
-      envelope: { ...handleDelivery.envelope, queryHandle: "qh-source" },
-    }));
-    const produceFromTransform = jest.fn(async () => ({
-      envelope: { ...handleDelivery.envelope, queryHandle: "qh-folded" },
-    }));
+  it("refuses a stored technical_indicator block as retired_transform", async () => {
     const resolveSqlDelivery = jest.fn(async () => inlineDelivery);
     const message = {
       id: "msg-1",
@@ -870,7 +868,7 @@ describe("PortalVizRefreshService — transform pipelines (#1038)", () => {
       ],
     } as never;
 
-    const out = await PortalVizRefreshService.refresh(
+    const refusal = await PortalVizRefreshService.refresh(
       {
         messageId: "msg-1",
         blockIndex: 0,
@@ -880,24 +878,16 @@ describe("PortalVizRefreshService — transform pipelines (#1038)", () => {
       deps({
         findMessageById: jest.fn(async () => message) as never,
         resolveSqlDelivery: resolveSqlDelivery as never,
-        produce: produce as never,
-        produceFromTransform: produceFromTransform as never,
       })
-    );
+    ).catch((err: unknown) => err);
 
+    expect(refusal).toBeInstanceOf(ApiError);
+    expect(refusal).toMatchObject({
+      status: 422,
+      code: ApiCode.VIZ_WIDGET_NOT_REFRESHABLE,
+      message: "This result can no longer be refreshed.",
+      details: { reason: RETIRED_TRANSFORM },
+    });
     expect(resolveSqlDelivery).not.toHaveBeenCalled();
-    expect(produce).toHaveBeenCalledWith({
-      sql: PIPELINE.sql,
-      stationId: "st-1",
-      organizationId: "org-1",
-      userId: "user-1",
-    });
-    expect(produceFromTransform).toHaveBeenCalledWith({
-      transform: { ...TRANSFORM, sourceHandle: "qh-source" },
-      stationId: "st-1",
-      organizationId: "org-1",
-      userId: "user-1",
-    });
-    expect(out).toMatchObject({ kind: "handle", queryHandle: "qh-folded" });
   });
 });

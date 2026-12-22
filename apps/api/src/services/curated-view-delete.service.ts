@@ -19,6 +19,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { DbService } from "./db.service.js";
 import { curatedViews } from "../db/schema/index.js";
 import type { DbClient } from "../db/repositories/base.repository.js";
+import { PeriodSetReferenceService } from "./period-set-reference.service.js";
 
 export interface CuratedViewCascadeCounts {
   /** Views soft-deleted. */
@@ -67,6 +68,15 @@ export class CuratedViewDeleteService {
     );
     const ids = live.map((r) => r.id);
     if (ids.length === 0) return empty;
+    // #1370: the period sets their filters used are free to delete.
+    for (const id of ids) {
+      await PeriodSetReferenceService.removeForReferrer(
+        organizationId,
+        "curated_view",
+        id,
+        tx
+      );
+    }
 
     const repo = DbService.repository;
     const fieldMappings =

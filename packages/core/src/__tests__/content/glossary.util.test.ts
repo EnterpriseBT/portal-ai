@@ -203,8 +203,11 @@ describe("filterGlossary", () => {
         // #1248: whose access a pin runs with.
         "Data Access",
         "Each Viewer",
+        // #1370: the platform's SQL functions.
+        "Function Library",
         "Geocoding",
         "Map Visualization",
+        "Period Function",
         "Pinned Result",
         // #284: plan entitlement is an Analytics concept — a tool pack can be
         // attached but inactive on the plan.
@@ -581,7 +584,6 @@ describe("GLOSSARY_ENTRIES match the shipped product (#615)", () => {
       "data querying",
       "statistics",
       "regression",
-      "financial",
       "web search",
       "entity management",
       "access & roles",

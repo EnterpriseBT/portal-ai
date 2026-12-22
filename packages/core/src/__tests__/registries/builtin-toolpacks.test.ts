@@ -28,8 +28,8 @@ function distinctSpecsByName(
 
 describe("BUILTIN_TOOLPACKS", () => {
   // Case 1
-  it("registers exactly thirteen packs", () => {
-    expect(BUILTIN_TOOLPACKS.length).toBe(13);
+  it("registers exactly twelve packs", () => {
+    expect(BUILTIN_TOOLPACKS.length).toBe(12);
   });
 
   // Case 2
@@ -38,7 +38,6 @@ describe("BUILTIN_TOOLPACKS", () => {
       "data_query",
       "statistics",
       "regression",
-      "financial",
       "web_search",
       "entity_management",
       "rbac_management",
@@ -172,7 +171,7 @@ describe("BUILTIN_TOOLPACKS", () => {
   });
 
   // Case 12 — privilege sanity per pack.
-  it("entity_management tools write + lock; pure-math financial tools are pure", () => {
+  it("entity_management tools write + lock", () => {
     const em = BUILTIN_TOOLPACK_BY_SLUG.entity_management;
     // bulk_action_start (#1304) is self-authorized: its service checks the
     // permission and takes the lock (writes:[], like the member tools).
@@ -180,27 +179,10 @@ describe("BUILTIN_TOOLPACKS", () => {
       expect(tool.capability.writes.length).toBeGreaterThan(0);
       expect(tool.capability.locks.length).toBeGreaterThan(0);
     }
-    const fin = BUILTIN_TOOLPACK_BY_SLUG.financial;
-    const pureMathNames = [
-      "npv",
-      "irr",
-      "tvm",
-      "xnpv",
-      "xirr",
-      "depreciation",
-      "amortize",
-      "bond_math",
-    ];
-    for (const tool of fin.tools) {
-      if (pureMathNames.includes(tool.name)) {
-        expect(tool.capability.pure).toBe(true);
-        expect(tool.capability.consumption.mode).toBe("none");
-      }
-    }
   });
 
   // Case 13 — derived role lines up with privilege.
-  it("readers derive as producers, writers as transformers, pure-math as none", () => {
+  it("readers derive as producers, writers as transformers", () => {
     const byName = new Map<string, ReturnType<typeof deriveToolRole>>();
     for (const pack of BUILTIN_TOOLPACKS) {
       for (const tool of pack.tools) {
@@ -210,7 +192,6 @@ describe("BUILTIN_TOOLPACKS", () => {
     expect(byName.get("sql_query")).toBe("producer");
     expect(byName.get("entity_record_create")).toBe("transformer");
     expect(byName.get("hypothesis_test")).toBe("consumer");
-    expect(byName.get("npv")).toBe("none");
   });
 });
 
@@ -358,7 +339,6 @@ describe("isBuiltinToolpackSlug", () => {
     expect(isBuiltinToolpackSlug("data_query")).toBe(true);
     expect(isBuiltinToolpackSlug("statistics")).toBe(true);
     expect(isBuiltinToolpackSlug("regression")).toBe(true);
-    expect(isBuiltinToolpackSlug("financial")).toBe(true);
     expect(isBuiltinToolpackSlug("web_search")).toBe(true);
     expect(isBuiltinToolpackSlug("entity_management")).toBe(true);
     expect(isBuiltinToolpackSlug("visualize")).toBe(true);
@@ -369,6 +349,8 @@ describe("isBuiltinToolpackSlug", () => {
     expect(isBuiltinToolpackSlug("foo")).toBe(false);
     expect(isBuiltinToolpackSlug("DATA_QUERY")).toBe(false);
     expect(isBuiltinToolpackSlug("data-query")).toBe(false);
+    // #1370: the Financial pack is retired into the SQL function library.
+    expect(isBuiltinToolpackSlug("financial")).toBe(false);
   });
 });
 

@@ -97,7 +97,7 @@ describe("resolveResultSink (#161)", () => {
     expect(out.rows).toHaveLength(5);
   });
 
-  it("rows > threshold + onLarge:handle → transform-free handle envelope", async () => {
+  it("rows > threshold + onLarge:handle → handle envelope", async () => {
     const out = (await resolveResultSink(
       rowsProd("handle"),
       { rows: asStream(mkRows(40)) },
@@ -130,54 +130,6 @@ describe("resolveResultSink (#161)", () => {
     expect(out.sampled).toBe(true);
     expect(out.rows).toHaveLength(5);
     expect(out.type).toBeUndefined(); // inline, not a handle
-  });
-
-  // ── transform sinks ──
-  const OHLCV = Array.from({ length: 30 }, (_, i) => ({
-    _record_id: `r-${String(i).padStart(3, "0")}`,
-    date: new Date(Date.UTC(2021, 0, 1) + i * 86_400_000).toISOString(),
-    value: 100 + i,
-  }));
-  const smaTransform = (sourceHandle: string) => ({
-    kind: "technical_indicator" as const,
-    sourceHandle,
-    dateColumn: "date",
-    valueColumn: "value",
-    indicator: "SMA" as const,
-    params: { period: 3 },
-  });
-
-  async function source() {
-    const { envelope } = await PortalSqlHandleService.produceFromRows({
-      rows: OHLCV,
-      stationId: "s1",
-      organizationId: "o1",
-    });
-    return envelope.queryHandle;
-  }
-
-  it("transform, small source → folded inline { rows }", async () => {
-    const h = await source();
-    const out = (await resolveResultSink(
-      { kind: "rows", onLarge: "handle" }, // default threshold 100 > 30
-      { transform: smaTransform(h) },
-      CTX
-    )) as SinkOut;
-    expect(out.type).toBeUndefined();
-    expect(out.rows).toHaveLength(30 - 2); // SMA(3) warmup drops 2
-    expect(out.rows![0]).toHaveProperty("value");
-  });
-
-  it("transform, source > threshold → transform handle (sql null, re-foldable)", async () => {
-    const h = await source();
-    const out = (await resolveResultSink(
-      rowsProd("handle"), // threshold 5 < 30
-      { transform: smaTransform(h) },
-      CTX
-    )) as SinkOut;
-    expect(out.type).toBe("data-table");
-    expect(out.rowCount).toBe(28);
-    expect(out.sql).toBeNull();
   });
 });
 

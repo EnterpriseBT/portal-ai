@@ -31,4 +31,16 @@ describe("StoredResultNoticeUI", () => {
     );
     await expectNoAxeViolations(container);
   });
+
+  // #1370: a result from a retired tool can't be re-run.
+  it("says a result from a retired tool can no longer be refreshed", async () => {
+    const { container } = render(
+      <StoredResultNoticeUI reason="retired" title="RSI" />
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "This result can no longer be refreshed."
+    );
+    await expectNoAxeViolations(container);
+  });
 });

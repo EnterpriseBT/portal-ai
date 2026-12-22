@@ -21,7 +21,13 @@ import { contentEntrySlug } from "./help-categories.util.js";
 import { HELP_TAB, buildHelpUrl } from "./help-url.util.js";
 import { TROUBLESHOOTING_ENTRIES } from "./troubleshooting.util.js";
 
-export type HelpSurface = "faq" | "glossary" | "troubleshooting";
+/**
+ * Where an entry lives. `function` entries (#1370) are the SQL function
+ * library's: `registries/function-search.util.ts` builds them from the
+ * registry, which content can't import, and `searchHelpAndFunctions` ranks
+ * them with this corpus. `HELP_CORPUS` itself never holds one.
+ */
+export type HelpSurface = "faq" | "glossary" | "troubleshooting" | "function";
 
 /** One searchable help entry, whichever surface it comes from. */
 export interface HelpDocument {
@@ -36,12 +42,22 @@ export interface HelpDocument {
   aliases: readonly string[];
   /** Related terms or titles, weighted like the body. */
   related: readonly string[];
-  /** A FAQ or glossary category; troubleshooting has none. */
+  /** A FAQ or glossary category, or a function's family; troubleshooting
+   *  has none. */
   category?: string;
 }
 
-export interface HelpMatch {
-  doc: HelpDocument;
+/**
+ * #1370: what the ranker needs of a document. Help entries are one corpus;
+ * the SQL function library (`registries/function-search.util.ts`) is another, with its
+ * own surface name, and never mixes into `HELP_CORPUS`.
+ */
+export type RankedDocument = Omit<HelpDocument, "surface"> & {
+  surface: string;
+};
+
+export interface HelpMatch<D extends RankedDocument = HelpDocument> {
+  doc: D;
   score: number;
 }
 
@@ -183,6 +199,7 @@ const SURFACE_TAB = {
   faq: HELP_TAB.faq,
   glossary: HELP_TAB.glossary,
   troubleshooting: HELP_TAB.troubleshooting,
+  function: HELP_TAB.functions,
 } as const;
 
 /** The Help page address of a document: its tab, scrolled to the entry. */
@@ -195,8 +212,8 @@ export function helpDocumentUrl(
   });
 }
 
-interface Indexed {
-  doc: HelpDocument;
+interface Indexed<D extends RankedDocument = RankedDocument> {
+  doc: D;
   /** Weighted term frequency. */
   tf: Map<string, number>;
   /** Weighted document length. */
@@ -210,7 +227,7 @@ interface Indexed {
   norm: number;
 }
 
-function indexDocument(doc: HelpDocument): Indexed {
+function indexDocument<D extends RankedDocument>(doc: D): Indexed<D> {
   const { weights } = HELP_RANKING;
   const tf = new Map<string, number>();
   let length = 0;
@@ -237,13 +254,13 @@ function indexDocument(doc: HelpDocument): Indexed {
   };
 }
 
-interface Index {
-  docs: Indexed[];
+interface Index<D extends RankedDocument = RankedDocument> {
+  docs: Indexed<D>[];
   avgLength: number;
   idf: (token: string) => number;
 }
 
-function buildIndex(corpus: readonly HelpDocument[]): Index {
+function buildIndex<D extends RankedDocument>(corpus: readonly D[]): Index<D> {
   const docs = corpus.map(indexDocument);
   const avgLength =
     docs.reduce((n, d) => n + d.length, 0) / Math.max(docs.length, 1);
@@ -263,17 +280,23 @@ function buildIndex(corpus: readonly HelpDocument[]): Index {
   return { docs, avgLength, idf };
 }
 
-let defaultIndex: Index | undefined;
-const indexFor = (corpus: readonly HelpDocument[]): Index => {
-  if (corpus !== HELP_CORPUS) return buildIndex(corpus);
-  defaultIndex ??= buildIndex(HELP_CORPUS);
-  return defaultIndex;
-};
+// Each corpus is indexed once (#1370: the function corpus is searched per
+// tool call); a test's ad hoc corpus is collected with it.
+const indexes = new WeakMap<readonly RankedDocument[], Index>();
+function indexFor<D extends RankedDocument>(corpus: readonly D[]): Index<D> {
+  let index = indexes.get(corpus);
+  if (!index) {
+    index = buildIndex(corpus);
+    indexes.set(corpus, index);
+  }
+  return index as Index<D>;
+}
 
 const SURFACE_ORDER: Record<HelpSurface, number> = {
   faq: 0,
   glossary: 1,
   troubleshooting: 2,
+  function: 3,
 };
 
 /**
@@ -292,17 +315,17 @@ const SURFACE_ORDER: Record<HelpSurface, number> = {
  * `floor` overrides `HELP_MATCH_FLOOR`: scores scale with the corpus, so a
  * caller ranking its own small corpus (a test) sets its own.
  */
-export function searchHelp(
+export function searchHelp<D extends RankedDocument = HelpDocument>(
   query: string,
   opts: {
     keywords?: readonly string[];
-    surfaces?: readonly HelpSurface[];
+    surfaces?: readonly string[];
     category?: string;
     limit?: number;
-    corpus?: readonly HelpDocument[];
+    corpus?: readonly D[];
     floor?: number;
   } = {}
-): HelpMatch[] {
+): HelpMatch<D>[] {
   // A question term weighs 1; a term only the keywords add weighs less.
   const termWeight = new Map<string, number>();
   for (const t of (opts.keywords ?? []).flatMap(tokenizeHelp)) {
@@ -315,8 +338,10 @@ export function searchHelp(
   const { k1, exactTitleBonus } = HELP_RANKING;
   const floor = opts.floor ?? HELP_MATCH_FLOOR;
   const querySlug = contentEntrySlug(query);
-  const index = indexFor(opts.corpus ?? HELP_CORPUS);
-  const matches: HelpMatch[] = [];
+  const index = indexFor<D>(
+    opts.corpus ?? (HELP_CORPUS as unknown as readonly D[])
+  );
+  const matches: HelpMatch<D>[] = [];
   for (const d of index.docs) {
     if (opts.surfaces && !opts.surfaces.includes(d.doc.surface)) continue;
     if (opts.category && d.doc.category !== opts.category) continue;
@@ -347,7 +372,8 @@ export function searchHelp(
   matches.sort(
     (a, c) =>
       c.score - a.score ||
-      SURFACE_ORDER[a.doc.surface] - SURFACE_ORDER[c.doc.surface] ||
+      (SURFACE_ORDER[a.doc.surface as HelpSurface] ?? 0) -
+        (SURFACE_ORDER[c.doc.surface as HelpSurface] ?? 0) ||
       (a.doc.title < c.doc.title ? -1 : a.doc.title > c.doc.title ? 1 : 0)
   );
   return opts.limit === undefined ? matches : matches.slice(0, opts.limit);

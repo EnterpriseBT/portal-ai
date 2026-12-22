@@ -26,8 +26,6 @@ import {
 } from "../tools/geo-delivery.util.js";
 import { AnalyticsService } from "./analytics.service.js";
 import { PortalSqlService } from "./portal-sql.service.js";
-import { PortalSqlHandleService } from "./portal-sql-handle.service.js";
-import type { TransformDescriptor } from "./transform-fold.js";
 import { portalMessagesRepo } from "../db/repositories/portal-messages.repository.js";
 import type {
   PortalMessageSelect,
@@ -47,12 +45,8 @@ export interface VizRefreshDeps {
   findMessageById?: (id: string) => Promise<PortalMessageSelect | undefined>;
   resolveSqlDelivery?: typeof defaultResolveSqlDelivery;
   sqlQuery?: typeof AnalyticsService.sqlQuery;
-  /** #1038: a transform pipeline stages its source and folds it. */
-  produce?: typeof PortalSqlHandleService.produce;
-  produceFromTransform?: typeof PortalSqlHandleService.produceFromTransform;
 }
 
-/** The handle producers a transform pipeline re-runs through (#1038). */
 /**
  * A pipeline {@link PortalVizRefreshService.runPipeline} can run: a stored
  * `VizPipeline`, or (#1389) a pin of a view or an entity's derived query,
@@ -61,11 +55,6 @@ export interface VizRefreshDeps {
 type RunnablePipeline = Omit<VizPipeline, "stationId"> & {
   stationId: string | null;
 };
-
-interface TransformHandles {
-  produce: typeof PortalSqlHandleService.produce;
-  produceFromTransform: typeof PortalSqlHandleService.produceFromTransform;
-}
 
 /** DI seam (test) for the live pin read (#640). */
 export interface PinDataDeps {
@@ -94,6 +83,10 @@ export interface VizRefreshParams {
   userId: string;
 }
 
+/** #1370: `details.reason` of a refresh refused because the result came from
+ *  a retired transform (the Financial pack's `technical_indicator`). */
+export const RETIRED_TRANSFORM = "retired_transform";
+
 /**
  * Block types backed by a durable pipeline and therefore refreshable. A block
  * outside this set is 404 — it isn't a widget, as distinct from a widget that
@@ -120,17 +113,6 @@ export class PortalVizRefreshService {
       deps.resolveSqlDelivery ?? defaultResolveSqlDelivery;
     const sqlQuery =
       deps.sqlQuery ?? AnalyticsService.sqlQuery.bind(AnalyticsService);
-    const handles: TransformHandles = {
-      produce:
-        deps.produce ??
-        PortalSqlHandleService.produce.bind(PortalSqlHandleService),
-      produceFromTransform:
-        deps.produceFromTransform ??
-        PortalSqlHandleService.produceFromTransform.bind(
-          PortalSqlHandleService
-        ),
-    };
-
     const message = await findMessageById(params.messageId);
     if (!message) throw notFound();
 
@@ -176,9 +158,7 @@ export class PortalVizRefreshService {
       params.userId,
       resolveSqlDelivery,
       geometryColumns,
-      sqlQuery,
-      undefined,
-      handles
+      sqlQuery
     );
   }
 
@@ -269,7 +249,6 @@ export class PortalVizRefreshService {
         geometryColumnsFromSpec(content.spec),
         sqlQuery,
         row.id,
-        undefined,
         scope
       );
     } catch (err) {
@@ -335,7 +314,6 @@ export class PortalVizRefreshService {
         [],
         deps.sqlQuery,
         row.id,
-        undefined,
         { principal: execution.principal, session: plan.session }
       );
     } catch (err) {
@@ -392,40 +370,19 @@ export class PortalVizRefreshService {
     ),
     /** #640: the pin being delivered; a staged handle then belongs to it. */
     portalResultId?: string,
-    handles?: TransformHandles,
     /** #1248: the pin's execution, when not `userId`'s own access. */
     execution?: SqlExecutionScope
   ): Promise<WidgetRefreshResponse> {
-    // #1038: a transform pipeline (technical_indicator) re-runs its source
-    // query as the caller, then folds it into a fresh transform handle. A pin
-    // can't carry one: a transform handle can't be pin-owned, so its readers
-    // couldn't page it.
+    // #1370: only the retired `technical_indicator` tool stored a transform
+    // pipeline. Its fold is gone, so the result can never be re-run; the web
+    // says so rather than suggesting the prompt be asked again.
     if (pipeline.transform != null) {
-      if (portalResultId != null || handles == null) {
-        throw new ApiError(
-          422,
-          ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE,
-          "This result can't be re-run here."
-        );
-      }
-      // A transform runs only on a station pipeline (never a pin, above).
-      if (pipeline.stationId === null) {
-        throw new ApiError(
-          422,
-          ApiCode.PORTAL_RESULT_NOT_REEXECUTABLE,
-          "This result can't be re-run here."
-        );
-      }
-      const scope = { stationId: pipeline.stationId, organizationId, userId };
-      const source = await handles.produce({ sql: pipeline.sql, ...scope });
-      const { envelope } = await handles.produceFromTransform({
-        transform: {
-          ...(pipeline.transform as Omit<TransformDescriptor, "sourceHandle">),
-          sourceHandle: source.envelope.queryHandle,
-        },
-        ...scope,
-      });
-      return { kind: "handle", ...envelope };
+      throw new ApiError(
+        422,
+        ApiCode.VIZ_WIDGET_NOT_REFRESHABLE,
+        "This result can no longer be refreshed.",
+        { reason: RETIRED_TRANSFORM }
+      );
     }
     const delivery = await resolveSqlDelivery(
       { sql: pipeline.sql },

@@ -11,7 +11,17 @@ import { sql } from "drizzle-orm";
 
 import { db } from "../../../db/client.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
-import { generateId } from "../utils/application.util.js";
+import * as schema from "../../../db/schema/index.js";
+import { PeriodSetService } from "../../../services/period-set.service.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../../../utils/platform-sql-scope.util.js";
+import {
+  createOrganization,
+  createUser,
+  generateId,
+} from "../utils/application.util.js";
 
 const ORG = generateId();
 const SOURCE = generateId();
@@ -38,6 +48,36 @@ describe("BulkTransformService SQL gate (#660)", () => {
         offset: 0,
       } as never)
     ).rejects.toMatchObject({ code: "PORTAL_SQL_FORBIDDEN" });
+  });
+
+  // #1370: a job that skipped the tool's pre-flight (queued before the rule,
+  // or retried from the queue) still can't run a window page by page.
+  it.each([
+    "avg(c_close) OVER (ORDER BY c_day ROWS 19 PRECEDING) AS sma",
+    "sum(c_amount) AS total",
+  ])("runBatch refuses a projection over many rows: %s", async (expression) => {
+    await expect(
+      BulkTransformService.runBatch({
+        sourceConnectorEntityId: SOURCE,
+        organizationId: ORG,
+        keyField: "c_id",
+        expression,
+        batchSize: 10,
+      } as never)
+    ).rejects.toMatchObject({
+      code: "PORTAL_SQL_FORBIDDEN",
+      details: { reason: "row_set_function" },
+    });
+  });
+
+  it("explainExpression refuses a window before running EXPLAIN", async () => {
+    await expect(
+      BulkTransformService.explainExpression(
+        SOURCE,
+        ORG,
+        "EMA(c_close, 0.1) OVER (ORDER BY c_day) AS ema"
+      )
+    ).rejects.toMatchObject({ details: { reason: "row_set_function" } });
   });
 
   it("fetchSourceBatch rejects a WHERE fragment with a sub-select", async () => {
@@ -304,5 +344,222 @@ describe("BulkTransformService keyset paging (#671)", () => {
         whereSqlFragment: `c_doubled IS NULL) AND ("entity_record_id" > 'r0'`,
       })
     ).rejects.toMatchObject({ code: "PORTAL_SQL_FORBIDDEN" });
+  });
+});
+
+describe("BulkTransformService resolves platform functions like sql_query (#1370)", () => {
+  const ENTITY = generateId();
+  const TABLE = `"er__${ENTITY}"`;
+
+  beforeAll(async () => {
+    await db.execute(
+      sql.raw(
+        `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
+          `organization_id text NOT NULL, c_id text NOT NULL, ` +
+          `c_revenue numeric, c_cost numeric)`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `INSERT INTO ${TABLE} VALUES ` +
+          `('p1','${ORG}','P1',100,60), ('p2','${ORG}','P2',0,10), ` +
+          `('p3','${ORG}','P3',200,50)`
+      )
+    );
+  });
+
+  afterAll(async () => {
+    await db.execute(sql.raw(`DROP TABLE IF EXISTS ${TABLE}`));
+  });
+
+  const FILTER = "margin(c_revenue, c_cost) > 0.5";
+
+  it("the pre-flight EXPLAIN accepts a platform function", async () => {
+    await expect(
+      BulkTransformService.explainExpression(
+        ENTITY,
+        ORG,
+        "margin(c_revenue, c_cost) AS c_margin"
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it("countSourceRows and runBatch evaluate platform functions in the filter and projection", async () => {
+    expect(
+      await BulkTransformService.countSourceRows(ENTITY, ORG, FILTER)
+    ).toBe(1);
+    const { rows } = await BulkTransformService.runBatch({
+      sourceConnectorEntityId: ENTITY,
+      targetConnectorEntityId: ENTITY,
+      organizationId: ORG,
+      expression:
+        "margin(c_revenue, c_cost) AS c_margin, if(c_revenue = 0, NULL, c_cost / c_revenue) AS c_ratio",
+      keyField: "c_id",
+      batchSize: 100,
+      jobId: "job-1370",
+      userId: "user-1370",
+    });
+    const byKey = Object.fromEntries(
+      rows.map((r) => [r.__src_key, [r.c_margin, r.c_ratio]])
+    );
+    expect(Number(byKey.P1[0])).toBe(0.4);
+    expect(byKey.P2).toEqual([null, null]);
+    expect(Number(byKey.P3[0])).toBe(0.75);
+    expect(Number(byKey.P3[1])).toBe(0.25);
+  });
+
+  it("fetchSourceBatch filters with a platform function", async () => {
+    const rows = await BulkTransformService.fetchSourceBatch({
+      sourceConnectorEntityId: ENTITY,
+      organizationId: ORG,
+      keyField: "c_id",
+      batchSize: 100,
+      whereSqlFragment: FILTER,
+    });
+    expect(rows.map((r) => r.c_id)).toEqual(["P3"]);
+  });
+});
+
+describe("BulkTransformService reads the org's periods like sql_query (#1370)", () => {
+  const ENTITY = generateId();
+  const TABLE = `"er__${ENTITY}"`;
+  let orgId: string;
+  let otherOrgId: string;
+
+  const newOrg = async () => {
+    const user = createUser(`auth0|${generateId()}`);
+    await db.insert(schema.users).values(user as never);
+    const org = createOrganization(user.id);
+    await db.insert(schema.organizations).values(org as never);
+    return { orgId: org.id, userId: user.id };
+  };
+
+  /** What a sql_query session in `org` gives for `expr` over `closed`. */
+  const inSession = async (org: string, expr: string, closed: string) => {
+    let value: unknown;
+    const done = new Error("rollback");
+    await db
+      .transaction(async (tx) => {
+        await applyPlatformSqlScope(tx, org);
+        const rows = (await tx.execute(
+          sql.raw(
+            `SELECT ${expr} AS v FROM (SELECT DATE '${closed}' AS c_closed) s`
+          )
+        )) as unknown as Array<{ v: unknown }>;
+        value = rows[0]!.v;
+        throw done;
+      })
+      .catch((e) => {
+        if (e !== done) throw e;
+      });
+    return value;
+  };
+
+  const tempPeriodViews = async () => {
+    const [row] = (await db.execute(
+      sql.raw(
+        `SELECT count(*)::int AS n FROM pg_class
+         WHERE relname = '${PERIOD_VIEW}' AND relpersistence = 't'`
+      )
+    )) as unknown as Array<{ n: number }>;
+    return row!.n;
+  };
+
+  beforeAll(async () => {
+    const own = await newOrg();
+    const other = await newOrg();
+    orgId = own.orgId;
+    otherOrgId = other.orgId;
+    const goal = {
+      kind: "listed" as const,
+      periods: [
+        { name: "Spring goal", start: "2025-03-15", end: "2025-09-14" },
+      ],
+    };
+    await PeriodSetService.create(orgId, own.userId, {
+      key: "goal_window",
+      name: "Goal window",
+      definition: goal,
+    });
+    await PeriodSetService.create(otherOrgId, other.userId, {
+      key: "other_window",
+      name: "Other window",
+      definition: goal,
+    });
+    await db.execute(
+      sql.raw(
+        `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
+          `organization_id text NOT NULL, c_id text NOT NULL, c_closed date)`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `INSERT INTO ${TABLE} VALUES ` +
+          `('r1','${orgId}','R1','2025-06-01'), ('r2','${orgId}','R2','2025-12-01')`
+      )
+    );
+  });
+
+  afterAll(async () => {
+    await db.execute(sql.raw(`DROP TABLE IF EXISTS ${TABLE}`));
+    for (const org of [orgId, otherOrgId]) {
+      await db.execute(
+        sql`DELETE FROM period_sets WHERE organization_id = ${org}`
+      );
+    }
+  });
+
+  const batch = (expression: string) =>
+    BulkTransformService.runBatch({
+      sourceConnectorEntityId: ENTITY,
+      targetConnectorEntityId: ENTITY,
+      organizationId: orgId,
+      expression,
+      keyField: "c_id",
+      batchSize: 100,
+      jobId: "job-1370-periods",
+      userId: "user-1370",
+    });
+
+  it("gives each row the period a sql_query session gives", async () => {
+    const expr = "period_of(c_closed, 'goal_window')";
+    const { rows } = await batch(`${expr} AS c_goal`);
+    const byKey = Object.fromEntries(rows.map((r) => [r.__src_key, r.c_goal]));
+    expect(byKey).toEqual({
+      R1: await inSession(orgId, expr, "2025-06-01"),
+      R2: await inSession(orgId, expr, "2025-12-01"),
+    });
+    expect(byKey.R1).toBe("Spring goal");
+    expect(byKey.R2).toBeNull();
+  });
+
+  it("filters by a period, counting what it reads", async () => {
+    expect(
+      await BulkTransformService.countSourceRows(
+        ENTITY,
+        orgId,
+        "period_of(c_closed, 'calendar_quarter') = '2025 Q2'"
+      )
+    ).toBe(1);
+  });
+
+  it("refuses another org's set key", async () => {
+    await expect(
+      batch("period_of(c_closed, 'other_window') AS c_goal")
+    ).rejects.toMatchObject({
+      cause: {
+        message: expect.stringMatching(/^unknown period set: 'other_window'/),
+      },
+    });
+  });
+
+  it("leaves no period view on a pooled connection", async () => {
+    await batch("period_of(c_closed, 'goal_window') AS c_goal");
+    await BulkTransformService.explainExpression(
+      ENTITY,
+      orgId,
+      "period_of(c_closed, 'goal_window') AS c_goal"
+    );
+    expect(await tempPeriodViews()).toBe(0);
   });
 });

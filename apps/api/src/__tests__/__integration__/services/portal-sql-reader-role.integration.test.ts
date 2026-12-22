@@ -18,6 +18,10 @@ import { db } from "../../../db/client.js";
 import { environment } from "../../../environment.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import { PortalSqlReaderRoleService } from "../../../services/portal-sql-reader-role.service.js";
+import {
+  applyPlatformSqlScope,
+  PERIOD_VIEW,
+} from "../../../utils/platform-sql-scope.util.js";
 
 const MIGRATION = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -194,6 +198,44 @@ describe("portal SQL reader role (#660 PR 2)", () => {
         expect(rows).toEqual([{ one: 1 }]);
         await tx.execute(sql.raw("SELECT 1 FROM entity_records LIMIT 1"));
         throw new Error("entity_records was readable under the reader role");
+      })
+      .catch((err: unknown) => err);
+    const cause = (outcome as { cause?: { code?: string } }).cause;
+    expect(cause?.code ?? (outcome as { code?: string }).code).toBe("42501");
+  });
+
+  it("#1370: the reader reads the org's periods only through the session's view (42501 on the table)", async () => {
+    const outcome = await db
+      .transaction(async (tx) => {
+        await applyPlatformSqlScope(tx, "org-reader-role");
+        await PortalSqlReaderRoleService.enter(tx, [PERIOD_VIEW]);
+        const rows = (await tx.execute(
+          sql.raw(`SELECT count(*)::int AS n FROM ${PERIOD_VIEW}`)
+        )) as unknown as Array<{ n: number }>;
+        expect(rows[0].n).toBe(0);
+        await tx.execute(sql.raw("SELECT 1 FROM public.period_set_periods"));
+        throw new Error("the reader read period_set_periods");
+      })
+      .catch((err: unknown) => err);
+    const cause = (outcome as { cause?: { code?: string } }).cause;
+    expect(cause?.code ?? (outcome as { code?: string }).code).toBe("42501");
+  });
+
+  it("#1370: under the role, the platform functions run but nothing can be created in their schema (42501)", async () => {
+    const outcome = await db
+      .transaction(async (tx) => {
+        await tx.execute(sql.raw("SET LOCAL search_path = platform, public"));
+        await PortalSqlReaderRoleService.enter(tx, []);
+        const rows = (await tx.execute(
+          sql.raw("SELECT dscr(2, 1) AS d")
+        )) as unknown as Array<{ d: string }>;
+        expect(Number(rows[0].d)).toBe(2);
+        await tx.execute(
+          sql.raw(
+            "CREATE FUNCTION platform.rr_probe() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+          )
+        );
+        throw new Error("the reader created a function in platform");
       })
       .catch((err: unknown) => err);
     const cause = (outcome as { cause?: { code?: string } }).cause;

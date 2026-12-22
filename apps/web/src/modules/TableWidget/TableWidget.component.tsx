@@ -272,6 +272,7 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
     isRefreshing,
     error: refreshError,
     notRefreshable,
+    retired,
     allowed: refreshAllowed,
     lastUpdatedAt,
     unavailable,
@@ -409,7 +410,10 @@ export const TableWidget: React.FC<TableWidgetProps> = ({
   // A pin's own view renders its not-re-executable state.
   if (notKept || (blockRef?.kind === "message" && notRefreshable)) {
     return (
-      <StoredResultNoticeUI reason="not-kept" title={parsedContent.title} />
+      <StoredResultNoticeUI
+        reason={retired ? "retired" : "not-kept"}
+        title={parsedContent.title}
+      />
     );
   }
   if (unavailable) {

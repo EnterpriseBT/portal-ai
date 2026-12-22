@@ -6,7 +6,6 @@ import BarChartOutlined from "@mui/icons-material/BarChartOutlined";
 import ExtensionOutlined from "@mui/icons-material/ExtensionOutlined";
 import HubOutlined from "@mui/icons-material/HubOutlined";
 import MapOutlined from "@mui/icons-material/MapOutlined";
-import PaidOutlined from "@mui/icons-material/PaidOutlined";
 import StorageOutlined from "@mui/icons-material/StorageOutlined";
 import TravelExploreOutlined from "@mui/icons-material/TravelExploreOutlined";
 import TrendingUpOutlined from "@mui/icons-material/TrendingUpOutlined";
@@ -21,7 +20,6 @@ describe("ToolPackIconUtil.getIcon", () => {
     expect(ToolPackIconUtil.getIcon("visualize")).toBe(AutoGraphOutlined);
     expect(ToolPackIconUtil.getIcon("statistics")).toBe(BarChartOutlined);
     expect(ToolPackIconUtil.getIcon("regression")).toBe(TrendingUpOutlined);
-    expect(ToolPackIconUtil.getIcon("financial")).toBe(PaidOutlined);
     expect(ToolPackIconUtil.getIcon("web_search")).toBe(TravelExploreOutlined);
     expect(ToolPackIconUtil.getIcon("entity_management")).toBe(HubOutlined);
     expect(ToolPackIconUtil.getIcon("gis")).toBe(MapOutlined);

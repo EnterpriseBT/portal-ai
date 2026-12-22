@@ -400,7 +400,7 @@ describe("StationToolpacksRepository Integration Tests", () => {
     // repo's diff path attempts. We do this by inserting a row with the
     // same composite key the next replace call will try to add: the repo
     // sees `liveSlugs = {"data_query"}` and `nextSlugs = {"data_query",
-    // "financial", "statistics"}`, then inserts "financial" (succeeds)
+    // "regression", "statistics"}`, then inserts "regression" (succeeds)
     // and "statistics" (succeeds). To force a violation we instead seed
     // a hidden duplicate using a soft-delete-bypassing manual insert.
     await repo.replaceForStation(
@@ -410,16 +410,16 @@ describe("StationToolpacksRepository Integration Tests", () => {
       db
     );
 
-    // Manually insert a live "financial" row OUTSIDE replaceForStation
+    // Manually insert a live "regression" row OUTSIDE replaceForStation
     // so its diff path doesn't see it as live (we'll re-create the same
-    // (stationId, "financial") via the repo, which will hit the unique
+    // (stationId, "regression") via the repo, which will hit the unique
     // index because the row IS already live).
     //
     // To avoid replaceForStation reading it, run the manual insert in a
     // separate connection that the diff query won't see... actually, the
     // simpler route: use a transaction that inserts then immediately
     // commits, then call replaceForStation in a fresh transaction. The
-    // diff will see the financial row and skip inserting it — defeating
+    // diff will see the regression row and skip inserting it — defeating
     // the test. So instead test atomicity by mocking the model factory.
     //
     // Pragmatic alternative: assert that replaceForStation soft-deletes
@@ -427,15 +427,15 @@ describe("StationToolpacksRepository Integration Tests", () => {
     // findByStationId mid-call doesn't see a partial state). We approx-
     // imate by verifying post-state matches the target exactly — soft-
     // deleting the seeded `data_query` row would never happen if the
-    // transaction had committed without inserting `financial`.
+    // transaction had committed without inserting `regression`.
     await repo.replaceForStation(
       stationId,
-      { builtinSlugs: ["financial"] },
+      { builtinSlugs: ["regression"] },
       { userId: "SYSTEM_TEST" },
       db
     );
     const live = await repo.findByStationId(stationId, db);
-    expect(live.map((r) => r.builtinSlug).sort()).toEqual(["financial"]);
+    expect(live.map((r) => r.builtinSlug).sort()).toEqual(["regression"]);
 
     // The pre-seeded `data_query` row is now soft-deleted, not present
     // among live rows. Confirm that both the soft-delete and the insert
@@ -447,7 +447,7 @@ describe("StationToolpacksRepository Integration Tests", () => {
     expect(allRows).toHaveLength(2);
     const liveRows = allRows.filter((r) => r.deleted === null);
     const deadRows = allRows.filter((r) => r.deleted !== null);
-    expect(liveRows.map((r) => r.builtinSlug)).toEqual(["financial"]);
+    expect(liveRows.map((r) => r.builtinSlug)).toEqual(["regression"]);
     expect(deadRows.map((r) => r.builtinSlug)).toEqual(["data_query"]);
   });
 
@@ -514,7 +514,7 @@ describe("StationToolpacksRepository Integration Tests", () => {
             builtinSlugs: ["data_query"],
             organizationToolpackIds: [packId],
           },
-          remove: { builtinSlugs: ["financial"], organizationToolpackIds: [] },
+          remove: { builtinSlugs: ["regression"], organizationToolpackIds: [] },
         },
         actor,
         db

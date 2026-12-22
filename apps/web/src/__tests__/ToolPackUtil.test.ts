@@ -13,7 +13,6 @@ describe("ToolPackUtil.getLabel", () => {
     expect(ToolPackUtil.getLabel("data_query")).toBe("Data Query");
     expect(ToolPackUtil.getLabel("statistics")).toBe("Statistics");
     expect(ToolPackUtil.getLabel("regression")).toBe("Regression");
-    expect(ToolPackUtil.getLabel("financial")).toBe("Financial");
     expect(ToolPackUtil.getLabel("web_search")).toBe("Web Search");
     expect(ToolPackUtil.getLabel("entity_management")).toBe(
       "Entity Management"

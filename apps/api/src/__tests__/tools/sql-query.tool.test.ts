@@ -352,3 +352,56 @@ describe("SqlQueryTool — job-tier escalation (#130 E1b)", () => {
     });
   });
 });
+
+// #1370: the gate's and Postgres's function refusals name no tool; sql_query,
+// which declares function_lookup as a companion, adds the pointer.
+describe("SqlQueryTool — function refusals point at function_lookup (#1370)", () => {
+  it("ends an unknown function's message with a sentence that finds one", async () => {
+    mockAnalyticsSqlQuery.mockRejectedValueOnce(
+      new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        "function not allowed: foo_bar",
+        { reason: "unknown_function", function: "foo_bar" }
+      )
+    );
+    await expect(execSync()).rejects.toMatchObject({
+      message:
+        "function not allowed: foo_bar. Call `function_lookup` to find a function that does this.",
+    });
+  });
+
+  it.each(["wrong_arity", "wrong_argument_types", "not_a_window_function"])(
+    "adds the pointer to a %s refusal",
+    async (reason) => {
+      mockAnalyticsSqlQuery.mockRejectedValueOnce(
+        new ApiError(
+          400,
+          ApiCode.PORTAL_SQL_FORBIDDEN,
+          "MARGIN takes 2 arguments, got 1.",
+          {
+            reason,
+            function: "MARGIN",
+          }
+        )
+      );
+      await expect(execSync()).rejects.toMatchObject({
+        code: ApiCode.PORTAL_SQL_FORBIDDEN,
+        message:
+          "MARGIN takes 2 arguments, got 1. Call `function_lookup` for its arguments and an example.",
+        details: { reason, function: "MARGIN", lookupTool: "function_lookup" },
+      });
+    }
+  );
+
+  it("leaves any other refusal as it was", async () => {
+    const refusal = new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      "schema-qualified function not allowed: platform.margin",
+      { reason: "schema_qualified_function" }
+    );
+    mockAnalyticsSqlQuery.mockRejectedValueOnce(refusal);
+    await expect(execSync()).rejects.toBe(refusal);
+  });
+});

@@ -320,7 +320,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Tool",
     category: GlossaryCategory.Analytics,
     definition:
-      "A single function the assistant can call during a portal session — for example, `hypothesis_test`, `regression`, or a custom `lookup_company`. Tools come grouped into toolpacks; a station decides which toolpacks are enabled, which determines the set of tools the model can choose from on each turn. Tools shine for analytical work over the station's data: statistical tests, clustering, regressions, forecasts, financial math. Use connectors for data storage and lookup; reach for tools when the answer requires computation, not retrieval.",
+      "A single function the assistant can call during a portal session — for example, `hypothesis_test`, `regression`, or a custom `lookup_company`. Tools come grouped into toolpacks; a station decides which toolpacks are enabled, which determines the set of tools the model can choose from on each turn. Tools shine for analytical work over the station's data: statistical tests, clustering, regressions, forecasts. Financial math, ratios and period functions are built into SQL instead (see Function Library). Use connectors for data storage and lookup; reach for tools when the answer requires computation, not retrieval.",
     example:
       "Inside a portal session, the assistant calls the `hypothesis_test` tool to compare two groups in an entity, then `visualize_d3` to render the result as an interactive chart.",
     relatedTerms: ["Tool Pack", "Custom Toolpack", "Connector Instance"],
@@ -329,7 +329,7 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
     term: "Tool Pack",
     category: GlossaryCategory.Analytics,
     definition:
-      "A bundle of related tools the assistant can use in a portal session. Toolpacks are the *unit you enable on a station*; tools are the *individual functions* inside them. Built-in packs cover data querying, statistics, regression, financial analysis, web search, entity management, access & roles, members (invitations, removals, roles and seats), curated views, tags (create, edit, delete and apply tags), visualization, GIS (maps and geocoding), and Help, which answers questions about how Portals works in a session. Organizations can also register custom packs that call out to their own webhook services. Every tool inside an enabled pack costs context-window budget on every portal turn — keep packs small and focused on a single domain, and only attach the packs a station absolutely needs (see Station for scoping a station to one kind of work).",
+      "A bundle of related tools the assistant can use in a portal session. Toolpacks are the *unit you enable on a station*; tools are the *individual functions* inside them. Built-in packs cover data querying, statistics, regression, web search, entity management, access & roles, members (invitations, removals, roles and seats), curated views, tags (create, edit, delete and apply tags), visualization, GIS (maps and geocoding), and Help, which answers questions about how Portals works in a session. Organizations can also register custom packs that call out to their own webhook services. Every tool inside an enabled pack costs context-window budget on every portal turn — keep packs small and focused on a single domain, and only attach the packs a station absolutely needs (see Station for scoping a station to one kind of work).",
     example:
       "Enable the regression tool pack on a station so the assistant has the `regression`, `logistic_regression`, and `forecast` tools available for trend and prediction questions.",
     relatedTerms: ["Tool", "Station", "Portal", "Custom Toolpack"],
@@ -677,6 +677,34 @@ export const GLOSSARY_ENTRIES: GlossaryEntry[] = [
       "custom periods",
       "fiscal quarters",
     ],
+  },
+  // #1370: the platform's SQL functions.
+  {
+    term: "Function Library",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "The spreadsheet-style functions the assistant can use in its queries, by the names you know from a spreadsheet: loan and investment math such as PMT, NPV and IRR, statistics such as MEDIAN and PERCENTILE, ratios such as MARGIN and DSCR, dates, text and logic. Every one is listed in Help → Functions with its arguments, an example and when it gives no answer. A function that has no answer for a row returns an empty value rather than an error. A function that keeps an amount's unit, such as a loan payment, shows the same currency as the amount.",
+    example:
+      "Ask for the monthly payment on each loan, and the assistant runs PMT(rate / 12, term_months, principal) over the loans view.",
+    relatedTerms: ["Period Function", "Unit"],
+    aliases: [
+      "functions",
+      "formulas",
+      "spreadsheet functions",
+      "excel functions",
+      "sql functions",
+      "built-in functions",
+    ],
+  },
+  {
+    term: "Period Function",
+    category: GlossaryCategory.Analytics,
+    definition:
+      "A function that places a date in one of the organization's period sets: PERIOD_OF gives the name of the period a date falls in, and PERIOD_START and PERIOD_END its first and last day. The set is named by its key in quotes, such as the built-in 'fiscal_year' or 'calendar_quarter', or a set of the organization's own from Settings → Calendar, and an optional offset moves to an earlier or later period. A pinned result or a view that uses a period set keeps that set from being deleted.",
+    example:
+      "PERIOD_OF(closed_on, 'calendar_quarter') gives each deal's quarter, and PERIOD_START(closed_on, 'fiscal_year', -1) the first day of the fiscal year before it.",
+    relatedTerms: ["Period Set", "Fiscal Year", "Function Library"],
+    aliases: ["group by quarter", "period of", "quarter of a date"],
   },
 ];
 

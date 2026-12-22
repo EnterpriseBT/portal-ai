@@ -65,6 +65,16 @@ describe("validateViewFilterSql — accepts (#644)", () => {
       ["amount", "name", "status"],
     ],
     ["IN list", "status IN ('a', 'b')", ["status"]],
+    [
+      "a dual-form platform function's array form (#1370)",
+      "irr(ARRAY[-100, amount]) > 0",
+      ["amount"],
+    ],
+    [
+      "MIN/MAX of two values, which is scalar (#1370)",
+      "min(amount, cost) > 10",
+      ["amount", "cost"],
+    ],
     ["BETWEEN", "amount BETWEEN 1 AND 5", ["amount"]],
     ["LIKE and ILIKE", "name LIKE 'a%' OR city ILIKE '%x%'", ["city", "name"]],
     ["regex", "name ~ '^a' OR city ~* 'x$'", ["city", "name"]],
@@ -182,6 +192,12 @@ describe("validateViewFilterSql — refuses (#644)", () => {
     ["an aggregate", "count(amount) > 1", /aggregate/],
     ["a window function", "row_number() OVER () > 1", /window/],
     ["a set-returning function", "unnest(ARRAY[1]) = 1", /set-returning/],
+    ["a platform aggregate (#1370)", "median(amount) > 1", /aggregate/],
+    [
+      "a platform table function (#1370)",
+      "amount IN (amortization_schedule(1000, 0.05, 12))",
+      /set-returning|subquer/,
+    ],
     ["a parameter", "amount = $1", /not allowed: ParamRef/],
     [
       "subscripts / field selection",

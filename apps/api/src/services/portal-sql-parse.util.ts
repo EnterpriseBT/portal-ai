@@ -15,6 +15,13 @@
  */
 import { loadModule, parseSync } from "libpg-query";
 
+import {
+  FUNCTION_LIBRARY,
+  functionSignature,
+  isLibraryFunction,
+  type LibraryFunction,
+} from "@portalai/core/registries";
+
 import { ApiError } from "./http.service.js";
 import { ApiCode } from "../constants/api-codes.constants.js";
 
@@ -24,7 +31,7 @@ await loadModule();
 
 /** Aggregates whose presence as a top-level projection (not a window call)
  *  means the result is bounded and needs no implicit LIMIT. */
-const AGGREGATE_FUNCTIONS = new Set([
+const AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set([
   "count",
   "sum",
   "avg",
@@ -53,11 +60,27 @@ const AGGREGATE_FUNCTIONS = new Set([
   "corr",
   "covar_samp",
   "covar_pop",
+  // #1370: the platform's aggregates. One with a non-aggregate overload
+  // (IRR over an array) isn't always an aggregate, so it doesn't count.
+  ...FUNCTION_LIBRARY.filter(
+    (f) =>
+      isLibraryFunction(f) &&
+      f.implementation === "platform" &&
+      f.kind === "aggregate" &&
+      !f.scalarForm
+  ).map((f) => f.sqlName),
 ]);
-const isAggregate = (name: string) =>
-  AGGREGATE_FUNCTIONS.has(name) || name.startsWith("regr_");
+/** #1370: MIN/MAX of two or more values are the platform's scalar overloads;
+ *  only the one-argument form is Postgres's aggregate. */
+const SCALAR_FROM_TWO_ARGS = new Set(["min", "max"]);
 
-/** #644: whether a (lower-cased, unqualified) function name is an aggregate. */
+const isAggregate = (name: string, argCount: number) =>
+  (AGGREGATE_FUNCTIONS.has(name) &&
+    !(SCALAR_FROM_TWO_ARGS.has(name) && argCount >= 2)) ||
+  name.startsWith("regr_");
+
+/** #644: whether a call to a (lower-cased, unqualified) function name is an
+ *  aggregate, given its argument count (#1370: `min(a, b)` isn't). */
 export const isAggregateFunction = isAggregate;
 
 type Node = Record<string, unknown>;
@@ -81,6 +104,23 @@ const GRAMMAR_GENERATED_FUNCTIONS = new Set([
   "is_normalized",
 ]);
 
+/** #1370: one function call, as the gate checks it. */
+export interface ParsedFunctionCall {
+  /** As in `functions`: lower-cased, `name` or `schema.name`. */
+  name: string;
+  /** The call's arguments (an aggregate's ORDER BY isn't one); `count(*)` is 0. */
+  argCount: number;
+  /** Literal string arguments by 0-based position. */
+  stringLiterals: ReadonlyMap<number, string>;
+  /** Positions whose argument isn't a constant. */
+  nonLiteralArgs: ReadonlySet<number>;
+  /** #1370: called with `OVER (…)`, as a window function. */
+  windowed: boolean;
+  /** #1370: written with aggregate-only syntax: `*`, `DISTINCT`, an ORDER BY
+   *  inside the call, `FILTER` or `WITHIN GROUP`. */
+  aggregateSyntax: boolean;
+}
+
 export interface ParsedPortalSql {
   /** The single top-level statement node (e.g. `{ SelectStmt: … }`). */
   statement: Node;
@@ -92,6 +132,8 @@ export interface ParsedPortalSql {
   qualifiedRelations: ReadonlyArray<string>;
   /** Every function called, lower-cased, as `name` or `schema.name`. */
   functions: ReadonlySet<string>;
+  /** #1370: every call, in the order the statement reads them. */
+  calls: ReadonlyArray<ParsedFunctionCall>;
   /** Top-level SELECT with no LIMIT and no top-level (non-window) aggregate. */
   needsImplicitLimit: boolean;
   /** Any SELECT (at any depth) carries `INTO` or a locking clause (FOR UPDATE/SHARE…). */
@@ -116,6 +158,7 @@ interface Collector {
   relations: Set<string>;
   qualified: string[];
   functions: Set<string>;
+  calls: ParsedFunctionCall[];
   intoOrLocking: boolean;
   hasSubquery: boolean;
 }
@@ -149,7 +192,16 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
       continue;
     }
     if (key === "FuncCall") {
-      const fc = value as { funcname?: unknown[] };
+      const fc = value as {
+        funcname?: unknown[];
+        args?: unknown[];
+        over?: unknown;
+        agg_star?: boolean;
+        agg_distinct?: boolean;
+        agg_order?: unknown[];
+        agg_filter?: unknown;
+        agg_within_group?: boolean;
+      };
       const parts = (fc.funcname ?? []).map(str).map((p) => p.toLowerCase());
       // #660: the grammar rewrites SQL-standard syntax (EXTRACT, substring
       // FROM/FOR, trim(both FROM …), AT TIME ZONE, SIMILAR TO, …) into
@@ -163,7 +215,33 @@ function walk(node: unknown, scope: ReadonlySet<string>, out: Collector): void {
         GRAMMAR_GENERATED_FUNCTIONS.has(parts[1])
           ? parts[1]
           : parts.join(".");
-      if (name) out.functions.add(name);
+      if (name) {
+        out.functions.add(name);
+        const args = fc.args ?? [];
+        const stringLiterals = new Map<number, string>();
+        const nonLiteralArgs = new Set<number>();
+        args.forEach((arg, i) => {
+          const constant = (arg as { A_Const?: { sval?: { sval?: string } } })
+            .A_Const;
+          if (!constant) nonLiteralArgs.add(i);
+          else if (constant.sval?.sval !== undefined) {
+            stringLiterals.set(i, constant.sval.sval);
+          }
+        });
+        out.calls.push({
+          name,
+          argCount: args.length,
+          stringLiterals,
+          nonLiteralArgs,
+          windowed: fc.over != null,
+          aggregateSyntax:
+            fc.agg_star === true ||
+            fc.agg_distinct === true ||
+            (fc.agg_order?.length ?? 0) > 0 ||
+            fc.agg_filter != null ||
+            fc.agg_within_group === true,
+        });
+      }
       walk(value, scope, out); // args, filter, over
       continue;
     }
@@ -227,11 +305,11 @@ function computeNeedsImplicitLimit(stmt: Node): boolean {
   const hasTopAggregate = targets.some((t) => {
     const val = (t as { ResTarget?: { val?: Node } }).ResTarget?.val;
     const fc = val?.FuncCall as
-      | { funcname?: unknown[]; over?: unknown }
+      | { funcname?: unknown[]; over?: unknown; args?: unknown[] }
       | undefined;
     if (!fc || fc.over) return false;
     const name = (fc.funcname ?? []).map(str).pop()?.toLowerCase() ?? "";
-    return isAggregate(name);
+    return isAggregate(name, fc.args?.length ?? 0);
   });
   return !hasTopAggregate;
 }
@@ -262,6 +340,7 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
     relations: new Set(),
     qualified: [],
     functions: new Set(),
+    calls: [],
     intoOrLocking: false,
     hasSubquery: false,
   };
@@ -272,6 +351,7 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
     relations: out.relations,
     qualifiedRelations: out.qualified,
     functions: out.functions,
+    calls: out.calls,
     needsImplicitLimit: computeNeedsImplicitLimit(statement),
     intoOrLocking: out.intoOrLocking,
     hasSubquery: out.hasSubquery,
@@ -279,354 +359,314 @@ export function parsePortalSql(sql: string): ParsedPortalSql {
 }
 
 /**
- * #660: the functions agent SQL may call. Everything else is rejected by name,
- * so a missing legitimate function is a one-line, reviewed addition (with a
- * test). PostGIS `st_*` is allowed as a family (`postgis_*` admin/introspection
- * functions are not). Schema-qualified calls are rejected outright.
+ * #660, #1370: the functions agent SQL may call, derived from core's
+ * `FUNCTION_LIBRARY`: everything else is rejected by name, and adding a
+ * function is a reviewed registry entry. A construct (COALESCE) is SQL syntax
+ * the parser never reports as a call, so it isn't listed. PostGIS functions
+ * are the library's `spatial` family: an explicit list of **pure geometry**
+ * functions (value in, value out). An `st_*` family rule once admitted
+ * functions that take a *table name as text* and read that table with the
+ * API role's privileges (`st_findextent` / `st_estimatedextent`), plus the
+ * postgis_topology `st_*` functions that read and write topology tables by
+ * name. `st_geometrytype`, `st_simplify` and `st_srid` also have
+ * postgis_topology overloads; they are kept for their geometry use, and the
+ * DB reader role (#660 PR 2) removes that residue. Schema-qualified calls are
+ * rejected outright.
  */
-export const PORTAL_SQL_ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
-  // aggregates
-  "count",
-  "sum",
-  "avg",
-  "min",
-  "max",
-  "stddev",
-  "stddev_samp",
-  "stddev_pop",
-  "variance",
-  "var_samp",
-  "var_pop",
-  "mode",
-  "percentile_cont",
-  "percentile_disc",
-  "corr",
-  "covar_samp",
-  "covar_pop",
-  "regr_slope",
-  "regr_intercept",
-  "regr_r2",
-  "regr_count",
-  "regr_avgx",
-  "regr_avgy",
-  "regr_sxx",
-  "regr_syy",
-  "regr_sxy",
-  "array_agg",
-  "string_agg",
-  "json_agg",
-  "jsonb_agg",
-  "json_object_agg",
-  "jsonb_object_agg",
-  "bool_and",
-  "bool_or",
-  "every",
-  // math
-  "abs",
-  "round",
-  "ceil",
-  "ceiling",
-  "floor",
-  "trunc",
-  "power",
-  "sqrt",
-  "cbrt",
-  "exp",
-  "ln",
-  "log",
-  "log10",
-  "mod",
-  "sign",
-  "greatest",
-  "least",
-  "width_bucket",
-  "random",
-  "pi",
-  "degrees",
-  "radians",
-  "sin",
-  "cos",
-  "tan",
-  "asin",
-  "acos",
-  "atan",
-  "atan2",
-  // text
-  "lower",
-  "upper",
-  "initcap",
-  "length",
-  "char_length",
-  "substring",
-  "substr",
-  "left",
-  "right",
-  "trim",
-  "btrim",
-  "ltrim",
-  "rtrim",
-  "lpad",
-  "rpad",
-  "replace",
-  "translate",
-  "concat",
-  "concat_ws",
-  "split_part",
-  "position",
-  "strpos",
-  "starts_with",
-  "regexp_replace",
-  "regexp_match",
-  "regexp_matches",
-  "regexp_split_to_array",
-  "format",
-  "to_char",
-  "md5",
-  "reverse",
-  "repeat",
-  "overlay",
-  "similar_to_escape",
-  "normalize",
-  "is_normalized",
-  // date / time
-  "now",
-  "date_trunc",
-  "date_part",
-  "extract",
-  "age",
-  "to_timestamp",
-  "to_date",
-  "make_date",
-  "make_timestamp",
-  "make_interval",
-  "justify_interval",
-  "timezone",
-  // window
-  "row_number",
-  "rank",
-  "dense_rank",
-  "percent_rank",
-  "cume_dist",
-  "ntile",
-  "lag",
-  "lead",
-  "first_value",
-  "last_value",
-  "nth_value",
-  // JSON
-  "json_build_object",
-  "jsonb_build_object",
-  "json_build_array",
-  "jsonb_build_array",
-  "to_json",
-  "to_jsonb",
-  "row_to_json",
-  "json_extract_path_text",
-  "jsonb_extract_path_text",
-  "jsonb_array_length",
-  "json_array_length",
-  "jsonb_typeof",
-  "json_typeof",
-  "jsonb_array_elements",
-  "jsonb_array_elements_text",
-  "json_array_elements",
-  "jsonb_each",
-  "jsonb_object_keys",
-  // arrays / sets / misc
-  "array_length",
-  "cardinality",
-  "unnest",
-  "array_to_string",
-  "string_to_array",
-  "generate_series",
-  "num_nulls",
-  "num_nonnulls",
-  "gen_random_uuid",
-]);
+/** #1370: the tool that gives a SQL function's signature. Text that sends
+ *  the agent to it names it through this constant, and the tool that emits
+ *  the text declares it as a companion (`tool-companions.guard.test.ts`). */
+export const FUNCTION_LOOKUP_TOOL = "function_lookup";
 
-/**
- * #660: PostGIS functions agent SQL may call — an explicit list of **pure
- * geometry** functions (value in, value out). It replaced an `st_*` family
- * rule, which admitted functions that take a *table name as text* and read that
- * table with the API role's privileges — `st_findextent` / `st_estimatedextent`
- * — bypassing the relation gate, plus the postgis_topology `st_*` functions
- * that read (and write) topology tables by name. Anything not listed is
- * rejected by name; adding one is a reviewed, one-line change with a test.
- *
- * `st_geometrytype`, `st_simplify` and `st_srid` also have postgis_topology
- * overloads (for a `topogeometry` argument); they are kept for their geometry
- * use — the topology overloads only read topology tables, which hold no tenant
- * data — and the DB reader role (#660 PR 2) removes that residue entirely.
- */
-export const POSTGIS_ALLOWED_FUNCTIONS: ReadonlySet<string> = new Set([
-  // constructors / input
-  "st_point",
-  "st_makepoint",
-  "st_makepointm",
-  "st_makeline",
-  "st_makepolygon",
-  "st_polygon",
-  "st_makeenvelope",
-  "st_tileenvelope",
-  "st_collect",
-  "st_geomfromtext",
-  "st_geomfromewkt",
-  "st_geomfromwkb",
-  "st_geomfromewkb",
-  "st_geomfromgeojson",
-  "st_geogfromtext",
-  "st_geographyfromtext",
-  "st_geogfromwkb",
-  "st_pointfromgeohash",
-  "st_linefromtext",
-  "st_polygonfromtext",
-  // output
-  "st_asgeojson",
-  "st_astext",
-  "st_asewkt",
-  "st_asbinary",
-  "st_asewkb",
-  "st_askml",
-  "st_asgml",
-  "st_assvg",
-  "st_asmvt",
-  "st_asmvtgeom",
-  "st_geohash",
-  // accessors
-  "st_x",
-  "st_y",
-  "st_z",
-  "st_m",
-  "st_xmin",
-  "st_xmax",
-  "st_ymin",
-  "st_ymax",
-  "st_srid",
-  "st_geometrytype",
-  "st_dimension",
-  "st_ndims",
-  "st_npoints",
-  "st_numpoints",
-  "st_numgeometries",
-  "st_geometryn",
-  "st_pointn",
-  "st_startpoint",
-  "st_endpoint",
-  "st_exteriorring",
-  "st_interiorringn",
-  "st_numinteriorrings",
-  "st_envelope",
-  "st_boundary",
-  "st_isempty",
-  "st_issimple",
-  "st_isclosed",
-  "st_isring",
-  "st_isvalid",
-  "st_isvalidreason",
-  // predicates
-  "st_intersects",
-  "st_contains",
-  "st_within",
-  "st_covers",
-  "st_coveredby",
-  "st_crosses",
-  "st_disjoint",
-  "st_equals",
-  "st_overlaps",
-  "st_touches",
-  "st_dwithin",
-  "st_dfullywithin",
-  "st_relate",
-  "st_containsproperly",
-  // measurement
-  "st_area",
-  "st_length",
-  "st_length2d",
-  "st_perimeter",
-  "st_distance",
-  "st_distancesphere",
-  "st_distancespheroid",
-  "st_maxdistance",
-  "st_hausdorffdistance",
-  "st_azimuth",
-  "st_closestpoint",
-  "st_shortestline",
-  // processing (pure)
-  "st_setsrid",
-  "st_transform",
-  "st_buffer",
-  "st_expand",
-  "st_centroid",
-  "st_pointonsurface",
-  "st_convexhull",
-  "st_concavehull",
-  "st_intersection",
-  "st_union",
-  "st_unaryunion",
-  "st_difference",
-  "st_symdifference",
-  "st_simplify",
-  "st_simplifypreservetopology",
-  "st_simplifyvw",
-  "st_snaptogrid",
-  "st_snap",
-  "st_makevalid",
-  "st_multi",
-  "st_collectionextract",
-  "st_force2d",
-  "st_flipcoordinates",
-  "st_reverse",
-  "st_segmentize",
-  "st_subdivide",
-  "st_split",
-  "st_linemerge",
-  "st_linesubstring",
-  "st_lineinterpolatepoint",
-  "st_linelocatepoint",
-  "st_dump",
-  "st_dumppoints",
-  "st_dumprings",
-  "st_minimumboundingcircle",
-  "st_orientedenvelope",
-  "st_voronoipolygons",
-  "st_delaunaytriangles",
-  "st_hexagongrid",
-  "st_squaregrid",
-  "st_generatepoints",
-  "st_scale",
-  "st_translate",
-  "st_rotate",
-  "st_affine",
-  // aggregates / clustering (over rows the query already reads)
-  "st_extent",
-  "st_memunion",
-  "st_clusterdbscan",
-  "st_clusterkmeans",
-  "st_clusterintersecting",
-  "st_clusterwithin",
-]);
+const callableNames = (spatial: boolean): ReadonlySet<string> =>
+  new Set(
+    FUNCTION_LIBRARY.filter(
+      (f) => !f.construct && (f.family === "spatial") === spatial
+    ).map((f) => f.sqlName)
+  );
+
+export const PORTAL_SQL_ALLOWED_FUNCTIONS: ReadonlySet<string> =
+  callableNames(false);
+
+/** #660: the PostGIS functions agent SQL may call (the library's `spatial`
+ *  family). */
+export const POSTGIS_ALLOWED_FUNCTIONS: ReadonlySet<string> =
+  callableNames(true);
 
 const isAllowedFunction = (name: string) =>
   PORTAL_SQL_ALLOWED_FUNCTIONS.has(name) || POSTGIS_ALLOWED_FUNCTIONS.has(name);
 
-/** #660: every function called must be allowlisted and unqualified. */
-export function assertFunctionsAllowed(functions: ReadonlySet<string>): void {
-  for (const fn of functions) {
+/** #1370: library entries by the name a call to them parses as. */
+const LIBRARY_BY_PARSED_NAME: ReadonlyMap<string, LibraryFunction> = new Map(
+  FUNCTION_LIBRARY.filter(isLibraryFunction).map((f) => [
+    f.parsedAs ?? f.sqlName,
+    f,
+  ])
+);
+
+/** "takes 2 arguments", "takes 3 to 5 arguments", "takes at least 2 arguments". */
+function arityPhrase(f: LibraryFunction): string {
+  const plural = (n: number) => `${n} argument${n === 1 ? "" : "s"}`;
+  if (f.maxArity === null) return `takes at least ${plural(f.minArity)}`;
+  if (f.minArity === f.maxArity) return `takes ${plural(f.minArity)}`;
+  return `takes ${f.minArity} to ${plural(f.maxArity)}`;
+}
+
+/**
+ * #660, #1370: every call must be unqualified and allowlisted, and a call to
+ * a library function must pass an argument count its signature allows. A
+ * refusal is `PORTAL_SQL_FORBIDDEN` with `details.reason`
+ * (`schema_qualified_function`, `unknown_function`, `wrong_arity`), the
+ * function and, for a library function, its signature. Messages name no
+ * tool: they reach people (a view filter) and tools without
+ * `function_lookup`; `sql_query`, which declares it, adds the pointer.
+ */
+export function assertFunctionCallsAllowed(parsed: ParsedPortalSql): void {
+  for (const call of parsed.calls) {
+    const fn = call.name;
     if (fn.includes(".")) {
       throw new ApiError(
         400,
         ApiCode.PORTAL_SQL_FORBIDDEN,
-        `schema-qualified function not allowed: ${fn}`
+        `schema-qualified function not allowed: ${fn}`,
+        { reason: "schema_qualified_function", function: fn }
       );
     }
     if (!isAllowedFunction(fn)) {
       throw new ApiError(
         400,
         ApiCode.PORTAL_SQL_FORBIDDEN,
-        `function not allowed: ${fn}`
+        `function not allowed: ${fn}`,
+        { reason: "unknown_function", function: fn }
       );
     }
+    const entry = LIBRARY_BY_PARSED_NAME.get(fn);
+    if (
+      entry &&
+      (call.argCount < entry.minArity ||
+        (entry.maxArity !== null && call.argCount > entry.maxArity))
+    ) {
+      const signature = functionSignature(entry);
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `${entry.name} ${arityPhrase(entry)}, got ${call.argCount}: ${signature}.`,
+        { reason: "wrong_arity", function: entry.name, signature }
+      );
+    }
+    entry?.params.forEach((param, i) => {
+      if (!param.literal || i >= call.argCount) return;
+      if (call.stringLiterals.has(i)) return;
+      throw new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `${entry.name}'s ${LITERAL_WORDING[param.literal]}, not a column or expression.`,
+        {
+          reason: "non_literal_argument",
+          function: entry.name,
+          signature: functionSignature(entry),
+        }
+      );
+    });
   }
+}
+
+/** #1370: what a `literal` parameter must be, as a refusal says it. */
+const LITERAL_WORDING: Record<
+  NonNullable<LibraryFunction["params"][number]["literal"]>,
+  string
+> = {
+  period_set_key: "set key must be a quoted set key such as 'calendar_quarter'",
+};
+
+/**
+ * #1370: the distinct period-set keys a statement passes to the period
+ * functions, so a pin or view saved with it registers the sets it uses.
+ * Only literal keys exist: the gate refuses any other argument there.
+ */
+export function collectPeriodSetKeys(parsed: ParsedPortalSql): string[] {
+  const keys = new Set<string>();
+  for (const call of parsed.calls) {
+    const entry = LIBRARY_BY_PARSED_NAME.get(call.name);
+    entry?.params.forEach((param, i) => {
+      const key = call.stringLiterals.get(i);
+      if (param.literal === "period_set_key" && key !== undefined) {
+        keys.add(key);
+      }
+    });
+  }
+  return [...keys];
+}
+
+/** #1370: the period-set keys a curated view's SQL filter names. The filter
+ *  is a WHERE predicate, checked as one before it's stored. */
+export function periodSetKeysOfFilter(filterSql: string | null): string[] {
+  return filterSql
+    ? collectPeriodSetKeys(parsePortalSqlExpression(filterSql, "where"))
+    : [];
+}
+
+/** #1370: `details.reason` for a period-set key the org doesn't have. */
+export const UNKNOWN_PERIOD_SET = "unknown_period_set";
+
+/** #1370: the refusal for set keys the org doesn't have, on save, worded
+ *  like the period functions' own (`periodSetError`). */
+export function unknownPeriodSetError(
+  keys: readonly string[],
+  known: readonly string[]
+): ApiError {
+  return new ApiError(
+    400,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    `unknown period set: ${keys.map((k) => `'${k}'`).join(", ")}. Known: ${[...new Set(known)].sort().join(", ")}`,
+    { reason: UNKNOWN_PERIOD_SET }
+  );
+}
+
+/**
+ * #1370: the period functions' refusal of a key the org doesn't have
+ * (22023, `unknown period set: 'x'. Known: …`), raised as the query runs,
+ * so it holds wherever SQL runs. Anything else returns null.
+ */
+export function periodSetError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  if (code !== "22023" || !message.startsWith("unknown period set: ")) {
+    return null;
+  }
+  return new ApiError(400, ApiCode.PORTAL_SQL_FORBIDDEN, message, {
+    reason: UNKNOWN_PERIOD_SET,
+  });
+}
+
+/** #1370: `details.reason` for a call whose arguments Postgres can't match. */
+export const WRONG_ARGUMENT_TYPES = "wrong_argument_types";
+
+/**
+ * #1370: Postgres's own refusal of a call's argument types, as the gate's
+ * refusals read. 42883 names the call (`function margin(text, integer) does
+ * not exist`), so a library function's message gives its signature; 42804
+ * from a polymorphic function (IF, SWITCH, MIN, MAX) names none. Anything
+ * else (an operator's 42883, another 42804) returns null and is left alone.
+ * Like the gate's, the message names no tool.
+ */
+export function functionTypeError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  const cast = "Cast an argument to the type it needs, e.g. amount::numeric.";
+  if (code === "42883") {
+    const match = /^function ([a-z_][a-z0-9_.]*)\((.*)\) does not exist/i.exec(
+      message
+    );
+    if (!match) return null;
+    const called = `${match[1]!.toLowerCase()}(${match[2]})`;
+    const bare = match[1]!.toLowerCase().split(".").pop()!;
+    const entry = LIBRARY_BY_PARSED_NAME.get(bare);
+    if (!entry) {
+      return new ApiError(
+        400,
+        ApiCode.PORTAL_SQL_FORBIDDEN,
+        `wrong argument types: ${called}. ${cast}`,
+        { reason: WRONG_ARGUMENT_TYPES, function: bare }
+      );
+    }
+    const signature = functionSignature(entry);
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `wrong argument types for ${entry.name}: ${called}; it takes ${signature}. ${cast}`,
+      { reason: WRONG_ARGUMENT_TYPES, function: entry.name, signature }
+    );
+  }
+  if (
+    code === "42804" &&
+    /arguments declared "any(element|compatible\w*)" are not all alike/i.test(
+      message
+    )
+  ) {
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `wrong argument types: a function's values (IF's results, SWITCH's cases, MIN's or MAX's values) must share one type. ${cast}`,
+      { reason: WRONG_ARGUMENT_TYPES }
+    );
+  }
+  return null;
+}
+
+/** #1370: `details.reason` for a value Postgres rejected while running. */
+export const DATA_ERROR = "data_error";
+/** #1370: `details.reason` for OVER on a function that takes none. */
+export const NOT_A_WINDOW_FUNCTION = "not_a_window_function";
+
+/**
+ * #1370: what each SQLSTATE class-22 code says. Postgres's own message can
+ * quote the offending value (`invalid input syntax for type numeric:
+ * "…"`), and a session view isn't a security barrier, so the planner may
+ * evaluate a caller's cheap condition on a row the view's filter excludes:
+ * the message could show a value the caller can't read. A fixed phrase
+ * per code says what went wrong and never a value.
+ */
+const DATA_ERROR_PHRASES: Readonly<Record<string, string>> = {
+  "22012": "division by zero",
+  "22003": "a number out of range",
+  "22008": "a date or time out of range",
+  "22007": "text that can't be read as a date or time",
+  "22P02": "text that can't be read as the type it's cast to",
+  "22018": "text that can't be read as the type it's cast to",
+  "22001": "text too long for its type",
+  "22023": "an argument outside the values its function accepts",
+};
+
+/**
+ * #1370: Postgres's run-time refusals of the query's own values and calls,
+ * which otherwise reached the agent as a bare "Failed query". SQLSTATE
+ * class 22 (division by zero, a date or number out of range, text a cast
+ * can't read) gets a fixed phrase for its code, never Postgres's message
+ * (see DATA_ERROR_PHRASES). 42809 "OVER specified, but irr is not a window
+ * function" says which function and, for a library function, its
+ * signature. Anything else returns null. Like the gate's, the messages
+ * name no tool.
+ */
+export function executionValueError(
+  code: string | undefined,
+  message: string
+): ApiError | null {
+  if (code?.startsWith("22")) {
+    const phrase =
+      DATA_ERROR_PHRASES[code] ?? "a value its calculation can't take";
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `the query failed on a value: ${phrase}. Guard the value (NULLIF(divisor, 0), a range check) or cast it.`,
+      { reason: DATA_ERROR, sqlstate: code }
+    );
+  }
+  const over =
+    code === "42809"
+      ? /^OVER specified, but ([a-z_][a-z0-9_]*) is not a window function/i.exec(
+          message
+        )
+      : null;
+  if (over) {
+    const bare = over[1]!.toLowerCase();
+    const entry = LIBRARY_BY_PARSED_NAME.get(bare);
+    const name = entry?.name ?? bare;
+    const signature = entry ? ` It takes ${functionSignature(entry)}.` : "";
+    return new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `${name} isn't a window or aggregate function, so it can't take OVER.${signature} Compute it per group with GROUP BY instead.`,
+      {
+        reason: NOT_A_WINDOW_FUNCTION,
+        function: name,
+        ...(entry ? { signature: functionSignature(entry) } : {}),
+      }
+    );
+  }
+  return null;
 }
 
 /** The synthetic relation a transform fragment is parsed against. */
@@ -674,9 +714,41 @@ export function parsePortalSqlExpression(
         `${WHERE_FRAGMENT_PREFIX}${fenceSql(fragment)})`;
   const parsed = parsePortalSql(wrapped);
   assertScalarOver(parsed, FRAGMENT_SOURCE);
-  assertFunctionsAllowed(parsed.functions);
+  assertFunctionCallsAllowed(parsed);
+  assertOneRowAtATime(parsed);
   if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
   return parsed;
+}
+
+/** #1370: `details.reason` for an aggregate or window function in a
+ *  fragment that is evaluated one row at a time. */
+export const ROW_SET_FUNCTION = "row_set_function";
+
+/**
+ * #1370: a fragment is evaluated on one row at a time (a transform reads its
+ * source a page at a time), so a function over many rows is refused. An
+ * aggregate would be rejected by Postgres anyway; a window function would
+ * run, but over one page, so a running value (EMA, a rolling average)
+ * restarts at every page boundary and is quietly wrong past the first. A
+ * dual-form function (IRR over an array) passes: over a row's array it's
+ * scalar, and over a column Postgres refuses it as an aggregate.
+ */
+function assertOneRowAtATime(parsed: ParsedPortalSql): void {
+  const call = parsed.calls.find(
+    (c) =>
+      c.windowed ||
+      c.aggregateSyntax ||
+      isAggregate(c.name.split(".").pop()!, c.argCount)
+  );
+  if (!call) return;
+  const name = call.name.split(".").pop()!;
+  throw new ApiError(
+    400,
+    ApiCode.PORTAL_SQL_FORBIDDEN,
+    `${name}() ${call.windowed ? "with OVER" : ""}`.trim() +
+      " computes over many rows, but this expression is evaluated on one row at a time. Compute it in a query instead.",
+    { reason: ROW_SET_FUNCTION, function: name }
+  );
 }
 
 type AstNode = Record<string, unknown>;

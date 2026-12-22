@@ -1135,6 +1135,69 @@
       "when": 1797876399793,
       "tag": "0161_exact-decimals-units",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797908000636,
+      "tag": "0162_platform-schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 163,
+      "version": "7",
+      "when": 1797908937682,
+      "tag": "0163_platform-financial",
+      "breakpoints": true
+    },
+    {
+      "idx": 164,
+      "version": "7",
+      "when": 1797910200784,
+      "tag": "0164_platform-aggregates",
+      "breakpoints": true
+    },
+    {
+      "idx": 165,
+      "version": "7",
+      "when": 1797912024828,
+      "tag": "0165_platform-ratio-float",
+      "breakpoints": true
+    },
+    {
+      "idx": 166,
+      "version": "7",
+      "when": 1797913260473,
+      "tag": "0166_platform-period-functions",
+      "breakpoints": true
+    },
+    {
+      "idx": 167,
+      "version": "7",
+      "when": 1797959439431,
+      "tag": "0167_retire-financial-pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 168,
+      "version": "7",
+      "when": 1797962319990,
+      "tag": "0168_platform-aggregates-at-volume",
+      "breakpoints": true
+    },
+    {
+      "idx": 169,
+      "version": "7",
+      "when": 1797970254007,
+      "tag": "0169_platform-amortization-scale",
+      "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1797972834729,
+      "tag": "0170_platform-round-overloads",
+      "breakpoints": true
     }
   ]
 }

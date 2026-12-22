@@ -158,8 +158,8 @@ describe("Toolpacks Router", () => {
       const res = await request(app).get("/api/toolpacks");
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      expect(res.body.payload.toolpacks).toHaveLength(13);
-      expect(res.body.payload.total).toBe(13);
+      expect(res.body.payload.toolpacks).toHaveLength(12);
+      expect(res.body.payload.total).toBe(12);
       const slugs = (res.body.payload.toolpacks as { slug: string }[]).map(
         (t) => t.slug
       );
@@ -167,7 +167,6 @@ describe("Toolpacks Router", () => {
         [
           "data_query",
           "entity_management",
-          "financial",
           "gis",
           "help",
           "member_management",
@@ -874,7 +873,7 @@ describe("Toolpacks Router", () => {
 
       const res = await request(app).get("/api/toolpacks");
       expect(res.status).toBe(200);
-      expect(res.body.payload.total).toBe(14); // 13 built-ins + 1 custom
+      expect(res.body.payload.total).toBe(13); // 12 built-ins + 1 custom
       const kinds = (res.body.payload.toolpacks as { kind: string }[]).map(
         (t) => t.kind
       );
@@ -1077,7 +1076,6 @@ describe("Toolpacks Router", () => {
             "data_query",
             "statistics",
             "regression",
-            "financial",
             "web_search",
             "entity_management",
           ],

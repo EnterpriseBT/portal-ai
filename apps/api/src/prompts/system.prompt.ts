@@ -1,4 +1,4 @@
-import type { OrgRole } from "@portalai/core/models";
+import type { OrgRole, SystemToolSlug } from "@portalai/core/models";
 import {
   BUILTIN_TOOLPACK_BY_SLUG,
   BuiltinToolpackSlugSchema,
@@ -199,6 +199,24 @@ interface PackPromptSection {
  * union — it belongs to neither pack and is deliberately absent from both
  * `markers` sets.
  */
+/**
+ * #1370: whether a companion system tool is built for this station: some tool
+ * in an effective pack declares it. The same rule `buildCompanions` applies,
+ * so the prompt never names a tool the session lacks.
+ */
+function companionAvailable(
+  ctx: StationContext,
+  slug: SystemToolSlug
+): boolean {
+  return ctx.effectiveToolPacks.some((packSlug) =>
+    isBuiltinToolpackSlug(packSlug)
+      ? BUILTIN_TOOLPACK_BY_SLUG[packSlug].tools.some((t) =>
+          t.capability.companions?.includes(slug)
+        )
+      : false
+  );
+}
+
 function sqlAuthoringAvailable(ctx: StationContext): boolean {
   return (
     ctx.effectiveToolPacks.includes("data_query") ||
@@ -305,7 +323,6 @@ export const PACK_ELSEWHERE: Record<BuiltinToolpackSlug, string> = {
   gis: "maps and geocoding",
   statistics: "statistical tests",
   regression: "regressions and forecasts",
-  financial: "financial metrics",
   web_search: "looking things up on the web",
   entity_management: "creating and changing entities and their records",
   rbac_management:
@@ -428,7 +445,7 @@ export const PACK_PROMPT_SECTIONS: Record<
     },
   },
 
-  // These four carry no guidance block today: their tools are
+  // These three carry no guidance block today: their tools are
   // self-describing and the shared SQL guidance covers the analytical
   // idioms. They still declare a capability phrase, because the phrase is
   // itself a claim the agent must not make without the pack.
@@ -447,15 +464,6 @@ export const PACK_PROMPT_SECTIONS: Record<
     blocks: [],
     interpretiveTools: [],
     markers: ["fit regressions and forecasts"],
-    render: () => [],
-  },
-
-  financial: {
-    capability: "compute financial metrics",
-    requestShapes: ["a financial calculation"],
-    blocks: [],
-    interpretiveTools: [],
-    markers: ["compute financial metrics"],
     render: () => [],
   },
 
@@ -1299,6 +1307,13 @@ export function buildSystemPrompt(
       "This is PostgreSQL-compatible SQL. Use double-quoted identifiers " +
         '(`"name"`), not brackets.'
     );
+    // #1370: sql_query lists the platform's functions by name only.
+    if (companionAvailable(stationContext, "function_lookup")) {
+      stable.push(
+        "For a function you haven't used, call `function_lookup` for its " +
+          "arguments before writing the SQL."
+      );
+    }
     stable.push("");
     // #1232 smoke walk: the agent built `c_enum` from a column definition's
     // key and the query failed. A column's SQL name is only ever read.
@@ -1340,6 +1355,23 @@ export function buildSystemPrompt(
         "rolling or period-over-period returns) → `date_trunc()` plus window " +
         "functions: `avg() OVER (… ROWS BETWEEN …)`, `lag()`, `max() OVER " +
         "(ORDER BY …)`, `regr_slope(y, x)`."
+    );
+    // #1370: the retired Financial pack's dataset tools, as SQL.
+    stable.push(
+      "- VaR / CVaR → `PERCENTILE(array_agg(ret), 1 - confidence)` for VaR, then " +
+        "`avg(ret)` over the returns at or below it for CVaR."
+    );
+    stable.push(
+      "- Portfolio metrics → CAGR as `power(last / first, 365.0 / days) - 1`; " +
+        "max drawdown from `max(value) OVER (ORDER BY date)`; Sortino from " +
+        "`stddev_samp` of the negative returns; beta and alpha as " +
+        "`regr_slope(ret, bench)` and `regr_intercept(ret, bench)`."
+    );
+    stable.push(
+      "- Indicators → SMA, Bollinger bands, ROC, Donchian, VWAP, OBV and " +
+        "Williams %R as `avg`/`stddev_samp`/`lag`/`min`/`max`/`sum` OVER " +
+        "(ORDER BY date ROWS BETWEEN n - 1 PRECEDING AND CURRENT ROW); EMA, " +
+        "RSI and MACD through `EMA(value, alpha) OVER (ORDER BY date)`."
     );
     stable.push("");
     // #316: PostGIS is available. `geometry`-typed columns are real,

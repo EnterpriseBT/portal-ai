@@ -84,7 +84,8 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
       .string()
       .describe(
         "Projection of ONLY the derived columns, each `<expr> AS <alias>` " +
-          "(bare columns are rejected). Leave out `keyField`: it is written " +
+          "(bare columns are rejected), over one row: no aggregate or OVER " +
+          "(compute those with a query). Leave out `keyField`: it is written " +
           "to the target's `source_id` automatically. E.g. " +
           '`("c_min_km" + "c_max_km") / 2.0 AS avg_km`.'
       ),

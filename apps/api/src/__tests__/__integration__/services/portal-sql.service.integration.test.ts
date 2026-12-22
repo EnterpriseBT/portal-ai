@@ -891,6 +891,35 @@ describe("PortalSqlService integration tests", () => {
         .set({ timezone })
         .where(sql`${schema.organizations.id} = ${orgId}`);
 
+    it("calls platform functions by bare name (#1370)", async () => {
+      await seedContacts(2);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT dscr(c_age, 10) AS d, if(c_age > 20, 'older', 'younger') AS i, min(c_age, 20.5) AS m FROM contacts ORDER BY c_age`,
+        stationId,
+        organizationId: orgId,
+      });
+      const rows = ("rows" in res ? res.rows : []) as Array<
+        Record<string, unknown>
+      >;
+      expect(rows.map((r) => Number(r.d))).toEqual([2, 2.1]);
+      expect(rows.map((r) => r.i)).toEqual(["younger", "older"]);
+      expect(rows.map((r) => Number(r.m))).toEqual([20, 20.5]);
+    });
+
+    it("computes financial functions over array literals (#1370)", async () => {
+      await seedContacts(1);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT npv(0.1, ARRAY[-10000, 3000, 4200, 6800]) AS n, pmt(c_age / 1000.0, 12, 1000) AS p FROM contacts`,
+        stationId,
+        organizationId: orgId,
+      });
+      const row = ("rows" in res ? res.rows[0] : {}) as Record<string, unknown>;
+      expect(Number(row.n)).toBeCloseTo(1188.4434123352207, 9);
+      expect(Number(row.p)).toBeLessThan(0);
+    });
+
     it("runs in the organization's time zone (#1407)", async () => {
       await setOrgZone("Pacific/Kiritimati");
       const clock = await sessionOffsetSeconds();
@@ -2420,6 +2449,7 @@ describe("PortalSqlService integration tests", () => {
             await openSqlSession(tx, build, {
               statementTimeoutMs: 5000,
               timeZone: null,
+              organizationId: orgId,
             });
             await tx.execute(sql.raw(q));
             throw READ;

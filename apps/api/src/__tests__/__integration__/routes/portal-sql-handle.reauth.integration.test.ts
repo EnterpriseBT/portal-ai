@@ -314,30 +314,6 @@ describe("GET /api/portal-sql/handle/:id re-authorizes (#1038)", () => {
     expect(res.body.code).toBe(ApiCode.READ_HANDLE_EXPIRED);
   });
 
-  it("closes a transform handle once its source's view is revoked", async () => {
-    const source = await memberHandle(
-      "SELECT _record_id, c_email AS d, c_age AS v FROM contacts ORDER BY c_email"
-    );
-    const { envelope } = await PortalSqlHandleService.produceFromTransform({
-      transform: {
-        kind: "technical_indicator",
-        sourceHandle: source,
-        dateColumn: "d",
-        valueColumn: "v",
-        indicator: "SMA",
-        params: { period: 1 },
-      },
-      stationId,
-      organizationId: fx.orgId,
-      userId: definerId,
-    });
-
-    await revokeMemberViewGrant();
-
-    const res = await read(envelope.queryHandle).expect(404);
-    expect(res.body.code).toBe(ApiCode.READ_HANDLE_EXPIRED);
-  });
-
   // #1038 review: one passed check covers the reader's further pages for
   // HANDLE_READ_DECISION_TTL_MS (30s), so a large chart doesn't EXPLAIN per
   // page. A revocation reaches an open handle within that window, not at once.

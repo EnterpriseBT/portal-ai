@@ -20,9 +20,9 @@ import { JobTypeEnum, LockTargetKindSchema } from "./job.model.js";
  * at registration (child I), not by this base schema.
  *
  * `pure` here means the discovery sense: the tool touches no backend at
- * all — it computes only over the records/params handed to it (the 8
- * pure-math financial tools, and the streaming/bounded escape-hatch
- * compute tools whose rows the runtime resolves and feeds in). A tool that
+ * all — it computes only over the records/params handed to it (the
+ * streaming/bounded escape-hatch compute tools whose rows the runtime
+ * resolves and feeds in). A tool that
  * pushes its reduction to the engine (`engine-pushdown`) is therefore NOT
  * pure — pushdown is a read.
  */
@@ -138,6 +138,18 @@ export type Production = z.infer<typeof ProductionSchema>;
 
 // ── Capability ──────────────────────────────────────────────────────
 
+/**
+ * #1370: the system tools: built by the platform, in no toolpack. Each is
+ * either always available or a companion another tool declares.
+ */
+export const SystemToolSlugSchema = z.enum([
+  "current_time",
+  "period_lookup",
+  "station_context",
+  "function_lookup",
+]);
+export type SystemToolSlug = z.infer<typeof SystemToolSlugSchema>;
+
 export const ToolCapabilitySchema = z
   .object({
     /** Touches no backend — computes only over handed-in records/params. */
@@ -159,8 +171,22 @@ export const ToolCapabilitySchema = z
     /** Always attached regardless of station config (replaces
      *  `SYSTEM_TOOL_PACKS`). */
     alwaysAvailable: z.boolean(),
+    /** #1370: system tools this tool needs alongside it, built whenever it
+     *  is. A tool that names another tool to the agent (in its description,
+     *  schema or refusals) declares it here unless that tool is always
+     *  available; `tool-companions.guard.test.ts` holds that. */
+    companions: z.array(SystemToolSlugSchema).optional(),
   })
   .superRefine((cap, ctx) => {
+    if (
+      cap.companions &&
+      new Set(cap.companions).size !== cap.companions.length
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: "companions are listed once each",
+      });
+    }
     // pure ⇒ no backend interaction of any kind.
     if (cap.pure) {
       if (
@@ -304,6 +330,9 @@ export function customToolCapabilityError(
   }
   if (cap.alwaysAvailable) {
     return "custom tools cannot be always-available";
+  }
+  if (cap.companions !== undefined) {
+    return "custom tools cannot declare companions";
   }
   if (
     cap.computeShape !== "map" &&

@@ -385,4 +385,84 @@ describe("sql_query units (#1349)", () => {
       { name: "c_desks", type: "numeric", unit: "desks", scale: 0 },
     ]);
   });
+
+  // #1370: a library function's result carries the unit its rule gives.
+  describe("function results (#1370)", () => {
+    const units = async (sqlText: string) =>
+      (await run(sqlText)).columnMeta?.map((c) => [c.name, c.unit, c.currency]);
+
+    it("PMT is in its amount's unit, and its rate and term add none", async () => {
+      expect(
+        await units(
+          "SELECT pmt(0.05 / 12, 360, c_fee) AS payment, round(c_fee, 0) AS fee FROM leases_view"
+        )
+      ).toEqual([
+        ["payment", "EUR", "EUR"],
+        ["fee", "EUR", "EUR"],
+      ]);
+    });
+
+    it("PER_UNIT is its amount's unit over its units'", async () => {
+      expect(
+        await units(
+          "SELECT per_unit(c_fee, c_area) AS fee_per_area, per_unit(c_fee, c_desks) AS fee_per_desk, per_unit(c_area, c_desks) AS area_per_desk FROM leases_view"
+        )
+      ).toEqual([
+        ["fee_per_area", "EUR / sq ft", "EUR"],
+        ["fee_per_desk", "EUR / desks", "EUR"],
+        ["area_per_desk", "sq ft / desks", null],
+      ]);
+    });
+
+    it("a rate of a rate, or a currency over a currency, has no unit", async () => {
+      expect(
+        await units(
+          "SELECT per_unit(c_rent, c_area) AS a, per_unit(c_fee, c_fee) AS b FROM leases_view"
+        )
+      ).toEqual([
+        ["a", null, null],
+        ["b", null, null],
+      ]);
+    });
+
+    it("a ratio is unitless, and a nested call follows its rules", async () => {
+      expect(
+        await units(
+          "SELECT margin(max(c_fee), min(c_fee)) AS m, dscr(sum(c_fee), sum(c_fee)) AS d, round(pmt(0.01, 12, max(c_fee)), 2) AS p, max(c_fee) AS top FROM leases_view GROUP BY c_name"
+        )
+      ).toEqual([
+        ["m", null, null],
+        ["d", null, null],
+        ["p", "EUR", "EUR"],
+        ["top", "EUR", "EUR"],
+      ]);
+    });
+
+    it("reads a qualified column through its alias, in a join", async () => {
+      expect(
+        await units(
+          "SELECT round(a.c_fee) AS f, b.c_area FROM leases_view a JOIN leases_view b ON b.c_name = a.c_name"
+        )
+      ).toEqual([
+        ["f", "EUR", "EUR"],
+        ["c_area", "sq ft", null],
+      ]);
+    });
+
+    it("leaves an ambiguous or unseen column without a unit", async () => {
+      expect(
+        await units(
+          "SELECT round(x) AS r FROM (SELECT c_fee AS x FROM leases_view) s"
+        )
+      ).toEqual([["r", null, null]]);
+    });
+
+    it("leaves a SELECT * untouched", async () => {
+      const res = await run("SELECT * FROM leases_view LIMIT 1");
+      expect(res.columnMeta?.find((c) => c.name === "c_fee")).toMatchObject({
+        unit: "EUR",
+        scale: 2,
+      });
+    });
+  });
 });

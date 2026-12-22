@@ -18,14 +18,16 @@ import { db } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
 import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
+import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
 import {
   assertConjunction,
-  assertFunctionsAllowed,
+  assertFunctionCallsAllowed,
   assertScalarOver,
   fenceSql,
   isColumnComparison,
   isColumnEquality,
   parsePortalSql,
+  parsePortalSqlExpression,
   assertFramingAliasesOnce,
 } from "./portal-sql-parse.util.js";
 
@@ -41,7 +43,7 @@ import {
 function assertTransformSql(selectSql: string, sourceTableName: string): void {
   const parsed = parsePortalSql(selectSql);
   assertScalarOver(parsed, sourceTableName);
-  assertFunctionsAllowed(parsed.functions);
+  assertFunctionCallsAllowed(parsed);
 }
 
 /**
@@ -193,6 +195,8 @@ export class BulkTransformService {
       wideTableRepo.tableName(sourceConnectorEntityId)
     );
     const orgLit = `'${organizationId.replace(/'/g, "''")}'`;
+    // #1370: the same fragment rules runBatch applies.
+    parsePortalSqlExpression(expression, "target");
     const selectText =
       `SELECT ${fenceSql(expression)} FROM ${sourceTable} ` +
       `WHERE "organization_id" = ${orgLit} LIMIT 1`;
@@ -200,7 +204,9 @@ export class BulkTransformService {
       selectText,
       wideTableRepo.tableName(sourceConnectorEntityId)
     );
-    await db.execute(sql.raw(`EXPLAIN ${selectText}`));
+    // #1370: the platform scope, so the expression resolves functions as
+    // sql_query does.
+    await executeWithPlatformScope(organizationId, `EXPLAIN ${selectText}`);
   }
 
   /**
@@ -247,7 +253,7 @@ export class BulkTransformService {
       `SELECT COUNT(*)::bigint AS count FROM ${tableName} ` +
       sourceWhere(scope);
     assertSourceSql(countSql, scope);
-    const result = await db.execute(sql.raw(countSql));
+    const result = await executeWithPlatformScope(organizationId, countSql);
     const rows = result as unknown as Array<{ count: string | number }>;
     return Number(rows[0]?.count ?? 0);
   }
@@ -288,6 +294,10 @@ export class BulkTransformService {
     // The pre-flight EXPLAIN already validated each segment as a legal
     // PG expression with a usable alias; here we just splice.
     const projection = opts.expression.trim();
+    // #1370: the tool's one-row-at-a-time rule, again at run time, so a job
+    // queued before it (or by another path) can't run a window or aggregate
+    // page by page and write values that restart at every page.
+    if (projection.length > 0) parsePortalSqlExpression(projection, "target");
     const projectionClause =
       projection.length > 0 ? `, ${fenceSql(projection)}` : "";
 
@@ -315,7 +325,10 @@ export class BulkTransformService {
     );
     // #671: each framing column exactly once, so the projection can't shadow one.
     assertFramingAliasesOnce(parsePortalSql(selectSql));
-    const result = await db.execute(sql.raw(selectSql));
+    const result = await executeWithPlatformScope(
+      opts.organizationId,
+      selectSql
+    );
     const rows = Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];
@@ -338,7 +351,10 @@ export class BulkTransformService {
   ): Promise<Array<Record<string, unknown>>> {
     // #671: the same filtered, checked source page `runBatch` uses.
     const selectSql = sourcePageSql(opts);
-    const result = await db.execute(sql.raw(selectSql));
+    const result = await executeWithPlatformScope(
+      opts.organizationId,
+      selectSql
+    );
     return Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];

@@ -51,10 +51,6 @@ import {
   viewKey,
   type HandleView,
 } from "./portal-sql-view.util.js";
-import {
-  applyTransformFold,
-  type TransformDescriptor,
-} from "./transform-fold.js";
 import { fenceSql, STALE_REFERENCE } from "./portal-sql-validation.util.js";
 import {
   capSamplePeek,
@@ -125,11 +121,6 @@ export interface StoredHandleMeta extends QueryHandleEnvelope {
   /** #640: set when the handle delivers a pin's data. `_userId` is then the
    *  pin's definer, and reads are authorized by pin read, not by `_userId`. */
   _portalResultId?: string;
-  /** #159: a derived "transform handle" — instead of a `sql` to re-run, its
-   *  rows are a deterministic fold over `sourceHandle`. The cursor tier
-   *  re-folds the source (via `applyTransformFold`) past the snapshot, the
-   *  same way a query handle re-runs its `sql`. Absent for plain handles. */
-  _transform?: TransformDescriptor;
   /** #1267: the total order the rows were staged in, for continuing past
    *  the saved copy. `null`: the query's order can't be continued. Absent on
    *  handles staged without a query, or before #1267. */
@@ -383,7 +374,6 @@ export class PortalSqlHandleService {
       opts.stationId,
       opts.organizationId,
       opts.userId,
-      undefined,
       opts.portalResultId,
       (result as { appliedOrder?: HandleOrder | null }).appliedOrder ?? null,
       {
@@ -406,7 +396,7 @@ export class PortalSqlHandleService {
 
   /**
    * #1305: stage a parent's saved copy searched and sorted, for a parent with
-   * no query to re-run (rows a custom tool staged, or a transform). At most
+   * no query to re-run (rows a custom tool staged). At most
    * `HANDLE_ROW_CAP` rows are read; the derived handle holds what matched and
    * says the search covered only the saved copy when the parent was cut.
    */
@@ -455,7 +445,6 @@ export class PortalSqlHandleService {
       parent._stationId,
       parent._organizationId,
       parent._userId,
-      undefined,
       parent._portalResultId,
       null,
       {
@@ -528,48 +517,11 @@ export class PortalSqlHandleService {
   }
 
   /**
-   * Stage a **transform handle** (#159): a handle whose rows are a
-   * deterministic fold over a source handle, not a materialized set. Used by
-   * per-row map tools (`technical_indicator`) whose O(N) output can't be
-   * returned inline and can't fold to a scalar.
-   *
-   * Symmetric with `produce`: one ordered pass over the source stages the
-   * first ≤ `HANDLE_ROW_CAP` output rows as the snapshot and counts
-   * the full output for the envelope. Past the snapshot the cursor tier
-   * (`streamHandle`) re-folds the source — so the full series is preserved
-   * with **bounded memory** (the fold holds O(period) state; we never
-   * accumulate beyond the cap). Live only while the source handle is (shared
-   * TTL): a >cap re-fold needs the source still re-executable.
-   */
-  static async produceFromTransform(opts: {
-    transform: TransformDescriptor;
-    stationId: string;
-    organizationId: string;
-    /** #599: the user the re-fold's source `sql` re-executes as. */
-    userId: string;
-  }): Promise<{ envelope: QueryHandleEnvelope }> {
-    const { transform } = opts;
-    const sourceStream = this.streamHandle(
-      transform.sourceHandle,
-      transform.dateColumn
-    );
-    const folded = applyTransformFold(transform, sourceStream);
-    return this.stageFromStream(`qh-${randomUUID()}`, folded, {
-      stationId: opts.stationId,
-      organizationId: opts.organizationId,
-      userId: opts.userId,
-      transform,
-    });
-  }
-
-  /**
    * Generic one-shot compute→handle (#161): stage a handle from an async row
    * stream the caller produces, without holding the whole result in memory
    * before staging — the streaming-in counterpart to `produceFromRows`.
-   * `sql: null` and **no** `_transform` descriptor, so it's snapshot-only
-   * (capped at `HANDLE_ROW_CAP`, not re-executable). A *re-foldable* output —
-   * a pure function of a source handle — should use `produceFromTransform`
-   * instead (unbounded via re-fold); `result-sink.ts` picks between them.
+   * `sql: null`, so it's snapshot-only (capped at `HANDLE_ROW_CAP`, not
+   * re-executable).
    */
   static async produceFromStream(opts: {
     rows: AsyncIterable<Record<string, unknown>[]>;
@@ -591,9 +543,7 @@ export class PortalSqlHandleService {
   /**
    * Drain an async row stream, staging the first ≤ `HANDLE_ROW_CAP` rows as
    * the snapshot (+ SSE) and counting the rest without holding them — bounded
-   * memory. Shared by `produceFromStream` (one-shot, `sql: null`) and
-   * `produceFromTransform` (carries a re-foldable `_transform` so the cursor
-   * tier recovers the full set past the snapshot).
+   * memory, for `produceFromStream` (one-shot, `sql: null`).
    */
   private static async stageFromStream(
     handleId: string,
@@ -603,7 +553,6 @@ export class PortalSqlHandleService {
       organizationId: string;
       userId?: string;
       schema?: Array<{ name: string; type: string }>;
-      transform?: TransformDescriptor;
     }
   ): Promise<{ envelope: QueryHandleEnvelope }> {
     const head: Array<Record<string, unknown>> = [];
@@ -630,8 +579,7 @@ export class PortalSqlHandleService {
       rowCount: total,
       schema,
       // Snapshot is partial when the full stream exceeds the cap; for a
-      // transform handle the rest is recoverable via the cursor re-fold (same
-      // posture as `produce`), for a one-shot stream the snapshot IS the cap.
+      // one-shot stream the snapshot IS the cap.
       truncated: head.length < total,
       samplePeek: capSamplePeek(head.slice(0, SAMPLE_PEEK_SIZE)),
       sql: null,
@@ -643,8 +591,7 @@ export class PortalSqlHandleService {
       envelope,
       ctx.stationId,
       ctx.organizationId,
-      ctx.userId,
-      ctx.transform
+      ctx.userId
     );
   }
 
@@ -663,7 +610,6 @@ export class PortalSqlHandleService {
     stationId: string | null,
     organizationId: string,
     userId?: string,
-    transform?: TransformDescriptor,
     portalResultId?: string,
     order?: HandleOrder | null,
     derived?: Pick<StoredHandleMeta, "_viewOf" | "_viewScope" | "_columns"> &
@@ -676,7 +622,6 @@ export class PortalSqlHandleService {
       _stationId: stationId,
       _organizationId: organizationId,
       ...(userId ? { _userId: userId } : {}),
-      ...(transform ? { _transform: transform } : {}),
       ...(portalResultId ? { _portalResultId: portalResultId } : {}),
       ...(order !== undefined ? { _order: order } : {}),
       ...(derived ?? {}),
@@ -769,12 +714,7 @@ export class PortalSqlHandleService {
    *  cut at the cap, its query can re-run, and it was staged in a total
    *  order. */
   static isContinuable(meta: StoredHandleMeta): boolean {
-    return (
-      meta.truncated &&
-      meta.sql !== null &&
-      meta._transform === undefined &&
-      meta._order != null
-    );
+    return meta.truncated && meta.sql !== null && meta._order != null;
   }
 
   /** Whether serving this page re-runs the handle's query (#1267): a cursor
@@ -1026,7 +966,7 @@ export class PortalSqlHandleService {
     const build = (async () => {
       await hooks.beforeBuild?.();
       const { envelope } =
-        parent.sql !== null && parent._transform === undefined
+        parent.sql !== null
           ? await this.produce({
               stationId: parent._stationId,
               organizationId: parent._organizationId,
@@ -1093,7 +1033,18 @@ export class PortalSqlHandleService {
         HANDLE_EXPIRED_MESSAGE
       );
     }
-    return JSON.parse(raw) as StoredHandleMeta;
+    const meta = JSON.parse(raw) as StoredHandleMeta & { _transform?: unknown };
+    // #1370: a transform handle staged before the indicator tool was retired
+    // has no query to re-authorize (its rows came from `_transform`'s source
+    // handle), so it reads as expired rather than as staged rows.
+    if (meta._transform !== undefined) {
+      throw new ApiError(
+        404,
+        ApiCode.READ_HANDLE_EXPIRED,
+        HANDLE_EXPIRED_MESSAGE
+      );
+    }
+    return meta;
   }
 
   /**
@@ -1103,9 +1054,8 @@ export class PortalSqlHandleService {
    * the same 404 as an expired handle. Without this, a handle stayed readable
    * for its whole TTL after access ended.
    *
-   * A transform handle is checked through the query at the root of its
-   * source chain (a source that has expired is also a 404). A staged-rows
-   * handle has no query to check and keeps its owner check alone.
+   * A staged-rows handle has no query to check and keeps its owner check
+   * alone.
    */
   static async authorizeCallerRead(
     meta: StoredHandleMeta,
@@ -1122,7 +1072,7 @@ export class PortalSqlHandleService {
     const coveredUntil = handleReadDecisions.get(key);
     if (coveredUntil != null && coveredUntil > now) return;
 
-    const sql = await this.rootSql(meta);
+    const sql = meta.sql;
     if (sql == null) return;
     const explain =
       deps.explainSqlQuery ??
@@ -1180,20 +1130,6 @@ export class PortalSqlHandleService {
     await this.authorizeCallerRead(meta, caller, deps);
   }
 
-  /** The query a handle's rows come from: its own, or its transform
-   *  source's, followed to the root. Null for a staged-rows handle. */
-  private static async rootSql(meta: StoredHandleMeta): Promise<string | null> {
-    let current = meta;
-    // A transform chain is one or two deep in practice; the bound only
-    // guards against a malformed meta naming itself.
-    for (let depth = 0; depth < 8; depth++) {
-      if (current.sql) return current.sql;
-      if (!current._transform) return null;
-      current = await this.getMeta(current._transform.sourceHandle);
-    }
-    return null;
-  }
-
   /**
    * Forward-only stream of the handle's full result in `(orderBy, id)`
    * order — the #129 cursor tier. The streaming tool declares `orderBy`
@@ -1248,18 +1184,6 @@ export class PortalSqlHandleService {
       for (let i = 0; i < all.length; i += BATCH_SIZE) {
         yield all.slice(i, i + BATCH_SIZE);
       }
-      return;
-    }
-
-    // Unbounded transform handle (#159): re-fold the source. The output is
-    // ordered by the transform's date column by construction, so it needs no
-    // keyset/tiebreaker of its own — the source's cursor drives the order.
-    if (meta._transform) {
-      const source = this.streamHandle(
-        meta._transform.sourceHandle,
-        meta._transform.dateColumn
-      );
-      yield* applyTransformFold(meta._transform, source);
       return;
     }
 

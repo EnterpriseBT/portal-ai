@@ -22,6 +22,8 @@ const SURFACE_LABEL: Record<
   faq: "FAQ",
   glossary: "Glossary",
   troubleshooting: "Troubleshooting",
+  // #1370: its body's first line is the signature.
+  function: "Function",
 };
 
 /**

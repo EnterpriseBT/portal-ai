@@ -56,6 +56,34 @@ const noMatch: HelpBlockContent = {
 };
 
 describe("HelpBlockUI (#1049)", () => {
+  it("shows a function entry under a Function chip, its signature first (#1370)", () => {
+    const body =
+      "PMT(rate, nper, pv, [fv], [type])\nThe payment per period on a loan.";
+    render(
+      <HelpBlockUI
+        content={{
+          ...content,
+          entries: [
+            {
+              surface: "function",
+              slug: "pmt",
+              title: "PMT",
+              url: "/help?tab=functions#function-entry-pmt",
+              body,
+            },
+          ],
+        }}
+        linkComponent={Anchor}
+      />
+    );
+    const entry = screen.getByTestId("help-block-entry-function-pmt");
+    expect(within(entry).getByText("Function")).toBeInTheDocument();
+    expect(within(entry).getByTestId("help-block-body").textContent).toBe(body);
+    expect(
+      screen.getByRole("link", { name: "Open “PMT” in Help" })
+    ).toHaveAttribute("href", "/help?tab=functions#function-entry-pmt");
+  });
+
   it("quotes each entry's body exactly, under its title and surface", () => {
     render(<HelpBlockUI content={content} linkComponent={Anchor} />);
     const entry = screen.getByTestId(

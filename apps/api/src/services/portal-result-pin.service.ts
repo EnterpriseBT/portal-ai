@@ -110,9 +110,8 @@ export class PortalResultPinService {
     const source = (blockContent ?? {}) as Record<string, unknown>;
     const pipeline = await this.derivePipeline(source, scope, deps);
     if (!pipeline) throw notReexecutable();
-    // #1038: a transform pipeline (technical_indicator) re-runs into a
-    // transform handle, which can't be pin-owned, so its readers couldn't
-    // page it. Refused here rather than on every view.
+    // #1370: a transform pipeline came only from the retired
+    // `technical_indicator` tool and can't be re-run, so it can't be pinned.
     if (pipeline.transform != null) throw notReexecutable();
 
     // #1248: the views the SQL names, as the pinning user reads them. Best

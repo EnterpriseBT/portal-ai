@@ -48,17 +48,17 @@ const PACKS: Toolpack[] = [
     ],
   },
   {
-    id: "builtin:financial",
+    id: "builtin:regression",
     kind: "builtin",
     capabilities: { read: true, write: false, delete: false },
-    slug: "financial",
-    name: "Financial",
-    description: "TVM, NPV, IRR.",
-    iconSlug: "AccountBalance",
+    slug: "regression",
+    name: "Regression",
+    description: "Linear and logistic models.",
+    iconSlug: "TrendingUp",
     tools: [
       {
-        name: "tvm",
-        description: "Time-value of money.",
+        name: "regression",
+        description: "Fit a linear model.",
         parameterSchema: { type: "object", properties: {} },
       },
     ],
@@ -88,7 +88,7 @@ describe("ToolpacksUI", () => {
     renderUI();
     expect(screen.getByText("Data Query")).toBeInTheDocument();
     expect(screen.getByText("Statistics")).toBeInTheDocument();
-    expect(screen.getByText("Financial")).toBeInTheDocument();
+    expect(screen.getByText("Regression")).toBeInTheDocument();
   });
 
   // Case 50
@@ -98,7 +98,7 @@ describe("ToolpacksUI", () => {
     fireEvent.change(input, { target: { value: "stat" } });
     expect(screen.getByText("Statistics")).toBeInTheDocument();
     expect(screen.queryByText("Data Query")).not.toBeInTheDocument();
-    expect(screen.queryByText("Financial")).not.toBeInTheDocument();
+    expect(screen.queryByText("Regression")).not.toBeInTheDocument();
   });
 
   // Case 51
@@ -445,7 +445,7 @@ describe("ToolpacksUI", () => {
         entitledBuiltinSlugs: new Set(["data_query"]),
       });
 
-      // `statistics` and `financial` are outside the set; `data_query` is in.
+      // `statistics` and `regression` are outside the set; `data_query` is in.
       expect(screen.getAllByText("Inactive on your plan")).toHaveLength(2);
     });
 
@@ -455,7 +455,7 @@ describe("ToolpacksUI", () => {
         entitledBuiltinSlugs: new Set([
           "data_query",
           "statistics",
-          "financial",
+          "regression",
         ]),
       });
 

@@ -39,7 +39,13 @@ import {
   userPrincipal,
   stationScope,
 } from "./portal-sql.service.js";
-import type { CostHint, OrgRole } from "@portalai/core/models";
+import {
+  SystemToolSlugSchema,
+  type CostHint,
+  type OrgRole,
+  type SystemToolSlug,
+  type ToolCapability,
+} from "@portalai/core/models";
 
 // Tool classes
 import { SqlQueryTool } from "../tools/sql-query.tool.js";
@@ -61,17 +67,6 @@ import { HypothesisTestTool } from "../tools/hypothesis-test.tool.js";
 import { RegressionTool } from "../tools/regression.tool.js";
 import { LogisticRegressionTool } from "../tools/logistic-regression.tool.js";
 import { ForecastTool } from "../tools/forecast.tool.js";
-import { TechnicalIndicatorTool } from "../tools/technical-indicator.tool.js";
-import { NpvTool } from "../tools/npv.tool.js";
-import { IrrTool } from "../tools/irr.tool.js";
-import { TvmTool } from "../tools/tvm.tool.js";
-import { XnpvTool } from "../tools/xnpv.tool.js";
-import { XirrTool } from "../tools/xirr.tool.js";
-import { DepreciationTool } from "../tools/depreciation.tool.js";
-import { VarCvarTool } from "../tools/var-cvar.tool.js";
-import { PortfolioMetricsTool } from "../tools/portfolio-metrics.tool.js";
-import { BondMathTool } from "../tools/bond-math.tool.js";
-import { AmortizeTool } from "../tools/amortize.tool.js";
 import { WebSearchTool } from "../tools/web-search.tool.js";
 import { WebhookTool } from "../tools/webhook.tool.js";
 import { EntityRecordCreateTool } from "../tools/entity-record-create.tool.js";
@@ -85,6 +80,7 @@ import { FieldMappingUpdateTool } from "../tools/field-mapping-update.tool.js";
 import { FieldMappingDeleteTool } from "../tools/field-mapping-delete.tool.js";
 import { CurrentTimeTool } from "../tools/current-time.tool.js";
 import { PeriodLookupTool } from "../tools/period-lookup.tool.js";
+import { FunctionLookupTool } from "../tools/function-lookup.tool.js";
 import { TransformEntityRecordsTool } from "../tools/transform-entity-records.tool.js";
 import {
   PolicyListTool,
@@ -240,10 +236,63 @@ export interface WebhookImplementation {
 // Service
 // ---------------------------------------------------------------------------
 
+/** What a system tool's builder gets: the session's scope. */
+export interface SystemToolContext {
+  stationId: string;
+  organizationId: string;
+  userId: string;
+  viewerTimeZone?: string;
+}
+
+/**
+ * #1370: every system tool's builder, keyed by slug. Exhaustive, so a new
+ * system tool without a builder fails type-check. The always-available ones
+ * are built for every session; the rest only as a declared companion
+ * (`buildCompanions`). Nothing else builds a system tool.
+ */
+export const SYSTEM_TOOL_BUILDERS: Record<
+  SystemToolSlug,
+  (ctx: SystemToolContext) => Tool
+> = {
+  current_time: (ctx) =>
+    new CurrentTimeTool().build(ctx.organizationId, {
+      viewerTimeZone: ctx.viewerTimeZone,
+    }),
+  // #1350: the org's named periods ("Q2", "FY2027", "Sprint 14").
+  period_lookup: (ctx) => new PeriodLookupTool().build(ctx.organizationId),
+  station_context: (ctx) =>
+    new StationContextTool().build(
+      ctx.stationId,
+      ctx.organizationId,
+      ctx.userId
+    ),
+  function_lookup: () => new FunctionLookupTool().build(),
+};
+
+/**
+ * #1370: builds each companion the built tools declare, once. Explicit
+ * composition: a tool that tells the agent to call another declares it in its
+ * capability's `companions`, and the companion comes with it; a station
+ * without such a tool doesn't get it. Runs after every pack and custom tool is
+ * built and the write gate has dropped what it drops.
+ */
+export function buildCompanions(
+  tools: Record<string, Tool>,
+  capabilities: Readonly<Record<string, ToolCapability>>,
+  ctx: SystemToolContext
+): void {
+  for (const name of Object.keys(tools)) {
+    for (const slug of capabilities[name]?.companions ?? []) {
+      tools[slug] ??= SYSTEM_TOOL_BUILDERS[slug](ctx);
+    }
+  }
+}
+
 /** All built-in tool names — used to detect webhook name conflicts. */
 export const BUILTIN_TOOL_NAMES = new Set<string>([
   "current_time",
   "period_lookup",
+  "function_lookup",
   "station_context",
   "platform_help",
   "sql_query",
@@ -259,17 +308,6 @@ export const BUILTIN_TOOL_NAMES = new Set<string>([
   "regression",
   "logistic_regression",
   "forecast",
-  "technical_indicator",
-  "npv",
-  "irr",
-  "tvm",
-  "xnpv",
-  "xirr",
-  "depreciation",
-  "var_cvar",
-  "portfolio_metrics",
-  "bond_math",
-  "amortize",
   "web_search",
   "entity_record_create",
   "entity_record_update",
@@ -638,21 +676,19 @@ export class ToolService {
     //     expressions ("today", "next week") against the org's timezone.
     //   - `station_context` — on-demand lookup of attached entities,
     //     connector instances, column inventory, and capabilities.
-    if (SYSTEM_TOOL_CAPABILITIES.current_time?.alwaysAvailable) {
-      tools.current_time = new CurrentTimeTool().build(organizationId, {
-        viewerTimeZone: options.viewerTimeZone,
-      });
-    }
-    // #1350: the org's named periods ("Q2", "FY2027", "Sprint 14").
-    if (SYSTEM_TOOL_CAPABILITIES.period_lookup?.alwaysAvailable) {
-      tools.period_lookup = new PeriodLookupTool().build(organizationId);
-    }
-    if (SYSTEM_TOOL_CAPABILITIES.station_context?.alwaysAvailable) {
-      tools.station_context = new StationContextTool().build(
-        stationId,
-        organizationId,
-        userId
-      );
+    //   - `period_lookup` — the org's named periods (#1350).
+    // #1370: built from SYSTEM_TOOL_BUILDERS; a system tool that isn't
+    // always available waits to be a declared companion (buildCompanions).
+    const systemToolContext: SystemToolContext = {
+      stationId,
+      organizationId,
+      userId,
+      viewerTimeZone: options.viewerTimeZone,
+    };
+    for (const slug of SystemToolSlugSchema.options) {
+      if (SYSTEM_TOOL_CAPABILITIES[slug].alwaysAvailable) {
+        tools[slug] = SYSTEM_TOOL_BUILDERS[slug](systemToolContext);
+      }
     }
 
     // -------------------------------------------------------------------
@@ -800,34 +836,6 @@ export class ToolService {
       tools.regression = new RegressionTool().build();
       tools.logistic_regression = new LogisticRegressionTool().build();
       tools.forecast = new ForecastTool().build();
-    }
-
-    // -------------------------------------------------------------------
-    // Pack: financial
-    // -------------------------------------------------------------------
-    if (enabledPacks.has("financial")) {
-      // Data-dependent financial tools are pure compute (#114): data
-      // arrives as input (a sql_query handle or inline rows), so build()
-      // takes no station context. The pure-math tools (npv, irr, …) never
-      // read the backend and already take no args.
-      // sharpe_ratio / max_drawdown / rolling_returns are expressed directly
-      // in `sql_query` (cumulative-product, running-max, and lag() window
-      // functions) — removed from the reduce tier in #130 E2.
-      tools.technical_indicator = new TechnicalIndicatorTool().build(
-        stationId,
-        organizationId,
-        userId
-      );
-      tools.npv = new NpvTool().build();
-      tools.irr = new IrrTool().build();
-      tools.tvm = new TvmTool().build();
-      tools.xnpv = new XnpvTool().build();
-      tools.xirr = new XirrTool().build();
-      tools.depreciation = new DepreciationTool().build();
-      tools.amortize = new AmortizeTool().build();
-      tools.var_cvar = new VarCvarTool().build();
-      tools.portfolio_metrics = new PortfolioMetricsTool().build();
-      tools.bond_math = new BondMathTool().build();
     }
 
     // -------------------------------------------------------------------
@@ -1157,6 +1165,9 @@ export class ToolService {
         for (const name of writeGated) delete tools[name];
       }
     }
+
+    // #1370: the system tools the built tools declare as companions.
+    buildCompanions(tools, ALL_TOOL_CAPABILITIES, systemToolContext);
 
     // #169 cost gate: wrap every tool's execute so each call charges/denies
     // against the org's tier allocation. `free` + org-hosted (custom) tools

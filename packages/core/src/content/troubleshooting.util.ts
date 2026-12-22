@@ -63,7 +63,7 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
   {
     symptom: "A total or chart shows no unit",
     cause:
-      "A value the assistant calculates, such as a sum, an average or a ratio, isn't read straight from a column, so it has no unit of its own. The platform never guesses one, because a calculation can change it (dollars divided by square feet) or mix columns with different units.",
+      "A value the assistant calculates, such as a sum, an average or a ratio, isn't read straight from a column, so it has no unit of its own. The platform never guesses one, because a calculation can change it (dollars divided by square feet) or mix columns with different units. A few functions do carry a unit through: a loan payment or rounded amount keeps its amount's unit, and a per-unit rate shows as \"USD / sq ft\".",
     fix: "Values read straight from a column keep its unit and decimal places. For a calculated one, ask the assistant to name the unit in its answer or the chart's labels. If it adds up columns with different units, convert them into one first.",
     related: [
       { surface: "glossary", title: "Unit" },
@@ -955,6 +955,31 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "bulk delete didn't delete everything",
       "some members weren't removed",
     ],
+  },
+  // #1370: a transform computes each row alone, in pages.
+  {
+    symptom:
+      "The assistant won't fill a column with a running total, rolling average or group statistic",
+    cause:
+      "Filling a column computes each record on its own, a page of records at a time. A value that depends on other records (a sum or median across records, a running total, a moving average, a share of a group) can't be computed that way: it would see only the records in its page, so the assistant is refused rather than writing wrong values.",
+    fix: "Ask for the figure as a query result instead, such as a table or chart of the running total or each group's median. A value that depends only on its own record, such as a loan payment or a margin, can still fill a column.",
+    related: [{ surface: "glossary", title: "Function Library" }],
+    aliases: [
+      "can't add a running total column",
+      "moving average column",
+      "fill a column with a median",
+      "computes over many rows",
+    ],
+  },
+  // #1370: Postgres's run-time refusals of a query's own values.
+  {
+    symptom:
+      'A query or pinned result fails with "the query failed on a value"',
+    cause:
+      "A value in the query is one the calculation can't take: a division by zero, a date or number too large for its type, or text that can't be read as a number or date. It can come from the records themselves, so a pinned result that worked before can fail when new records arrive.",
+    fix: 'Read the message after "the query failed on a value": it names the problem. Ask the assistant to guard the value, for example to skip rows whose divisor is zero or to limit the dates it uses, then pin the corrected result.',
+    related: [{ surface: "glossary", title: "Function Library" }],
+    aliases: ["division by zero", "out of range", "timestamp out of range"],
   },
   {
     symptom: "The bulk action buttons are unavailable",

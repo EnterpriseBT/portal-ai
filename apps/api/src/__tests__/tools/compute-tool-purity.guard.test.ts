@@ -9,7 +9,9 @@ import { readFileSync } from "node:fs";
  *
  * Reduced to 8 tools in #130 E2: describe_column / correlate / detect_outliers
  * / aggregate / trend / changepoint / decompose / sharpe_ratio / max_drawdown
- * / rolling_returns were removed (expressed directly in sql_query).
+ * / rolling_returns were removed (expressed directly in sql_query). Reduced
+ * to 5 in #1370: the Financial pack's technical_indicator / var_cvar /
+ * portfolio_metrics were retired into SQL patterns and the function library.
  */
 
 const COMPUTE_TOOL_FILES = [
@@ -20,10 +22,6 @@ const COMPUTE_TOOL_FILES = [
   "regression",
   "logistic-regression",
   "forecast",
-  // financial (data-dependent)
-  "technical-indicator",
-  "var-cvar",
-  "portfolio-metrics",
 ];
 
 // Symbols that would mean the tool reads the backend again.
@@ -36,8 +34,8 @@ const FORBIDDEN_SYMBOLS = [
 ];
 
 describe("compute-tool purity guard (#114)", () => {
-  it("covers all 8 refactored compute tools", () => {
-    expect(COMPUTE_TOOL_FILES).toHaveLength(8);
+  it("covers all 5 refactored compute tools", () => {
+    expect(COMPUTE_TOOL_FILES).toHaveLength(5);
   });
 
   for (const name of COMPUTE_TOOL_FILES) {

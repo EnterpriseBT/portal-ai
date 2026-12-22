@@ -293,6 +293,7 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
     isRefreshing,
     error: refreshError,
     notRefreshable,
+    retired,
     allowed: refreshAllowed,
     lastUpdatedAt,
     unavailable,
@@ -363,7 +364,10 @@ export const D3Widget: React.FC<D3WidgetProps> = ({
     (blockRef?.kind === "message" && notRefreshable)
   ) {
     return (
-      <StoredResultNoticeUI reason="not-kept" title={parsedContent?.title} />
+      <StoredResultNoticeUI
+        reason={retired ? "retired" : "not-kept"}
+        title={parsedContent?.title}
+      />
     );
   }
   if (unavailable) {

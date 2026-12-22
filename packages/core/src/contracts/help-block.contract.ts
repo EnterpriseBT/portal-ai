@@ -10,7 +10,9 @@ import { z } from "zod";
  * up to 5 more, whatever the size of the help content.
  */
 const HelpEntryRefSchema = z.object({
-  surface: z.enum(["faq", "glossary", "troubleshooting"]),
+  // #1370: `function`, a library function, whose body opens with its
+  // signature.
+  surface: z.enum(["faq", "glossary", "troubleshooting", "function"]),
   slug: z.string(),
   title: z.string(),
   url: z.string(),

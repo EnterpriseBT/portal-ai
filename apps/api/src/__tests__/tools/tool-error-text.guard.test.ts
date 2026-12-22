@@ -39,6 +39,13 @@ const ALLOWED: Record<string, Allowed[]> = {
   "tags/tag-tool.util.ts": [
     { line: "message: err.message }", reason: API_4XX_ONLY },
   ],
+  "sql-query.tool.ts": [
+    {
+      line: "const sentence = /[.!?]$/.test(err.message) ? err.message : `${err.message}.`;",
+      reason:
+        "#1370: re-throws a 4xx ApiError whose details.reason is one of the gate's function refusals (its own text), adding the function_lookup pointer; any other error re-throws unchanged.",
+    },
+  ],
   "entity-record-update.tool.ts": [
     {
       line: "${err.message}; nothing was written",

@@ -52,6 +52,8 @@ import { resolveColumns } from "../utils/resolve-columns.util.js";
 import { unwrapPgError } from "../utils/pg-error.util.js";
 import { ilikeContains } from "../utils/filter-sql.util.js";
 import { TagAssignmentService } from "./tag-assignment.service.js";
+import { PeriodSetReferenceService } from "./period-set-reference.service.js";
+import { periodSetKeysOfFilter } from "./portal-sql-parse.util.js";
 
 const logger = createLogger({ module: "curated-view-service" });
 
@@ -713,6 +715,15 @@ export class CuratedViewService {
         row as never,
         tx
       )) as CuratedViewSelect;
+      // #1370: the period sets its filter names, so they can't be deleted
+      // from under it; an unknown key refuses the view.
+      await PeriodSetReferenceService.registerSql(
+        organizationId,
+        "curated_view",
+        view.id,
+        periodSetKeysOfFilter(body.filterSql ?? null),
+        tx
+      );
       if (projection.length > 0) {
         await insertProjection(organizationId, view.id, projection, userId, tx);
       }
@@ -843,6 +854,18 @@ export class CuratedViewService {
         patch as never,
         tx
       )) as CuratedViewSelect;
+      // #1370: a changed or cleared SQL filter re-registers its period sets.
+      if (filterSqlChanged || body.filter) {
+        await PeriodSetReferenceService.registerSql(
+          organizationId,
+          "curated_view",
+          existing.id,
+          periodSetKeysOfFilter(
+            (patch.filterSql as string | null | undefined) ?? null
+          ),
+          tx
+        );
+      }
       // The projection is read after the view row's update, which holds its
       // lock, so a concurrent save can't slip between this read, the check
       // and the replace.

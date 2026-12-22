@@ -37,6 +37,10 @@ export interface UseWidgetRefreshResult {
   error: ServerError | null;
   /** The widget predates durable pipelines (server 422) — can't refresh. */
   notRefreshable: boolean;
+  /** #1370: the result came from a tool that has been retired, so it can
+   *  never be refreshed (server 422 with `details.reason`
+   *  `retired_transform`). Implies `notRefreshable`. */
+  retired: boolean;
   /** #1038: the caller can no longer read what the widget's query reads
    *  (server 422 `VIZ_WIDGET_DATA_UNAVAILABLE`). Nothing is shown. */
   unavailable: boolean;
@@ -84,6 +88,7 @@ export function useWidgetRefresh(
   );
   const [error, setError] = useState<ServerError | null>(null);
   const [notRefreshable, setNotRefreshable] = useState(false);
+  const [retired, setRetired] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   // Own the in-flight flag rather than react-query's `isPending`, which did
   // not reliably clear here (the button spun forever after a resolved
@@ -116,6 +121,10 @@ export function useWidgetRefresh(
       const se = toServerError(e as never);
       if (se?.code === "VIZ_WIDGET_NOT_REFRESHABLE") {
         setNotRefreshable(true);
+        setRetired(
+          (e as { details?: Record<string, unknown> }).details?.reason ===
+            "retired_transform"
+        );
       } else if (se?.code === "VIZ_WIDGET_DATA_UNAVAILABLE") {
         // Drop anything an earlier read drew: access ended since.
         lastReads.delete(keyOf(ref));
@@ -151,6 +160,7 @@ export function useWidgetRefresh(
       // block; only an unexpected failure is the widget's error.
       error: refusal ? null : toServerError(pinData.error),
       notRefreshable: refusal === "not-reexecutable",
+      retired: false,
       unavailable: false,
       lastUpdatedAt: pinData.dataUpdatedAt || null,
       refresh: () => void pinData.refetch(),
@@ -163,6 +173,7 @@ export function useWidgetRefresh(
     isRefreshing,
     error,
     notRefreshable,
+    retired,
     unavailable,
     lastUpdatedAt,
     refresh: () => void refresh(),
