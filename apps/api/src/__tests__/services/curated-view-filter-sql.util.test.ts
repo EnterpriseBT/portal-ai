@@ -65,6 +65,11 @@ describe("validateViewFilterSql — accepts (#644)", () => {
       ["amount", "name", "status"],
     ],
     ["IN list", "status IN ('a', 'b')", ["status"]],
+    [
+      "MIN/MAX of two values, which is scalar (#1370)",
+      "min(amount, cost) > 10",
+      ["amount", "cost"],
+    ],
     ["BETWEEN", "amount BETWEEN 1 AND 5", ["amount"]],
     ["LIKE and ILIKE", "name LIKE 'a%' OR city ILIKE '%x%'", ["city", "name"]],
     ["regex", "name ~ '^a' OR city ~* 'x$'", ["city", "name"]],

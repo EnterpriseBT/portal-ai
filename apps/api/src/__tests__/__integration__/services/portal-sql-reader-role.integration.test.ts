@@ -199,4 +199,25 @@ describe("portal SQL reader role (#660 PR 2)", () => {
     const cause = (outcome as { cause?: { code?: string } }).cause;
     expect(cause?.code ?? (outcome as { code?: string }).code).toBe("42501");
   });
+
+  it("#1370: under the role, the platform functions run but nothing can be created in their schema (42501)", async () => {
+    const outcome = await db
+      .transaction(async (tx) => {
+        await tx.execute(sql.raw("SET LOCAL search_path = platform, public"));
+        await PortalSqlReaderRoleService.enter(tx, []);
+        const rows = (await tx.execute(
+          sql.raw("SELECT dscr(2, 1) AS d")
+        )) as unknown as Array<{ d: string }>;
+        expect(Number(rows[0].d)).toBe(2);
+        await tx.execute(
+          sql.raw(
+            "CREATE FUNCTION platform.rr_probe() RETURNS int LANGUAGE sql AS 'SELECT 1'"
+          )
+        );
+        throw new Error("the reader created a function in platform");
+      })
+      .catch((err: unknown) => err);
+    const cause = (outcome as { cause?: { code?: string } }).cause;
+    expect(cause?.code ?? (outcome as { code?: string }).code).toBe("42501");
+  });
 });

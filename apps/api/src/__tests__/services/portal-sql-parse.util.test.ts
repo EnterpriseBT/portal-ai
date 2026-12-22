@@ -121,6 +121,12 @@ describe("parsePortalSql — needsImplicitLimit parity (#660)", () => {
     expect(needs("SELECT count(*) OVER () FROM contacts")).toBe(true);
   });
 
+  it("MIN/MAX of two or more values is scalar, so the LIMIT still applies (#1370)", () => {
+    expect(needs("SELECT min(list_price, floor_price) FROM deals")).toBe(true);
+    expect(needs("SELECT max(a, b, c) FROM deals")).toBe(true);
+    expect(needs("SELECT min(amount) FROM deals")).toBe(false);
+  });
+
   it("an aggregate only inside a subquery does not count as top-level", () => {
     expect(needs("SELECT * FROM (SELECT count(*) AS n FROM contacts) s")).toBe(
       true

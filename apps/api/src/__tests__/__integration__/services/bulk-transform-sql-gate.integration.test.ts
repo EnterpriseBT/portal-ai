@@ -306,3 +306,76 @@ describe("BulkTransformService keyset paging (#671)", () => {
     ).rejects.toMatchObject({ code: "PORTAL_SQL_FORBIDDEN" });
   });
 });
+
+describe("BulkTransformService resolves platform functions like sql_query (#1370)", () => {
+  const ENTITY = generateId();
+  const TABLE = `"er__${ENTITY}"`;
+
+  beforeAll(async () => {
+    await db.execute(
+      sql.raw(
+        `CREATE TABLE ${TABLE} (entity_record_id text PRIMARY KEY, ` +
+          `organization_id text NOT NULL, c_id text NOT NULL, ` +
+          `c_revenue numeric, c_cost numeric)`
+      )
+    );
+    await db.execute(
+      sql.raw(
+        `INSERT INTO ${TABLE} VALUES ` +
+          `('p1','${ORG}','P1',100,60), ('p2','${ORG}','P2',0,10), ` +
+          `('p3','${ORG}','P3',200,50)`
+      )
+    );
+  });
+
+  afterAll(async () => {
+    await db.execute(sql.raw(`DROP TABLE IF EXISTS ${TABLE}`));
+  });
+
+  const FILTER = "margin(c_revenue, c_cost) > 0.5";
+
+  it("the pre-flight EXPLAIN accepts a platform function", async () => {
+    await expect(
+      BulkTransformService.explainExpression(
+        ENTITY,
+        ORG,
+        "margin(c_revenue, c_cost) AS c_margin"
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it("countSourceRows and runBatch evaluate platform functions in the filter and projection", async () => {
+    expect(
+      await BulkTransformService.countSourceRows(ENTITY, ORG, FILTER)
+    ).toBe(1);
+    const { rows } = await BulkTransformService.runBatch({
+      sourceConnectorEntityId: ENTITY,
+      targetConnectorEntityId: ENTITY,
+      organizationId: ORG,
+      expression:
+        "margin(c_revenue, c_cost) AS c_margin, if(c_revenue = 0, NULL, c_cost / c_revenue) AS c_ratio",
+      keyField: "c_id",
+      batchSize: 100,
+      jobId: "job-1370",
+      userId: "user-1370",
+    });
+    const byKey = Object.fromEntries(
+      rows.map((r) => [r.__src_key, [r.c_margin, r.c_ratio]])
+    );
+    expect(Number(byKey.P1[0])).toBe(0.4);
+    expect(byKey.P2).toEqual([null, null]);
+    expect(Number(byKey.P3[0])).toBe(0.75);
+    expect(Number(byKey.P3[1])).toBe(0.25);
+  });
+
+  it("fetchSourceBatch filters with a platform function", async () => {
+    const rows = await BulkTransformService.fetchSourceBatch({
+      sourceConnectorEntityId: ENTITY,
+      organizationId: ORG,
+      keyField: "c_id",
+      batchSize: 100,
+      whereSqlFragment: FILTER,
+    });
+    expect(rows.map((r) => r.c_id)).toEqual(["P3"]);
+  });
+});

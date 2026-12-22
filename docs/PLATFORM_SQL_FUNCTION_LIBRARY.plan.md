@@ -124,7 +124,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 - New: `apps/api/drizzle/0162_platform-schema.sql` (+ journal + snapshot; `npm run db:generate -- --custom --name platform-schema`):
   - `CREATE SCHEMA` / `REVOKE CREATE`;
   - the functions MIN, MAX, SUBSTITUTE, DATEDIFF, EDATE, EOMONTH, WEEKDAY, TODAY, IF, IFS (1–10 pairs), SWITCH (1–10 pairs), MARGIN, GROWTH_RATE, CHANGE, SHARE_OF_TOTAL, PER_UNIT, CAP_RATE, DEBT_YIELD and DSCR (spec §2 bodies and NULL rules);
-  - the grants `DO` block in 0118's NOTICE style. Later migrations repeat the `GRANT EXECUTE ON ALL FUNCTIONS` block for what they add.
+  - `USAGE` on the schema to `PUBLIC`, `CREATE` revoked (spec §3 step 4); functions keep the default `EXECUTE` to `PUBLIC`, so later migrations need no grants.
 - Edit: `packages/core/src/registries/function-library.ts`: the library entries for those functions.
 - Edit: `apps/api/src/services/portal-sql.service.ts`:
   - `applyPlatformSqlScope(tx, organizationId)` (search path only in this slice);
@@ -342,7 +342,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 
 **Steps**
 
-1. **Tests:** `portal-sql-units.integration.test.ts` (~5): PMT over a USD column → USD; `PER_UNIT(USD, sq ft)` → "USD / sq ft"; `DATEDIFF(...)` → day; MARGIN unitless; `SELECT *` untouched. Run; fail.
+1. **Tests:** `portal-sql-units.integration.test.ts` (~5): PMT over a USD column → USD; `PER_UNIT(USD, sq ft)` → "USD / sq ft"; MARGIN unitless; `SELECT *` untouched. Run; fail.
 2. **Implement.** Green.
 3. Lint + type-check.
 
@@ -448,7 +448,7 @@ Functions resolve by bare name in every executor, and the math, text, date, logi
 
 ## Cross-slice notes
 
-- **Migrations:** 0162–0166 are hand-written (`db:generate -- --custom`). Each commits its `.sql`, journal entry and snapshot together. Each repeats the reader-grant `DO` block for what it adds. Each is `CREATE OR REPLACE`, so a re-run is safe. `npm run db:migrate` locally after each, since `npm run dev` seeds but doesn't migrate.
+- **Migrations:** 0162–0166 are hand-written (`db:generate -- --custom`). Each commits its `.sql`, journal entry and snapshot together. The schema grants `USAGE` to `PUBLIC` once (0162), so none repeats a grant. Each is `CREATE OR REPLACE`, so a re-run is safe. `npm run db:migrate` locally after each, since `npm run dev` seeds but doesn't migrate.
 - **Core builds:** core changes in slices 1, 2–5, 7, 9 and 10 need `npm run build` in core before api and web tests see them. Dev servers run stale core dist.
 - **The registry/existence invariant:** each function slice adds its entries **with** its migration, so the existence test is green at every boundary. A registry entry with no function, or the reverse, fails it.
 - **Tool citations:** no refusal names `function_lookup` before slice 5 builds it. The refusal changes are in slice 6.

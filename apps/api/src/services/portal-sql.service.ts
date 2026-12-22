@@ -95,6 +95,7 @@ import {
 import { buildViewSql, type HandleView } from "./portal-sql-view.util.js";
 import { PortalSqlReaderRoleService } from "./portal-sql-reader-role.service.js";
 import { OrganizationTimeZoneService } from "./organization-time-zone.service.js";
+import { applyPlatformSqlScope } from "../utils/platform-sql-scope.util.js";
 import {
   renderViewFilterSql,
   validateViewFilterSql,
@@ -644,6 +645,9 @@ export interface OpenSqlSessionOptions {
    *  agent's, a view's page, a map's tiles) has the org's "today". Required,
    *  so no session forgets it; `null` keeps the server's UTC. */
   timeZone: string | null;
+  /** #1370: the organization whose data the session reads. Required, so the
+   *  platform scope (`applyPlatformSqlScope`) is always the caller's org. */
+  organizationId: string;
 }
 
 /**
@@ -653,11 +657,13 @@ export interface OpenSqlSessionOptions {
  * 1. `DISCARD TEMP`: no temp view a previous build left on this pooled
  *    connection survives into this session.
  * 2. `statement_timeout`, and the organization's `TIME ZONE` (#1407).
- * 3. The caller's temp-view DDL (`build.views`).
- * 4. `beforeRole`, if given.
- * 5. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
+ * 3. The platform scope (#1370, {@link applyPlatformSqlScope}), before any
+ *    view DDL, so a view's SQL binds the platform functions.
+ * 4. The caller's temp-view DDL (`build.views`).
+ * 5. `beforeRole`, if given.
+ * 6. SELECT on each session view for the reader role, then `SET LOCAL ROLE`
  *    to it. From here Postgres allows reading only those views.
- * 6. `transaction_read_only`, unless `readOnly: false`.
+ * 7. `transaction_read_only`, unless `readOnly: false`.
  *
  * Call `PortalSqlReaderRoleService.assertUsable()` before opening the
  * transaction: the probe uses its own pooled connection, and acquiring one
@@ -679,6 +685,7 @@ export async function openSqlSession(
       sql.raw(`SET LOCAL TIME ZONE ${quoteLiteral(opts.timeZone)}`)
     );
   }
+  await applyPlatformSqlScope(tx);
   for (const ddl of build.views) {
     await tx.execute(sql.raw(ddl));
   }
@@ -2280,6 +2287,7 @@ export class PortalSqlServiceImpl {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           failOnGuardedError: opts.failOnGuardedError,
           timeZone,
+          organizationId,
         });
         if (opened.degradedViewKeys.has(SINGLE_VIEW)) {
           throw new ApiError(
@@ -2519,7 +2527,11 @@ export class PortalSqlServiceImpl {
       await db.transaction(async (tx) => {
         // #660: views, then the reader role, then read-only. From here the
         // gate-passed LLM SQL can read only this session's views.
-        await openSqlSession(tx, build, { statementTimeoutMs, timeZone });
+        await openSqlSession(tx, build, {
+          statementTimeoutMs,
+          timeZone,
+          organizationId: params.organizationId,
+        });
 
         let rows: Record<string, unknown>[];
         // #1267: read the result's columns (a zero-row run), then stage in
@@ -2735,6 +2747,7 @@ export class PortalSqlServiceImpl {
         await openSqlSession(tx, build, {
           statementTimeoutMs: STATEMENT_TIMEOUT_MS,
           timeZone,
+          organizationId: params.organizationId,
         });
 
         const res = await tx.execute(

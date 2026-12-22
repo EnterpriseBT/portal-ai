@@ -284,6 +284,7 @@ async function runDissolve(
     openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
+      organizationId,
       readOnly: false,
       beforeRole: async (t) => {
         await t.execute(
@@ -307,6 +308,7 @@ async function runDissolve(
     await openSqlSession(tx, build, {
       statementTimeoutMs: DISSOLVE_STATEMENT_TIMEOUT_MS,
       timeZone,
+      organizationId,
     });
     const countExpr = colorByColumn
       ? `count(DISTINCT (${quoteIdent(colorByColumn)})::text)`

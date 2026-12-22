@@ -27,9 +27,14 @@ const sorted = (s: Iterable<string>) => [...s].sort();
 const KNOWN_REGEX_BLOCKED = new Set(["replace"]);
 
 describe("SQL allowlist derived from FUNCTION_LIBRARY (#1370)", () => {
-  it("allows exactly the functions allowed before the derivation", () => {
+  it("allows the functions allowed before, plus exactly what the platform installs", () => {
+    const installed = FUNCTION_LIBRARY.filter(
+      (f) =>
+        f.implementation === "platform" &&
+        !ALLOWED_FUNCTIONS_PRE_1370.includes(f.sqlName)
+    ).map((f) => f.sqlName);
     expect(sorted(PORTAL_SQL_ALLOWED_FUNCTIONS)).toEqual(
-      sorted(ALLOWED_FUNCTIONS_PRE_1370)
+      sorted([...ALLOWED_FUNCTIONS_PRE_1370, ...installed])
     );
     expect(sorted(POSTGIS_ALLOWED_FUNCTIONS)).toEqual(
       sorted(POSTGIS_FUNCTIONS_PRE_1370)

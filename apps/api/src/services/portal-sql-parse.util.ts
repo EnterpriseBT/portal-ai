@@ -56,10 +56,17 @@ const AGGREGATE_FUNCTIONS = new Set([
   "covar_samp",
   "covar_pop",
 ]);
-const isAggregate = (name: string) =>
-  AGGREGATE_FUNCTIONS.has(name) || name.startsWith("regr_");
+/** #1370: MIN/MAX of two or more values are the platform's scalar overloads;
+ *  only the one-argument form is Postgres's aggregate. */
+const SCALAR_FROM_TWO_ARGS = new Set(["min", "max"]);
 
-/** #644: whether a (lower-cased, unqualified) function name is an aggregate. */
+const isAggregate = (name: string, argCount: number) =>
+  (AGGREGATE_FUNCTIONS.has(name) &&
+    !(SCALAR_FROM_TWO_ARGS.has(name) && argCount >= 2)) ||
+  name.startsWith("regr_");
+
+/** #644: whether a call to a (lower-cased, unqualified) function name is an
+ *  aggregate, given its argument count (#1370: `min(a, b)` isn't). */
 export const isAggregateFunction = isAggregate;
 
 type Node = Record<string, unknown>;
@@ -229,11 +236,11 @@ function computeNeedsImplicitLimit(stmt: Node): boolean {
   const hasTopAggregate = targets.some((t) => {
     const val = (t as { ResTarget?: { val?: Node } }).ResTarget?.val;
     const fc = val?.FuncCall as
-      | { funcname?: unknown[]; over?: unknown }
+      | { funcname?: unknown[]; over?: unknown; args?: unknown[] }
       | undefined;
     if (!fc || fc.over) return false;
     const name = (fc.funcname ?? []).map(str).pop()?.toLowerCase() ?? "";
-    return isAggregate(name);
+    return isAggregate(name, fc.args?.length ?? 0);
   });
   return !hasTopAggregate;
 }

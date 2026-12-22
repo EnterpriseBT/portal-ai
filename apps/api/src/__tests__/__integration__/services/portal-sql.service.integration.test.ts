@@ -891,6 +891,22 @@ describe("PortalSqlService integration tests", () => {
         .set({ timezone })
         .where(sql`${schema.organizations.id} = ${orgId}`);
 
+    it("calls platform functions by bare name (#1370)", async () => {
+      await seedContacts(2);
+      const res = await portalSql.runSqlQuery({
+        userId,
+        sql: `SELECT dscr(c_age, 10) AS d, if(c_age > 20, 'older', 'younger') AS i, min(c_age, 20.5) AS m FROM contacts ORDER BY c_age`,
+        stationId,
+        organizationId: orgId,
+      });
+      const rows = ("rows" in res ? res.rows : []) as Array<
+        Record<string, unknown>
+      >;
+      expect(rows.map((r) => Number(r.d))).toEqual([2, 2.1]);
+      expect(rows.map((r) => r.i)).toEqual(["younger", "older"]);
+      expect(rows.map((r) => Number(r.m))).toEqual([20, 20.5]);
+    });
+
     it("runs in the organization's time zone (#1407)", async () => {
       await setOrgZone("Pacific/Kiritimati");
       const clock = await sessionOffsetSeconds();
@@ -2420,6 +2436,7 @@ describe("PortalSqlService integration tests", () => {
             await openSqlSession(tx, build, {
               statementTimeoutMs: 5000,
               timeZone: null,
+              organizationId: orgId,
             });
             await tx.execute(sql.raw(q));
             throw READ;

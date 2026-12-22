@@ -250,7 +250,10 @@ function visitNode(kind: string, node: Node, ctx: WalkContext): void {
         node.agg_distinct ||
         node.agg_order ||
         node.agg_filter ||
-        isAggregateFunction(name)
+        isAggregateFunction(
+          name,
+          (node.args as unknown[] | undefined)?.length ?? 0
+        )
       ) {
         ctx.refuse(
           `aggregate functions are not allowed in a filter: ${name}`,

@@ -180,10 +180,10 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 | Family | Function | Returns | NULL when |
 |---|---|---|---|
 | math | `ROUND(n, [digits])`, `CEILING(n)`, `FLOOR(n)`, `ABS(n)`, `MOD(n, d)`, `POWER(n, p)` (all native) | number | Native rules (`MOD` by zero raises, as in Postgres) |
-| math | `MIN(v1, v2, …)`, `MAX(v1, v2, …)` (2+ args; `anycompatible`) | same as args | Every argument is NULL |
+| math | `MIN(v1, v2, …)`, `MAX(v1, v2, …)` (2+ args; `anycompatible`). One registry entry each, kind `aggregate`, arity 1+: the one-argument form is Postgres's aggregate. Aggregate detection (implicit `LIMIT`, curated-view filters) counts arguments, so `MIN(a, b)` is scalar | same as args | Every argument is NULL |
 | text | `CONCAT`, `LEFT`, `RIGHT`, `UPPER`, `TRIM` (all native; TRIM strips ends only) | string | Native rules |
 | text | `SUBSTITUTE(text, old, new)` | string | Any argument is NULL |
-| date | `DATEDIFF(start, end, [unit])`, unit `'day'` (default), `'month'` or `'year'`; whole units, `end − start` | integer, unit `builtin:day` when `'day'` | Unknown unit |
+| date | `DATEDIFF(start, end, [unit])`, unit `'day'` (default), `'month'` or `'year'`; whole units, `end − start` | integer, unitless (the unit is an argument, so the result's unit isn't fixed by the call's shape; slice 2) | Unknown unit |
 | date | `EDATE(date, months)`, `EOMONTH(date, months)` | date | — |
 | date | `WEEKDAY(date, [type])`, type 1 (Sun=1, default), 2 (Mon=1) or 3 (Mon=0) | integer | Another type |
 | date | `TODAY()` (volatile, org time zone); `NOW()` (native, volatile) | date / datetime | — |
@@ -202,7 +202,7 @@ Types: `number` is `numeric` and `integer` is `int`, everywhere. Rates are fract
 | ratio | `MARGIN(revenue, cost)` = (r − c) / r; `GROWTH_RATE(current, prior)` = (c − p) / p; `SHARE_OF_TOTAL(part, total)`; `CAP_RATE(noi, value)`; `DEBT_YIELD(noi, loan)`; `DSCR(noi, debt_service)` | number, unitless | The base (second argument) is 0 |
 | ratio | `CHANGE(current, prior)` = c − p | number, `same_as` 1 | — |
 | ratio | `PER_UNIT(amount, units)` | number, `per` 1/2 | units = 0 |
-| logic | `IF(cond, then, [else])`, `IFS(c1, v1, …)` (1–10 pairs), `SWITCH(expr, m1, v1, …, [default])` (1–10 pairs); `COALESCE` (native) | `anycompatible` | No branch matches (IFS, SWITCH without default) |
+| logic | `IF(cond, then, [else])`, `IFS(c1, v1, …)` (1–10 pairs), `SWITCH(expr, m1, v1, …, [default])` (1–10 pairs; an `anyelement` and a `text` overload of each, since Postgres can't infer `anyelement` from untyped literals alone); `COALESCE` (native) | `anycompatible` | No branch matches (IFS, SWITCH without default) |
 | schedule | `AMORTIZATION_SCHEDULE(principal, annual_rate, periods, [periods_per_year = 12])` → `TABLE(period int, payment numeric, interest numeric, principal numeric, balance numeric)` | table | No rows when periods ≤ 0 or principal ≤ 0 |
 | schedule | `DEPRECIATION_SCHEDULE(cost, salvage, life, [method = 'sln'])`, method `'sln'`, `'db'` or `'ddb'` → `TABLE(period int, depreciation numeric, accumulated numeric, book_value numeric)` | table | No rows for an unknown method or life ≤ 0 |
 
@@ -219,7 +219,7 @@ The migration is hand-written, and its journal entry and snapshot are committed 
 1. `CREATE SCHEMA IF NOT EXISTS platform; REVOKE CREATE ON SCHEMA platform FROM PUBLIC;`
 2. `SET LOCAL check_function_bodies = off;` The period bodies name `_period_set_periods`, which exists only per session.
 3. `CREATE OR REPLACE FUNCTION platform.<fn>` / `CREATE OR REPLACE AGGREGATE platform.<agg>` for every `implementation: "platform"` entry. State and final functions are named `platform._<agg>_state` / `_final`; they are not in the registry, so they aren't callable.
-4. A `DO $$` block in 0118's style: when the reader role from `current_setting('portalai.sql_reader_role', true)` exists, `GRANT USAGE ON SCHEMA platform` and `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA platform` to it. Otherwise `RAISE NOTICE`.
+4. `REVOKE CREATE ON SCHEMA platform FROM PUBLIC` and `GRANT USAGE ON SCHEMA platform TO PUBLIC`; functions keep Postgres's default `EXECUTE` to `PUBLIC`. (Changed in slice 2 from a 0118-style grant to the reader role: every function is pure, or `SECURITY INVOKER` over session data the caller can already read, so nothing is exposed by letting any role call them, and no install has a migration that silently skipped its grant because the reader role was provisioned later.)
 5. Financial retirement:
    ```sql
    UPDATE station_toolpacks
@@ -413,7 +413,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
   - Org B's key is unknown to an org A query; an unknown key gives the refusal with known keys.
   - A date outside the span → NULL.
   - (~12)
-- `services/portal-sql-units.integration.test.ts`: PMT over a USD column → USD; PER_UNIT(USD, sq ft) → "USD / sq ft"; DATEDIFF → day; MARGIN unitless; `SELECT *` untouched. (~5)
+- `services/portal-sql-units.integration.test.ts`: PMT over a USD column → USD; PER_UNIT(USD, sq ft) → "USD / sq ft"; MARGIN unitless; `SELECT *` untouched. (~5)
 - `services/period-set-reference.service.integration.test.ts` + `routes/period-sets.router.integration.test.ts`:
   - A pin using PERIOD_OF with a set blocks its delete (409 naming the pin).
   - A curated view filter likewise.
@@ -462,7 +462,7 @@ Run per package: `npm run test:unit` (core, api, web) and `npm run test:integrat
 - **Solver performance** at volume. *Detected by* the 10k-group integration test. The 30s statement timeout is the hard bound (fail-closed: the query times out, and no partial result is served).
 - **Name resolution surprises** (MIN and MAX overloads, IF inlining). *Detected by* slice 1's spike before anything else lands. *Fallback:* CASE rewrite at the gate (Key decision 11).
 - **The derived allowlist loses a name** an existing pin uses. *Detected by* the frozen-names test, and `scripts/scan-pinned-pipelines.ts` run against app-dev before merge.
-- **Reader role missing on an install.** The grants are a NOTICE; `PortalSqlReaderRoleService.assertUsable` already fails closed. A residency install re-runs `db:upgrade` after provisioning the role. The migration is `CREATE OR REPLACE`, so a re-run is safe.
+- **Reader role missing on an install.** The library is granted to `PUBLIC`, so it needs no reader-specific grant; `PortalSqlReaderRoleService.assertUsable` still fails closed without the role. The migrations are `CREATE OR REPLACE`, so a re-run is safe.
 - **Rollback.** Migrations are forward-only. A defective function is replaced by a new `CREATE OR REPLACE` migration. Reverting the code leaves `platform` installed but unused. The Financial pack can't come back without re-adding the code, which is acceptable because there's no critical production data. A stale `financial` slug degrades quietly if anything re-adds one.
 
 ## Files touched

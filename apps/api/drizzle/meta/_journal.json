@@ -1135,6 +1135,13 @@
       "when": 1797876399793,
       "tag": "0161_exact-decimals-units",
       "breakpoints": true
+    },
+    {
+      "idx": 162,
+      "version": "7",
+      "when": 1797908000636,
+      "tag": "0162_platform-schema",
+      "breakpoints": true
     }
   ]
 }

@@ -18,6 +18,7 @@ import { db } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
 import { wideTableStatementCache } from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
+import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
 import {
   assertConjunction,
   assertFunctionsAllowed,
@@ -200,7 +201,9 @@ export class BulkTransformService {
       selectText,
       wideTableRepo.tableName(sourceConnectorEntityId)
     );
-    await db.execute(sql.raw(`EXPLAIN ${selectText}`));
+    // #1370: the platform scope, so the expression resolves functions as
+    // sql_query does.
+    await executeWithPlatformScope(`EXPLAIN ${selectText}`);
   }
 
   /**
@@ -247,7 +250,7 @@ export class BulkTransformService {
       `SELECT COUNT(*)::bigint AS count FROM ${tableName} ` +
       sourceWhere(scope);
     assertSourceSql(countSql, scope);
-    const result = await db.execute(sql.raw(countSql));
+    const result = await executeWithPlatformScope(countSql);
     const rows = result as unknown as Array<{ count: string | number }>;
     return Number(rows[0]?.count ?? 0);
   }
@@ -315,7 +318,7 @@ export class BulkTransformService {
     );
     // #671: each framing column exactly once, so the projection can't shadow one.
     assertFramingAliasesOnce(parsePortalSql(selectSql));
-    const result = await db.execute(sql.raw(selectSql));
+    const result = await executeWithPlatformScope(selectSql);
     const rows = Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];
@@ -338,7 +341,7 @@ export class BulkTransformService {
   ): Promise<Array<Record<string, unknown>>> {
     // #671: the same filtered, checked source page `runBatch` uses.
     const selectSql = sourcePageSql(opts);
-    const result = await db.execute(sql.raw(selectSql));
+    const result = await executeWithPlatformScope(selectSql);
     return Array.isArray(result)
       ? (result as unknown as Array<Record<string, unknown>>)
       : [];

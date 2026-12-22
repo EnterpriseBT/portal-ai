@@ -1277,6 +1277,7 @@ export class PortalMapTileService {
         await openSqlSession(tx, build, {
           statementTimeoutMs: TILE_STATEMENT_TIMEOUT_MS,
           timeZone,
+          organizationId,
         });
 
         // #727: a 42703 from the tile query (not from the session-view DDL

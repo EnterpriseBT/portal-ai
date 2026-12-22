@@ -355,6 +355,310 @@ const NATIVE_LIBRARY: readonly LibraryFunction[] = [
   }),
 ];
 
+// ── Library: functions the platform installs (#1370 migrations) ─────────
+
+const ratio = (
+  name: string,
+  description: string,
+  value: [string, string],
+  base: [string, string],
+  aliases: readonly string[],
+  unit: FunctionUnitRule = { kind: "unitless" }
+): LibraryFunction =>
+  lib({
+    name,
+    family: "ratio",
+    implementation: "platform",
+    kind: "scalar",
+    description,
+    aliases,
+    params: [p(value[0], "number", value[1]), p(base[0], "number", base[1])],
+    returns: "number",
+    unit,
+    example: `${name}(${value[0]}, ${base[0]})`,
+    nullWhen: `${base[0]} is 0.`,
+  });
+
+const PLATFORM_LIBRARY: readonly LibraryFunction[] = [
+  lib({
+    name: "MIN",
+    family: "math",
+    implementation: "platform",
+    kind: "aggregate",
+    description:
+      "With one argument, the smallest value across the rows; with two or more, the smallest of those values.",
+    aliases: ["minimum", "smallest", "lesser of"],
+    params: [
+      p("value", "any", "A column, or the first value to compare."),
+      p("more", "any", "Further values to compare.", {
+        optional: true,
+        variadic: true,
+      }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 1 },
+    example: "MIN(list_price, floor_price)",
+    nullWhen: "Every value is NULL.",
+  }),
+  lib({
+    name: "MAX",
+    family: "math",
+    implementation: "platform",
+    kind: "aggregate",
+    description:
+      "With one argument, the largest value across the rows; with two or more, the largest of those values.",
+    aliases: ["maximum", "largest", "greater of"],
+    params: [
+      p("value", "any", "A column, or the first value to compare."),
+      p("more", "any", "Further values to compare.", {
+        optional: true,
+        variadic: true,
+      }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 1 },
+    example: "MAX(actual, 0)",
+    nullWhen: "Every value is NULL.",
+  }),
+  lib({
+    name: "SUBSTITUTE",
+    family: "text",
+    implementation: "platform",
+    kind: "scalar",
+    description: "Replaces every occurrence of one text with another.",
+    aliases: ["replace text", "find and replace"],
+    params: [
+      p("text", "string", "The text to change."),
+      p("old_text", "string", "The text to find."),
+      p("new_text", "string", "The text to put in its place."),
+    ],
+    returns: "string",
+    unit: { kind: "unitless" },
+    example: "SUBSTITUTE(phone, '-', '')",
+    nullWhen: "Any argument is NULL.",
+  }),
+  lib({
+    name: "DATEDIFF",
+    family: "date",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "Whole days, months or years from one date to another (negative when the end is earlier).",
+    aliases: [
+      "days between",
+      "date difference",
+      "months between",
+      "age in years",
+    ],
+    params: [
+      p("start_date", "date", "The earlier date."),
+      p("end_date", "date", "The later date."),
+      p("unit", "string", "'day' (the default), 'month' or 'year'.", {
+        optional: true,
+      }),
+    ],
+    returns: "integer",
+    unit: { kind: "unitless" },
+    example: "DATEDIFF(signed_on, closed_on, 'month')",
+    nullWhen: "unit isn't 'day', 'month' or 'year'.",
+  }),
+  lib({
+    name: "EDATE",
+    family: "date",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The date a number of months later (or earlier, when negative), on the same day, or the month's last day when it's shorter.",
+    aliases: ["add months", "months later"],
+    params: [
+      p("start_date", "date", "The date to start from."),
+      p("months", "integer", "Months to add; negative to go back."),
+    ],
+    returns: "date",
+    unit: { kind: "unitless" },
+    example: "EDATE(start_date, 12)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "EOMONTH",
+    family: "date",
+    implementation: "platform",
+    kind: "scalar",
+    description: "The last day of the month a number of months from a date.",
+    aliases: ["end of month", "month end"],
+    params: [
+      p("start_date", "date", "The date to start from."),
+      p("months", "integer", "Months to move; 0 for the date's own month."),
+    ],
+    returns: "date",
+    unit: { kind: "unitless" },
+    example: "EOMONTH(invoice_date, 0)",
+    nullWhen: null,
+  }),
+  lib({
+    name: "WEEKDAY",
+    family: "date",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The day of the week as a number: 1 (Sunday) to 7 by default, 1 (Monday) to 7 with type 2, 0 (Monday) to 6 with type 3.",
+    aliases: ["day of week"],
+    params: [
+      p("day", "date", "The date."),
+      p("return_type", "integer", "1 (the default), 2 or 3.", {
+        optional: true,
+      }),
+    ],
+    returns: "integer",
+    unit: { kind: "unitless" },
+    example: "WEEKDAY(order_date, 2)",
+    nullWhen: "return_type isn't 1, 2 or 3.",
+  }),
+  lib({
+    name: "TODAY",
+    family: "date",
+    implementation: "platform",
+    kind: "scalar",
+    volatile: true,
+    description: "Today's date, in the organization's time zone.",
+    aliases: ["current date"],
+    params: [],
+    returns: "date",
+    unit: { kind: "unitless" },
+    example: "TODAY()",
+    nullWhen: null,
+  }),
+  lib({
+    name: "IF",
+    family: "logic",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "One value when a condition is true and another when it isn't. Only the branch taken is evaluated.",
+    aliases: ["conditional", "if then else"],
+    params: [
+      p("condition", "boolean", "The test."),
+      p("then_value", "any", "The result when the test is true."),
+      p("else_value", "any", "The result otherwise; NULL when left out.", {
+        optional: true,
+      }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 2 },
+    example: "IF(units = 0, NULL, revenue / units)",
+    nullWhen: "The condition isn't true and there's no else value.",
+  }),
+  lib({
+    name: "IFS",
+    family: "logic",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The value paired with the first true condition, from up to 10 condition, value pairs.",
+    aliases: ["multiple conditions", "nested if"],
+    params: [
+      p("condition", "boolean", "The first test."),
+      p("value", "any", "The result when it's true."),
+      p("more", "any", "Further condition, value pairs.", {
+        optional: true,
+        variadic: true,
+      }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 2 },
+    example: "IFS(score >= 90, 'A', score >= 80, 'B', TRUE, 'C')",
+    nullWhen: "No condition is true.",
+  }),
+  lib({
+    name: "SWITCH",
+    family: "logic",
+    implementation: "platform",
+    kind: "scalar",
+    description:
+      "The value paired with the first match for an expression, from up to 10 match, value pairs, then an optional default.",
+    aliases: ["lookup value", "map values", "case"],
+    params: [
+      p("expression", "any", "The value to match."),
+      p("match", "any", "The first value to compare it with."),
+      p("value", "any", "The result for that match."),
+      p("more", "any", "Further match, value pairs, then a default.", {
+        optional: true,
+        variadic: true,
+      }),
+    ],
+    returns: "any",
+    unit: { kind: "same_as", arg: 3 },
+    example: "SWITCH(stage, 'won', 1, 'lost', 0, 0.5)",
+    nullWhen: "Nothing matches and there's no default.",
+  }),
+  ratio(
+    "MARGIN",
+    "The share of revenue left after a cost: (revenue - cost) / revenue. Gross or net depends on the cost passed in.",
+    ["revenue", "The revenue."],
+    ["cost", "The cost to take away."],
+    ["gross margin", "net margin", "profit margin", "margin percent"]
+  ),
+  ratio(
+    "GROWTH_RATE",
+    "The change from a prior value as a fraction of it: (current - prior) / prior.",
+    ["current_value", "The newer value."],
+    ["prior_value", "The value to compare with."],
+    ["growth", "percent change", "year over year", "period over period"]
+  ),
+  ratio(
+    "SHARE_OF_TOTAL",
+    "A part as a fraction of a total.",
+    ["part", "The part."],
+    ["total", "The total."],
+    ["percent of total", "share", "proportion"]
+  ),
+  ratio(
+    "PER_UNIT",
+    "An amount divided by a count of units: the rate per unit, carrying both units.",
+    ["amount", "The amount."],
+    ["units", "The count of units."],
+    ["per square foot", "rate per unit", "unit price", "per head"],
+    { kind: "per", numerator: 1, denominator: 2 }
+  ),
+  ratio(
+    "CAP_RATE",
+    "Capitalization rate: net operating income divided by property value.",
+    ["noi", "Net operating income."],
+    ["value", "The property's value."],
+    ["cap rate", "capitalization rate"]
+  ),
+  ratio(
+    "DEBT_YIELD",
+    "Net operating income divided by the loan amount.",
+    ["noi", "Net operating income."],
+    ["loan", "The loan amount."],
+    ["debt yield"]
+  ),
+  ratio(
+    "DSCR",
+    "Debt service coverage ratio: net operating income divided by debt service.",
+    ["noi", "Net operating income."],
+    ["debt_service", "Principal and interest due over the same period."],
+    ["debt service coverage", "debt service coverage ratio", "coverage ratio"]
+  ),
+  lib({
+    name: "CHANGE",
+    family: "ratio",
+    implementation: "platform",
+    kind: "scalar",
+    description: "The difference from a prior value: current - prior.",
+    aliases: ["difference", "delta", "change from prior"],
+    params: [
+      p("current_value", "number", "The newer value."),
+      p("prior_value", "number", "The value to compare with."),
+    ],
+    returns: "number",
+    unit: { kind: "same_as", arg: 1 },
+    example: "CHANGE(revenue, prior_revenue)",
+    nullWhen: null,
+  }),
+];
+
 // ── Compact: the rest of what SQL may call ───────────────────────────────
 // Format per line: sqlName|kind|description. A leading `!` marks a volatile
 // function.
@@ -675,10 +979,11 @@ function compact(
     });
 }
 
-const LIBRARY_SQL_NAMES = new Set(NATIVE_LIBRARY.map((f) => f.sqlName));
+const LIBRARY = [...NATIVE_LIBRARY, ...PLATFORM_LIBRARY];
+const LIBRARY_SQL_NAMES = new Set(LIBRARY.map((f) => f.sqlName));
 
 export const FUNCTION_LIBRARY: readonly FunctionEntry[] = Object.freeze([
-  ...NATIVE_LIBRARY,
+  ...LIBRARY,
   // A name the library documents in full isn't repeated as a compact entry.
   ...compact(SQL_COMPACT, "sql").filter(
     (f) => !LIBRARY_SQL_NAMES.has(f.sqlName)
