@@ -50,6 +50,36 @@ describe("BulkTransformService SQL gate (#660)", () => {
     ).rejects.toMatchObject({ code: "PORTAL_SQL_FORBIDDEN" });
   });
 
+  // #1370: a job that skipped the tool's pre-flight (queued before the rule,
+  // or retried from the queue) still can't run a window page by page.
+  it.each([
+    "avg(c_close) OVER (ORDER BY c_day ROWS 19 PRECEDING) AS sma",
+    "sum(c_amount) AS total",
+  ])("runBatch refuses a projection over many rows: %s", async (expression) => {
+    await expect(
+      BulkTransformService.runBatch({
+        sourceConnectorEntityId: SOURCE,
+        organizationId: ORG,
+        keyField: "c_id",
+        expression,
+        batchSize: 10,
+      } as never)
+    ).rejects.toMatchObject({
+      code: "PORTAL_SQL_FORBIDDEN",
+      details: { reason: "row_set_function" },
+    });
+  });
+
+  it("explainExpression refuses a window before running EXPLAIN", async () => {
+    await expect(
+      BulkTransformService.explainExpression(
+        SOURCE,
+        ORG,
+        "EMA(c_close, 0.1) OVER (ORDER BY c_day) AS ema"
+      )
+    ).rejects.toMatchObject({ details: { reason: "row_set_function" } });
+  });
+
   it("fetchSourceBatch rejects a WHERE fragment with a sub-select", async () => {
     await expect(
       BulkTransformService.fetchSourceBatch({

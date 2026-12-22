@@ -27,6 +27,7 @@ import {
   isColumnComparison,
   isColumnEquality,
   parsePortalSql,
+  parsePortalSqlExpression,
   assertFramingAliasesOnce,
 } from "./portal-sql-parse.util.js";
 
@@ -194,6 +195,8 @@ export class BulkTransformService {
       wideTableRepo.tableName(sourceConnectorEntityId)
     );
     const orgLit = `'${organizationId.replace(/'/g, "''")}'`;
+    // #1370: the same fragment rules runBatch applies.
+    parsePortalSqlExpression(expression, "target");
     const selectText =
       `SELECT ${fenceSql(expression)} FROM ${sourceTable} ` +
       `WHERE "organization_id" = ${orgLit} LIMIT 1`;
@@ -291,6 +294,10 @@ export class BulkTransformService {
     // The pre-flight EXPLAIN already validated each segment as a legal
     // PG expression with a usable alias; here we just splice.
     const projection = opts.expression.trim();
+    // #1370: the tool's one-row-at-a-time rule, again at run time, so a job
+    // queued before it (or by another path) can't run a window or aggregate
+    // page by page and write values that restart at every page.
+    if (projection.length > 0) parsePortalSqlExpression(projection, "target");
     const projectionClause =
       projection.length > 0 ? `, ${fenceSql(projection)}` : "";
 
