@@ -707,6 +707,18 @@ export function parsePortalSqlExpression(
   fragment: string,
   kind: "target" | "where"
 ): ParsedPortalSql {
+  const parsed = parseFragment(fragment, kind);
+  assertOneRowAtATime(parsed);
+  if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
+  return parsed;
+}
+
+/** The checks every fragment gets: one scalar expression over the synthetic
+ *  source, with allowlisted functions only. */
+function parseFragment(
+  fragment: string,
+  kind: "target" | "where"
+): ParsedPortalSql {
   const wrapped =
     kind === "target"
       ? `SELECT ${fenceSql(fragment)} FROM ${FRAGMENT_SOURCE}`
@@ -715,9 +727,47 @@ export function parsePortalSqlExpression(
   const parsed = parsePortalSql(wrapped);
   assertScalarOver(parsed, FRAGMENT_SOURCE);
   assertFunctionCallsAllowed(parsed);
-  assertOneRowAtATime(parsed);
-  if (kind === "where") assertAndOfTwo(parsed, isTrueConst);
   return parsed;
+}
+
+/** #1417: `details.reason` for an aggregate with no OVER in a transform
+ *  projection. */
+export const AGGREGATE_WITHOUT_OVER = "aggregate_without_over";
+
+export interface ParsedTransformProjection {
+  parsed: ParsedPortalSql;
+  /** True when any call is windowed: the projection is computed once over
+   *  the whole filtered source rather than a page at a time. */
+  wholeSource: boolean;
+}
+
+/**
+ * #1417: a `transform_entity_records` projection. The same scalar and
+ * allowlist checks as `parsePortalSqlExpression(…, "target")`, but a window
+ * function is allowed: it marks the projection whole-source, so the job
+ * computes it over every filtered source row before writing. An aggregate
+ * with no OVER is still refused: a projection has no GROUP BY, so it has no
+ * group to aggregate over.
+ */
+export function parseTransformProjection(
+  fragment: string
+): ParsedTransformProjection {
+  const parsed = parseFragment(fragment, "target");
+  const call = parsed.calls.find(
+    (c) =>
+      !c.windowed &&
+      (c.aggregateSyntax || isAggregate(c.name.split(".").pop()!, c.argCount))
+  );
+  if (call) {
+    const name = call.name.split(".").pop()!;
+    throw new ApiError(
+      400,
+      ApiCode.PORTAL_SQL_FORBIDDEN,
+      `${name}() computes over many rows. Add OVER (PARTITION BY …) to compute it per group of records, or OVER () over every source record.`,
+      { reason: AGGREGATE_WITHOUT_OVER, function: name }
+    );
+  }
+  return { parsed, wholeSource: parsed.calls.some((c) => c.windowed) };
 }
 
 /** #1370: `details.reason` for an aggregate or window function in a

@@ -17,6 +17,8 @@ import {
   collectPeriodSetKeys,
   periodSetError,
   ROW_SET_FUNCTION,
+  AGGREGATE_WITHOUT_OVER,
+  parseTransformProjection,
 } from "../../services/portal-sql-parse.util.js";
 import { ApiError } from "../../services/http.service.js";
 import { ApiCode } from "../../constants/api-codes.constants.js";
@@ -568,5 +570,75 @@ describe("periodSetError (#1370)", () => {
 
   it("leaves any other 22023 alone", () => {
     expect(periodSetError("22023", "invalid parameter")).toBeNull();
+  });
+});
+
+describe("parseTransformProjection — whole-source windows (#1417)", () => {
+  const refusal = (fragment: string) => {
+    try {
+      parseTransformProjection(fragment);
+    } catch (err) {
+      return err as ApiError;
+    }
+    throw new Error(`expected ${fragment} to be refused`);
+  };
+
+  it.each([
+    "ema(c_close, 0.2) OVER (ORDER BY c_day) AS e",
+    "sum(c_amount) OVER (ORDER BY c_day) AS running",
+    "rank() OVER (ORDER BY c_amount DESC) AS r",
+    "median(c_amount) OVER (PARTITION BY c_region) AS region_median",
+    "count(*) OVER () AS n",
+    "c_amount / sum(c_amount) OVER () AS share",
+  ])("marks %s whole-source", (fragment) => {
+    expect(parseTransformProjection(fragment).wholeSource).toBe(true);
+  });
+
+  it("leaves a one-row projection on the paged path", () => {
+    const { wholeSource } = parseTransformProjection(
+      "pmt(0.05 / 12, 360, c_loan) AS payment, irr(c_flows) AS r, min(c_a, c_b) AS lower"
+    );
+    expect(wholeSource).toBe(false);
+  });
+
+  it("makes a mixed projection whole-source", () => {
+    expect(
+      parseTransformProjection(
+        'c_amount * 2 AS "double", sum(c_amount) OVER (ORDER BY c_day) AS running'
+      ).wholeSource
+    ).toBe(true);
+  });
+
+  it.each([
+    ["sum(c_amount) AS total", "sum"],
+    ["median(c_amount) AS m", "median"],
+    ["count(*) AS n", "count"],
+    ["sum(c_amount) OVER () - avg(c_amount) AS gap", "avg"],
+  ])("refuses the aggregate without OVER in %s", (fragment, fn) => {
+    const e = refusal(fragment);
+    expect(e.code).toBe(ApiCode.PORTAL_SQL_FORBIDDEN);
+    expect(e.details).toEqual({ reason: AGGREGATE_WITHOUT_OVER, function: fn });
+    expect(e.message).toMatch(/Add OVER \(PARTITION BY/);
+  });
+
+  it("still refuses a relation, a sub-select and an unknown function", () => {
+    expect(refusal("(SELECT 1 FROM er__x) AS x").code).toBe(
+      ApiCode.PORTAL_SQL_FORBIDDEN
+    );
+    expect(refusal("pg_sleep(1) OVER () AS x").details).toMatchObject({
+      reason: "unknown_function",
+    });
+  });
+
+  it("leaves parsePortalSqlExpression refusing windows for both kinds", () => {
+    for (const kind of ["target", "where"] as const) {
+      const fragment =
+        kind === "target"
+          ? "sum(c_amount) OVER () AS total"
+          : "c_amount > sum(c_amount) OVER ()";
+      expect(() => parsePortalSqlExpression(fragment, kind)).toThrow(
+        /computes over many rows/
+      );
+    }
   });
 });

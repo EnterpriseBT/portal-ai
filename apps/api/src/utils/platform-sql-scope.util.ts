@@ -53,9 +53,22 @@ export async function applyPlatformSqlScope(
   tx: ScopeTx,
   organizationId: string
 ): Promise<void> {
-  await tx.execute(sql.raw("SET LOCAL search_path = platform, public"));
-  await tx.execute(sql.raw(`DROP VIEW IF EXISTS pg_temp.${PERIOD_VIEW}`));
-  await tx.execute(sql.raw(periodViewSql(organizationId)));
+  for (const statement of platformScopeStatements(organizationId)) {
+    await tx.execute(sql.raw(statement));
+  }
+}
+
+/**
+ * #1417: the platform scope as statements, in order, for a caller that holds
+ * a reserved connection rather than a drizzle transaction (a whole-source
+ * transform's compute). Run them inside that caller's own transaction.
+ */
+export function platformScopeStatements(organizationId: string): string[] {
+  return [
+    "SET LOCAL search_path = platform, public",
+    `DROP VIEW IF EXISTS pg_temp.${PERIOD_VIEW}`,
+    periodViewSql(organizationId),
+  ];
 }
 
 /**
