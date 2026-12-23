@@ -71,14 +71,19 @@ describe("BulkTransformService SQL gate (#660)", () => {
     });
   });
 
-  it("explainExpression refuses a window before running EXPLAIN", async () => {
+  // #1417: a window is allowed (the job computes it over the whole source);
+  // an aggregate without OVER is still refused before EXPLAIN runs.
+  it("explainExpression refuses an aggregate without OVER before running EXPLAIN", async () => {
     await expect(
       BulkTransformService.explainExpression(
         SOURCE,
         ORG,
-        "EMA(c_close, 0.1) OVER (ORDER BY c_day) AS ema"
+        "SUM(c_close) AS total"
       )
-    ).rejects.toMatchObject({ details: { reason: "row_set_function" } });
+    ).rejects.toMatchObject({
+      code: "PORTAL_SQL_FORBIDDEN",
+      details: { reason: "aggregate_without_over" },
+    });
   });
 
   it("fetchSourceBatch rejects a WHERE fragment with a sub-select", async () => {

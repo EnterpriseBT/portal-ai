@@ -49,6 +49,17 @@ export const STATEMENT_TIMEOUT_MS = 30_000;
  *  that `sql_query@job` rehomes. */
 export const SQL_QUERY_JOB_TIMEOUT_MS = 120_000;
 
+/** Wall-clock cap for a whole-source transform's compute phase (#1417): the
+ *  one statement that evaluates a windowed projection over every filtered
+ *  source record. The same for every tier (SQL is never tier-gated). The
+ *  source is capped at `MAX_BULK_RECORDS`, where the benchmarked windows take
+ *  seconds, so this only stops a runaway expression. */
+export const BULK_TRANSFORM_COMPUTE_TIMEOUT_MS = 600_000;
+
+/** How often a whole-source transform's compute watchdog reads its job row
+ *  for a cancel (#1417). */
+export const BULK_TRANSFORM_CANCEL_POLL_MS = 1_000;
+
 /** Below this row count, reads still inline rows instead of returning a handle. */
 export const INLINE_ROWS_THRESHOLD = 100;
 
