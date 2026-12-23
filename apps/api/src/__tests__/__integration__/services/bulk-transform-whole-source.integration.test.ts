@@ -602,9 +602,11 @@ describe("whole-source transform staging (#1417)", () => {
 
   it("stops writing at the next page when the job is cancelled after its compute", async () => {
     const t = await seed();
-    // The first page's check reads the row active, every later one cancelled.
+    // The checks before the compute and before the first page read the row
+    // active, every later one cancelled.
     const findById = jest
       .spyOn(DbService.repository.jobs, "findById")
+      .mockResolvedValueOnce({ status: "active" } as never)
       .mockResolvedValueOnce({ status: "active" } as never)
       .mockResolvedValue({ status: "cancelled" } as never);
     try {
@@ -620,6 +622,31 @@ describe("whole-source transform staging (#1417)", () => {
       expect(written).toHaveLength(3);
       expect(await stagingExists(jobId)).toBe(false);
     } finally {
+      findById.mockRestore();
+    }
+  });
+
+  it("never starts the compute when the job is cancelled before it", async () => {
+    const t = await seed();
+    const findById = jest
+      .spyOn(DbService.repository.jobs, "findById")
+      .mockResolvedValue({ status: "cancelled" } as never);
+    const compute = jest.spyOn(BulkTransformService, "computeStaging");
+    try {
+      const { jobId, run } = runJob(
+        t,
+        `sum("${t.amount}") OVER (ORDER BY "${t.ord}") AS "${t.running}"`,
+        t.running,
+        t.running
+      );
+      const result = await run;
+      expect(result.recordsProcessed).toBe(0);
+      expect(compute).not.toHaveBeenCalled();
+      const written = (await ledger(t)).filter((r) => r.running !== null);
+      expect(written).toHaveLength(0);
+      expect(await stagingExists(jobId)).toBe(false);
+    } finally {
+      compute.mockRestore();
       findById.mockRestore();
     }
   });

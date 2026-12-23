@@ -3222,4 +3222,11 @@ describe("buildSystemPrompt — retired Financial pack (#1370)", () => {
     expect(prompt).toContain("`regr_slope(ret, bench)`");
     expect(prompt).toContain("`EMA(value, alpha) OVER (ORDER BY date)`");
   });
+
+  // #1417: percentile_cont is an ordered-set aggregate and can't take OVER,
+  // so the agent needs the platform MEDIAN to fill a per-group median column.
+  it("routes a per-record median column to MEDIAN … OVER", () => {
+    const prompt = render(makeContext({ effectiveToolPacks: ["data_query"] }));
+    expect(prompt).toContain("`MEDIAN(col) OVER (PARTITION BY …)`");
+  });
 });

@@ -97,7 +97,8 @@ export const bulkTransformProcessor: TypedJobProcessor<
   ).sourceFilter?.whereSqlFragment;
 
   let result: BulkTransformResult;
-  // #1417: a compute the watchdog stopped wrote nothing, so it isn't charged.
+  // #1417: a whole-source job the user cancelled, in either phase, isn't
+  // charged.
   let charge = true;
   if (expression.kind === "tool") {
     result = await runToolDispatchLoop(bullJob, {
@@ -129,7 +130,7 @@ export const bulkTransformProcessor: TypedJobProcessor<
     if (isWholeSource(expression.value)) {
       const run = await runWholeSourceLoop(bullJob, sqlOpts);
       result = run.result;
-      charge = !run.cancelledWhileComputing;
+      charge = !run.cancelled;
     } else {
       result = await runSqlBatchLoop(bullJob, sqlOpts);
     }
@@ -560,7 +561,7 @@ async function runWholeSourceLoop(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   bullJob: any,
   opts: Parameters<typeof runSqlBatchLoop>[1]
-): Promise<{ result: BulkTransformResult; cancelledWhileComputing: boolean }> {
+): Promise<{ result: BulkTransformResult; cancelled: boolean }> {
   const startedAt = Date.now();
   const totalRecords = await BulkTransformService.countSourceRows(
     opts.sourceConnectorEntityId,
@@ -575,7 +576,25 @@ async function runWholeSourceLoop(
         recordsSucceeded: 0,
         durationMs: Date.now() - startedAt,
       },
-      cancelledWhileComputing: false,
+      cancelled: false,
+    };
+  }
+
+  // A cancel that landed while the source was counted: don't start a compute
+  // nobody wants.
+  if (await cancelRequested(bullJob, opts.jobId)) {
+    logger.info(
+      { jobId: opts.jobId },
+      "bulk_transform cancelled before computing; nothing written"
+    );
+    return {
+      result: {
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        recordsSucceeded: 0,
+        durationMs: Date.now() - startedAt,
+      },
+      cancelled: true,
     };
   }
 
@@ -616,7 +635,7 @@ async function runWholeSourceLoop(
             recordsSucceeded: 0,
             durationMs: Date.now() - startedAt,
           },
-          cancelledWhileComputing: true,
+          cancelled: true,
         };
       }
       throw err;
@@ -630,6 +649,7 @@ async function runWholeSourceLoop(
       [];
     const droppedAcc = new DroppedAccumulator();
     let recordsSkipped = 0;
+    let cancelled = false;
     const maxIterations = Math.ceil(staged.stagedRows / opts.batchSize) + 1;
     let iter = 0;
 
@@ -640,6 +660,7 @@ async function runWholeSourceLoop(
           { jobId: opts.jobId, recordsProcessed },
           "bulk_transform cancel detected; exiting loop"
         );
+        cancelled = true;
         break;
       }
 
@@ -710,7 +731,7 @@ async function runWholeSourceLoop(
         }),
         computeMs: staged.computeMs,
       },
-      cancelledWhileComputing: false,
+      cancelled,
     };
   } finally {
     await BulkTransformService.dropStaging(opts.jobId);

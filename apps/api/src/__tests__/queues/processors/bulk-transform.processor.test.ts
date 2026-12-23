@@ -1271,13 +1271,38 @@ describe("bulkTransformProcessor — whole-source path (#1417)", () => {
   it("stops writing at the next page once the row is cancelled", async () => {
     // A cancel can't remove a running BullMQ job, so the queue still says
     // active; only the row shows it.
-    mockIsJobCancelled.mockResolvedValueOnce(false).mockResolvedValue(true);
+    // Before the compute, then before page 1; the cancel shows before page 2.
+    mockIsJobCancelled
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
     const result = await bulkTransformProcessor(
       wholeSourceJob({ batchSize: 2 })
     );
     expect(mockReadStagedPage).toHaveBeenCalledTimes(1);
     expect(result.recordsProcessed).toBe(2);
     expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+
+  it("charges nothing when a cancel stops the writing phase", async () => {
+    mockIsJobCancelled
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+    await bulkTransformProcessor(wholeSourceJob({ batchSize: 2 }));
+    expect(mockUpdateInPlace).toHaveBeenCalledTimes(1);
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("skips the compute and charges nothing when cancelled before it starts", async () => {
+    // A cancel that lands while the source is being counted.
+    mockIsJobCancelled.mockResolvedValue(true);
+    const result = await bulkTransformProcessor(wholeSourceJob());
+    expect(mockComputeStaging).not.toHaveBeenCalled();
+    expect(mockUpdateProgress).not.toHaveBeenCalled();
+    expect(mockReadStagedPage).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ recordsProcessed: 0, recordsSucceeded: 0 });
+    expect(mockCommitCharge).not.toHaveBeenCalled();
   });
 });
 
