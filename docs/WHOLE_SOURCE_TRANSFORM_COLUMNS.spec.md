@@ -272,6 +272,19 @@ Run each package's tests with `npm run test:unit` or `npm run test:integration` 
 - **Snapshot semantics differ from the paged path** for a self-target. This is documented in the tool description and the Help entry.
 - **Rollback:** revert the PR. The empty staging schema is harmless and stays (expand-only); a queued two-phase job would then fail at `runBatch`'s re-check with `row_set_function`, writing nothing.
 
+### Measured
+
+`npm run bench:platform-aggregates -- --transform` against `portal_ai_test` (PostgreSQL 17.10, aarch64 devcontainer, `work_mem` 4MB, 2 parallel workers). Each figure is the whole compute statement as `computeStaging` runs it: the unlogged `CREATE TABLE AS` with each row's key, row JSON, cursor and projection, then its primary key.
+
+| projection | 1M rows, 1 group | 1M rows, 100k groups | 10M rows, 100k groups |
+|---|---|---|---|
+| `sum(v) OVER (ORDER BY ord, g)` | 2.07 s | 1.54 s | 18.08 s |
+| `platform.ema(v, 0.2) OVER (ORDER BY ord, g)` | 3.61 s | 3.61 s | 38.81 s |
+| `platform.median(v) OVER (PARTITION BY g)` | — | 5.03 s | 18.80 s |
+| `v / NULLIF(sum(v) OVER (PARTITION BY g), 0)` | — | 1.41 s | 17.13 s |
+
+At the 1M-record cap the slowest case takes 5 s, about 1% of the 10-minute limit. Even at 10M rows, ten times the cap, every case finishes in under 40 s. The running EMA costs about twice a running sum. Its transition state grows incrementally over the default frame, so it is not quadratic.
+
 ## Files touched
 
 - Edit: `apps/api/src/services/portal-sql-parse.util.ts`, `apps/api/src/utils/platform-sql-scope.util.ts`, `apps/api/src/services/bulk-transform.service.ts`, `apps/api/src/queues/processors/bulk-transform.processor.ts`, `apps/api/src/queues/jobs.worker.ts`, `apps/api/src/services/job-reconciliation.service.ts`, `apps/api/src/services/job-events.service.ts`, `apps/api/src/adapters/adapter.interface.ts`, `apps/api/src/queues/maintenance.queue.ts`, `apps/api/src/queues/maintenance.worker.ts`, `apps/api/src/tools/transform-entity-records.tool.ts`, `apps/api/src/scripts/bench-platform-aggregates.ts`.
