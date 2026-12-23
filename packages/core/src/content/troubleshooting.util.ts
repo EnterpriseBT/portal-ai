@@ -971,6 +971,20 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "computes over many rows",
     ],
   },
+  // #1418: a transform onto its own entity used to add a record per row.
+  {
+    symptom:
+      "A transform added new records instead of filling a column on my records",
+    cause:
+      "Before a fix to how the assistant fills a column, asking it to fill a new column on an entity's own records added a new record for each one, holding only the new column, and left the original records' column empty.",
+    fix: "Ask the assistant to fill the column again: it now fills the records themselves. Then delete the extra records, which have only that column set (filter the records list to them and delete them in one bulk action), or sync or re-import the entity, which removes them. Deleting records needs permission to edit the entity.",
+    related: [{ surface: "glossary", title: "Bulk Action" }],
+    aliases: [
+      "duplicate records after transform",
+      "transform created records",
+      "filled column on new rows",
+    ],
+  },
   // #1370: Postgres's run-time refusals of a query's own values.
   {
     symptom:

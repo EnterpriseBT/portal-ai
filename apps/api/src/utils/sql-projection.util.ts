@@ -41,9 +41,9 @@ function parseOneProjection(segment: string): Projection {
   if (asIdx === -1) {
     throw new Error(
       `bulk_transform expression segment "${trimmed}" is missing an AS alias. ` +
-        `Every segment must be \`<expr> AS c_<column_name>\`. If this is the ` +
-        `upsert key, pass it via \`keyField\` instead and remove it from ` +
-        `\`expression.value\` — the key is written to source_id automatically.`
+        `Every segment must be \`<expr> AS c_<column_name>\`. A projection ` +
+        `needs an alias for every value. To match another entity's records, ` +
+        `pass the column as \`keyField\` instead.`
     );
   }
   const value = segment.slice(0, asIdx).trim();

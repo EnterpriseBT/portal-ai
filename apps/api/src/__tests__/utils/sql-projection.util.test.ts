@@ -60,6 +60,19 @@ describe("parseProjections", () => {
     expect(() => parseProjections('"c_a"')).toThrow(/keyField/);
   });
 
+  it("points a bare key column at keyField without saying it is written to source_id (#1418)", () => {
+    let message = "";
+    try {
+      parseProjections('"c_a"');
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain(
+      "A projection needs an alias for every value. To match another entity's records, pass the column as `keyField` instead."
+    );
+    expect(message).not.toContain("source_id");
+  });
+
   it("throws when alias is empty", () => {
     expect(() => parseProjections('"c_a" AS ')).toThrow(/empty alias/);
   });
