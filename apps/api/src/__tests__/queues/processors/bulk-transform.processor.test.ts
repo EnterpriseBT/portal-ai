@@ -36,8 +36,31 @@ const mockUpsertSuccesses = jest
   >()
   .mockResolvedValue({ rowsUpserted: 0, droppedKeys: [] });
 
+// #1418: the in-place writer a write to the source entity goes through.
+interface UpdateInPlaceArgs {
+  connectorEntityId: string;
+  organizationId: string;
+  jobId: string;
+  successes: Array<{ recordId: string; value: Record<string, unknown> }>;
+  userId: string;
+}
+const mockUpdateInPlace = jest
+  .fn<
+    (args: UpdateInPlaceArgs) => Promise<{
+      rowsUpdated: number;
+      rowsSkipped: number;
+      droppedKeys: string[];
+    }>
+  >()
+  .mockImplementation(async (args) => ({
+    rowsUpdated: args.successes.length,
+    rowsSkipped: 0,
+    droppedKeys: [],
+  }));
+
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
   BulkTransformService: {
+    updateInPlace: mockUpdateInPlace,
     countSourceRows: mockCountSourceRows,
     runBatch: mockRunBatch,
     // Phase 4 additions — these mocks aren't exercised by the
@@ -870,5 +893,172 @@ describe("bulkTransformProcessor reports recordsSucceeded (#410)", () => {
 
     expect(result.recordsSucceeded).toBe(0);
     expect(result.recordsFailed).toBe(0);
+  });
+});
+
+// #1418: a write whose target is the job's source entity fills the record the
+// row came from, through updateInPlace; other targets keep the keyed upsert.
+describe("bulkTransformProcessor — writes onto the source entity (#1418)", () => {
+  const SOURCE = "ce-source";
+  const OTHER = "ce-other";
+  const write = (target: string, column: string) => ({
+    targetConnectorEntityId: target,
+    column,
+    valueFrom: { kind: "sql_alias", alias: column },
+  });
+  const sqlJob = (
+    writes: ReturnType<typeof write>[],
+    keyField: string | undefined
+  ) =>
+    makeJob({
+      targetConnectorEntityIds: Array.from(
+        new Set(writes.map((w) => w.targetConnectorEntityId))
+      ).sort(),
+      expression: { kind: "sql", value: "1 AS c_payment", writes },
+      keyField,
+      userId: "user-1",
+    });
+  // Two records sharing a key value (`L2`).
+  const page = {
+    rowsCommitted: 2,
+    rows: [
+      { __src_key: "L2", __source_row: {}, __cursor: "er-1", c_payment: -1 },
+      { __src_key: "L2", __source_row: {}, __cursor: "er-2", c_payment: -2 },
+    ],
+    lastEntityRecordId: "er-2",
+  };
+
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(2);
+    mockRunBatch
+      .mockReset()
+      .mockResolvedValueOnce(page)
+      .mockResolvedValue({ rowsCommitted: 0, rows: [] });
+    mockUpdateInPlace.mockClear();
+    mockUpsertSuccesses.mockReset().mockImplementation(async (o) => ({
+      rowsUpserted: o.successes.length,
+      droppedKeys: [],
+    }));
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("sends a write to the source to updateInPlace with each row's record id", async () => {
+    await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment")], "c_loan")
+    );
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
+    expect(mockUpdateInPlace).toHaveBeenCalledTimes(1);
+    const arg = mockUpdateInPlace.mock.calls[0]![0];
+    expect(arg.connectorEntityId).toBe(SOURCE);
+    expect(arg.userId).toBe("user-1");
+    expect(arg.successes).toEqual([
+      { recordId: "er-1", value: { c_payment: -1 } },
+      { recordId: "er-2", value: { c_payment: -2 } },
+    ]);
+  });
+
+  it("splits a mixed job: the source in place, another target by key", async () => {
+    await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment"), write(OTHER, "c_payment")], "c_loan")
+    );
+    expect(mockUpdateInPlace.mock.calls[0]![0].successes).toHaveLength(2);
+    const up = mockUpsertSuccesses.mock.calls[0]![0];
+    expect(up.targetConnectorEntityId).toBe(OTHER);
+    expect(up.successes.map((s) => s.sourceKey)).toEqual(["L2", "L2"]);
+  });
+
+  it("reads without deduping by key when a write targets the source", async () => {
+    await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment")], "c_loan")
+    );
+    expect(mockRunBatch.mock.calls[0]![0]).toMatchObject({
+      dedupeByKey: false,
+    });
+  });
+
+  it("reads deduped by key when every write targets another entity", async () => {
+    await bulkTransformProcessor(sqlJob([write(OTHER, "c_payment")], "c_loan"));
+    expect(mockRunBatch.mock.calls[0]![0]).toMatchObject({
+      dedupeByKey: true,
+    });
+  });
+
+  it("runs a job with no keyField, keyed by record id", async () => {
+    await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment")], undefined)
+    );
+    expect(mockRunBatch.mock.calls[0]![0]).toMatchObject({
+      dedupeByKey: false,
+    });
+    expect(mockUpdateInPlace.mock.calls[0]![0].successes).toHaveLength(2);
+  });
+
+  it("reports skipped records, and counts them as processed but not succeeded", async () => {
+    mockUpdateInPlace.mockImplementationOnce(async () => ({
+      rowsUpdated: 1,
+      rowsSkipped: 1,
+      droppedKeys: [],
+    }));
+    const result = await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment")], undefined)
+    );
+    expect(result).toMatchObject({
+      recordsProcessed: 2,
+      recordsSucceeded: 1,
+      recordsSkipped: 1,
+    });
+  });
+
+  it("omits recordsSkipped when nothing was skipped", async () => {
+    const result = await bulkTransformProcessor(
+      sqlJob([write(SOURCE, "c_payment")], undefined)
+    );
+    expect(result).not.toHaveProperty("recordsSkipped");
+  });
+
+  it("a tool-kind job onto its source fills each record from its own row", async () => {
+    mockFetchSourceBatch.mockReset().mockResolvedValueOnce([
+      { entity_record_id: "er-1", c_loan: "L2", c_noi: 10 },
+      { entity_record_id: "er-2", c_loan: "L2", c_noi: 20 },
+    ]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue({
+      executor: async (input: Record<string, unknown>) => ({
+        doubled: (input.c_noi as number) * 2,
+      }),
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+    const job = makeJob({
+      targetConnectorEntityIds: [SOURCE],
+      expression: {
+        kind: "tool",
+        ref: "compute_x",
+        writes: [
+          {
+            targetConnectorEntityId: SOURCE,
+            column: "c_doubled",
+            valueFrom: { kind: "tool_path", path: "doubled" },
+          },
+          {
+            targetConnectorEntityId: SOURCE,
+            column: "c_noi_copy",
+            valueFrom: { kind: "source_column", column: "c_noi" },
+          },
+        ],
+      },
+      keyField: undefined,
+      batchSize: 10,
+      stationId: "station-1",
+      userId: "user-1",
+    });
+    await bulkTransformProcessor(job);
+    const arg = mockUpdateInPlace.mock.calls[0]![0];
+    expect(arg.connectorEntityId).toBe(SOURCE);
+    expect(
+      [...arg.successes].sort((a, b) => a.recordId.localeCompare(b.recordId))
+    ).toEqual([
+      { recordId: "er-1", value: { c_doubled: 20, c_noi_copy: 10 } },
+      { recordId: "er-2", value: { c_doubled: 40, c_noi_copy: 20 } },
+    ]);
+    expect(mockUpsertSuccesses).not.toHaveBeenCalled();
   });
 });

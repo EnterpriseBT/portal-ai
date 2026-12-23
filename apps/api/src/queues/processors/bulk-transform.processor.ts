@@ -156,7 +156,7 @@ async function runToolDispatchLoop(
     /** Agent-supplied write mapping (#99 slice 4). The processor fans
      *  out to every unique `targetConnectorEntityId` per batch. */
     writes: BulkTransformWrite[];
-    keyField: string;
+    keyField?: string;
     batchSize: number;
     whereSqlFragment?: string;
     userId: string;
@@ -219,6 +219,7 @@ async function runToolDispatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
+  let recordsSkipped = 0;
   let nulStrippedValues = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
   let iter = 0;
@@ -244,12 +245,6 @@ async function runToolDispatchLoop(
     });
     if (sourceBatch.length === 0) break;
 
-    const sourceRowsByKey = new Map<string, Record<string, unknown>>();
-    for (const row of sourceBatch) {
-      const key = String(row[opts.keyField]);
-      sourceRowsByKey.set(key, row);
-    }
-
     const dispatched = await dispatchBatch({
       toolMetadata: lookup.metadata,
       staticArgs: opts.toolArgs,
@@ -262,12 +257,16 @@ async function runToolDispatchLoop(
     // upsertSuccesses (one call per target). Per-target failures
     // surface in `fanOut.failures` with sourceKey + target + column.
     const fanOut = await fanOutBatch({
+      // #1418: each success carries its own row and record id, so two rows
+      // sharing a key value keep their own data.
       records: dispatched.successes.map((s) => ({
         sourceKey: s.sourceKey,
+        recordId: s.recordId,
         toolResult: s.value,
-        sourceRow: sourceRowsByKey.get(s.sourceKey) ?? {},
+        sourceRow: s.sourceRow,
         sqlAliasValues: null,
       })),
+      sourceConnectorEntityId: opts.sourceConnectorEntityId,
       writes: opts.writes,
       organizationId: opts.organizationId,
       jobId: opts.jobId,
@@ -275,6 +274,7 @@ async function runToolDispatchLoop(
       sourcePortalId: opts.sourcePortalId,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
+    recordsSkipped += fanOut.skipped;
     nulStrippedValues += dispatched.nulStrippedValues;
 
     recordsProcessed +=
@@ -304,7 +304,7 @@ async function runToolDispatchLoop(
       const shaped = shapeWritesForRecord(
         opts.writes,
         s.value,
-        sourceRowsByKey.get(s.sourceKey) ?? {},
+        s.sourceRow,
         null
       );
       const merged: Record<string, unknown> = {};
@@ -333,8 +333,27 @@ async function runToolDispatchLoop(
     recordsProcessed,
     partialFailures,
     droppedAcc,
+    recordsSkipped,
     nulStrippedValues,
   });
+}
+
+/**
+ * #1418: a page is deduped by key (last wins) only when every write targets
+ * another entity by key. A write to the source entity fills each source
+ * record by its own id, so it needs every row.
+ */
+function dedupesByKey(opts: {
+  keyField?: string;
+  sourceConnectorEntityId: string;
+  writes: BulkTransformWrite[];
+}): boolean {
+  return (
+    opts.keyField !== undefined &&
+    opts.writes.every(
+      (w) => w.targetConnectorEntityId !== opts.sourceConnectorEntityId
+    )
+  );
 }
 
 // ── SQL-kind branch ──────────────────────────────────────────────────
@@ -348,7 +367,7 @@ async function runSqlBatchLoop(
     organizationId: string;
     expression: string;
     writes: BulkTransformWrite[];
-    keyField: string;
+    keyField?: string;
     batchSize: number;
     userId: string;
     sourcePortalId: string | null;
@@ -382,6 +401,7 @@ async function runSqlBatchLoop(
   const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
     [];
   const droppedAcc = new DroppedAccumulator();
+  let recordsSkipped = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
   let iter = 0;
 
@@ -409,6 +429,7 @@ async function runSqlBatchLoop(
         organizationId: opts.organizationId,
         expression: opts.expression,
         keyField: opts.keyField,
+        dedupeByKey: dedupesByKey(opts),
         batchSize: opts.batchSize,
         afterEntityRecordId,
         jobId: opts.jobId,
@@ -426,11 +447,14 @@ async function runSqlBatchLoop(
         const { __src_key, __source_row, __cursor, ...aliasValues } = row;
         return {
           sourceKey: String(row["__src_key"]),
+          // #671's cursor column is the row's entity_record_id (#1418).
+          recordId: String(row["__cursor"]),
           toolResult: null as unknown,
           sourceRow,
           sqlAliasValues: aliasValues as Record<string, unknown>,
         };
       }),
+      sourceConnectorEntityId: opts.sourceConnectorEntityId,
       writes: opts.writes,
       organizationId: opts.organizationId,
       jobId: opts.jobId,
@@ -438,6 +462,7 @@ async function runSqlBatchLoop(
       sourcePortalId: opts.sourcePortalId,
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
+    recordsSkipped += fanOut.skipped;
 
     recordsProcessed += rowsCommitted;
     afterEntityRecordId = lastEntityRecordId;
@@ -471,6 +496,7 @@ async function runSqlBatchLoop(
     recordsProcessed,
     partialFailures,
     droppedAcc,
+    recordsSkipped,
   });
 }
 
@@ -478,6 +504,8 @@ async function runSqlBatchLoop(
 
 interface FanOutRecord {
   sourceKey: string;
+  /** #1418: the source record's entity_record_id. */
+  recordId: string;
   toolResult: unknown;
   sourceRow: Record<string, unknown>;
   sqlAliasValues: Record<string, unknown> | null;
@@ -486,6 +514,8 @@ interface FanOutRecord {
 interface FanOutResult {
   failures: NonNullable<BulkTransformResult["partialFailures"]>;
   droppedByTarget: Map<string, Set<string>>;
+  /** #1418: source records deleted between the read and their write. */
+  skipped: number;
 }
 
 /**
@@ -505,6 +535,8 @@ interface FanOutResult {
  */
 async function fanOutBatch(args: {
   records: FanOutRecord[];
+  /** #1418: writes to this entity fill the source records in place. */
+  sourceConnectorEntityId: string;
   writes: BulkTransformWrite[];
   organizationId: string;
   jobId: string;
@@ -514,7 +546,11 @@ async function fanOutBatch(args: {
   // Group successes by target.
   const perTarget = new Map<
     string,
-    Array<{ sourceKey: string; value: Record<string, unknown> }>
+    Array<{
+      sourceKey: string;
+      recordId: string;
+      value: Record<string, unknown>;
+    }>
   >();
   for (const record of args.records) {
     const shaped = shapeWritesForRecord(
@@ -529,7 +565,11 @@ async function fanOutBatch(args: {
         bucket = [];
         perTarget.set(targetId, bucket);
       }
-      bucket.push({ sourceKey: record.sourceKey, value: columnValues });
+      bucket.push({
+        sourceKey: record.sourceKey,
+        recordId: record.recordId,
+        value: columnValues,
+      });
     }
   }
 
@@ -544,17 +584,36 @@ async function fanOutBatch(args: {
 
   const failures: NonNullable<BulkTransformResult["partialFailures"]> = [];
   const droppedByTarget = new Map<string, Set<string>>();
+  let skipped = 0;
 
   for (const [targetId, successes] of perTarget) {
     try {
-      const result = await BulkTransformService.upsertSuccesses({
-        targetConnectorEntityId: targetId,
-        organizationId: args.organizationId,
-        jobId: args.jobId,
-        successes,
-        userId: args.userId,
-        sourcePortalId: args.sourcePortalId,
-      });
+      // #1418: the source entity is filled record by record; another target
+      // is matched by key (and a key no record has is inserted).
+      const result =
+        targetId === args.sourceConnectorEntityId
+          ? await BulkTransformService.updateInPlace({
+              connectorEntityId: targetId,
+              organizationId: args.organizationId,
+              jobId: args.jobId,
+              successes: successes.map((s) => ({
+                recordId: s.recordId,
+                value: s.value,
+              })),
+              userId: args.userId,
+            })
+          : await BulkTransformService.upsertSuccesses({
+              targetConnectorEntityId: targetId,
+              organizationId: args.organizationId,
+              jobId: args.jobId,
+              successes: successes.map((s) => ({
+                sourceKey: s.sourceKey,
+                value: s.value,
+              })),
+              userId: args.userId,
+              sourcePortalId: args.sourcePortalId,
+            });
+      if ("rowsSkipped" in result) skipped += result.rowsSkipped;
       if (result.droppedKeys.length > 0) {
         let bucket = droppedByTarget.get(targetId);
         if (!bucket) {
@@ -607,7 +666,7 @@ async function fanOutBatch(args: {
     }
   }
 
-  return { failures, droppedByTarget };
+  return { failures, droppedByTarget, skipped };
 }
 
 // ── Error-message helpers ───────────────────────────────────────────
@@ -687,7 +746,10 @@ function finalize(args: {
   droppedAcc: DroppedAccumulator;
   /** #805: tool-kind only; strings stripped of U+0000 by the dispatcher. */
   nulStrippedValues?: number;
+  /** #1418: source records skipped because they were deleted mid-job. */
+  recordsSkipped?: number;
 }): BulkTransformResult {
+  const skipped = args.recordsSkipped ?? 0;
   const dropped = args.droppedAcc.toResult();
   // Cap partialFailures so a pathological run can't bloat the jobs
   // result row (and the job-details page) without bound. We keep
@@ -709,7 +771,8 @@ function finalize(args: {
     // attempts coincide — unlike bulk_geocode, where recordsProcessed counts
     // attempts. That divergence is why the classifier reads this field and
     // never infers success from recordsProcessed.
-    recordsSucceeded: args.recordsProcessed,
+    // #1418: a skipped record was read and handled, but nothing was written.
+    recordsSucceeded: args.recordsProcessed - skipped,
     durationMs: Date.now() - args.startedAt,
     ...(partialFailures.length > 0 ? { partialFailures } : {}),
     ...(partialFailuresOmitted > 0 ? { partialFailuresOmitted } : {}),
@@ -717,5 +780,6 @@ function finalize(args: {
     ...(args.nulStrippedValues && args.nulStrippedValues > 0
       ? { nulStrippedValues: args.nulStrippedValues }
       : {}),
+    ...(skipped > 0 ? { recordsSkipped: skipped } : {}),
   };
 }

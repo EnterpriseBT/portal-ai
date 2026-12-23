@@ -13,6 +13,7 @@ import postgres from "postgres";
 import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
+import { bulkTransformProcessor } from "../../../queues/processors/bulk-transform.processor.js";
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import {
@@ -361,5 +362,103 @@ describe("bulk transform onto its own entity (#1418)", () => {
         { recordId: t.idOf["row-2"]!, value: { [t.payment]: -2 } },
       ])
     ).rejects.toThrow(/more than once/);
+  });
+
+  // ── Through the job processor (slice 2) ──────────────────────────────
+
+  /** A bulk_transform job as the queue hands it to the processor. */
+  const runJob = (
+    t: Seeded,
+    opts: {
+      value: string;
+      writes: Array<{ target: string; column: string; alias: string }>;
+      keyField?: string;
+    }
+  ) =>
+    bulkTransformProcessor({
+      data: {
+        jobId: generateId(),
+        type: "bulk_transform",
+        sourceConnectorEntityId: t.entityId,
+        targetConnectorEntityIds: [
+          ...new Set(opts.writes.map((w) => w.target)),
+        ].sort(),
+        expression: {
+          kind: "sql",
+          value: opts.value,
+          writes: opts.writes.map((w) => ({
+            targetConnectorEntityId: w.target,
+            column: w.column,
+            valueFrom: { kind: "sql_alias", alias: w.alias },
+          })),
+        },
+        keyField: opts.keyField,
+        // Two pages over three records.
+        batchSize: 2,
+        organizationId: t.organizationId,
+        userId: t.userId,
+      },
+      getState: async () => "active",
+    } as never);
+
+  const pmt = (t: Seeded) =>
+    `PMT(0.06 / 12, 360, "${t.noi}") AS "${t.payment}"`;
+
+  it("the issue's repro: a keyed job onto its own entity fills L1 and L2", async () => {
+    const t = await seed();
+    const result = await runJob(t, {
+      value: pmt(t),
+      writes: [{ target: t.entityId, column: t.payment, alias: t.payment }],
+      keyField: t.loan,
+    });
+    expect(result).toMatchObject({
+      recordsProcessed: 3,
+      recordsSucceeded: 3,
+      recordsFailed: 0,
+    });
+    const all = await records(t.entityId);
+    expect(all.map((r) => r.sourceId).sort()).toEqual([
+      "row-2",
+      "row-3",
+      "row-4",
+    ]);
+    const rows = await wide(t);
+    // row-3 and row-4 share the loan value L2 and keep their own payments.
+    expect(rows.map((r) => [r.source_id, r.loan])).toEqual([
+      ["row-2", "L1"],
+      ["row-3", "L2"],
+      ["row-4", "L2"],
+    ]);
+    expect(rows[0]!.payment).toBeCloseTo(-719.46, 2);
+    expect(rows[1]!.payment).toBeCloseTo(-479.64, 2);
+    expect(rows[2]!.payment).toBeCloseTo(-299.78, 2);
+  });
+
+  it("a job with no keyField fills its own entity the same way", async () => {
+    const t = await seed();
+    await runJob(t, {
+      value: pmt(t),
+      writes: [{ target: t.entityId, column: t.payment, alias: t.payment }],
+    });
+    expect(await records(t.entityId)).toHaveLength(3);
+    expect((await wide(t)).every((r) => r.payment !== null)).toBe(true);
+  });
+
+  it("a mixed job fills the source in place and upserts another entity by key", async () => {
+    const t = await seed();
+    const other = await seedEntity(t.organizationId);
+    await runJob(t, {
+      value: pmt(t),
+      writes: [
+        { target: t.entityId, column: t.payment, alias: t.payment },
+        { target: other.entityId, column: other.payment, alias: t.payment },
+      ],
+      keyField: t.loan,
+    });
+    expect(await records(t.entityId)).toHaveLength(3);
+    expect((await wide(t)).every((r) => r.payment !== null)).toBe(true);
+    // The other entity had no records: one per key value is inserted, as before.
+    const inserted = await records(other.entityId);
+    expect(inserted.map((r) => r.sourceId).sort()).toEqual(["L1", "L2"]);
   });
 });

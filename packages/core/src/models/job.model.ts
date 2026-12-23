@@ -570,6 +570,9 @@ export const BulkTransformResultSchema = z.object({
   /** Aggregate count of records that experienced at least one dropped
    *  write across any target. */
   droppedRecords: z.number().int().nonnegative().optional(),
+  /** #1418: source records whose write was skipped because the record was
+   *  deleted after the page read. Absent when none. */
+  recordsSkipped: z.number().int().positive().optional(),
   /** #805: strings whose U+0000 was stripped from tool results before they
    *  were written (a custom webhook's output can carry one). Absent when none. */
   nulStrippedValues: z.number().int().positive().optional(),

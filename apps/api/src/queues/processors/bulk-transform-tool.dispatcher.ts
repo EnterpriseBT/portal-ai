@@ -37,8 +37,9 @@ export interface DispatchOptions {
   /** Static args from `expression.args` merged into every per-record input. */
   staticArgs?: Record<string, unknown>;
   /** Wide-column name on the source whose value seeds `sourceKey` for the
-   *  upsert + the per-record input. */
-  keyField: string;
+   *  upsert + the per-record input. #1418: absent when every write targets
+   *  the source entity; the key is then the row's `entity_record_id`. */
+  keyField?: string;
   /** Committed batch of source rows. */
   batch: Array<Record<string, unknown>>;
   /** Closed-over Tool.execute. Tests pass a stub; production passes the
@@ -48,11 +49,15 @@ export interface DispatchOptions {
 
 export interface DispatchSuccess {
   sourceKey: string;
+  /** #1418: the source record's entity_record_id, and its row. */
+  recordId: string;
+  sourceRow: Record<string, unknown>;
   value: Record<string, unknown>;
 }
 
 export interface DispatchFailure {
   sourceKey: string;
+  recordId: string;
   error: {
     code: string;
     message: string;
@@ -109,7 +114,8 @@ export async function dispatchBatch(
 
   const results = await Promise.allSettled(
     opts.batch.map((row) => {
-      const sourceKey = String(row[opts.keyField] ?? "");
+      const sourceKey = String(row[opts.keyField ?? "entity_record_id"] ?? "");
+      const recordId = String(row["entity_record_id"] ?? "");
       return limit(async () => {
         if (bucket) await bucket.acquire();
         // Tools declare their `parameterSchema` against the source
@@ -132,7 +138,7 @@ export async function dispatchBatch(
             opts.toolExecutor(input),
             opts.toolMetadata.timeoutMs
           )) as Record<string, unknown>;
-          return { kind: "ok" as const, sourceKey, value };
+          return { kind: "ok" as const, sourceKey, recordId, row, value };
         } catch (err) {
           const code =
             (err as { code?: string }).code ?? "BULK_DISPATCH_CALL_FAILED";
@@ -140,6 +146,7 @@ export async function dispatchBatch(
           return {
             kind: "err" as const,
             sourceKey,
+            recordId,
             error: { code, message },
           };
         }
@@ -157,15 +164,25 @@ export async function dispatchBatch(
         // custom webhook's output can carry U+0000, which Postgres can't store.
         const { value, stripped } = stripNulDeep(v.value);
         nulStrippedValues += stripped;
-        successes.push({ sourceKey: v.sourceKey, value });
+        successes.push({
+          sourceKey: v.sourceKey,
+          recordId: v.recordId,
+          sourceRow: v.row,
+          value,
+        });
       } else {
-        failures.push({ sourceKey: v.sourceKey, error: v.error });
+        failures.push({
+          sourceKey: v.sourceKey,
+          recordId: v.recordId,
+          error: v.error,
+        });
       }
     } else {
       // pLimit shouldn't reject (we catch inside the closure) but
       // guard so an unexpected throw still surfaces.
       failures.push({
         sourceKey: "<unknown>",
+        recordId: "<unknown>",
         error: {
           code: "BULK_DISPATCH_CALL_FAILED",
           message:

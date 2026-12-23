@@ -128,7 +128,11 @@ export interface BulkTransformBatchOptions {
   expression: string;
   /** Wide-column name (`c_<normalized_key>`) used as the upsert key on
    *  the target's `source_id` column. */
-  keyField: string;
+  keyField?: string;
+  /** #1418: keep one row per keyField value (last wins), as a write to
+   *  another entity by key needs. False when a write targets the source
+   *  entity: every source record is then written, by its own id. */
+  dedupeByKey: boolean;
   batchSize: number;
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
@@ -146,7 +150,8 @@ function quoteIdent(name: string): string {
 export interface FetchSourceBatchOptions {
   sourceConnectorEntityId: string;
   organizationId: string;
-  keyField: string;
+  /** Unused by the read; carried for the caller's own keying (#1418). */
+  keyField?: string;
   batchSize: number;
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
@@ -354,7 +359,8 @@ export class BulkTransformService {
    *
    * `batch_deduped` is the last-wins dedupe of `batch` by keyField
    * (NEO-style sources can repeat one asteroid across close-approach
-   * rows; dedupe avoids PG 21000 in the downstream UPSERT).
+   * rows; dedupe avoids PG 21000 in the downstream UPSERT), when
+   * `dedupeByKey`; otherwise every row of the page (#1418).
    */
   static async runBatch(opts: BulkTransformBatchOptions): Promise<{
     rowsCommitted: number;
@@ -362,7 +368,15 @@ export class BulkTransformService {
     /** #671: the keyset cursor for the next page (undefined when empty). */
     lastEntityRecordId?: string;
   }> {
-    const keyCol = quoteIdent(opts.keyField);
+    // #1418: without a key (every write targets the source) a row's key is
+    // its own record id; without dedupe every row of the page is returned.
+    const keyExpr =
+      opts.keyField !== undefined
+        ? quoteIdent(opts.keyField)
+        : `"entity_record_id"`;
+    if (opts.dedupeByKey && opts.keyField === undefined) {
+      throw new Error("bulk_transform runBatch: dedupeByKey needs a keyField");
+    }
 
     // The agent's projection — passed through to the SELECT verbatim.
     // The pre-flight EXPLAIN already validated each segment as a legal
@@ -380,10 +394,12 @@ export class BulkTransformService {
     const selectSql =
       `WITH batch AS (${batchSql}), ` +
       `batch_deduped AS (` +
-      `  SELECT DISTINCT ON (${keyCol}) * FROM batch ` +
-      `  ORDER BY ${keyCol}, "entity_record_id" DESC` +
+      (opts.dedupeByKey
+        ? `  SELECT DISTINCT ON (${keyExpr}) * FROM batch ` +
+          `  ORDER BY ${keyExpr}, "entity_record_id" DESC`
+        : `  SELECT * FROM batch`) +
       `) ` +
-      `SELECT ${keyCol}::text AS "__src_key", ` +
+      `SELECT ${keyExpr}::text AS "__src_key", ` +
       `row_to_json(batch_deduped.*) AS "__source_row", ` +
       // #671: the keyset cursor, as its own server column.
       `batch_deduped."entity_record_id"::text AS "__cursor"` +
