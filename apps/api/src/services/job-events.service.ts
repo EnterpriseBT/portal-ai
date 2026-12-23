@@ -146,6 +146,48 @@ export class JobEventsService {
     status: JobStatus,
     patch: Parameters<typeof JobEventsService.transition>[2] = {}
   ): Promise<boolean> {
+    return this.transitionUnlessStatus(
+      jobId,
+      status,
+      patch,
+      TERMINAL_JOB_STATUSES as unknown as JobSelect["status"][]
+    );
+  }
+
+  /**
+   * #1417: like {@link transitionIfNonTerminal}, but refuses only a
+   * `cancelled` row. A user's cancel is kept; a job that finished after the
+   * reaper failed it records its real outcome, since a job that wrote its
+   * data has not failed. When the cancel is kept, a `result` in the patch is
+   * still stored on the cancelled row, so its counts and failures (records
+   * written before the job saw the cancel) aren't lost.
+   */
+  static async transitionUnlessCancelled(
+    jobId: string,
+    status: JobStatus,
+    patch: Parameters<typeof JobEventsService.transition>[2] = {}
+  ): Promise<boolean> {
+    const wrote = await this.transitionUnlessStatus(jobId, status, patch, [
+      "cancelled",
+    ]);
+    if (!wrote && patch.result !== undefined) {
+      await DbService.repository.jobs.updateWhere(
+        and(eq(jobs.id, jobId), eq(jobs.status, "cancelled"))!,
+        {
+          result: patch.result,
+          updated: SystemUtilities.utc.now().getTime(),
+        } as never
+      );
+    }
+    return wrote;
+  }
+
+  private static async transitionUnlessStatus(
+    jobId: string,
+    status: JobStatus,
+    patch: NonNullable<Parameters<typeof JobEventsService.transition>[2]>,
+    refused: JobSelect["status"][]
+  ): Promise<boolean> {
     const now = SystemUtilities.utc.now().getTime();
     const dbPatch: Record<string, unknown> = {
       status,
@@ -157,13 +199,7 @@ export class JobEventsService {
       dbPatch.completedAt = now;
 
     const updated = await DbService.repository.jobs.updateWhere(
-      and(
-        eq(jobs.id, jobId),
-        notInArray(
-          jobs.status,
-          TERMINAL_JOB_STATUSES as unknown as JobSelect["status"][]
-        )
-      )!,
+      and(eq(jobs.id, jobId), notInArray(jobs.status, refused))!,
       dbPatch
     );
     if (updated.length === 0) return false;

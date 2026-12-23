@@ -210,3 +210,46 @@ describe("JobEventsService.transitionIfNonTerminal (#391)", () => {
     expect(patch.startedAt).toBe(NOW); // active stamps startedAt, like transition
   });
 });
+
+describe("JobEventsService.transitionUnlessCancelled (#1417)", () => {
+  beforeEach(() => {
+    mockUpdateWhere.mockReset();
+    mockPublish.mockReset().mockResolvedValue(1);
+  });
+
+  const result = { recordsProcessed: 3, recordsFailed: 1, durationMs: 5 };
+
+  it("writes and publishes when the row isn't cancelled", async () => {
+    mockUpdateWhere.mockResolvedValueOnce([{ id: "job-1" }]);
+    await expect(
+      JobEventsService.transitionUnlessCancelled("job-1", "completed", {
+        result,
+      })
+    ).resolves.toBe(true);
+    expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a cancel, but stores the result on the cancelled row", async () => {
+    mockUpdateWhere.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    await expect(
+      JobEventsService.transitionUnlessCancelled("job-1", "completed", {
+        result,
+      })
+    ).resolves.toBe(false);
+    expect(mockUpdateWhere).toHaveBeenCalledTimes(2);
+    expect(mockUpdateWhere.mock.calls[1][1]).toEqual({
+      result,
+      updated: NOW,
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing more when there's no result to keep", async () => {
+    mockUpdateWhere.mockResolvedValueOnce([]);
+    await JobEventsService.transitionUnlessCancelled("job-1", "pending", {
+      error: "retrying",
+    });
+    expect(mockUpdateWhere).toHaveBeenCalledTimes(1);
+  });
+});

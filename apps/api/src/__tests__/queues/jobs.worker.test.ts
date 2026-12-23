@@ -56,10 +56,19 @@ const mockTransitionIfNonTerminal = jest.fn<
   ) => Promise<boolean>
 >(async () => false);
 
+const mockTransitionUnlessCancelled = jest.fn<
+  (
+    jobId: string,
+    status: string,
+    patch?: Record<string, unknown>
+  ) => Promise<boolean>
+>(async () => true);
+
 jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: {
     transition: mockTransition,
     transitionIfNonTerminal: mockTransitionIfNonTerminal,
+    transitionUnlessCancelled: mockTransitionUnlessCancelled,
     publishCustomEvent: jest.fn(async () => {}),
     updateProgress: mockUpdateProgress,
   },
@@ -252,15 +261,15 @@ describe("jobs worker forwards progress events (#458)", () => {
 });
 
 /**
- * #1417: a bulk transform's terminal write is guarded like a bulk action's
- * (#1304), so a cancel its compute watchdog honoured (or a reap) is never
- * overwritten by the processor's return or its failure.
+ * #1417: a bulk transform's writes refuse only a cancelled row, so a cancel
+ * is never overwritten by the processor's return, its failure or a retry,
+ * while a finish after a reap still records its outcome.
  */
-describe("jobs worker guards a bulk transform's terminal write (#1417)", () => {
+describe("jobs worker keeps a bulk transform's cancel (#1417)", () => {
   beforeEach(() => {
     captured = undefined;
     mockTransition.mockClear();
-    mockTransitionIfNonTerminal.mockClear();
+    mockTransitionUnlessCancelled.mockClear();
   });
 
   it("writes completion through the guard", async () => {
@@ -273,7 +282,7 @@ describe("jobs worker guards a bulk transform's terminal write (#1417)", () => {
       }),
     } as never);
     await captured!(job("bulk_transform"));
-    expect(mockTransitionIfNonTerminal).toHaveBeenCalledWith(
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
       "job-1",
       "completed",
       expect.objectContaining({ progress: 100 })
@@ -290,12 +299,32 @@ describe("jobs worker guards a bulk transform's terminal write (#1417)", () => {
     await expect(captured!(job("bulk_transform"))).rejects.toThrow(
       "compute timed out"
     );
-    expect(mockTransitionIfNonTerminal).toHaveBeenCalledWith(
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
       "job-1",
       "failed",
       expect.objectContaining({
         error: expect.stringContaining("compute timed out"),
       })
+    );
+    expect(terminalCall()).toBeUndefined();
+  });
+
+  it("writes a retry's pending through the guard", async () => {
+    const retrying = {
+      ...job("bulk_transform"),
+      attemptsMade: 0,
+      opts: { attempts: 3 },
+    } as unknown as BullJob;
+    createJobsWorker({
+      bulk_transform: async () => {
+        throw new Error("connection reset");
+      },
+    } as never);
+    await expect(captured!(retrying)).rejects.toThrow("connection reset");
+    expect(mockTransitionUnlessCancelled).toHaveBeenCalledWith(
+      "job-1",
+      "pending",
+      expect.objectContaining({ error: expect.any(String) })
     );
     expect(terminalCall()).toBeUndefined();
   });

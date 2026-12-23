@@ -114,6 +114,11 @@ const mockUpdateProgress = jest
   .fn<(jobId: string, update: Record<string, unknown>) => Promise<void>>()
   .mockResolvedValue(undefined);
 
+// #1417: a cancel shows on the job row; the loops check it every page.
+const mockIsJobCancelled = jest
+  .fn<(jobId: string) => Promise<boolean>>()
+  .mockResolvedValue(false);
+
 // #1417: the compute's cancel watchdog; `fired` is what the test says.
 let watchdogFired = false;
 const mockWatchdogStop = jest.fn();
@@ -121,6 +126,7 @@ const mockWatchdogSetPid = jest.fn();
 jest.unstable_mockModule(
   "../../../queues/processors/compute-cancel-watchdog.util.js",
   () => ({
+    isJobCancelled: mockIsJobCancelled,
     startCancelWatchdog: jest.fn(() => ({
       setPid: mockWatchdogSetPid,
       fired: () => watchdogFired,
@@ -1157,6 +1163,7 @@ describe("bulkTransformProcessor — whole-source path (#1417)", () => {
     mockUpdateInPlace.mockClear();
     mockCommitCharge.mockClear();
     mockWatchdogStop.mockClear();
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
   });
 
   it("computes once, then writes the staged rows instead of paging the source", async () => {
@@ -1259,5 +1266,37 @@ describe("bulkTransformProcessor — whole-source path (#1417)", () => {
     await bulkTransformProcessor(makeJob());
     expect(mockComputeStaging).not.toHaveBeenCalled();
     expect(mockUpdateProgress).not.toHaveBeenCalled();
+  });
+
+  it("stops writing at the next page once the row is cancelled", async () => {
+    // A cancel can't remove a running BullMQ job, so the queue still says
+    // active; only the row shows it.
+    mockIsJobCancelled.mockResolvedValueOnce(false).mockResolvedValue(true);
+    const result = await bulkTransformProcessor(
+      wholeSourceJob({ batchSize: 2 })
+    );
+    expect(mockReadStagedPage).toHaveBeenCalledTimes(1);
+    expect(result.recordsProcessed).toBe(2);
+    expect(mockDropStaging).toHaveBeenCalledWith("job-bt-001");
+  });
+});
+
+describe("bulkTransformProcessor — a cancel on the row (#1417)", () => {
+  beforeEach(() => {
+    mockCountSourceRows.mockReset().mockResolvedValue(3_000);
+    mockRunBatch.mockReset().mockResolvedValue({
+      rowsCommitted: 1_000,
+      rows: Array.from({ length: 1_000 }, (_, i) => ({ id: `r-${i}` })),
+    });
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+  });
+
+  it("stops the paged SQL loop though the queue still says active", async () => {
+    mockIsJobCancelled.mockResolvedValueOnce(false).mockResolvedValue(true);
+    const result = await bulkTransformProcessor(makeJob({}, "active"));
+    expect(mockRunBatch).toHaveBeenCalledTimes(1);
+    expect(result.recordsProcessed).toBe(1_000);
+    expect(mockIsJobCancelled).toHaveBeenCalledWith("job-bt-001");
   });
 });

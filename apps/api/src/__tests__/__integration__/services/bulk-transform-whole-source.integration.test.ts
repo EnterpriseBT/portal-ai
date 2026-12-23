@@ -8,7 +8,7 @@ import {
   afterAll,
 } from "@jest/globals";
 import { drizzle } from "drizzle-orm/postgres-js";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import postgres from "postgres";
 import { UnrecoverableError } from "bullmq";
 
@@ -26,6 +26,7 @@ import { executeWithPlatformScope } from "../../../utils/platform-sql-scope.util
 import { bulkTransformProcessor } from "../../../queues/processors/bulk-transform.processor.js";
 import { DbService } from "../../../services/db.service.js";
 import { JobEventsService } from "../../../services/job-events.service.js";
+import { startCancelWatchdog } from "../../../queues/processors/compute-cancel-watchdog.util.js";
 import {
   generateId,
   seedUserAndOrg,
@@ -419,6 +420,7 @@ describe("whole-source transform staging (#1417)", () => {
           dedupeByKey: false,
           wasCancelled: () => cancelled,
           onBackendPid: (pid) => {
+            if (pid === null) return;
             setTimeout(() => {
               cancelled = true;
               // A drizzle query runs only when awaited or then'd.
@@ -596,5 +598,97 @@ describe("whole-source transform staging (#1417)", () => {
       await held;
       await locker.end();
     }
+  });
+
+  it("stops writing at the next page when the job is cancelled after its compute", async () => {
+    const t = await seed();
+    // The first page's check reads the row active, every later one cancelled.
+    const findById = jest
+      .spyOn(DbService.repository.jobs, "findById")
+      .mockResolvedValueOnce({ status: "active" } as never)
+      .mockResolvedValue({ status: "cancelled" } as never);
+    try {
+      const { jobId, run } = runJob(
+        t,
+        `sum("${t.amount}") OVER (ORDER BY "${t.ord}") AS "${t.running}"`,
+        t.running,
+        t.running
+      );
+      const result = await run;
+      expect(result.recordsProcessed).toBe(3);
+      const written = (await ledger(t)).filter((r) => r.running !== null);
+      expect(written).toHaveLength(3);
+      expect(await stagingExists(jobId)).toBe(false);
+    } finally {
+      findById.mockRestore();
+    }
+  });
+
+  it("never signals a backend that isn't running the job's compute", async () => {
+    // A pooled connection the compute gave back runs other work, untagged:
+    // a cancel landing late must not reach it.
+    const other = postgres(process.env.DATABASE_URL as string, { max: 1 });
+    const findById = jest
+      .spyOn(DbService.repository.jobs, "findById")
+      .mockResolvedValue({ status: "cancelled" } as never);
+    const watchdog = startCancelWatchdog(generateId(), 50);
+    try {
+      const [{ pid }] = await other<Array<{ pid: number }>>`
+        SELECT pg_backend_pid() AS pid`;
+      watchdog.setPid(pid);
+      await expect(other`SELECT pg_sleep(0.6)`).resolves.toBeDefined();
+      expect(watchdog.fired()).toBe(false);
+    } finally {
+      watchdog.stop();
+      findById.mockRestore();
+      await other.end();
+    }
+  });
+
+  describe("a cancel kept by the job's final write", () => {
+    const jobRow = async (t: Seeded, status: string) => {
+      const id = generateId();
+      await db.insert(schema.jobs).values({
+        id,
+        organizationId: t.organizationId,
+        type: "bulk_transform",
+        status,
+        progress: 0,
+        metadata: {},
+        attempts: 0,
+        maxAttempts: 3,
+        lockScopes: [],
+        created: Date.now(),
+        createdBy: t.userId,
+        updated: null,
+        updatedBy: null,
+        deleted: null,
+        deletedBy: null,
+      } as never);
+      return id;
+    };
+    const statusOf = async (id: string) =>
+      (await db.select().from(schema.jobs).where(eq(schema.jobs.id, id)))[0];
+    const result = { recordsProcessed: 3, recordsFailed: 0, durationMs: 1 };
+
+    it("keeps cancelled and stores the result", async () => {
+      const t = await seed();
+      const id = await jobRow(t, "cancelled");
+      await expect(
+        JobEventsService.transitionUnlessCancelled(id, "completed", { result })
+      ).resolves.toBe(false);
+      const row = await statusOf(id);
+      expect(row.status).toBe("cancelled");
+      expect(row.result).toEqual(result);
+    });
+
+    it("lets a finished job replace the reaper's failed", async () => {
+      const t = await seed();
+      const id = await jobRow(t, "failed");
+      await expect(
+        JobEventsService.transitionUnlessCancelled(id, "completed", { result })
+      ).resolves.toBe(true);
+      expect((await statusOf(id)).status).toBe("completed");
+    });
   });
 });

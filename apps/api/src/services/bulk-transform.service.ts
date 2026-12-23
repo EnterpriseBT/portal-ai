@@ -25,6 +25,7 @@ import {
   wideTableStatementCache,
 } from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
+import { computeApplicationName } from "../utils/bulk-transform-compute.util.js";
 import {
   PERIOD_VIEW,
   executeWithPlatformScope,
@@ -335,8 +336,10 @@ export interface ComputeStagingOptions {
    *  another entity by key needs; after the window has seen every row. */
   dedupeByKey: boolean;
   whereSqlFragment?: string;
-  /** Called with the compute's backend pid before the statement starts. */
-  onBackendPid?: (pid: number) => void;
+  /** Called with the compute's backend pid before the statement starts, and
+   *  with null before the connection goes back to the pool, so a cancel
+   *  can never reach whatever runs on it next. */
+  onBackendPid?: (pid: number | null) => void;
   /** True when the job's cancel watchdog cancelled the statement. */
   wasCancelled?: () => boolean;
   /** The statement_timeout; defaults to BULK_TRANSFORM_COMPUTE_TIMEOUT_MS. */
@@ -588,6 +591,11 @@ export class BulkTransformService {
         await conn.unsafe(
           `SET LOCAL statement_timeout = ${Math.floor(timeoutMs)}`
         );
+        // The cancel watchdog signals this backend only while it carries
+        // the job's tag, which the transaction's end reverts.
+        await conn.unsafe(
+          `SET LOCAL application_name = '${computeApplicationName(opts.jobId)}'`
+        );
         for (const statement of platformScopeStatements(opts.organizationId)) {
           await conn.unsafe(statement);
         }
@@ -615,6 +623,7 @@ export class BulkTransformService {
         throw err;
       }
     } finally {
+      opts.onBackendPid?.(null);
       conn.release();
     }
   }

@@ -6,7 +6,10 @@ import {
   BulkTransformCancelledError,
 } from "../../services/bulk-transform.service.js";
 import { parseTransformProjection } from "../../services/portal-sql-parse.util.js";
-import { startCancelWatchdog } from "./compute-cancel-watchdog.util.js";
+import {
+  isJobCancelled,
+  startCancelWatchdog,
+} from "./compute-cancel-watchdog.util.js";
 import { JobEventsService } from "../../services/job-events.service.js";
 import { ToolService } from "../../services/tools.service.js";
 import {
@@ -245,8 +248,7 @@ async function runToolDispatchLoop(
 
   while (recordsProcessed < totalRecords && iter < maxIterations) {
     iter += 1;
-    const state = await bullJob.getState();
-    if (state === "failed") {
+    if (await cancelRequested(bullJob, opts.jobId)) {
       logger.info(
         { jobId: opts.jobId, recordsProcessed, totalRecords },
         "bulk_transform (tool) cancel detected; exiting loop"
@@ -376,6 +378,20 @@ function dedupesByKey(opts: {
 }
 
 /**
+ * Whether the job should stop before its next page: BullMQ failed it, or the
+ * user cancelled it. #1417: a cancel can't remove a running BullMQ job, so it
+ * shows only on the row; checking the queue alone let every loop write on.
+ */
+async function cancelRequested(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  bullJob: any,
+  jobId: string
+): Promise<boolean> {
+  if ((await bullJob.getState()) === "failed") return true;
+  return isJobCancelled(jobId);
+}
+
+/**
  * #1417: whether a SQL projection runs whole-source (any window function).
  * A projection the parse refuses goes down the paged path, whose run-time
  * re-check in `runBatch` refuses it with the real reason.
@@ -440,8 +456,7 @@ async function runSqlBatchLoop(
   while (recordsProcessed < totalRecords && iter < maxIterations) {
     iter += 1;
 
-    const state = await bullJob.getState();
-    if (state === "failed") {
+    if (await cancelRequested(bullJob, opts.jobId)) {
       logger.info(
         { jobId: opts.jobId, recordsProcessed, totalRecords },
         "bulk_transform cancel detected; exiting loop"
@@ -620,8 +635,7 @@ async function runWholeSourceLoop(
 
     while (recordsProcessed < staged.stagedRows && iter < maxIterations) {
       iter += 1;
-      const state = await bullJob.getState();
-      if (state === "failed") {
+      if (await cancelRequested(bullJob, opts.jobId)) {
         logger.info(
           { jobId: opts.jobId, recordsProcessed },
           "bulk_transform cancel detected; exiting loop"

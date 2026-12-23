@@ -68,27 +68,28 @@ const getDbService = async () => {
  * #1304: how a job's terminal status is written. A `bulk_action` can be
  * cancelled while it runs and stops at its next batch: the guarded write
  * keeps the user's `cancelled` instead of overwriting it with `completed`.
- * #1417: so can a `bulk_transform`, whose compute phase is stopped mid-statement
- * by its watchdog; and a transform finishing after the reaper failed it no
- * longer overwrites that either. Every other type keeps the unconditional
- * write it has always had. Resolves false when the guard kept the row's
- * existing terminal status.
+ * #1417: a `bulk_transform` keeps only a `cancelled` (its loops stop at the
+ * next page and its compute is stopped mid-statement), and still stores its
+ * result there; a transform finishing after the reaper failed it records its
+ * real outcome, since a job that wrote its data has not failed. Every other
+ * type keeps the unconditional write it has always had. Resolves false when
+ * the guard kept the row's status.
  */
 type JobEvents = Awaited<ReturnType<typeof getJobEventsService>>;
-const GUARDED_TERMINAL_TYPES: ReadonlySet<JobType> = new Set<JobType>([
-  "bulk_action",
-  "bulk_transform",
-]);
 function terminalTransition(
   events: JobEvents,
   type: JobType
 ): (...args: Parameters<JobEvents["transition"]>) => Promise<boolean> {
-  return GUARDED_TERMINAL_TYPES.has(type)
-    ? (...args) => events.transitionIfNonTerminal(...args)
-    : async (...args) => {
-        await events.transition(...args);
-        return true;
-      };
+  if (type === "bulk_action") {
+    return (...args) => events.transitionIfNonTerminal(...args);
+  }
+  if (type === "bulk_transform") {
+    return (...args) => events.transitionUnlessCancelled(...args);
+  }
+  return async (...args) => {
+    await events.transition(...args);
+    return true;
+  };
 }
 
 /** #1417: the status a guarded terminal write kept, for the portal hook.
@@ -348,6 +349,12 @@ export const createJobsWorker = (
             status,
             { error: message }
           );
+        } else if (type === "bulk_transform") {
+          // #1417: a retry doesn't reopen a cancelled transform: its row
+          // stays cancelled, and the next attempt skips it as terminal.
+          await JobEventsService.transitionUnlessCancelled(jobId, status, {
+            error: message,
+          });
         } else {
           await JobEventsService.transition(jobId, status, { error: message });
         }
