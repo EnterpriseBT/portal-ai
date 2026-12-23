@@ -170,7 +170,7 @@ function selectProjection(columnName: string, pgType: string): string {
  * inside `jsonb_build_object`. Geometry becomes GeoJSON; everything else is
  * the bare reference.
  */
-function readValueExpr(ref: string, pgType: string): string {
+export function readValueExpr(ref: string, pgType: string): string {
   if (isGeometryPgType(pgType)) return `ST_AsGeoJSON(${ref})::jsonb`;
   // #1349: a numeric as a JSON number is parsed into a JS float, which loses
   // digits past ~15 and reads 0.1 + 0.2 sums inexactly. As text it arrives

@@ -85,8 +85,8 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
       .describe(
         "Projection of ONLY the derived columns, each `<expr> AS <alias>` " +
           "(bare columns are rejected), over one row: no aggregate or OVER " +
-          "(compute those with a query). Leave out `keyField`: it is written " +
-          "to the target's `source_id` automatically. E.g. " +
+          "(compute those with a query). A write to the source entity " +
+          "fills the record each row came from. E.g. " +
           '`("c_min_km" + "c_max_km") / 2.0 AS avg_km`.'
       ),
     writes: z
@@ -125,15 +125,18 @@ const InputSchema = z.object({
   sourceConnectorEntityId: z
     .string()
     .describe(
-      "Entity to scan; read-only and locked during the job. Id from " +
+      "Entity to scan; locked during the job. Id from " +
         "`station_context`; never ask the user."
     ),
   expression: ExpressionSchema,
   keyField: z
     .string()
+    .optional()
     .describe(
-      "Source wide-column used as the upsert key on the target's " +
-        "`source_id`, e.g. `c_parcel_id`."
+      "Only for writes to another entity: the source wide-column matched " +
+        "against that entity's `source_id` (a record with no match is " +
+        "inserted), e.g. `c_parcel_id`. Leave it out when every write " +
+        "targets the source entity: those fill the source records themselves."
     ),
   batchSize: z
     .number()
@@ -178,6 +181,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
   name = "Transform Entity Records";
   description =
     "Run a per-record transform across a source entity and upsert the results into one or more target entities. " +
+    "A write to the source entity fills its own records (no `keyField`); a write to another entity needs `keyField`. " +
     "Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. " +
     "It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. " +
     "Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) " +
@@ -186,7 +190,7 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
     "**Expensive tools:** when `expression.kind === 'tool'` and the tool is `costHint: \"expensive\"`, the first call is " +
     "rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, " +
     "and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. " +
-    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys; never re-run the whole job. " +
+    "To retry failed records (the failures table's retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys (values of `keyField`, or of `entity_record_id` when there was none); never re-run the whole job. " +
     "Needs write permission on every target entity and read permission on the source.";
 
   get schema() {
@@ -286,7 +290,41 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             { organizationId }
           );
 
-          // Step 2a — validate keyField exists on the source's wide
+          // Step 2a — the key rule (#1418). A write to the source fills
+          // the record each row came from, so it needs no key; a write
+          // to another entity matches its records by keyField.
+          const otherTargetIds = targetConnectorEntityIds.filter(
+            (id) => id !== parsed.sourceConnectorEntityId
+          );
+          if (otherTargetIds.length === 0 && parsed.keyField !== undefined) {
+            throw new ApiError(
+              400,
+              ApiCode.BULK_JOB_KEY_FIELD_NOT_ALLOWED,
+              "keyField applies only to writes to another entity; every write here targets the source entity, which is filled record by record.",
+              {
+                recommendation:
+                  ApiCodeDefaultRecommendation[
+                    ApiCode.BULK_JOB_KEY_FIELD_NOT_ALLOWED
+                  ],
+              }
+            );
+          }
+          if (otherTargetIds.length > 0 && parsed.keyField === undefined) {
+            throw new ApiError(
+              400,
+              ApiCode.BULK_JOB_KEY_FIELD_REQUIRED,
+              "keyField is required: a write targets another entity, and keyField picks which of its records each source row fills.",
+              {
+                recommendation:
+                  ApiCodeDefaultRecommendation[
+                    ApiCode.BULK_JOB_KEY_FIELD_REQUIRED
+                  ],
+                details: { targetConnectorEntityIds: otherTargetIds },
+              }
+            );
+          }
+
+          // Then validate keyField exists on the source's wide
           // table. Catches the case where the agent invents a friendly
           // name (e.g. `asteroid_id` instead of `c_id`) — the SQL
           // would only blow up at runtime otherwise, and the job
@@ -295,7 +333,10 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             parsed.sourceConnectorEntityId
           );
           const sourceWideColumns = sourceStmt.columns.map((c) => c.columnName);
-          if (!sourceWideColumns.includes(parsed.keyField)) {
+          if (
+            parsed.keyField !== undefined &&
+            !sourceWideColumns.includes(parsed.keyField)
+          ) {
             throw new ApiError(
               400,
               ApiCode.BULK_JOB_KEY_FIELD_INVALID,
@@ -661,7 +702,9 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
               sourceConnectorEntityId: parsed.sourceConnectorEntityId,
               targetConnectorEntityIds,
               expression: parsed.expression,
-              keyField: parsed.keyField,
+              ...(parsed.keyField !== undefined && {
+                keyField: parsed.keyField,
+              }),
               batchSize,
               acknowledgeCost: parsed.acknowledgeCost,
               sourceFilter: parsed.sourceFilter,

@@ -142,6 +142,45 @@ describe("PortalService.notifyJobTerminal", () => {
     expect(failuresContent.failures[0].sourceKey).toBe("p-99");
   });
 
+  describe("names the column the failed keys belong to (#1418)", () => {
+    const failed = () =>
+      PortalService.notifyJobTerminal("portal-1", "job-1", {
+        status: "completed",
+        recordsProcessed: 2,
+        recordsFailed: 1,
+        durationMs: 1_000,
+        partialFailures: [
+          { sourceKey: "k-1", error: { code: "X", message: "x" } },
+        ],
+      });
+    const failuresContent = () =>
+      (
+        mockPortalMessagesCreate.mock.calls[0][0] as {
+          blocks: Array<{ content: { sourceKeyColumn?: string } }>;
+        }
+      ).blocks[1].content;
+
+    it("the job's keyField", async () => {
+      mockJobsFindById.mockResolvedValue({
+        id: "job-1",
+        createdBy: "author-1",
+        metadata: { keyField: "c_parcel_id" },
+      });
+      await failed();
+      expect(failuresContent().sourceKeyColumn).toBe("c_parcel_id");
+    });
+
+    it("entity_record_id for a job with no keyField", async () => {
+      mockJobsFindById.mockResolvedValue({
+        id: "job-1",
+        createdBy: "author-1",
+        metadata: {},
+      });
+      await failed();
+      expect(failuresContent().sourceKeyColumn).toBe("entity_record_id");
+    });
+  });
+
   it("emits a cancelled-status text when status is cancelled", async () => {
     await PortalService.notifyJobTerminal("portal-1", "job-1", {
       status: "cancelled",

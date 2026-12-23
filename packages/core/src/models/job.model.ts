@@ -505,14 +505,15 @@ export type BulkTransformExpression = z.infer<
 >;
 
 export const BulkTransformMetadataSchema = z.object({
-  /** Source entity to scan; read-only during the job, no lock. */
+  /** Source entity to scan; locked during the job (`JOB_LOCK_SCOPES`). */
   sourceConnectorEntityId: z.string(),
   /** Denormalized union of `writes[].targetConnectorEntityId`, sorted.
    *  This is what the lock query matches against (`?|` array overlap). */
   targetConnectorEntityIds: z.array(z.string()).min(1),
   expression: BulkTransformExpressionSchema,
-  /** Source field used as the upsert key on the target. */
-  keyField: z.string(),
+  /** Matches source rows to another target's records by `source_id`;
+   *  absent when every write targets the source (#1418). */
+  keyField: z.string().optional(),
   batchSize: z
     .number()
     .int()
@@ -570,6 +571,9 @@ export const BulkTransformResultSchema = z.object({
   /** Aggregate count of records that experienced at least one dropped
    *  write across any target. */
   droppedRecords: z.number().int().nonnegative().optional(),
+  /** #1418: source records whose write was skipped because the record was
+   *  deleted after the page read. Absent when none. */
+  recordsSkipped: z.number().int().positive().optional(),
   /** #805: strings whose U+0000 was stripped from tool results before they
    *  were written (a custom webhook's output can carry one). Absent when none. */
   nulStrippedValues: z.number().int().positive().optional(),

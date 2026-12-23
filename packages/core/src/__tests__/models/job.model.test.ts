@@ -522,6 +522,25 @@ describe("BulkTransform schemas (#85, #99)", () => {
     expect(parsed.batchSize).toBe(DEFAULT_BULK_BATCH);
   });
 
+  it("BulkTransformMetadataSchema parses without a keyField when every write targets the source (#1418)", () => {
+    const parsed = BulkTransformMetadataSchema.parse({
+      sourceConnectorEntityId: SOURCE,
+      targetConnectorEntityIds: [SOURCE],
+      expression: {
+        kind: "sql",
+        value: "PMT(c_rate, c_term, c_principal) AS payment",
+        writes: [
+          {
+            targetConnectorEntityId: SOURCE,
+            column: "c_payment",
+            valueFrom: { kind: "sql_alias", alias: "payment" },
+          },
+        ],
+      },
+    });
+    expect(parsed.keyField).toBeUndefined();
+  });
+
   it("BulkTransformMetadataSchema accepts a tool-kind expression with writes[]", () => {
     const parsed = BulkTransformMetadataSchema.parse({
       sourceConnectorEntityId: SOURCE,

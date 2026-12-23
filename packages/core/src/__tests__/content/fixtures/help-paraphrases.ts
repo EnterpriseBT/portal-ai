@@ -8,6 +8,17 @@
  * `expect` is `<surface>:<slug>`, slugged by `contentEntrySlug`.
  */
 export const HELP_PARAPHRASES: readonly { query: string; expect: string }[] = [
+  // #1418: a transform onto its own entity used to add records.
+  {
+    query: "transform created duplicate records",
+    expect:
+      "troubleshooting:a-transform-added-new-records-instead-of-filling-a-column-on-my-records",
+  },
+  {
+    query: "new column filled on new rows instead of my records",
+    expect:
+      "troubleshooting:a-transform-added-new-records-instead-of-filling-a-column-on-my-records",
+  },
   // #1370: the SQL function library, by what a function is for.
   { query: "debt service coverage", expect: "function:dscr" },
   { query: "cap rate", expect: "function:cap-rate" },

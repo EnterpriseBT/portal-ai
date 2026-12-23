@@ -187,4 +187,47 @@ describe("dispatchBatch (Phase 4 slice 0)", () => {
     });
     expect(result.nulStrippedValues).toBe(0);
   });
+
+  // #1418: a job that writes its own source has no keyField; each record is
+  // keyed by its entity_record_id, and every success and failure says which
+  // record it came from.
+  it("keys a record by its entity_record_id when there's no keyField, and carries the record id", async () => {
+    let i = 0;
+    const tool = jest.fn(async () => {
+      i++;
+      if (i === 2) throw new Error("boom");
+      return { ok: true };
+    });
+    const result = await dispatchBatch({
+      toolMetadata: { maxConcurrency: 1, timeoutMs: 1_000, idempotent: true },
+      batch: [
+        { entity_record_id: "er-1", c_loan: "L2" },
+        { entity_record_id: "er-2", c_loan: "L2" },
+        { entity_record_id: "er-3", c_loan: "L2" },
+      ],
+      toolExecutor: tool as never,
+    });
+    expect(
+      result.successes.map((s) => [s.sourceKey, s.recordId, s.sourceRow])
+    ).toEqual([
+      ["er-1", "er-1", { entity_record_id: "er-1", c_loan: "L2" }],
+      ["er-3", "er-3", { entity_record_id: "er-3", c_loan: "L2" }],
+    ]);
+    expect(result.failures.map((f) => [f.sourceKey, f.recordId])).toEqual([
+      ["er-2", "er-2"],
+    ]);
+  });
+
+  it("keeps the keyField's value as the key, beside the record id", async () => {
+    const result = await dispatchBatch({
+      toolMetadata: { maxConcurrency: 1, timeoutMs: 1_000, idempotent: true },
+      keyField: "c_loan",
+      batch: [{ entity_record_id: "er-1", c_loan: "L1" }],
+      toolExecutor: (async () => ({ ok: true })) as never,
+    });
+    expect(result.successes[0]).toMatchObject({
+      sourceKey: "L1",
+      recordId: "er-1",
+    });
+  });
 });

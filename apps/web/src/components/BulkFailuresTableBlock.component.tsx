@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { useParams } from "@tanstack/react-router";
 
 import { sdk } from "../api/sdk";
+import { retryFailedMessage } from "../utils/bulk-failures-retry.util";
 import {
   Box,
   Button,
@@ -38,6 +39,8 @@ export interface BulkFailure {
 export interface BulkFailuresTableBlockContent {
   jobId: string;
   failures: BulkFailure[];
+  /** The source column the keys are values of (#1418); absent on older blocks. */
+  sourceKeyColumn?: string;
 }
 
 // ── UI (pure) ──────────────────────────────────────────────────────────
@@ -234,11 +237,7 @@ export const BulkFailuresTableBlock: React.FC<BulkFailuresTableBlockProps> = ({
   const handleRetry = (failedKeys: string[]) => {
     if (!portalId || failedKeys.length === 0 || submitted) return;
     setSubmitted(true);
-    const message =
-      `Retry the failed records from job ${content.jobId}. ` +
-      `The failed source keys are: ${failedKeys.join(", ")}. ` +
-      `Call transform_entity_records again with the same expression ` +
-      `and a sourceFilter.whereSqlFragment that scopes to these keys.`;
+    const message = retryFailedMessage(content, failedKeys);
     sendMessage.mutate({ message } as never);
   };
 

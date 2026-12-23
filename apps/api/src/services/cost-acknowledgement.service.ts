@@ -40,7 +40,8 @@ export interface CostAckSignatureInputs {
   sourceConnectorEntityId: string;
   targetConnectorEntityId: string;
   expression: unknown;
-  keyField: string;
+  /** Absent when every write targets the source (#1418). */
+  keyField?: string;
   batchSize: number;
 }
 

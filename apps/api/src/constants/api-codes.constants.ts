@@ -1029,6 +1029,12 @@ export enum ApiCode {
   BULK_JOB_EXPRESSION_INVALID = "BULK_JOB_EXPRESSION_INVALID",
   /** Agent's `keyField` doesn't match any wide-column on the source. 400. */
   BULK_JOB_KEY_FIELD_INVALID = "BULK_JOB_KEY_FIELD_INVALID",
+  /** #1418: a write targets another entity and no `keyField` says which of
+   *  its records each source row fills. 400. */
+  BULK_JOB_KEY_FIELD_REQUIRED = "BULK_JOB_KEY_FIELD_REQUIRED",
+  /** #1418: a `keyField` on a job whose writes all target the source entity,
+   *  which is filled record by record. 400. */
+  BULK_JOB_KEY_FIELD_NOT_ALLOWED = "BULK_JOB_KEY_FIELD_NOT_ALLOWED",
   /** Source has more records than `MAX_BULK_RECORDS`. 400. */
   BULK_JOB_MAX_RECORDS_EXCEEDED = "BULK_JOB_MAX_RECORDS_EXCEEDED",
   /** A per-batch transaction exceeded its wall-clock budget. */
@@ -1177,6 +1183,9 @@ export const ApiCodeDefaultRecommendation: Partial<Record<ApiCode, string>> = {
     "Fix the type / column mismatch in your expression and retry.",
   [ApiCode.BULK_JOB_KEY_FIELD_INVALID]:
     "Use a wide-column name (e.g. `c_id`) listed for the source entity in `## Available Data` or `_meta_columns`. Do not invent friendly names.",
+  [ApiCode.BULK_JOB_KEY_FIELD_REQUIRED]:
+    "Pass the source column whose values match the other entity's records (its `source_id`).",
+  [ApiCode.BULK_JOB_KEY_FIELD_NOT_ALLOWED]: "Leave out keyField.",
   [ApiCode.BULK_JOB_MAX_RECORDS_EXCEEDED]:
     "Split the operation with a WHERE filter on the source.",
   [ApiCode.BULK_JOB_BATCH_TIMEOUT]:

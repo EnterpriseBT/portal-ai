@@ -16,7 +16,10 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
-import { wideTableStatementCache } from "./wide-table-statement.cache.js";
+import {
+  readValueExpr,
+  wideTableStatementCache,
+} from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
 import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
 import {
@@ -128,7 +131,11 @@ export interface BulkTransformBatchOptions {
   expression: string;
   /** Wide-column name (`c_<normalized_key>`) used as the upsert key on
    *  the target's `source_id` column. */
-  keyField: string;
+  keyField?: string;
+  /** #1418: keep one row per keyField value (last wins), as a write to
+   *  another entity by key needs. False when a write targets the source
+   *  entity: every source record is then written, by its own id. */
+  dedupeByKey: boolean;
   batchSize: number;
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
@@ -146,7 +153,8 @@ function quoteIdent(name: string): string {
 export interface FetchSourceBatchOptions {
   sourceConnectorEntityId: string;
   organizationId: string;
-  keyField: string;
+  /** Unused by the read; carried for the caller's own keying (#1418). */
+  keyField?: string;
   batchSize: number;
   /** #671: keyset position; omit for the first page. */
   afterEntityRecordId?: string;
@@ -174,6 +182,114 @@ export interface UpsertSuccessesResult {
    *  were dropped (#85 Phase 4 — defense-in-depth until #98 lands the
    *  proper pre-flight). Empty array on a clean batch. */
   droppedKeys: string[];
+}
+
+export interface UpdateInPlaceOptions {
+  /** #1418: the job's source entity, the only entity this writes. */
+  connectorEntityId: string;
+  organizationId: string;
+  jobId: string;
+  /** One per source record; `recordId` is its entity_record_id. */
+  successes: Array<{ recordId: string; value: Record<string, unknown> }>;
+  /** The job's actor, stamped as updated_by. */
+  userId: string;
+}
+
+export interface UpdateInPlaceResult {
+  rowsUpdated: number;
+  /** Records deleted, or not of this entity and organization, since the
+   *  page read: not written and never re-created. */
+  rowsSkipped: number;
+  droppedKeys: string[];
+}
+
+/** A value as a SQL literal; the wide-table write casts it per column. */
+function valueLiteral(v: unknown): string {
+  if (v === null || v === undefined) return "NULL";
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  // Objects and arrays serialize as JSON so they can land in jsonb / text
+  // columns. The per-column cast handles the final coercion.
+  const serialized = typeof v === "string" ? v : JSON.stringify(v);
+  return `'${serialized.replace(/'/g, "''")}'`;
+}
+
+/**
+ * The wide columns a batch of values writes on an entity: the union of the
+ * values' keys that exist on its wide table, each with its Postgres type for
+ * the cast, and the keys that don't (dropped, logged). Defense-in-depth
+ * against a tool's output naming a column that isn't there (#98): one
+ * unknown key would otherwise fail the whole batch with 42703.
+ */
+async function resolveWriteColumns(
+  connectorEntityId: string,
+  values: Array<Record<string, unknown>>,
+  jobId: string
+): Promise<{
+  cols: string[];
+  droppedKeys: string[];
+  pgTypeByColumn: Map<string, string>;
+  normalizedKeyByColumn: Map<string, string>;
+}> {
+  const colSet = new Set<string>();
+  for (const v of values) for (const k of Object.keys(v)) colSet.add(k);
+  const stmt = await wideTableStatementCache.get(connectorEntityId);
+  const wideColumns = new Set(stmt.columns.map((c) => c.columnName));
+  // Per-column PG type, for the cast in the wide-table write (#99): PG won't
+  // coerce a text literal into a numeric / boolean / timestamp column, and
+  // postgres.js returns numerics as strings.
+  const pgTypeByColumn = new Map<string, string>();
+  const normalizedKeyByColumn = new Map<string, string>();
+  for (const c of stmt.columns) {
+    pgTypeByColumn.set(c.columnName, c.pgType);
+    normalizedKeyByColumn.set(c.columnName, c.normalizedKey);
+  }
+  const cols: string[] = [];
+  const droppedKeys: string[] = [];
+  for (const k of colSet) {
+    if (wideColumns.has(k)) cols.push(k);
+    else droppedKeys.push(k);
+  }
+  if (droppedKeys.length > 0) {
+    logger.warn(
+      {
+        jobId,
+        targetConnectorEntityId: connectorEntityId,
+        droppedKeys,
+        availableTargetColumns: Array.from(wideColumns).sort(),
+      },
+      "bulk_transform tool returned keys that aren't wide-columns on the target; dropped"
+    );
+  }
+  return { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn };
+}
+
+/**
+ * The written values as a JSONB object keyed by each column's field key, in
+ * the form the wide-table read gives them (`readValueExpr`: a numeric as its
+ * exact text, a geometry as GeoJSON). Merged into `entity_records.data`, so a
+ * revalidation, which rebuilds the wide row from `data`, keeps a value a
+ * transform wrote rather than clearing it. `jsonb_build_object` takes at most
+ * 100 arguments, so the pairs go 50 to an object.
+ */
+function dataPatchExpr(
+  cols: string[],
+  normalizedKeyByColumn: Map<string, string>,
+  pgTypeByColumn: Map<string, string>,
+  inputAlias: string
+): string {
+  const pairs = cols.map((c, i) => {
+    const pgType = pgTypeByColumn.get(c) ?? "text";
+    const key = normalizedKeyByColumn.get(c) ?? c.replace(/^c_/, "");
+    return (
+      `${valueLiteral(key)}, ` +
+      readValueExpr(`${inputAlias}."v_${i}"::${pgType}`, pgType)
+    );
+  });
+  const objects: string[] = [];
+  for (let i = 0; i < pairs.length; i += 50) {
+    objects.push(`jsonb_build_object(${pairs.slice(i, i + 50).join(", ")})`);
+  }
+  return objects.length === 1 ? objects[0]! : `(${objects.join(" || ")})`;
 }
 
 export class BulkTransformService {
@@ -280,7 +396,8 @@ export class BulkTransformService {
    *
    * `batch_deduped` is the last-wins dedupe of `batch` by keyField
    * (NEO-style sources can repeat one asteroid across close-approach
-   * rows; dedupe avoids PG 21000 in the downstream UPSERT).
+   * rows; dedupe avoids PG 21000 in the downstream UPSERT), when
+   * `dedupeByKey`; otherwise every row of the page (#1418).
    */
   static async runBatch(opts: BulkTransformBatchOptions): Promise<{
     rowsCommitted: number;
@@ -288,7 +405,15 @@ export class BulkTransformService {
     /** #671: the keyset cursor for the next page (undefined when empty). */
     lastEntityRecordId?: string;
   }> {
-    const keyCol = quoteIdent(opts.keyField);
+    // #1418: without a key (every write targets the source) a row's key is
+    // its own record id; without dedupe every row of the page is returned.
+    const keyExpr =
+      opts.keyField !== undefined
+        ? quoteIdent(opts.keyField)
+        : `"entity_record_id"`;
+    if (opts.dedupeByKey && opts.keyField === undefined) {
+      throw new Error("bulk_transform runBatch: dedupeByKey needs a keyField");
+    }
 
     // The agent's projection — passed through to the SELECT verbatim.
     // The pre-flight EXPLAIN already validated each segment as a legal
@@ -306,10 +431,12 @@ export class BulkTransformService {
     const selectSql =
       `WITH batch AS (${batchSql}), ` +
       `batch_deduped AS (` +
-      `  SELECT DISTINCT ON (${keyCol}) * FROM batch ` +
-      `  ORDER BY ${keyCol}, "entity_record_id" DESC` +
+      (opts.dedupeByKey
+        ? `  SELECT DISTINCT ON (${keyExpr}) * FROM batch ` +
+          `  ORDER BY ${keyExpr}, "entity_record_id" DESC`
+        : `  SELECT * FROM batch`) +
       `) ` +
-      `SELECT ${keyCol}::text AS "__src_key", ` +
+      `SELECT ${keyExpr}::text AS "__src_key", ` +
       `row_to_json(batch_deduped.*) AS "__source_row", ` +
       // #671: the keyset cursor, as its own server column.
       `batch_deduped."entity_record_id"::text AS "__cursor"` +
@@ -410,58 +537,14 @@ export class BulkTransformService {
       );
     }
 
-    // Collect the union of value-keys across the (deduped) batch —
-    // that's the c_* column set we write. Tools that return varying
+    // The c_* columns the (deduped) batch writes. Tools that return varying
     // shapes get NULLs for missing columns (documented in spec § Risks).
-    const colSet = new Set<string>();
-    for (const s of successes) {
-      for (const k of Object.keys(s.value)) colSet.add(k);
-    }
-
-    // Defense-in-depth against tool-output keys that don't exist on
-    // the target wide table (#98). Without this filter, a single
-    // mismatched key blows up the whole batch with PG 42703. The
-    // proper fix is a pre-flight check in the tool; until that lands,
-    // we drop unknown keys, log a warning, and surface the dropped
-    // names back to the caller so the terminal job result can carry
-    // them.
-    const targetStmt = await wideTableStatementCache.get(
-      opts.targetConnectorEntityId
-    );
-    const targetWideColumns = new Set(
-      targetStmt.columns.map((c) => c.columnName)
-    );
-    // Per-column PG type — used to cast each VALUES literal to the
-    // column's type in the wide-table INSERT (#99). Without the cast
-    // PG sees a text literal and refuses to coerce it into a
-    // numeric / boolean / timestamp / bigint / etc. column. The
-    // SQL-kind path is the canonical victim: postgres.js returns PG
-    // `numeric` columns as JS strings, those flow through
-    // `valueLiteral` quoted, and the INSERT then fails 22P02.
-    const pgTypeByColumn = new Map<string, string>();
-    for (const c of targetStmt.columns) {
-      pgTypeByColumn.set(c.columnName, c.pgType);
-    }
-    const droppedKeys: string[] = [];
-    const cols: string[] = [];
-    for (const k of colSet) {
-      if (targetWideColumns.has(k)) {
-        cols.push(k);
-      } else {
-        droppedKeys.push(k);
-      }
-    }
-    if (droppedKeys.length > 0) {
-      logger.warn(
-        {
-          jobId: opts.jobId,
-          targetConnectorEntityId: opts.targetConnectorEntityId,
-          droppedKeys,
-          availableTargetColumns: Array.from(targetWideColumns).sort(),
-        },
-        "bulk_transform tool returned keys that aren't wide-columns on the target; dropped"
+    const { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn } =
+      await resolveWriteColumns(
+        opts.targetConnectorEntityId,
+        successes.map((s) => s.value),
+        opts.jobId
       );
-    }
 
     // Edge case: every key was unknown. Skip the INSERT entirely —
     // nothing to write. The job still reports success at the dispatch
@@ -481,17 +564,6 @@ export class BulkTransformService {
       opts.sourcePortalId === null
         ? "NULL"
         : `'${opts.sourcePortalId.replace(/'/g, "''")}'`;
-
-    const valueLiteral = (v: unknown): string => {
-      if (v === null || v === undefined) return "NULL";
-      if (typeof v === "number" || typeof v === "boolean") return String(v);
-      // Objects and arrays serialize as JSON so they can land in
-      // jsonb / text columns. Primitives (strings) pass through.
-      // The per-column cast in the wide-table INSERT handles the
-      // final coercion to the target type (numeric / text / jsonb).
-      const serialized = typeof v === "string" ? v : JSON.stringify(v);
-      return `'${serialized.replace(/'/g, "''")}'`;
-    };
 
     // VALUES list for the input rows CTE: one row per success.
     const colAliases = ["src_id", ...cols.map((_, i) => `v_${i}`)];
@@ -531,6 +603,12 @@ export class BulkTransformService {
       .concat([`"synced_at" = EXCLUDED."synced_at"`])
       .join(", ");
 
+    const dataPatch = dataPatchExpr(
+      cols,
+      normalizedKeyByColumn,
+      pgTypeByColumn,
+      "ir"
+    );
     const sqlText =
       `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
       `  VALUES ${valuesTuples}` +
@@ -545,7 +623,7 @@ export class BulkTransformService {
       `    gen_random_uuid(), ` +
       `    ${orgLit}, ` +
       `    ${targetEntityIdLit}, ` +
-      `    '{}'::jsonb, ` +
+      `    ${dataPatch}, ` +
       `    "src_id"::text, ` +
       `    md5("src_id"::text || '|' || ${now}::text), ` +
       `    ${now}, ` +
@@ -554,8 +632,9 @@ export class BulkTransformService {
       `    true, ` +
       `    ${now}, ` +
       `    ${userIdLit} ` +
-      `  FROM input_rows ` +
+      `  FROM input_rows ir ` +
       `  ON CONFLICT ("connector_entity_id", "source_id") WHERE "deleted" IS NULL DO UPDATE SET ` +
+      `    "data" = COALESCE("entity_records"."data", '{}'::jsonb) || EXCLUDED."data", ` +
       `    "synced_at" = EXCLUDED."synced_at", ` +
       `    "updated" = EXCLUDED."created", ` +
       `    "updated_by" = EXCLUDED."created_by" ` +
@@ -569,5 +648,112 @@ export class BulkTransformService {
 
     await db.execute(sql.raw(sqlText));
     return { rowsUpserted: successes.length, droppedKeys };
+  }
+
+  /**
+   * #1418: write values onto the job's source entity, each to the record it
+   * was computed from, by entity_record_id. A record is written only while it
+   * is live and belongs to this entity and organization; anything else is
+   * skipped and counted, never inserted. The record's identity and provenance
+   * (`source_id`, `origin`, `created_by`, `source_portal_id`, validation)
+   * are untouched; `updated`, `updated_by` and `synced_at` are set, and the
+   * written values are merged into `data` under their field keys, so a
+   * revalidation keeps them (`dataPatchExpr`). The wide row is upserted, so a record missing one gets it, and an
+   * existing row keeps every column it isn't given.
+   */
+  static async updateInPlace(
+    opts: UpdateInPlaceOptions
+  ): Promise<UpdateInPlaceResult> {
+    if (opts.successes.length === 0) {
+      return { rowsUpdated: 0, rowsSkipped: 0, droppedKeys: [] };
+    }
+    const ids = new Set(opts.successes.map((s) => s.recordId));
+    if (ids.size !== opts.successes.length) {
+      throw new Error(
+        "bulk_transform updateInPlace: a record was given more than once in one batch"
+      );
+    }
+    const { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn } =
+      await resolveWriteColumns(
+        opts.connectorEntityId,
+        opts.successes.map((s) => s.value),
+        opts.jobId
+      );
+    if (cols.length === 0) {
+      return { rowsUpdated: 0, rowsSkipped: 0, droppedKeys };
+    }
+
+    const table = quoteIdent(wideTableRepo.tableName(opts.connectorEntityId));
+    const orgLit = valueLiteral(opts.organizationId);
+    const entityLit = valueLiteral(opts.connectorEntityId);
+    const userLit = valueLiteral(opts.userId);
+    const now = Date.now();
+    const colAliases = ["rid", ...cols.map((_, i) => `v_${i}`)];
+    const valuesTuples = opts.successes
+      .map(
+        (s) =>
+          `(${valueLiteral(s.recordId)}, ${cols
+            .map((c) => valueLiteral(s.value[c]))
+            .join(", ")})`
+      )
+      .join(", ");
+    const wideColList = [
+      `"entity_record_id"`,
+      `"organization_id"`,
+      `"synced_at"`,
+      `"is_valid"`,
+      `"source_id"`,
+      ...cols.map((c) => quoteIdent(c)),
+    ].join(", ");
+    const wideValueList = [
+      `ur."id"`,
+      orgLit,
+      `${now}`,
+      `ur."is_valid"`,
+      `ur."source_id"`,
+      ...cols.map((c, i) => `ir."v_${i}"::${pgTypeByColumn.get(c) ?? "text"}`),
+    ].join(", ");
+    const setClause = cols
+      .map((c) => `${quoteIdent(c)} = EXCLUDED.${quoteIdent(c)}`)
+      .concat([`"synced_at" = EXCLUDED."synced_at"`])
+      .join(", ");
+
+    const dataPatch = dataPatchExpr(
+      cols,
+      normalizedKeyByColumn,
+      pgTypeByColumn,
+      "ir"
+    );
+    const sqlText =
+      `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
+      `  VALUES ${valuesTuples}` +
+      `), ` +
+      `updated_records AS (` +
+      `  UPDATE "entity_records" er SET ` +
+      `    "data" = COALESCE(er."data", '{}'::jsonb) || ${dataPatch}, ` +
+      `    "synced_at" = ${now}, "updated" = ${now}, "updated_by" = ${userLit} ` +
+      `  FROM input_rows ir ` +
+      `  WHERE er."id" = ir."rid" ` +
+      `    AND er."organization_id" = ${orgLit} ` +
+      `    AND er."connector_entity_id" = ${entityLit} ` +
+      `    AND er."deleted" IS NULL ` +
+      `  RETURNING er."id", er."source_id", er."is_valid"` +
+      `) ` +
+      `INSERT INTO ${table} (${wideColList}) ` +
+      `SELECT ${wideValueList} ` +
+      `FROM updated_records ur ` +
+      `JOIN input_rows ir ON ir."rid" = ur."id" ` +
+      `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause} ` +
+      `RETURNING "entity_record_id"`;
+
+    const written = (await db.execute(
+      sql.raw(sqlText)
+    )) as unknown as unknown[];
+    const rowsUpdated = written.length;
+    return {
+      rowsUpdated,
+      rowsSkipped: opts.successes.length - rowsUpdated,
+      droppedKeys,
+    };
   }
 }
