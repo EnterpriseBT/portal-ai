@@ -239,7 +239,11 @@ export class JobEventsService {
         : undefined);
     const detail =
       update.processed != null
-        ? { processed: update.processed, total: update.total ?? null }
+        ? {
+            processed: update.processed,
+            total: update.total ?? null,
+            ...(update.phase !== undefined ? { phase: update.phase } : {}),
+          }
         : undefined;
     if (derived == null && detail == null) return;
 

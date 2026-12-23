@@ -1,7 +1,12 @@
 import { UnrecoverableError } from "bullmq";
 
 import type { TypedJobProcessor } from "../jobs.worker.js";
-import { BulkTransformService } from "../../services/bulk-transform.service.js";
+import {
+  BulkTransformService,
+  BulkTransformCancelledError,
+} from "../../services/bulk-transform.service.js";
+import { parseTransformProjection } from "../../services/portal-sql-parse.util.js";
+import { startCancelWatchdog } from "./compute-cancel-watchdog.util.js";
 import { JobEventsService } from "../../services/job-events.service.js";
 import { ToolService } from "../../services/tools.service.js";
 import {
@@ -10,7 +15,10 @@ import {
 } from "../../services/cost-gate.service.js";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { createLogger } from "../../utils/logger.util.js";
-import { BATCH_ROW_PAYLOAD_LIMIT } from "@portalai/core/constants";
+import {
+  BATCH_ROW_PAYLOAD_LIMIT,
+  BULK_TRANSFORM_CANCEL_POLL_MS,
+} from "@portalai/core/constants";
 import { dispatchBatch } from "./bulk-transform-tool.dispatcher.js";
 import { shapeWritesForRecord } from "./bulk-transform-writes.util.js";
 import { resolveJobActor } from "./job-actor.util.js";
@@ -86,6 +94,8 @@ export const bulkTransformProcessor: TypedJobProcessor<
   ).sourceFilter?.whereSqlFragment;
 
   let result: BulkTransformResult;
+  // #1417: a compute the watchdog stopped wrote nothing, so it isn't charged.
+  let charge = true;
   if (expression.kind === "tool") {
     result = await runToolDispatchLoop(bullJob, {
       jobId,
@@ -101,7 +111,7 @@ export const bulkTransformProcessor: TypedJobProcessor<
       sourcePortalId,
     });
   } else {
-    result = await runSqlBatchLoop(bullJob, {
+    const sqlOpts = {
       jobId,
       sourceConnectorEntityId,
       organizationId,
@@ -112,8 +122,17 @@ export const bulkTransformProcessor: TypedJobProcessor<
       userId,
       sourcePortalId,
       whereSqlFragment,
-    });
+    };
+    if (isWholeSource(expression.value)) {
+      const run = await runWholeSourceLoop(bullJob, sqlOpts);
+      result = run.result;
+      charge = !run.cancelledWhileComputing;
+    } else {
+      result = await runSqlBatchLoop(bullJob, sqlOpts);
+    }
   }
+
+  if (!charge) return result;
 
   // #183: charge on JOB success. A failed job throws out of the loop above,
   // before this line, and is never charged (failed calls are free). The
@@ -356,6 +375,19 @@ function dedupesByKey(opts: {
   );
 }
 
+/**
+ * #1417: whether a SQL projection runs whole-source (any window function).
+ * A projection the parse refuses goes down the paged path, whose run-time
+ * re-check in `runBatch` refuses it with the real reason.
+ */
+function isWholeSource(expression: string): boolean {
+  try {
+    return parseTransformProjection(expression).wholeSource;
+  } catch {
+    return false;
+  }
+}
+
 // ── SQL-kind branch ──────────────────────────────────────────────────
 
 async function runSqlBatchLoop(
@@ -498,6 +530,177 @@ async function runSqlBatchLoop(
     droppedAcc,
     recordsSkipped,
   });
+}
+
+// ── Whole-source SQL branch (#1417) ──────────────────────────────────
+
+/**
+ * A projection with a window function: compute it once over every filtered
+ * source row into the job's staging table, then write the staged rows page by
+ * page through the same fan-out as the paged path. The compute is one
+ * statement under its own time limit; a watchdog stops it when the job is
+ * cancelled. The staging table is dropped however the job ends.
+ */
+async function runWholeSourceLoop(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  bullJob: any,
+  opts: Parameters<typeof runSqlBatchLoop>[1]
+): Promise<{ result: BulkTransformResult; cancelledWhileComputing: boolean }> {
+  const startedAt = Date.now();
+  const totalRecords = await BulkTransformService.countSourceRows(
+    opts.sourceConnectorEntityId,
+    opts.organizationId,
+    opts.whereSqlFragment
+  );
+  if (totalRecords === 0) {
+    return {
+      result: {
+        recordsProcessed: 0,
+        recordsFailed: 0,
+        recordsSucceeded: 0,
+        durationMs: Date.now() - startedAt,
+      },
+      cancelledWhileComputing: false,
+    };
+  }
+
+  try {
+    await JobEventsService.updateProgress(opts.jobId, {
+      processed: 0,
+      total: totalRecords,
+      phase: "computing",
+    });
+
+    const watchdog = startCancelWatchdog(
+      opts.jobId,
+      BULK_TRANSFORM_CANCEL_POLL_MS
+    );
+    let staged: { stagedRows: number; computeMs: number };
+    try {
+      staged = await BulkTransformService.computeStaging({
+        jobId: opts.jobId,
+        sourceConnectorEntityId: opts.sourceConnectorEntityId,
+        organizationId: opts.organizationId,
+        expression: opts.expression,
+        keyField: opts.keyField,
+        dedupeByKey: dedupesByKey(opts),
+        whereSqlFragment: opts.whereSqlFragment,
+        onBackendPid: (pid) => watchdog.setPid(pid),
+        wasCancelled: () => watchdog.fired(),
+      });
+    } catch (err) {
+      if (err instanceof BulkTransformCancelledError) {
+        logger.info(
+          { jobId: opts.jobId },
+          "bulk_transform cancelled while computing; nothing written"
+        );
+        return {
+          result: {
+            recordsProcessed: 0,
+            recordsFailed: 0,
+            recordsSucceeded: 0,
+            durationMs: Date.now() - startedAt,
+          },
+          cancelledWhileComputing: true,
+        };
+      }
+      throw err;
+    } finally {
+      watchdog.stop();
+    }
+
+    let recordsProcessed = 0;
+    let afterEntityRecordId: string | undefined;
+    const partialFailures: NonNullable<BulkTransformResult["partialFailures"]> =
+      [];
+    const droppedAcc = new DroppedAccumulator();
+    let recordsSkipped = 0;
+    const maxIterations = Math.ceil(staged.stagedRows / opts.batchSize) + 1;
+    let iter = 0;
+
+    while (recordsProcessed < staged.stagedRows && iter < maxIterations) {
+      iter += 1;
+      const state = await bullJob.getState();
+      if (state === "failed") {
+        logger.info(
+          { jobId: opts.jobId, recordsProcessed },
+          "bulk_transform cancel detected; exiting loop"
+        );
+        break;
+      }
+
+      const batchStart = Date.now();
+      const { rows, lastEntityRecordId } =
+        await BulkTransformService.readStagedPage({
+          jobId: opts.jobId,
+          afterEntityRecordId,
+          batchSize: opts.batchSize,
+        });
+      if (rows.length === 0) break;
+
+      const fanOut = await fanOutBatch({
+        records: rows.map((row) => {
+          const sourceRow =
+            (row["__source_row"] as Record<string, unknown> | undefined) ?? {};
+          const { __src_key, __source_row, __cursor, ...aliasValues } = row;
+          return {
+            sourceKey: String(row["__src_key"]),
+            recordId: String(row["__cursor"]),
+            toolResult: null as unknown,
+            sourceRow,
+            sqlAliasValues: aliasValues as Record<string, unknown>,
+          };
+        }),
+        sourceConnectorEntityId: opts.sourceConnectorEntityId,
+        writes: opts.writes,
+        organizationId: opts.organizationId,
+        jobId: opts.jobId,
+        userId: opts.userId,
+        sourcePortalId: opts.sourcePortalId,
+      });
+      droppedAcc.absorb(fanOut.droppedByTarget);
+      recordsSkipped += fanOut.skipped;
+      recordsProcessed += rows.length;
+      afterEntityRecordId = lastEntityRecordId;
+      for (const wf of fanOut.failures) partialFailures.push(wf);
+
+      await JobEventsService.updateProgress(opts.jobId, {
+        processed: recordsProcessed,
+        total: staged.stagedRows,
+        phase: "writing",
+      });
+      const sseRows = rows.map((row) => {
+        const { __src_key, __source_row, __cursor, ...aliasValues } = row;
+        return aliasValues;
+      });
+      const serializedRows = JSON.stringify(sseRows);
+      await JobEventsService.publishCustomEvent(opts.jobId, "batch", {
+        recordsProcessed,
+        totalRecords: staged.stagedRows,
+        batchDurationMs: Date.now() - batchStart,
+        failureCount: fanOut.failures.length,
+        ...(serializedRows.length <= BATCH_ROW_PAYLOAD_LIMIT
+          ? { rows: sseRows }
+          : {}),
+      });
+    }
+
+    return {
+      result: {
+        ...finalize({
+          startedAt,
+          recordsProcessed,
+          partialFailures,
+          droppedAcc,
+          recordsSkipped,
+        }),
+        computeMs: staged.computeMs,
+      },
+      cancelledWhileComputing: false,
+    };
+  } finally {
+    await BulkTransformService.dropStaging(opts.jobId);
+  }
 }
 
 // ── Fan-out helper ──────────────────────────────────────────────────

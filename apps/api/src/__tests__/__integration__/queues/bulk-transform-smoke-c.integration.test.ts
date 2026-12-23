@@ -49,6 +49,8 @@ const sourceRows = Array.from({ length: 10 }, (_, i) => ({
 const failingKeys = new Set(["p-3", "p-7"]);
 
 jest.unstable_mockModule("../../../services/bulk-transform.service.js", () => ({
+  // #1417: the processor imports it for the whole-source path.
+  BulkTransformCancelledError: class extends Error {},
   BulkTransformService: {
     countSourceRows: async () => sourceRows.length,
     // #671: keyset paging — the page after the cursor, in entity_record_id

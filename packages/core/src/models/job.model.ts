@@ -574,6 +574,9 @@ export const BulkTransformResultSchema = z.object({
   /** #1418: source records whose write was skipped because the record was
    *  deleted after the page read. Absent when none. */
   recordsSkipped: z.number().int().positive().optional(),
+  /** #1417: how long a whole-source transform's compute phase took. Absent
+   *  on the paged path. */
+  computeMs: z.number().int().nonnegative().optional(),
   /** #805: strings whose U+0000 was stripped from tool results before they
    *  were written (a custom webhook's output can carry one). Absent when none. */
   nulStrippedValues: z.number().int().positive().optional(),
@@ -1037,6 +1040,11 @@ export function jobLockScopes(type: JobType, metadata: unknown): LockScope[] {
 export const JobProgressDetailSchema = z.object({
   processed: z.number().int().nonnegative(),
   total: z.number().int().positive().nullable(),
+  /** #1417: a whole-source transform's phase. `computing`: one statement
+   *  evaluates the projection over every source record, so nothing is
+   *  processed yet and surfaces render an indeterminate bar; `writing`: the
+   *  staged rows are written page by page. Absent for every other job. */
+  phase: z.enum(["computing", "writing"]).optional(),
 });
 export type JobProgressDetail = z.infer<typeof JobProgressDetailSchema>;
 

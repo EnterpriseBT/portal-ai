@@ -1,4 +1,5 @@
 import {
+  jest,
   describe,
   it,
   expect,
@@ -22,6 +23,9 @@ import {
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import { executeWithPlatformScope } from "../../../utils/platform-sql-scope.util.js";
+import { bulkTransformProcessor } from "../../../queues/processors/bulk-transform.processor.js";
+import { DbService } from "../../../services/db.service.js";
+import { JobEventsService } from "../../../services/job-events.service.js";
 import {
   generateId,
   seedUserAndOrg,
@@ -124,6 +128,7 @@ describe("whole-source transform staging (#1417)", () => {
       ["ord", "number"],
       ["amount", "number"],
       ["region", "string"],
+      ["running", "number"],
     ] as const) {
       const colId = generateId();
       await db.insert(columnDefinitions).values({
@@ -164,7 +169,12 @@ describe("whole-source transform staging (#1417)", () => {
     );
     const col = (k: string) =>
       stmt.columns.find((c) => c.normalizedKey === k)!.columnName;
-    const c = { ord: col("ord"), amount: col("amount"), region: col("region") };
+    const c = {
+      ord: col("ord"),
+      amount: col("amount"),
+      region: col("region"),
+      running: col("running"),
+    };
     await BulkTransformService.upsertSuccesses({
       targetConnectorEntityId: entityId,
       organizationId,
@@ -176,7 +186,7 @@ describe("whole-source transform staging (#1417)", () => {
       userId,
       sourcePortalId: null,
     });
-    return { organizationId, entityId, table: `er__${entityId}`, ...c };
+    return { userId, organizationId, entityId, table: `er__${entityId}`, ...c };
   }
 
   type Seeded = Awaited<ReturnType<typeof seed>>;
@@ -451,5 +461,140 @@ describe("whole-source transform staging (#1417)", () => {
     expect(((err as Error).cause as Error).message).toMatch(
       /permission denied for schema bulk_transform_staging/
     );
+  });
+
+  // ── Through the job processor (slice 3) ──────────────────────────────
+
+  /** A whole-source job onto the ledger itself, three records a page. */
+  const runJob = (t: Seeded, value: string, column: string, alias: string) => {
+    const jobId = newJob();
+    const run = bulkTransformProcessor({
+      data: {
+        jobId,
+        type: "bulk_transform",
+        sourceConnectorEntityId: t.entityId,
+        targetConnectorEntityIds: [t.entityId],
+        expression: {
+          kind: "sql",
+          value,
+          writes: [
+            {
+              targetConnectorEntityId: t.entityId,
+              column,
+              valueFrom: { kind: "sql_alias", alias },
+            },
+          ],
+        },
+        batchSize: 3,
+        organizationId: t.organizationId,
+        userId: t.userId,
+      },
+      getState: async () => "active",
+    } as never);
+    return { jobId, run };
+  };
+
+  /** The ledger's wide rows, by ord. */
+  const ledger = async (t: Seeded) =>
+    (await db.execute(
+      sql.raw(
+        `SELECT "${t.ord}" AS ord, "${t.amount}" AS amount, "${t.running}" AS running ` +
+          `FROM "${t.table}" ORDER BY "${t.ord}"`
+      )
+    )) as unknown as Array<{ ord: number; amount: number; running: number }>;
+
+  const recordCount = async (t: Seeded) =>
+    (
+      (await db.execute(
+        sql.raw(
+          `SELECT count(*)::int AS n FROM entity_records WHERE connector_entity_id = '${t.entityId}' AND deleted IS NULL`
+        )
+      )) as unknown as Array<{ n: number }>
+    )[0].n;
+
+  it("fills a running total onto its own records across pages, adding none", async () => {
+    const t = await seed();
+    const { jobId, run } = runJob(
+      t,
+      `sum("${t.amount}") OVER (ORDER BY "${t.ord}") AS "${t.running}"`,
+      t.running,
+      t.running
+    );
+    const result = await run;
+    expect(result).toMatchObject({ recordsProcessed: 7, recordsFailed: 0 });
+    expect(typeof result.computeMs).toBe("number");
+    expect((await ledger(t)).map((r) => Number(r.running))).toEqual([
+      10, 30, 60, 100, 150, 210, 280,
+    ]);
+    expect(await recordCount(t)).toBe(7);
+    expect(await stagingExists(jobId)).toBe(false);
+  });
+
+  it("computes from the source as the job found it, even when it writes that column", async () => {
+    const t = await seed();
+    const { run } = runJob(
+      t,
+      `sum("${t.amount}") OVER (ORDER BY "${t.ord}") AS "${t.amount}"`,
+      t.amount,
+      t.amount
+    );
+    await run;
+    // Each total is over the original amounts: a later page never reads an
+    // earlier page's written totals.
+    expect((await ledger(t)).map((r) => Number(r.amount))).toEqual([
+      10, 30, 60, 100, 150, 210, 280,
+    ]);
+  });
+
+  it("stops a cancelled compute, writes nothing, and drops its table", async () => {
+    const t = await seed();
+    const locker = postgres(process.env.DATABASE_URL as string, { max: 1 });
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let held: Promise<unknown> = Promise.resolve();
+    // Lock the source once the job has counted it and says it's computing,
+    // so the compute statement blocks until the watchdog cancels it.
+    const progress = jest
+      .spyOn(JobEventsService, "updateProgress")
+      .mockImplementation(async (_id, update) => {
+        if (update.phase !== "computing") return;
+        let locked!: () => void;
+        const ready = new Promise<void>((r) => (locked = r));
+        held = locker.begin(async (tx) => {
+          await tx.unsafe(`LOCK TABLE "${t.table}" IN ACCESS EXCLUSIVE MODE`);
+          locked();
+          await released;
+        });
+        await ready;
+      });
+    // The job row reads `cancelled` as soon as the watchdog looks.
+    const findById = jest
+      .spyOn(DbService.repository.jobs, "findById")
+      .mockResolvedValue({ status: "cancelled" } as never);
+    try {
+      const startedAt = Date.now();
+      const { jobId, run } = runJob(
+        t,
+        `sum("${t.amount}") OVER (ORDER BY "${t.ord}") AS "${t.running}"`,
+        t.running,
+        t.running
+      );
+      const result = await run;
+      expect(Date.now() - startedAt).toBeLessThan(5_000);
+      expect(result).toMatchObject({
+        recordsProcessed: 0,
+        recordsSucceeded: 0,
+      });
+      release();
+      await held;
+      expect((await ledger(t)).every((r) => r.running === null)).toBe(true);
+      expect(await stagingExists(jobId)).toBe(false);
+    } finally {
+      findById.mockRestore();
+      progress.mockRestore();
+      release();
+      await held;
+      await locker.end();
+    }
   });
 });

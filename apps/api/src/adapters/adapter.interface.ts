@@ -179,6 +179,8 @@ export interface SyncProgressUpdate {
   percent?: number;
   processed?: number;
   total?: number;
+  /** #1417: a whole-source transform's phase, persisted with the detail. */
+  phase?: "computing" | "writing";
 }
 
 export interface SyncInstanceOptions {

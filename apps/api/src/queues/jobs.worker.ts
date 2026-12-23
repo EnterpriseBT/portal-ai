@@ -68,15 +68,47 @@ const getDbService = async () => {
  * #1304: how a job's terminal status is written. A `bulk_action` can be
  * cancelled while it runs and stops at its next batch: the guarded write
  * keeps the user's `cancelled` instead of overwriting it with `completed`.
- * Every other type keeps the unconditional write it has always had.
+ * #1417: so can a `bulk_transform`, whose compute phase is stopped mid-statement
+ * by its watchdog; and a transform finishing after the reaper failed it no
+ * longer overwrites that either. Every other type keeps the unconditional
+ * write it has always had. Resolves false when the guard kept the row's
+ * existing terminal status.
  */
 type JobEvents = Awaited<ReturnType<typeof getJobEventsService>>;
-function terminalTransition(events: JobEvents, type: JobType) {
-  return type === "bulk_action"
-    ? async (...args: Parameters<JobEvents["transitionIfNonTerminal"]>) => {
-        await events.transitionIfNonTerminal(...args);
-      }
-    : events.transition.bind(events);
+const GUARDED_TERMINAL_TYPES: ReadonlySet<JobType> = new Set<JobType>([
+  "bulk_action",
+  "bulk_transform",
+]);
+function terminalTransition(
+  events: JobEvents,
+  type: JobType
+): (...args: Parameters<JobEvents["transition"]>) => Promise<boolean> {
+  return GUARDED_TERMINAL_TYPES.has(type)
+    ? (...args) => events.transitionIfNonTerminal(...args)
+    : async (...args) => {
+        await events.transition(...args);
+        return true;
+      };
+}
+
+/** #1417: the status a guarded terminal write kept, for the portal hook.
+ *  Falls back to `fallback` when the row can't be read or isn't terminal. */
+async function keptTerminalStatus(
+  jobId: string,
+  fallback: "completed" | "failed"
+): Promise<"completed" | "failed" | "cancelled"> {
+  try {
+    const DbService = await getDbService();
+    const row = await DbService.repository.jobs.findById(jobId);
+    const status = row?.status;
+    return status === "completed" ||
+      status === "failed" ||
+      status === "cancelled"
+      ? status
+      : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function totalFailureMessage(result: unknown): string {
@@ -258,19 +290,23 @@ export const createJobsWorker = (
         // job types are unaffected and a future batch type is covered without
         // registering anything here.
         const outcome = classifyBatchOutcome(result);
-        await terminalTransition(JobEventsService, type)(jobId, outcome, {
-          progress: 100,
-          // The result is persisted on BOTH outcomes: a failed batch's
-          // `partialFailures` is the only record of WHY each row failed, and
-          // the job-details view renders on the result's presence rather than
-          // on status, so it survives.
-          result: result as Record<string, unknown>,
-          // Nothing threw, so there is no error to format — synthesize one, or
-          // the job reads as failed with no stated reason.
-          ...(outcome === "failed"
-            ? { error: totalFailureMessage(result) }
-            : {}),
-        });
+        const wrote = await terminalTransition(JobEventsService, type)(
+          jobId,
+          outcome,
+          {
+            progress: 100,
+            // The result is persisted on BOTH outcomes: a failed batch's
+            // `partialFailures` is the only record of WHY each row failed, and
+            // the job-details view renders on the result's presence rather than
+            // on status, so it survives.
+            result: result as Record<string, unknown>,
+            // Nothing threw, so there is no error to format — synthesize one, or
+            // the job reads as failed with no stated reason.
+            ...(outcome === "failed"
+              ? { error: totalFailureMessage(result) }
+              : {}),
+          }
+        );
         // Terminal hook: bulk_transform jobs notify their portal so
         // the chat-input lock can release + the assistant message
         // lands (#85 Phase 2 slice 3). Best-effort; we don't fail the
@@ -283,8 +319,9 @@ export const createJobsWorker = (
             // Classified, not hardcoded: the hook drives the portal's
             // chat-input lock release and the assistant message, so telling it
             // `completed` while the job row says `failed` would put the two
-            // surfaces in disagreement.
-            outcome
+            // surfaces in disagreement. #1417: a guarded write that kept a
+            // cancel (or a reap) reports the status the row kept.
+            wrote ? outcome : await keptTerminalStatus(jobId, outcome)
           );
         }
         return result;
@@ -304,13 +341,16 @@ export const createJobsWorker = (
             ? "Job failed — retry budget spent"
             : "Job attempt failed — retrying"
         );
-        await (
-          status === "failed"
-            ? terminalTransition(JobEventsService, type)
-            : JobEventsService.transition.bind(JobEventsService)
-        )(jobId, status, {
-          error: message,
-        });
+        let wroteFailure = true;
+        if (status === "failed") {
+          wroteFailure = await terminalTransition(JobEventsService, type)(
+            jobId,
+            status,
+            { error: message }
+          );
+        } else {
+          await JobEventsService.transition(jobId, status, { error: message });
+        }
         // The hook releases the portal's chat-input lock and posts the
         // assistant message, so it is genuinely terminal-only — firing it on
         // an attempt that is about to retry would unlock the input mid-run.
@@ -319,7 +359,7 @@ export const createJobsWorker = (
             jobId,
             bullJob.data as JobData<"bulk_transform">,
             null,
-            "failed",
+            wroteFailure ? "failed" : await keptTerminalStatus(jobId, "failed"),
             message
           );
         }
