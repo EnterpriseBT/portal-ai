@@ -13,6 +13,7 @@ import { BulkTransformService } from "../services/bulk-transform.service.js";
 import {
   assertNoFramingAliases,
   parsePortalSqlExpression,
+  parseTransformProjection,
 } from "../services/portal-sql-parse.util.js";
 import { ToolService } from "../services/tools.service.js";
 import { wideTableStatementCache } from "../services/wide-table-statement.cache.js";
@@ -84,8 +85,9 @@ const ExpressionSchema = z.discriminatedUnion("kind", [
       .string()
       .describe(
         "Projection of ONLY the derived columns, each `<expr> AS <alias>` " +
-          "(bare columns are rejected), over one row: no aggregate or OVER " +
-          "(compute those with a query). A write to the source entity " +
+          "(bare columns are rejected). A window (`… OVER (…)`) is computed " +
+          "over every record the filter selects, as the job found them; an " +
+          "aggregate needs `OVER`. A write to the source entity " +
           "fills the record each row came from. E.g. " +
           '`("c_min_km" + "c_max_km") / 2.0 AS avg_km`.'
       ),
@@ -257,12 +259,18 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
           // outside the view-scoped SQL session, so each must be a scalar
           // expression over the source row — no relation, no sub-select, only
           // allowlisted functions. Checked before EXPLAIN / enqueue.
+          // #1417: a window is allowed in the projection, and makes the job
+          // compute over the whole filtered source first; an aggregate
+          // without OVER is refused.
+          let wholeSource = false;
           if (parsed.expression.kind === "sql") {
+            const projection = parseTransformProjection(
+              parsed.expression.value
+            );
+            wholeSource = projection.wholeSource;
             // #671: the projection can't shadow runBatch's framing columns
             // (__src_key / __source_row / __cursor), which would steer the cursor.
-            assertNoFramingAliases(
-              parsePortalSqlExpression(parsed.expression.value, "target")
-            );
+            assertNoFramingAliases(projection.parsed);
           }
           if (parsed.sourceFilter?.whereSqlFragment) {
             parsePortalSqlExpression(
@@ -743,12 +751,15 @@ export class TransformEntityRecordsTool extends Tool<typeof InputSchema> {
             jobId: job.id,
             expectedRecords,
             estimatedSeconds,
-            message: `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
+            message: wholeSource
+              ? `Computing over ${expectedRecords} records, then writing them.`
+              : `Importing ${expectedRecords} records. ETA ${estimatedSeconds}s.`,
             blockKind: "bulk-job-progress",
             blockContent: {
               jobId: job.id,
               expectedRecords,
               viewKind: "histogram",
+              ...(wholeSource ? { wholeSource: true } : {}),
             },
           };
         } catch (err) {

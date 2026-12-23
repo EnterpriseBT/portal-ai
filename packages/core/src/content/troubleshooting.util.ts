@@ -956,19 +956,21 @@ export const TROUBLESHOOTING_ENTRIES: TroubleshootingEntry[] = [
       "some members weren't removed",
     ],
   },
-  // #1370: a transform computes each row alone, in pages.
+  // #1417: a transform computes a window over every source record, but a
+  // bare aggregate has no record to write to.
   {
     symptom:
-      "The assistant won't fill a column with a running total, rolling average or group statistic",
+      "The assistant won't fill a column with a sum, median or count across records",
     cause:
-      "Filling a column computes each record on its own, a page of records at a time. A value that depends on other records (a sum or median across records, a running total, a moving average, a share of a group) can't be computed that way: it would see only the records in its page, so the assistant is refused rather than writing wrong values.",
-    fix: "Ask for the figure as a query result instead, such as a table or chart of the running total or each group's median. A value that depends only on its own record, such as a loan payment or a margin, can still fill a column.",
+      "A column holds one value per record, and a sum or median across records on its own is a single value with no record to go in. The assistant is refused until it says which records each value is computed over.",
+    fix: 'Ask for it per group of records ("each region\'s median, on every record in the region"), over all records ("each record\'s share of the total"), or as a running figure ("a running total by date" or "a 3-month moving average"). Each is computed over every record the job selects, so a filter narrows what it\'s computed over. For a single figure rather than a column, ask for a query result such as a table or chart.',
     related: [{ surface: "glossary", title: "Function Library" }],
     aliases: [
       "can't add a running total column",
       "moving average column",
       "fill a column with a median",
       "computes over many rows",
+      "add OVER to compute it per group",
     ],
   },
   // #1418: a transform onto its own entity used to add a record per row.
