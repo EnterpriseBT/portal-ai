@@ -505,14 +505,15 @@ export type BulkTransformExpression = z.infer<
 >;
 
 export const BulkTransformMetadataSchema = z.object({
-  /** Source entity to scan; read-only during the job, no lock. */
+  /** Source entity to scan; locked during the job (`JOB_LOCK_SCOPES`). */
   sourceConnectorEntityId: z.string(),
   /** Denormalized union of `writes[].targetConnectorEntityId`, sorted.
    *  This is what the lock query matches against (`?|` array overlap). */
   targetConnectorEntityIds: z.array(z.string()).min(1),
   expression: BulkTransformExpressionSchema,
-  /** Source field used as the upsert key on the target. */
-  keyField: z.string(),
+  /** Matches source rows to another target's records by `source_id`;
+   *  absent when every write targets the source (#1418). */
+  keyField: z.string().optional(),
   batchSize: z
     .number()
     .int()

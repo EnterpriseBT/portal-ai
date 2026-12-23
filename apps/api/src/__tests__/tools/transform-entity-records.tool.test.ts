@@ -875,6 +875,106 @@ describe("TransformEntityRecordsTool — pre-flight", () => {
     expect(mockEnqueueExclusive).not.toHaveBeenCalled();
   });
 
+  describe("the key rule (#1418)", () => {
+    const SOURCE_ID = VALID_INPUT.sourceConnectorEntityId;
+    const write = (targetConnectorEntityId: string, column: string) => ({
+      targetConnectorEntityId,
+      column,
+      valueFrom: { kind: "sql_alias" as const, alias: column },
+    });
+    const sqlExpression = (
+      writes: ReturnType<typeof write>[],
+      value = "ST_Area(geometry::geography) / 4047 AS acreage"
+    ) => ({ kind: "sql" as const, value, writes });
+
+    it("enqueues a job whose writes all target the source, with no keyField in its metadata", async () => {
+      const result = (await exec({
+        sourceConnectorEntityId: SOURCE_ID,
+        expression: sqlExpression([write(SOURCE_ID, "acreage")]),
+      })) as { jobId?: string; code?: string };
+
+      expect(result.code).toBeUndefined();
+      expect(result.jobId).toBe("job-created-1");
+      const metadata = mockEnqueueExclusive.mock.calls[0][1].metadata as Record<
+        string,
+        unknown
+      >;
+      expect(metadata).not.toHaveProperty("keyField");
+      expect(metadata.targetConnectorEntityIds).toEqual([SOURCE_ID]);
+    });
+
+    it("refuses a keyField when every write targets the source, before enqueue", async () => {
+      const result = (await exec({
+        sourceConnectorEntityId: SOURCE_ID,
+        expression: sqlExpression([write(SOURCE_ID, "acreage")]),
+        keyField: "c_parcel_id",
+      })) as { code: string; recommendation?: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_KEY_FIELD_NOT_ALLOWED);
+      expect(result.recommendation).toBe("Leave out keyField.");
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("requires a keyField when a write targets another entity, naming that target", async () => {
+      const result = (await exec({
+        sourceConnectorEntityId: SOURCE_ID,
+        expression: VALID_INPUT.expression,
+      })) as {
+        code: string;
+        details?: { targetConnectorEntityIds?: string[] };
+      };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_KEY_FIELD_REQUIRED);
+      expect(result.details?.targetConnectorEntityIds).toEqual([TARGET_ID]);
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+
+    it("names only the other targets when a mixed job has no keyField", async () => {
+      const result = (await exec({
+        sourceConnectorEntityId: SOURCE_ID,
+        expression: sqlExpression([
+          write(SOURCE_ID, "acreage"),
+          write(TARGET_ID, "acreage"),
+        ]),
+      })) as {
+        code: string;
+        details?: { targetConnectorEntityIds?: string[] };
+      };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_KEY_FIELD_REQUIRED);
+      expect(result.details?.targetConnectorEntityIds).toEqual([TARGET_ID]);
+    });
+
+    it("enqueues a mixed job with a valid keyField", async () => {
+      const result = (await exec({
+        sourceConnectorEntityId: SOURCE_ID,
+        expression: sqlExpression([
+          write(SOURCE_ID, "acreage"),
+          write(TARGET_ID, "acreage"),
+        ]),
+        keyField: "c_parcel_id",
+      })) as { jobId?: string; code?: string };
+
+      expect(result.code).toBeUndefined();
+      expect(result.jobId).toBe("job-created-1");
+      const metadata = mockEnqueueExclusive.mock.calls[0][1].metadata as Record<
+        string,
+        unknown
+      >;
+      expect(metadata.keyField).toBe("c_parcel_id");
+    });
+
+    it("still refuses an unknown keyField on a write to another entity", async () => {
+      const result = (await exec({
+        ...VALID_INPUT,
+        keyField: "parcel_number",
+      })) as { code: string };
+
+      expect(result.code).toBe(ApiCode.BULK_JOB_KEY_FIELD_INVALID);
+      expect(mockEnqueueExclusive).not.toHaveBeenCalled();
+    });
+  });
+
   it("threads portalId + organizationId + stationId + userId into the job metadata", async () => {
     await exec();
     const metadata = mockEnqueueExclusive.mock.calls[0][1].metadata as Record<

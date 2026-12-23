@@ -958,18 +958,20 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
     {
       name: "transform_entity_records",
       description:
-        'Run a per-record transform across a source entity and upsert the results into one or more target entities. Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in `valueFrom: { kind: "sql_alias", alias }`. **Expensive tools:** when `expression.kind === \'tool\'` and the tool is `costHint: "expensive"`, the first call is rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. To retry failed records (the failures table\'s retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys; never re-run the whole job. Needs write permission on every target entity and read permission on the source.',
+        'Run a per-record transform across a source entity and upsert the results into one or more target entities. A write to the source entity fills its own records (no `keyField`); a write to another entity needs `keyField`. Use it for writes of 100 or more records, where `entity_record_create` in a loop would exhaust your context. It returns a jobId and ETA at once; the user sees a progress widget and the chat is locked until the job ends. Express the derivation as a SQL projection in `expression.value` (e.g. `ST_Area(geometry::geography) / 4047 AS acreage`) and land each alias with a `writes[]` entry: the target wide-column in `column`, the alias in `valueFrom: { kind: "sql_alias", alias }`. **Expensive tools:** when `expression.kind === \'tool\'` and the tool is `costHint: "expensive"`, the first call is rejected with `BULK_DISPATCH_COST_NOT_ACKNOWLEDGED` and a cost estimate. Tell the user the cost, ask whether to proceed, and end your turn. Retry with `acknowledgeCost: true` only after they reply: a retry in the same turn is refused. To retry failed records (the failures table\'s retry button asks for this), call again with the same inputs and a `sourceFilter` scoped to the failed source keys; never re-run the whole job. Needs write permission on every target entity and read permission on the source.',
       parameterSchema: objectSchema(
         {
           sourceConnectorEntityId: stringField(
-            "The source entity whose records are transformed (read-only, and locked for the duration of the job)."
+            "The source entity whose records are transformed (locked for the duration of the job)."
           ),
           expression: {
             type: "object",
             description:
               'The per-record derivation. `kind: "sql"` carries a SQL projection in `value` whose aliases each `writes[].valueFrom` names; `kind: "tool"` carries a tool `ref` (+ optional `args`). Both carry a `writes[]` array mapping each derived value into a target wide-column.',
           },
-          keyField: stringField("Upsert key on the target's `source_id`."),
+          keyField: stringField(
+            "Only for writes to another entity: the source wide-column matched against that entity's `source_id` (a record with no match is inserted), e.g. `c_parcel_id`. Leave it out when every write targets the source entity: those fill the source records themselves."
+          ),
           batchSize: integerField(
             "Records per batch (default 1000, max 10000)."
           ),
@@ -987,7 +989,7 @@ const ENTITY_MANAGEMENT_PACK: BuiltinToolpackSpec = {
             required: ["whereSqlFragment"],
           },
         },
-        ["sourceConnectorEntityId", "expression", "keyField"]
+        ["sourceConnectorEntityId", "expression"]
       ),
     },
     BULK_ACTION_START_TOOL,
