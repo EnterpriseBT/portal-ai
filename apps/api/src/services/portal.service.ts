@@ -959,6 +959,13 @@ async function settleToolRuns(
   }
 }
 
+/** The source column a bulk transform's failure keys are values of. */
+function failureKeyColumn(metadata: unknown): string {
+  const keyField = (metadata as { keyField?: unknown } | null | undefined)
+    ?.keyField;
+  return typeof keyField === "string" ? keyField : "entity_record_id";
+}
+
 export class PortalService {
   // -------------------------------------------------------------------------
   // createPortal
@@ -1294,6 +1301,11 @@ export class PortalService {
         content: {
           jobId,
           failures: terminal.partialFailures,
+          // #1418: the column the failed keys are values of, so a retry
+          // filters on it: the job's keyField, or the record id when the
+          // job had none (every write targeted its source).
+          // Left out when the job row is gone: the column is unknown.
+          ...(job && { sourceKeyColumn: failureKeyColumn(job.metadata) }),
         },
       });
     }

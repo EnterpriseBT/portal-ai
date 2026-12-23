@@ -14,6 +14,7 @@ import * as schema from "../../../db/schema/index.js";
 import type { DbClient } from "../../../db/repositories/base.repository.js";
 import { BulkTransformService } from "../../../services/bulk-transform.service.js";
 import { bulkTransformProcessor } from "../../../queues/processors/bulk-transform.processor.js";
+import { revalidationProcessor } from "../../../queues/processors/revalidation.processor.js";
 import { wideTableReconcilerService } from "../../../services/wide-table-reconciler.service.js";
 import { wideTableStatementCache } from "../../../services/wide-table-statement.cache.js";
 import {
@@ -249,7 +250,15 @@ describe("bulk transform onto its own entity (#1418)", () => {
         origin: "sync",
         createdBy: "importer",
         sourcePortalId: b.sourcePortalId,
-        data: { loan: "imported" },
+        // A written value joins the record's data, under its field key, so
+        // a revalidation rebuilds it rather than clearing it.
+        data:
+          b.id === t.idOf["row-4"]
+            ? { loan: "imported" }
+            : {
+                loan: "imported",
+                payment: b.id === t.idOf["row-2"] ? "-719.46" : "-479.64",
+              },
         isValid: b.isValid,
       });
     }
@@ -373,6 +382,7 @@ describe("bulk transform onto its own entity (#1418)", () => {
       value: string;
       writes: Array<{ target: string; column: string; alias: string }>;
       keyField?: string;
+      sourceFilter?: { whereSqlFragment: string };
     }
   ) =>
     bulkTransformProcessor({
@@ -393,6 +403,7 @@ describe("bulk transform onto its own entity (#1418)", () => {
           })),
         },
         keyField: opts.keyField,
+        sourceFilter: opts.sourceFilter,
         // Two pages over three records.
         batchSize: 2,
         organizationId: t.organizationId,
@@ -403,6 +414,96 @@ describe("bulk transform onto its own entity (#1418)", () => {
 
   const pmt = (t: Seeded) =>
     `PMT(0.06 / 12, 360, "${t.noi}") AS "${t.payment}"`;
+
+  // ── The written value survives a revalidation (code review) ──────────
+
+  /** Revalidate the entity as the queue would after a mapping edit. */
+  const revalidate = (entityId: string) =>
+    revalidationProcessor({
+      data: { jobId: generateId(), connectorEntityId: entityId },
+      updateProgress: async () => undefined,
+    } as never);
+
+  /** Give each seeded record the data its wide row was built from. */
+  const realisticData = async (t: Seeded) => {
+    for (const [sourceId, data] of [
+      ["row-2", { loan: "L1", noi: "120000" }],
+      ["row-3", { loan: "L2", noi: "80000" }],
+      ["row-4", { loan: "L2", noi: "50000" }],
+    ] as const) {
+      await db
+        .update(entityRecords)
+        .set({ data } as never)
+        .where(eq(entityRecords.id, t.idOf[sourceId]!));
+    }
+  };
+
+  it("a column filled in place survives a revalidation", async () => {
+    const t = await seed();
+    await realisticData(t);
+    await runJob(t, {
+      value: pmt(t),
+      writes: [{ target: t.entityId, column: t.payment, alias: t.payment }],
+    });
+    await revalidate(t.entityId);
+
+    const rows = await wide(t);
+    expect(rows.map((r) => [r.source_id, r.loan, r.noi])).toEqual([
+      ["row-2", "L1", 120000],
+      ["row-3", "L2", 80000],
+      ["row-4", "L2", 50000],
+    ]);
+    expect(rows[0]!.payment).toBeCloseTo(-719.46, 2);
+    expect(rows[1]!.payment).toBeCloseTo(-479.64, 2);
+    expect(rows[2]!.payment).toBeCloseTo(-299.78, 2);
+  });
+
+  it("a column written to another entity survives a revalidation", async () => {
+    const t = await seed();
+    const other = await seedEntity(t.organizationId);
+    await BulkTransformService.upsertSuccesses({
+      targetConnectorEntityId: other.entityId,
+      organizationId: t.organizationId,
+      jobId: generateId(),
+      successes: [
+        { sourceKey: "L1", value: { [other.payment]: "-719.46" } },
+        { sourceKey: "L2", value: { [other.payment]: "-479.64" } },
+      ],
+      userId: t.userId,
+      sourcePortalId: null,
+    });
+    await revalidate(other.entityId);
+
+    const payments = (await db.execute(
+      sql.raw(
+        `SELECT "source_id", "${other.payment}"::text AS payment ` +
+          `FROM "${other.table}" ORDER BY "source_id"`
+      )
+    )) as unknown as Array<{ source_id: string; payment: string | null }>;
+    expect(payments.map((r) => [r.source_id, r.payment])).toEqual([
+      ["L1", "-719.46"],
+      ["L2", "-479.64"],
+    ]);
+  });
+
+  it("an update to another entity's record by key merges into its data", async () => {
+    const t = await seed();
+    const other = await seedEntity(t.organizationId);
+    const upsert = (value: Record<string, unknown>) =>
+      BulkTransformService.upsertSuccesses({
+        targetConnectorEntityId: other.entityId,
+        organizationId: t.organizationId,
+        jobId: generateId(),
+        successes: [{ sourceKey: "L1", value }],
+        userId: t.userId,
+        sourcePortalId: null,
+      });
+    await upsert({ [other.loan]: "L1" });
+    await upsert({ [other.payment]: "-1.5" });
+
+    const [record] = await records(other.entityId);
+    expect(record!.data).toEqual({ loan: "L1", payment: "-1.5" });
+  });
 
   it("the issue's repro: a keyed job onto its own entity fills L1 and L2", async () => {
     const t = await seed();
@@ -442,6 +543,23 @@ describe("bulk transform onto its own entity (#1418)", () => {
     });
     expect(await records(t.entityId)).toHaveLength(3);
     expect((await wide(t)).every((r) => r.payment !== null)).toBe(true);
+  });
+
+  it("a retry with no keyField filters by entity_record_id (code review)", async () => {
+    const t = await seed();
+    const result = await runJob(t, {
+      value: pmt(t),
+      writes: [{ target: t.entityId, column: t.payment, alias: t.payment }],
+      sourceFilter: {
+        whereSqlFragment: `"entity_record_id" IN ('${t.idOf["row-3"]}')`,
+      },
+    });
+    expect(result).toMatchObject({ recordsProcessed: 1, recordsSucceeded: 1 });
+    expect((await wide(t)).map((r) => r.payment !== null)).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 
   it("a mixed job fills the source in place and upserts another entity by key", async () => {

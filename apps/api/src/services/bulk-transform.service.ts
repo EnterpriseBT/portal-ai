@@ -16,7 +16,10 @@
 import { sql } from "drizzle-orm";
 import { db } from "../db/client.js";
 import { wideTableRepo } from "../db/repositories/wide-table.repository.js";
-import { wideTableStatementCache } from "./wide-table-statement.cache.js";
+import {
+  readValueExpr,
+  wideTableStatementCache,
+} from "./wide-table-statement.cache.js";
 import { createLogger } from "../utils/logger.util.js";
 import { executeWithPlatformScope } from "../utils/platform-sql-scope.util.js";
 import {
@@ -225,6 +228,7 @@ async function resolveWriteColumns(
   cols: string[];
   droppedKeys: string[];
   pgTypeByColumn: Map<string, string>;
+  normalizedKeyByColumn: Map<string, string>;
 }> {
   const colSet = new Set<string>();
   for (const v of values) for (const k of Object.keys(v)) colSet.add(k);
@@ -234,7 +238,11 @@ async function resolveWriteColumns(
   // coerce a text literal into a numeric / boolean / timestamp column, and
   // postgres.js returns numerics as strings.
   const pgTypeByColumn = new Map<string, string>();
-  for (const c of stmt.columns) pgTypeByColumn.set(c.columnName, c.pgType);
+  const normalizedKeyByColumn = new Map<string, string>();
+  for (const c of stmt.columns) {
+    pgTypeByColumn.set(c.columnName, c.pgType);
+    normalizedKeyByColumn.set(c.columnName, c.normalizedKey);
+  }
   const cols: string[] = [];
   const droppedKeys: string[] = [];
   for (const k of colSet) {
@@ -252,7 +260,36 @@ async function resolveWriteColumns(
       "bulk_transform tool returned keys that aren't wide-columns on the target; dropped"
     );
   }
-  return { cols, droppedKeys, pgTypeByColumn };
+  return { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn };
+}
+
+/**
+ * The written values as a JSONB object keyed by each column's field key, in
+ * the form the wide-table read gives them (`readValueExpr`: a numeric as its
+ * exact text, a geometry as GeoJSON). Merged into `entity_records.data`, so a
+ * revalidation, which rebuilds the wide row from `data`, keeps a value a
+ * transform wrote rather than clearing it. `jsonb_build_object` takes at most
+ * 100 arguments, so the pairs go 50 to an object.
+ */
+function dataPatchExpr(
+  cols: string[],
+  normalizedKeyByColumn: Map<string, string>,
+  pgTypeByColumn: Map<string, string>,
+  inputAlias: string
+): string {
+  const pairs = cols.map((c, i) => {
+    const pgType = pgTypeByColumn.get(c) ?? "text";
+    const key = normalizedKeyByColumn.get(c) ?? c.replace(/^c_/, "");
+    return (
+      `${valueLiteral(key)}, ` +
+      readValueExpr(`${inputAlias}."v_${i}"::${pgType}`, pgType)
+    );
+  });
+  const objects: string[] = [];
+  for (let i = 0; i < pairs.length; i += 50) {
+    objects.push(`jsonb_build_object(${pairs.slice(i, i + 50).join(", ")})`);
+  }
+  return objects.length === 1 ? objects[0]! : `(${objects.join(" || ")})`;
 }
 
 export class BulkTransformService {
@@ -502,11 +539,12 @@ export class BulkTransformService {
 
     // The c_* columns the (deduped) batch writes. Tools that return varying
     // shapes get NULLs for missing columns (documented in spec § Risks).
-    const { cols, droppedKeys, pgTypeByColumn } = await resolveWriteColumns(
-      opts.targetConnectorEntityId,
-      successes.map((s) => s.value),
-      opts.jobId
-    );
+    const { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn } =
+      await resolveWriteColumns(
+        opts.targetConnectorEntityId,
+        successes.map((s) => s.value),
+        opts.jobId
+      );
 
     // Edge case: every key was unknown. Skip the INSERT entirely —
     // nothing to write. The job still reports success at the dispatch
@@ -565,6 +603,12 @@ export class BulkTransformService {
       .concat([`"synced_at" = EXCLUDED."synced_at"`])
       .join(", ");
 
+    const dataPatch = dataPatchExpr(
+      cols,
+      normalizedKeyByColumn,
+      pgTypeByColumn,
+      "ir"
+    );
     const sqlText =
       `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
       `  VALUES ${valuesTuples}` +
@@ -579,7 +623,7 @@ export class BulkTransformService {
       `    gen_random_uuid(), ` +
       `    ${orgLit}, ` +
       `    ${targetEntityIdLit}, ` +
-      `    '{}'::jsonb, ` +
+      `    ${dataPatch}, ` +
       `    "src_id"::text, ` +
       `    md5("src_id"::text || '|' || ${now}::text), ` +
       `    ${now}, ` +
@@ -588,8 +632,9 @@ export class BulkTransformService {
       `    true, ` +
       `    ${now}, ` +
       `    ${userIdLit} ` +
-      `  FROM input_rows ` +
+      `  FROM input_rows ir ` +
       `  ON CONFLICT ("connector_entity_id", "source_id") WHERE "deleted" IS NULL DO UPDATE SET ` +
+      `    "data" = COALESCE("entity_records"."data", '{}'::jsonb) || EXCLUDED."data", ` +
       `    "synced_at" = EXCLUDED."synced_at", ` +
       `    "updated" = EXCLUDED."created", ` +
       `    "updated_by" = EXCLUDED."created_by" ` +
@@ -610,9 +655,10 @@ export class BulkTransformService {
    * was computed from, by entity_record_id. A record is written only while it
    * is live and belongs to this entity and organization; anything else is
    * skipped and counted, never inserted. The record's identity and provenance
-   * (`source_id`, `origin`, `created_by`, `source_portal_id`, `data`,
-   * validation) are untouched; `updated`, `updated_by` and `synced_at` are
-   * set. The wide row is upserted, so a record missing one gets it, and an
+   * (`source_id`, `origin`, `created_by`, `source_portal_id`, validation)
+   * are untouched; `updated`, `updated_by` and `synced_at` are set, and the
+   * written values are merged into `data` under their field keys, so a
+   * revalidation keeps them (`dataPatchExpr`). The wide row is upserted, so a record missing one gets it, and an
    * existing row keeps every column it isn't given.
    */
   static async updateInPlace(
@@ -627,11 +673,12 @@ export class BulkTransformService {
         "bulk_transform updateInPlace: a record was given more than once in one batch"
       );
     }
-    const { cols, droppedKeys, pgTypeByColumn } = await resolveWriteColumns(
-      opts.connectorEntityId,
-      opts.successes.map((s) => s.value),
-      opts.jobId
-    );
+    const { cols, droppedKeys, pgTypeByColumn, normalizedKeyByColumn } =
+      await resolveWriteColumns(
+        opts.connectorEntityId,
+        opts.successes.map((s) => s.value),
+        opts.jobId
+      );
     if (cols.length === 0) {
       return { rowsUpdated: 0, rowsSkipped: 0, droppedKeys };
     }
@@ -671,12 +718,19 @@ export class BulkTransformService {
       .concat([`"synced_at" = EXCLUDED."synced_at"`])
       .join(", ");
 
+    const dataPatch = dataPatchExpr(
+      cols,
+      normalizedKeyByColumn,
+      pgTypeByColumn,
+      "ir"
+    );
     const sqlText =
       `WITH input_rows(${colAliases.map((a) => `"${a}"`).join(", ")}) AS (` +
       `  VALUES ${valuesTuples}` +
       `), ` +
       `updated_records AS (` +
       `  UPDATE "entity_records" er SET ` +
+      `    "data" = COALESCE(er."data", '{}'::jsonb) || ${dataPatch}, ` +
       `    "synced_at" = ${now}, "updated" = ${now}, "updated_by" = ${userLit} ` +
       `  FROM input_rows ir ` +
       `  WHERE er."id" = ir."rid" ` +
