@@ -36,6 +36,12 @@ jest.unstable_mockModule("../../services/job-events.service.js", () => ({
   JobEventsService: { transitionIfNonTerminal: mockTransitionIfNonTerminal },
 }));
 
+const mockDropStaging = jest.fn<(jobId: string) => Promise<void>>();
+
+jest.unstable_mockModule("../../services/bulk-transform.service.js", () => ({
+  BulkTransformService: { dropStaging: mockDropStaging },
+}));
+
 jest.unstable_mockModule("../../environment.js", () => ({
   environment: { LOG_LEVEL: "silent", JOB_STRANDED_THRESHOLD_MS: 900_000 },
 }));
@@ -60,6 +66,7 @@ beforeEach(() => {
   mockFindStrandedCandidates.mockReset().mockResolvedValue([]);
   mockGetJob.mockReset();
   mockTransitionIfNonTerminal.mockReset().mockResolvedValue(true);
+  mockDropStaging.mockReset().mockResolvedValue(undefined);
 });
 
 // ---------------------------------------------------------------------------
@@ -165,5 +172,40 @@ describe("JobReconciliationService.sweepStrandedJobs (#391)", () => {
     const summary = await JobReconciliationService.sweepStrandedJobs();
 
     expect(summary).toEqual({ scanned: 4, reaped: 1, skipped: 2 });
+  });
+});
+
+// #1417: a reaped whole-source transform's staging table has no reader.
+describe("JobReconciliationService drops a reaped transform's staging (#1417)", () => {
+  it("drops staging for a reaped bulk_transform", async () => {
+    const dead = row({ type: "bulk_transform" });
+    mockFindStrandedCandidates.mockResolvedValue([dead]);
+    mockGetJob.mockResolvedValue(undefined);
+
+    await JobReconciliationService.sweepStrandedJobs();
+
+    expect(mockDropStaging).toHaveBeenCalledWith(dead.id);
+  });
+
+  it("drops nothing for another job type", async () => {
+    mockFindStrandedCandidates.mockResolvedValue([row()]);
+    mockGetJob.mockResolvedValue(undefined);
+
+    await JobReconciliationService.sweepStrandedJobs();
+
+    expect(mockDropStaging).not.toHaveBeenCalled();
+  });
+
+  it("drops nothing when the reap lost the race", async () => {
+    // The job finished or was cancelled first; its own run drops its table.
+    mockFindStrandedCandidates.mockResolvedValue([
+      row({ type: "bulk_transform" }),
+    ]);
+    mockGetJob.mockResolvedValue(undefined);
+    mockTransitionIfNonTerminal.mockResolvedValue(false);
+
+    await JobReconciliationService.sweepStrandedJobs();
+
+    expect(mockDropStaging).not.toHaveBeenCalled();
   });
 });

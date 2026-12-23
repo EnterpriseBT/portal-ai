@@ -43,6 +43,10 @@ export const DISSOLVE_SCOPE_RETENTION_PURGE_JOB =
 export const WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB =
   "wide-table-search-index-sweep";
 
+/** Job name AND scheduler id for the hourly sweep of whole-source transform
+ *  staging tables whose job has ended (#1417). */
+export const BULK_TRANSFORM_STAGING_SWEEP_JOB = "bulk-transform-staging-sweep";
+
 let _maintenanceQueue: Queue | null = null;
 
 /**
@@ -126,5 +130,12 @@ export const registerMaintenanceSchedulers = async (): Promise<void> => {
     // a converged run is two catalog reads.
     { pattern: "45 * * * *" },
     { name: WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB }
+  );
+  await getMaintenanceQueue().upsertJobScheduler(
+    BULK_TRANSFORM_STAGING_SWEEP_JOB,
+    // Hourly at :15, clear of the purges' :00/:30 starts and the index
+    // sweep's :45. A run with nothing to drop is one catalog read.
+    { pattern: "15 * * * *" },
+    { name: BULK_TRANSFORM_STAGING_SWEEP_JOB }
   );
 };

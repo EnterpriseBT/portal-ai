@@ -9,6 +9,7 @@ import {
   AUDIT_LOG_RETENTION_PURGE_JOB,
   DISSOLVE_SCOPE_RETENTION_PURGE_JOB,
   WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB,
+  BULK_TRANSFORM_STAGING_SWEEP_JOB,
   MAINTENANCE_QUEUE_NAME,
 } from "./maintenance.queue.js";
 import { ledgerRetentionPurgeProcessor } from "./processors/ledger-retention-purge.processor.js";
@@ -17,6 +18,7 @@ import { messageDissolveRetentionPurgeProcessor } from "./processors/message-dis
 import { auditLogRetentionPurgeProcessor } from "./processors/audit-log-retention-purge.processor.js";
 import { dissolveScopeRetentionPurgeProcessor } from "./processors/dissolve-scope-retention-purge.processor.js";
 import { wideTableSearchIndexSweepProcessor } from "./processors/wide-table-search-index-sweep.processor.js";
+import { bulkTransformStagingSweepProcessor } from "./processors/bulk-transform-staging-sweep.processor.js";
 
 const logger = createLogger({ module: "maintenance-worker" });
 
@@ -46,6 +48,9 @@ export const createMaintenanceWorker = (): Worker => {
       }
       if (job.name === WIDE_TABLE_SEARCH_INDEX_SWEEP_JOB) {
         return wideTableSearchIndexSweepProcessor();
+      }
+      if (job.name === BULK_TRANSFORM_STAGING_SWEEP_JOB) {
+        return bulkTransformStagingSweepProcessor();
       }
       throw new Error(`Unknown maintenance job: ${job.name}`);
     },
