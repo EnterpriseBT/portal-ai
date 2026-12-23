@@ -26,6 +26,17 @@ export function formatJobProgress(
   detail: JobProgressDetail | null | undefined,
   percent: number
 ): JobProgressDisplay {
+  // #1417: a whole-source transform computes before it writes anything, so
+  // there is no count yet: the bar is indeterminate.
+  if (detail?.phase === "computing" && percent < 100) {
+    return {
+      kind: "count",
+      label:
+        detail.total != null
+          ? `Computing over ${detail.total.toLocaleString()} source records`
+          : "Computing over the source records",
+    };
+  }
   if (detail && detail.total != null && detail.total > 0) {
     const derived = Math.min(
       99,

@@ -21,7 +21,13 @@ export interface BulkJobProgressContent {
   viewKind?: "histogram" | "bar" | "paginated-table";
   /** Column name to chart against; reserved for the live-chart variant. */
   columnRef?: string;
+  /** #1417: the job computes over every source record before it writes,
+   *  so it opens in the computing phase. */
+  wholeSource?: boolean;
 }
+
+/** #1417: a whole-source transform's phase; null for a paged job. */
+export type BulkJobPhase = "computing" | "writing" | null;
 
 type JobStatus = "running" | "completed" | "failed" | "cancelled";
 
@@ -38,7 +44,12 @@ interface State {
   droppedKeys: string[];
   batchDurationMsAvg: number | null;
   batchCount: number;
+  /** #1417: while `computing`, nothing is written yet and there is no
+   *  count to show; the bar is indeterminate. */
+  phase: BulkJobPhase;
 }
+
+export type BulkJobProgressState = State;
 
 type Action =
   | {
@@ -60,13 +71,28 @@ type Action =
       droppedRecords?: number;
       droppedKeys?: string[];
     }
-  | { kind: "cancel-requested" };
+  | { kind: "cancel-requested" }
+  /** #1417: the job's reported phase, from an `update` event or the
+   *  snapshot's `progressDetail`. */
+  | { kind: "phase"; phase: "computing" | "writing"; totalRecords?: number };
 
-function reducer(state: State, action: Action): State {
+export type BulkJobProgressAction = Action;
+
+export function bulkJobProgressReducer(state: State, action: Action): State {
   switch (action.kind) {
+    case "phase":
+      // A batch already written means the job is past computing, so a late
+      // `computing` (a held update flushed after a batch) can't move it back.
+      if (action.phase === "computing" && state.batchCount > 0) return state;
+      return {
+        ...state,
+        phase: action.phase,
+        totalRecords: action.totalRecords ?? state.totalRecords,
+      };
     case "batch":
       return {
         ...state,
+        phase: state.phase === null ? null : "writing",
         recordsProcessed: action.recordsProcessed,
         totalRecords: action.totalRecords,
         failureCount: action.failureCount ?? state.failureCount,
@@ -131,6 +157,8 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
         )
       : null;
 
+  const computing = state.status === "running" && state.phase === "computing";
+
   const statusChip = (() => {
     if (state.status === "running")
       return <Chip size="small" label="Running" color="info" />;
@@ -157,17 +185,26 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
         {statusChip}
       </Stack>
 
-      <LinearProgress
-        variant={state.status === "running" ? "determinate" : "determinate"}
-        value={pct}
-        sx={{ mt: 1.5, mb: 1 }}
-        aria-label="Bulk transform progress"
-      />
+      {computing ? (
+        <LinearProgress
+          variant="indeterminate"
+          sx={{ mt: 1.5, mb: 1 }}
+          aria-label="Bulk transform progress"
+        />
+      ) : (
+        <LinearProgress
+          variant="determinate"
+          value={pct}
+          sx={{ mt: 1.5, mb: 1 }}
+          aria-label="Bulk transform progress"
+        />
+      )}
 
       <Stack direction="row" spacing={2} alignItems="baseline">
         <Typography variant="body2">
-          {state.recordsProcessed.toLocaleString()} /{" "}
-          {state.totalRecords.toLocaleString()} records
+          {computing
+            ? `Computing over ${state.totalRecords.toLocaleString()} source records`
+            : `${state.recordsProcessed.toLocaleString()} / ${state.totalRecords.toLocaleString()} records`}
         </Typography>
         {state.failureCount > 0 && (
           <Typography variant="caption" color="error">
@@ -179,7 +216,7 @@ export const BulkJobProgressBlockUI: React.FC<BulkJobProgressBlockUIProps> = ({
             {state.droppedCount.toLocaleString()} dropped
           </Typography>
         )}
-        {state.status === "running" && etaSeconds != null && (
+        {state.status === "running" && !computing && etaSeconds != null && (
           <Typography variant="caption" color="text.secondary">
             ETA ~{etaSeconds}s
           </Typography>
@@ -250,14 +287,16 @@ const INITIAL: State = {
   droppedKeys: [],
   batchDurationMsAvg: null,
   batchCount: 0,
+  phase: null,
 };
 
 export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
   content,
 }) => {
-  const [state, dispatch] = useReducer(reducer, {
+  const [state, dispatch] = useReducer(bulkJobProgressReducer, {
     ...INITIAL,
     totalRecords: content.expectedRecords,
+    phase: content.wholeSource ? "computing" : null,
   });
   const cancelMutation = sdk.jobs.cancel(content.jobId);
   const connect = sse.create();
@@ -288,6 +327,26 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
         }
       });
 
+      // #1417: a whole-source transform reports its phase on the job's
+      // `update` events: computing first, then writing.
+      es.addEventListener("update", (event) => {
+        try {
+          const payload = JSON.parse((event as MessageEvent).data) as {
+            progressDetail?: { phase?: string; total?: number | null } | null;
+          };
+          const phase = payload.progressDetail?.phase;
+          if (phase === "computing" || phase === "writing") {
+            dispatch({
+              kind: "phase",
+              phase,
+              totalRecords: payload.progressDetail?.total ?? undefined,
+            });
+          }
+        } catch {
+          // ignore malformed events
+        }
+      });
+
       const handleTerminal =
         (status: "completed" | "failed" | "cancelled") => () => {
           dispatch({ kind: "terminal", status });
@@ -311,6 +370,10 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
         try {
           const payload = JSON.parse((event as MessageEvent).data) as {
             status: JobStatus;
+            progressDetail?: {
+              phase?: string;
+              total?: number | null;
+            } | null;
             result?: {
               recordsProcessed?: number;
               recordsFailed?: number;
@@ -318,6 +381,14 @@ export const BulkJobProgressBlock: React.FC<BulkJobProgressBlockProps> = ({
               droppedKeys?: string[];
             } | null;
           };
+          const phase = payload.progressDetail?.phase;
+          if (phase === "computing" || phase === "writing") {
+            dispatch({
+              kind: "phase",
+              phase,
+              totalRecords: payload.progressDetail?.total ?? undefined,
+            });
+          }
           if (
             payload.status === "completed" ||
             payload.status === "failed" ||

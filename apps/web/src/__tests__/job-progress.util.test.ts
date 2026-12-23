@@ -45,4 +45,18 @@ describe("formatJobProgress", () => {
     const display = formatJobProgress(null, 42);
     expect(display).toEqual({ kind: "percent", barValue: 42, label: "42%" });
   });
+
+  // #1417: a whole-source transform computes before writing.
+  it("renders computing as an indeterminate count with the source total", () => {
+    expect(
+      formatJobProgress({ processed: 0, total: 1200, phase: "computing" }, 0)
+    ).toEqual({ kind: "count", label: "Computing over 1,200 source records" });
+  });
+
+  it("renders writing as a fraction", () => {
+    expect(
+      formatJobProgress({ processed: 400, total: 1200, phase: "writing" }, 0)
+        .kind
+    ).toBe("fraction");
+  });
 });
