@@ -234,8 +234,8 @@ Run each package's tests with `npm run test:unit` or `npm run test:integration` 
 - a self-target sees the start-of-job snapshot;
 - no records are added on a self-target;
 - the staging table is gone after success and after a failure;
-- the timeout (lowered via a test seam) writes nothing;
-- the watchdog cancel stops a long statement (`pg_sleep` in the projection's allowlist test seam) within about 2 s and writes nothing;
+- the timeout (`computeStaging`'s internal `timeoutMs`, with the source held by `LOCK TABLE … IN ACCESS EXCLUSIVE MODE` from a second connection) writes nothing;
+- the watchdog cancel stops the same blocked statement within about 2 s and writes nothing;
 - the reader role can't select from the staging schema. (≈12)
 
 ### core
