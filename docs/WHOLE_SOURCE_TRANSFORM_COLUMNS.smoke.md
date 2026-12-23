@@ -46,7 +46,7 @@ Note the **ledger** entity id (`connector_entities.id`) and its wide table `er__
 
 ### Reset between runs
 
-- [ ] Delete the columns the walk maps on **ledger** (`balance`, `ema`, `amount_rank`, `rolling_avg`, `region_median`, `share`, `doubled`), or delete and re-import the entity.
+- [ ] Delete the columns the walk maps on **ledger** (`balance`, `ema`, `amount_rank`, `rolling_avg`, `region_median`, `share`, `doubled_total`, `doubled`), or delete and re-import the entity.
 - [ ] `transform_entity_records` is an expensive tool with a per-minute rate window, so two transforms within a minute can return `TOOL_USAGE_RATE_LIMITED`. Wait a minute and ask the agent to retry.
 - [ ] Release any `psql` lock held from §4 (`ROLLBACK;` in that session) before moving on.
 
@@ -65,7 +65,8 @@ In a portal on **station**:
 - [ ] The **ledger** records view still shows **1,500 records**: no records were added.
   - Sorted by day, the first balances are **1**, **39** and **114**.
   - The last balance (2026-02-08) is **75,750**.
-- [ ] Prompt: **"With a query, show day and balance for ledger on 2024-09-26, 2024-09-27 and 2024-09-28, next to the running total of amount up to each of those days computed directly."**
+- [ ] Prompt: **"With a query, compute the running total of amount ordered by day over all of ledger's records, then show day, balance and that running total for 2024-09-26, 2024-09-27 and 2024-09-28."**
+  - The query computes the running total before it filters to the three days. Read it in the tool-call panel: a total summed only over the filtered days doesn't test anything.
   - The two columns agree on all three days.
   - 2024-09-27 is the 1,001st record, the first one past the 1,000-record page, so a total that restarted at the page boundary would differ here.
 - [ ] `psql`: `SELECT count(*) FROM (SELECT c_balance, sum(c_amount) OVER (ORDER BY c_day) AS expected FROM "er__<ledger id>" WHERE deleted IS NULL) s WHERE c_balance IS DISTINCT FROM expected` returns **0**. — backend
@@ -86,7 +87,7 @@ One prompt each. Each job completes without failures and adds no records (the co
   - The first record's `rolling_avg` is **1**.
 - [ ] **"Add a column region_median to ledger: the median amount of each record's region, on every record in that region."**
   - The projection uses a platform median `OVER (PARTITION BY "c_region")`.
-  - Every `east` record holds one value and every `west` record another.
+  - Every `east` record holds **50** and every `west` record **51**.
   - `psql`: `SELECT c_region, count(DISTINCT c_region_median) FROM "er__<ledger id>" GROUP BY 1` returns 1 per region. — backend
 - [ ] **"Add a column share to ledger: each record's amount as a share of its region's total amount."**
   - The values per region sum to **1**: `psql`: `SELECT c_region, round(sum(c_share)::numeric, 6) FROM "er__<ledger id>" GROUP BY 1`. — backend
@@ -104,25 +105,23 @@ The refusals come before a job starts. Read them in the tool-call panel's result
 
 ## §4 — The computing phase and cancel (slices 3 and 6)
 
-This section holds the compute open by locking **ledger**'s wide table from a second session. In `psql`:
+This section holds the compute open by locking the staging schema from a second session. The compute creates its table there, so it waits; the tool call and the job's row count don't touch the schema, so they go through. (A lock on **ledger**'s wide table holds the tool call and the count instead, never the compute.) In `psql`, with no transform running (the schema must be empty):
 
 ```sql
-BEGIN; LOCK TABLE "er__<ledger id>" IN ACCESS EXCLUSIVE MODE;
+BEGIN; DROP SCHEMA bulk_transform_staging;
 ```
 
-Leave the session open.
+Leave the session open: `ROLLBACK;` restores the schema and releases the lock.
 
 - [ ] Prompt: **"Add a column doubled_total to ledger: twice the running total of amount ordered by day."**
-  - The tool call itself waits on the lock (its count and plan check read the table).
-  - Release the lock with `ROLLBACK;` in psql, then take it again **as soon as the progress block appears**.
-  - Or let the first one through and lock before the next prompt. — manual (timing)
 - [ ] While the lock is held, the progress block shows **"Computing over 1,500 source records"** with an indeterminate bar. It shows no ETA and no "x / N records", and **Cancel** is enabled.
-- [ ] Open **Jobs** in another tab. The bulk transform's card and its detail page also say **"Computing over 1,500 source records"**, with an indeterminate bar.
+- [ ] Open **Jobs** in another tab. The bulk transform's card shows an indeterminate bar (an active card has no text label), and its detail page says **"Computing over 1,500 source records"** with an indeterminate bar.
 - [ ] Click **Cancel** in the portal block.
   - Within about **2 seconds** the block shows **Cancelled**.
   - The Jobs detail shows `cancelled`.
   - Keep the lock held: the watchdog stops the compute statement while it's blocked.
 - [ ] Release the lock (`ROLLBACK;`). — backend
+  - `SELECT has_schema_privilege('portalai_sql_reader', 'bulk_transform_staging', 'USAGE')` is still **false**: the rollback restored the schema with its grants. (`portalai_sql_reader` unless `PORTAL_SQL_READER_ROLE` names another.)
   - `SELECT count(*) FROM "er__<ledger id>" WHERE c_doubled_total IS NOT NULL` returns **0**: nothing was written.
   - `SELECT count(*) FROM pg_tables WHERE schemaname = 'bulk_transform_staging'` returns **0**.
 - [ ] `psql`: `SELECT tool_name, units, created FROM tool_usage_ledger ORDER BY created DESC LIMIT 3` shows **no new `transform_entity_records` row** for the cancelled job, compared with before the prompt. — backend
@@ -130,11 +129,12 @@ Leave the session open.
   - The job ends **Cancelled**.
   - `SELECT count(*) FROM "er__<ledger id>" WHERE c_doubled_total IS NOT NULL` is a whole number of pages (**0** or **1,000**), never 1,500. — manual (timing: 1,500 records write in about a second, so this may need a larger ledger)
   - `SELECT status, result FROM jobs WHERE type = 'bulk_transform' ORDER BY created DESC LIMIT 1` shows `cancelled` with a `result` carrying its `recordsProcessed`. — backend
+  - `tool_usage_ledger` has **no new `transform_entity_records` row** for this job either: a cancel in either phase isn't charged. — backend
 
 ## §5 — The compute time limit (slice 2)
 
 - [ ] Temporarily set `BULK_TRANSFORM_COMPUTE_TIMEOUT_MS` in `packages/core/src/constants/large-data-ops.constants.ts` to `5_000`. Rebuild core and touch an API source file so nodemon restarts. — manual
-- [ ] Lock **ledger** as in §4, and ask for a window column, such as **"Add a column limit_test to ledger: the running total of amount ordered by day."** Release and re-take the lock once the progress block appears.
+- [ ] Take the staging-schema lock as in §4, and ask for a window column, such as **"Add a column limit_test to ledger: the running total of amount ordered by day."** Keep the lock until the job fails, then `ROLLBACK;`.
   - After about 5 seconds the job **fails** with "The computation ran longer than its 5-second limit, so nothing was written. Narrow the source with a filter, or simplify the expression."
   - The job is not retried: the Jobs detail shows one attempt.
   - Nothing is written, no staging table is left, and there's no new `tool_usage_ledger` row. — manual
