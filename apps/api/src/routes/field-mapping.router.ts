@@ -1164,18 +1164,24 @@ fieldMappingRouter.delete(
       // Assert write capability on the parent connector instance.
       await assertWriteCapability(mappingToDelete.connectorEntityId);
 
-      await FieldMappingValidationService.validateDelete(id);
-
       // #769: refused while a running job locks the entity or its connector,
       // or the entity of the counterpart mapping the delete also clears.
+      // #1427: a running job is the reason to report first, before the
+      // record-count rule (an entity a job writes almost always has records);
+      // the write below re-checks atomically.
       const lockEntityIds = await FieldMappingValidationService.lockEntityIds([
         mappingToDelete,
       ]);
+      const lockTargets = lockEntityIds.map((connectorEntityId) => ({
+        kind: "fieldMapping" as const,
+        connectorEntityId,
+      }));
+      await JobLockService.assertNoneRunning(lockTargets, { organizationId });
+
+      await FieldMappingValidationService.validateDelete(id);
+
       const result = await JobLockService.withUnlocked(
-        lockEntityIds.map((connectorEntityId) => ({
-          kind: "fieldMapping" as const,
-          connectorEntityId,
-        })),
+        lockTargets,
         { organizationId },
         (tx) => FieldMappingValidationService.executeDelete(id, userId, tx)
       ).catch((error) => {

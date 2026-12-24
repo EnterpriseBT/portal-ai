@@ -18,6 +18,7 @@ import { JobsService } from "../../../services/jobs.service.js";
 import { wrapWithLockGate } from "../../../services/lock-gate.service.js";
 import { FieldMappingValidationService } from "../../../services/field-mapping-validation.service.js";
 import { EntityRecordUpdateTool } from "../../../tools/entity-record-update.tool.js";
+import { FieldMappingDeleteTool } from "../../../tools/field-mapping-delete.tool.js";
 import { FieldMappingUpdateTool } from "../../../tools/field-mapping-update.tool.js";
 import { ApiCode } from "../../../constants/api-codes.constants.js";
 import {
@@ -596,6 +597,44 @@ describe("JobLockService (#769)", () => {
         .from(schema.fieldMappings)
         .where(eq(schema.fieldMappings.id, M3));
       expect(row.sourceField).toBe("name");
+    });
+
+    it("a field-mapping delete on an entity with records names the job, not the records (#1427)", async () => {
+      await db.insert(schema.entityRecords).values({
+        id: generateId(),
+        organizationId: orgId,
+        connectorEntityId: E3,
+        data: { name: "Alice" },
+        normalizedData: { name: "Alice" },
+        sourceId: "src-1",
+        checksum: "c1",
+        syncedAt: now(),
+        origin: "manual",
+        validationErrors: null,
+        isValid: true,
+        ...base(),
+      } as never);
+      const jobId = await job("bulk_geocode", [`entity:${E3}`]);
+      const tools = {
+        field_mapping_delete: new FieldMappingDeleteTool().build(
+          "station-1",
+          orgId,
+          "user-1"
+        ),
+      };
+      wrapWithLockGate(tools as never, ctx(), (n) => TOOL_AUTHORIZATION[n]);
+
+      const out = (await run(tools, "field_mapping_delete", {
+        items: [{ fieldMappingId: M3 }],
+      })) as { error: { code: string; runningJobs: { id: string }[] } };
+
+      expect(out.error.code).toBe(ApiCode.ENTITY_LOCKED_BY_JOB);
+      expect(out.error.runningJobs.map((j) => j.id)).toEqual([jobId]);
+      const [row] = await db
+        .select()
+        .from(schema.fieldMappings)
+        .where(eq(schema.fieldMappings.id, M3));
+      expect(row.deleted).toBeNull();
     });
   });
 

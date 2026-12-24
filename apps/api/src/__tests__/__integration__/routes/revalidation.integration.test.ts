@@ -905,6 +905,92 @@ describe("Job locks on record and field-mapping writes (#769)", () => {
     expect(mapping!.deleted).toBeNull();
   });
 
+  // #1427: the lock is reported before the record-count rule, so a delete
+  // on an entity a job is writing names the job, not its records.
+  const deleteMapping = (fieldMappingId: string) =>
+    request(app)
+      .delete(`/api/field-mappings/${fieldMappingId}`)
+      .set("Authorization", "Bearer test-token");
+
+  async function seedRecord(organizationId: string, connectorEntityId: string) {
+    await db
+      .insert(entityRecords)
+      .values(
+        createEntityRecord(
+          organizationId,
+          connectorEntityId,
+          { name: "Alice" },
+          `src-${generateId()}`
+        ) as never
+      );
+  }
+
+  async function mappingDeleted(fieldMappingId: string) {
+    const [mapping] = await db
+      .select()
+      .from(fieldMappings)
+      .where(eq(fieldMappings.id, fieldMappingId));
+    return mapping!.deleted !== null;
+  }
+
+  it("a field-mapping delete on an entity with records names the running job (#1427)", async () => {
+    const { organizationId, connectorEntityId, fieldMappingId } =
+      await seedFullStack(db);
+    await seedRecord(organizationId, connectorEntityId);
+    const jobId = await seedJob(organizationId, "bulk_transform", {
+      sourceConnectorEntityId: connectorEntityId,
+      targetConnectorEntityIds: [connectorEntityId],
+    });
+
+    const res = await deleteMapping(fieldMappingId);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(ApiCode.ENTITY_LOCKED_BY_JOB);
+    expect(res.body.message).toMatch(
+      /^Bulk transform is running on this entity/
+    );
+    expect(res.body.details.runningJobs[0].id).toBe(jobId);
+    expect(await mappingDeleted(fieldMappingId)).toBe(false);
+  });
+
+  it("a job on a reference mapping's counterpart entity is named first too (#1427)", async () => {
+    const { organizationId, connectorEntityId, fieldMappingId } =
+      await seedFullStack(db);
+    await seedRecord(organizationId, connectorEntityId);
+    const other = createConnEntity(
+      organizationId,
+      await instanceOf(connectorEntityId)
+    );
+    await db.insert(connectorEntities).values(other as never);
+    await db
+      .update(fieldMappings)
+      .set({ refEntityKey: other.key } as never)
+      .where(eq(fieldMappings.id, fieldMappingId));
+    const jobId = await seedJob(organizationId, "bulk_geocode", {
+      connectorEntityId: other.id,
+      targetConnectorEntityIds: [other.id],
+    });
+
+    const res = await deleteMapping(fieldMappingId);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(ApiCode.ENTITY_LOCKED_BY_JOB);
+    expect(res.body.details.runningJobs[0].id).toBe(jobId);
+    expect(await mappingDeleted(fieldMappingId)).toBe(false);
+  });
+
+  it("with no job running, records still refuse a field-mapping delete (#1427)", async () => {
+    const { organizationId, connectorEntityId, fieldMappingId } =
+      await seedFullStack(db);
+    await seedRecord(organizationId, connectorEntityId);
+
+    const res = await deleteMapping(fieldMappingId);
+
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe(ApiCode.FIELD_MAPPING_DELETE_HAS_RECORDS);
+    expect(await mappingDeleted(fieldMappingId)).toBe(false);
+  });
+
   it("a field-mapping create is refused while the entity is locked", async () => {
     const { organizationId, connectorEntityId } = await seedFullStack(db);
     await seedJob(organizationId, "revalidation", { connectorEntityId });
