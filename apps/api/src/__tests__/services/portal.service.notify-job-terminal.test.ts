@@ -115,6 +115,24 @@ describe("PortalService.notifyJobTerminal", () => {
     expect(persisted.blocks[0].content as string).toMatch(/100 records/);
   });
 
+  // #1425: recordsFailed counts failure entries (one per failing target),
+  // so the written count comes from recordsSucceeded.
+  it("says how many records were written from the success count", async () => {
+    await PortalService.notifyJobTerminal("portal-1", "job-1", {
+      status: "completed",
+      recordsProcessed: 2,
+      recordsFailed: 2,
+      recordsSucceeded: 1,
+      durationMs: 1_000,
+    });
+    const persisted = mockPortalMessagesCreate.mock.calls[0][0] as {
+      blocks: Array<{ content: unknown }>;
+    };
+    expect(persisted.blocks[0].content).toBe(
+      "Done — 1 of 2 records written in 1s."
+    );
+  });
+
   it("includes a bulk-failures-table block when partialFailures is non-empty", async () => {
     await PortalService.notifyJobTerminal("portal-1", "job-1", {
       status: "completed",

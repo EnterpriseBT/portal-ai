@@ -216,6 +216,8 @@ export interface UpdateInPlaceResult {
   /** Records deleted, or not of this entity and organization, since the
    *  page read: not written and never re-created. */
   rowsSkipped: number;
+  /** #1425: which records those were. */
+  skippedRecordIds: string[];
   droppedKeys: string[];
 }
 
@@ -902,7 +904,12 @@ export class BulkTransformService {
     opts: UpdateInPlaceOptions
   ): Promise<UpdateInPlaceResult> {
     if (opts.successes.length === 0) {
-      return { rowsUpdated: 0, rowsSkipped: 0, droppedKeys: [] };
+      return {
+        rowsUpdated: 0,
+        rowsSkipped: 0,
+        skippedRecordIds: [],
+        droppedKeys: [],
+      };
     }
     const ids = new Set(opts.successes.map((s) => s.recordId));
     if (ids.size !== opts.successes.length) {
@@ -917,7 +924,12 @@ export class BulkTransformService {
         opts.jobId
       );
     if (cols.length === 0) {
-      return { rowsUpdated: 0, rowsSkipped: 0, droppedKeys };
+      return {
+        rowsUpdated: 0,
+        rowsSkipped: 0,
+        skippedRecordIds: [],
+        droppedKeys,
+      };
     }
 
     const table = quoteIdent(wideTableRepo.tableName(opts.connectorEntityId));
@@ -983,13 +995,15 @@ export class BulkTransformService {
       `ON CONFLICT ("entity_record_id") DO UPDATE SET ${setClause} ` +
       `RETURNING "entity_record_id"`;
 
-    const written = (await db.execute(
-      sql.raw(sqlText)
-    )) as unknown as unknown[];
-    const rowsUpdated = written.length;
+    const written = (await db.execute(sql.raw(sqlText))) as unknown as Array<{
+      entity_record_id: string;
+    }>;
+    const writtenIds = new Set(written.map((r) => String(r.entity_record_id)));
+    const skippedRecordIds = [...ids].filter((id) => !writtenIds.has(id));
     return {
-      rowsUpdated,
-      rowsSkipped: opts.successes.length - rowsUpdated,
+      rowsUpdated: written.length,
+      rowsSkipped: skippedRecordIds.length,
+      skippedRecordIds,
       droppedKeys,
     };
   }

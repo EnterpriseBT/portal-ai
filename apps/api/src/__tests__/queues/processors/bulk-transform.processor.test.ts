@@ -51,12 +51,14 @@ const mockUpdateInPlace = jest
     (args: UpdateInPlaceArgs) => Promise<{
       rowsUpdated: number;
       rowsSkipped: number;
+      skippedRecordIds: string[];
       droppedKeys: string[];
     }>
   >()
   .mockImplementation(async (args) => ({
     rowsUpdated: args.successes.length,
     rowsSkipped: 0,
+    skippedRecordIds: [],
     droppedKeys: [],
   }));
 
@@ -1048,9 +1050,10 @@ describe("bulkTransformProcessor — writes onto the source entity (#1418)", () 
   });
 
   it("reports skipped records, and counts them as processed but not succeeded", async () => {
-    mockUpdateInPlace.mockImplementationOnce(async () => ({
+    mockUpdateInPlace.mockImplementationOnce(async (args) => ({
       rowsUpdated: 1,
       rowsSkipped: 1,
+      skippedRecordIds: [args.successes[0]!.recordId],
       droppedKeys: [],
     }));
     const result = await bulkTransformProcessor(
@@ -1473,6 +1476,81 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
     expect(classifyBatchOutcome(result)).toBe("failed");
   });
 
+  // Code review: a key isn't a record. An in-place fill keyed on a shared
+  // column gives every failure the same key; counted by key, 3 failed
+  // records looked like 1, and the run completed and was charged.
+  const inPlaceJob = (targets: string[]) =>
+    makeJob({
+      userId: "user-1",
+      batchSize: 1,
+      keyField: "c_region",
+      targetConnectorEntityIds: targets,
+      expression: {
+        kind: "sql",
+        value: "1 AS acreage",
+        writes: targets.map((t) => ({
+          targetConnectorEntityId: t,
+          column: "acreage",
+          valueFrom: { kind: "sql_alias", alias: "acreage" },
+        })),
+      },
+    });
+  const regionPage = (ids: string[]) => ({
+    rowsCommitted: ids.length,
+    rows: ids.map((id) => ({
+      __src_key: "east",
+      __source_row: { entity_record_id: id },
+      __cursor: id,
+      acreage: 1,
+    })),
+    lastEntityRecordId: ids[ids.length - 1],
+  });
+
+  it("counts failed records by record, not by their shared key", async () => {
+    mockCountSourceRows.mockResolvedValue(3);
+    mockRunBatch.mockResolvedValueOnce(regionPage(["er-1", "er-2", "er-3"]));
+    mockUpdateInPlace.mockRejectedValueOnce(new Error("22P02 bad value"));
+
+    const result = await bulkTransformProcessor(inPlaceJob(["ce-source"]));
+
+    expect(result.recordsSucceeded).toBe(0);
+    expect(classifyBatchOutcome(result)).toBe("failed");
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("subtracts a record that was skipped and failed once", async () => {
+    // er-1 was deleted mid-job (skipped in place) and its other write
+    // failed; er-2 wrote both. One record succeeded.
+    mockCountSourceRows.mockResolvedValue(2);
+    mockRunBatch
+      .mockResolvedValueOnce(regionPage(["er-1"]))
+      .mockResolvedValueOnce(regionPage(["er-2"]));
+    mockUpdateInPlace.mockImplementationOnce(async (args) => ({
+      rowsUpdated: 0,
+      rowsSkipped: 1,
+      skippedRecordIds: [args.successes[0]!.recordId],
+      droppedKeys: [],
+    }));
+    mockUpsertSuccesses
+      .mockRejectedValueOnce(new Error("22P02 bad value"))
+      .mockImplementation(async (opts) => ({
+        rowsUpserted: opts.successes.length,
+        droppedKeys: [],
+      }));
+
+    const result = await bulkTransformProcessor(
+      inPlaceJob(["ce-source", "ce-target"])
+    );
+
+    expect(result).toMatchObject({
+      recordsProcessed: 2,
+      recordsSkipped: 1,
+      recordsSucceeded: 1,
+    });
+    expect(classifyBatchOutcome(result)).toBe("completed");
+    expect(mockCommitCharge).toHaveBeenCalledTimes(1);
+  });
+
   it("counts every failed record past the failure list's cap", async () => {
     mockCountSourceRows.mockResolvedValue(150);
     mockRunBatch.mockResolvedValueOnce(page(keys(150)));
@@ -1489,9 +1567,10 @@ describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
 
   it("counts a tool dispatch failure once, and charges nothing when all fail", async () => {
     mockCountSourceRows.mockResolvedValue(2);
-    mockFetchSourceBatch
-      .mockReset()
-      .mockResolvedValue([{ c_id: "p-1" }, { c_id: "p-2" }]);
+    mockFetchSourceBatch.mockReset().mockResolvedValue([
+      { entity_record_id: "er-1", c_id: "p-1" },
+      { entity_record_id: "er-2", c_id: "p-2" },
+    ]);
     mockLookupBulkDispatchable.mockReset().mockResolvedValue({
       executor: async () => {
         throw new Error("provider down");

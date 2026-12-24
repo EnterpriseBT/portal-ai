@@ -19,7 +19,7 @@ Bulk geocode charges per address resolved (`bulk-geocode.processor.ts:152`), so 
 
 ## Decision — what counts as a success, and when to charge
 
-- **Success count.** A source record succeeded when none of its writes failed: `recordsSucceeded = recordsProcessed − skipped − failedRecords`, where `failedRecords` is the number of distinct `sourceKey`s in the full `partialFailures` list (before the 100-entry cap), floored at 0. A record that failed on one target and wrote another counts as failed. Counting per record, not per failure entry, keeps a two-target failure from counting twice.
+- **Success count.** A source record succeeded when it was written to every target: `recordsSucceeded = recordsProcessed − unwritten`, floored at 0. Each batch counts its unwritten records by **record id**: those whose write to some target failed, those the in-place fill skipped (`updateInPlace` now returns `skippedRecordIds`), and those whose tool dispatch failed. A record in several of those counts once, and a record that failed on one target and wrote another counts as failed. Record ids, not `sourceKey`s: a key can be shared by many records (code review). Per batch, since a record appears in one page only, so no job-wide set is held.
 - **Charge.** The processor charges only when `classifyBatchOutcome(result)` is not `failed`, the same rule the worker uses for the status, so "failed" and "free" can't disagree. A partial success still completes and is charged: work was done (the bill-on-success rule).
 - Rejected: moving the charge into the worker. It would split charging across two places for one job type, and the worker has no cost context.
 
@@ -28,7 +28,9 @@ Bulk geocode charges per address resolved (`bulk-geocode.processor.ts:152`), so 
 ## Plan — 1 slice
 
 **Files**
-- Edit `apps/api/src/queues/processors/bulk-transform.processor.ts`: `finalize` counts distinct failed source keys; the handler skips `commitCharge` when the result classifies as `failed`.
+- Edit `apps/api/src/queues/processors/bulk-transform.processor.ts`: each batch counts its unwritten records by id and `finalize` subtracts them; the handler skips `commitCharge` when the result classifies as `failed`.
+- Edit `apps/api/src/services/bulk-transform.service.ts`: `updateInPlace` returns the ids it skipped.
+- Edit `apps/api/src/services/portal.service.ts` and `apps/api/src/queues/jobs.worker.ts`: the chat's "Done" message reads `recordsSucceeded` ("Done — 1 of 2 records written"), since processed minus `recordsFailed` (one entry per failing target) isn't a record count.
 - Edit `apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts`, in the #410 and #183 describes.
 - New `release-notes/unreleased/1425-failed-transform-charged.md` (`kind: fix`).
 

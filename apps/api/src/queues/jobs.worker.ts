@@ -139,6 +139,9 @@ async function runBulkTransformTerminalHook(
       status,
       recordsProcessed: result?.recordsProcessed ?? 0,
       recordsFailed: result?.recordsFailed ?? 0,
+      ...(typeof result?.recordsSucceeded === "number"
+        ? { recordsSucceeded: result.recordsSucceeded }
+        : {}),
       durationMs: result?.durationMs ?? 0,
       partialFailures: result?.partialFailures?.map((f) => ({
         sourceKey: f.sourceKey,
