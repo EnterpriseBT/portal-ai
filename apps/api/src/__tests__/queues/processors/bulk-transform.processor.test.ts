@@ -1,6 +1,8 @@
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 import { UnrecoverableError, type Job as BullJob } from "bullmq";
 
+import { classifyBatchOutcome } from "@portalai/core/models";
+
 // ── Mocks (must precede the dynamic import) ──────────────────────────
 
 const mockCountSourceRows = jest
@@ -49,12 +51,14 @@ const mockUpdateInPlace = jest
     (args: UpdateInPlaceArgs) => Promise<{
       rowsUpdated: number;
       rowsSkipped: number;
+      skippedRecordIds: string[];
       droppedKeys: string[];
     }>
   >()
   .mockImplementation(async (args) => ({
     rowsUpdated: args.successes.length,
     rowsSkipped: 0,
+    skippedRecordIds: [],
     droppedKeys: [],
   }));
 
@@ -1046,9 +1050,10 @@ describe("bulkTransformProcessor — writes onto the source entity (#1418)", () 
   });
 
   it("reports skipped records, and counts them as processed but not succeeded", async () => {
-    mockUpdateInPlace.mockImplementationOnce(async () => ({
+    mockUpdateInPlace.mockImplementationOnce(async (args) => ({
       rowsUpdated: 1,
       rowsSkipped: 1,
+      skippedRecordIds: [args.successes[0]!.recordId],
       droppedKeys: [],
     }));
     const result = await bulkTransformProcessor(
@@ -1323,5 +1328,278 @@ describe("bulkTransformProcessor — a cancel on the row (#1417)", () => {
     expect(mockRunBatch).toHaveBeenCalledTimes(1);
     expect(result.recordsProcessed).toBe(1_000);
     expect(mockIsJobCancelled).toHaveBeenCalledWith("job-bt-001");
+  });
+});
+
+// #1425: a run whose writes failed counted those records as successes, so a
+// run where every write failed classified as completed; and the charge was
+// committed before the worker classified it. A record succeeds only when
+// none of its writes failed, and a run that classifies as failed is free.
+describe("bulkTransformProcessor — a run whose writes failed (#1425)", () => {
+  const page = (keys: string[]) => ({
+    rowsCommitted: keys.length,
+    rows: keys.map((k) => ({
+      __src_key: k,
+      __source_row: { entity_record_id: `er-${k}` },
+      __cursor: `er-${k}`,
+      acreage: 1,
+    })),
+    lastEntityRecordId: `er-${keys[keys.length - 1]}`,
+  });
+  const keys = (n: number, prefix = "p") =>
+    Array.from(
+      { length: n },
+      (_, i) => `${prefix}-${String(i).padStart(4, "0")}`
+    );
+
+  beforeEach(() => {
+    mockCountSourceRows.mockReset();
+    mockRunBatch.mockReset();
+    mockPublishCustomEvent.mockReset().mockResolvedValue(undefined);
+    mockCommitCharge.mockReset().mockResolvedValue(undefined);
+    mockResolveCallCost.mockReset().mockResolvedValue(1);
+    // Earlier suites leave a cancel, a tool and a source page configured;
+    // jest doesn't isolate module mocks per describe.
+    mockIsJobCancelled.mockReset().mockResolvedValue(false);
+    mockFetchSourceBatch.mockReset().mockResolvedValue([]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue(null);
+    mockUpsertSuccesses
+      .mockReset()
+      .mockRejectedValue(
+        new Error("22P02 invalid input syntax for type boolean")
+      );
+  });
+
+  it("reports no successes and charges nothing when every write fails", async () => {
+    mockCountSourceRows.mockResolvedValue(3);
+    mockRunBatch.mockResolvedValueOnce(page(["a", "b", "c"]));
+
+    const result = await bulkTransformProcessor(makeJob({ userId: "user-1" }));
+
+    expect(result).toMatchObject({
+      recordsProcessed: 3,
+      recordsFailed: 3,
+      recordsSucceeded: 0,
+    });
+    expect(classifyBatchOutcome(result)).toBe("failed");
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("counts only the records that wrote, and charges a partial success once", async () => {
+    mockCountSourceRows.mockResolvedValue(4);
+    mockRunBatch
+      .mockResolvedValueOnce(page(["a", "b"]))
+      .mockResolvedValueOnce(page(["c", "d"]));
+    mockUpsertSuccesses
+      .mockRejectedValueOnce(new Error("22P02 bad value"))
+      .mockImplementation(async (opts) => ({
+        rowsUpserted: opts.successes.length,
+        droppedKeys: [],
+      }));
+
+    const result = await bulkTransformProcessor(
+      makeJob({ userId: "user-1", batchSize: 2 })
+    );
+
+    expect(result).toMatchObject({
+      recordsProcessed: 4,
+      recordsFailed: 2,
+      recordsSucceeded: 2,
+    });
+    expect(classifyBatchOutcome(result)).toBe("completed");
+    expect(mockCommitCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a record that failed on two targets once", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockRunBatch.mockResolvedValueOnce(page(["a", "b"]));
+    const job = makeJob({
+      targetConnectorEntityIds: ["ce-target", "ce-target-2"],
+      expression: {
+        kind: "sql",
+        value: "1 AS acreage",
+        writes: [
+          {
+            targetConnectorEntityId: "ce-target",
+            column: "acreage",
+            valueFrom: { kind: "sql_alias", alias: "acreage" },
+          },
+          {
+            targetConnectorEntityId: "ce-target-2",
+            column: "acreage",
+            valueFrom: { kind: "sql_alias", alias: "acreage" },
+          },
+        ],
+      },
+    });
+
+    const result = await bulkTransformProcessor(job);
+
+    // Four failure entries (two records × two targets), two failed records.
+    expect(result.recordsFailed).toBe(4);
+    expect(result.recordsSucceeded).toBe(0);
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("counts a record that wrote one target but failed another as failed", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockRunBatch.mockResolvedValueOnce(page(["a", "b"]));
+    mockUpsertSuccesses.mockImplementation(async (opts) => {
+      if (opts.targetConnectorEntityId === "ce-target-2") {
+        throw new Error("22P02 bad value");
+      }
+      return { rowsUpserted: opts.successes.length, droppedKeys: [] };
+    });
+    const job = makeJob({
+      targetConnectorEntityIds: ["ce-target", "ce-target-2"],
+      expression: {
+        kind: "sql",
+        value: "1 AS acreage",
+        writes: [
+          {
+            targetConnectorEntityId: "ce-target",
+            column: "acreage",
+            valueFrom: { kind: "sql_alias", alias: "acreage" },
+          },
+          {
+            targetConnectorEntityId: "ce-target-2",
+            column: "acreage",
+            valueFrom: { kind: "sql_alias", alias: "acreage" },
+          },
+        ],
+      },
+    });
+
+    const result = await bulkTransformProcessor(job);
+
+    expect(result.recordsSucceeded).toBe(0);
+    expect(classifyBatchOutcome(result)).toBe("failed");
+  });
+
+  // Code review: a key isn't a record. An in-place fill keyed on a shared
+  // column gives every failure the same key; counted by key, 3 failed
+  // records looked like 1, and the run completed and was charged.
+  const inPlaceJob = (targets: string[]) =>
+    makeJob({
+      userId: "user-1",
+      batchSize: 1,
+      keyField: "c_region",
+      targetConnectorEntityIds: targets,
+      expression: {
+        kind: "sql",
+        value: "1 AS acreage",
+        writes: targets.map((t) => ({
+          targetConnectorEntityId: t,
+          column: "acreage",
+          valueFrom: { kind: "sql_alias", alias: "acreage" },
+        })),
+      },
+    });
+  const regionPage = (ids: string[]) => ({
+    rowsCommitted: ids.length,
+    rows: ids.map((id) => ({
+      __src_key: "east",
+      __source_row: { entity_record_id: id },
+      __cursor: id,
+      acreage: 1,
+    })),
+    lastEntityRecordId: ids[ids.length - 1],
+  });
+
+  it("counts failed records by record, not by their shared key", async () => {
+    mockCountSourceRows.mockResolvedValue(3);
+    mockRunBatch.mockResolvedValueOnce(regionPage(["er-1", "er-2", "er-3"]));
+    mockUpdateInPlace.mockRejectedValueOnce(new Error("22P02 bad value"));
+
+    const result = await bulkTransformProcessor(inPlaceJob(["ce-source"]));
+
+    expect(result.recordsSucceeded).toBe(0);
+    expect(classifyBatchOutcome(result)).toBe("failed");
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("subtracts a record that was skipped and failed once", async () => {
+    // er-1 was deleted mid-job (skipped in place) and its other write
+    // failed; er-2 wrote both. One record succeeded.
+    mockCountSourceRows.mockResolvedValue(2);
+    mockRunBatch
+      .mockResolvedValueOnce(regionPage(["er-1"]))
+      .mockResolvedValueOnce(regionPage(["er-2"]));
+    mockUpdateInPlace.mockImplementationOnce(async (args) => ({
+      rowsUpdated: 0,
+      rowsSkipped: 1,
+      skippedRecordIds: [args.successes[0]!.recordId],
+      droppedKeys: [],
+    }));
+    mockUpsertSuccesses
+      .mockRejectedValueOnce(new Error("22P02 bad value"))
+      .mockImplementation(async (opts) => ({
+        rowsUpserted: opts.successes.length,
+        droppedKeys: [],
+      }));
+
+    const result = await bulkTransformProcessor(
+      inPlaceJob(["ce-source", "ce-target"])
+    );
+
+    expect(result).toMatchObject({
+      recordsProcessed: 2,
+      recordsSkipped: 1,
+      recordsSucceeded: 1,
+    });
+    expect(classifyBatchOutcome(result)).toBe("completed");
+    expect(mockCommitCharge).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts every failed record past the failure list's cap", async () => {
+    mockCountSourceRows.mockResolvedValue(150);
+    mockRunBatch.mockResolvedValueOnce(page(keys(150)));
+
+    const result = await bulkTransformProcessor(
+      makeJob({ userId: "user-1", batchSize: 1_000 })
+    );
+
+    expect(result.partialFailures).toHaveLength(100);
+    expect(result.partialFailuresOmitted).toBe(50);
+    expect(result.recordsSucceeded).toBe(0);
+    expect(mockCommitCharge).not.toHaveBeenCalled();
+  });
+
+  it("counts a tool dispatch failure once, and charges nothing when all fail", async () => {
+    mockCountSourceRows.mockResolvedValue(2);
+    mockFetchSourceBatch.mockReset().mockResolvedValue([
+      { entity_record_id: "er-1", c_id: "p-1" },
+      { entity_record_id: "er-2", c_id: "p-2" },
+    ]);
+    mockLookupBulkDispatchable.mockReset().mockResolvedValue({
+      executor: async () => {
+        throw new Error("provider down");
+      },
+      metadata: { maxConcurrency: 2, timeoutMs: 5_000, idempotent: true },
+    });
+    const job = makeJob({
+      userId: "user-1",
+      stationId: "st-1",
+      keyField: "c_id",
+      batchSize: 10,
+      expression: {
+        kind: "tool",
+        ref: "compute_x",
+        writes: [
+          {
+            targetConnectorEntityId: "ce-target",
+            column: "c_x",
+            valueFrom: { kind: "tool_result" },
+          },
+        ],
+      },
+    });
+
+    const result = await bulkTransformProcessor(job);
+
+    expect(result.recordsProcessed).toBe(2);
+    expect(result.recordsSucceeded).toBe(0);
+    expect(classifyBatchOutcome(result)).toBe("failed");
+    expect(mockCommitCharge).not.toHaveBeenCalled();
   });
 });

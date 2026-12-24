@@ -232,7 +232,12 @@ describe("bulk transform onto its own entity (#1418)", () => {
       { recordId: t.idOf["row-2"]!, value: { [t.payment]: -719.46 } },
       { recordId: t.idOf["row-3"]!, value: { [t.payment]: -479.64 } },
     ]);
-    expect(result).toEqual({ rowsUpdated: 2, rowsSkipped: 0, droppedKeys: [] });
+    expect(result).toEqual({
+      rowsUpdated: 2,
+      rowsSkipped: 0,
+      skippedRecordIds: [],
+      droppedKeys: [],
+    });
 
     const after = await records(t.entityId);
     expect(after).toHaveLength(3);
@@ -299,7 +304,12 @@ describe("bulk transform onto its own entity (#1418)", () => {
       { recordId: t.idOf["row-2"]!, value: { [t.payment]: -1 } },
       { recordId: t.idOf["row-3"]!, value: { [t.payment]: -2 } },
     ]);
-    expect(result).toMatchObject({ rowsUpdated: 1, rowsSkipped: 1 });
+    // #1425: the processor counts unwritten records by id.
+    expect(result).toMatchObject({
+      rowsUpdated: 1,
+      rowsSkipped: 1,
+      skippedRecordIds: [t.idOf["row-3"]],
+    });
     const live = await db
       .select({ id: entityRecords.id })
       .from(entityRecords)

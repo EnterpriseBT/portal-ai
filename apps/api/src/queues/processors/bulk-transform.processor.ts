@@ -16,6 +16,7 @@ import {
   CostGateService,
   resolveCallCost,
 } from "../../services/cost-gate.service.js";
+import { classifyBatchOutcome } from "@portalai/core/models";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { createLogger } from "../../utils/logger.util.js";
 import {
@@ -136,7 +137,10 @@ export const bulkTransformProcessor: TypedJobProcessor<
     }
   }
 
-  if (!charge) return result;
+  // #1425: a run the worker will classify as failed (nothing written, some
+  // writes refused) is free, like one that throws: the same rule decides the
+  // status and the charge, so they can't disagree.
+  if (!charge || classifyBatchOutcome(result) === "failed") return result;
 
   // #183: charge on JOB success. A failed job throws out of the loop above,
   // before this line, and is never charged (failed calls are free). The
@@ -243,6 +247,7 @@ async function runToolDispatchLoop(
     [];
   const droppedAcc = new DroppedAccumulator();
   let recordsSkipped = 0;
+  let recordsUnwritten = 0;
   let nulStrippedValues = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
   let iter = 0;
@@ -297,6 +302,7 @@ async function runToolDispatchLoop(
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     recordsSkipped += fanOut.skipped;
+    recordsUnwritten += fanOut.unwritten;
     nulStrippedValues += dispatched.nulStrippedValues;
 
     recordsProcessed +=
@@ -305,6 +311,13 @@ async function runToolDispatchLoop(
       sourceBatch[sourceBatch.length - 1]!["entity_record_id"]
     );
 
+    // #1425: a record whose dispatch failed wrote nothing; it never reaches
+    // the fan-out, so it can't be counted twice there.
+    recordsUnwritten += new Set(
+      dispatched.failures.map((f, i) =>
+        f.recordId === "<unknown>" ? `<unknown>:${i}` : f.recordId
+      )
+    ).size;
     for (const f of dispatched.failures) {
       partialFailures.push({
         sourceKey: f.sourceKey,
@@ -356,6 +369,7 @@ async function runToolDispatchLoop(
     partialFailures,
     droppedAcc,
     recordsSkipped,
+    recordsUnwritten,
     nulStrippedValues,
   });
 }
@@ -451,6 +465,7 @@ async function runSqlBatchLoop(
     [];
   const droppedAcc = new DroppedAccumulator();
   let recordsSkipped = 0;
+  let recordsUnwritten = 0;
   const maxIterations = Math.ceil(totalRecords / opts.batchSize) + 1;
   let iter = 0;
 
@@ -511,6 +526,7 @@ async function runSqlBatchLoop(
     });
     droppedAcc.absorb(fanOut.droppedByTarget);
     recordsSkipped += fanOut.skipped;
+    recordsUnwritten += fanOut.unwritten;
 
     recordsProcessed += rowsCommitted;
     afterEntityRecordId = lastEntityRecordId;
@@ -545,6 +561,7 @@ async function runSqlBatchLoop(
     partialFailures,
     droppedAcc,
     recordsSkipped,
+    recordsUnwritten,
   });
 }
 
@@ -649,6 +666,7 @@ async function runWholeSourceLoop(
       [];
     const droppedAcc = new DroppedAccumulator();
     let recordsSkipped = 0;
+    let recordsUnwritten = 0;
     let cancelled = false;
     const maxIterations = Math.ceil(staged.stagedRows / opts.batchSize) + 1;
     let iter = 0;
@@ -695,6 +713,7 @@ async function runWholeSourceLoop(
       });
       droppedAcc.absorb(fanOut.droppedByTarget);
       recordsSkipped += fanOut.skipped;
+      recordsUnwritten += fanOut.unwritten;
       recordsProcessed += rows.length;
       afterEntityRecordId = lastEntityRecordId;
       for (const wf of fanOut.failures) partialFailures.push(wf);
@@ -728,6 +747,7 @@ async function runWholeSourceLoop(
           partialFailures,
           droppedAcc,
           recordsSkipped,
+          recordsUnwritten,
         }),
         computeMs: staged.computeMs,
       },
@@ -754,6 +774,9 @@ interface FanOutResult {
   droppedByTarget: Map<string, Set<string>>;
   /** #1418: source records deleted between the read and their write. */
   skipped: number;
+  /** #1425: the batch's records not written to every target: failed on
+   *  one, or skipped. Counted by record id, since a key can be shared. */
+  unwritten: number;
 }
 
 /**
@@ -823,6 +846,7 @@ async function fanOutBatch(args: {
   const failures: NonNullable<BulkTransformResult["partialFailures"]> = [];
   const droppedByTarget = new Map<string, Set<string>>();
   let skipped = 0;
+  const unwrittenIds = new Set<string>();
 
   for (const [targetId, successes] of perTarget) {
     try {
@@ -851,7 +875,10 @@ async function fanOutBatch(args: {
               userId: args.userId,
               sourcePortalId: args.sourcePortalId,
             });
-      if ("rowsSkipped" in result) skipped += result.rowsSkipped;
+      if ("rowsSkipped" in result) {
+        skipped += result.rowsSkipped;
+        for (const id of result.skippedRecordIds) unwrittenIds.add(id);
+      }
       if (result.droppedKeys.length > 0) {
         let bucket = droppedByTarget.get(targetId);
         if (!bucket) {
@@ -890,6 +917,7 @@ async function fanOutBatch(args: {
       );
       const column = firstWriteColumnByTarget.get(targetId);
       for (const s of successes) {
+        unwrittenIds.add(s.recordId);
         failures.push({
           sourceKey: s.sourceKey,
           targetConnectorEntityId: targetId,
@@ -904,7 +932,7 @@ async function fanOutBatch(args: {
     }
   }
 
-  return { failures, droppedByTarget, skipped };
+  return { failures, droppedByTarget, skipped, unwritten: unwrittenIds.size };
 }
 
 // ── Error-message helpers ───────────────────────────────────────────
@@ -986,6 +1014,8 @@ function finalize(args: {
   nulStrippedValues?: number;
   /** #1418: source records skipped because they were deleted mid-job. */
   recordsSkipped?: number;
+  /** #1425: records not written to every target (failed or skipped). */
+  recordsUnwritten?: number;
 }): BulkTransformResult {
   const skipped = args.recordsSkipped ?? 0;
   const dropped = args.droppedAcc.toResult();
@@ -1004,13 +1034,15 @@ function finalize(args: {
   return {
     recordsProcessed: args.recordsProcessed,
     recordsFailed: totalFailed,
-    // #410: the worker classifies the terminal status from this. Here
-    // `recordsProcessed` already counts only rows COMMITTED, so successes and
-    // attempts coincide — unlike bulk_geocode, where recordsProcessed counts
-    // attempts. That divergence is why the classifier reads this field and
-    // never infers success from recordsProcessed.
-    // #1418: a skipped record was read and handled, but nothing was written.
-    recordsSucceeded: args.recordsProcessed - skipped,
+    // #410: the worker classifies the terminal status from this, never from
+    // recordsProcessed. #1418: a skipped record was read and handled, but
+    // nothing was written. #1425: neither was a record whose writes failed.
+    // Every loop counts a record as processed once it's read, so a record
+    // succeeded only when it's not among those it didn't write in full.
+    recordsSucceeded: Math.max(
+      0,
+      args.recordsProcessed - (args.recordsUnwritten ?? skipped)
+    ),
     durationMs: Date.now() - args.startedAt,
     ...(partialFailures.length > 0 ? { partialFailures } : {}),
     ...(partialFailuresOmitted > 0 ? { partialFailuresOmitted } : {}),

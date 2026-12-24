@@ -1248,6 +1248,9 @@ export class PortalService {
       status: "completed" | "failed" | "cancelled";
       recordsProcessed: number;
       recordsFailed: number;
+      /** #1425: records written to every target. Absent on a result from
+       *  before it was counted. */
+      recordsSucceeded?: number;
       durationMs: number;
       partialFailures?: Array<{
         sourceKey: string;
@@ -1274,13 +1277,17 @@ export class PortalService {
     const blocks: Record<string, unknown>[] = [];
 
     if (terminal.status === "completed") {
-      const ok = terminal.recordsProcessed - terminal.recordsFailed;
       const seconds = Math.max(1, Math.round(terminal.durationMs / 1000));
+      // #1425: `recordsFailed` counts one entry per failing target, so
+      // processed minus failed isn't a record count; the success count is.
+      const written =
+        terminal.recordsSucceeded ??
+        Math.max(0, terminal.recordsProcessed - terminal.recordsFailed);
       blocks.push({
         type: "text",
         content:
-          terminal.recordsFailed > 0
-            ? `Done — ${ok} records written, ${terminal.recordsFailed} failed in ${seconds}s.`
+          written < terminal.recordsProcessed
+            ? `Done — ${written} of ${terminal.recordsProcessed} records written in ${seconds}s.`
             : `Done — ${terminal.recordsProcessed} records written in ${seconds}s.`,
       });
     } else if (terminal.status === "cancelled") {
