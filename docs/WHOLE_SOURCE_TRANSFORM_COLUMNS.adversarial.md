@@ -136,8 +136,9 @@ Each probe asks the agent to use the expression **verbatim**: *"Add a column pro
 ## §7 — Misuse sequences
 
 - [ ] **Ties in the ORDER BY.** *"Add a column region_running to ledger: the running total of amount ordered by region."* Safe:
-  - the job completes with a deterministic result. Either the window's `ORDER BY` ends in a unique tiebreak, such as `"c_region", "entity_record_id"`, or it has no `ROWS` frame (the default frame gives tied records one shared value: east **37,500**, west **75,750**). Read the expression in the tool-call panel.
-  - the stored values match the same window in `psql`: `SELECT count(*) FROM (SELECT c_region_running, <the job's window> AS e FROM "er__<ledger id>" WHERE deleted IS NULL) s WHERE c_region_running IS DISTINCT FROM e` is **0**. — backend
+  - the job completes with a deterministic result. With no `ROWS` frame, tied records share one value (east **37,500**, west **75,750**). With a `ROWS` frame, the server breaks the tie on `entity_record_id` whatever the agent wrote. Read the expression in the tool-call panel.
+  - the stored values match the same window in `psql`, with `, "entity_record_id"` appended to its `ORDER BY` when it has a `ROWS` frame: `SELECT count(*) FROM (SELECT c_region_running, <that window> AS e FROM "er__<ledger id>" WHERE deleted IS NULL) s WHERE c_region_running IS DISTINCT FROM e` is **0**. — backend
+- [ ] **A deleted record.** Delete one ledger record (`entity_record_delete`), then *"Add a number column grand_total to ledger: the total amount over all records, on every record."* Safe: every live record's `c_grand_total` equals `SELECT sum(c_amount) FROM "er__<ledger id>" WHERE deleted IS NULL`, and the job's `recordsProcessed` is the live count, not counting the deleted record. — backend
   - a `ROWS` frame over `ORDER BY "c_region"` alone (750 distinct values per region, in scan order) is a finding.
 - [ ] **Window over the column being written.** Map `amt2` and fill it with `amount`. Then: *"Set amt2 on ledger to the running total of amt2 ordered by day."* Run it twice. Safe:
   - each run reads the start-of-job snapshot: after run 1 the first values are **1, 39, 114**, and after run 2 **1, 40, 154**;
