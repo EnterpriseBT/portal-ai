@@ -16,9 +16,11 @@
  * with the holding session — cannot be mocked and is asserted against a real
  * server in `sync-lock.integration.test.ts`.
  *
- * The release paths carry most of the risk here: a reserved connection that is
- * not released is permanently gone from a pool of 10, so every early-return
- * and throw path has its own case.
+ * The session-end paths carry most of the risk here (#1429): each lock runs on
+ * a one-connection client of its own, and ending it is what releases the lock.
+ * A client that isn't ended holds its lock until the process exits, so every
+ * early-return and throw path has its own case. No unlock is sent: on a
+ * terminated backend it crashed the API.
  */
 import { jest, describe, it, expect, beforeEach } from "@jest/globals";
 
@@ -26,17 +28,17 @@ type Row = Record<string, unknown>;
 
 const mockUnsafe =
   jest.fn<(sql: string, params?: unknown[]) => Promise<Row[]>>();
-const mockRelease = jest.fn<() => void>();
+const mockEnd = jest.fn<(opts?: { timeout?: number }) => Promise<void>>();
 
-const reserved = {
+const session = {
   unsafe: mockUnsafe,
-  release: mockRelease,
+  end: mockEnd,
 };
 
-const mockReserveConnection = jest.fn<() => Promise<typeof reserved>>();
+const mockOpenDedicatedConnection = jest.fn<() => typeof session>();
 
 jest.unstable_mockModule("../../db/client.js", () => ({
-  reserveConnection: mockReserveConnection,
+  openDedicatedConnection: mockOpenDedicatedConnection,
   db: {},
 }));
 
@@ -51,7 +53,7 @@ const { SyncLockService, SYNC_LOCK_NAMESPACE } =
 const lockReturns = (granted: boolean) => {
   mockUnsafe.mockImplementation(async (sql: string) => {
     if (sql.includes("pg_try_advisory_lock")) return [{ locked: granted }];
-    return [{}]; // pg_advisory_unlock
+    return [{}];
   });
 };
 
@@ -60,8 +62,8 @@ const INSTANCE = "inst-7d028f9a";
 describe("SyncLockService.withInstanceLock (#460)", () => {
   beforeEach(() => {
     mockUnsafe.mockReset();
-    mockRelease.mockReset();
-    mockReserveConnection.mockReset().mockResolvedValue(reserved);
+    mockEnd.mockReset().mockResolvedValue(undefined);
+    mockOpenDedicatedConnection.mockReset().mockReturnValue(session);
   });
 
   it("runs fn and returns its value when the lock is granted", async () => {
@@ -87,25 +89,27 @@ describe("SyncLockService.withInstanceLock (#460)", () => {
     expect(out).toEqual({ acquired: false });
   });
 
-  it("releases the connection on the refused path", async () => {
+  it("ends the session on the refused path", async () => {
     lockReturns(false);
 
     await SyncLockService.withInstanceLock(INSTANCE, async () => 1);
 
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("unlocks and releases on the success path", async () => {
+  it("ends the session on the success path, sending no unlock (#1429)", async () => {
     lockReturns(true);
 
     await SyncLockService.withInstanceLock(INSTANCE, async () => 1);
 
+    // Ending the session releases the lock. An unlock on a terminated
+    // backend's closed socket crashed the API.
     const sqls = mockUnsafe.mock.calls.map((c) => c[0]);
-    expect(sqls.some((s) => s.includes("pg_advisory_unlock"))).toBe(true);
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(sqls.some((s) => s.includes("pg_advisory_unlock"))).toBe(false);
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("unlocks, releases, and rethrows when fn throws", async () => {
+  it("ends the session and rethrows when fn throws", async () => {
     lockReturns(true);
     const boom = new Error("sync blew up");
 
@@ -115,44 +119,29 @@ describe("SyncLockService.withInstanceLock (#460)", () => {
       })
     ).rejects.toThrow(boom);
 
-    const sqls = mockUnsafe.mock.calls.map((c) => c[0]);
-    expect(sqls.some((s) => s.includes("pg_advisory_unlock"))).toBe(true);
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("still releases the connection when the unlock itself throws", async () => {
-    // A reserved connection that is never released is permanently gone from a
-    // pool of 10. Losing it because the *unlock* failed would be a slow leak
-    // that only shows up as connection-acquisition timeouts much later.
-    mockUnsafe.mockImplementation(async (sql: string) => {
-      if (sql.includes("pg_try_advisory_lock")) return [{ locked: true }];
-      throw new Error("connection reset during unlock");
-    });
+  it("returns fn's value when ending the session fails", async () => {
+    // The server releases the lock when the connection closes either way.
+    lockReturns(true);
+    mockEnd.mockRejectedValue(new Error("connection reset during end"));
 
     const out = await SyncLockService.withInstanceLock(INSTANCE, async () => 7);
 
     expect(out).toEqual({ acquired: true, value: 7 });
-    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("releases the connection when fn throws AND the unlock throws", async () => {
-    let first = true;
-    mockUnsafe.mockImplementation(async (sql: string) => {
-      if (sql.includes("pg_try_advisory_lock") && first) {
-        first = false;
-        return [{ locked: true }];
-      }
-      throw new Error("connection reset during unlock");
-    });
+  it("rethrows fn's error when fn throws AND ending the session fails", async () => {
+    lockReturns(true);
+    mockEnd.mockRejectedValue(new Error("connection reset during end"));
     const boom = new Error("sync blew up");
 
     await expect(
       SyncLockService.withInstanceLock(INSTANCE, async () => {
         throw boom;
       })
-    ).rejects.toThrow(boom); // fn's error wins, not the unlock's
-
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    ).rejects.toThrow(boom); // fn's error wins, not the end's
   });
 
   it("uses the namespaced two-int form, keyed by the instance id", async () => {
@@ -184,8 +173,8 @@ describe("SyncLockService.withInstanceLock (#460)", () => {
 describe("SyncLockService.withInstanceLockWait (#461)", () => {
   beforeEach(() => {
     mockUnsafe.mockReset();
-    mockRelease.mockReset();
-    mockReserveConnection.mockReset().mockResolvedValue(reserved);
+    mockEnd.mockReset().mockResolvedValue(undefined);
+    mockOpenDedicatedConnection.mockReset().mockReturnValue(session);
   });
 
   /** Queue try-lock responses; unlock and anything past the queue succeed. */
@@ -194,7 +183,7 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
     mockUnsafe.mockImplementation(async (sql: string) => {
       if (sql.includes("pg_try_advisory_lock"))
         return [{ locked: queue.shift() ?? false }];
-      return [{}]; // pg_advisory_unlock
+      return [{}];
     });
   };
 
@@ -230,7 +219,7 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
     expect(tries).toHaveLength(3);
   });
 
-  it("throws after timeoutMs without running fn, and still releases", async () => {
+  it("throws after timeoutMs without running fn, and still ends the session", async () => {
     lockSequence([]); // never granted
     const fn = jest.fn<() => Promise<number>>(async () => 1);
 
@@ -244,12 +233,10 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
     // The whole point of the wait design: a pass that never proved ownership
     // did no work — BullMQ gets the attempt back via the throw (#441).
     expect(fn).not.toHaveBeenCalled();
-    expect(mockRelease).toHaveBeenCalledTimes(1);
-    const sqls = mockUnsafe.mock.calls.map((c) => c[0]).join(" ");
-    expect(sqls).not.toContain("pg_advisory_unlock"); // never held → no unlock
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("unlocks, releases, and rethrows when fn throws after a waited acquire", async () => {
+  it("ends the session and rethrows when fn throws after a waited acquire", async () => {
     lockSequence([false, true]);
     const boom = new Error("commit blew up");
 
@@ -264,11 +251,11 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
     ).rejects.toThrow(boom);
 
     const sqls = mockUnsafe.mock.calls.map((c) => c[0]);
-    expect(sqls.some((s) => s.includes("pg_advisory_unlock"))).toBe(true);
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(sqls.some((s) => s.includes("pg_advisory_unlock"))).toBe(false);
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the whole wait on one reserved session", async () => {
+  it("keeps the whole wait on one session", async () => {
     // A session lock is only as good as the session that took it: acquiring
     // on a different connection than the one that runs fn would hand the lock
     // back to the pool mid-commit.
@@ -279,7 +266,7 @@ describe("SyncLockService.withInstanceLockWait (#461)", () => {
       pollMs: 1,
     });
 
-    expect(mockReserveConnection).toHaveBeenCalledTimes(1);
-    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockOpenDedicatedConnection).toHaveBeenCalledTimes(1);
+    expect(mockEnd).toHaveBeenCalledTimes(1);
   });
 });

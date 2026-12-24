@@ -1,4 +1,4 @@
-import { reserveConnection } from "../db/client.js";
+import { openDedicatedConnection } from "../db/client.js";
 import { createLogger } from "../utils/logger.util.js";
 
 const logger = createLogger({ module: "sync-lock" });
@@ -181,6 +181,36 @@ export class SeatLockWaitTimeoutError extends Error {
  * lock is gone with no renewal, no TTL, and no operator action. That property
  * is asserted against a real server in `sync-lock.integration.test.ts`.
  */
+/**
+ * #1429: every lock here runs on a one-connection client of its own
+ * (`openDedicatedConnection`) and ends it however the work ends.
+ *
+ * Ending the session releases its advisory locks, so no `pg_advisory_unlock`
+ * is sent. That matters when an operator, a failover or an idle timeout has
+ * terminated the backend while the lock was held: postgres.js throws an
+ * unlock on a reserved connection's closed socket outside any promise, which
+ * crashed the API, and a released reserved connection carried the killed
+ * session's `57P01` into the shared pool, failing an unrelated request later.
+ * A dedicated client is discarded instead. It also keeps a long-held lock
+ * from occupying one of the pool's connections.
+ *
+ * Never throws: `fn`'s outcome is what the caller reports.
+ */
+async function endLockSession(
+  conn: ReturnType<typeof openDedicatedConnection>,
+  namespace: number,
+  key: string
+): Promise<void> {
+  try {
+    await conn.end({ timeout: 5 });
+  } catch (err) {
+    logger.warn(
+      { event: "advisory-lock.session-end-failed", namespace, key, err },
+      "Ending an advisory lock's session failed; the server releases the lock when the connection closes"
+    );
+  }
+}
+
 export class SyncLockService {
   /**
    * Run `fn` while holding an exclusive advisory lock on
@@ -222,10 +252,8 @@ export class SyncLockService {
    * back to BullMQ (via `statusForFailedAttempt`, #441) is the only honest
    * move left. Always runs `fn` otherwise.
    *
-   * The reserved connection is held for the whole wait — a session lock must
-   * be taken on the session that runs `fn`. Bounded by the jobs worker's
-   * concurrency, so it stays well inside the pool headroom `reserveConnection`
-   * documents.
+   * The lock's connection is held for the whole wait — a session lock must
+   * be taken on the session that runs `fn`.
    */
   static async withInstanceLockWait<T>(
     connectorInstanceId: string,
@@ -254,17 +282,15 @@ export class SyncLockService {
   ): Promise<T> {
     const pollMs = opts.pollMs ?? 5_000;
     const deadline = Date.now() + opts.timeoutMs;
-    const reserved = await reserveConnection();
-    let held = false;
+    const conn = openDedicatedConnection();
 
     try {
       for (;;) {
-        const rows = (await reserved.unsafe(
+        const rows = (await conn.unsafe(
           `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
           [namespace, key]
         )) as unknown as Array<{ locked: boolean }>;
-        held = rows[0]?.locked === true;
-        if (held) break;
+        if (rows[0]?.locked === true) break;
 
         if (Date.now() + pollMs > deadline) {
           logger.warn(
@@ -278,22 +304,7 @@ export class SyncLockService {
 
       return await fn();
     } finally {
-      if (held) {
-        try {
-          await reserved.unsafe(`SELECT pg_advisory_unlock($1, hashtext($2))`, [
-            namespace,
-            key,
-          ]);
-        } catch (err) {
-          // Same rationale as withAdvisoryLock: never mask fn's error, and the
-          // lock dies with the session — losing the connection would be worse.
-          logger.error(
-            { event: "sync-lock.unlock-failed", namespace, key, err },
-            "Advisory unlock failed; the lock will be released when this session ends"
-          );
-        }
-      }
-      reserved.release();
+      await endLockSession(conn, namespace, key);
     }
   }
 
@@ -316,17 +327,15 @@ export class SyncLockService {
   ): Promise<SyncLockOutcome<T>> {
     // An advisory lock is session-scoped, so it must not be taken on a pooled
     // connection — the lock would be released back into the pool still held.
-    const reserved = await reserveConnection();
-    let held = false;
+    // It isn't taken on a reserved one either (#1429): see endLockSession.
+    const conn = openDedicatedConnection();
 
     try {
-      const rows = (await reserved.unsafe(
+      const rows = (await conn.unsafe(
         `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
         [namespace, key]
       )) as unknown as Array<{ locked: boolean }>;
-      held = rows[0]?.locked === true;
-
-      if (!held) {
+      if (rows[0]?.locked !== true) {
         logger.warn(
           { event: `${log.event}.refused`, [log.subject]: key },
           "Another live session holds this advisory lock — skipping this pass rather than acting under a foreign owner"
@@ -339,25 +348,7 @@ export class SyncLockService {
       // duration of someone else's run, for work that is redundant.
       return { acquired: true, value: await fn() };
     } finally {
-      if (held) {
-        try {
-          await reserved.unsafe(`SELECT pg_advisory_unlock($1, hashtext($2))`, [
-            namespace,
-            key,
-          ]);
-        } catch (err) {
-          // Swallowed deliberately, and only here. A failed unlock must not
-          // mask `fn`'s error, and it is not a correctness problem: the lock
-          // dies with the session below. Losing the *connection* to a failed
-          // unlock would be the real damage — a reserved connection that is
-          // never released is permanently gone from the pool.
-          logger.error(
-            { event: `${log.event}.unlock-failed`, [log.subject]: key, err },
-            "Advisory unlock failed; the lock will be released when this session ends"
-          );
-        }
-      }
-      reserved.release();
+      await endLockSession(conn, namespace, key);
     }
   }
 
@@ -385,17 +376,15 @@ export class SyncLockService {
     const timeoutMs = opts.timeoutMs ?? 10_000;
     const pollMs = opts.pollMs ?? 250;
     const deadline = Date.now() + timeoutMs;
-    const reserved = await reserveConnection();
-    let held = false;
+    const conn = openDedicatedConnection();
 
     try {
       for (;;) {
-        const rows = (await reserved.unsafe(
+        const rows = (await conn.unsafe(
           `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
           [PROVISION_LOCK_NAMESPACE, auth0Sub]
         )) as unknown as Array<{ locked: boolean }>;
-        held = rows[0]?.locked === true;
-        if (held) break;
+        if (rows[0]?.locked === true) break;
 
         if (Date.now() + pollMs > deadline) {
           logger.warn(
@@ -409,22 +398,7 @@ export class SyncLockService {
 
       return await fn();
     } finally {
-      if (held) {
-        try {
-          await reserved.unsafe(`SELECT pg_advisory_unlock($1, hashtext($2))`, [
-            PROVISION_LOCK_NAMESPACE,
-            auth0Sub,
-          ]);
-        } catch (err) {
-          // Same rationale as the sync locks: never mask fn's error, and the
-          // lock dies with the session — losing the connection would be worse.
-          logger.error(
-            { event: "provision-lock.unlock-failed", auth0Sub, err },
-            "Provisioning advisory unlock failed; the lock will be released when this session ends"
-          );
-        }
-      }
-      reserved.release();
+      await endLockSession(conn, PROVISION_LOCK_NAMESPACE, auth0Sub);
     }
   }
 
@@ -445,17 +419,15 @@ export class SyncLockService {
     const timeoutMs = opts.timeoutMs ?? 10_000;
     const pollMs = opts.pollMs ?? 250;
     const deadline = Date.now() + timeoutMs;
-    const reserved = await reserveConnection();
-    let held = false;
+    const conn = openDedicatedConnection();
 
     try {
       for (;;) {
-        const rows = (await reserved.unsafe(
+        const rows = (await conn.unsafe(
           `SELECT pg_try_advisory_lock($1, hashtext($2)) AS locked`,
           [SEAT_LOCK_NAMESPACE, organizationId]
         )) as unknown as Array<{ locked: boolean }>;
-        held = rows[0]?.locked === true;
-        if (held) break;
+        if (rows[0]?.locked === true) break;
 
         if (Date.now() + pollMs > deadline) {
           logger.warn(
@@ -469,20 +441,7 @@ export class SyncLockService {
 
       return await fn();
     } finally {
-      if (held) {
-        try {
-          await reserved.unsafe(`SELECT pg_advisory_unlock($1, hashtext($2))`, [
-            SEAT_LOCK_NAMESPACE,
-            organizationId,
-          ]);
-        } catch (err) {
-          logger.error(
-            { event: "seat-lock.unlock-failed", organizationId, err },
-            "Seat advisory unlock failed; the lock will be released when this session ends"
-          );
-        }
-      }
-      reserved.release();
+      await endLockSession(conn, SEAT_LOCK_NAMESPACE, organizationId);
     }
   }
 }

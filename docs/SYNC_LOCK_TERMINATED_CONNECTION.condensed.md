@@ -35,9 +35,9 @@ A lock lost mid-`fn` (the session terminated) still isn't noticed by `fn`. That'
 - Add `release-notes/unreleased/1429-sync-lock-terminated-connection.md` (`kind: fix`).
 
 **Tests** (`npm run test:integration -- --testPathPattern sync-lock`)
-- `apps/api/src/__tests__/__integration__/services/sync-lock.integration.test.ts`, for each of the try lock and the wait lock: inside `fn`, terminate the lock's backend from another session (found in `pg_locks` by its key); `fn` returns, the helper resolves or rejects without a process-level error (an `uncaughtException` listener records none), then 20 concurrent `db` queries (more than the pool's 10) all succeed.
+- `apps/api/src/__tests__/__integration__/services/sync-lock.integration.test.ts`, for `withInstanceLock` (try), `withInstanceLockWait` (wait) and `withSeatLock`: inside `fn`, terminate the lock's backend from another session (found in `pg_locks` by its key); the helper resolves with no process-level error (an `uncaughtException` listener records none), 20 concurrent `db` queries (more than the pool's 10) all succeed, and a second call takes the key again. All three fail on the reserved-connection version with `TypeError: Cannot read properties of null (reading 'write')`.
 - Existing cases still pass: one holder per key, release when the session ends, serial holders of one sub, the sub lock re-acquired after success.
-- A case that the lock's connection isn't a pool connection: while held, the pool can still run 10 concurrent queries.
+- Integration suites of the lock's callers: `npm run test:integration -- --testPathPattern 'db-upgrade|dissolve-precompute.processor|wide-table-search-index-sweep|bulk-action.processor|job-redispatch|ensure-provisioned|seat.service|layout-plan|connector-sync|sync-lock'`.
 - Unit: `apps/api/src/__tests__/services/sync-lock.service.test.ts`, `application.provision.test.ts` and `tools.service.test.ts` mock `reserveConnection`; they move to mocking `openDedicatedConnection` (the lock's client is `end()`ed, and no unlock is sent). `npm run test:unit -- --testPathPattern 'sync-lock|application.provision|tools.service'`.
 
 ## Smoke (manual, against your dev stack)

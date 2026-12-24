@@ -35,10 +35,8 @@ const _mockSelectChain = {
 };
 jest.unstable_mockModule("../../db/client.js", () => ({
   db: { select: () => _mockSelectChain },
-  // Pulled in transitively via the rbac_management tools' services
-  // (SyncLockService's advisory locks reserve a dedicated connection). #629.
-  reserveConnection: jest.fn(),
-  // BulkTransformService's compute (#1417), via transform_entity_records.
+  // SyncLockService's advisory locks (#629, #1429) and BulkTransformService's
+  // compute (#1417), pulled in transitively by the tools' services.
   openDedicatedConnection: jest.fn(),
   connectDatabase: jest.fn(),
   closeDatabase: jest.fn(),
