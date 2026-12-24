@@ -16,6 +16,7 @@ import {
   CostGateService,
   resolveCallCost,
 } from "../../services/cost-gate.service.js";
+import { classifyBatchOutcome } from "@portalai/core/models";
 import { ALL_TOOL_CAPABILITIES } from "@portalai/core/registries";
 import { createLogger } from "../../utils/logger.util.js";
 import {
@@ -136,7 +137,10 @@ export const bulkTransformProcessor: TypedJobProcessor<
     }
   }
 
-  if (!charge) return result;
+  // #1425: a run the worker will classify as failed (nothing written, some
+  // writes refused) is free, like one that throws: the same rule decides the
+  // status and the charge, so they can't disagree.
+  if (!charge || classifyBatchOutcome(result) === "failed") return result;
 
   // #183: charge on JOB success. A failed job throws out of the loop above,
   // before this line, and is never charged (failed calls are free). The
@@ -1001,16 +1005,22 @@ function finalize(args: {
       : args.partialFailures;
   const partialFailuresOmitted =
     totalFailed > MAX_PARTIAL_FAILURES ? totalFailed - MAX_PARTIAL_FAILURES : 0;
+  // #1425: a record succeeded only when none of its writes failed. Every
+  // loop counts a record in `recordsProcessed` once it's read, including one
+  // whose writes then failed, and a record can fail on several targets, so
+  // the failed records are the distinct source keys over the full list.
+  const failedRecords = new Set(args.partialFailures.map((f) => f.sourceKey))
+    .size;
   return {
     recordsProcessed: args.recordsProcessed,
     recordsFailed: totalFailed,
-    // #410: the worker classifies the terminal status from this. Here
-    // `recordsProcessed` already counts only rows COMMITTED, so successes and
-    // attempts coincide — unlike bulk_geocode, where recordsProcessed counts
-    // attempts. That divergence is why the classifier reads this field and
-    // never infers success from recordsProcessed.
-    // #1418: a skipped record was read and handled, but nothing was written.
-    recordsSucceeded: args.recordsProcessed - skipped,
+    // #410: the worker classifies the terminal status from this, never from
+    // recordsProcessed. #1418: a skipped record was read and handled, but
+    // nothing was written. #1425: neither was a record whose writes failed.
+    recordsSucceeded: Math.max(
+      0,
+      args.recordsProcessed - skipped - failedRecords
+    ),
     durationMs: Date.now() - args.startedAt,
     ...(partialFailures.length > 0 ? { partialFailures } : {}),
     ...(partialFailuresOmitted > 0 ? { partialFailuresOmitted } : {}),
