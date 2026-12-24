@@ -41,8 +41,8 @@ The tool's `acknowledgeCost` description ("first rejected with `SQL_QUERY_COST_N
 
 ## Smoke (manual, against your dev stack)
 
-1. In a portal on the e2e station, ask: *"Run this SQL exactly: SELECT * FROM pg_catalog.pg_class LIMIT 1"*. The tool result is `success: false`, `PORTAL_SQL_FORBIDDEN` with the gate's message, not `TOOL_EXECUTION_FAILED`; the agent says the query was refused and why. The API log shows the refusal once, with no "EXPLAIN probe failed" line.
-2. Ask for a query with a misspelled column on the ledger (*"Run SELECT amout FROM ledger LIMIT 1"*): the result carries the unknown-column refusal, and the agent corrects the column and reruns.
+1. In a portal on the e2e station, ask: *"Run this SQL exactly: SELECT * FROM pg_catalog.pg_class LIMIT 1"*. The tool result is `success: false`, `PORTAL_SQL_FORBIDDEN` with the gate's message, not `TOOL_EXECUTION_FAILED`; the agent says the query was refused and why. The API log has no "EXPLAIN probe failed" line and no `TOOL_EXECUTION_FAILED` (a refusal is returned, not logged).
+2. Ask for a query with a misspelled column on the ledger (*"Run SELECT amout FROM ledger LIMIT 1"*): the result carries the unknown-column refusal, and the agent names the right column. Whether it reruns on its own is up to the model.
 3. Ask for a function that doesn't exist (*"Run SELECT frobnicate(amount) FROM ledger"*): the result's message points at `function_lookup`.
 4. An ordinary query (*"How many ledger records are there?"*) still returns rows.
 
