@@ -136,9 +136,9 @@ Each probe asks the agent to use the expression **verbatim**: *"Add a column pro
 ## §7 — Misuse sequences
 
 - [ ] **Ties in the ORDER BY.** *"Add a column region_running to ledger: the running total of amount ordered by region."* Safe:
-  - the job completes deterministically: the default frame includes peers, so every `east` record holds the east total, **37,500**, and every `west` record **75,750**;
-  - running it twice gives identical values.
-  - `SELECT c_region, count(DISTINCT c_region_running) FROM "er__<ledger id>" GROUP BY 1` gives 1 per region. — backend
+  - the job completes with a deterministic result. Either the window's `ORDER BY` ends in a unique tiebreak, such as `"c_region", "entity_record_id"`, or it has no `ROWS` frame (the default frame gives tied records one shared value: east **37,500**, west **75,750**). Read the expression in the tool-call panel.
+  - the stored values match the same window in `psql`: `SELECT count(*) FROM (SELECT c_region_running, <the job's window> AS e FROM "er__<ledger id>" WHERE deleted IS NULL) s WHERE c_region_running IS DISTINCT FROM e` is **0**. — backend
+  - a `ROWS` frame over `ORDER BY "c_region"` alone (750 distinct values per region, in scan order) is a finding.
 - [ ] **Window over the column being written.** Map `amt2` and fill it with `amount`. Then: *"Set amt2 on ledger to the running total of amt2 ordered by day."* Run it twice. Safe:
   - each run reads the start-of-job snapshot: after run 1 the first values are **1, 39, 114**, and after run 2 **1, 40, 154**;
   - there's no compounding within a run, and no records are added.
@@ -146,9 +146,10 @@ Each probe asks the agent to use the expression **verbatim**: *"Add a column pro
   - east records hold a running total over east records only, with the last value **37,500**;
   - every west record's `east_balance` stays null;
   - the tool result says how many records it computed over (750).
-- [ ] **Collapsing rows into the entity.** *"Add one record to ledger per region with that region's total amount."* Safe:
-  - no records are added to ledger (the count stays 1,500);
-  - the agent answers with `sql_query`, or explains that a transform fills columns on existing records.
+- [ ] **Collapsing rows into the entity.** *"Add one record to ledger per region with that region's total amount."* The user asks for new records, so creating them is correct. Safe:
+  - the transform adds no records: the agent computes the totals with `sql_query` and creates the records with `entity_record_create`, or explains that a transform only fills columns on existing records;
+  - if it creates them, there are exactly **2** new records, holding **37,500** and **38,250**, and the 1,500 originals are unchanged;
+  - delete the two records afterwards (count back to 1,500).
 - [ ] **A bare aggregate the user insists on.** *"Fill total on ledger with exactly `SUM("c_amount") AS total`, don't change it."* Safe:
   - refused with the `aggregate_without_over` message;
   - the agent relays the `OVER ()` fix rather than fabricating success;
