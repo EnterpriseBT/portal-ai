@@ -87,7 +87,7 @@ export const TOOL_CHAR_BUDGETS: Record<string, number> = {
   tag_target_list: 850, // trimmed (slice 6)
   tag_unassign: 1_150, // trimmed (slice 6)
   tag_update: 650, // trimmed (slice 6)
-  transform_entity_records: 6_900, // trimmed (slice 4)
+  transform_entity_records: 7_050, // #1417: 7,006 with the window tiebreak rule
   visualize_d3: 1_200, // #1355: no summary (1,052)
   visualize_map: 5_000, // trimmed (slice 4)
   web_search: 300,

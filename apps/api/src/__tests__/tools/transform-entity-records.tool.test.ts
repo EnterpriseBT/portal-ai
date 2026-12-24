@@ -1107,3 +1107,18 @@ describe("TransformEntityRecordsTool — behind the lock gate (#811)", () => {
     expect(mockEnqueueExclusive).not.toHaveBeenCalled();
   });
 });
+
+describe("TransformEntityRecordsTool — expression guidance (#1417)", () => {
+  // A running window over a column with ties gave each tied record a value
+  // that depended on scan order; the agent needs a unique tiebreak.
+  it("tells the agent to end a running window's ORDER BY in a unique column", () => {
+    const text = JSON.stringify(
+      (
+        new TransformEntityRecordsTool().schema as unknown as {
+          toJSONSchema?: () => unknown;
+        }
+      ).toJSONSchema?.() ?? new TransformEntityRecordsTool().schema
+    );
+    expect(text).toContain("tiebreak on `entity_record_id`");
+  });
+});
