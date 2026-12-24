@@ -1,0 +1,53 @@
+# A transform whose every write fails completes and is charged — Condensed design (#1425)
+
+**Issue:** [EnterpriseBT/portal-ai#1425](https://github.com/EnterpriseBT/portal-ai/issues/1425) · Bug · **small / condensed** (discovery + spec + plan + smoke in one doc).
+
+**Why.** A `transform_entity_records` job whose every write is refused (a value its target column can't store) ends `completed` and is charged. Its result reads `recordsProcessed 1500 · recordsFailed 1500 · recordsSucceeded 1500`. The user sees a finished job, and a charge, for a column that is still empty. Two faults stack: the success count counts failed records, and the charge is committed before the worker classifies the outcome. `apps/api` only.
+
+## Current shape
+
+| Piece | Location | Note |
+|---|---|---|
+| `finalize` | `apps/api/src/queues/processors/bulk-transform.processor.ts:1013` | `recordsSucceeded: recordsProcessed - skipped`. The comment says `recordsProcessed` counts only committed rows, but every loop adds rows whose writes then failed. |
+| Paged SQL loop | `bulk-transform.processor.ts:515` | `recordsProcessed += rowsCommitted`, then `fanOut.failures` (per target, per source key) go to `partialFailures`. |
+| Tool loop | `bulk-transform.processor.ts:302` | `recordsProcessed += successes + dispatch failures`; dispatch failures and fan-out failures both land in `partialFailures`. |
+| Whole-source loop | `bulk-transform.processor.ts:698` | `recordsProcessed += rows.length`; fan-out failures as above. |
+| Charge | `bulk-transform.processor.ts:139` | `if (!charge) return result;` then `CostGateService.commitCharge`, inside the processor. |
+| Classifier | `packages/core/src/models/batch-outcome.util.ts:76`, called at `apps/api/src/queues/jobs.worker.ts:294` | `failed` only when `recordsSucceeded === 0 && recordsFailed > 0`. It runs after the processor returns, so after the charge. |
+
+Bulk geocode charges per address resolved (`bulk-geocode.processor.ts:152`), so a run that resolves nothing charges 0. Only the transform charges a flat amount whatever it wrote.
+
+## Decision — what counts as a success, and when to charge
+
+- **Success count.** A source record succeeded when none of its writes failed: `recordsSucceeded = recordsProcessed − skipped − failedRecords`, where `failedRecords` is the number of distinct `sourceKey`s in the full `partialFailures` list (before the 100-entry cap), floored at 0. A record that failed on one target and wrote another counts as failed. Counting per record, not per failure entry, keeps a two-target failure from counting twice.
+- **Charge.** The processor charges only when `classifyBatchOutcome(result)` is not `failed`, the same rule the worker uses for the status, so "failed" and "free" can't disagree. A partial success still completes and is charged: work was done (the bill-on-success rule).
+- Rejected: moving the charge into the worker. It would split charging across two places for one job type, and the worker has no cost context.
+
+`recordsFailed` stays the number of failure entries (per target): changing its meaning is out of scope, and the classifier only reads whether it is above 0.
+
+## Plan — 1 slice
+
+**Files**
+- Edit `apps/api/src/queues/processors/bulk-transform.processor.ts`: `finalize` counts distinct failed source keys; the handler skips `commitCharge` when the result classifies as `failed`.
+- Edit `apps/api/src/__tests__/queues/processors/bulk-transform.processor.test.ts`, in the #410 and #183 describes.
+- New `release-notes/unreleased/1425-failed-transform-charged.md` (`kind: fix`).
+
+**Tests** (`npm run test:unit -- --testPathPattern bulk-transform.processor`)
+- every write fails (SQL, tool and whole-source paths): `recordsSucceeded 0`, the result classifies `failed`, `commitCharge` not called;
+- half the records fail: `recordsSucceeded` is the other half, classifies `completed`, charged once;
+- a record failing on one of two targets counts once, as failed;
+- a record that fails dispatch and has no fan-out counts once;
+- more failures than the 100-entry cap still count every failed record.
+
+## Smoke (manual, against your dev stack)
+
+1. On the e2e ledger, ask: *"Add a boolean column flag2 to ledger, then fill it with the running total of amount ordered by day."* (the agent may need to be told to fill the boolean column anyway).
+2. The job ends **failed**; its result shows `recordsSucceeded 0`, `recordsFailed 1500`, and the error names the failures. The portal's progress block shows it failed.
+3. `SELECT count(*) FROM tool_usage_ledger WHERE tool_call_id = 'job:<job id>'` is **0**.
+4. Fill a number column the same way: the job completes, `recordsSucceeded 1500`, and one ledger row lands.
+5. Partial: *"Fill flag2 on ledger with amount for east records and leave it blank for west records."* (`CASE WHEN "c_region" = 'east' THEN "c_amount" END`). East's 750 writes fail and west's 750 blanks write: the job **completes** with `recordsSucceeded 750` and `recordsFailed 750`, and one ledger row lands.
+
+## Out of scope
+
+- `recordsFailed` counting failure entries rather than records.
+- Charging in proportion to what was written (a pricing change, not this bug).
